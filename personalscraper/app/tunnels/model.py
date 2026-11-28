@@ -2,7 +2,7 @@
 
 A tunnel is one RELEASE — a torrent, or a folder dropped in the staging by hand — carried from its
 completion to its Plex match. Its id is opaque: the wire key of its journey and its closure (ruling
-O-1 A). The closed sets here are the ones ``013_tunnels.sql`` CHECKs. Times are epoch seconds.
+O-1 A). The closed sets here are the ones ``014_tunnels.sql`` CHECKs. Times are epoch seconds.
 
 The rules live on :class:`Tunnel` (``advance``, ``block``, ``resume``, ``close``, ``done``); a move
 its state does not allow raises :class:`IllegalMove`, a programming error. :class:`FilingPrecedence`

@@ -1,4 +1,4 @@
-"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2, ``013_tunnels.sql``).
+"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2, ``014_tunnels.sql``).
 
 Rows ↔ :class:`~personalscraper.app.tunnels.model.Tunnel` and
 :class:`~personalscraper.app.tunnels.model.FiledRelease`. A tunnel is saved whole — its row, its

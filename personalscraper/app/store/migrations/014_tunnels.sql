@@ -114,6 +114,6 @@ CREATE TABLE reclassification (
     at        INTEGER NOT NULL
 );
 
-PRAGMA user_version = 13;
+PRAGMA user_version = 14;
 
 COMMIT;

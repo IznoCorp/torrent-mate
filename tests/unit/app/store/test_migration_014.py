@@ -1,7 +1,7 @@
-"""Unit tests for ``013_tunnels.sql`` — the tunnel store (K4b P2, DESIGN § 2.2, rulings O-1 A, O-2 A).
+"""Unit tests for ``014_tunnels.sql`` — the tunnel store (K4b P2, DESIGN § 2.2, rulings O-1 A, O-2 A).
 
 Additive: six new tables, no row of an existing table touched. The migration applies on a fresh
-store and on a 012 store, whose rows it keeps; the closed sets (state, block and closure reasons,
+store and on a store one version behind, whose rows it keeps; the closed sets (state, block and closure reasons,
 ``resumes``, the rung names) are CHECKed; every child row goes with its tunnel
 (``ON DELETE CASCADE``, the connection's ``foreign_keys=ON``).
 """
@@ -91,23 +91,23 @@ def store(tmp_path: Path) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
-def test_a_fresh_store_has_the_six_tables_at_version_13(store: sqlite3.Connection) -> None:
-    """Every table exists and ``user_version`` reads 13."""
-    assert store.execute("PRAGMA user_version").fetchone()[0] == 13
+def test_a_fresh_store_has_the_six_tables_at_version_14(store: sqlite3.Connection) -> None:
+    """Every table exists and ``user_version`` reads 14."""
+    assert store.execute("PRAGMA user_version").fetchone()[0] == 14
     names = {row[0] for row in store.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert set(_TABLES) <= names
 
 
-def test_a_012_store_keeps_its_rows(tmp_path: Path) -> None:
-    """Applied on a 012 store, the migration touches no existing row.
+def test_the_store_before_keeps_its_rows(tmp_path: Path) -> None:
+    """Applied on the store as the scripts before it leave it, the migration touches no existing row.
 
     Args:
         tmp_path: The test's temporary directory.
     """
     conn = open_db(tmp_path / "app.db")
     try:
-        apply_migrations(conn, _scripts_up_to(tmp_path, 12))
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
+        apply_migrations(conn, _scripts_up_to(tmp_path, 13))
+        assert conn.execute("PRAGMA user_version").fetchone()[0] < 14
         conn.execute(
             "INSERT INTO account (id, name, email, role_id, created_at, updated_at)"
             " VALUES ('account-1', 'Alice', 'alice@example.test', 'household', 1.0, 1.0)"
@@ -121,9 +121,9 @@ def test_a_012_store_keeps_its_rows(tmp_path: Path) -> None:
             table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in ("account", "suggestion_rejection")
         }  # noqa: S608 — fixed names
 
-        apply_migrations(conn, _scripts_up_to(tmp_path, 13))
+        apply_migrations(conn, _scripts_up_to(tmp_path, 14))
 
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 13
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 14
         after = {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in before}  # noqa: S608 — fixed names
         assert after == before
     finally:
