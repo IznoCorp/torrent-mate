@@ -13,7 +13,9 @@ client, the rest from the tunnel's rungs, each mapped by its MEANING, not by the
 
 **The buckets** (``AcquisitionQueue``): ``arrivals`` holds a card per tunnel still on its way or
 closed and not yet seen by the reader; ``takeable``, ``blocked`` and ``inFlight`` hold K3's
-acquisitions before any tunnel carries them. A tunnel at its end has no card; its journey answers.
+acquisitions before any tunnel carries them, bucketed as K3 derives their state. A tunnel at its end
+has no card; its journey answers. The staging's buckets hold the open staged tunnels and every
+staged folder no tunnel carries yet.
 
 **Membership** as K3: a reader holding ``acquisition.see.others`` reads every card, any other the
 cards it asked for; a card nobody asked for (a folder dropped by hand) is read as the owner's.
@@ -37,6 +39,7 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.acquisition.states import derive_episode_state
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
@@ -68,6 +71,8 @@ __all__ = [
     "RequesterVia",
     "Stage",
     "StageState",
+    "StagedFolder",
+    "StagedFolderFacts",
     "StagingBuckets",
     "media_id_for",
 ]
@@ -142,6 +147,8 @@ class Acquisition:
         season: Its season, if any.
         episode: Its episode, if any.
         last_search_at: When it was last searched; ``None`` when never.
+        last_search_outcome: The last search's named outcome; ``None`` when never searched.
+        last_search_found: The takeable candidates it counted; ``None`` when it did not conclude.
         grabbed_hash: The hash of the release it is committed to, if any.
         grabbed_at: When that release was grabbed.
         release_name: That release's name, when known.
@@ -159,6 +166,8 @@ class Acquisition:
     season: int | None = None
     episode: int | None = None
     last_search_at: int | None = None
+    last_search_outcome: str | None = None
+    last_search_found: int | None = None
     grabbed_hash: str | None = None
     grabbed_at: int | None = None
     release_name: str | None = None
@@ -211,6 +220,35 @@ class DownloadFacts(Protocol):
 
         Returns:
             Its download, or ``None`` when the client does not hold it.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class StagedFolder:
+    """A medium's folder in the staging, as the staging holds it.
+
+    Attributes:
+        path: The folder, absolute under the staging root.
+        info_hash: The torrent it came from, when one matches.
+        wanted_id: The acquisition that torrent belongs to, if any.
+        kind: Film, episode or season, when its category says.
+    """
+
+    path: str
+    info_hash: str | None = None
+    wanted_id: int | None = None
+    kind: TunnelKind | None = None
+
+
+class StagedFolderFacts(Protocol):
+    """Where the card reads the staging's folders (built over the staging dirs by the route phase)."""
+
+    def staged_folders(self) -> Sequence[StagedFolder]:
+        """Read every medium's folder in the staging.
+
+        Returns:
+            Them, whatever reader they are for.
         """
         ...
 
@@ -356,6 +394,8 @@ _IDENTIFIED: Final = frozenset({Rung.SCRAPE})
 _SORTED: Final = frozenset({Rung.SORT, Rung.CLEAN, Rung.CLEANUP, Rung.ENFORCE})
 _TRAILER: Final = frozenset({Rung.TRAILERS})
 _FILED: Final = frozenset({Rung.VERIFY, Rung.DISPATCH})
+#: « rangé » › ``shelved`` is the filing: done only once the dispatch passed, never on verify alone.
+_DISPATCHED: Final = frozenset({Rung.DISPATCH})
 _VERIFIED: Final = frozenset({Rung.PLEX})
 
 #: The states a stopped or moving step lends the rung that carries it.
@@ -371,10 +411,8 @@ _SETTLED_RUNGS: Final = frozenset({Rung.PLEX})
 _MATCH_TITLE: Final = "match_title"
 _MATCH_KEY: Final = "match_key"
 
-#: The K3 buckets, by wanted status; a ``pending`` row searched with nothing is ``blocked``.
-_TAKEABLE_STATUSES: Final = frozenset({"available"})
-_IN_FLIGHT_STATUSES: Final = frozenset({"searching", "grabbed", "absorbed"})
-_PENDING: Final = "pending"
+#: The wanted statuses with no card: the row is at its end, or its season's episodes carry it.
+_ENDED_STATUSES: Final = frozenset({"done", "abandoned", "fallback_episodes"})
 _SEARCHING: Final = "searching"
 _GRABBED: Final = "grabbed"
 _ABSORBED: Final = "absorbed"
@@ -428,24 +466,29 @@ def _entered(tunnel: Tunnel) -> int | None:
     return None
 
 
-def _laid(token: LadderRung, tunnel: Tunnel, rungs: frozenset[Rung]) -> Stage:
+def _laid(
+    token: LadderRung, tunnel: Tunnel, rungs: frozenset[Rung], *, done_on: frozenset[Rung] | None = None
+) -> Stage:
     """Lay one ladder element from the tunnel's rungs it reads.
 
     The rung the tunnel stands on lends its state (running → ``now``, queued → ``waiting``, blocked
-    → ``blocked`` with its block); a rung it passed reads ``done``; any other ``pending``. A
-    closed tunnel's rung stays ``blocked`` when a block was named on it, ``pending`` otherwise.
+    → ``blocked`` with its block); the element reads ``done`` once a rung of ``done_on`` passed; any
+    other ``pending``. A closed tunnel's rung stays ``blocked`` when a block was named on it,
+    ``pending`` otherwise.
 
     Args:
         token: The element.
         tunnel: The tunnel.
         rungs: The tunnel's rungs it reads.
+        done_on: The rungs whose passing makes it done; ``rungs`` when ``None``.
 
     Returns:
         The element.
     """
+    finished = rungs if done_on is None else done_on
     lifted = tuple(block for block in tunnel.blocks if block.rung in rungs)
     if tunnel.state is TunnelState.DONE:
-        return Stage(token, StageState.DONE, at=_left(tunnel, rungs), blocks=lifted)
+        return Stage(token, StageState.DONE, at=_left(tunnel, finished), blocks=lifted)
     if tunnel.rung in rungs:
         if tunnel.state is TunnelState.RUNNING:
             return Stage(token, StageState.NOW, at=_entered(tunnel), blocks=lifted)
@@ -462,7 +505,7 @@ def _laid(token: LadderRung, tunnel: Tunnel, rungs: frozenset[Rung]) -> Stage:
                 blocks=lifted,
             )
         return Stage(token, StageState.PENDING, blocks=lifted)
-    passed = _left(tunnel, rungs)
+    passed = _left(tunnel, finished)
     if passed is not None:
         return Stage(token, StageState.DONE, at=passed, blocks=lifted)
     return Stage(token, StageState.PENDING, blocks=lifted)
@@ -548,24 +591,41 @@ class _Bucket(StrEnum):
     IN_FLIGHT = "in_flight"
 
 
+#: K3's episode state (``derive_episode_state``) → the bucket of a row no tunnel carries.
+_BUCKET_OF_STATE: Final = {
+    "to_grab": _Bucket.TAKEABLE,
+    "pending": _Bucket.BLOCKED,
+    "unverified": _Bucket.IN_FLIGHT,
+    "acquiring": _Bucket.IN_FLIGHT,
+    "absorbed": _Bucket.IN_FLIGHT,
+}
+
+
 def _bucket_of(acquisition: Acquisition) -> _Bucket | None:
-    """The K3 bucket of an acquisition no tunnel carries.
+    """The K3 bucket of an acquisition no tunnel carries, read as K3 reads its state.
+
+    A row ``searching`` is in flight. Any other open row takes K3's own derivation
+    (:func:`derive_episode_state`, never a copy): ``to_grab`` is takeable, ``pending`` (searched,
+    concluded, nothing takeable) is blocked, and ``unverified`` (never searched, or an outage:
+    panne ≠ absence), ``acquiring`` and ``absorbed`` are in flight.
 
     Args:
         acquisition: The acquisition.
 
     Returns:
-        ``takeable`` for a release found and not grabbed, ``blocked`` for a search that found
-        nothing, ``in_flight`` for one never searched, searching, downloading or carried by a
-        season; ``None`` for a row at its end.
+        Its bucket; ``None`` for a row at its end.
     """
-    if acquisition.status in _TAKEABLE_STATUSES:
-        return _Bucket.TAKEABLE
-    if acquisition.status in _IN_FLIGHT_STATUSES:
+    if acquisition.status in _ENDED_STATUSES:
+        return None
+    if acquisition.status == _SEARCHING:
         return _Bucket.IN_FLIGHT
-    if acquisition.status == _PENDING:
-        return _Bucket.IN_FLIGHT if acquisition.last_search_at is None else _Bucket.BLOCKED
-    return None
+    state = derive_episode_state(
+        owned=False,
+        wanted_status=acquisition.status,
+        last_search_outcome=acquisition.last_search_outcome,
+        last_search_found=acquisition.last_search_found,
+    )
+    return _BUCKET_OF_STATE.get(state)
 
 
 class CardReads:
@@ -576,6 +636,7 @@ class CardReads:
         tunnels: TunnelRepository,
         acquisitions: AcquisitionFacts,
         downloads: DownloadFacts,
+        folders: StagedFolderFacts,
         *,
         owner: CardRequester,
         staging_root: str | PathLike[str],
@@ -586,6 +647,7 @@ class CardReads:
             tunnels: The tunnel rows.
             acquisitions: K3's acquisitions.
             downloads: The download client's torrents.
+            folders: The staging's folders.
             owner: The Plex owner, as a direct add's requester (``via`` ``qbittorrent``); a card
                 nobody asked for is read as the owner's.
             staging_root: The staging root a ``mediaId`` is relative to.
@@ -593,6 +655,7 @@ class CardReads:
         self._tunnels = tunnels
         self._acquisitions = acquisitions
         self._downloads = downloads
+        self._folders = folders
         self._owner = owner
         self._staging_root = PurePosixPath(staging_root)
 
@@ -653,19 +716,21 @@ class CardReads:
 
     @requires("readStaging")
     def staging(self, actor: Actor) -> StagingBuckets:
-        """Read the staging's three buckets: each tunnel still on its way with a staging folder.
+        """Read the staging's three buckets: the open staged tunnels, then the folders no tunnel carries.
 
         Args:
             actor: The reader.
 
         Returns:
             ``settled`` a tunnel at its Plex check, ``stuck`` a blocked one before it, ``moving`` the
-            rest; each card keyed by its ``mediaId``.
+            rest and every folder no tunnel carries yet (it waits at « arrivé » for the sweep that
+            opens its tunnel, O-7 A); each card keyed by its ``mediaId``.
         """
         stuck: list[Card] = []
         moving: list[Card] = []
         settled: list[Card] = []
-        for tunnel in self._tunnels.listed():
+        tunnels = self._tunnels.listed()
+        for tunnel in tunnels:
             if tunnel.staging_path is None or tunnel.state not in _OPEN:
                 continue
             card = self._tunnel_card(tunnel)
@@ -676,6 +741,13 @@ class CardReads:
             elif tunnel.state is TunnelState.BLOCKED:
                 stuck.append(card)
             else:
+                moving.append(card)
+        carried = {tunnel.staging_path for tunnel in tunnels if tunnel.state in _OPEN}
+        for folder in self._folders.staged_folders():
+            if folder.path in carried:
+                continue
+            card = self._folder_card(folder)
+            if self._readable(actor, card):
                 moving.append(card)
         return StagingBuckets(tuple(stuck), tuple(moving), tuple(settled))
 
@@ -756,6 +828,51 @@ class CardReads:
             media_id=self._media_id(tunnel.staging_path),
         )
 
+    def _folder_card(self, folder: StagedFolder) -> Card:
+        """Build the card of a staged folder no open tunnel carries.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            Its card: no journey yet, waiting at « arrivé »; its rungs before « arrivé » are its
+            acquisition's when it has one, else never lived.
+        """
+        acquisition = self._acquisitions.acquisition(folder.wanted_id) if folder.wanted_id is not None else None
+        before: tuple[Stage, ...]
+        if acquisition is not None:
+            requesters = acquisition.requesters
+            before = (
+                Stage(LadderRung.REQUESTED, StageState.DONE, at=acquisition.enqueued_at),
+                Stage(LadderRung.SEARCHED, StageState.DONE, at=acquisition.last_search_at),
+                Stage(LadderRung.GRABBED, StageState.DONE, at=acquisition.grabbed_at),
+                Stage(LadderRung.DOWNLOADING, StageState.DONE),
+            )
+        else:
+            requesters = (self._owner,) if folder.info_hash is not None else ()
+            before = tuple(Stage(token, StageState.SKIPPED) for token in _BEFORE_ARRIVAL)
+        return Card(
+            journey_id=None,
+            title=acquisition.title if acquisition is not None else PurePosixPath(folder.path).name,
+            kind=folder.kind or (acquisition.kind if acquisition is not None else None),
+            media_key=acquisition.media_key if acquisition is not None else None,
+            info_hash=folder.info_hash,
+            ladder=(
+                *before,
+                Stage(LadderRung.ARRIVED, StageState.WAITING),
+                Stage(LadderRung.IDENTIFIED, StageState.PENDING),
+                _pending_shelf(),
+                Stage(LadderRung.VERIFIED, StageState.PENDING),
+            ),
+            requesters=requesters,
+            trigger=acquisition.trigger if acquisition is not None else None,
+            season=acquisition.season if acquisition is not None else None,
+            episode=acquisition.episode if acquisition is not None else None,
+            release=acquisition.release_name if acquisition is not None else None,
+            dropped_by_hand=folder.info_hash is None and acquisition is None,
+            media_id=self._media_id(folder.path),
+        )
+
     @staticmethod
     def _plex_match(tunnel: Tunnel) -> PlexMatch | None:
         """Plex's match, while the tunnel is blocked on it.
@@ -809,7 +926,11 @@ class CardReads:
                 _laid(LadderRung.TRAILER, tunnel, _TRAILER),
             ),
         )
-        steps = (_laid(LadderRung.SORTED, tunnel, _SORTED), enriched, _laid(LadderRung.SHELVED, tunnel, _FILED))
+        steps = (
+            _laid(LadderRung.SORTED, tunnel, _SORTED),
+            enriched,
+            _laid(LadderRung.SHELVED, tunnel, _FILED, done_on=_DISPATCHED),
+        )
         return (
             *before,
             _arrived(tunnel),
@@ -825,21 +946,22 @@ class CardReads:
             tunnel: The tunnel.
 
         Returns:
-            For a pack past its filing, the units of its season another tunnel filed with a later
-            choice date, by episode; empty otherwise.
+            For a pack past its filing, the units of its season another tunnel had filed, with a
+            later choice date, by the time the pack's dispatch left; empty otherwise.
         """
         if tunnel.kind is not TunnelKind.SEASON or tunnel.media_key is None or tunnel.chosen_at is None:
             return ()
-        filed = tunnel.state is TunnelState.DONE or any(
-            entry.rung is Rung.DISPATCH and entry.state is RungState.DONE for entry in tunnel.rungs
-        )
-        if not filed:
+        dispatched_at = _left(tunnel, _DISPATCHED)
+        if dispatched_at is None:
             return ()
         chosen_at = tunnel.chosen_at
         return tuple(
             record.unit
             for record in self._tunnels.filed_of(tunnel.media_key)
-            if record.unit.season == tunnel.season and record.tunnel_id != tunnel.id and record.chosen_at > chosen_at
+            if record.unit.season == tunnel.season
+            and record.tunnel_id != tunnel.id
+            and record.chosen_at > chosen_at
+            and record.filed_at <= dispatched_at
         )
 
     def _acquisition_card(self, acquisition: Acquisition, tunnels: Sequence[Tunnel]) -> Card:

@@ -43,9 +43,12 @@ from personalscraper.app.tunnels.read_model import (
     CardRequester,
     Download,
     LadderRung,
+    PlexMatch,
     RequesterVia,
     Stage,
+    StagedFolder,
     StageState,
+    media_id_for,
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.core.sqlite import apply_migrations, open_db
@@ -110,6 +113,21 @@ class FakeDownloads:
         return self.torrents.get(info_hash)
 
 
+@dataclass
+class FakeFolders:
+    """The folders the staging holds."""
+
+    held: list[StagedFolder] = field(default_factory=list)
+
+    def staged_folders(self) -> Sequence[StagedFolder]:
+        """Read every staged folder.
+
+        Returns:
+            Them, in insertion order.
+        """
+        return list(self.held)
+
+
 @pytest.fixture
 def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     """A migrated ``app.db`` holding the three accounts.
@@ -168,13 +186,26 @@ def downloads() -> FakeDownloads:
 
 
 @pytest.fixture
-def reads(repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads) -> CardReads:
+def folders() -> FakeFolders:
+    """No folder in the staging yet.
+
+    Returns:
+        The fake.
+    """
+    return FakeFolders()
+
+
+@pytest.fixture
+def reads(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads, folders: FakeFolders
+) -> CardReads:
     """The card reads over the store and the fakes.
 
     Args:
         repository: The tunnels.
         acquisitions: K3's acquisitions.
         downloads: The client.
+        folders: The staging's folders.
 
     Returns:
         The reads.
@@ -183,6 +214,7 @@ def reads(repository: TunnelRepository, acquisitions: FakeAcquisitions, download
         repository,
         acquisitions,
         downloads,
+        folders,
         owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
         staging_root=STAGING_ROOT,
     )
@@ -423,7 +455,7 @@ def test_a_packs_filing_names_the_episodes_kept_newer(
     repository.save(newer)
     repository.save(pack)
     repository.record_filed(
-        FiledRelease(FilingUnit(SHOW, 3, 7), newer.id, newer.info_hash, "Silo.S03E07.2160p", 200, 210)
+        FiledRelease(FilingUnit(SHOW, 3, 7), newer.id, newer.info_hash, "Silo.S03E07.2160p", 200, 150)
     )
     repository.record_filed(FiledRelease(FilingUnit(SHOW, 3, 1), pack.id, pack.info_hash, "Silo.S03.1080p", 100, 185))
 
@@ -619,7 +651,18 @@ def test_the_acquisitions_before_a_tunnel_fill_the_three_k3_buckets(
 ) -> None:
     """Takeable, searched with no release, searching and downloading: each its bucket, on its ladder."""
     acquisitions.add(_acquisition(1, ALICE, status="available", grabbed_hash=None, grabbed_at=None))
-    acquisitions.add(_acquisition(2, ALICE, status="pending", episode=6, grabbed_hash=None, grabbed_at=None))
+    acquisitions.add(
+        _acquisition(
+            2,
+            ALICE,
+            status="pending",
+            episode=6,
+            grabbed_hash=None,
+            grabbed_at=None,
+            last_search_outcome="no_candidates",
+            last_search_found=0,
+        )
+    )
     acquisitions.add(
         _acquisition(3, ALICE, status="pending", episode=7, last_search_at=None, grabbed_hash=None, grabbed_at=None)
     )
@@ -706,3 +749,324 @@ def test_the_staging_buckets_hold_the_staged_tunnels_by_media_id(
     relative = unicodedata.normalize("NFC", "001-TV Shows/Silo S02E05")
     assert staging.stuck[0].media_id == hashlib.sha1(relative.encode()).hexdigest()[:16]  # noqa: S324 — an id
     assert reads.staging(_actor(BOB)).stuck == ()
+
+
+def test_the_shelving_step_is_done_only_once_the_dispatch_filed(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Verify passed, the trailers running: « rangé » › ``shelved`` is not done until the dispatch files."""
+    acquisitions.add(_acquisition(1, ALICE))
+    climbed = (Rung.INGEST, Rung.SORT, Rung.CLEAN, Rung.SCRAPE, Rung.CLEANUP, Rung.ENFORCE, Rung.VERIFY)
+    repository.save(
+        _tunnel(
+            "t-trailers",
+            rung=Rung.TRAILERS,
+            state=TunnelState.RUNNING,
+            rungs=[*_passed(*climbed), RungEntry(Rung.TRAILERS, RungState.RUNNING, 170)],
+        )
+    )
+    repository.save(
+        _tunnel(
+            "t-verify",
+            info_hash="b" * 40,
+            rung=Rung.VERIFY,
+            state=TunnelState.RUNNING,
+            rungs=[*_passed(*climbed[:-1]), RungEntry(Rung.VERIFY, RungState.RUNNING, 160)],
+        )
+    )
+
+    arrivals = {card.journey_id: card for card in reads.queue(_actor(ALICE)).arrivals}
+    on_trailers = _rung(_rung(arrivals["t-trailers"].ladder, LadderRung.SHELVED).steps, LadderRung.SHELVED)
+    on_verify = _rung(_rung(arrivals["t-verify"].ladder, LadderRung.SHELVED).steps, LadderRung.SHELVED)
+
+    assert on_trailers.state is StageState.PENDING
+    assert on_verify.state is StageState.NOW
+
+
+@pytest.mark.parametrize(
+    ("outcome", "found", "bucket"),
+    [
+        ("trackers_unavailable", None, "in_flight"),
+        ("circuit_open", None, "in_flight"),
+        ("available", 2, "takeable"),
+        ("no_candidates", 0, "blocked"),
+    ],
+    ids=["outage", "open-circuit", "found", "nothing"],
+)
+def test_a_searched_row_is_bucketed_as_k3_reads_its_verdict(
+    reads: CardReads, acquisitions: FakeAcquisitions, outcome: str, found: int | None, bucket: str
+) -> None:
+    """Panne ≠ absence: an outage stays in flight, a verdict that found takes, only a concluded nothing blocks.
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+        outcome: The last search's outcome.
+        found: The takeable candidates it counted.
+        bucket: The bucket the row belongs in.
+    """
+    acquisitions.add(
+        _acquisition(
+            1,
+            ALICE,
+            status="pending",
+            grabbed_hash=None,
+            grabbed_at=None,
+            last_search_outcome=outcome,
+            last_search_found=found,
+        )
+    )
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert {name: len(getattr(queue, name)) for name in ("takeable", "blocked", "in_flight")} == {
+        name: int(name == bucket) for name in ("takeable", "blocked", "in_flight")
+    }
+
+
+def test_a_staged_folder_no_tunnel_carries_is_in_the_staging(
+    reads: CardReads, repository: TunnelRepository, folders: FakeFolders
+) -> None:
+    """A folder in the staging with no open tunnel: a card of its own, dropped by hand, keyed by its ``mediaId``."""
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Dropped"))
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo"))
+    repository.save(_tunnel("t-carried", rung=Rung.SORT, state=TunnelState.RUNNING))
+
+    staging = reads.staging(_actor(OWNER))
+
+    assert [card.journey_id for card in staging.moving] == ["t-carried", None]
+    dropped = staging.moving[1]
+    assert dropped.dropped_by_hand
+    assert dropped.title == "Dropped"
+    assert dropped.media_id == media_id_for("001-TV Shows/Dropped")
+    assert [stage.state for stage in dropped.ladder[:4]] == [StageState.SKIPPED] * 4
+    assert _rung(dropped.ladder, LadderRung.ARRIVED).state is StageState.WAITING
+    assert reads.staging(_actor(ALICE)).moving == ()
+
+
+def test_kept_newer_names_only_what_the_pack_found_in_place(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Only a later choice in place when the pack filed: not an earlier one, another season, nor a later filing."""
+    acquisitions.add(_acquisition(1, ALICE, kind=TunnelKind.SEASON, episode=None))
+    climbed = (Rung.INGEST, Rung.SORT, Rung.SCRAPE, Rung.VERIFY, Rung.DISPATCH)
+    pack = _tunnel(
+        "t-pack",
+        kind=TunnelKind.SEASON,
+        season=3,
+        episode=None,
+        chosen_at=100,
+        rung=Rung.PLEX,
+        state=TunnelState.RUNNING,
+        rungs=[*_passed(*climbed), RungEntry(Rung.PLEX, RungState.RUNNING, 150)],
+    )
+    other = _tunnel("t-other", info_hash="b" * 40, wanted_id=2, season=3, state=TunnelState.DONE)
+    repository.save(other)
+    repository.save(pack)
+    # The pack's dispatch left at 150.
+    for episode, chosen_at, filed_at in ((7, 200, 120), (8, 50, 120), (9, 300, 400)):
+        repository.record_filed(
+            FiledRelease(FilingUnit(SHOW, 3, episode), other.id, "b" * 40, "x", chosen_at, filed_at)
+        )
+    repository.record_filed(FiledRelease(FilingUnit(SHOW, 4, 1), other.id, "b" * 40, "x", 200, 120))
+
+    card = next(card for card in reads.queue(_actor(ALICE)).arrivals if card.journey_id == "t-pack")
+
+    assert _rung(card.ladder, LadderRung.SHELVED).kept_newer == (FilingUnit(SHOW, 3, 7),)
+
+
+def test_a_plex_match_waiting_for_the_operator_is_on_the_card(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Blocked on Plex's match: the card names it; a block that names no title, or no block, names none."""
+    acquisitions.add(_acquisition(1, ALICE))
+    acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="b" * 40))
+    acquisitions.add(_acquisition(3, ALICE, episode=7, grabbed_hash="c" * 40))
+    blocked = {"rung": Rung.PLEX, "state": TunnelState.BLOCKED, "block_reason": BlockReason.PLEX_MATCH}
+    repository.save(
+        _tunnel("t-match", **blocked, block_details={"match_title": "Silo (2023)", "match_key": "tvdb:403245"})
+    )
+    repository.save(_tunnel("t-untitled", info_hash="b" * 40, wanted_id=2, **blocked, block_details={}))
+    repository.save(_tunnel("t-running", info_hash="c" * 40, wanted_id=3, rung=Rung.PLEX, state=TunnelState.RUNNING))
+
+    cards = {card.journey_id: card for card in reads.queue(_actor(ALICE)).arrivals}
+
+    assert cards["t-match"].plex_match == PlexMatch("Silo (2023)", "tvdb:403245")
+    assert cards["t-untitled"].plex_match is None
+    assert cards["t-running"].plex_match is None
+
+
+def test_the_media_id_is_v0s_for_a_decomposed_name_and_a_relative_path(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """NFD names on macOS: the id is v0's ``media_id_for`` of the NFC path (constants computed from v0)."""
+    acquisitions.add(_acquisition(1, ALICE))
+    acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="b" * 40))
+    decomposed = unicodedata.normalize("NFD", "/staging/Séries/Amélie")
+    repository.save(_tunnel("t-nfd", rung=Rung.SORT, state=TunnelState.RUNNING, staging_path=decomposed))
+    repository.save(
+        _tunnel(
+            "t-relative",
+            info_hash="b" * 40,
+            wanted_id=2,
+            rung=Rung.SORT,
+            state=TunnelState.RUNNING,
+            staging_path="001-TV Shows/Silo",
+        )
+    )
+
+    ids = {card.journey_id: card.media_id for card in reads.staging(_actor(ALICE)).moving}
+
+    assert ids == {"t-nfd": "c22402104c6d04ce", "t-relative": "53a95ea1a7f1c57e"}
+
+
+def test_the_staging_holds_only_open_staged_tunnels_and_settles_a_plex_block(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Closed, done or folderless tunnels stay out; a Plex block is settled; ``see.others`` reads every bucket."""
+    for wanted_id in range(1, 7):
+        acquisitions.add(_acquisition(wanted_id, ALICE, episode=wanted_id, grabbed_hash=f"{wanted_id}" * 40))
+
+    def staged(tunnel_id: str, wanted_id: int, **fields: object) -> Tunnel:
+        """Build a tunnel of one acquisition with its own staging folder.
+
+        Args:
+            tunnel_id: Its id.
+            wanted_id: Its acquisition.
+            **fields: The fields that differ.
+
+        Returns:
+            The tunnel.
+        """
+        values: dict[str, object] = {
+            "info_hash": f"{wanted_id}" * 40,
+            "wanted_id": wanted_id,
+            "staging_path": f"/staging/001-TV Shows/Silo {wanted_id}",
+        }
+        values.update(fields)
+        return _tunnel(tunnel_id, **values)
+
+    repository.save(
+        staged("t-closed", 1, state=TunnelState.CLOSED, closure_reason=ClosureReason.FILES_ABSENT, closed_at=9)
+    )
+    repository.save(staged("t-done", 2, state=TunnelState.DONE))
+    repository.save(staged("t-nowhere", 3, rung=Rung.SORT, state=TunnelState.RUNNING, staging_path=None))
+    repository.save(staged("t-plex", 4, rung=Rung.PLEX, state=TunnelState.BLOCKED, block_reason=BlockReason.PLEX_MATCH))
+    repository.save(
+        staged("t-stuck", 5, rung=Rung.SCRAPE, state=TunnelState.BLOCKED, block_reason=BlockReason.IDENTITY_PENDING)
+    )
+    repository.save(staged("t-moving", 6, rung=Rung.SORT, state=TunnelState.RUNNING))
+
+    for reader in (_actor(ALICE), _actor(BOB, Right.ACQUISITION_SEE_OTHERS)):
+        staging = reads.staging(reader)
+        assert [card.journey_id for card in staging.settled] == ["t-plex"]
+        assert [card.journey_id for card in staging.stuck] == ["t-stuck"]
+        assert [card.journey_id for card in staging.moving] == ["t-moving"]
+    bob = reads.staging(_actor(BOB))
+    assert (bob.stuck, bob.moving, bob.settled) == ((), (), ())
+
+
+def test_enriched_fetches_with_the_scrape_and_runs_the_trailer(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """« enrichi »: metadata and posters pending until the scrape passed, done after; the trailer runs on its rung."""
+    acquisitions.add(_acquisition(1, ALICE))
+    acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="b" * 40))
+    repository.save(
+        _tunnel(
+            "t-before",
+            rung=Rung.SORT,
+            state=TunnelState.RUNNING,
+            rungs=[*_passed(Rung.INGEST), RungEntry(Rung.SORT, RungState.RUNNING, 110)],
+        )
+    )
+    climbed = (Rung.INGEST, Rung.SORT, Rung.CLEAN, Rung.SCRAPE, Rung.CLEANUP, Rung.ENFORCE, Rung.VERIFY)
+    repository.save(
+        _tunnel(
+            "t-trailer",
+            info_hash="b" * 40,
+            wanted_id=2,
+            rung=Rung.TRAILERS,
+            state=TunnelState.RUNNING,
+            rungs=[*_passed(*climbed), RungEntry(Rung.TRAILERS, RungState.RUNNING, 170)],
+        )
+    )
+
+    cards = {card.journey_id: card for card in reads.queue(_actor(ALICE)).arrivals}
+
+    def enriched(journey_id: str) -> Stage:
+        """Find a card's « enrichi » step.
+
+        Args:
+            journey_id: The card's journey.
+
+        Returns:
+            The step.
+        """
+        return _rung(_rung(cards[journey_id].ladder, LadderRung.SHELVED).steps, LadderRung.ENRICHED)
+
+    before = enriched("t-before")
+    assert [step.state for step in before.steps] == [StageState.PENDING] * 3
+    assert before.state is StageState.PENDING
+    during = enriched("t-trailer")
+    assert [step.state for step in during.steps] == [StageState.DONE, StageState.DONE, StageState.NOW]
+    assert [step.at for step in during.steps] == [140, 140, 170]
+    assert during.state is StageState.NOW
+
+
+def test_the_ladder_before_a_tunnel_reads_the_search_and_the_download(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """Searching in motion; a download in motion, finished, or not in the client; the oldest ask first."""
+    acquisitions.add(_acquisition(4, ALICE, episode=4, enqueued_at=40, grabbed_hash="d" * 40))
+    acquisitions.add(_acquisition(3, ALICE, episode=3, enqueued_at=30, grabbed_hash="c" * 40))
+    acquisitions.add(_acquisition(2, ALICE, episode=2, enqueued_at=20, grabbed_hash="b" * 40))
+    acquisitions.add(_acquisition(1, ALICE, episode=1, enqueued_at=10, status="searching", grabbed_hash=None))
+    downloads.torrents["b" * 40] = Download(progress=0.4)
+    downloads.torrents["c" * 40] = Download(progress=1.0)
+
+    in_flight = reads.queue(_actor(ALICE)).in_flight
+
+    assert [card.episode for card in in_flight] == [1, 2, 3, 4]
+    assert _rung(in_flight[0].ladder, LadderRung.SEARCHED).state is StageState.NOW
+    assert [_rung(card.ladder, LadderRung.DOWNLOADING).state for card in in_flight[1:]] == [
+        StageState.NOW,
+        StageState.DONE,
+        StageState.PENDING,
+    ]
+
+
+def test_an_absorbed_episode_climbs_its_seasons_ladder_before_the_season_has_a_tunnel(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """The season downloading, no tunnel yet: the episode shows the season's ladder and points to no journey."""
+    acquisitions.add(_acquisition(10, ALICE, kind=TunnelKind.SEASON, episode=None, grabbed_hash="c" * 40))
+    acquisitions.add(_acquisition(11, ALICE, status="absorbed", absorbed_by=10, grabbed_hash=None, grabbed_at=None))
+    downloads.torrents["c" * 40] = Download(progress=0.5)
+
+    in_flight = reads.queue(_actor(ALICE)).in_flight
+    episode = _only([card for card in in_flight if card.episode == 5])
+    season = _only([card for card in in_flight if card.kind is TunnelKind.SEASON])
+
+    assert episode.absorbed_by is None
+    assert episode.ladder == season.ladder
+    assert _rung(episode.ladder, LadderRung.DOWNLOADING).state is StageState.NOW
+
+
+def test_a_staged_torrent_no_tunnel_carries_reads_its_acquisition(
+    reads: CardReads, acquisitions: FakeAcquisitions, folders: FakeFolders
+) -> None:
+    """A torrent's folder waiting for its tunnel: its acquisition's asker and rungs, or the owner for a direct add."""
+    acquisitions.add(_acquisition(1, ALICE))
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", info_hash="a" * 40, wanted_id=1))
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Direct", info_hash="b" * 40))
+
+    asked = _only(reads.staging(_actor(ALICE)).moving)
+    direct = _only(reads.staging(_actor(OWNER)).moving)
+
+    assert asked.title == "Silo"
+    assert not asked.dropped_by_hand
+    assert [stage.state for stage in asked.ladder[:4]] == [StageState.DONE] * 4
+    assert [stage.at for stage in asked.ladder[:3]] == [10, 20, 30]
+    assert direct.requesters == (CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),)
+    assert not direct.dropped_by_hand
