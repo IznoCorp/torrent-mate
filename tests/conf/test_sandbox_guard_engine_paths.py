@@ -258,6 +258,18 @@ def test_run_cleanup_refuses_an_unmarked_staging_tree(
     assert (preprod.movies / "Empty Folder").exists()
 
 
+def test_cleanup_item_refuses_a_folder_outside_preprod(
+    preprod: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The per-item cleanup a tunnel calls removes no empty directory when its folder is not under a marked root."""
+    from personalscraper.process.run import cleanup_item
+
+    _staging(monkeypatch)
+    with pytest.raises(SandboxGuardError):
+        cleanup_item(preprod.movies, config=preprod.config, event_bus=EventBus())
+    assert (preprod.movies / "Empty Folder").exists()
+
+
 def test_run_cleanup_is_unchanged_outside_staging(preprod: SimpleNamespace) -> None:
     """Environment unset: the same cleanup removes the empty directory."""
     from personalscraper.process.run import run_cleanup
@@ -276,6 +288,20 @@ def test_run_scrape_refuses_an_unmarked_staging_tree(preprod: SimpleNamespace, m
     _staging(monkeypatch)
     with pytest.raises(SandboxGuardError):
         run_scrape(MagicMock(), preprod.config, event_bus=EventBus(), registry=MagicMock())
+    assert sorted(p.name for p in preprod.media.iterdir()) == [JUNK_NAME]
+
+
+def test_scrape_item_refuses_a_folder_outside_preprod(
+    preprod: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The per-item scrape a tunnel calls scrapes nothing when its folder is not under a marked root."""
+    from personalscraper.scraper.run import ScrapeContext, scrape_item
+
+    scraper = MagicMock()
+    _staging(monkeypatch)
+    with pytest.raises(SandboxGuardError):
+        scrape_item(preprod.media, ScrapeContext(scraper=scraper, config=preprod.config, event_bus=EventBus()))
+    scraper.scrape_movie_folder.assert_not_called()
     assert sorted(p.name for p in preprod.media.iterdir()) == [JUNK_NAME]
 
 

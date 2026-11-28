@@ -14,6 +14,7 @@ from personalscraper.conf.staging import find_by_file_type, folder_name
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
+from personalscraper.enforce._items import media_folders
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.nfo_utils import is_nfo_complete
@@ -59,6 +60,7 @@ def validate_structure(
     dry_run: bool = False,
     *,
     bus: EventBus,
+    item: Path | None = None,
 ) -> list[StructureResult]:
     """Validate and fix directory structure for all staging items.
 
@@ -77,6 +79,8 @@ def validate_structure(
         dry_run: When ``True``, report planned fixes without modifying
             the filesystem.
         bus: Required in-process EventBus for the per-item ``started`` events.
+        item: One medium folder to validate alone; ``None`` (default) validates
+            every media directory of both categories.
 
     Returns:
         One :class:`StructureResult` per media directory scanned.
@@ -92,18 +96,16 @@ def validate_structure(
     if movies_dir.exists():
         # Sandbox guard (a no-op in prod): validation repairs and purges under each category dir.
         assert_all_within_sandbox(config, movies_dir)
-        for folder in sorted(movies_dir.iterdir()):
-            if folder.is_dir() and not folder.name.startswith("."):
-                bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
-                results.append(_validate_movie(folder, dry_run))
+        for folder in media_folders(movies_dir, item):
+            bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
+            results.append(_validate_movie(folder, dry_run))
 
     tvshows_dir = staging / folder_name(find_by_file_type(config, FileType.TVSHOW))
     if tvshows_dir.exists():
         assert_all_within_sandbox(config, tvshows_dir)
-        for folder in sorted(tvshows_dir.iterdir()):
-            if folder.is_dir() and not folder.name.startswith("."):
-                bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
-                results.append(_validate_tvshow(folder, dry_run))
+        for folder in media_folders(tvshows_dir, item):
+            bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
+            results.append(_validate_tvshow(folder, dry_run))
 
     return results
 
