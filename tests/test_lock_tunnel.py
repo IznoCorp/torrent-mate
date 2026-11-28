@@ -1,0 +1,201 @@
+"""Tests for the per-item tunnel lock and the per-disk dispatch lock (K4b P6).
+
+The tunnel lock is of the scrape-resolve family: one ``<sha1(staging_path)>.lock`` per staging
+item under ``<data_dir>/locks/tunnel/``, claimed first and then checked against
+``pipeline.lock``, and :func:`acquire_pipeline_lock` backs off from a live one as it does from
+a live resolve. The real lock files are written on disk:
+
+* a *live* pid = the current process pid (``os.getpid()``) — ``os.kill(pid, 0)`` succeeds.
+* a *dead* pid = ``999999999`` (the ``tests/test_lock.py`` convention) — the lock is stale.
+
+The per-disk dispatch lock is a blocking flock on ``<data_dir>/locks/disk/<disk_id>.lock``: two
+holders on one disk serialise, holders on two disks run side by side.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+from pathlib import Path
+
+from personalscraper.lock import (
+    acquire_pipeline_lock,
+    acquire_tunnel_lock,
+    any_tunnel_active,
+    dispatch_disk_lock,
+    release_tunnel_lock,
+    scrape_locks_dir_for,
+    tunnel_locks_dir_for,
+)
+
+#: A pid that is guaranteed not to belong to any live process.
+_DEAD_PID = "999999999"
+
+#: How long a test waits for a thread to reach a point it must reach.
+_REACH_S = 5.0
+
+#: How long a test watches a thread that must NOT get through.
+_BLOCKED_S = 0.3
+
+
+# ---------------------------------------------------------------------------
+# The tunnel lock against pipeline.lock
+# ---------------------------------------------------------------------------
+
+
+def test_tunnel_locks_dir_for_computes_path(tmp_path: Path) -> None:
+    """The tunnel locks live beside the scrape locks, under ``<data_dir>/locks/tunnel/``."""
+    result = tunnel_locks_dir_for(tmp_path)
+
+    assert result == tmp_path / "locks" / "tunnel"
+    assert result.parent == scrape_locks_dir_for(tmp_path).parent
+    assert not result.exists()
+
+
+def test_pipeline_lock_backs_off_when_a_tunnel_lock_is_live(tmp_path: Path) -> None:
+    """A live tunnel lock makes ``acquire_pipeline_lock`` refuse, and leave no ``pipeline.lock``."""
+    pipeline_lock = tmp_path / "pipeline.lock"
+    tunnel_dir = tunnel_locks_dir_for(tmp_path)
+    tunnel_dir.mkdir(parents=True)
+    (tunnel_dir / "abc123.lock").write_text(str(os.getpid()))
+
+    assert acquire_pipeline_lock(pipeline_lock, scrape_locks_dir_for(tmp_path)) is False
+    assert not pipeline_lock.exists()
+
+
+def test_pipeline_lock_is_taken_over_a_stale_tunnel_lock(tmp_path: Path) -> None:
+    """A tunnel lock left by a dead worker does not block the pipeline."""
+    pipeline_lock = tmp_path / "pipeline.lock"
+    tunnel_dir = tunnel_locks_dir_for(tmp_path)
+    tunnel_dir.mkdir(parents=True)
+    (tunnel_dir / "dead.lock").write_text(_DEAD_PID)
+
+    assert acquire_pipeline_lock(pipeline_lock, scrape_locks_dir_for(tmp_path)) is True
+    assert pipeline_lock.read_text().strip() == str(os.getpid())
+
+
+def test_a_stale_tunnel_lock_is_reclaimed(tmp_path: Path) -> None:
+    """A dead worker's lock on the same staging item is reclaimed by the next tunnel."""
+    pipeline_lock = tmp_path / "pipeline.lock"
+    tunnel_dir = tunnel_locks_dir_for(tmp_path)
+    staging_path = tmp_path / "staging" / "Dune (2021)"
+    first = acquire_tunnel_lock(staging_path, pipeline_lock, tunnel_dir)
+    assert first is not None
+    first.write_text(_DEAD_PID)
+
+    second = acquire_tunnel_lock(staging_path, pipeline_lock, tunnel_dir)
+
+    assert second == first
+    assert second.read_text().strip() == str(os.getpid())
+
+
+def test_a_tunnel_lock_is_refused_while_pipeline_lock_is_held(tmp_path: Path) -> None:
+    """Claim first, then check: a live ``pipeline.lock`` refuses the tunnel and leaves no item lock."""
+    pipeline_lock = tmp_path / "pipeline.lock"
+    pipeline_lock.write_text(str(os.getpid()))
+    tunnel_dir = tunnel_locks_dir_for(tmp_path)
+
+    assert acquire_tunnel_lock(tmp_path / "item-a", pipeline_lock, tunnel_dir) is None
+    assert list(tunnel_dir.glob("*.lock")) == []
+
+
+def test_two_items_lock_side_by_side_and_one_item_once(tmp_path: Path) -> None:
+    """Two staging items take two locks; a second lock on the same item is refused."""
+    pipeline_lock = tmp_path / "pipeline.lock"
+    tunnel_dir = tunnel_locks_dir_for(tmp_path)
+
+    lock_a = acquire_tunnel_lock(tmp_path / "item-a", pipeline_lock, tunnel_dir)
+    lock_b = acquire_tunnel_lock(tmp_path / "item-b", pipeline_lock, tunnel_dir)
+
+    assert lock_a is not None
+    assert lock_b is not None
+    assert lock_a != lock_b
+    assert acquire_tunnel_lock(tmp_path / "item-a", pipeline_lock, tunnel_dir) is None
+    assert any_tunnel_active(tunnel_dir) is True
+
+
+def test_a_released_tunnel_lock_lets_the_pipeline_in(tmp_path: Path) -> None:
+    """Once the tunnel releases its item, ``acquire_pipeline_lock`` succeeds."""
+    pipeline_lock = tmp_path / "pipeline.lock"
+    tunnel_dir = tunnel_locks_dir_for(tmp_path)
+    item_lock = acquire_tunnel_lock(tmp_path / "item-a", pipeline_lock, tunnel_dir)
+    assert item_lock is not None
+
+    release_tunnel_lock(item_lock)
+
+    assert not item_lock.exists()
+    assert any_tunnel_active(tunnel_dir) is False
+    assert acquire_pipeline_lock(pipeline_lock, scrape_locks_dir_for(tmp_path)) is True
+
+
+def test_any_tunnel_active_on_a_missing_dir_is_false(tmp_path: Path) -> None:
+    """No tunnel ever ran: the directory is absent and nothing is active."""
+    assert any_tunnel_active(tunnel_locks_dir_for(tmp_path)) is False
+
+
+# ---------------------------------------------------------------------------
+# The per-disk dispatch lock
+# ---------------------------------------------------------------------------
+
+
+class _Holder(threading.Thread):
+    """A thread that takes ``dispatch_disk_lock`` on one disk and keeps it until told to go."""
+
+    def __init__(self, disk_id: str, data_dir: Path) -> None:
+        """Prepare the holder.
+
+        Args:
+            disk_id: The disk to lock.
+            data_dir: The pipeline data directory.
+        """
+        super().__init__(daemon=True)
+        self._disk_id = disk_id
+        self._data_dir = data_dir
+        self.inside = threading.Event()
+        self.leave = threading.Event()
+
+    def run(self) -> None:
+        """Take the lock, signal it, wait to be told to leave, release it."""
+        with dispatch_disk_lock(self._disk_id, self._data_dir):
+            self.inside.set()
+            self.leave.wait(_REACH_S)
+
+
+def test_the_disk_lock_lives_under_the_data_dir(tmp_path: Path) -> None:
+    """The lock file is ``<data_dir>/locks/disk/<disk_id>.lock``."""
+    with dispatch_disk_lock("disk1", tmp_path):
+        assert (tmp_path / "locks" / "disk" / "disk1.lock").exists()
+
+
+def test_two_holders_on_one_disk_serialise(tmp_path: Path) -> None:
+    """The second holder of a disk waits until the first leaves, then gets in."""
+    first = _Holder("disk1", tmp_path)
+    second = _Holder("disk1", tmp_path)
+    first.start()
+    assert first.inside.wait(_REACH_S)
+
+    second.start()
+    assert not second.inside.wait(_BLOCKED_S)
+
+    first.leave.set()
+    assert second.inside.wait(_REACH_S)
+    second.leave.set()
+    first.join(_REACH_S)
+    second.join(_REACH_S)
+
+
+def test_holders_on_two_disks_do_not_wait_for_each_other(tmp_path: Path) -> None:
+    """A holder of disk2 gets in while disk1 is held."""
+    first = _Holder("disk1", tmp_path)
+    other = _Holder("disk2", tmp_path)
+    first.start()
+    assert first.inside.wait(_REACH_S)
+
+    other.start()
+    assert other.inside.wait(_REACH_S)
+    assert not first.leave.is_set()
+
+    first.leave.set()
+    other.leave.set()
+    first.join(_REACH_S)
+    other.join(_REACH_S)
