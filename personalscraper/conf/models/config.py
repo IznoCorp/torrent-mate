@@ -27,6 +27,7 @@ from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.fuzzy import FuzzyMatchConfig
 from personalscraper.conf.models.indexer import IndexerConfig
 from personalscraper.conf.models.paths import PathConfig
+from personalscraper.conf.models.pipeline import PipelineConfig
 from personalscraper.conf.models.preferences import LibraryPrefs
 from personalscraper.conf.models.providers import ProvidersConfig
 from personalscraper.conf.models.scraper import (
@@ -76,6 +77,7 @@ class Config(_StrictModel):
         watch: Watcher daemon configuration (watch-seed feature).
             Disabled by default (enabled=False).
         web: TorrentMate web UI server configuration (tm-shell feature).
+        pipeline: The pipeline's tunnels (K4b). Off by default (tunnels.enabled=False).
     """
 
     config_version: int = Field(default=1, description="Schéma version pour migration future.")
@@ -126,6 +128,7 @@ class Config(_StrictModel):
     cross_seed: CrossSeedConfig = Field(default_factory=CrossSeedConfig)
     watch: WatchConfig = Field(default_factory=WatchConfig)
     web: WebConfig = Field(default_factory=WebConfig)
+    pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
 
     metadata: MetadataConfig = Field(default_factory=MetadataConfig)
     torrent: TorrentConfig = Field(default_factory=TorrentConfig)
