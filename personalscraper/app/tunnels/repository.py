@@ -294,6 +294,16 @@ class TunnelRepository:
         return self._tunnel(row)
 
     @serialised
+    def listed(self) -> list[Tunnel]:
+        """Read every tunnel, whatever its state: the card reads' one walk (DESIGN § 2.9).
+
+        Returns:
+            The tunnels, the oldest opened first.
+        """
+        rows = self._conn.execute(f"{_SELECT} ORDER BY created_at, rowid").fetchall()
+        return [tunnel for tunnel in (self._tunnel(row) for row in rows) if tunnel is not None]
+
+    @serialised
     def save(self, tunnel: Tunnel) -> None:
         """Write a tunnel as it now is: its row, its rungs and its lifted blocks, in one transaction.
 
@@ -376,6 +386,23 @@ class TunnelRepository:
             (unit.media_key, unit.season, unit.episode),
         ).fetchone()
         return None if row is None else _filed(row)
+
+    @serialised
+    def filed_of(self, media_key: str) -> list[FiledRelease]:
+        """Read the release in place for every filed unit of one medium.
+
+        Args:
+            media_key: The medium's ``AcquisitionKey`` wire form.
+
+        Returns:
+            Its records, by season then episode; empty when no tunnel filed any of it.
+        """
+        rows = self._conn.execute(
+            "SELECT media_key, season, episode, tunnel_id, info_hash, release_name, chosen_at, filed_at"
+            " FROM filed_release WHERE media_key = ? ORDER BY season, episode",
+            (media_key,),
+        ).fetchall()
+        return [_filed(row) for row in rows]
 
     @serialised
     def record_filed(self, release: FiledRelease) -> None:

@@ -261,3 +261,25 @@ def test_a_filed_unit_reads_back_and_a_later_filing_replaces_it(repository: Tunn
 
     assert repository.filed(film) == later
     assert repository.filed(FilingUnit("show:tvdb:2", season=1)) is None
+
+
+def test_listed_reads_every_tunnel_oldest_first(repository: TunnelRepository) -> None:
+    """``listed`` reads every tunnel, whatever its state, by its opening: the card reads' one walk."""
+    repository.save(Tunnel(id=TunnelId("t-late"), created_at=300, updated_at=300, state=TunnelState.DONE))
+    repository.save(_blocked_tunnel("t-early"))
+
+    assert [tunnel.id for tunnel in repository.listed()] == ["t-early", "t-late"]
+    assert repository.listed()[0] == _blocked_tunnel("t-early")
+
+
+def test_filed_of_reads_every_unit_of_a_medium(repository: TunnelRepository) -> None:
+    """``filed_of`` reads the records of one medium, every season and episode, by season then episode."""
+    repository.save(_blocked_tunnel("t-1"))
+    later = FiledRelease(FilingUnit("show:tvdb:2", 1, 4), TunnelId("t-1"), "a" * 40, "Show.S01E04", 50, 60)
+    earlier = FiledRelease(FilingUnit("show:tvdb:2", 1, 3), TunnelId("t-1"), "a" * 40, "Show.S01E03", 50, 60)
+    elsewhere = FiledRelease(FilingUnit("movie:tmdb:1"), TunnelId("t-1"), "a" * 40, "Film.1080p", 50, 60)
+    for release in (later, earlier, elsewhere):
+        repository.record_filed(release)
+
+    assert repository.filed_of("show:tvdb:2") == [earlier, later]
+    assert repository.filed_of("show:tvdb:9") == []
