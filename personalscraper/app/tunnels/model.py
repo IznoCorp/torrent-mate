@@ -335,15 +335,18 @@ class Tunnel:
         self.updated_at = now
 
     def done(self, now: int) -> None:
-        """End the tunnel: its last rung passed.
+        """End the tunnel: its last rung passed, or its medium found filed by hand (DESIGN § 2.6).
+
+        A running tunnel leaves its stay done. A queued or blocked one has no stay open: like
+        ``close``, a block it was under stays named on it.
 
         Args:
             now: When.
 
         Raises:
-            IllegalMove: The tunnel is not running.
+            IllegalMove: The tunnel is already closed or done.
         """
-        self._require("done", TunnelState.RUNNING)
+        self._require("done", TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED)
         self._leave(RungState.DONE, now)
         self.state = TunnelState.DONE
         self.updated_at = now

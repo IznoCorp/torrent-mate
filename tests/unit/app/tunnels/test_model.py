@@ -211,6 +211,24 @@ class TestLegalMoves:
         assert tunnel.updated_at == 130
         assert tunnel.rungs == [RungEntry(Rung.PLEX, RungState.DONE, 110, 130)]
 
+    def test_a_queued_tunnel_filed_by_hand_is_done(self) -> None:
+        """``done`` from queued (DESIGN § 2.6): no stay was open, none is added."""
+        tunnel = _queued()
+        tunnel.done(200)
+        assert tunnel.state is TunnelState.DONE
+        assert tunnel.updated_at == 200
+        assert tunnel.rungs == []
+
+    def test_a_blocked_tunnel_filed_by_hand_is_done_and_keeps_its_block(self) -> None:
+        """``done`` from blocked (DESIGN § 2.6): the blocked stay as it stood, the block named."""
+        tunnel = _blocked()
+        tunnel.done(200)
+        assert tunnel.state is TunnelState.DONE
+        assert tunnel.updated_at == 200
+        assert tunnel.rungs == [RungEntry(Rung.SORT, RungState.BLOCKED, 110, 120)]
+        assert tunnel.block_reason is BlockReason.INSUFFICIENT_SPACE
+        assert tunnel.blocked_since == 120
+
 
 class TestIllegalMoves:
     """Every move a state does not allow raises :class:`IllegalMove` and changes nothing."""
@@ -220,11 +238,9 @@ class TestIllegalMoves:
         [
             (_queued, lambda t: t.block(BlockReason.STEP_ERROR, {}, 200)),
             (_queued, lambda t: t.resume(200)),
-            (_queued, lambda t: t.done(200)),
             (_running, lambda t: t.resume(200)),
             (_blocked, lambda t: t.advance(Rung.CLEAN, 200)),
             (_blocked, lambda t: t.block(BlockReason.STEP_ERROR, {}, 200)),
-            (_blocked, lambda t: t.done(200)),
             (_closed, lambda t: t.advance(Rung.INGEST, 200)),
             (_closed, lambda t: t.block(BlockReason.STEP_ERROR, {}, 200)),
             (_closed, lambda t: t.resume(200)),
@@ -239,11 +255,9 @@ class TestIllegalMoves:
         ids=[
             "queued-block",
             "queued-resume",
-            "queued-done",
             "running-resume",
             "blocked-advance",
             "blocked-block",
-            "blocked-done",
             "closed-advance",
             "closed-block",
             "closed-resume",
