@@ -42,27 +42,36 @@ class RunKind(StrEnum):
     PIPELINE = "pipeline"
     RESCRAPE = "rescrape"
     ACQUISITION = "acquisition"
+    TUNNEL = "tunnel"
 
     @property
     def lane(self) -> Lane:
         """The lane the supervisor admits this kind in.
 
         Returns:
-            :attr:`Lane.ACQUISITION` for an acquisition pass, :attr:`Lane.PIPELINE` for the rest.
+            :attr:`Lane.ACQUISITION` for an acquisition pass, :attr:`Lane.TUNNEL` for a tunnel,
+            :attr:`Lane.PIPELINE` for the rest.
         """
-        return Lane.ACQUISITION if self is RunKind.ACQUISITION else Lane.PIPELINE
+        if self is RunKind.ACQUISITION:
+            return Lane.ACQUISITION
+        if self is RunKind.TUNNEL:
+            return Lane.TUNNEL
+        return Lane.PIPELINE
 
 
 class Lane(StrEnum):
-    """One queue the supervisor admits from: at most one request runs per lane (DESIGN O-5 A).
+    """One queue the supervisor admits from (DESIGN O-5 A; K4b DESIGN § 2.3).
 
-    The pipeline lane holds the runs and the rescrapes, which take ``pipeline.lock``. The acquisition
-    lane holds the detect, prime, search and grab passes, which take none: a grab never waits behind a
-    whole run, nor a run behind a grab.
+    The pipeline lane holds the runs and the rescrapes, which take ``pipeline.lock``: one at a time.
+    The acquisition lane holds the detect, prime, search and grab passes, which take none: one at a
+    time, beside the pipeline's, so a grab never waits behind a whole run, nor a run behind a grab.
+    The tunnel lane holds the tunnels, each under its own tunnel lock: up to
+    ``pipeline.tunnels.max_parallel`` at once, never beside a pipeline-lane request.
     """
 
     PIPELINE = "pipeline"
     ACQUISITION = "acquisition"
+    TUNNEL = "tunnel"
 
     @property
     def kinds(self) -> tuple[RunKind, ...]:
@@ -81,6 +90,30 @@ class JobKind(StrEnum):
     PRIME = "prime"
     SEARCH = "search"
     GRAB = "grab"
+
+
+class TunnelAction(StrEnum):
+    """What a tunnel request asks of its tunnel."""
+
+    #: Climb from the tunnel's first rung (or the one it was left on).
+    START = "start"
+    #: Climb on from the rung its block was lifted on.
+    RESUME = "resume"
+    #: Climb back from the scrape.
+    RESCRAPE = "rescrape"
+
+
+@dataclass(frozen=True)
+class TunnelJob:
+    """What a tunnel request is asked to run: one tunnel, from where its action says.
+
+    Attributes:
+        action: Start, resume or rescrape.
+        tunnel_id: The tunnel (its opaque id, ``app.tunnels.model.TunnelId``).
+    """
+
+    action: TunnelAction
+    tunnel_id: str
 
 
 class RunTrigger(StrEnum):
@@ -189,11 +222,11 @@ class AcquisitionJob:
             raise ValueError("a release handle names a release on one wanted row: it needs a wanted_id")
 
 
-def _canonical(options: RunOptions | AcquisitionJob) -> str:
+def _canonical(options: RunOptions | AcquisitionJob | TunnelJob) -> str:
     """The canonical text of what a request asks: sorted keys, so two equal asks have equal text.
 
     Args:
-        options: The run's flags or the acquisition job.
+        options: The run's flags, the acquisition job or the tunnel job.
 
     Returns:
         Its JSON.
@@ -211,7 +244,7 @@ class RunRequest:
 
     Attributes:
         uid: Its key.
-        kind: A pipeline run, an item rescrape or an acquisition pass.
+        kind: A pipeline run, an item rescrape, an acquisition pass or a tunnel.
         trigger: Who asked.
         options_json: What was asked, canonical (sorted keys): two equal asks have equal text.
         asked_by: The account that asked.
@@ -252,7 +285,7 @@ class RunRequest:
         cls,
         kind: RunKind,
         trigger: RunTrigger,
-        options: RunOptions | AcquisitionJob,
+        options: RunOptions | AcquisitionJob | TunnelJob,
         asked_by: AccountId,
         now: float,
         uid: RunUid | None = None,
@@ -260,10 +293,10 @@ class RunRequest:
         """Make a new request, queued.
 
         Args:
-            kind: A pipeline run, an item rescrape or an acquisition pass.
+            kind: A pipeline run, an item rescrape, an acquisition pass or a tunnel.
             trigger: Who asks.
             options: What the run is asked to do: an :class:`AcquisitionJob` for an acquisition pass,
-                :class:`RunOptions` for the others.
+                a :class:`TunnelJob` for a tunnel, :class:`RunOptions` for the others.
             asked_by: The account that asks.
             now: The epoch of the ask.
             uid: The request's key when the caller already minted one (it is kept); ``None`` for a new one.
@@ -274,7 +307,8 @@ class RunRequest:
         Raises:
             ValueError: If *options* is not the kind of options *kind* takes.
         """
-        if isinstance(options, AcquisitionJob) is not (kind is RunKind.ACQUISITION):
+        expected = {RunKind.ACQUISITION: AcquisitionJob, RunKind.TUNNEL: TunnelJob}.get(kind, RunOptions)
+        if type(options) is not expected:
             raise ValueError(f"a {kind} request cannot carry {type(options).__name__}")
         return cls(
             uid=RunUid(uuid.uuid4().hex) if uid is None else uid,
@@ -290,10 +324,11 @@ class RunRequest:
         """What a pipeline run or a rescrape was asked, parsed back from its canonical text.
 
         Raises:
-            RunRequestStateError: If this is an acquisition request, which carries a :attr:`job`.
+            RunRequestStateError: If this is an acquisition request, which carries a :attr:`job`, or a
+                tunnel, which carries a :attr:`tunnel_job`.
         """
-        if self.kind is RunKind.ACQUISITION:
-            raise RunRequestStateError(f"request {self.uid} is an acquisition pass: it carries a job, not options")
+        if self.kind in (RunKind.ACQUISITION, RunKind.TUNNEL):
+            raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries a job, not options")
         data = json.loads(self.options_json)
         if data["item_id"] is not None:
             data["item_id"] = ItemId(data["item_id"])
@@ -311,13 +346,27 @@ class RunRequest:
         data = json.loads(self.options_json)
         return AcquisitionJob(kind=JobKind(data["kind"]), **{k: v for k, v in data.items() if k != "kind"})
 
+    @property
+    def tunnel_job(self) -> TunnelJob:
+        """What a tunnel request was asked, parsed back from its canonical text.
+
+        Raises:
+            RunRequestStateError: If this is not a tunnel request.
+        """
+        if self.kind is not RunKind.TUNNEL:
+            raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries no tunnel job")
+        data = json.loads(self.options_json)
+        return TunnelJob(action=TunnelAction(data["action"]), tunnel_id=str(data["tunnel_id"]))
+
     def joins(self, other: RunRequest) -> bool:
         """Whether this ask is answered by *other*, a request already in the queue.
 
         A pipeline run sweeps the whole staging, so an ask equal in kind and options to a request
         still queued joins it; a running one does not absorb it (new arrivals may have come). An
         acquisition pass follows the same rule (a running pass has already read the queue it works
-        on). A rescrape joins a queued or a running request of the same item. Never a refusal: an ask
+        on). A rescrape joins a queued or a running request of the same item; a tunnel ask, whatever
+        its action, a queued or a running request of the same tunnel (the tunnel's state is in
+        ``app.db``: the request that runs it reads it as the ask left it). Never a refusal: an ask
         that does not join is queued.
 
         Args:
@@ -328,6 +377,11 @@ class RunRequest:
         """
         if self.kind is not other.kind:
             return False
+        if self.kind is RunKind.TUNNEL:
+            return other.tunnel_job.tunnel_id == self.tunnel_job.tunnel_id and other.state in (
+                RequestState.QUEUED,
+                RequestState.RUNNING,
+            )
         if self.kind is RunKind.RESCRAPE:
             item_id = self.options.item_id
             return (

@@ -7,12 +7,17 @@ One loop, two cadences (:meth:`Supervisor.run`):
   this process started), is gone (an adopted worker's pid no longer runs) or went silent (a stale
   heartbeat): the outcome of its ``pipeline_run`` row, else ``interrupted`` — or back to the queue
   for a gone worker that never beat and left no row (it lost ``pipeline.lock``); announce the
-  requests seen for the first time; then, in each of the two lanes (``Lane``), when nothing of that lane
-  runs, start its head — the pipeline lane's unless ``pipeline.pause`` is present or ``pipeline.lock``
-  (or a scrape-resolve lock) is held, the head then recording why it waits. The acquisition lane takes
+  requests seen for the first time; then, in each lane (``Lane``), while the lane has room, start its
+  head — the pipeline lane's unless ``pipeline.pause`` is present or ``pipeline.lock`` (or a
+  scrape-resolve lock) is held, the head then recording why it waits. The acquisition lane takes
   neither (its passes take no ``pipeline.lock``): one acquisition request runs beside the one pipeline
-  request, so a grab never waits behind a whole run. The admission is saved BEFORE the worker is started, so a crash in
-  between leaves a running request that goes stale, never a worker on a queued one.
+  request, so a grab never waits behind a whole run. The tunnel lane (K4b) admits up to
+  ``pipeline.tunnels.max_parallel`` tunnels, and none while ``pipeline.tunnels.enabled`` is false; it
+  pauses and waits on ``pipeline.lock`` as the pipeline lane does, and the two lanes exclude each
+  other: no tunnel starts while a pipeline-lane request waits or runs (O-13 A: the waiting one runs
+  once the running tunnels end), and no pipeline-lane request starts while a tunnel runs (its worker
+  would lose ``pipeline.lock`` to the tunnel's lock). The admission is saved BEFORE the worker is
+  started, so a crash in between leaves a running request that goes stale, never a worker on a queued one.
 - **The watcher**, every ``watch.poll_interval_s`` (:meth:`Supervisor.tick_watcher`): today's poll and
   decision engine, unchanged, behind the :class:`WatcherHalf` port; a ``FIRE_RUN`` becomes an ask of
   the run service instead of a spawned ``run``, and the input's « pipeline lock held » becomes « a
@@ -253,7 +258,7 @@ def _settlement_of(code: int) -> Settlement:
 
 
 class Supervisor:
-    """Holds the lease, admits the queue one request at a time, settles its workers, and watches."""
+    """Holds the lease, admits each lane within its bound, settles its workers, and watches."""
 
     def __init__(
         self,
@@ -560,8 +565,9 @@ class Supervisor:
                 self._settle(request, Settlement.INTERRUPTED, now, exit_code=None)
             return
         self._unreadable_reads.pop(request.uid, None)
-        # Only a lane that takes ``pipeline.lock`` can lose it: an acquisition worker that vanished
-        # unseen may have run (its passes write as they go), so it is settled, never run a second time.
+        # Only a lane that takes a lock can lose it (``pipeline.lock``, or a tunnel's own lock): an
+        # acquisition worker that vanished unseen may have run (its passes write as they go), so it is
+        # settled, never run a second time. A tunnel run again resumes from its persisted rung.
         if (
             gone
             and outcome is None
@@ -644,16 +650,33 @@ class Supervisor:
         self._unreadable_reads = {uid: count for uid, count in self._unreadable_reads.items() if uid in live}
 
     def _admit(self, now: float) -> None:
-        """Admit each lane: start its head when nothing of the lane runs and nothing blocks it.
+        """Admit each lane: start its heads while the lane has room and nothing blocks it.
 
         Args:
             now: The tick's epoch.
         """
         for lane in Lane:
+            if lane is Lane.TUNNEL and not self._config.pipeline.tunnels.enabled:
+                # Tunnels off (production's default): the lane admits nothing; nothing asks one either.
+                continue
             self._admit_lane(lane, now)
 
+    def _room(self, lane: Lane) -> int:
+        """How many requests of *lane* may run at once.
+
+        Args:
+            lane: The lane.
+
+        Returns:
+            ``pipeline.tunnels.max_parallel`` for the tunnel lane, one for the others.
+        """
+        return self._config.pipeline.tunnels.max_parallel if lane is Lane.TUNNEL else 1
+
     def _admit_lane(self, lane: Lane, now: float) -> None:
-        """Start the head of *lane* when nothing of it runs and nothing blocks it; else record why it waits.
+        """Start the heads of *lane* while it has room and nothing blocks it; else record why they wait.
+
+        The pipeline and acquisition lanes record the reason on their head; the tunnel lane on every
+        tunnel still queued, so each card reads its wait (DESIGN § 2.3, « the others wait visibly »).
 
         Args:
             lane: The lane.
@@ -661,19 +684,19 @@ class Supervisor:
         """
         runs = self._store.runs
         head = runs.first_queued(lane)
-        if head is None:
-            return
-        if not runs.running(lane):
+        reason = WaitReason.BEHIND_RUN
+        while head is not None and len(runs.running(lane)) < self._room(lane):
             blocker = self._blocker(lane)
             if blocker is not None:
-                self._wait(head, blocker)
-                return
+                reason = blocker
+                break
             if not self._start(head, now):
                 return
             head = runs.first_queued(lane)
-            if head is None:
-                return
-        self._wait(head, WaitReason.BEHIND_RUN)
+        if head is None:
+            return
+        for waiting in runs.queued(lane) if lane is Lane.TUNNEL else (head,):
+            self._wait(waiting, reason)
 
     def _blocker(self, lane: Lane) -> WaitReason | None:
         """Why the head of *lane* may not start now, if anything stops it.
@@ -682,18 +705,38 @@ class Supervisor:
             lane: The lane.
 
         Returns:
-            ``paused`` when ``pipeline.pause`` is present; ``pipeline_lock_held`` when
-            ``pipeline.lock`` or a scrape-resolve lock is held (the worker would lose the race);
-            ``None`` otherwise, and always for the acquisition lane, which neither pauses nor locks.
+            For the pipeline and tunnel lanes: ``paused`` when ``pipeline.pause`` is present;
+            ``behind_run`` when the other of the two lanes holds a request that excludes this one
+            (a running tunnel for the pipeline lane; a pipeline-lane request queued or running for
+            the tunnel lane, O-13 A); ``pipeline_lock_held`` when ``pipeline.lock`` or a scrape-resolve
+            lock is held (the worker would lose the race); ``None`` otherwise, and always for the
+            acquisition lane, which neither pauses nor locks.
         """
         if lane is Lane.ACQUISITION:
             return None
+        if self._excluded(lane):
+            return WaitReason.BEHIND_RUN
         data_dir = self._config.paths.data_dir
         if (data_dir / "pipeline.pause").exists():
             return WaitReason.PAUSED
         if is_lock_held(data_dir / "pipeline.lock") or any_scrape_resolve_active(scrape_locks_dir_for(data_dir)):
             return WaitReason.PIPELINE_LOCK_HELD
         return None
+
+    def _excluded(self, lane: Lane) -> bool:
+        """Whether the other of the pipeline and tunnel lanes keeps *lane* from starting its head.
+
+        Args:
+            lane: The pipeline or the tunnel lane.
+
+        Returns:
+            For the pipeline lane, whether a tunnel runs; for the tunnel lane, whether a pipeline-lane
+            request runs or waits, so it runs once the running tunnels end (O-13 A).
+        """
+        runs = self._store.runs
+        if lane is Lane.PIPELINE:
+            return bool(runs.running(Lane.TUNNEL))
+        return bool(runs.running(Lane.PIPELINE)) or runs.first_queued(Lane.PIPELINE) is not None
 
     def _wait(self, request: RunRequest, reason: WaitReason) -> None:
         """Record why *request* waits, when that changed.

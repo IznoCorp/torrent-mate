@@ -1,0 +1,154 @@
+"""Unit tests for the worker's tunnel request (K4b P7, DESIGN § 2.2, § 2.3).
+
+A tunnel worker takes no ``pipeline.lock`` (N run at once): it runs the rung runner, which takes the
+tunnel's own lock. A block ends the execution with exit 0 (the request settles ``success``); a tunnel
+whose lock is taken exits :data:`LOST_LOCK_EXIT`, so the supervisor queues it again.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
+
+import pytest
+
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor import worker
+from personalscraper.app.supervisor.launcher import LOST_LOCK_EXIT
+from personalscraper.app.supervisor.model import RunKind, RunRequest, RunTrigger, TunnelAction, TunnelJob
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.steps import RungKernel
+from personalscraper.conf.models.config import Config
+from personalscraper.lock import acquire_tunnel_lock, is_lock_held, release_tunnel_lock, tunnel_locks_dir_for
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[AppStore]:
+    """A fresh ``app.db`` on ``tmp_path``.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The store.
+    """
+    app_store = AppStore(tmp_path / "app.db")
+    try:
+        yield app_store
+    finally:
+        app_store.close()
+
+
+def _running_tunnel(store: AppStore, action: TunnelAction = TunnelAction.START) -> RunRequest:
+    """Store a tunnel and its request, admitted as the supervisor would.
+
+    Args:
+        store: The store.
+        action: The request's action.
+
+    Returns:
+        The running request.
+    """
+    store.tunnels.save(Tunnel(id=TunnelId("tunnel-1"), created_at=900, updated_at=900, info_hash="a" * 40))
+    request = RunRequest.ask(
+        RunKind.TUNNEL, RunTrigger.SYSTEM, TunnelJob(action, "tunnel-1"), AccountId("account-a"), 100.0
+    )
+    store.runs.insert(request)
+    request.admit(os.getpid(), 100.0)
+    store.runs.save(request)
+    return request
+
+
+def _opener(kernels: Mapping[Rung, RungKernel]) -> worker.KernelOpener:
+    """An opener serving *kernels* whatever the configuration.
+
+    Args:
+        kernels: The fake kernels.
+
+    Returns:
+        The opener.
+    """
+
+    @contextmanager
+    def open_kernels(config: Config, settings: object) -> Iterator[Mapping[Rung, RungKernel]]:
+        yield kernels
+
+    return open_kernels  # type: ignore[return-value] — the fake ignores the settings' type
+
+
+def test_a_tunnel_runs_its_body_without_pipeline_lock(store: AppStore, test_config: Config) -> None:
+    """The tunnel body runs with ``pipeline.lock`` free: a tunnel never takes the global lock."""
+    request = _running_tunnel(store)
+    held: list[bool] = []
+
+    def body(config: Config, settings: object, req: RunRequest, app_store: AppStore) -> int:
+        held.append(is_lock_held(config.paths.data_dir / "pipeline.lock"))
+        return 0
+
+    code = worker.run_request(
+        request.uid,
+        config=test_config,
+        settings=None,  # type: ignore[arg-type] — the stub body never reads it
+        store=store,
+        bodies=worker.Bodies(tunnel=body),  # type: ignore[arg-type] — the stub ignores the settings' type
+    )
+
+    assert code == 0
+    assert held == [False]
+
+
+def test_the_tunnel_body_climbs_and_exits_zero(store: AppStore, test_config: Config) -> None:
+    """The default tunnel body runs the rung runner over the opened kernels: the tunnel ends done, exit 0."""
+    request = _running_tunnel(store)
+    ran: list[Rung] = []
+
+    def kernel_of(rung: Rung) -> RungKernel:
+        def run(tunnel: Tunnel, medium: Path | None) -> Path | None:
+            ran.append(rung)
+            return medium
+
+        return run
+
+    body = worker.tunnel_body(_opener({rung: kernel_of(rung) for rung in (Rung.INGEST, Rung.SORT)}))
+
+    code = body(test_config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
+
+    assert code == 0
+    assert ran == [Rung.INGEST, Rung.SORT]
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None and tunnel.state is TunnelState.DONE
+
+
+def test_a_block_settles_the_request_success(store: AppStore, test_config: Config) -> None:
+    """A kernel raising blocks the tunnel ``step_error`` and the worker still exits 0 (DESIGN § 2.2)."""
+    request = _running_tunnel(store)
+
+    def broken(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        raise RuntimeError("no room")
+
+    body = worker.tunnel_body(_opener({Rung.INGEST: broken}))
+
+    code = body(test_config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
+
+    assert code == 0
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None
+    assert (tunnel.state, tunnel.block_reason) == (TunnelState.BLOCKED, BlockReason.STEP_ERROR)
+
+
+def test_a_tunnel_whose_lock_is_taken_exits_lost_lock(store: AppStore, test_config: Config) -> None:
+    """Its lock live in another process: nothing runs, the worker exits ``LOST_LOCK_EXIT`` to be queued again."""
+    request = _running_tunnel(store)
+    data_dir = test_config.paths.data_dir
+    data_dir.mkdir(parents=True, exist_ok=True)
+    held = acquire_tunnel_lock(Path("tunnel-1"), data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+    assert held is not None
+    try:
+        code = worker.tunnel_body(_opener({}))(test_config, None, request, store)  # type: ignore[arg-type]
+    finally:
+        release_tunnel_lock(held)
+
+    assert code == LOST_LOCK_EXIT

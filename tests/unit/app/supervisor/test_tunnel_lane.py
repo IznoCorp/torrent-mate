@@ -1,0 +1,476 @@
+"""Unit tests for the supervisor's TUNNEL lane (K4b P7, DESIGN § 2.3).
+
+The lane admits up to ``pipeline.tunnels.max_parallel`` tunnels, the others waiting ``behind_run``; a
+pipeline-lane request waiting stops new tunnel admissions until it has run (O-13 A), and a running
+tunnel keeps the pipeline lane from starting (its worker would lose ``pipeline.lock``). With
+``tunnels.enabled`` false the lane admits nothing and the watcher half fires its batch run as today.
+One tick at a time over a ``tmp_path`` ``app.db``, a fake launcher and the test's clock.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherState
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.model import (
+    LEASE_TTL_S,
+    Lane,
+    RequestState,
+    RunKind,
+    RunOptions,
+    RunRequest,
+    RunTrigger,
+    Settlement,
+    TunnelAction,
+    TunnelJob,
+    WaitReason,
+)
+from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.supervisor.supervisor import Supervisor
+from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
+from personalscraper.core.event_bus import EventBus
+from tests.conftest import LoggedEvents
+from tests.unit.app.supervisor.fakes import FakeWatcherHalf, FakeWorkerLauncher
+
+_HOST = "host-a"
+_ADMIN = Actor.system(
+    InstanceCeiling(forbidden=frozenset(), read_only=False), account_id=AccountId("account-admin"), name="admin"
+)
+
+
+class _Clock:
+    """A clock the test moves.
+
+    Attributes:
+        now: The epoch it reads.
+    """
+
+    def __init__(self, now: float = 1000.0) -> None:
+        """Start at *now*.
+
+        Args:
+            now: The first epoch.
+        """
+        self.now = now
+
+    def __call__(self) -> float:
+        """Read it.
+
+        Returns:
+            The epoch.
+        """
+        return self.now
+
+
+class _FireOnce:
+    """A decision engine that fires one run, then idles; it records the inputs it saw.
+
+    Attributes:
+        seen: The inputs evaluated.
+    """
+
+    def __init__(self) -> None:
+        """Arm the one fire."""
+        self.seen: list[WatcherInput] = []
+        self._fired = False
+
+    def evaluate(self, inp: WatcherInput, state: WatcherState) -> WatcherOutput:
+        """Fire a ``completion`` run the first time, idle after.
+
+        Args:
+            inp: The input.
+            state: The state.
+
+        Returns:
+            The decision.
+        """
+        self.seen.append(inp)
+        if self._fired:
+            return WatcherOutput(decision=WatcherDecision.IDLE, new_state=state)
+        self._fired = True
+        return WatcherOutput(decision=WatcherDecision.FIRE_RUN, new_state=WatcherState(), run_reason="completion")
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[AppStore]:
+    """A fresh ``app.db`` on ``tmp_path``.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The store.
+    """
+    app_store = AppStore(tmp_path / "app.db")
+    try:
+        yield app_store
+    finally:
+        app_store.close()
+
+
+@pytest.fixture
+def clock() -> _Clock:
+    """The test's clock.
+
+    Returns:
+        A clock at epoch 1000.
+    """
+    return _Clock()
+
+
+@pytest.fixture
+def launcher() -> FakeWorkerLauncher:
+    """A launcher that starts nothing.
+
+    Returns:
+        The fake.
+    """
+    return FakeWorkerLauncher()
+
+
+def _with_tunnels(config: Config, *, enabled: bool = True, max_parallel: int = 2, watch: bool = False) -> Config:
+    """The configuration with the tunnels switched and bounded, and the watcher on or off.
+
+    Args:
+        config: The synthetic configuration.
+        enabled: ``pipeline.tunnels.enabled``.
+        max_parallel: ``pipeline.tunnels.max_parallel``.
+        watch: ``watch.enabled``.
+
+    Returns:
+        A copy.
+    """
+    return config.model_copy(
+        update={
+            "pipeline": PipelineConfig(tunnels=TunnelsConfig(enabled=enabled, max_parallel=max_parallel)),
+            "watch": config.watch.model_copy(update={"enabled": watch}),
+        }
+    )
+
+
+@pytest.fixture
+def tunnels_on(test_config: Config) -> Config:
+    """The synthetic configuration with the tunnels on, two at once.
+
+    Args:
+        test_config: The synthetic configuration.
+
+    Returns:
+        The copy.
+    """
+    return _with_tunnels(test_config)
+
+
+def _supervisor(
+    store: AppStore,
+    config: Config,
+    launcher: FakeWorkerLauncher,
+    clock: _Clock,
+    *,
+    pid: int = 100,
+    watcher: FakeWatcherHalf | None = None,
+    watcher_service: _FireOnce | None = None,
+) -> Supervisor:
+    """Build a supervisor over the test's store, fakes and clock; every process id is alive.
+
+    Args:
+        store: The store.
+        config: The configuration.
+        launcher: The fake launcher.
+        clock: The clock.
+        pid: Its process id.
+        watcher: The fake watcher half, or ``None``.
+        watcher_service: The decision engine, or ``None`` for the real one.
+
+    Returns:
+        The supervisor.
+    """
+    return Supervisor(
+        store=store,
+        runs=RunService(store=store, data_dir=config.paths.data_dir, clock=clock),
+        system_actor=lambda: _ADMIN,
+        event_bus=EventBus(),
+        config=config,
+        launcher=launcher,
+        watcher=watcher,
+        watcher_service=watcher_service,
+        clock=clock,
+        pid=pid,
+        host=_HOST,
+        pid_alive=lambda _pid: True,
+    )
+
+
+def _ask_tunnel(store: AppStore, clock: _Clock, tunnel_id: str) -> RunUid:
+    """Queue the start of one tunnel, as the arrivals will.
+
+    Args:
+        store: The store.
+        clock: The clock; moved one second on, so the asks keep their order.
+        tunnel_id: The tunnel.
+
+    Returns:
+        The request's uid.
+    """
+    clock.now += 1
+    request = RunRequest.ask(
+        RunKind.TUNNEL,
+        RunTrigger.SYSTEM,
+        TunnelJob(TunnelAction.START, tunnel_id),
+        AccountId("account-admin"),
+        clock.now,
+    )
+    store.runs.insert(request)
+    return request.uid
+
+
+def _ask_run(store: AppStore, config: Config, clock: _Clock) -> RunUid:
+    """Ask a pipeline run from the web.
+
+    Args:
+        store: The store.
+        config: The configuration.
+        clock: The clock; moved one second on.
+
+    Returns:
+        The request's uid.
+    """
+    clock.now += 1
+    service = RunService(store=store, data_dir=config.paths.data_dir, clock=clock)
+    return service.ask_run(_ADMIN, trigger=RunTrigger.WEB, options=RunOptions()).uid
+
+
+def _state(store: AppStore, uid: RunUid) -> tuple[RequestState, Settlement | None, WaitReason | None]:
+    """Read a request's state, settlement and wait reason.
+
+    Args:
+        store: The store.
+        uid: The request.
+
+    Returns:
+        The triple.
+    """
+    request = store.runs.get(uid)
+    assert request is not None
+    return request.state, request.settlement, request.wait_reason
+
+
+class TestTheLane:
+    """A tunnel is a kind of its own, admitted in a lane of its own."""
+
+    def test_a_tunnel_request_is_in_the_tunnel_lane(self) -> None:
+        """``RunKind.TUNNEL`` → ``Lane.TUNNEL``, the only kind there."""
+        assert RunKind.TUNNEL.lane is Lane.TUNNEL
+        assert Lane.TUNNEL.kinds == (RunKind.TUNNEL,)
+
+
+class TestAdmission:
+    """``max_parallel`` tunnels run at once; the others wait their turn, visibly."""
+
+    def test_max_parallel_two_of_four_admitted_two_behind_run(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """Four tunnels asked, ``max_parallel`` 2: the two oldest start, the two others wait ``behind_run``."""
+        uids = [_ask_tunnel(store, clock, f"tunnel-{n}") for n in range(4)]
+
+        _supervisor(store, tunnels_on, launcher, clock).tick_admission()
+
+        assert launcher.started == uids[:2]
+        assert [_state(store, uid)[0] for uid in uids[:2]] == [RequestState.RUNNING] * 2
+        assert [_state(store, uid) for uid in uids[2:]] == [(RequestState.QUEUED, None, WaitReason.BEHIND_RUN)] * 2
+
+    def test_an_ended_tunnel_lets_the_next_one_in(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """A tunnel worker that exits frees its place: the next tunnel is admitted at the same tick."""
+        uids = [_ask_tunnel(store, clock, f"tunnel-{n}") for n in range(3)]
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        supervisor.tick_admission()
+
+        launcher.exit(uids[0], 0)
+        supervisor.tick_admission()
+
+        assert _state(store, uids[0])[:2] == (RequestState.SETTLED, Settlement.SUCCESS)
+        assert launcher.started == uids
+
+    def test_a_waiting_pipeline_request_stops_new_tunnels_once_one_ends(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """O-13 A: a pipeline run asked while two tunnels run — when one ends, no third tunnel is admitted."""
+        tunnels = [_ask_tunnel(store, clock, f"tunnel-{n}") for n in range(3)]
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        supervisor.tick_admission()
+        run = _ask_run(store, tunnels_on, clock)
+
+        launcher.exit(tunnels[0], 0)
+        supervisor.tick_admission()
+
+        assert launcher.started == tunnels[:2], "a tunnel was admitted while a pipeline request waits"
+        assert _state(store, tunnels[2]) == (RequestState.QUEUED, None, WaitReason.BEHIND_RUN)
+        assert _state(store, run) == (RequestState.QUEUED, None, WaitReason.BEHIND_RUN)
+
+        launcher.exit(tunnels[1], 0)
+        supervisor.tick_admission()
+
+        assert launcher.started == [*tunnels[:2], run], "the pipeline request did not run once the tunnels drained"
+        assert _state(store, tunnels[2]) == (RequestState.QUEUED, None, WaitReason.BEHIND_RUN)
+
+        launcher.exit(run, 0)
+        supervisor.tick_admission()
+
+        assert launcher.started == [*tunnels[:2], run, tunnels[2]]
+
+    def test_a_running_tunnel_keeps_the_pipeline_lane_from_starting(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """A pipeline run asked while a tunnel runs waits ``behind_run``: its worker would lose ``pipeline.lock``."""
+        tunnel = _ask_tunnel(store, clock, "tunnel-0")
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        supervisor.tick_admission()
+        run = _ask_run(store, tunnels_on, clock)
+
+        supervisor.tick_admission()
+
+        assert launcher.started == [tunnel]
+        assert _state(store, run) == (RequestState.QUEUED, None, WaitReason.BEHIND_RUN)
+
+    def test_a_running_pipeline_request_keeps_tunnels_from_starting(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """A pipeline run admitted first: a tunnel asked after it waits until it ends."""
+        run = _ask_run(store, tunnels_on, clock)
+        tunnel = _ask_tunnel(store, clock, "tunnel-0")
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+
+        supervisor.tick_admission()
+
+        assert launcher.started == [run]
+        assert _state(store, tunnel) == (RequestState.QUEUED, None, WaitReason.BEHIND_RUN)
+
+        launcher.exit(run, 0)
+        supervisor.tick_admission()
+
+        assert launcher.started == [run, tunnel]
+
+    def test_a_held_pipeline_lock_keeps_the_tunnels_queued(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """A live foreign holder of ``pipeline.lock``: no tunnel starts, the head waits ``pipeline_lock_held``."""
+        lock = tunnels_on.paths.data_dir / "pipeline.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text(str(os.getpid()))
+        uid = _ask_tunnel(store, clock, "tunnel-0")
+
+        _supervisor(store, tunnels_on, launcher, clock).tick_admission()
+
+        assert launcher.started == []
+        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.PIPELINE_LOCK_HELD)
+
+    def test_a_pause_keeps_the_tunnels_queued(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """``pipeline.pause`` present: no tunnel starts, the head waits ``paused``."""
+        tunnels_on.paths.data_dir.mkdir(parents=True, exist_ok=True)
+        (tunnels_on.paths.data_dir / "pipeline.pause").write_text("")
+        uid = _ask_tunnel(store, clock, "tunnel-0")
+
+        _supervisor(store, tunnels_on, launcher, clock).tick_admission()
+
+        assert launcher.started == []
+        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.PAUSED)
+
+    def test_the_acquisition_lane_runs_beside_the_tunnels(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """Tunnels at their bound do not hold an acquisition pass back."""
+        from personalscraper.app.supervisor.model import AcquisitionJob, JobKind
+
+        tunnels = [_ask_tunnel(store, clock, f"tunnel-{n}") for n in range(2)]
+        clock.now += 1
+        detect = RunRequest.ask(
+            RunKind.ACQUISITION,
+            RunTrigger.SYSTEM,
+            AcquisitionJob(JobKind.DETECT),
+            AccountId("account-admin"),
+            clock.now,
+        )
+        store.runs.insert(detect)
+
+        _supervisor(store, tunnels_on, launcher, clock).tick_admission()
+
+        assert sorted(launcher.started) == sorted([*tunnels, detect.uid])
+
+
+class TestTheSwitch:
+    """``pipeline.tunnels.enabled`` false: production's batch path, untouched."""
+
+    def test_disabled_the_lane_admits_nothing_and_the_watcher_fires_its_batch_run(
+        self, store: AppStore, test_config: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """Tunnels off: a queued tunnel never starts; the watcher's FIRE_RUN asks a pipeline run that starts."""
+        config = _with_tunnels(test_config, enabled=False, watch=True)
+        tunnel = _ask_tunnel(store, clock, "tunnel-0")
+        watcher = FakeWatcherHalf()
+        watcher.inputs = [
+            WatcherInput(
+                completed_hashes=frozenset({"a" * 40}),
+                ingested_hashes=frozenset(),
+                triage_skipped_hashes=frozenset(),
+                sentinel_present=False,
+                pipeline_lock_held=False,
+                now=clock.now,
+                downloading_count=0,
+            )
+        ]
+        supervisor = _supervisor(store, config, launcher, clock, watcher=watcher, watcher_service=_FireOnce())
+        supervisor.tick_admission()
+
+        supervisor.tick_watcher()
+        supervisor.tick_admission()
+
+        runs = [request for request in store.runs.running() if request.kind is RunKind.PIPELINE]
+        assert [request.trigger for request in runs] == [RunTrigger.COMPLETION]
+        assert launcher.started == [runs[0].uid]
+        assert _state(store, tunnel)[0] is RequestState.QUEUED
+
+    def test_the_default_config_has_the_tunnels_off(self, test_config: Config) -> None:
+        """The shipped default: no tunnel lane until the operator switches it on."""
+        assert test_config.pipeline.tunnels.enabled is False
+
+
+class TestRestart:
+    """A tunnel worker outlives its supervisor (K4a P7's lesson): a successor adopts it."""
+
+    def test_a_restarted_supervisor_adopts_a_running_tunnel(
+        self,
+        store: AppStore,
+        tunnels_on: Config,
+        launcher: FakeWorkerLauncher,
+        clock: _Clock,
+        logged_events: LoggedEvents,
+    ) -> None:
+        """A successor finds a running tunnel with a fresh heartbeat: no second start, it counts toward the bound."""
+        uids = [_ask_tunnel(store, clock, f"tunnel-{n}") for n in range(3)]
+        _supervisor(store, tunnels_on, launcher, clock, pid=100).tick_admission()
+        clock.now += LEASE_TTL_S + 1
+        for uid in uids[:2]:
+            store.runs.touch_heartbeat(uid, clock.now)
+        fresh = FakeWorkerLauncher(first_pid=9000)
+
+        with logged_events() as events:
+            _supervisor(store, tunnels_on, fresh, clock, pid=300).tick_admission()
+
+        assert fresh.started == [], "an adopted tunnel was started a second time, or a third went past the bound"
+        assert [_state(store, uid)[0] for uid in uids[:2]] == [RequestState.RUNNING] * 2
+        adopted = [event["uid"] for event in events if event["event"] == "supervisor.adopted"]
+        assert sorted(adopted) == sorted(uids[:2])

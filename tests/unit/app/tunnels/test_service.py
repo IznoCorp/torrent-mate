@@ -1,0 +1,294 @@
+"""Unit tests for :class:`TunnelService` — start, resume, requeue, rescrape, abandon (K4b P7, DESIGN § 2.3).
+
+Each act moves the tunnel and asks its run in one transaction; an ask for a tunnel already queued or
+running joins that request (the only « refusal » § 6 allows, answered as a join). Over a
+``tmp_path`` ``app.db`` and the test's clock.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterator
+from pathlib import Path
+
+import pytest
+
+from personalscraper.app.accounts.actor import Actor, RoleKind
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId, RoleId
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.errors import AppForbidden
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import (
+    RequestState,
+    RunKind,
+    RunTrigger,
+    Settlement,
+    TunnelAction,
+    TunnelJob,
+)
+from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.service import TunnelNotFound, TunnelService
+
+_SYSTEM = Actor.system(
+    InstanceCeiling(forbidden=frozenset(), read_only=False), account_id=AccountId("account-admin"), name="admin"
+)
+
+
+class _Requesters:
+    """Who asked for each follow."""
+
+    def __init__(self, by_follow: dict[int, Collection[str]]) -> None:
+        """Hold the table.
+
+        Args:
+            by_follow: The requesters of each follow.
+        """
+        self._by_follow = by_follow
+
+    def requesters_of(self, followed_id: int) -> Collection[str]:
+        """The accounts that asked for a follow.
+
+        Args:
+            followed_id: The follow.
+
+        Returns:
+            Its requesters.
+        """
+        return self._by_follow.get(followed_id, ())
+
+
+def _pilot(account: str, *rights: Right) -> Actor:
+    """A signed-in account holding *rights*.
+
+    Args:
+        account: Its id.
+        *rights: What it holds.
+
+    Returns:
+        The actor.
+    """
+    return Actor(
+        account_id=AccountId(account),
+        name=account,
+        role_id=RoleId("household"),
+        role_kind=RoleKind.ORDINARY,
+        role_rights=frozenset(rights),
+        ceiling=InstanceCeiling(forbidden=frozenset(), read_only=False),
+    )
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[AppStore]:
+    """A fresh ``app.db`` on ``tmp_path``.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The store.
+    """
+    app_store = AppStore(tmp_path / "app.db")
+    try:
+        yield app_store
+    finally:
+        app_store.close()
+
+
+@pytest.fixture
+def service(store: AppStore) -> TunnelService:
+    """The service over the store; follow 7 was asked by ``account-own``.
+
+    Args:
+        store: The store.
+
+    Returns:
+        The service, its clock fixed at epoch 2000.
+    """
+    return TunnelService(store=store, clock=lambda: 2000.0, requesters=_Requesters({7: ["account-own"]}))
+
+
+def _tunnel(tunnel_id: str = "tunnel-1", *, followed_id: int | None = 7) -> Tunnel:
+    """A new tunnel, queued, as an arrival opens it.
+
+    Args:
+        tunnel_id: Its id.
+        followed_id: The follow it belongs to.
+
+    Returns:
+        The tunnel.
+    """
+    return Tunnel(id=TunnelId(tunnel_id), created_at=1000, updated_at=1000, info_hash="a" * 40, followed_id=followed_id)
+
+
+def _blocked(store: AppStore, rung: Rung = Rung.SCRAPE) -> Tunnel:
+    """Store a tunnel blocked ``step_error`` on *rung*.
+
+    Args:
+        store: The store.
+        rung: Where it is blocked.
+
+    Returns:
+        The tunnel.
+    """
+    tunnel = _tunnel()
+    tunnel.advance(rung, 1100)
+    tunnel.block(BlockReason.STEP_ERROR, {"error": "boom"}, 1200)
+    store.tunnels.save(tunnel)
+    return tunnel
+
+
+def _jobs(store: AppStore) -> list[tuple[RequestState, TunnelJob]]:
+    """Every tunnel request in the queue, with its job.
+
+    Args:
+        store: The store.
+
+    Returns:
+        ``(state, job)`` per request, queued then running.
+    """
+    requests = [*store.runs.queued(), *store.runs.running()]
+    return [(request.state, request.tunnel_job) for request in requests if request.kind is RunKind.TUNNEL]
+
+
+class TestStart:
+    """An arrival opens its tunnel and asks its run."""
+
+    def test_start_saves_the_tunnel_and_asks_its_run(self, service: TunnelService, store: AppStore) -> None:
+        """The tunnel is stored queued; one tunnel request is queued for it, asked by the system."""
+        asked = service.start(_SYSTEM, _tunnel())
+
+        assert not asked.joined
+        stored = store.tunnels.get(TunnelId("tunnel-1"))
+        assert stored is not None and stored.state is TunnelState.QUEUED
+        request = store.runs.get(asked.uid)
+        assert request is not None
+        assert (request.kind, request.trigger) == (RunKind.TUNNEL, RunTrigger.SYSTEM)
+        assert request.tunnel_job == TunnelJob(TunnelAction.START, "tunnel-1")
+
+    def test_a_second_start_of_the_same_tunnel_joins_it(self, service: TunnelService, store: AppStore) -> None:
+        """Two asks for one tunnel are one request."""
+        first = service.start(_SYSTEM, _tunnel())
+        second = service.start(_SYSTEM, _tunnel())
+
+        assert second.joined and second.uid == first.uid
+        assert len(_jobs(store)) == 1
+
+    def test_an_ask_joins_a_running_request_of_its_tunnel(self, service: TunnelService, store: AppStore) -> None:
+        """A tunnel's request already running answers the next ask for it: no second request."""
+        first = service.start(_SYSTEM, _tunnel())
+        request = store.runs.get(first.uid)
+        assert request is not None
+        request.admit(4000, 2000.0)
+        store.runs.save(request)
+
+        again = service.resume(_SYSTEM, TunnelId("tunnel-1"))
+
+        assert again.joined and again.uid == first.uid
+        assert again.state == "running"
+
+
+class TestResume:
+    """A blocked tunnel is resumed: queued again on its rung, its run asked."""
+
+    def test_resume_of_a_blocked_tunnel_queues_it_and_asks_a_resume(
+        self, service: TunnelService, store: AppStore
+    ) -> None:
+        """Blocked on scrape: resumed, the tunnel is queued on scrape, its block kept among the lifted ones."""
+        _blocked(store)
+
+        asked = service.resume(_SYSTEM, TunnelId("tunnel-1"))
+
+        tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None
+        assert (tunnel.state, tunnel.rung) == (TunnelState.QUEUED, Rung.SCRAPE)
+        assert [block.reason for block in tunnel.blocks] == [BlockReason.STEP_ERROR]
+        assert not asked.joined
+        assert _jobs(store) == [(RequestState.QUEUED, TunnelJob(TunnelAction.RESUME, "tunnel-1"))]
+
+    def test_resume_of_a_queued_tunnel_joins_its_request(self, service: TunnelService, store: AppStore) -> None:
+        """A resume asked of a tunnel already queued joins it: nothing moves, no second request."""
+        first = service.start(_SYSTEM, _tunnel())
+
+        again = service.resume(_SYSTEM, TunnelId("tunnel-1"))
+
+        assert again.joined and again.uid == first.uid
+        assert len(_jobs(store)) == 1
+
+    def test_resume_of_an_ended_tunnel_is_refused(self, service: TunnelService, store: AppStore) -> None:
+        """A tunnel done has nothing left to run: the move is illegal, nothing is asked."""
+        tunnel = _tunnel()
+        tunnel.done(1500)
+        store.tunnels.save(tunnel)
+
+        with pytest.raises(IllegalMove):
+            service.resume(_SYSTEM, TunnelId("tunnel-1"))
+        assert _jobs(store) == []
+
+    def test_an_unknown_tunnel_is_not_found(self, service: TunnelService) -> None:
+        """No such tunnel: ``TunnelNotFound``."""
+        with pytest.raises(TunnelNotFound):
+            service.resume(_SYSTEM, TunnelId("nobody"))
+
+
+class TestRequeueAndRescrape:
+    """A person relaunches a tunnel error, from its rung or back from its scrape."""
+
+    def test_requeue_resumes_the_tunnel_by_hand(self, service: TunnelService, store: AppStore) -> None:
+        """A requester of the follow relaunches its tunnel: queued, a resume asked."""
+        _blocked(store)
+
+        service.requeue(_pilot("account-own", Right.ACQUISITION_PILOT_OWN), TunnelId("tunnel-1"))
+
+        assert _jobs(store) == [(RequestState.QUEUED, TunnelJob(TunnelAction.RESUME, "tunnel-1"))]
+
+    def test_rescrape_asks_a_rescrape(self, service: TunnelService, store: AppStore) -> None:
+        """A rescrape resumes the tunnel and asks its run back from the scrape."""
+        _blocked(store, Rung.VERIFY)
+
+        service.rescrape(_pilot("account-own", Right.ACQUISITION_PILOT_OWN), TunnelId("tunnel-1"))
+
+        assert _jobs(store) == [(RequestState.QUEUED, TunnelJob(TunnelAction.RESCRAPE, "tunnel-1"))]
+
+    def test_a_pilot_of_someone_else_s_follow_is_refused(self, service: TunnelService, store: AppStore) -> None:
+        """``acquisition.pilot.own`` on a follow the account did not ask for: refused, nothing moves."""
+        _blocked(store)
+
+        with pytest.raises(AppForbidden):
+            service.requeue(_pilot("account-other", Right.ACQUISITION_PILOT_OWN), TunnelId("tunnel-1"))
+
+        tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.state is TunnelState.BLOCKED
+        assert _jobs(store) == []
+
+    def test_pilot_any_relaunches_any_tunnel(self, service: TunnelService, store: AppStore) -> None:
+        """``acquisition.pilot.any`` relaunches a tunnel of a follow it did not ask for."""
+        _blocked(store)
+
+        service.requeue(_pilot("account-other", Right.ACQUISITION_PILOT_ANY), TunnelId("tunnel-1"))
+
+        assert len(_jobs(store)) == 1
+
+
+class TestAbandon:
+    """« Abandonner »: the tunnel ends, its queued run given up."""
+
+    def test_abandon_ends_the_tunnel_and_gives_up_its_queued_run(self, service: TunnelService, store: AppStore) -> None:
+        """A queued tunnel abandoned: done, and its queued request settled ``abandoned``."""
+        asked = service.start(_SYSTEM, _tunnel())
+
+        service.abandon(_SYSTEM, TunnelId("tunnel-1"))
+
+        tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.state is TunnelState.DONE
+        request = store.runs.get(asked.uid)
+        assert request is not None
+        assert (request.state, request.settlement) == (RequestState.SETTLED, Settlement.ABANDONED)
+
+    def test_a_running_tunnel_cannot_be_abandoned(self, service: TunnelService, store: AppStore) -> None:
+        """A tunnel whose worker runs is not abandoned under it: the move is refused."""
+        tunnel = _tunnel()
+        tunnel.advance(Rung.SORT, 1100)
+        store.tunnels.save(tunnel)
+
+        with pytest.raises(IllegalMove):
+            service.abandon(_SYSTEM, TunnelId("tunnel-1"))

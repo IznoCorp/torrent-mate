@@ -10,7 +10,10 @@ Under the lock it runs today's body, unchanged: a pipeline run (:func:`execute_r
 ``--no-console`` semantics) or the rescrape of one item (:func:`rescrape_item`). An acquisition request
 takes no lock (its lane is beside the pipeline's): it runs its pass in-process through the engine's
 services (:func:`run_acquisition_job`), never as a CLI step, with what the commands ran around it (the
-reconcile and reswitch, the Telegram and Redis subscribers). A heartbeat thread
+reconcile and reswitch, the Telegram and Redis subscribers). A tunnel request takes no
+``pipeline.lock`` either (N tunnels run at once): it runs the rung runner
+(:func:`~personalscraper.app.tunnels.steps.run_tunnel`), which takes the tunnel's own lock — a lock
+it cannot take exits :data:`LOST_LOCK_EXIT` too, and a block exits 0. A heartbeat thread
 writes the request's ``heartbeat_at`` meanwhile; the body knows nothing of it. The worker only
 exits: settling the request from its exit code is the supervisor's job.
 
@@ -65,6 +68,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
     from personalscraper.acquire.reconcile import ReconcileSummary
+    from personalscraper.app.tunnels.steps import RungKernels
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
 
@@ -76,6 +80,12 @@ FAILED_EXIT: Final = 1
 
 #: A body: runs one request under the lock and returns its exit code.
 Body = Callable[["Config", "Settings", RunRequest], int]
+
+#: A tunnel body: runs one tunnel request over the environment's ``app.db`` and returns its exit code.
+TunnelBody = Callable[["Config", "Settings", RunRequest, AppStore], int]
+
+#: Opens the engine's rung kernels for a tunnel's run, and closes what they hold after.
+KernelOpener = Callable[["Config", "Settings"], "AbstractContextManager[RungKernels]"]
 
 #: The ``pipeline_run`` command a rescrape is recorded under, as the CLI command always was.
 RESCRAPE_COMMAND: Final = "library-rescrape-item"
@@ -279,6 +289,57 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
     return run_acquisition
 
 
+def _open_engine_kernels(config: Config, settings: Settings) -> AbstractContextManager[RungKernels]:
+    """Open the engine's kernels over the CLI's per-invocation boundary.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+
+    Returns:
+        The kernels' context.
+    """
+    from personalscraper.app.tunnels.kernels import open_engine_kernels  # noqa: PLC0415 — the engine loads only for a tunnel
+
+    return open_engine_kernels(config, settings)
+
+
+def tunnel_body(opener: KernelOpener = _open_engine_kernels) -> TunnelBody:
+    """Make the body that runs a tunnel request through the rung runner, over the kernels *opener* opens.
+
+    Args:
+        opener: Opens the rung kernels; the engine's by default, fakes in a test.
+
+    Returns:
+        The body.
+    """
+
+    def run_tunnel_request(config: Config, settings: Settings, request: RunRequest, store: AppStore) -> int:
+        """Run *request*'s tunnel: no ``pipeline.lock``, the tunnel's own lock taken by the runner.
+
+        Args:
+            config: Loaded configuration.
+            settings: Loaded settings.
+            request: The request; its tunnel job names the tunnel and the action.
+            store: The environment's ``app.db``, where the tunnel is read and persisted.
+
+        Returns:
+            0 when the tunnel ran (done or blocked: a block settles its request ``success``) or had
+            nothing to run; :data:`LOST_LOCK_EXIT` when its lock is held, so it is queued again.
+        """
+        from personalscraper.app.tunnels.model import TunnelId  # noqa: PLC0415 — the tunnels load only for a tunnel
+        from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel  # noqa: PLC0415
+
+        job = request.tunnel_job
+        with opener(config, settings) as kernels:
+            context = TunnelRunContext(tunnels=store.tunnels, kernels=kernels, data_dir=config.paths.data_dir)
+            outcome = run_tunnel(TunnelId(job.tunnel_id), context, action=job.action)
+        log.info("worker.tunnel_ran", uid=request.uid, tunnel_id=job.tunnel_id, outcome=outcome)
+        return LOST_LOCK_EXIT if outcome is TunnelRunOutcome.LOCKED else 0
+
+    return run_tunnel_request
+
+
 @dataclass(frozen=True)
 class Bodies:
     """What the worker runs for each kind of request; today's bodies by default.
@@ -287,11 +348,13 @@ class Bodies:
         pipeline: Runs a pipeline request.
         rescrape: Runs an item rescrape request.
         acquisition: Runs an acquisition request's pass in-process.
+        tunnel: Runs a tunnel request through the rung runner.
     """
 
     pipeline: Body = field(default=_run_pipeline)
     rescrape: Body = field(default=_run_rescrape)
     acquisition: Body = field(default_factory=acquisition_body)
+    tunnel: TunnelBody = field(default_factory=tunnel_body)
 
 
 class _RequestRunRecorder:
@@ -450,7 +513,8 @@ def run_request(
 ) -> int:
     """Run request *uid*, beating its heartbeat, and return the exit code.
 
-    A pipeline run or a rescrape runs under ``pipeline.lock``; an acquisition pass runs under none.
+    A pipeline run or a rescrape runs under ``pipeline.lock``; an acquisition pass runs under none, a
+    tunnel under its own lock, taken by the rung runner.
 
     Args:
         uid: The request.
@@ -463,7 +527,7 @@ def run_request(
 
     Returns:
         The body's exit code; :data:`LOST_LOCK_EXIT` when ``pipeline.lock`` is held (nothing ran; never for
-        an acquisition request, which takes none);
+        an acquisition request, which takes none), or a tunnel's lock;
         :data:`FAILED_EXIT` when the request is unknown, not ``running`` (the supervisor saves
         the admission before it starts the worker, so any other state means it did not admit
         this run), or the body raised.
@@ -478,16 +542,15 @@ def run_request(
         return FAILED_EXIT
     data_dir = config.paths.data_dir
     lock_file = data_dir / "pipeline.lock"
-    takes_lock = request.kind is not RunKind.ACQUISITION
+    takes_lock = request.kind in (RunKind.PIPELINE, RunKind.RESCRAPE)
     if takes_lock and not acquire_pipeline_lock(lock_file, scrape_locks_dir_for(data_dir)):
         log.warning("worker.lost_lock", uid=uid)
         return LOST_LOCK_EXIT
-    body = {RunKind.PIPELINE: bodies.pipeline, RunKind.RESCRAPE: bodies.rescrape}.get(request.kind, bodies.acquisition)
     log.info("worker.started", uid=uid, kind=request.kind, pid=os.getpid())
     try:
         with _Heartbeat(store, uid, heartbeat_interval_s, clock):
             try:
-                code = body(config, settings, request)
+                code = _run_body(bodies, config, settings, request, store)
             except Exception:
                 log.exception("worker.failed", uid=uid, kind=request.kind)
                 code = FAILED_EXIT
@@ -496,6 +559,25 @@ def run_request(
             release_lock(lock_file)
     log.info("worker.ended", uid=uid, kind=request.kind, code=code)
     return code
+
+
+def _run_body(bodies: Bodies, config: Config, settings: Settings, request: RunRequest, store: AppStore) -> int:
+    """Run the body of *request*'s kind.
+
+    Args:
+        bodies: What runs each kind.
+        config: Loaded configuration.
+        settings: Loaded settings.
+        request: The running request.
+        store: The environment's ``app.db`` (a tunnel's state is there).
+
+    Returns:
+        The body's exit code.
+    """
+    if request.kind is RunKind.TUNNEL:
+        return bodies.tunnel(config, settings, request, store)
+    body = {RunKind.PIPELINE: bodies.pipeline, RunKind.RESCRAPE: bodies.rescrape}.get(request.kind, bodies.acquisition)
+    return body(config, settings, request)
 
 
 def main() -> int:
