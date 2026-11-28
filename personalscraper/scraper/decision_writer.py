@@ -45,6 +45,12 @@ from personalscraper.logger import get_logger
 
 log = get_logger("decision_writer")
 
+#: The ``trigger`` of a row the engine settled alone: no review was triggered, the match was clean.
+_ENGINE_TRIGGER = "clean_match"
+
+#: The ``resolution_json.via`` of the engine's own identification, beside ``pick`` / ``search_override``.
+_ENGINE_VIA = "auto_match"
+
 
 class DecisionWriteError(Exception):
     """Raised by the operator-verdict writer methods on an unrecoverable DB error.
@@ -263,7 +269,8 @@ class DecisionWriter:
         """Mark a *pending* decision as resolved with the chosen provider identity.
 
         Sets ``status = 'resolved'``, stores the resolution details in
-        ``resolution_json``, and records the resolution timestamp — **only when
+        ``resolution_json``, records the resolution timestamp and ``settled_by =
+        'operator'`` (K4b, DESIGN § 2.10) — **only when
         the row is still ``pending``** (``WHERE id = ? AND status = 'pending'``),
         so a completed resolve cannot silently overwrite a concurrent dismiss and
         a terminal row is never mutated (F28/F33/F34).
@@ -293,7 +300,8 @@ class DecisionWriter:
             apply_pragmas(conn)
             cur = conn.execute(
                 "UPDATE scrape_decision "
-                "SET status = 'resolved', resolution_json = ?, resolved_at = ?, updated_at = ? "
+                "SET status = 'resolved', resolution_json = ?, resolved_at = ?, updated_at = ?, "
+                "settled_by = 'operator' "
                 "WHERE id = ? AND status = 'pending'",
                 (resolution, now, now, decision_id),
             )
@@ -315,6 +323,99 @@ class DecisionWriter:
                     conn.close()
                 except Exception:
                     pass
+
+    def record_engine_match(
+        self,
+        staging_path: Path | str,
+        media_kind: str,
+        extracted_title: str,
+        extracted_year: int | None,
+        candidates_json: str,
+        provider: str,
+        provider_id: int,
+        run_uid: str | None,
+    ) -> int | None:
+        """Record an identification the engine made alone: a ``resolved`` row settled by ``engine``.
+
+        The tunnel path's clean auto-match (K4b, DESIGN § 2.10, ruling O-3 A) keeps its
+        candidates and the identity it chose, so the decisions read says who settled it. The
+        batch path never calls it. A pending or superseded row of the same folder is settled by
+        it; a row the operator resolved or dismissed is **never** touched (the ``WHERE`` clause
+        ignores the conflict). Fail-soft, as the other pipeline-path methods: a DB failure logs
+        a warning and returns ``None``.
+
+        Args:
+            staging_path: Absolute path to the staging item (NFC-normalized internally).
+            media_kind: ``'movie'`` or ``'tvshow'``.
+            extracted_title: Title guessed from the folder name.
+            extracted_year: Year guessed, or ``None`` when unknown.
+            candidates_json: JSON array of scored :class:`DecisionCandidate` objects.
+            provider: Metadata provider of the match (``'tmdb'`` or ``'tvdb'``).
+            provider_id: Numeric identifier the provider assigned.
+            run_uid: Run identifier that matched, or ``None``.
+
+        Returns:
+            The ``scrape_decision.id`` of the folder's row, or ``None`` if the write failed.
+        """
+        now = time.time()
+        normalized = unicodedata.normalize("NFC", str(staging_path))
+        resolution = json.dumps({"provider": provider, "provider_id": provider_id, "via": _ENGINE_VIA})
+        decision_id: int | None = None
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
+            refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
+            apply_pragmas(conn)
+            conn.execute(
+                "INSERT INTO scrape_decision "
+                "(staging_path, media_kind, extracted_title, extracted_year, "
+                '"trigger", candidates_json, status, resolution_json, run_uid, '
+                "created_at, updated_at, resolved_at, settled_by) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'resolved', ?, ?, ?, ?, ?, 'engine') "
+                "ON CONFLICT(staging_path) DO UPDATE SET "
+                "candidates_json = excluded.candidates_json, "
+                '"trigger" = excluded."trigger", '
+                "status = 'resolved', "
+                "resolution_json = excluded.resolution_json, "
+                "run_uid = excluded.run_uid, "
+                "updated_at = excluded.updated_at, "
+                "resolved_at = excluded.resolved_at, "
+                "settled_by = 'engine' "
+                "WHERE scrape_decision.status IN ('pending', 'superseded')",
+                (
+                    normalized,
+                    media_kind,
+                    extracted_title,
+                    extracted_year,
+                    _ENGINE_TRIGGER,
+                    candidates_json,
+                    resolution,
+                    run_uid,
+                    now,
+                    now,
+                    now,
+                ),
+            )
+            conn.commit()
+            row = conn.execute("SELECT id FROM scrape_decision WHERE staging_path = ?", (normalized,)).fetchone()
+            decision_id = int(row[0]) if row is not None else None
+        except Exception:
+            log.warning(
+                "decision_writer.record_engine_match_failed",
+                staging_path=normalized,
+                media_kind=media_kind,
+                provider=provider,
+                provider_id=provider_id,
+                run_uid=run_uid,
+                exc_info=True,
+            )
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        return decision_id
 
     def dismiss(self, decision_id: int) -> bool:
         """Mark a *pending* decision as dismissed (manual or MediaElch path).
