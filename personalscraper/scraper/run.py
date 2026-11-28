@@ -445,7 +445,7 @@ def _emit_scrape_events(r: ScrapeResult, event_bus: EventBus) -> None:
     """
     item_name = r.media_path.name
     event_bus.emit(ItemProgressed(step="scrape", item=item_name, status="started"))
-    if _is_enqueued(r):
+    if is_enqueued(r):
         # Every item that lands in the scrape-arbiter decision queue emits
         # a single ``queued_for_decision`` event, whatever its action
         # (``queued_for_decision`` for mid_band/ambiguous, or the additive
@@ -559,7 +559,7 @@ def _write_decisions(results: list[ScrapeResult], config: Config, dry_run: bool)
         prov_resolution = _open_provenance_store(config)
         try:
             for r in results:
-                if _is_enqueued(r):
+                if is_enqueued(r):
                     title, year = _parse_folder_name(r.media_path.name)
                     candidates_json = (
                         json.dumps([c.model_dump() for c in r.decision_candidates]) if r.decision_candidates else "[]"
@@ -686,7 +686,7 @@ def scrape_item(path: Path, ctx: ScrapeContext) -> ScrapeResult:
     return result
 
 
-def _is_enqueued(r: ScrapeResult) -> bool:
+def is_enqueued(r: ScrapeResult) -> bool:
     """Return ``True`` when *r* must be written to the scrape-arbiter queue.
 
     A result is enqueued iff a decision trigger was assigned (``below_threshold``
@@ -790,9 +790,9 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
     if unmatched:
         counts["unmatched"] = unmatched
     # Count all items enqueued for operator decision — the same predicate the
-    # enqueue loop uses (``_is_enqueued``): mid_band/ambiguous items plus the
+    # enqueue loop uses (``is_enqueued``): mid_band/ambiguous items plus the
     # additive below_threshold tier, excluding restored-from-DB items.
-    queued = sum(1 for r in results if _is_enqueued(r))
+    queued = sum(1 for r in results if is_enqueued(r))
     if queued:
         counts["queued_for_decision"] = queued
 
