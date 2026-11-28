@@ -1085,16 +1085,45 @@ class _ProbingTransfer(_FakeTransfer):
         return super().__call__(source, dest, capability)
 
 
+def _probe_the_index_write(
+    monkeypatch: pytest.MonkeyPatch, dispatcher: Dispatcher, data_dir: Path, disk_ids: tuple[str, ...]
+) -> dict[str, bool]:
+    """Record, from inside the index write-through, whether each disk's lock is held.
+
+    The index write comes after the transfer, so a lock held around the transfer only
+    reads free here.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+        dispatcher: The dispatcher whose ``index.add`` is wrapped.
+        data_dir: The pipeline data directory.
+        disk_ids: The disks probed.
+
+    Returns:
+        The probes, filled by disk id when the index write runs.
+    """
+    held: dict[str, bool] = {}
+    real_add = dispatcher.index.add
+
+    def _probing_add(entry: IndexEntry) -> None:
+        held.update({disk_id: _disk_is_held(data_dir, disk_id) for disk_id in disk_ids})
+        real_add(entry)
+
+    monkeypatch.setattr(dispatcher.index, "add", _probing_add)
+    return held
+
+
 @pytest.mark.parametrize("disk_lock", [True, False])
 def test_a_supersede_holds_its_disk_lock_only_when_handed_it(
     char_config: Config,
     char_db_path: Path,
     char_disks: list[Path],
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     _rsync_available: None,
     disk_lock: bool,
 ) -> None:
-    """With ``disk_lock=True`` the supersede runs under its disk's lock; by default no lock is taken."""
+    """With ``disk_lock=True`` the supersede and its index write run under its disk's lock; by default no lock."""
     name = "Dune (2021)"
     _seed_existing_movie(char_config, char_db_path, char_disks, name)
     source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
@@ -1104,6 +1133,7 @@ def test_a_supersede_holds_its_disk_lock_only_when_handed_it(
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
     dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    held_at_index_write = _probe_the_index_write(monkeypatch, dispatcher, data_dir, ("disk1",))
     try:
         if disk_lock:
             result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=True)
@@ -1116,6 +1146,7 @@ def test_a_supersede_holds_its_disk_lock_only_when_handed_it(
     assert result.action == "replaced"
     assert transfer.held == [disk_lock]
     assert transfer.lock_dir_existed == [disk_lock]
+    assert held_at_index_write == {"disk1": disk_lock}
     assert _disk_is_held(data_dir, "disk1") is False
 
 
@@ -1127,7 +1158,7 @@ def test_a_new_media_move_holds_the_picked_disk_lock(
     monkeypatch: pytest.MonkeyPatch,
     _rsync_available: None,
 ) -> None:
-    """New media is moved under the lock of the disk the resolver picked, and of no other."""
+    """New media is moved and indexed under the lock of the disk the resolver picked, and of no other."""
     _patch_disk_usage(
         monkeypatch,
         {
@@ -1150,6 +1181,7 @@ def test_a_new_media_move_holds_the_picked_disk_lock(
         return True
 
     monkeypatch.setattr(dispatcher, "_move_new", _probing_move_new)
+    held_at_index_write = _probe_the_index_write(monkeypatch, dispatcher, data_dir, ("disk2", "disk1"))
     try:
         result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=True)
     finally:
@@ -1158,3 +1190,4 @@ def test_a_new_media_move_holds_the_picked_disk_lock(
     assert result.action == "moved"
     assert result.disk == "disk2"
     assert held == {"disk2": True, "disk1": False}
+    assert held_at_index_write == {"disk2": True, "disk1": False}
