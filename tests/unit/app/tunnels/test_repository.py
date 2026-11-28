@@ -136,6 +136,36 @@ def test_saving_again_replaces_the_rungs_and_blocks(repository: TunnelRepository
     assert repository.get(tunnel.id) == tunnel
 
 
+def test_a_step_error_reads_back_its_failed_step(repository: TunnelRepository) -> None:
+    """A tunnel blocked on a step's error: ``failed_step`` comes back with the rest."""
+    tunnel = Tunnel(id=TunnelId("t-1"), created_at=100, updated_at=100)
+    tunnel.advance(Rung.SCRAPE, 110)
+    tunnel.block(BlockReason.STEP_ERROR, {"error": "timeout"}, 120)
+    assert tunnel.failed_step is Rung.SCRAPE
+    repository.save(tunnel)
+
+    assert repository.get(tunnel.id) == tunnel
+
+
+def test_a_save_failing_partway_leaves_the_tunnel_as_it_was(
+    conn: sqlite3.Connection, repository: TunnelRepository
+) -> None:
+    """A save whose rungs are refused after its row was written rolls the whole save back."""
+    tunnel = _blocked_tunnel()
+    repository.save(tunnel)
+    saved = repository.get(tunnel.id)
+    tunnel.updated_at = 300
+    tunnel.release_name = "Show.S02E05.2160p"
+    tunnel.blocks = []
+    tunnel.rungs = [RungEntry(Rung.SORT, RungState.DONE, 130, 150), RungEntry(Rung.SORT, RungState.BLOCKED, 130, 160)]
+
+    with pytest.raises(sqlite3.IntegrityError):
+        repository.save(tunnel)
+
+    assert conn.in_transaction is False
+    assert repository.get(tunnel.id) == saved
+
+
 def test_an_unknown_tunnel_is_none(repository: TunnelRepository) -> None:
     """No tunnel of that id, hash or path: ``None``."""
     assert repository.get(TunnelId("nope")) is None
@@ -169,17 +199,31 @@ def test_by_staging_path_finds_the_latest_tunnel_of_a_folder(repository: TunnelR
     assert found.id == "t-new"
 
 
-def test_open_for_names_the_tunnel_still_on_its_way(repository: TunnelRepository) -> None:
-    """An acquisition's open tunnel is the one neither closed nor done."""
-    closed = Tunnel(id=TunnelId("t-c"), created_at=10, updated_at=20, wanted_id=7, state=TunnelState.CLOSED)
-    running = Tunnel(id=TunnelId("t-r"), created_at=30, updated_at=30, wanted_id=7, state=TunnelState.RUNNING)
-    repository.save(closed)
-    assert repository.open_for(7) is None
-    repository.save(running)
+@pytest.mark.parametrize(
+    ("state", "open_"),
+    [
+        (TunnelState.QUEUED, True),
+        (TunnelState.RUNNING, True),
+        (TunnelState.BLOCKED, True),
+        (TunnelState.CLOSED, False),
+        (TunnelState.DONE, False),
+    ],
+    ids=["queued", "running", "blocked", "closed", "done"],
+)
+def test_open_for_names_the_tunnel_still_on_its_way(
+    repository: TunnelRepository, state: TunnelState, open_: bool
+) -> None:
+    """An acquisition's open tunnel is the one neither closed nor done.
+
+    Args:
+        repository: The repository.
+        state: The tunnel's state.
+        open_: Whether a tunnel in that state is still on its way.
+    """
+    repository.save(Tunnel(id=TunnelId("t-1"), created_at=10, updated_at=20, wanted_id=7, state=state))
 
     found = repository.open_for(7)
-    assert found is not None
-    assert found.id == "t-r"
+    assert (found.id if found else None) == ("t-1" if open_ else None)
 
 
 def test_a_closure_is_seen_per_account(repository: TunnelRepository) -> None:
