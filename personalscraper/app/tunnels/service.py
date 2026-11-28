@@ -30,7 +30,7 @@ from personalscraper.app.supervisor.model import (
     TunnelAction,
     TunnelJob,
 )
-from personalscraper.app.supervisor.service import _ANSWERS, RequesterLookup, RunAsked
+from personalscraper.app.supervisor.service import ANSWERS, RequesterLookup, RunAsked
 from personalscraper.app.tunnels.model import IllegalMove, Tunnel, TunnelId, TunnelState
 from personalscraper.logger import get_logger
 
@@ -225,7 +225,7 @@ class TunnelService:
         asked = RunRequest.ask(RunKind.TUNNEL, trigger, TunnelJob(action, tunnel_id), actor.account_id, self._clock())
         joinable = self._store.runs.open_for_tunnel(tunnel_id)
         if joinable is not None and asked.joins(joinable):
-            answer = RunAsked(uid=joinable.uid, state=_ANSWERS[joinable.state], joined=True)
+            answer = RunAsked(uid=joinable.uid, state=ANSWERS[joinable.state], joined=True)
         else:
             self._store.runs.insert(asked)
             answer = RunAsked(uid=asked.uid, state="queued", joined=False)
