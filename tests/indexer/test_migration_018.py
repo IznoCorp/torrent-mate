@@ -18,7 +18,7 @@ from personalscraper.indexer.db import apply_migrations, open_db
 from personalscraper.indexer.migrations import MIGRATIONS_DIR
 
 _INSERT = (
-    "INSERT INTO scrape_decision (staging_path, media_kind, extracted_title, extracted_year, \"trigger\","
+    'INSERT INTO scrape_decision (staging_path, media_kind, extracted_title, extracted_year, "trigger",'
     " candidates_json, status, resolution_json, run_uid, created_at, updated_at, resolved_at)"
     " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
