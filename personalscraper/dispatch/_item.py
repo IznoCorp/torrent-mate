@@ -38,6 +38,7 @@ that later rewiring cannot form an import cycle.
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -56,6 +57,7 @@ from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapab
 from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH, record_destruction
 from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
+from personalscraper.lock import dispatch_disk_lock
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -367,6 +369,8 @@ def _dispatch_item(
     src: Path,
     category_id: str,
     spec: DispatchSpec,
+    *,
+    disk_lock: bool = False,
 ) -> DispatchResult:
     """Dispatch one media item via the shared template, specialised by ``spec``.
 
@@ -386,6 +390,44 @@ def _dispatch_item(
         src: Source (staging) media directory to dispatch.
         category_id: Category ID from the classifier (e.g. ``"movies"``).
         spec: Per-family :class:`DispatchSpec` selecting replace vs merge.
+        disk_lock: Hold the destination disk's :func:`~personalscraper.lock.dispatch_disk_lock`
+            from the moment the disk is known (past the dry-run preview) until the item's
+            index write, outbox publish and emit are done. A tunnel worker hands it, since
+            several file at once; the batch never does — it runs alone under
+            ``pipeline.lock``, and its path stays as it was.
+
+    Returns:
+        A :class:`DispatchResult` describing the operation.
+    """
+    with ExitStack() as held:
+        hold_disk: Callable[[str], None] | None = None
+        if disk_lock:
+            data_dir = dispatcher.config.paths.data_dir
+
+            def hold_disk(disk_id: str) -> None:
+                held.enter_context(dispatch_disk_lock(disk_id, data_dir))
+
+        return _dispatch_item_holding(dispatcher, src, category_id, spec, hold_disk)
+
+
+def _dispatch_item_holding(
+    dispatcher: Dispatcher,
+    src: Path,
+    category_id: str,
+    spec: DispatchSpec,
+    hold_disk: Callable[[str], None] | None,
+) -> DispatchResult:
+    """Run the :func:`_dispatch_item` template, taking the disk lock through *hold_disk*.
+
+    Args:
+        dispatcher: Dispatcher providing config, index, disks, permit/recorder,
+            and the event bus.
+        src: Source (staging) media directory to dispatch.
+        category_id: Category ID from the classifier (e.g. ``"movies"``).
+        spec: Per-family :class:`DispatchSpec` selecting replace vs merge.
+        hold_disk: Called once with the destination disk's id before anything on it
+            is written, its lock then held by the caller until this returns; ``None``
+            takes no lock.
 
     Returns:
         A :class:`DispatchResult` describing the operation.
@@ -454,6 +496,9 @@ def _dispatch_item(
             result.action = spec.existing_action
             result.reason = f"[DRY RUN] Would {verb} on {existing.disk}"
             return result
+
+        if hold_disk is not None:
+            hold_disk(existing.disk)
 
         # Three-state seedtime-aware policy (DESIGN §7.3): the supersede deletes
         # OLD on-disk content. If a live seed obligation on it is unmet, the new
@@ -536,6 +581,9 @@ def _dispatch_item(
             result.action = "moved"
             result.reason = f"[DRY RUN] Would move to {target_disk.id}"
             return result
+
+        if hold_disk is not None:
+            hold_disk(target_disk.id)
 
         # Write-before-move (DESIGN §7.2): the new media may itself be a live
         # seed, so record its obligation BEFORE the FS move. No permit consult

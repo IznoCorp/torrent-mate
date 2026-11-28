@@ -1034,3 +1034,127 @@ def test_tv_spec_wires_the_metadata_refresh_detail() -> None:
     # The wording must state plainly that nothing was overwritten — the whole
     # point of splitting this kind out of `overwrite`.
     assert "aucun épisode écrasé" in detail
+
+
+# ---------------------------------------------------------------------------
+# The per-disk dispatch lock (K4b P6): taken only when the caller hands it
+# ---------------------------------------------------------------------------
+
+
+def _disk_is_held(data_dir: Path, disk_id: str) -> bool:
+    """Probe, without waiting, whether the dispatch lock of *disk_id* is held.
+
+    Args:
+        data_dir: The pipeline data directory the lock lives under.
+        disk_id: The disk whose lock is probed.
+
+    Returns:
+        ``True`` when another holder has the lock, ``False`` when it is free.
+    """
+    from personalscraper.core.sqlite import SqliteLockError, db_lock
+
+    disk_dir = data_dir / "locks" / "disk"
+    disk_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        with db_lock(disk_dir / disk_id, timeout=0):
+            return False
+    except SqliteLockError:
+        return True
+
+
+class _ProbingTransfer(_FakeTransfer):
+    """A fake supersede that records whether the destination disk's lock is held while it runs."""
+
+    def __init__(self, data_dir: Path, disk_id: str) -> None:
+        """Prepare a successful, non-destructive supersede that probes *disk_id*.
+
+        Args:
+            data_dir: The pipeline data directory.
+            disk_id: The disk whose lock is probed.
+        """
+        super().__init__(success=True, destroyed=False)
+        self._data_dir = data_dir
+        self._disk_id = disk_id
+        self.held: list[bool] = []
+        self.lock_dir_existed: list[bool] = []
+
+    def __call__(self, source: Path, dest: Path, capability: object) -> TransferOutcome:
+        """Note whether the lock directory exists, probe the lock, then return the canned outcome."""
+        self.lock_dir_existed.append((self._data_dir / "locks" / "disk").exists())
+        self.held.append(_disk_is_held(self._data_dir, self._disk_id))
+        return super().__call__(source, dest, capability)
+
+
+@pytest.mark.parametrize("disk_lock", [True, False])
+def test_a_supersede_holds_its_disk_lock_only_when_handed_it(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    _rsync_available: None,
+    disk_lock: bool,
+) -> None:
+    """With ``disk_lock=True`` the supersede runs under its disk's lock; by default no lock is taken."""
+    name = "Dune (2021)"
+    _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    data_dir = char_config.paths.data_dir
+    transfer = _ProbingTransfer(data_dir, "disk1")
+    spec = _spec(existing_action="replaced", transfer_fn=transfer)
+
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    try:
+        if disk_lock:
+            result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=True)
+        else:
+            # The batch's call, unchanged: no keyword, so no lock and no lock directory.
+            result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
+    finally:
+        index.close()
+
+    assert result.action == "replaced"
+    assert transfer.held == [disk_lock]
+    assert transfer.lock_dir_existed == [disk_lock]
+    assert _disk_is_held(data_dir, "disk1") is False
+
+
+def test_a_new_media_move_holds_the_picked_disk_lock(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """New media is moved under the lock of the disk the resolver picked, and of no other."""
+    _patch_disk_usage(
+        monkeypatch,
+        {
+            str(char_disks[0]): 100 * _GB,
+            str(char_disks[1]): 500 * _GB,
+            str(char_disks[2]): 200 * _GB,
+            str(char_disks[3]): 50 * _GB,
+        },
+    )
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    data_dir = char_config.paths.data_dir
+    spec = _spec(existing_action="replaced", transfer_fn=_FakeTransfer(success=True, destroyed=False))
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    held: dict[str, bool] = {}
+
+    def _probing_move_new(src: Path, dst: Path, capability: object = None) -> bool:
+        held["disk2"] = _disk_is_held(data_dir, "disk2")
+        held["disk1"] = _disk_is_held(data_dir, "disk1")
+        return True
+
+    monkeypatch.setattr(dispatcher, "_move_new", _probing_move_new)
+    try:
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=True)
+    finally:
+        index.close()
+
+    assert result.action == "moved"
+    assert result.disk == "disk2"
+    assert held == {"disk2": True, "disk1": False}
