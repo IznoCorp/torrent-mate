@@ -162,7 +162,7 @@ def test_the_retry_after_a_crash_migrates_and_snapshots_the_state_before_it(tmp_
     conn = open_db(db_path, event_bus=EventBus())
     apply_migrations(conn, MIGRATIONS_DIR)
 
-    assert _user_version(conn) == 17
+    assert _user_version(conn) == 18
     conn.close()
     with sqlite3.connect(db_path.parent / "library.db.pre-migration-17.bak") as bak:
         assert _user_version(bak) == 16

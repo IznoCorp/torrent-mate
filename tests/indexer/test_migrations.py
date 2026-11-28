@@ -114,11 +114,11 @@ class TestApplyMigrations001:
     """
 
     def test_user_version_matches_latest(self, tmp_path: Path) -> None:
-        """After applying every migration, PRAGMA user_version equals the latest version (17)."""
+        """After applying every migration, PRAGMA user_version equals the latest version (18)."""
         db_path = tmp_path / "lib.db"
         conn = open_db(db_path, event_bus=EventBus())
         apply_migrations(conn, MIGRATIONS_DIR)
-        assert _user_version(conn) == 17
+        assert _user_version(conn) == 18
 
     def test_all_tables_present(self, tmp_path: Path) -> None:
         """After applying all migrations, all expected tables exist."""
@@ -392,7 +392,7 @@ class TestApplyMigrationsFailureRollback:
         )
         db_path = tmp_path / "lib.db"
         conn = open_db(db_path, event_bus=EventBus())
-        apply_migrations(conn, MIGRATIONS_DIR)  # applies the full chain; user_version=latest (17)
+        apply_migrations(conn, MIGRATIONS_DIR)  # applies the full chain; user_version=latest (18)
         return db_path, conn, mig_dir
 
     def test_bad_migration_raises_indexer_migration_error(self, tmp_path: Path) -> None:
@@ -624,7 +624,7 @@ class TestMigration017ItemFacts:
 
         apply_migrations(conn, MIGRATIONS_DIR)
 
-        assert _user_version(conn) == 17
+        assert _user_version(conn) == 18
         assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == before
         facts = conn.execute("SELECT overview, poster_url, date_provider_read FROM media_item").fetchall()
         assert facts == [(None, None, None)] * before
