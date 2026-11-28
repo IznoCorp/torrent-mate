@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
@@ -277,6 +277,125 @@ def run_clean(
     return clean_report
 
 
+class CleanedItem(NamedTuple):
+    """What cleaning one medium folder did.
+
+    Attributes:
+        report: The clean's counters, details, warnings and rename.
+        folder: Where the medium lives afterwards (its clean name after a reclean).
+    """
+
+    report: StepReport
+    folder: Path
+
+
+def clean_item(
+    folder: Path,
+    config: Config,
+    *,
+    dry_run: bool = False,
+    event_bus: EventBus,
+) -> CleanedItem:
+    """Clean one medium folder: the clean step's kernel for a tunnel.
+
+    Extracts the release's archives and strips its sample clips (both act on the
+    folder they are given, nothing beside it), then re-cleans its name — the
+    polluted-name check is the folder's own, where the batch checks the whole
+    staging once. The dedup stays the batch's: it compares folders with each other.
+
+    Args:
+        folder: The medium folder, directly under its category directory.
+        config: Loaded Config; a reclean rename is propagated to its disks.
+        dry_run: If True, preview without modifying files.
+        event_bus: The bus the folder's ``started`` and terminal events go to.
+
+    Returns:
+        The clean's report and the folder's path afterwards.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the folder is outside the sandbox's marked,
+            mounted roots. Nothing is touched.
+    """
+    from personalscraper.process.extract import extract_release_archives, strip_sample_artifacts
+    from personalscraper.process.reclean import reclean_folder
+    from personalscraper.sorter.cleaner import NameCleaner
+
+    assert_all_within_sandbox(config, folder)
+    event_bus.emit(ItemProgressed(step="clean", item=folder.name, status="started"))
+    report = StepReport(name="clean")
+
+    extract_report = extract_release_archives(folder, dry_run=dry_run)
+    strip_report = strip_sample_artifacts(folder, dry_run=dry_run)
+    report.details.extend(extract_report.details)
+    report.details.extend(strip_report.details)
+    report.warnings.extend(extract_report.warnings)
+
+    reclean = reclean_folder(folder, NameCleaner(), config, dry_run)
+    report.success_count += reclean.report.success_count
+    report.skip_count += reclean.report.skip_count
+    report.error_count += reclean.report.error_count
+    report.details.extend(reclean.report.details)
+    report.warnings.extend(reclean.report.warnings)
+    report.renames.update(reclean.report.renames)
+    report.details_payload = asdict(CleanDetails(renamed=dict(report.renames)))
+
+    if report.error_count > 0:
+        status = "error"
+    elif report.success_count > 0:
+        status = "cleaned"
+    else:
+        status = "skipped"
+    event_bus.emit(ItemProgressed(step="clean", item=folder.name, status=status))
+    log.info(
+        "process_clean_item_complete",
+        folder=folder.name,
+        recleaned=report.success_count,
+        extracted=extract_report.success_count,
+        sample_stripped=strip_report.success_count,
+        extract_failed=extract_report.error_count,
+    )
+    return CleanedItem(report, reclean.folder)
+
+
+def cleanup_item(
+    folder: Path,
+    *,
+    dry_run: bool = False,
+    event_bus: EventBus,
+) -> StepReport:
+    """Remove the empty directories under one folder: the cleanup step's kernel.
+
+    The folder itself is kept. ``run_cleanup`` calls it on each directory it
+    sweeps (the category directories, the ingest and « other » directories); a
+    tunnel calls it on its own medium's folder.
+
+    Args:
+        folder: The directory to sweep.
+        dry_run: If True, preview without deleting.
+        event_bus: The bus the folder's ``started`` and terminal events go to.
+
+    Returns:
+        StepReport with ``success_count`` = directories removed and their
+        relative paths in ``details``.
+    """
+    from personalscraper.process.cleanup import cleanup_empty_dirs
+
+    event_bus.emit(ItemProgressed(step="cleanup", item=str(folder.name), status="started"))
+    report = cleanup_empty_dirs(folder, dry_run=dry_run)
+    # Emit "skipped" when no empty dirs were found in this folder, "removed" otherwise.
+    # Aligns with plan phase-07 §7.1 (DESIGN.md §9: removed / skipped).
+    terminal_status = "removed" if report.success_count > 0 else "skipped"
+    event_bus.emit(
+        ItemProgressed(
+            step="cleanup",
+            item=str(folder.name),
+            status=terminal_status,
+            details={"removed": report.success_count},
+        )
+    )
+    return report
+
+
 def run_cleanup(
     settings: Settings,
     config: Config,
@@ -301,8 +420,6 @@ def run_cleanup(
         SandboxGuardError: In a sandbox, the staging tree is outside the sandbox's marked,
             mounted roots. Nothing is touched.
     """
-    from personalscraper.process.cleanup import cleanup_empty_dirs
-
     staging = config.paths.staging_dir
     movies_dir = staging / folder_name(find_by_file_type(config, FileType.MOVIE))
     tvshows_dir = staging / folder_name(find_by_file_type(config, FileType.TVSHOW))
@@ -318,21 +435,9 @@ def run_cleanup(
     cleanup_report = StepReport(name="cleanup")
 
     for category_dir in (movies_dir, tvshows_dir, ingest_dir, other_dir):
-        event_bus.emit(ItemProgressed(step="cleanup", item=str(category_dir.name), status="started"))
-        cat_report = cleanup_empty_dirs(category_dir, dry_run=dry_run)
+        cat_report = cleanup_item(category_dir, dry_run=dry_run, event_bus=event_bus)
         cleanup_report.success_count += cat_report.success_count
         cleanup_report.details.extend(cat_report.details)
-        # Emit "skipped" when no empty dirs were found in this category, "removed" otherwise.
-        # Aligns with plan phase-07 §7.1 (DESIGN.md §9: removed / skipped).
-        terminal_status = "removed" if cat_report.success_count > 0 else "skipped"
-        event_bus.emit(
-            ItemProgressed(
-                step="cleanup",
-                item=str(category_dir.name),
-                status=terminal_status,
-                details={"removed": cat_report.success_count},
-            )
-        )
 
     # Typed details payload (STEP_REPORT_CONTRACT: CleanupDetails). ``removed``
     # is the set of removed empty-dir rel-paths (the per-category cleanup detail

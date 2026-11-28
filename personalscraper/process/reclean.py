@@ -10,7 +10,7 @@ new (duplicate) folder.
 """
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.logger import get_logger
@@ -215,8 +215,6 @@ def reclean_folders(
         This is consumed by ``run_process`` to revert renames whose
         subsequent scrape yields ``skipped_low_confidence``.
     """
-    from personalscraper.scraper.scraper import _merge_dirs
-
     report = StepReport(name="reclean")
     if not category_dir.exists():
         return report
@@ -226,59 +224,112 @@ def reclean_folders(
     for folder in sorted(category_dir.iterdir()):
         if not folder.is_dir() or folder.name.startswith("."):
             continue
-
-        if not is_title_polluted(folder.name):
-            report.skip_count += 1
-            continue
-
-        # Re-clean via guessit
-        title = cleaner.clean(folder.name)
-        year = cleaner.extract_year(folder.name)
-        clean_name = sanitize_filename(_format_clean_name(title, year))
-
-        if clean_name == folder.name:
-            report.skip_count += 1
-            continue
-
-        target = category_dir / clean_name
-
-        if dry_run:
-            action = "merge into" if target.exists() else "rename"
-            log.info("process_reclean_dry_run", action=action, folder=folder.name, clean_name=clean_name)
-            report.success_count += 1
-            report.details.append(f"[DRY-RUN] {folder.name} → {clean_name}")
-            if config is not None and not target.exists():
-                touched = _propagate_rename_to_disks(config, folder.name, clean_name, dry_run=True)
-                if touched:
-                    report.details.append(f"  [DRY-RUN] disk-propagate: {', '.join(touched)}")
-            continue
-
-        try:
-            if target.exists():
-                moved, merge_failed = _merge_dirs(folder, target)
-                log.info("process_reclean_merged", folder=folder.name, clean_name=clean_name, moved=moved)
-                report.details.append(f"{folder.name} → {clean_name} (merged {moved} items)")
-                if merge_failed:
-                    report.warnings.append(f"{folder.name}: {merge_failed} item(s) failed during merge")
-            else:
-                old_name = folder.name
-                folder.rename(target)
-                # Record rename so run_process can revert when scrape fails to match.
-                report.renames[clean_name] = old_name
-                log.info("process_reclean_renamed", old_name=old_name, clean_name=clean_name)
-                report.details.append(f"{old_name} → {clean_name}")
-                if config is not None:
-                    touched = _propagate_rename_to_disks(config, old_name, clean_name, dry_run=False)
-                    if touched:
-                        report.details.append(f"  disk-propagate: {', '.join(touched)}")
-            report.success_count += 1
-        except OSError as exc:
-            log.warning("process_reclean_failed", folder=folder.name, exc_info=True, error=str(exc))
-            report.error_count += 1
-            report.warnings.append(f"{folder.name}: {exc}")
-        except Exception as exc:
-            log.error("process_reclean_unexpected_error", folder=folder.name, exc_info=True, error=str(exc))
-            report.error_count += 1
-            report.warnings.append(f"{folder.name}: unexpected error: {exc}")
+        folder_report = reclean_folder(folder, cleaner, config, dry_run).report
+        report.success_count += folder_report.success_count
+        report.skip_count += folder_report.skip_count
+        report.error_count += folder_report.error_count
+        report.details.extend(folder_report.details)
+        report.warnings.extend(folder_report.warnings)
+        report.renames.update(folder_report.renames)
 
     return report
+
+
+class RecleanResult(NamedTuple):
+    """What re-cleaning one folder did.
+
+    Attributes:
+        report: The folder's counters, details, warnings and rename.
+        folder: Where the medium lives afterwards — the clean name after a rename
+            or a merge, the folder itself otherwise (clean already, dry run, failure).
+    """
+
+    report: StepReport
+    folder: Path
+
+
+def reclean_folder(
+    folder: Path,
+    cleaner: NameCleaner,
+    config: "Config | None" = None,
+    dry_run: bool = False,
+) -> RecleanResult:
+    """Re-clean one medium folder's name: the reclean's kernel.
+
+    A polluted name (release tokens) is re-cleaned via ``cleaner`` and the folder
+    renamed to "Title (Year)" — or merged into that folder when it already exists
+    beside it. ``reclean_folders`` calls it for each folder of a category; a
+    tunnel calls it on its own medium.
+
+    Args:
+        folder: The medium folder, directly under its category directory.
+        cleaner: The name cleaner (built once by a batch, reused per folder).
+        config: Loaded Config. When provided, a staging rename is propagated to
+            every configured disk; ``None`` renames the staging folder only.
+        dry_run: If True, log without renaming.
+
+    Returns:
+        The folder's report (``renames`` maps ``new_name → old_name`` on an
+        actual rename) and the folder's path afterwards.
+    """
+    from personalscraper.scraper.scraper import _merge_dirs
+
+    report = StepReport(name="reclean")
+
+    if not is_title_polluted(folder.name):
+        report.skip_count += 1
+        return RecleanResult(report, folder)
+
+    # Re-clean via guessit
+    title = cleaner.clean(folder.name)
+    year = cleaner.extract_year(folder.name)
+    clean_name = sanitize_filename(_format_clean_name(title, year))
+
+    if clean_name == folder.name:
+        report.skip_count += 1
+        return RecleanResult(report, folder)
+
+    target = folder.parent / clean_name
+
+    if dry_run:
+        action = "merge into" if target.exists() else "rename"
+        log.info("process_reclean_dry_run", action=action, folder=folder.name, clean_name=clean_name)
+        report.success_count += 1
+        report.details.append(f"[DRY-RUN] {folder.name} → {clean_name}")
+        if config is not None and not target.exists():
+            touched = _propagate_rename_to_disks(config, folder.name, clean_name, dry_run=True)
+            if touched:
+                report.details.append(f"  [DRY-RUN] disk-propagate: {', '.join(touched)}")
+        return RecleanResult(report, folder)
+
+    try:
+        if target.exists():
+            moved, merge_failed = _merge_dirs(folder, target)
+            log.info("process_reclean_merged", folder=folder.name, clean_name=clean_name, moved=moved)
+            report.details.append(f"{folder.name} → {clean_name} (merged {moved} items)")
+            if merge_failed:
+                report.warnings.append(f"{folder.name}: {merge_failed} item(s) failed during merge")
+        else:
+            old_name = folder.name
+            folder.rename(target)
+            # Record rename so run_process can revert when scrape fails to match.
+            report.renames[clean_name] = old_name
+            log.info("process_reclean_renamed", old_name=old_name, clean_name=clean_name)
+            report.details.append(f"{old_name} → {clean_name}")
+            if config is not None:
+                touched = _propagate_rename_to_disks(config, old_name, clean_name, dry_run=False)
+                if touched:
+                    report.details.append(f"  disk-propagate: {', '.join(touched)}")
+        report.success_count += 1
+    except OSError as exc:
+        log.warning("process_reclean_failed", folder=folder.name, exc_info=True, error=str(exc))
+        report.error_count += 1
+        report.warnings.append(f"{folder.name}: {exc}")
+        return RecleanResult(report, folder)
+    except Exception as exc:
+        log.error("process_reclean_unexpected_error", folder=folder.name, exc_info=True, error=str(exc))
+        report.error_count += 1
+        report.warnings.append(f"{folder.name}: unexpected error: {exc}")
+        return RecleanResult(report, folder)
+
+    return RecleanResult(report, target)

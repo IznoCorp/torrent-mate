@@ -9,6 +9,7 @@ Lock is acquired at the CLI level, not here.
 
 import json
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -426,73 +427,97 @@ def run_scrape(
 
     # Emit per-folder progress events
     for r in all_results:
-        item_name = r.media_path.name
-        event_bus.emit(ItemProgressed(step="scrape", item=item_name, status="started"))
-        if _is_enqueued(r):
-            # Every item that lands in the scrape-arbiter decision queue emits
-            # a single ``queued_for_decision`` event, whatever its action
-            # (``queued_for_decision`` for mid_band/ambiguous, or the additive
-            # ``skipped_low_confidence`` for below_threshold). The WS badge and
-            # the DESIGN §4 "emitted per enqueued item" contract both key on
-            # this status — a below_threshold item must surface it too (F16).
-            event_bus.emit(
-                ItemProgressed(
-                    step="scrape",
-                    item=item_name,
-                    status="queued_for_decision",
-                    details={
-                        "trigger": r.decision_trigger or "",
-                        "confidence": r.match.confidence if r.match else 0.0,
-                        "candidates_count": len(r.decision_candidates or []),
-                    },
-                )
-            )
-        elif r.action in ("scraped", "artwork_recovered"):
-            event_bus.emit(
-                ItemProgressed(
-                    step="scrape",
-                    item=item_name,
-                    status="matched",
-                    details={
-                        "action": r.action,
-                        "provider": r.match.source if r.match else "",
-                        "confidence": r.match.confidence if r.match else 0.0,
-                    },
-                )
-            )
-        elif r.action == "skipped_low_confidence":
-            # Not enqueued (defensive — after F11 every below_threshold item is
-            # enqueued): a genuine unmatched skip with no decision row.
-            event_bus.emit(
-                ItemProgressed(
-                    step="scrape",
-                    item=item_name,
-                    status="skipped_low_confidence",
-                    details={
-                        "provider": r.match.source if r.match else "",
-                        "confidence": r.match.confidence if r.match else 0.0,
-                    },
-                )
-            )
-        elif r.action in ("skipped_already_done", "skipped_no_category"):
-            event_bus.emit(
-                ItemProgressed(
-                    step="scrape",
-                    item=item_name,
-                    status="skipped",
-                    details={"action": r.action},
-                )
-            )
-        elif r.action == "error":
-            event_bus.emit(
-                ItemProgressed(
-                    step="scrape",
-                    item=item_name,
-                    status="failed",
-                    details={"error": r.error or ""},
-                )
-            )
+        _emit_scrape_events(r, event_bus)
 
+    _write_decisions(all_results, config, dry_run)
+
+    # Convert to StepReport
+    return _build_scrape_report(all_results)
+
+
+def _emit_scrape_events(r: ScrapeResult, event_bus: EventBus) -> None:
+    """Emit one scraped folder's ``ItemProgressed`` events: ``started``, then its outcome.
+
+    Args:
+        r: The folder's scrape result.
+        event_bus: The bus the events go to.
+    """
+    item_name = r.media_path.name
+    event_bus.emit(ItemProgressed(step="scrape", item=item_name, status="started"))
+    if _is_enqueued(r):
+        # Every item that lands in the scrape-arbiter decision queue emits
+        # a single ``queued_for_decision`` event, whatever its action
+        # (``queued_for_decision`` for mid_band/ambiguous, or the additive
+        # ``skipped_low_confidence`` for below_threshold). The WS badge and
+        # the DESIGN §4 "emitted per enqueued item" contract both key on
+        # this status — a below_threshold item must surface it too (F16).
+        event_bus.emit(
+            ItemProgressed(
+                step="scrape",
+                item=item_name,
+                status="queued_for_decision",
+                details={
+                    "trigger": r.decision_trigger or "",
+                    "confidence": r.match.confidence if r.match else 0.0,
+                    "candidates_count": len(r.decision_candidates or []),
+                },
+            )
+        )
+    elif r.action in ("scraped", "artwork_recovered"):
+        event_bus.emit(
+            ItemProgressed(
+                step="scrape",
+                item=item_name,
+                status="matched",
+                details={
+                    "action": r.action,
+                    "provider": r.match.source if r.match else "",
+                    "confidence": r.match.confidence if r.match else 0.0,
+                },
+            )
+        )
+    elif r.action == "skipped_low_confidence":
+        # Not enqueued (defensive — after F11 every below_threshold item is
+        # enqueued): a genuine unmatched skip with no decision row.
+        event_bus.emit(
+            ItemProgressed(
+                step="scrape",
+                item=item_name,
+                status="skipped_low_confidence",
+                details={
+                    "provider": r.match.source if r.match else "",
+                    "confidence": r.match.confidence if r.match else 0.0,
+                },
+            )
+        )
+    elif r.action in ("skipped_already_done", "skipped_no_category"):
+        event_bus.emit(
+            ItemProgressed(
+                step="scrape",
+                item=item_name,
+                status="skipped",
+                details={"action": r.action},
+            )
+        )
+    elif r.action == "error":
+        event_bus.emit(
+            ItemProgressed(
+                step="scrape",
+                item=item_name,
+                status="failed",
+                details={"error": r.error or ""},
+            )
+        )
+
+
+def _write_decisions(results: list[ScrapeResult], config: Config, dry_run: bool) -> None:
+    """Write the scraped folders a decision must settle to the scrape-arbiter queue.
+
+    Args:
+        results: The scrape results, in scrape order.
+        config: Loaded config locating the library index and the acquire store.
+        dry_run: A preview writes nothing.
+    """
     # Enqueue ambiguous / mid-band / below-threshold items into the
     # scrape-arbiter decision queue so the operator can later resolve them
     # through the web UI (§5).  The DecisionWriter is fail-soft — a DB
@@ -527,12 +552,12 @@ def run_scrape(
         writer = DecisionWriter(db_path)
         # F2 (decisions-spine): mirror each 'awaiting' verdict onto the provenance spine
         # so the acquisition timeline shows the item needs resolution. ADVISORY — a fresh
-        # store (the scrape's prov_store is already closed above), path-keyed on
+        # store (apart from the scrape's own, which the batch has closed by now), path-keyed on
         # current_path, a no-op on an untracked manual item. Best-effort: a failure here
         # never affects the authoritative DecisionWriter.upsert.
         prov_resolution = _open_provenance_store(config)
         try:
-            for r in all_results:
+            for r in results:
                 if _is_enqueued(r):
                     title, year = _parse_folder_name(r.media_path.name)
                     candidates_json = (
@@ -560,8 +585,54 @@ def run_scrape(
             if prov_resolution is not None:
                 prov_resolution.close()
 
-    # Convert to StepReport
-    return _build_scrape_report(all_results)
+
+@dataclass
+class ScrapeContext:
+    """What ``scrape_item`` needs around the folder it scrapes.
+
+    Attributes:
+        scraper: The scrape orchestrator (its registry, resolvers and provenance
+            writer built by the caller, who also closes what it opened).
+        config: Loaded config naming the staging categories, the library index
+            and the acquire store.
+        event_bus: The bus the folder's ``ItemProgressed`` events go to.
+        dry_run: A preview: no decision is written.
+    """
+
+    scraper: Scraper
+    config: Config
+    event_bus: EventBus
+    dry_run: bool = False
+
+
+def scrape_item(path: Path, ctx: ScrapeContext) -> ScrapeResult:
+    """Scrape one staged medium: the scrape step's kernel for a tunnel.
+
+    Scrapes the folder through the orchestrator's per-folder kernel (the one
+    ``process_movies`` / ``process_tvshows`` loop over), then emits its
+    ``ItemProgressed`` events and writes its decision when it needs one —
+    what ``run_scrape`` does for every folder after its scrape.
+
+    Args:
+        path: The medium folder, directly under the movie or TV category.
+        ctx: The scraper, config and bus it runs in.
+
+    Returns:
+        The folder's scrape result.
+
+    Raises:
+        ValueError: ``path`` is not a medium of the movie or TV category.
+    """
+    staging = ctx.config.paths.staging_dir
+    if path.parent == staging / folder_name(find_by_file_type(ctx.config, FileType.MOVIE)):
+        result = ctx.scraper.scrape_movie_folder(path)
+    elif path.parent == staging / folder_name(find_by_file_type(ctx.config, FileType.TVSHOW)):
+        result = ctx.scraper.scrape_tvshow_folder(path)
+    else:
+        raise ValueError(f"not a staged movie or TV medium: {path}")
+    _emit_scrape_events(result, ctx.event_bus)
+    _write_decisions([result], ctx.config, ctx.dry_run)
+    return result
 
 
 def _is_enqueued(r: ScrapeResult) -> bool:
