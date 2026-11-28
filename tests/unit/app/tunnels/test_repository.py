@@ -1,0 +1,263 @@
+"""Unit tests for :class:`TunnelRepository` — the tunnel rows of ``app.db`` (K4b P2).
+
+A tunnel saved is read back whole (row, rungs, lifted blocks); its hash names one tunnel; a closure
+is seen per account; a unit never filed has no record.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from personalscraper.app.store.store import _MIGRATIONS_DIR
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    ClosureReason,
+    FiledRelease,
+    FilingUnit,
+    LiftedBlock,
+    Resumes,
+    Rung,
+    RungEntry,
+    RungState,
+    Tunnel,
+    TunnelId,
+    TunnelKind,
+    TunnelState,
+)
+from personalscraper.app.tunnels.repository import TunnelRepository
+from personalscraper.core.sqlite import apply_migrations, open_db
+
+
+@pytest.fixture
+def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    """A migrated ``app.db`` holding two accounts.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The open connection.
+    """
+    connection = open_db(tmp_path / "app.db")
+    apply_migrations(connection, _MIGRATIONS_DIR)
+    for account in ("account-a", "account-b"):
+        connection.execute(
+            "INSERT INTO account (id, name, email, role_id, created_at, updated_at)"
+            " VALUES (?, ?, ?, 'household', 1.0, 1.0)",
+            (account, account, f"{account}@example.test"),
+        )
+    try:
+        yield connection
+    finally:
+        connection.close()
+
+
+@pytest.fixture
+def repository(conn: sqlite3.Connection) -> TunnelRepository:
+    """The repository over the migrated store.
+
+    Args:
+        conn: The connection.
+
+    Returns:
+        The repository.
+    """
+    return TunnelRepository(conn)
+
+
+def _blocked_tunnel(tunnel_id: str = "t-1", *, info_hash: str | None = "a" * 40) -> Tunnel:
+    """Build a tunnel with every field set: two rungs passed, one lifted block, blocked on the scrape.
+
+    Args:
+        tunnel_id: Its id.
+        info_hash: Its torrent's hash.
+
+    Returns:
+        The tunnel.
+    """
+    return Tunnel(
+        id=TunnelId(tunnel_id),
+        created_at=100,
+        updated_at=180,
+        info_hash=info_hash,
+        wanted_id=7,
+        followed_id=3,
+        media_key="show:tvdb:81189",
+        kind=TunnelKind.EPISODE,
+        season=2,
+        episode=5,
+        release_name="Show.S02E05.1080p",
+        chosen_at=90,
+        staging_path="/staging/001-TV Shows/Show",
+        rung=Rung.SCRAPE,
+        state=TunnelState.BLOCKED,
+        block_reason=BlockReason.IDENTITY_PENDING,
+        resumes=Resumes.HAND,
+        blocked_since=170,
+        block_details={"provider": "tvdb", "size": 1024},
+        rungs=[
+            RungEntry(Rung.INGEST, RungState.BLOCKED, 100, 110),
+            RungEntry(Rung.INGEST, RungState.DONE, 120, 130),
+            RungEntry(Rung.SORT, RungState.DONE, 130, 150),
+            RungEntry(Rung.SCRAPE, RungState.BLOCKED, 150, 170),
+        ],
+        blocks=[
+            LiftedBlock(Rung.INGEST, BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "c411", "threshold": 1.0}, 110, 120)
+        ],
+    )
+
+
+def test_a_saved_tunnel_reads_back_whole(repository: TunnelRepository) -> None:
+    """``save`` then ``get``: the row, its rungs and its lifted blocks come back equal."""
+    tunnel = _blocked_tunnel()
+    repository.save(tunnel)
+
+    assert repository.get(tunnel.id) == tunnel
+
+
+def test_saving_again_replaces_the_rungs_and_blocks(repository: TunnelRepository) -> None:
+    """A second save writes the tunnel as it now is, not beside what it was."""
+    tunnel = _blocked_tunnel()
+    repository.save(tunnel)
+    tunnel.state = TunnelState.CLOSED
+    tunnel.block_reason = None
+    tunnel.resumes = None
+    tunnel.closure_reason = ClosureReason.SUPERSEDED
+    tunnel.closure_winner = "Show.S02E05.2160p"
+    tunnel.closed_at = 200
+    tunnel.rungs = tunnel.rungs[:2]
+    tunnel.blocks = []
+    repository.save(tunnel)
+
+    assert repository.get(tunnel.id) == tunnel
+
+
+def test_a_step_error_reads_back_its_failed_step(repository: TunnelRepository) -> None:
+    """A tunnel blocked on a step's error: ``failed_step`` comes back with the rest."""
+    tunnel = Tunnel(id=TunnelId("t-1"), created_at=100, updated_at=100)
+    tunnel.advance(Rung.SCRAPE, 110)
+    tunnel.block(BlockReason.STEP_ERROR, {"error": "timeout"}, 120)
+    assert tunnel.failed_step is Rung.SCRAPE
+    repository.save(tunnel)
+
+    assert repository.get(tunnel.id) == tunnel
+
+
+def test_a_save_failing_partway_leaves_the_tunnel_as_it_was(
+    conn: sqlite3.Connection, repository: TunnelRepository
+) -> None:
+    """A save whose rungs are refused after its row was written rolls the whole save back."""
+    tunnel = _blocked_tunnel()
+    repository.save(tunnel)
+    saved = repository.get(tunnel.id)
+    tunnel.updated_at = 300
+    tunnel.release_name = "Show.S02E05.2160p"
+    tunnel.blocks = []
+    tunnel.rungs = [RungEntry(Rung.SORT, RungState.DONE, 130, 150), RungEntry(Rung.SORT, RungState.BLOCKED, 130, 160)]
+
+    with pytest.raises(sqlite3.IntegrityError):
+        repository.save(tunnel)
+
+    assert conn.in_transaction is False
+    assert repository.get(tunnel.id) == saved
+
+
+def test_an_unknown_tunnel_is_none(repository: TunnelRepository) -> None:
+    """No tunnel of that id, hash or path: ``None``."""
+    assert repository.get(TunnelId("nope")) is None
+    assert repository.by_hash("f" * 40) is None
+    assert repository.by_staging_path("/nowhere") is None
+    assert repository.open_for(99) is None
+
+
+def test_by_hash_finds_the_one_tunnel_of_a_hash(repository: TunnelRepository) -> None:
+    """A hash names one tunnel; a second tunnel of the same hash is refused."""
+    repository.save(_blocked_tunnel("t-1"))
+    repository.save(_blocked_tunnel("t-2", info_hash="b" * 40))
+
+    found = repository.by_hash("a" * 40)
+    assert found is not None
+    assert found.id == "t-1"
+    with pytest.raises(sqlite3.IntegrityError):
+        repository.save(_blocked_tunnel("t-3"))
+    assert repository.get(TunnelId("t-3")) is None
+
+
+def test_by_staging_path_finds_the_latest_tunnel_of_a_folder(repository: TunnelRepository) -> None:
+    """A folder that came back later has several tunnels: the latest opened is the one named."""
+    old = Tunnel(id=TunnelId("t-old"), created_at=10, updated_at=20, staging_path="/staging/x", state=TunnelState.DONE)
+    new = Tunnel(id=TunnelId("t-new"), created_at=30, updated_at=30, staging_path="/staging/x")
+    repository.save(old)
+    repository.save(new)
+
+    found = repository.by_staging_path("/staging/x")
+    assert found is not None
+    assert found.id == "t-new"
+
+
+@pytest.mark.parametrize(
+    ("state", "open_"),
+    [
+        (TunnelState.QUEUED, True),
+        (TunnelState.RUNNING, True),
+        (TunnelState.BLOCKED, True),
+        (TunnelState.CLOSED, False),
+        (TunnelState.DONE, False),
+    ],
+    ids=["queued", "running", "blocked", "closed", "done"],
+)
+def test_open_for_names_the_tunnel_still_on_its_way(
+    repository: TunnelRepository, state: TunnelState, open_: bool
+) -> None:
+    """An acquisition's open tunnel is the one neither closed nor done.
+
+    Args:
+        repository: The repository.
+        state: The tunnel's state.
+        open_: Whether a tunnel in that state is still on its way.
+    """
+    repository.save(Tunnel(id=TunnelId("t-1"), created_at=10, updated_at=20, wanted_id=7, state=state))
+
+    found = repository.open_for(7)
+    assert (found.id if found else None) == ("t-1" if open_ else None)
+
+
+def test_a_closure_is_seen_per_account(repository: TunnelRepository) -> None:
+    """``mark_seen`` records one account's sight; another's stays unseen; marking twice keeps the first."""
+    tunnel = _blocked_tunnel()
+    repository.save(tunnel)
+
+    repository.mark_seen(tunnel.id, "account-a", now=300)
+    repository.mark_seen(tunnel.id, "account-a", now=400)
+
+    assert repository.has_seen(tunnel.id, "account-a")
+    assert not repository.has_seen(tunnel.id, "account-b")
+
+
+def test_a_unit_never_filed_has_no_record(repository: TunnelRepository) -> None:
+    """``filed`` of a unit with no record is ``None``."""
+    assert repository.filed(FilingUnit("movie:tmdb:1")) is None
+
+
+def test_a_filed_unit_reads_back_and_a_later_filing_replaces_it(repository: TunnelRepository) -> None:
+    """``record_filed`` then ``filed``; a film (no season nor episode) and an episode are distinct units."""
+    repository.save(_blocked_tunnel("t-1"))
+    repository.save(_blocked_tunnel("t-2", info_hash="b" * 40))
+    film = FilingUnit("movie:tmdb:1")
+    episode = FilingUnit("show:tvdb:2", season=1, episode=3)
+    first = FiledRelease(film, TunnelId("t-1"), "a" * 40, "Film.1080p", chosen_at=50, filed_at=60)
+    other = FiledRelease(episode, TunnelId("t-1"), "a" * 40, "Show.S01E03", chosen_at=50, filed_at=60)
+    repository.record_filed(first)
+    repository.record_filed(other)
+    assert repository.filed(film) == first
+    assert repository.filed(episode) == other
+
+    later = FiledRelease(film, TunnelId("t-2"), None, "Film.2160p", chosen_at=70, filed_at=80)
+    repository.record_filed(later)
+
+    assert repository.filed(film) == later
+    assert repository.filed(FilingUnit("show:tvdb:2", season=1)) is None

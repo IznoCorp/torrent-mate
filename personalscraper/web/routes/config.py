@@ -119,6 +119,7 @@ RESTART_IMPACT: dict[str, bool] = {
     "library": False,
     "metadata": False,
     "notify": False,
+    "pipeline": False,
     "process_clean": False,
     "providers": False,
     "ranking": False,

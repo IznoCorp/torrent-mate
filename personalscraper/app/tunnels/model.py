@@ -1,0 +1,429 @@
+"""The tunnel and what it is made of (K4b, DESIGN § 2.2, § 2.5, § 2.6, § 2.8).
+
+A tunnel is one RELEASE — a torrent, or a folder dropped in the staging by hand — carried from its
+completion to its Plex match. Its id is opaque: the wire key of its journey and its closure (ruling
+O-1 A). The closed sets here are the ones ``014_tunnels.sql`` CHECKs. Times are epoch seconds.
+
+The rules live on :class:`Tunnel` (``advance``, ``block``, ``resume``, ``close``, ``done``); a move
+its state does not allow raises :class:`IllegalMove`, a programming error. :class:`FilingPrecedence`
+says whether a release files over the one in place: the last chosen wins (BK4).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from enum import StrEnum
+from typing import NewType, Protocol
+
+__all__ = [
+    "BlockDetails",
+    "BlockReason",
+    "ClosureReason",
+    "FiledRelease",
+    "FiledReleases",
+    "FilingPrecedence",
+    "FilingUnit",
+    "IllegalMove",
+    "LiftedBlock",
+    "Resumes",
+    "Rung",
+    "RungEntry",
+    "RungState",
+    "Tunnel",
+    "TunnelId",
+    "TunnelKind",
+    "TunnelState",
+]
+
+#: A tunnel's opaque id, the wire key of its journey and closure (O-1 A).
+TunnelId = NewType("TunnelId", str)
+
+#: What a block names beside its reason (BK1): the tracker and its threshold, the provider, a size.
+type BlockDetails = dict[str, str | int | float | None]
+
+
+class Rung(StrEnum):
+    """The engine's steps a tunnel climbs, in the order it runs them."""
+
+    INGEST = "ingest"
+    SORT = "sort"
+    CLEAN = "clean"
+    SCRAPE = "scrape"
+    CLEANUP = "cleanup"
+    ENFORCE = "enforce"
+    VERIFY = "verify"
+    TRAILERS = "trailers"
+    DISPATCH = "dispatch"
+    PLEX = "plex"
+
+
+class TunnelState(StrEnum):
+    """Where a tunnel stands: waiting its turn, running, blocked, or ended one way or the other."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    BLOCKED = "blocked"
+    CLOSED = "closed"
+    DONE = "done"
+
+
+class TunnelKind(StrEnum):
+    """What a release carries, as the wanted row names it."""
+
+    MOVIE = "movie"
+    EPISODE = "episode"
+    SEASON = "season"
+
+
+class Resumes(StrEnum):
+    """How a block ends: on its own once its cause lifts, or by a person's hand."""
+
+    AUTO = "auto"
+    HAND = "hand"
+
+
+class BlockReason(StrEnum):
+    """Why a tunnel is blocked (DESIGN § 2.5), the contract's ``JourneyStage.reason``.
+
+    The first eight are external causes a probe can see lift; the last three wait on a judgement.
+    """
+
+    RATIO_BELOW_THRESHOLD = "ratio_below_threshold"
+    INSUFFICIENT_SPACE = "insufficient_space"
+    CONTENT_MISSING = "content_missing"
+    LIBRARY_FULL = "library_full"
+    TRACKER_UNREACHABLE = "tracker_unreachable"
+    PROVIDER_UNREACHABLE = "provider_unreachable"
+    PLEX_UNREACHABLE = "plex_unreachable"
+    CLIENT_UNREACHABLE = "client_unreachable"
+    IDENTITY_PENDING = "identity_pending"
+    PLEX_MATCH = "plex_match"
+    STEP_ERROR = "step_error"
+
+    @property
+    def resumes(self) -> Resumes:
+        """How a block of this reason ends: an external cause on its own, a judgement by hand.
+
+        Returns:
+            ``auto`` for an external cause, ``hand`` for a judgement.
+        """
+        return Resumes.HAND if self in _JUDGEMENTS else Resumes.AUTO
+
+
+#: The reasons that wait on a person's judgement (DESIGN § 2.5); every other one is external.
+_JUDGEMENTS = frozenset({BlockReason.IDENTITY_PENDING, BlockReason.PLEX_MATCH, BlockReason.STEP_ERROR})
+
+
+class ClosureReason(StrEnum):
+    """Why a tunnel closed without filing (DESIGN § 2.6, § 2.8)."""
+
+    TORRENT_REMOVED = "torrent_removed"
+    FILES_ABSENT = "files_absent"
+    SUPERSEDED = "superseded"
+
+
+class RungState(StrEnum):
+    """How a tunnel's stay on one rung went."""
+
+    RUNNING = "running"
+    DONE = "done"
+    BLOCKED = "blocked"
+
+
+@dataclass(frozen=True, slots=True)
+class RungEntry:
+    """One stay of a tunnel on one rung: the journey's times (SR4).
+
+    Attributes:
+        rung: The rung.
+        state: How the stay went, or ``running`` while it lasts.
+        entered_at: When the tunnel entered it.
+        left_at: When it left it; ``None`` while it is there.
+    """
+
+    rung: Rung
+    state: RungState
+    entered_at: int
+    left_at: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LiftedBlock:
+    """A block the tunnel was resumed from (BK2's trace).
+
+    Attributes:
+        rung: The rung it was blocked on.
+        reason: Why.
+        details: What the block named beside its reason.
+        blocked_at: When it was blocked.
+        resumed_at: When it was resumed.
+    """
+
+    rung: Rung
+    reason: BlockReason
+    details: BlockDetails
+    blocked_at: int
+    resumed_at: int
+
+
+class IllegalMove(Exception):
+    """A tunnel was asked a move its state does not allow: a programming error."""
+
+
+@dataclass(slots=True)
+class Tunnel:
+    """One release's way from its completion to its Plex match (DESIGN § 2.2).
+
+    Attributes:
+        id: The opaque id.
+        created_at: When the tunnel was opened.
+        updated_at: When it last moved.
+        info_hash: Its torrent's hash; ``None`` for a folder dropped in the staging by hand.
+        wanted_id: The acquisition's wanted row; ``None`` for a direct add.
+        followed_id: The follow it belongs to, if any.
+        media_key: K3's ``AcquisitionKey`` wire form; ``None`` until identified.
+        kind: What the release carries; ``None`` until known.
+        season: The season it carries, if any.
+        episode: The episode it carries, if any.
+        release_name: The release's name.
+        chosen_at: The release's choice date (DESIGN § 2.8).
+        staging_path: Its folder in the staging.
+        rung: The rung it is on; ``None`` before the first.
+        state: Where it stands.
+        block_reason: Why it is blocked, while it is.
+        resumes: How that block ends.
+        blocked_since: When it was blocked.
+        block_details: What the block names beside its reason.
+        failed_step: The step whose error blocked it (``step_error``).
+        closure_reason: Why it closed.
+        closed_at: When it closed.
+        closure_winner: The release line in place when it closed ``superseded``.
+        rungs: Every stay on a rung, oldest first.
+        blocks: Every block it was resumed from, oldest first.
+    """
+
+    id: TunnelId
+    created_at: int
+    updated_at: int
+    info_hash: str | None = None
+    wanted_id: int | None = None
+    followed_id: int | None = None
+    media_key: str | None = None
+    kind: TunnelKind | None = None
+    season: int | None = None
+    episode: int | None = None
+    release_name: str | None = None
+    chosen_at: int | None = None
+    staging_path: str | None = None
+    rung: Rung | None = None
+    state: TunnelState = TunnelState.QUEUED
+    block_reason: BlockReason | None = None
+    resumes: Resumes | None = None
+    blocked_since: int | None = None
+    block_details: BlockDetails = field(default_factory=dict)
+    failed_step: Rung | None = None
+    closure_reason: ClosureReason | None = None
+    closed_at: int | None = None
+    closure_winner: str | None = None
+    rungs: list[RungEntry] = field(default_factory=list)
+    blocks: list[LiftedBlock] = field(default_factory=list)
+
+    def _require(self, move: str, *allowed: TunnelState) -> None:
+        """Refuse a move the tunnel's state does not allow.
+
+        Args:
+            move: The move's name, for the error.
+            *allowed: The states it is allowed from.
+
+        Raises:
+            IllegalMove: The tunnel is in none of them.
+        """
+        if self.state not in allowed:
+            raise IllegalMove(f"{move} of tunnel {self.id} refused: it is {self.state}")
+
+    def _leave(self, state: RungState | None, now: int) -> None:
+        """Leave the stay the tunnel is on, if it is on one.
+
+        Args:
+            state: How the stay went; ``None`` leaves it as it stood.
+            now: When it was left.
+        """
+        if self.rungs and self.rungs[-1].left_at is None:
+            last = self.rungs[-1]
+            self.rungs[-1] = replace(last, state=state or last.state, left_at=now)
+
+    def advance(self, rung: Rung, now: int) -> None:
+        """Enter a rung: the stay on the previous one left done, the tunnel running.
+
+        Args:
+            rung: The rung entered (the same one again after a resume).
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is neither queued nor running.
+        """
+        self._require("advance", TunnelState.QUEUED, TunnelState.RUNNING)
+        self._leave(RungState.DONE, now)
+        self.rungs.append(RungEntry(rung, RungState.RUNNING, now))
+        self.rung = rung
+        self.state = TunnelState.RUNNING
+        self.updated_at = now
+
+    def block(self, reason: BlockReason, details: BlockDetails, now: int) -> None:
+        """Block the tunnel on its rung: a block ends the execution (DESIGN § 2.2).
+
+        ``resumes`` is derived from the reason; a ``step_error`` names its rung as the failed step.
+
+        Args:
+            reason: Why.
+            details: What the block names beside its reason (BK1).
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is not running.
+        """
+        self._require("block", TunnelState.RUNNING)
+        self._leave(RungState.BLOCKED, now)
+        self.state = TunnelState.BLOCKED
+        self.block_reason = reason
+        self.resumes = reason.resumes
+        self.blocked_since = now
+        self.block_details = dict(details)
+        self.failed_step = self.rung if reason is BlockReason.STEP_ERROR else None
+        self.updated_at = now
+
+    def resume(self, now: int) -> None:
+        """Lift the block: queued again on the same rung, the block kept among the lifted ones.
+
+        Args:
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is not blocked.
+        """
+        self._require("resume", TunnelState.BLOCKED)
+        if self.rung is None or self.block_reason is None or self.blocked_since is None:
+            raise IllegalMove(f"resume of tunnel {self.id} refused: its block is incomplete")
+        self.blocks.append(LiftedBlock(self.rung, self.block_reason, self.block_details, self.blocked_since, now))
+        self.state = TunnelState.QUEUED
+        self.block_reason = None
+        self.resumes = None
+        self.blocked_since = None
+        self.block_details = {}
+        self.failed_step = None
+        self.updated_at = now
+
+    def close(self, reason: ClosureReason, winner: str | None, now: int) -> None:
+        """Close a tunnel still on its way: its release vanished, or a newer choice holds its place.
+
+        The stay it was on is left as it stood; a block it was under stays named on it.
+
+        Args:
+            reason: Why.
+            winner: The release line in place (``superseded``); ``None`` otherwise.
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is already closed or done.
+        """
+        self._require("close", TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED)
+        self._leave(None, now)
+        self.state = TunnelState.CLOSED
+        self.closure_reason = reason
+        self.closure_winner = winner
+        self.closed_at = now
+        self.updated_at = now
+
+    def done(self, now: int) -> None:
+        """End the tunnel: its last rung passed, or its medium found filed by hand (DESIGN § 2.6).
+
+        A running tunnel leaves its stay done. A queued or blocked one has no stay open: like
+        ``close``, a block it was under stays named on it.
+
+        Args:
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is already closed or done.
+        """
+        self._require("done", TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED)
+        self._leave(RungState.DONE, now)
+        self.state = TunnelState.DONE
+        self.updated_at = now
+
+
+@dataclass(frozen=True, slots=True)
+class FilingUnit:
+    """What one filing places: a film, or one episode of a show (DESIGN § 2.8).
+
+    Attributes:
+        media_key: The medium's ``AcquisitionKey`` wire form.
+        season: The episode's season; ``None`` for a film.
+        episode: The episode; ``None`` for a film.
+    """
+
+    media_key: str
+    season: int | None = None
+    episode: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FiledRelease:
+    """The release in place for one unit, written at each tunnel filing (ruling O-2 A).
+
+    Attributes:
+        unit: What was filed.
+        tunnel_id: The tunnel that filed it.
+        info_hash: Its torrent's hash; ``None`` for a folder dropped by hand.
+        release_name: The release's name.
+        chosen_at: The release's choice date.
+        filed_at: When it was filed.
+    """
+
+    unit: FilingUnit
+    tunnel_id: TunnelId
+    info_hash: str | None
+    release_name: str
+    chosen_at: int
+    filed_at: int
+
+
+class FiledReleases(Protocol):
+    """Where the release in place per unit is read (``TunnelRepository``)."""
+
+    def filed(self, unit: FilingUnit) -> FiledRelease | None:
+        """Read the release in place for a unit.
+
+        Args:
+            unit: The film or episode.
+
+        Returns:
+            Its record, or ``None`` when no tunnel filed it.
+        """
+        ...
+
+
+class FilingPrecedence:
+    """The last chosen wins at filing (DESIGN § 2.8, BK4)."""
+
+    def __init__(self, repository: FiledReleases) -> None:
+        """Hold where the records are read.
+
+        Args:
+            repository: The records of what is in place.
+        """
+        self._repository = repository
+
+    def files(self, unit: FilingUnit, incoming_chosen_at: int) -> bool:
+        """Say whether an incoming release files over the one in place.
+
+        Args:
+            unit: The film or episode it would file.
+            incoming_chosen_at: Its choice date.
+
+        Returns:
+            ``False`` when the release in place was chosen later; ``True`` when it was chosen
+            earlier or at the same time (the later filing wins a tie), or nothing is recorded.
+        """
+        in_place = self._repository.filed(unit)
+        return in_place is None or in_place.chosen_at <= incoming_chosen_at
