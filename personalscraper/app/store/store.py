@@ -11,7 +11,8 @@ across them one transaction.
 Concurrency model: the same as ``acquire/store.py``. WAL plus ``busy_timeout`` in the
 canonical PRAGMA set; the core ``db_lock`` is taken only briefly around open + migrate
 and released at once. It is a strict leaf, never held across another lock, so the lock
-order is ``pipeline.lock > indexer_lock > acquire.db.lock > app.db.lock``.
+order is ``pipeline.lock > tunnel lock > disk lock > indexer_lock > acquire.db.lock > app.db.lock``
+(the tunnel and disk locks are ``lock.py``'s).
 
 Lazy open: :func:`build_app_store` returns an inert handle (no directory, no connection,
 no lock, no migration); the file opens on the first access to a repository or to
