@@ -117,7 +117,9 @@ def test_a_012_store_keeps_its_rows(tmp_path: Path) -> None:
             " VALUES ('account-1', 'tmdb', '42', 'movie', 2.0)"
         )
         conn.commit()
-        before = {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in ("account", "suggestion_rejection")}  # noqa: S608 — fixed names
+        before = {
+            table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in ("account", "suggestion_rejection")
+        }  # noqa: S608 — fixed names
 
         apply_migrations(conn, _scripts_up_to(tmp_path, 13))
 
@@ -178,7 +180,8 @@ def test_a_filed_unit_has_one_record_even_without_season_or_episode(store: sqlit
     """A film's season and episode are NULL: the COALESCE index still makes its record unique."""
     store.execute(_TUNNEL, _tunnel_row("t-1"))
     insert = (
-        "INSERT INTO filed_release (media_key, season, episode, tunnel_id, info_hash, release_name, chosen_at, filed_at)"
+        "INSERT INTO filed_release"
+        " (media_key, season, episode, tunnel_id, info_hash, release_name, chosen_at, filed_at)"
         " VALUES (?, ?, ?, 't-1', NULL, 'Release', 1, 2)"
     )
     store.execute(insert, ("movie:tmdb:1", None, None))
@@ -198,14 +201,17 @@ def test_the_children_go_with_their_tunnel(store: sqlite3.Connection) -> None:
         " VALUES ('account-1', 'Alice', 'alice@example.test', 'household', 1.0, 1.0)"
     )
     store.execute(_TUNNEL, _tunnel_row("t-1"))
-    store.execute("INSERT INTO tunnel_rung (tunnel_id, rung, state, entered_at, left_at) VALUES ('t-1', 'ingest', 'done', 1, 2)")
+    store.execute(
+        "INSERT INTO tunnel_rung (tunnel_id, rung, state, entered_at, left_at) VALUES ('t-1', 'ingest', 'done', 1, 2)"
+    )
     store.execute(
         "INSERT INTO tunnel_block (tunnel_id, rung, reason, details_json, blocked_at, resumed_at)"
         " VALUES ('t-1', 'ingest', 'insufficient_space', '{}', 2, 3)"
     )
     store.execute("INSERT INTO closure_seen (tunnel_id, account_id, seen_at) VALUES ('t-1', 'account-1', 4)")
     store.execute(
-        "INSERT INTO filed_release (media_key, season, episode, tunnel_id, info_hash, release_name, chosen_at, filed_at)"
+        "INSERT INTO filed_release"
+        " (media_key, season, episode, tunnel_id, info_hash, release_name, chosen_at, filed_at)"
         " VALUES ('movie:tmdb:1', NULL, NULL, 't-1', NULL, 'Release', 1, 2)"
     )
 
@@ -218,7 +224,9 @@ def test_the_children_go_with_their_tunnel(store: sqlite3.Connection) -> None:
 def test_a_child_of_no_tunnel_is_refused(store: sqlite3.Connection) -> None:
     """A rung row naming an unknown tunnel is refused by its foreign key."""
     with pytest.raises(sqlite3.IntegrityError):
-        store.execute("INSERT INTO tunnel_rung (tunnel_id, rung, state, entered_at) VALUES ('nope', 'ingest', 'running', 1)")
+        store.execute(
+            "INSERT INTO tunnel_rung (tunnel_id, rung, state, entered_at) VALUES ('nope', 'ingest', 'running', 1)"
+        )
 
 
 def test_the_state_and_wanted_indexes_exist(store: sqlite3.Connection) -> None:
