@@ -418,7 +418,11 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
                 details={"reason": "ratio_below_threshold"},
             )
         )
-        return IngestOutcome(OutcomeKind.DEFERRED, reason=DeferralReason.RATIO_BELOW_THRESHOLD)
+        return IngestOutcome(
+            OutcomeKind.DEFERRED,
+            reason=DeferralReason.RATIO_BELOW_THRESHOLD,
+            details={"ratio": torrent_ratio, "min_ratio": config.ingest.min_ratio},
+        )
 
     # Skip the torrents the triage leaves alone — unscoped, those
     # tagged seed-pure (downloaded only for ratio seeding); under a
@@ -496,7 +500,9 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
                     details={"error": "content_missing"},
                 )
             )
-            return IngestOutcome(OutcomeKind.DEFERRED, reason=DeferralReason.CONTENT_MISSING)
+            return IngestOutcome(
+                OutcomeKind.DEFERRED, reason=DeferralReason.CONTENT_MISSING, details={"path": str(source)}
+            )
 
     # Destination in {ingest_dir}/ (sort picks up from here)
     dest = ctx.ingest_dir / source.name
@@ -524,7 +530,11 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
                 details={"reason": "insufficient_space"},
             )
         )
-        return IngestOutcome(OutcomeKind.DEFERRED, reason=DeferralReason.INSUFFICIENT_SPACE)
+        return IngestOutcome(
+            OutcomeKind.DEFERRED,
+            reason=DeferralReason.INSUFFICIENT_SPACE,
+            details={"size_bytes": source_size, "min_free_gb": min_free},
+        )
 
     # Copy-vs-move — fail-safe toward COPY (§7, HnR). A live
     # seeding torrent is copied (its payload keeps seeding). A

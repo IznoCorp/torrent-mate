@@ -164,3 +164,92 @@ def test_the_batch_calls_the_kernel_once_per_torrent(tmp_path: Path) -> None:
 
     assert [call.args[0].hash for call in spy.call_args_list] == ["hash_a", "hash_b"]
     assert report.success_count == 2
+
+
+def test_a_ratio_deferral_carries_the_ratio_and_its_threshold(tmp_path: Path) -> None:
+    """A ratio deferral names the live ratio and the threshold it is under."""
+    config = _config(tmp_path, min_ratio=1.0)
+    source = _source(tmp_path, "Low Ratio")
+    ctx = _context(tmp_path, config, _client({"Low Ratio": source}))
+
+    outcome = ingest_one(_torrent("Low Ratio", "hash_low", ratio=0.2), ctx)
+
+    assert outcome.details == {"ratio": 0.2, "min_ratio": 1.0}
+
+
+def test_absent_content_with_no_staged_copy_is_deferred_and_not_marked(tmp_path: Path) -> None:
+    """Content path absent and no copy in staging → deferred(content_missing) with the path, never marked."""
+    config = _config(tmp_path)
+    missing = tmp_path / "complete" / "Gone (2024)"
+    ctx = _context(tmp_path, config, _client({"Gone (2024)": missing}))
+
+    outcome = ingest_one(_torrent("Gone (2024)", "hash_gone"), ctx)
+
+    assert outcome.kind is OutcomeKind.DEFERRED
+    assert outcome.reason is DeferralReason.CONTENT_MISSING
+    assert outcome.details == {"path": str(missing)}
+    assert outcome.dest is None
+    assert not ctx.tracker.is_ingested("hash_gone")
+
+
+def test_no_room_on_the_ingest_disk_is_deferred_and_not_marked(tmp_path: Path) -> None:
+    """The ingest disk lacks room → deferred(insufficient_space) with the size and the floor, never marked."""
+    config = _config(tmp_path)
+    source = _source(tmp_path, "Big (2024)")
+    ctx = _context(tmp_path, config, _client({"Big (2024)": source}))
+
+    with patch("personalscraper.ingest.ingest._check_disk_space", return_value=False):
+        outcome = ingest_one(_torrent("Big (2024)", "hash_big"), ctx)
+
+    assert outcome.kind is OutcomeKind.DEFERRED
+    assert outcome.reason is DeferralReason.INSUFFICIENT_SPACE
+    assert outcome.details == {"size_bytes": 64, "min_free_gb": 0}
+    assert not ctx.tracker.is_ingested("hash_big")
+    assert not (tmp_path / "097-TEMP" / "Big (2024)").exists()
+
+
+def test_a_failed_transfer_is_failed_and_not_marked(tmp_path: Path) -> None:
+    """The transfer itself fails → failed(transfer failed), never marked."""
+    config = _config(tmp_path)
+    source = _source(tmp_path, "Broken (2024)")
+    ctx = _context(tmp_path, config, _client({"Broken (2024)": source}))
+
+    with patch("personalscraper.ingest.ingest.transfer_torrent", return_value=False):
+        outcome = ingest_one(_torrent("Broken (2024)", "hash_broken"), ctx)
+
+    assert outcome.kind is OutcomeKind.FAILED
+    assert outcome.reason == "transfer failed"
+    assert outcome.dest is None
+    assert not ctx.tracker.is_ingested("hash_broken")
+
+
+def test_a_copy_already_in_staging_is_skipped_with_its_place(tmp_path: Path) -> None:
+    """Content path absent but a copy staged → skipped(found_in_staging) with where it lives, and marked."""
+    config = _config(tmp_path)
+    staged = tmp_path / "001-MOVIES" / "Staged (2024)"
+    staged.mkdir(parents=True)
+    ctx = _context(tmp_path, config, _client({"Staged (2024)": tmp_path / "complete" / "Staged (2024)"}))
+
+    outcome = ingest_one(_torrent("Staged (2024)", "hash_staged"), ctx)
+
+    assert outcome.kind is OutcomeKind.SKIPPED
+    assert outcome.reason == "found_in_staging"
+    assert outcome.dest == staged
+    assert outcome.details is None
+    assert ctx.tracker.is_ingested("hash_staged")
+
+
+def test_a_destination_already_present_is_skipped_with_its_place(tmp_path: Path) -> None:
+    """The ingest destination already exists → skipped(already_exists) with the destination, and marked."""
+    config = _config(tmp_path)
+    source = _source(tmp_path, "Twice (2024)")
+    ctx = _context(tmp_path, config, _client({"Twice (2024)": source}))
+    present = tmp_path / "097-TEMP" / "Twice (2024)"
+    present.mkdir()
+
+    outcome = ingest_one(_torrent("Twice (2024)", "hash_twice"), ctx)
+
+    assert outcome.kind is OutcomeKind.SKIPPED
+    assert outcome.reason == "already_exists"
+    assert outcome.dest == present
+    assert ctx.tracker.is_ingested("hash_twice")

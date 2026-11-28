@@ -128,3 +128,28 @@ def test_the_batch_calls_the_kernel_once_per_medium(tmp_path: Path, scraper: Scr
 
     assert [call.args[0] for call in spy.call_args_list] == [first, second]
     assert report.success_count == 2
+
+
+def test_scrape_on_one_show_takes_the_tv_kernel(tmp_path: Path, scraper: Scraper) -> None:
+    """``scrape_item`` on a staged show scrapes it through the TV kernel; the movie beside it is untouched."""
+    movie, _other = _two_movies(tmp_path)
+    show = tmp_path / "002-TVSHOWS" / "Show (2024)"
+    (show / "Season 01").mkdir(parents=True)
+    (show / "Season 01" / "Show.S01E01.mkv").write_bytes(b"\x00")
+    scraper.scrape_tvshow = MagicMock(  # type: ignore[method-assign]
+        side_effect=lambda folder: ScrapeResult(media_path=folder, media_type="tvshow", action="scraped")
+    )
+    bus = EventBus()
+    events: list[ItemProgressed] = []
+    bus.subscribe(ItemProgressed, events.append)
+
+    with patch.object(scraper, "scrape_tvshow_folder", wraps=scraper.scrape_tvshow_folder) as spy:
+        result = scrape_item(show, ScrapeContext(scraper=scraper, config=_config(tmp_path), event_bus=bus))
+
+    spy.assert_called_once_with(show)
+    assert result.media_path == show
+    assert result.media_type == "tvshow"
+    scraper.scrape_tvshow.assert_called_once_with(show)  # type: ignore[attr-defined]
+    scraper.scrape_movie.assert_not_called()  # type: ignore[attr-defined]
+    assert {event.item for event in events} == {show.name}
+    assert movie.exists()

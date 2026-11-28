@@ -621,8 +621,12 @@ def scrape_item(path: Path, ctx: ScrapeContext) -> ScrapeResult:
         The folder's scrape result.
 
     Raises:
+        SandboxGuardError: In a sandbox, the folder is outside the sandbox's marked,
+            mounted roots. Nothing is touched.
         ValueError: ``path`` is not a medium of the movie or TV category.
     """
+    # Sandbox guard (a no-op in prod): a tunnel bypasses run_scrape's, so the kernel judges its folder.
+    assert_all_within_sandbox(ctx.config, path)
     staging = ctx.config.paths.staging_dir
     if path.parent == staging / folder_name(find_by_file_type(ctx.config, FileType.MOVIE)):
         result = ctx.scraper.scrape_movie_folder(path)

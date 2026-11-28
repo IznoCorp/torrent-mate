@@ -6,7 +6,9 @@ re-reads the file under a lock beside it, so a second writer never drops the fir
 writer's entry.
 """
 
+import fcntl
 import json
+import threading
 from pathlib import Path
 
 from personalscraper.ingest.tracker import IngestTracker
@@ -47,3 +49,23 @@ def test_a_write_takes_the_lock_beside_the_file(tmp_path: Path) -> None:
     IngestTracker(path).mark_ingested("hash_a", "Movie A", "copied")
 
     assert (tmp_path / "ingested_torrents.json.lock").exists()
+
+
+def test_a_write_waits_for_the_lock_another_writer_holds(tmp_path: Path) -> None:
+    """A write blocks while another process holds the lock, then re-reads what that writer wrote."""
+    path = tmp_path / "ingested_torrents.json"
+    tracker = IngestTracker(path)
+    with (tmp_path / "ingested_torrents.json.lock").open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        writer = threading.Thread(target=tracker.mark_ingested, args=("hash_b", "Movie B", "moved"))
+        writer.start()
+        writer.join(timeout=0.5)
+        blocked = writer.is_alive()
+        # The other writer lands its entry while it still holds the lock.
+        path.write_text(json.dumps({"hash_a": {"name": "Movie A", "action": "copied", "date": "d"}}), encoding="utf-8")
+        fcntl.flock(held, fcntl.LOCK_UN)
+    writer.join(timeout=5)
+
+    assert blocked
+    assert not writer.is_alive()
+    assert set(json.loads(path.read_text(encoding="utf-8"))) == {"hash_a", "hash_b"}

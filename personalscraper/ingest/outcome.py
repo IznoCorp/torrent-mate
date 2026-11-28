@@ -8,7 +8,8 @@ cause that keeps it waiting) or skipped.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
@@ -60,9 +61,15 @@ class IngestOutcome:
         dest: Where the content now lives in the staging area — the transfer's
             destination, or the copy found already present; ``None`` otherwise.
         action: ``"copied"`` or ``"moved"`` for a transfer; ``None`` otherwise.
+        details: What a deferral waits on — ``ratio`` and ``min_ratio`` for a
+            ratio deferral, the absent ``path`` for missing content,
+            ``size_bytes`` and ``min_free_gb`` for a lack of space; ``None``
+            for every other outcome.
     """
 
     kind: OutcomeKind
     reason: str | None = None
     dest: Path | None = None
     action: str | None = None
+    # A mapping is not hashable: kept out of the frozen dataclass's hash.
+    details: Mapping[str, object] | None = field(default=None, hash=False)

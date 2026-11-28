@@ -94,7 +94,7 @@ def test_cleanup_on_one_medium_leaves_the_other_untouched(tmp_path: Path) -> Non
         (folder / "empty" / "deeper").mkdir(parents=True)
         (folder / "movie.mkv").write_bytes(b"\x00")
 
-    report = cleanup_item(first, dry_run=False, event_bus=EventBus())
+    report = cleanup_item(first, config=_config(tmp_path), dry_run=False, event_bus=EventBus())
 
     assert report.success_count == 2
     assert not (first / "empty").exists()

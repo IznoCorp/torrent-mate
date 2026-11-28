@@ -360,6 +360,7 @@ def clean_item(
 def cleanup_item(
     folder: Path,
     *,
+    config: Config,
     dry_run: bool = False,
     event_bus: EventBus,
 ) -> StepReport:
@@ -371,14 +372,22 @@ def cleanup_item(
 
     Args:
         folder: The directory to sweep.
+        config: Loaded Config, for the sandbox guard.
         dry_run: If True, preview without deleting.
         event_bus: The bus the folder's ``started`` and terminal events go to.
 
     Returns:
         StepReport with ``success_count`` = directories removed and their
         relative paths in ``details``.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the folder is outside the sandbox's marked,
+            mounted roots. Nothing is touched.
     """
     from personalscraper.process.cleanup import cleanup_empty_dirs
+
+    # Sandbox guard (a no-op in prod): a tunnel bypasses run_cleanup's, so the kernel judges its folder.
+    assert_all_within_sandbox(config, folder)
 
     event_bus.emit(ItemProgressed(step="cleanup", item=str(folder.name), status="started"))
     report = cleanup_empty_dirs(folder, dry_run=dry_run)
@@ -435,7 +444,7 @@ def run_cleanup(
     cleanup_report = StepReport(name="cleanup")
 
     for category_dir in (movies_dir, tvshows_dir, ingest_dir, other_dir):
-        cat_report = cleanup_item(category_dir, dry_run=dry_run, event_bus=event_bus)
+        cat_report = cleanup_item(category_dir, config=config, dry_run=dry_run, event_bus=event_bus)
         cleanup_report.success_count += cat_report.success_count
         cleanup_report.details.extend(cat_report.details)
 
