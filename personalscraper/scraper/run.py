@@ -9,6 +9,7 @@ Lock is acquired at the CLI level, not here.
 
 import json
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -29,7 +30,7 @@ from personalscraper.reports.scrape import ScrapeDetails
 from personalscraper.scraper.scraper import Scraper, ScrapeResult, verify_tvshow_scrape_drift
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.metadata.registry import ProviderRegistry
@@ -603,6 +604,52 @@ class ScrapeContext:
     config: Config
     event_bus: EventBus
     dry_run: bool = False
+
+
+@contextmanager
+def open_scrape_context(
+    settings: Settings,
+    config: Config,
+    dry_run: bool = False,
+    *,
+    event_bus: EventBus,
+    registry: "ProviderRegistry",
+) -> "Iterator[ScrapeContext]":
+    """Build the scraper :func:`scrape_item` runs in, as :func:`run_scrape` builds its own.
+
+    The same orchestrator: the registry, the followed series' and films' id resolvers, the live
+    provenance store (held open for the block, closed after) and the run's uid. Never
+    interactive: a tunnel has no terminal.
+
+    Args:
+        settings: Pipeline configuration with the thresholds.
+        config: Config for the staging, the classifier and the stores.
+        dry_run: A preview: no file written, no decision.
+        event_bus: The bus the scrape's events go to.
+        registry: The provider registry of the boundary.
+
+    Yields:
+        The scrape context, its provenance store open.
+    """
+    prov_store = _open_provenance_store(config)
+    try:
+        scraper = Scraper(
+            settings=settings,
+            patterns=PATTERNS,
+            dry_run=dry_run,
+            interactive=False,
+            config=config,
+            event_bus=event_bus,
+            registry=registry,
+            follow_tvdb_resolver=_build_follow_tvdb_resolver(config),
+            follow_movie_resolver=_build_provenance_movie_resolver(config),
+            provenance=prov_store.provenance if prov_store is not None else None,
+            run_uid=current_run_uid(),
+        )
+        yield ScrapeContext(scraper=scraper, config=config, event_bus=event_bus, dry_run=dry_run)
+    finally:
+        if prov_store is not None:
+            prov_store.close()
 
 
 def scrape_item(path: Path, ctx: ScrapeContext) -> ScrapeResult:

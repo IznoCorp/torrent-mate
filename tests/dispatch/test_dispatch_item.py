@@ -57,7 +57,10 @@ from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
+from personalscraper.dispatch.run import dispatch_one
 from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH, OP_OVERWRITE, list_recent
+from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.verify.verifier import VerifyResult
 
 _GB = 1024**3
 
@@ -1297,3 +1300,58 @@ def test_a_new_media_move_rereads_the_picked_disk_free_space_under_the_lock(
         assert moved == []
     else:
         assert result.action == "moved"
+
+
+# ---------------------------------------------------------------------------
+# dispatch_one — the dispatch step on one verified medium (a tunnel's dispatch rung)
+# ---------------------------------------------------------------------------
+
+
+def test_dispatch_one_files_the_medium_under_its_disk_lock_with_its_events(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """New media goes to the most-free disk under that disk's lock; its started and terminal events go out."""
+    _patch_disk_usage(
+        monkeypatch,
+        {str(char_disks[0]): 100 * _GB, str(char_disks[1]): 500 * _GB, str(char_disks[2]): 200 * _GB},
+    )
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    data_dir = char_config.paths.data_dir
+    held: list[bool] = []
+
+    def _probing_move_new(self: Dispatcher, src: Path, dst: Path, capability: object = None) -> bool:
+        held.append(_disk_is_held(data_dir, "disk2"))
+        return True
+
+    monkeypatch.setattr(Dispatcher, "_move_new", _probing_move_new)
+    bus = EventBus()
+    progress: list[ItemProgressed] = []
+    bus.subscribe(ItemProgressed, progress.append)
+    verified = VerifyResult(media_path=source, media_type="movie", category=CID.MOVIES, status="valid")
+
+    result = dispatch_one(verified, Settings(), char_config, event_bus=bus, disk_lock=True)
+
+    assert result.action == "moved"
+    assert result.disk == "disk2"
+    assert held == [True]
+    assert [(e.item, e.status) for e in progress] == [(source.name, "started"), (source.name, "moved")]
+    assert _disk_is_held(data_dir, "disk2") is False
+
+
+def test_dispatch_one_skips_a_medium_with_no_category(
+    char_config: Config, char_db_path: Path, tmp_path: Path, _rsync_available: None
+) -> None:
+    """A verified medium the classifier gave no category is skipped, as the batch skips it."""
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    verified = VerifyResult(media_path=source, media_type="movie", category=None, status="valid")
+
+    result = dispatch_one(verified, Settings(), char_config, event_bus=EventBus(), disk_lock=True)
+
+    assert result.action == "skipped"
+    assert result.reason == "No category assigned"
+    assert source.is_dir()

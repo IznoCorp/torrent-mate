@@ -198,6 +198,62 @@ def run_dispatch(
     return report, results
 
 
+def dispatch_one(
+    verified: VerifyResult,
+    settings: Settings,
+    config: "Config",
+    *,
+    event_bus: EventBus,
+    permit: DeletePermit = AllowAllPermit(),
+    recorder: SeedObligationRecorder = AllowAllPermit(),
+    disk_lock: bool = False,
+) -> DispatchResult:
+    """Dispatch one verified medium: the dispatch step's kernel for a tunnel.
+
+    What :func:`run_dispatch` does for each verified item, on this one alone: the index opened
+    (rebuilt when empty), the item's ``started`` and terminal events, the outbox drained and the
+    disk it filed onto enriched after. No orphan sweep: that is the batch's, over every root.
+
+    Args:
+        verified: The medium's verify result (its path, media type and category).
+        settings: Pipeline configuration (thresholds).
+        config: Config with the disk layout and the indexer database.
+        event_bus: The bus the item's events go to.
+        permit: The delete permit consulted before a supersede.
+        recorder: The seed-obligation recorder written before the transfer.
+        disk_lock: Hold the destination disk's dispatch lock while the item is filed — a
+            tunnel's dispatch, since several file at once.
+
+    Returns:
+        The item's dispatch result.
+    """
+    index_path = config.indexer.db_path
+    assert index_path is not None, "indexer.db_path must be resolved"
+    with MediaIndex(index_path, config=config, auto_rebuild=True, event_bus=event_bus) as index:
+        if index.count == 0:
+            count = index.rebuild(get_disk_configs(config), categories=config.categories)
+            log.info("index_rebuilt_on_empty", entries=count)
+        dispatcher = Dispatcher(
+            config=config,
+            settings=settings,
+            index=index,
+            event_bus=event_bus,
+            permit=permit,
+            recorder=recorder,
+        )
+        event_bus.emit(ItemProgressed(step="dispatch", item=verified.media_path.name, status="started"))
+        if not verified.category:
+            result = DispatchResult(source=verified.media_path, action="skipped", reason="No category assigned")
+        elif verified.media_type == "movie":
+            result = dispatcher.dispatch_movie(verified.media_path, verified.category, disk_lock=disk_lock)
+        else:
+            result = dispatcher.dispatch_tvshow(verified.media_path, verified.category, disk_lock=disk_lock)
+        _record_dispatch_terminal(StepReport(name="dispatch"), event_bus, result)
+        _drain_dispatch_outbox(config)
+        _enrich_after_dispatch(config, [result], event_bus=event_bus)
+    return result
+
+
 def _build_dispatch_details(results: list[DispatchResult]) -> DispatchDetails:
     """Build the typed :class:`DispatchDetails` payload from dispatch results.
 

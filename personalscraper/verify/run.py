@@ -5,6 +5,7 @@ converts VerifyResult lists to StepReport.
 """
 
 from dataclasses import asdict
+from pathlib import Path
 
 from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.models.config import Config
@@ -163,6 +164,69 @@ def run_verify(
     dispatchable = Verifier.get_dispatchable(all_results)
 
     return report, dispatchable
+
+
+def verify_one(
+    path: Path,
+    settings: Settings,
+    config: Config,
+    dry_run: bool = False,
+    fix: bool = True,
+    *,
+    event_bus: EventBus,
+) -> VerifyResult:
+    """Verify one staged medium: the verify step's kernel for a tunnel.
+
+    What :func:`run_verify` does for each folder, on this one alone: the checks (and their fixes),
+    the ``verify_item_done`` line, the ``VerifyItemDone`` event and the item's ``started`` and
+    terminal events.
+
+    Args:
+        path: The medium folder, directly under the movie or TV category.
+        settings: Pipeline configuration.
+        config: Config for the classifier-backed category resolution.
+        dry_run: If True, preview without modifying files.
+        fix: If True, attempt automatic corrections.
+        event_bus: The bus the item's events go to.
+
+    Returns:
+        The medium's verify result; ``media_path`` is where it is after a fix renamed it.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the folder is outside the sandbox's marked, mounted
+            roots. Nothing is touched.
+        ValueError: ``path`` is not a medium of the movie or TV category.
+    """
+    # Sandbox guard (a no-op in prod): a tunnel bypasses run_verify's, so the kernel judges its folder.
+    assert_all_within_sandbox(config, path)
+    staging = config.paths.staging_dir
+    verifier = Verifier(settings=settings, patterns=PATTERNS, config=config, dry_run=dry_run, fix=fix)
+    if path.parent == staging / folder_name(find_by_file_type(config, FileType.MOVIE)):
+        result = verifier.verify_movie(path)
+    elif path.parent == staging / folder_name(find_by_file_type(config, FileType.TVSHOW)):
+        result = verifier.verify_tvshow(path)
+    else:
+        raise ValueError(f"not a staged movie or TV medium: {path}")
+    log.info(
+        "verify_item_done",
+        item=result.media_path.name,
+        status=result.status,
+        errors=list(result.errors),
+        checks_passed=result.checks_passed,
+        checks_total=result.checks_total,
+    )
+    event_bus.emit(
+        VerifyItemDone(
+            item=result.media_path.name,
+            status=result.status,
+            errors=list(result.errors),
+            checks_passed=result.checks_passed,
+            checks_total=result.checks_total,
+        )
+    )
+    event_bus.emit(ItemProgressed(step="verify", item=result.media_path.name, status="started"))
+    _record_verify_terminal(StepReport(name="verify"), event_bus, result)
+    return result
 
 
 def _build_verify_details(results: list[VerifyResult]) -> VerifyDetails:

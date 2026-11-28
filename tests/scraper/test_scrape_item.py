@@ -14,7 +14,7 @@ from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.core.event_bus import EventBus
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.pipeline_events import ItemProgressed
-from personalscraper.scraper.run import ScrapeContext, run_scrape, scrape_item
+from personalscraper.scraper.run import ScrapeContext, open_scrape_context, run_scrape, scrape_item
 from personalscraper.scraper.scraper import Scraper, ScrapeResult
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
@@ -153,3 +153,29 @@ def test_scrape_on_one_show_takes_the_tv_kernel(tmp_path: Path, scraper: Scraper
     scraper.scrape_movie.assert_not_called()  # type: ignore[attr-defined]
     assert {event.item for event in events} == {show.name}
     assert movie.exists()
+
+
+def test_the_scrape_context_holds_the_provenance_store_open_for_its_block(
+    tmp_path: Path, mock_registry: ProviderRegistry
+) -> None:
+    """The context's scraper is built as the batch's, never interactive; its store is closed after."""
+    store = MagicMock()
+    built = MagicMock()
+    with (
+        patch("personalscraper.scraper.run._open_provenance_store", return_value=store),
+        patch("personalscraper.scraper.run._build_follow_tvdb_resolver", return_value=None),
+        patch("personalscraper.scraper.run._build_provenance_movie_resolver", return_value=None),
+        patch("personalscraper.scraper.run.Scraper", return_value=built) as scraper_class,
+    ):
+        bus = EventBus()
+        with open_scrape_context(MagicMock(), _config(tmp_path), event_bus=bus, registry=mock_registry) as ctx:
+            assert ctx.scraper is built
+            assert ctx.event_bus is bus
+            assert ctx.dry_run is False
+            store.close.assert_not_called()
+
+    store.close.assert_called_once_with()
+    kwargs = scraper_class.call_args.kwargs
+    assert kwargs["interactive"] is False
+    assert kwargs["registry"] is mock_registry
+    assert kwargs["provenance"] is store.provenance
