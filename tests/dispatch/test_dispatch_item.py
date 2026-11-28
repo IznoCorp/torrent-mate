@@ -1191,3 +1191,109 @@ def test_a_new_media_move_holds_the_picked_disk_lock(
     assert result.disk == "disk2"
     assert held == {"disk2": True, "disk1": False}
     assert held_at_index_write == {"disk2": True, "disk1": False}
+
+
+def _patch_disk_filled_while_waiting(
+    monkeypatch: pytest.MonkeyPatch, data_dir: Path, disk_path: Path, disk_id: str
+) -> None:
+    """Report *disk_id* ample until its dispatch lock is held, then full.
+
+    Another tunnel filed onto the disk while this one waited for its lock: the free space
+    read before the lock no longer holds once the lock is taken.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+        data_dir: The pipeline data directory the lock lives under.
+        disk_path: The disk's root.
+        disk_id: The disk's id.
+    """
+    import shutil
+
+    real_disk_usage = shutil.disk_usage
+
+    def _fake(path: Any) -> Any:
+        path_str = str(path)
+        if path_str == str(disk_path) or path_str.startswith(str(disk_path) + "/"):
+            free_bytes = 0 if _disk_is_held(data_dir, disk_id) else 500 * _GB
+
+            class _Usage:
+                total = 1000 * _GB
+                free = free_bytes
+                used = total - free
+
+            return _Usage()
+        return real_disk_usage(path)
+
+    monkeypatch.setattr("personalscraper.dispatch.disk_scanner.shutil.disk_usage", _fake)
+
+
+@pytest.mark.parametrize("disk_lock", [True, False])
+def test_a_supersede_rereads_its_disk_free_space_under_the_lock(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+    disk_lock: bool,
+) -> None:
+    """A disk filled while the supersede waited for its lock skips the supersede; the batch reads once."""
+    name = "Dune (2021)"
+    _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    data_dir = char_config.paths.data_dir
+    _patch_disk_filled_while_waiting(monkeypatch, data_dir, char_disks[0], "disk1")
+    transfer = _FakeTransfer(success=True, destroyed=False)
+    spec = _spec(existing_action="replaced", transfer_fn=transfer)
+
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    try:
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=disk_lock)
+    finally:
+        index.close()
+
+    if disk_lock:
+        assert result.action == "skipped"
+        assert result.reason == "Disk disk1 full, cannot replace"
+        assert transfer.calls == []
+    else:
+        assert result.action == "replaced"
+
+
+@pytest.mark.parametrize("disk_lock", [True, False])
+def test_a_new_media_move_rereads_the_picked_disk_free_space_under_the_lock(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+    disk_lock: bool,
+) -> None:
+    """New media whose picked disk filled while it waited for the lock is skipped; the batch reads once."""
+    _patch_disk_usage(monkeypatch, {str(d): 1 * _GB for d in char_disks[1:]})
+    _patch_disk_filled_while_waiting(monkeypatch, char_config.paths.data_dir, char_disks[0], "disk1")
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    spec = _spec(existing_action="replaced", transfer_fn=_FakeTransfer(success=True, destroyed=False))
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    moved: list[Path] = []
+
+    def _recording_move_new(src: Path, dst: Path, capability: object = None) -> bool:
+        moved.append(dst)
+        return True
+
+    monkeypatch.setattr(dispatcher, "_move_new", _recording_move_new)
+    try:
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=disk_lock)
+    finally:
+        index.close()
+
+    assert result.disk == "disk1"
+    if disk_lock:
+        assert result.action == "skipped"
+        assert result.reason == "Disk disk1 full, cannot move"
+        assert moved == []
+    else:
+        assert result.action == "moved"

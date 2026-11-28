@@ -27,6 +27,7 @@ from personalscraper.lock import (
     scrape_locks_dir_for,
     tunnel_locks_dir_for,
 )
+from tests.conftest import LoggedEvents
 
 #: A pid that is guaranteed not to belong to any live process.
 _DEAD_PID = "999999999"
@@ -199,3 +200,31 @@ def test_holders_on_two_disks_do_not_wait_for_each_other(tmp_path: Path) -> None
     other.leave.set()
     first.join(_REACH_S)
     other.join(_REACH_S)
+
+
+def test_a_holder_that_waits_for_its_disk_says_so(tmp_path: Path, logged_events: LoggedEvents) -> None:
+    """A second holder of a held disk logs that it waits for the lock, naming the disk."""
+    first = _Holder("disk1", tmp_path)
+    second = _Holder("disk1", tmp_path)
+    with logged_events() as events:
+        first.start()
+        assert first.inside.wait(_REACH_S)
+        second.start()
+        assert not second.inside.wait(_BLOCKED_S)
+        first.leave.set()
+        assert second.inside.wait(_REACH_S)
+        second.leave.set()
+        first.join(_REACH_S)
+        second.join(_REACH_S)
+
+    waiting = [e for e in events if e["event"] == "dispatch.disk_lock_waiting"]
+    assert len(waiting) == 1
+    assert waiting[0]["disk_id"] == "disk1"
+
+
+def test_a_free_disk_is_taken_without_a_wait_line(tmp_path: Path, logged_events: LoggedEvents) -> None:
+    """A disk nobody holds is taken at once: no waiting line."""
+    with logged_events() as events, dispatch_disk_lock("disk1", tmp_path):
+        pass
+
+    assert [e for e in events if e["event"] == "dispatch.disk_lock_waiting"] == []

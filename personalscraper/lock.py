@@ -42,10 +42,10 @@ import hashlib
 import math
 import os
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-from personalscraper.core.sqlite import db_lock
+from personalscraper.core.sqlite import SqliteLockError, db_lock
 from personalscraper.logger import get_logger
 
 log = get_logger("lock")
@@ -448,7 +448,8 @@ def dispatch_disk_lock(disk_id: str, data_dir: Path) -> Iterator[None]:
     disks do not wait for each other. The lock is the core single-writer flock on
     ``<data_dir>/locks/disk/<disk_id>.lock`` (a PID sidecar beside it): the kernel
     releases it when its holder dies, so a crashed worker never leaves it held. It
-    waits without a deadline, since a transfer onto a disk lasts as long as its copy.
+    waits without a deadline, since a transfer onto a disk lasts as long as its copy; a holder that
+    finds the disk held logs ``dispatch.disk_lock_waiting`` before it waits.
 
     Args:
         disk_id: The configured id of the destination disk.
@@ -459,5 +460,11 @@ def dispatch_disk_lock(disk_id: str, data_dir: Path) -> Iterator[None]:
     """
     disk_locks_dir = data_dir / "locks" / _DISK_LOCKS_SUBDIR
     disk_locks_dir.mkdir(parents=True, exist_ok=True)
-    with db_lock(disk_locks_dir / disk_id, timeout=math.inf):
+    with ExitStack() as held:
+        try:
+            held.enter_context(db_lock(disk_locks_dir / disk_id, timeout=0))
+        except SqliteLockError:
+            # Held by another tunnel's dispatch: say who waits for what, then wait for it.
+            log.info("dispatch.disk_lock_waiting", disk_id=disk_id)
+            held.enter_context(db_lock(disk_locks_dir / disk_id, timeout=math.inf))
         yield
