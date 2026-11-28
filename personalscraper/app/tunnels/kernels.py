@@ -121,7 +121,7 @@ class EngineKernels:
             RungRefused: No client, the torrent not completed in the client, or its ingest
                 deferred, skipped or failed.
         """
-        from personalscraper.api.torrent._base import scoped  # noqa: PLC0415
+        from personalscraper.api.torrent import scoped  # noqa: PLC0415
         from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
         from personalscraper.ingest.ingest import IngestContext, ingest_one  # noqa: PLC0415
         from personalscraper.ingest.outcome import OutcomeKind  # noqa: PLC0415
