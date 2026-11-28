@@ -105,6 +105,27 @@ def test_the_engine_match_settles_a_pending_decision(db_path: Path) -> None:
     assert row["candidates_json"] == _CANDIDATES
 
 
+def test_the_engine_match_settles_a_superseded_decision(db_path: Path, tmp_path: Path) -> None:
+    """A row superseded while its folder was gone is settled by the engine's match.
+
+    Args:
+        db_path: The index.
+        tmp_path: The test's temporary directory.
+    """
+    writer = DecisionWriter(db_path)
+    folder = str(tmp_path / "Inception")  # never created, so the orphan sweep supersedes its row
+    writer.upsert(folder, "movie", "Inception", 2010, "mid_band", "[]", "run-1")
+    writer.mark_superseded_orphans()
+    assert _row(db_path, folder)["status"] == "superseded"
+
+    writer.record_engine_match(folder, "movie", "Inception", 2010, _CANDIDATES, "tmdb", 27205, "run-2")
+
+    row = _row(db_path, folder)
+    assert row["status"] == "resolved"
+    assert row["settled_by"] == "engine"
+    assert json.loads(str(row["resolution_json"])) == {"provider": "tmdb", "provider_id": 27205, "via": "auto_match"}
+
+
 @pytest.mark.parametrize("verdict", ["resolve", "dismiss"])
 def test_the_engine_never_overwrites_an_operator_verdict(db_path: Path, verdict: str) -> None:
     """A row the operator resolved or dismissed keeps its verdict.
