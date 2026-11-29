@@ -7,6 +7,8 @@ its ``library.db`` (migrated: the deletion journal, the decisions) and its ``app
 
 from __future__ import annotations
 
+import errno
+import os
 import sqlite3
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -20,12 +22,15 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.decisions import search as search_module
 from personalscraper.app.services import AppServices
+from personalscraper.app.tunnels import staging as staging_module
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.read_model import media_id_for
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.conf.staging import folder_name
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.destructive_journal import list_recent
+from tests.conftest import LoggedEvents
 
 _CONTROL = frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_SEE_OTHERS})
 _READER = frozenset({Right.ACQUISITION_SEE_OTHERS})
@@ -448,6 +453,83 @@ class TestReclassify:
         response = v1_client(rights=_CONTROL).delete(f"/staging/media/{media_id}/reclassify")
 
         assert _problem(response) == (409, "staging.not_reclassified")
+
+
+class TestRefusalsOfTheDisk:
+    """The refusals a verb meets on the disk and the journal, each under its own code; nothing destroyed."""
+
+    def test_a_write_outside_the_sandbox_is_forbidden(
+        self, v1_client: Callable[..., TestClient], test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The sandbox's guard refuses the quarantine: 403 ``instance.forbidden_write``, the folder intact."""
+
+        def outside(config: Config, *paths: Path) -> None:
+            """Refuse every path, as a sandbox whose roots hold none of them does.
+
+            Args:
+                config: The config.
+                *paths: The paths the verb would write.
+
+            Raises:
+                SandboxGuardError: Always.
+            """
+            raise SandboxGuardError("outside the sandbox's roots")
+
+        monkeypatch.setattr(staging_module, "assert_all_within_sandbox", outside)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+
+        response = v1_client(rights=_CONTROL).post(f"/staging/media/{media_id}/discard")
+
+        assert _problem(response) == (403, "instance.forbidden_write")
+        assert (folder / "video.mkv").is_file()
+
+    def test_a_deletion_with_no_journal_is_unavailable(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """``library.db`` gone: 503 ``library.unavailable``; nothing is destroyed without its trace."""
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        assert test_config.indexer.db_path is not None
+        test_config.indexer.db_path.unlink()
+
+        response = v1_client(rights=_CONTROL).delete(f"/staging/media/{media_id}")
+
+        assert _problem(response) == (503, "library.unavailable")
+        assert (folder / "video.mkv").is_file()
+
+    def test_a_move_the_disk_refuses_is_internal(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+        logged_events: LoggedEvents,
+    ) -> None:
+        """The rename refused (not across filesystems): 500 ``internal``, logged, the folder intact where it was."""
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        rename = os.rename
+
+        def refused(source: Any, target: Any) -> None:
+            """Refuse the folder's rename; let every other one through.
+
+            Args:
+                source: What is renamed.
+                target: Its new name.
+
+            Raises:
+                PermissionError: For the staged folder.
+            """
+            if Path(source) == folder:
+                raise PermissionError(errno.EACCES, "denied")
+            rename(source, target)
+
+        monkeypatch.setattr(staging_module.os, "rename", refused)
+        client = v1_client(rights=_CONTROL)
+
+        with logged_events() as logs:
+            response = client.post(f"/staging/media/{media_id}/discard")
+
+        assert _problem(response) == (500, "internal")
+        assert "http_v1.staging.move_failed" in [one["event"] for one in logs]
+        assert (folder / "video.mkv").is_file()
 
 
 class _Down:
