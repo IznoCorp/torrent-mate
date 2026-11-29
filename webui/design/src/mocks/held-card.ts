@@ -126,7 +126,7 @@ function tunnelled(card: HeldCard): boolean {
 
 /**
  * One card as the wire carries it: its journey key given once a tunnel carries it, its acquisition
- * named, its cover named by the covering acquisition, the copy dropped.
+ * named (null on a direct add), its cover named by the covering acquisition, the copy dropped.
  *
  * @param card The card the layer holds.
  * @returns The served card.
@@ -138,7 +138,8 @@ export function onTheWire(card: HeldCard): QueueCard {
   return {
     ...served,
     journeyId: tunnelled(card) ? journeyIdOf(card.closure != null ? closedKey(key) : key) : null,
-    acquisitionId: acquisitionIdOf(key),
+    // A folder dropped in the staging area by hand was asked for by no acquisition (contract).
+    acquisitionId: card.droppedByHand === true ? null : acquisitionIdOf(key),
     ...(cover == null ? {} : { absorbedBy: acquisitionIdOf(cover) }),
   };
 }
