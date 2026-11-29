@@ -12,23 +12,23 @@
 //
 // EVERY VALUE HERE COMES FROM A SEED. Nothing in this file invents one; the
 // only literals are the identifiers of the seeds themselves.
-import BLOCKED from "./seeds/blocked.json";
-import FOLLOWS from "./seeds/follows.json";
-import IN_FLIGHT from "./seeds/in-flight.json";
-import STUCK_LOADED from "./seeds/stuck-loaded.json";
-import SETTLED_LOADED from "./seeds/settled-loaded.json";
-import TAKEABLE from "./seeds/takeable.json";
-import PENDING_DECISIONS from "./seeds/pending-decisions.json";
-import SETTLED_DECISIONS from "./seeds/settled-decisions.json";
-import PIPELINE from "./seeds/pipeline.json";
-import PIPELINE_RUNS from "./seeds/pipeline-runs.json";
-import TMP_ORPHANS from "./seeds/tmp-orphans.json";
-import LIBRARY_ITEMS from "./seeds/library-items.json";
-import STUCK from "./seeds/stuck.json";
-import MOVING from "./seeds/moving.json";
-import SETTLED from "./seeds/settled.json";
-import SETTINGS from "./seeds/settings.json";
-import SECRETS from "./seeds/secrets.json";
+import BLOCKED from "./seeds/blocked.json" with { type: "json" };
+import FOLLOWS from "./seeds/follows.json" with { type: "json" };
+import IN_FLIGHT from "./seeds/in-flight.json" with { type: "json" };
+import STUCK_LOADED from "./seeds/stuck-loaded.json" with { type: "json" };
+import SETTLED_LOADED from "./seeds/settled-loaded.json" with { type: "json" };
+import TAKEABLE from "./seeds/takeable.json" with { type: "json" };
+import PENDING_DECISIONS from "./seeds/pending-decisions.json" with { type: "json" };
+import SETTLED_DECISIONS from "./seeds/settled-decisions.json" with { type: "json" };
+import PIPELINE from "./seeds/pipeline.json" with { type: "json" };
+import PIPELINE_RUNS from "./seeds/pipeline-runs.json" with { type: "json" };
+import TMP_ORPHANS from "./seeds/tmp-orphans.json" with { type: "json" };
+import LIBRARY_ITEMS from "./seeds/library-items.json" with { type: "json" };
+import STUCK from "./seeds/stuck.json" with { type: "json" };
+import MOVING from "./seeds/moving.json" with { type: "json" };
+import SETTLED from "./seeds/settled.json" with { type: "json" };
+import SETTINGS from "./seeds/settings.json" with { type: "json" };
+import SECRETS from "./seeds/secrets.json" with { type: "json" };
 
 /**
  * The configuration file that has MOVED on disk since it was read.
@@ -38,8 +38,8 @@ import SECRETS from "./seeds/secrets.json";
  * « le fichier a bougé » would make the ordinary case the surprising one.
  */
 const CHANGED_ON_DISK = "notify";
-import { scenario } from "./scenario";
-import { liveCrossSeedSettings } from "./cross-seed-state";
+import { scenario } from "./scenario.ts";
+import { liveCrossSeedSettings } from "./cross-seed-state.ts";
 import type { components } from "../contract/types";
 import type { HeldCard } from "./held-card";
 

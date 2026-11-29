@@ -28,7 +28,7 @@ from personalscraper.config import Settings
 from personalscraper.core.delete_permit import AllowAllPermit, DeletePermit, SeedObligationRecorder
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.dispatch import _movie, _transfer, _tv
-from personalscraper.dispatch._types import DispatchError, DispatchResult
+from personalscraper.dispatch._types import DispatchError, DispatchResult, FilingPrecedencePort
 from personalscraper.dispatch.crash_recovery import DISPATCH_TMP_PREFIX
 from personalscraper.dispatch.disk_scanner import get_disk_configs
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
@@ -275,7 +275,14 @@ class Dispatcher:
     # Dispatch dispatchers (delegates to extracted sub-modules)
     # ------------------------------------------------------------------
 
-    def dispatch_movie(self, movie_dir: Path, category_id: str, *, disk_lock: bool = False) -> DispatchResult:
+    def dispatch_movie(
+        self,
+        movie_dir: Path,
+        category_id: str,
+        *,
+        disk_lock: bool = False,
+        precedence: FilingPrecedencePort | None = None,
+    ) -> DispatchResult:
         """Dispatch a movie: replace if exists, move to best disk if new.
 
         Delegates to :func:`_movie.dispatch_movie`.
@@ -284,13 +291,21 @@ class Dispatcher:
             movie_dir: Source movie directory.
             category_id: Category ID (e.g. ``"movies"``) from the classifier.
             disk_lock: Hold the destination disk's dispatch lock (a tunnel's dispatch).
+            precedence: The last chosen wins, bound to the release being filed (a tunnel's dispatch).
 
         Returns:
             DispatchResult with operation details.
         """
-        return _movie.dispatch_movie(self, movie_dir, category_id, disk_lock=disk_lock)
+        return _movie.dispatch_movie(self, movie_dir, category_id, disk_lock=disk_lock, precedence=precedence)
 
-    def dispatch_tvshow(self, show_dir: Path, category_id: str, *, disk_lock: bool = False) -> DispatchResult:
+    def dispatch_tvshow(
+        self,
+        show_dir: Path,
+        category_id: str,
+        *,
+        disk_lock: bool = False,
+        precedence: FilingPrecedencePort | None = None,
+    ) -> DispatchResult:
         """Dispatch a TV show: merge if exists, move to best disk if new.
 
         Delegates to :func:`_tv.dispatch_tvshow`.
@@ -299,11 +314,12 @@ class Dispatcher:
             show_dir: Source TV show directory.
             category_id: Category ID (e.g. ``"tv_shows"``) from the classifier.
             disk_lock: Hold the destination disk's dispatch lock (a tunnel's dispatch).
+            precedence: The last chosen wins, bound to the release being filed (a tunnel's dispatch).
 
         Returns:
             DispatchResult with operation details.
         """
-        return _tv.dispatch_tvshow(self, show_dir, category_id, disk_lock=disk_lock)
+        return _tv.dispatch_tvshow(self, show_dir, category_id, disk_lock=disk_lock, precedence=precedence)
 
     # ------------------------------------------------------------------
     # Delegator methods (kept so ``_move_new`` and tests still work)

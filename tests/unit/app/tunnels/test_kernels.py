@@ -8,8 +8,11 @@ ran and did not pass raises :class:`RungRefused`, which the rung runner blocks `
 
 from __future__ import annotations
 
+import logging
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -19,8 +22,8 @@ import pytest
 
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused, open_engine_kernels
-from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId
-from personalscraper.app.tunnels.steps import PlacedKernel
+from personalscraper.app.tunnels.model import FiledRelease, FilingUnit, ReleasePrecedence, Rung, Tunnel, TunnelId
+from personalscraper.app.tunnels.steps import PlacedKernel, RungSuperseded
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
@@ -577,6 +580,213 @@ def test_a_filed_medium_passes_the_dispatch_when_its_maintenance_raises(
 
     assert _kernels(config).dispatch(_tunnel(), medium) is None
     assert seen.disk_lock == [True]
+
+
+class _Filings:
+    """The records of what is in place, in memory: read by the precedence, written per filed unit."""
+
+    def __init__(self, *records: FiledRelease) -> None:
+        """Hold *records*.
+
+        Args:
+            *records: The releases in place.
+        """
+        self.by_unit = {record.unit: record for record in records}
+        self.recorded: list[FiledRelease] = []
+
+    def filed(self, unit: FilingUnit) -> FiledRelease | None:
+        """Read the release in place for a unit.
+
+        Args:
+            unit: The film or episode.
+
+        Returns:
+            Its record, or ``None``.
+        """
+        return self.by_unit.get(unit)
+
+    def record_filed(self, release: FiledRelease) -> None:
+        """Record a filing.
+
+        Args:
+            release: The record.
+        """
+        self.recorded.append(release)
+        self.by_unit[release.unit] = release
+
+
+def _filing(
+    monkeypatch: pytest.MonkeyPatch, result: DispatchResult, *, media_type: str = "movie"
+) -> tuple[list[object], _Dispatched]:
+    """Fake the dispatch kernel's steps, the dispatch answering *result*, its precedence kept.
+
+    A filed result is handed to the precedence, as the real dispatch hands it under the disk lock.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+        result: What the dispatch answers.
+        media_type: The medium's type as the verify reads it.
+
+    Returns:
+        The precedences the dispatch was handed, and what the other fakes saw.
+    """
+    seen = _dispatching(monkeypatch, result.source)
+    handed: list[object] = []
+
+    def _verify_one(path: Path, settings: Settings, cfg: Config, *, fix: bool, event_bus: EventBus) -> VerifyResult:
+        return VerifyResult(media_path=path, media_type=media_type, category="movies", status="valid")
+
+    def _dispatch_one(
+        verified: VerifyResult, *args: object, precedence: object = None, **kwargs: object
+    ) -> DispatchResult:
+        handed.append(precedence)
+        if isinstance(precedence, ReleasePrecedence) and result.action in {"moved", "replaced", "merged"}:
+            precedence.filed(result)  # as the dispatch does, under the disk lock
+        return result
+
+    monkeypatch.setattr("personalscraper.verify.run.verify_one", _verify_one)
+    monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", _dispatch_one)
+    return handed, seen
+
+
+def _chosen(**fields: object) -> Tunnel:
+    """A tunnel identified, its release chosen at 100.
+
+    Args:
+        **fields: The fields that differ.
+
+    Returns:
+        The tunnel.
+    """
+    values: dict[str, object] = {
+        "id": TunnelId("tunnel-1"),
+        "created_at": 900,
+        "updated_at": 900,
+        "info_hash": _HASH,
+        "media_key": "movie:tmdb:438631",
+        "release_name": "Dune.2021.1080p",
+        "chosen_at": 100,
+    }
+    values.update(fields)
+    return Tunnel(**values)  # type: ignore[arg-type]
+
+
+def test_the_dispatch_hands_the_rule_bound_to_the_tunnels_release_and_records_the_film(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The dispatch gets the rule bound to the tunnel's key and choice date; the film filed is recorded."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    filings = _Filings(
+        FiledRelease(FilingUnit("show:tvdb:1", 1, 1), TunnelId("t-other"), None, "Other.S01E01", 200, 210)
+    )
+    handed, _ = _filing(monkeypatch, DispatchResult(source=medium, action="replaced", disk="disk_a"))
+    kernels = replace(_kernels(config), filings=filings)
+
+    assert kernels.dispatch(_chosen(), medium) is None
+
+    (precedence,) = handed
+    assert isinstance(precedence, ReleasePrecedence)
+    assert (precedence.media_key, precedence.chosen_at) == ("movie:tmdb:438631", 100)
+    assert [
+        (record.unit, record.tunnel_id, record.info_hash, record.release_name, record.chosen_at)
+        for record in filings.recorded
+    ] == [(FilingUnit("movie:tmdb:438631"), TunnelId("tunnel-1"), _HASH, "Dune.2021.1080p", 100)]
+
+
+def test_a_pack_records_every_episode_it_filed_and_none_it_left(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A show's filing is recorded per episode filed; the episode a later choice holds keeps its record."""
+    medium = _folder(config, "001-MOVIES", "Silo (2023)")
+    result = DispatchResult(
+        source=medium, action="merged", disk="disk_a", episodes_filed=((1, 1), (1, 3)), kept_newer=((1, 2),)
+    )
+    filings = _Filings()
+    _filing(monkeypatch, result, media_type="tvshow")
+    tunnel = _chosen(media_key="show:tvdb:403245", release_name="Silo.S01.1080p")
+
+    replace(_kernels(config), filings=filings).dispatch(tunnel, medium)
+
+    assert [record.unit for record in filings.recorded] == [
+        FilingUnit("show:tvdb:403245", 1, 1),
+        FilingUnit("show:tvdb:403245", 1, 3),
+    ]
+
+
+def test_a_superseded_dispatch_ends_the_rung_with_its_winner_and_records_nothing(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A later choice holds the place: the rung is superseded by its winner, nothing recorded, nothing maintained."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    filings = _Filings()
+    _, seen = _filing(monkeypatch, DispatchResult(source=medium, action="superseded", winner="Dune.2021.2160p.WEB"))
+
+    with pytest.raises(RungSuperseded) as superseded:
+        replace(_kernels(config), filings=filings).dispatch(_chosen(), medium)
+
+    assert superseded.value.winner == "Dune.2021.2160p.WEB"
+    assert filings.recorded == []
+    assert seen.maintained == []
+
+
+class _FailingFilings(_Filings):
+    """Records that cannot be written: ``app.db`` busy or its disk full."""
+
+    def record_filed(self, release: FiledRelease) -> None:
+        """Refuse the write.
+
+        Args:
+            release: The record.
+
+        Raises:
+            sqlite3.OperationalError: Always.
+        """
+        raise sqlite3.OperationalError("database is locked")
+
+
+def test_a_filed_medium_passes_the_dispatch_when_its_record_cannot_be_written(
+    config: Config, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Filed, then the record write fails: the rung passes, the failure logged, the maintenance still runs."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    _, seen = _filing(monkeypatch, DispatchResult(source=medium, action="replaced", disk="disk_a"))
+
+    with caplog.at_level(logging.ERROR, logger="app.tunnels.kernels"):
+        assert replace(_kernels(config), filings=_FailingFilings()).dispatch(_chosen(), medium) is None
+
+    assert [
+        dict(record.msg)["event"]
+        for record in caplog.records
+        if record.name == "app.tunnels.kernels" and isinstance(record.msg, dict)
+    ] == ["tunnel.filed_record_failed"]
+    assert [[result.action for result in results] for results in seen.maintained] == [["replaced"]]
+
+
+@pytest.mark.parametrize(
+    ("tunnel", "with_filings"),
+    [(_chosen(), False), (_chosen(media_key=None), True), (_chosen(chosen_at=None), True)],
+    ids=["no-records", "not-identified", "no-choice-date"],
+)
+def test_without_its_records_key_or_date_the_dispatch_files_as_today(
+    config: Config, monkeypatch: pytest.MonkeyPatch, tunnel: Tunnel, with_filings: bool
+) -> None:
+    """No records, or a tunnel with no key or no choice date: no precedence handed, nothing recorded.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+        tunnel: The tunnel.
+        with_filings: Whether the kernels hold the records.
+    """
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    filings = _Filings()
+    handed, _ = _filing(monkeypatch, DispatchResult(source=medium, action="moved", disk="disk_a"))
+    kernels = replace(_kernels(config), filings=filings if with_filings else None)
+
+    kernels.dispatch(tunnel, medium)
+
+    assert handed == [None]
+    assert filings.recorded == []
 
 
 # ---------------------------------------------------------------------------

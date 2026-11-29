@@ -10,8 +10,8 @@
 // cross-seed switch ON when it seeds its settings. « le moteur est coupé » and a
 // tracker's own switch off are named scenarios, reached through a dial. So is
 // an upload refused (L23): by default a torrent created and published is taken.
-import CROSS_SEED from "./seeds/cross-seed.json";
-import { mockState } from "./state";
+import CROSS_SEED from "./seeds/cross-seed.json" with { type: "json" };
+import { mockState } from "./state.ts";
 import type { components } from "../contract/types";
 
 type Schemas = components["schemas"];

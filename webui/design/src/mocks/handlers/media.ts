@@ -1,17 +1,17 @@
 // One title, and what we hold of it.
-import CAST_PORTRAITS from "../seeds/cast-portraits.json";
-import HERO_IMAGES from "../seeds/hero-images.json";
-import OWNED_EPISODES from "../seeds/owned-episodes.json";
-import { shelvedEpisodes } from "./season-recovery";
-import POSTERS from "../seeds/posters.json";
-import POSTERS_HIGH_DEFINITION from "../seeds/posters-high-definition.json";
-import SEASONS from "../seeds/seasons.json";
-import MEDIA_SHEETS from "../seeds/media-sheets.json";
-import TRAILERS from "../seeds/trailers.json";
-import { mockState } from "../state";
-import { scenario } from "../scenario";
-import { GET, POST, route } from "./shared";
-import { refused, type MockRequest, type MockRoute } from "../router";
+import CAST_PORTRAITS from "../seeds/cast-portraits.json" with { type: "json" };
+import HERO_IMAGES from "../seeds/hero-images.json" with { type: "json" };
+import OWNED_EPISODES from "../seeds/owned-episodes.json" with { type: "json" };
+import { shelvedEpisodes } from "./season-recovery.ts";
+import POSTERS from "../seeds/posters.json" with { type: "json" };
+import POSTERS_HIGH_DEFINITION from "../seeds/posters-high-definition.json" with { type: "json" };
+import SEASONS from "../seeds/seasons.json" with { type: "json" };
+import MEDIA_SHEETS from "../seeds/media-sheets.json" with { type: "json" };
+import TRAILERS from "../seeds/trailers.json" with { type: "json" };
+import { mockState } from "../state.ts";
+import { scenario } from "../scenario.ts";
+import { GET, POST, route } from "./shared.ts";
+import { refused, type MockRequest, type MockRoute } from "../router.ts";
 
 // The pipeline is BUSY unless it is idle, and an ask that arrives then is
 // queued VISIBLY rather than refused (DOIT-4). It is the contract's own

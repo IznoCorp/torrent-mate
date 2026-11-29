@@ -12,7 +12,7 @@
 // number of milliseconds and answers the same bytes. The oracle is asked to
 // depend on this layer once L09 wires a surface to it, and an oracle cannot
 // depend on a number drawn at random.
-import { declaredSuccessStatus } from "./declared-status";
+import { declaredSuccessStatus } from "./declared-status.ts";
 
 /** How a scenario answers one operation. */
 export type OperationOutcome = {
