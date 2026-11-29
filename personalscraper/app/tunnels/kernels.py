@@ -466,8 +466,8 @@ def _unanswered(outcome: AttemptOutcome) -> bool:
 
     Its circuit open, or a ``network`` attempt whose exception is a transport failure (a refused
     connection, a timeout, a name not resolved). An error the provider answered with — an
-    ``ApiError`` carrying its HTTP status, a body that does not parse — is never one (ruling 1 of
-    torrent-mate#966's review): the scrape is refused, not blocked on a cause to wait out.
+    ``ApiError`` carrying its HTTP status, a body that does not parse — is never one: a probe would
+    see the same answer, so the scrape is refused, not blocked on a cause to wait out.
 
     Args:
         outcome: One attempt of an exhausted chain.
