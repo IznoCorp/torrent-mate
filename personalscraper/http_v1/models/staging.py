@@ -6,14 +6,18 @@ Written from the contract's ``staging`` operations. Two names stay as the contra
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Annotated, Literal
 
-from pydantic import Field, WithJsonSchema
+from pydantic import Field, ValidationError, WithJsonSchema
 
-from personalscraper.app.tunnels.read_model import StagingBuckets
+from personalscraper.app.tunnels.read_model import Card, StagingBuckets
 from personalscraper.app.tunnels.staging import Copies, Destination, Discarded, Enqueued
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.cards import QueueCardModel
+from personalscraper.logger import get_logger
+
+log = get_logger("http_v1.models.staging")
 
 #: ``enqueueForResolution``'s asked kind, with the ``null`` the contract lists among its members.
 _AskedKind = Annotated[
@@ -46,10 +50,36 @@ class StagingBucketsModel(ContractModel):
             The body.
         """
         return cls(
-            stuck=[QueueCardModel.from_card(card) for card in buckets.stuck],
-            moving=[QueueCardModel.from_card(card) for card in buckets.moving],
-            settled=[QueueCardModel.from_card(card) for card in buckets.settled],
+            stuck=_spelt(buckets.stuck),
+            moving=_spelt(buckets.moving),
+            settled=_spelt(buckets.settled),
         )
+
+
+def _spelt(cards: Sequence[Card]) -> list[QueueCardModel]:
+    """Map a bucket's cards; one the contract cannot spell is logged and left out, the rest served.
+
+    One card's mapping failing must not make the whole staging a 500: the operator still sees every
+    other medium, and the log names the one left out.
+
+    Args:
+        cards: The read model's cards.
+
+    Returns:
+        Their bodies, in order.
+    """
+    spelt: list[QueueCardModel] = []
+    for card in cards:
+        try:
+            spelt.append(QueueCardModel.from_card(card))
+        except ValidationError as exc:
+            log.error(
+                "http_v1.staging.card_unspellable",
+                journey_id=card.journey_id,
+                media_id=card.media_id,
+                errors=exc.error_count(),
+            )
+    return spelt
 
 
 class ContinueAsk(ContractModel):

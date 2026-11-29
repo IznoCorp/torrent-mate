@@ -2,8 +2,18 @@
 
 from __future__ import annotations
 
+import pytest
+
 from personalscraper.app.accounts.ids import AccountId
-from personalscraper.app.tunnels.model import BlockReason, ClosureReason, FilingUnit, Resumes, TunnelId, TunnelKind
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    ClosureReason,
+    FilingUnit,
+    Resumes,
+    Rung,
+    TunnelId,
+    TunnelKind,
+)
 from personalscraper.app.tunnels.read_model import (
     Card,
     CardRequester,
@@ -12,8 +22,10 @@ from personalscraper.app.tunnels.read_model import (
     RequesterVia,
     Stage,
     StageState,
+    StagingBuckets,
 )
 from personalscraper.http_v1.models.cards import QueueCardModel
+from personalscraper.http_v1.models.staging import StagingBucketsModel
 
 
 def _card(**overrides: object) -> Card:
@@ -103,3 +115,42 @@ def test_a_direct_add_names_its_requester_and_a_closure_is_carried() -> None:
     assert body["requester"] == {"name": "Owner", "via": "qbittorrent"}
     assert body["requesters"] == [{"id": "account-owner", "name": "Owner"}]
     assert body["closure"] == {"reason": "superseded", "at": 9.0, "winner": "Dark.S01.2160p"}
+
+
+def test_a_step_error_at_the_plex_rung_names_no_failed_step() -> None:
+    """``plex`` is no step the contract's ``failedStep`` names: the field is left out, the card served."""
+    body = QueueCardModel.from_card(_card(failed_step=Rung.PLEX)).model_dump(by_alias=True, exclude_unset=True)
+
+    assert "failedStep" not in body
+
+
+def test_a_pipeline_step_error_is_named() -> None:
+    """A step error at a pipeline step is the card's ``failedStep``."""
+    body = QueueCardModel.from_card(_card(failed_step=Rung.SCRAPE)).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body["failedStep"] == "scrape"
+
+
+def test_a_card_the_contract_cannot_spell_leaves_the_others_served(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One card failing its mapping is left out of its bucket; the staging still answers the rest."""
+    mapped = QueueCardModel.from_card
+
+    def from_card(card: Card) -> QueueCardModel:
+        """Fail on the card titled ``Bad``, map the rest.
+
+        Args:
+            card: The card.
+
+        Returns:
+            Its body.
+        """
+        if card.title == "Bad":
+            QueueCardModel.model_validate({})
+        return mapped(card)
+
+    monkeypatch.setattr(QueueCardModel, "from_card", staticmethod(from_card))
+    buckets = StagingBuckets(stuck=(_card(title="Bad"), _card(title="Dark")), moving=(), settled=())
+
+    body = StagingBucketsModel.from_buckets(buckets)
+
+    assert [card.title for card in body.stuck] == ["Dark"]

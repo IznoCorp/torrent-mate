@@ -175,6 +175,30 @@ class TestReadStaging:
         assert (card["journeyId"], card["kind"], body["moving"]) == ("tunnel-1", "show", [])
         assert card["requester"]["via"] == "qbittorrent"
 
+    def test_a_step_error_at_the_plex_rung_is_listed(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """A tunnel blocked by a step error at its Plex check is a ``settled`` card, with no ``failedStep``.
+
+        The contract's ``failedStep`` names the pipeline's steps, and ``plex`` is none of them: the
+        card's ladder says the block, and the staging answers (never a 500 for one card).
+        """
+        client = v1_client(rights=_READER)
+        folder, _ = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        tunnel = Tunnel(
+            id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, info_hash=_HASH, staging_path=str(folder)
+        )
+        for at, rung in enumerate((Rung.SCRAPE, Rung.DISPATCH, Rung.PLEX), start=1100):
+            tunnel.advance(rung, at)
+        tunnel.block(BlockReason.STEP_ERROR, {"error": "boom"}, 1200)
+        _services(client).app_store.tunnels.save(tunnel)
+
+        response = client.get("/staging/media")
+
+        assert response.status_code == 200
+        [card] = response.json()["settled"]
+        assert card["journeyId"] == "tunnel-1" and "failedStep" not in card
+
     def test_without_an_acquisition_right_it_is_forbidden(self, v1_client: Callable[..., TestClient]) -> None:
         """A role holding neither ``acquisition.request`` nor ``acquisition.see.others``: 403 ``right.missing``."""
         response = v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/staging/media")

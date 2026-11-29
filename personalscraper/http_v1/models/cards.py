@@ -17,7 +17,7 @@ A block's details are named as the engine writes them (``tracker``, ``threshold`
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal, get_args
 
 from pydantic import WithJsonSchema
 
@@ -59,6 +59,10 @@ _Trigger = Annotated[
 
 #: The contract's ``QueueCard.failedStep``: the engine's steps a tunnel error stops on.
 _FailedStep = Literal["ingest", "sort", "clean", "scrape", "cleanup", "enforce", "verify", "trailers", "dispatch"]
+
+#: The rungs ``failedStep`` names: a step error at the Plex check (``plex``, no pipeline step) is told
+#: by the ladder's blocked rung alone.
+_FAILED_STEPS: Final[frozenset[str]] = frozenset(get_args(_FailedStep))
 
 #: The engine's block details → the contract's ``JourneyStage`` names.
 _DETAIL_NAMES = {"tracker": "tracker", "threshold": "minimum_ratio", "provider": "provider", "size_bytes": "size"}
@@ -264,7 +268,7 @@ class QueueCardModel(ContractModel):
         poster: The poster's address; ``None``.
         requester: The first who asked, and where, when anyone did.
         ladder: The eight rungs.
-        failed_step: The step whose error stopped it.
+        failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.
         plex_match: Plex's match, while it waits for the operator.
         dropped_by_hand: The folder was put in the staging by hand.
         requesters: Who asked for it.
@@ -327,7 +331,7 @@ class QueueCardModel(ContractModel):
         if card.requesters:
             first = card.requesters[0]
             values["requester"] = RequesterModel(name=first.name, via=first.via.value)
-        if card.failed_step is not None:
+        if card.failed_step is not None and card.failed_step.value in _FAILED_STEPS:
             values["failed_step"] = card.failed_step.value
         if card.plex_match is not None:
             values["plex_match"] = PlexMatchModel.from_match(card.plex_match)
