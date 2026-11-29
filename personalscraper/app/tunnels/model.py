@@ -28,6 +28,7 @@ __all__ = [
     "FilingUnit",
     "IllegalMove",
     "LiftedBlock",
+    "Reclassification",
     "ReleasePrecedence",
     "ReplacedRelease",
     "Resumes",
@@ -425,6 +426,23 @@ class FiledRelease:
     release_name: str
     chosen_at: int
     filed_at: int
+
+
+@dataclass(frozen=True, slots=True)
+class Reclassification:
+    """A staged medium moved into another staging directory by hand, so it can be put back (DESIGN § 2.12).
+
+    Attributes:
+        media_id: The medium's ``mediaId`` where it was moved to.
+        from_path: The folder it was moved from, absolute.
+        to_path: The folder it was moved to, absolute.
+        at: When it was moved.
+    """
+
+    media_id: str
+    from_path: str
+    to_path: str
+    at: int
 
 
 @dataclass(frozen=True, slots=True)

@@ -214,12 +214,15 @@ class GrabFailed(Event):
     Attributes:
         media_ref: Provider-ID key; ``None`` when unbound to a specific item.
         source_tracker: Tracker name; ``None`` when failure is pre-selection.
-        reason: Human-readable failure reason.
+        reason: Human-readable failure reason, free text kept for v0.
+        code: The failure's stable code (E9): the orchestrator's machine reason
+            (``no_candidates``, ``circuit_open``, …); ``None`` from an emitter that names none.
     """
 
     media_ref: MediaRef | None
     source_tracker: str | None
     reason: str
+    code: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

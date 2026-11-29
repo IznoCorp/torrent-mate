@@ -1,8 +1,9 @@
 """The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2, ``014_tunnels.sql``, ``015_filed_release_history.sql``).
 
 Rows ↔ :class:`~personalscraper.app.tunnels.model.Tunnel`,
-:class:`~personalscraper.app.tunnels.model.FiledRelease` and
-:class:`~personalscraper.app.tunnels.model.ReplacedRelease`. A tunnel is saved whole — its row, its
+:class:`~personalscraper.app.tunnels.model.FiledRelease`,
+:class:`~personalscraper.app.tunnels.model.ReplacedRelease` and
+:class:`~personalscraper.app.tunnels.model.Reclassification`. A tunnel is saved whole — its row, its
 rungs and its lifted blocks — in one ``BEGIN IMMEDIATE`` transaction, or joins the caller's
 (``AppStore.immediate``). Nothing outside ``app/tunnels/`` reads these tables.
 
@@ -24,6 +25,7 @@ from personalscraper.app.tunnels.model import (
     FiledRelease,
     FilingUnit,
     LiftedBlock,
+    Reclassification,
     ReplacedRelease,
     Resumes,
     Rung,
@@ -466,3 +468,54 @@ class TunnelRepository:
                     release.filed_at,
                 ),
             )
+
+    @serialised
+    def record_reclassification(self, reclassification: Reclassification) -> None:
+        """Record where a staged medium was moved from, in place of any record for the folder it was moved to.
+
+        Args:
+            reclassification: The move.
+        """
+        with self._writer():
+            self._conn.execute("DELETE FROM reclassification WHERE to_path = ?", (reclassification.to_path,))
+            self._conn.execute(
+                "INSERT INTO reclassification (media_id, from_path, to_path, at) VALUES (?, ?, ?, ?)",
+                (
+                    reclassification.media_id,
+                    reclassification.from_path,
+                    reclassification.to_path,
+                    reclassification.at,
+                ),
+            )
+
+    @serialised
+    def reclassification_to(self, to_path: str) -> Reclassification | None:
+        """Read the move that put a staged medium in its folder.
+
+        Looked up by the folder, never by ``media_id``: the column is declared ``INTEGER`` and a
+        ``mediaId`` of digits alone would read back as a number.
+
+        Args:
+            to_path: The folder the medium was moved to.
+
+        Returns:
+            The latest move into that folder, or ``None`` when it was never reclassified.
+        """
+        row = self._conn.execute(
+            "SELECT media_id, from_path, to_path, at FROM reclassification WHERE to_path = ?"
+            " ORDER BY at DESC, rowid DESC LIMIT 1",
+            (to_path,),
+        ).fetchone()
+        if row is None:
+            return None
+        return Reclassification(media_id=str(row[0]), from_path=row[1], to_path=row[2], at=row[3])
+
+    @serialised
+    def drop_reclassification(self, to_path: str) -> None:
+        """Forget the moves into a folder: the medium was put back.
+
+        Args:
+            to_path: The folder the medium had been moved to.
+        """
+        with self._writer():
+            self._conn.execute("DELETE FROM reclassification WHERE to_path = ?", (to_path,))

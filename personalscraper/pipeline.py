@@ -30,6 +30,7 @@ from personalscraper.logger import get_logger
 from personalscraper.models import PipelineReport, StepReport
 from personalscraper.pause import PauseController
 from personalscraper.pipeline_events import (
+    STEP_ERROR_CODE,
     PipelineEnded,
     PipelineStarted,
     StepCompleted,
@@ -761,6 +762,7 @@ class Pipeline:
                     step=name,
                     error_class=type(exc).__name__,
                     error_message=str(exc),
+                    code=STEP_ERROR_CODE,
                 ),
             )
             # Run-history step record (pipe-control sub-phase 1.3b):
