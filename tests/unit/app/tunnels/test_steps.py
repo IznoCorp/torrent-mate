@@ -845,3 +845,55 @@ class TestAPause:
         assert kernels.calls == []
         tunnel = _read(store)
         assert (tunnel.state, tunnel.rung) == (TunnelState.QUEUED, None)
+
+
+class TestAKillAtABoundary:
+    """A kill asked (its mark standing) stops the climb at the next boundary, whatever swallowed its signal."""
+
+    def test_a_kill_asked_during_a_rung_stops_the_climb_before_the_next(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """The kill is asked during the sort (a nested handler took its signal): no later rung runs, ``killed``."""
+        _queued(store)
+        context = _context(store, kernels, data_dir)
+        sort = context.kernels[Rung.SORT]
+        asked: list[bool] = []
+
+        def sort_then_kill(tunnel: Tunnel, medium: Path | None) -> Path | None:
+            moved = sort(tunnel, medium)
+            asked.append(True)
+            return moved
+
+        killed = TunnelRunContext(
+            tunnels=context.tunnels,
+            kernels={**context.kernels, Rung.SORT: sort_then_kill},
+            data_dir=data_dir,
+            event_bus=context.event_bus,
+            clock=_Clock(),
+            killed=lambda: bool(asked),
+        )
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), killed)
+
+        assert outcome is TunnelRunOutcome.KILLED
+        assert [rung for rung, _ in kernels.calls] == [Rung.INGEST, Rung.SORT]
+        tunnel = _read(store)
+        assert (tunnel.state, tunnel.rung, tunnel.rungs[-1].state) == (TunnelState.RUNNING, Rung.SORT, RungState.DONE)
+        assert not any_tunnel_active(tunnel_locks_dir_for(data_dir))
+
+    def test_the_kill_wins_over_the_pause(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
+        """Both stand at a boundary: the climb stops ``killed``, never only ``paused``."""
+        _queued(store)
+        (data_dir / "pipeline.pause").write_text("")
+        context = _context(store, kernels, data_dir)
+        killed = TunnelRunContext(
+            tunnels=context.tunnels,
+            kernels=context.kernels,
+            data_dir=data_dir,
+            event_bus=context.event_bus,
+            clock=_Clock(),
+            killed=lambda: True,
+        )
+
+        assert run_tunnel(TunnelId("tunnel-1"), killed) is TunnelRunOutcome.KILLED
+        assert kernels.calls == []

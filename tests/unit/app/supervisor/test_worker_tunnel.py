@@ -18,8 +18,16 @@ import pytest
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
-from personalscraper.app.supervisor.launcher import KILLED_EXIT, LOST_LOCK_EXIT, NOT_RUN_EXIT, PAUSED_EXIT
-from personalscraper.app.supervisor.model import RunKind, RunRequest, RunTrigger, TunnelAction, TunnelJob
+from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.launcher import (
+    KILLED_EXIT,
+    LOST_LOCK_EXIT,
+    NOT_RUN_EXIT,
+    PAUSED_EXIT,
+    kill_mark,
+    mark_killed,
+)
+from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction, TunnelJob
 from personalscraper.app.tunnels.events import TunnelAdmitted, TunnelBlocked, TunnelDone, TunnelProgressed
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.steps import RungKernel
@@ -371,6 +379,56 @@ def test_a_paused_tunnel_exits_paused(store: AppStore, test_config: Config) -> N
     assert tunnel is not None and (tunnel.state, tunnel.rung) == (TunnelState.RUNNING, Rung.INGEST)
 
 
+class _Unhandled(Exception):
+    """A SIGTERM no handler of the worker's took, raised by the test's net instead of killing pytest."""
+
+
+@pytest.fixture
+def sigterm_net() -> Iterator[None]:
+    """Catch, for the test, a SIGTERM the worker does not handle: a missing handler fails, never kills pytest.
+
+    Yields:
+        Nothing; the net stands for the test, the previous handler restored after.
+    """
+
+    def net(signum: int, frame: object) -> None:
+        raise _Unhandled("SIGTERM reached the test's net")
+
+    previous = signal.signal(signal.SIGTERM, net)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def _kill_asked(config: Config, request: RunRequest) -> None:
+    """Write *request*'s kill mark, as ``killPipeline`` does before it signals the worker.
+
+    Args:
+        config: The configuration (its data directory).
+        request: The request the kill is asked of.
+    """
+    mark_killed(config.paths.data_dir, request.uid)
+
+
+def _blocked_killed_on(store: AppStore) -> Rung | None:
+    """The rung the tunnel stands blocked « killed » on, by hand.
+
+    Args:
+        store: The store.
+
+    Returns:
+        The rung; the test fails when the tunnel is not blocked « killed ».
+    """
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None
+    assert (tunnel.state, tunnel.block_reason) == (TunnelState.BLOCKED, BlockReason.STEP_ERROR)
+    assert tunnel.block_details["error"] == "killed"
+    assert tunnel.resumes is Resumes.HAND
+    return tunnel.failed_step
+
+
+@pytest.mark.usefixtures("sigterm_net")
 def test_a_sigterm_mid_rung_blocks_its_tunnel_killed_on_that_rung(store: AppStore, test_config: Config) -> None:
     """``killPipeline``'s SIGTERM inside a rung: the tunnel stands ``step_error`` « killed » there.
 
@@ -381,6 +439,7 @@ def test_a_sigterm_mid_rung_blocks_its_tunnel_killed_on_that_rung(store: AppStor
     after: list[Rung] = []
 
     def killed(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        _kill_asked(test_config, request)
         os.kill(os.getpid(), signal.SIGTERM)
         after.append(Rung.SORT)  # pragma: no cover — the handler raises before this line
         return None
@@ -403,3 +462,238 @@ def test_a_sigterm_mid_rung_blocks_its_tunnel_killed_on_that_rung(store: AppStor
     assert tunnel.resumes is Resumes.HAND
     assert signal.getsignal(signal.SIGTERM) == previous, "the body left its SIGTERM handler installed"
     assert not any_tunnel_active(tunnel_locks_dir_for(test_config.paths.data_dir))
+
+
+@pytest.mark.usefixtures("sigterm_net")
+def test_a_system_sigterm_mid_rung_leaves_its_tunnel_to_be_run_again(store: AppStore, test_config: Config) -> None:
+    """A SIGTERM no kill asked (the weekly reboot, PM2): the tunnel is left on its rung, never blocked.
+
+    The body unwinds with :class:`~worker.WorkerTerminated`, its locks released; ``main`` then dies of the
+    signal, so the supervisor reads ``-15`` and puts the request back in the queue as it always did.
+    """
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+
+    def terminated(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        return None  # pragma: no cover — the handler raises before this line
+
+    body = worker.tunnel_body(_opener({Rung.INGEST: _passing, Rung.SORT: terminated}))
+
+    with pytest.raises(worker.WorkerTerminated):
+        body(test_config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
+
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None and (tunnel.state, tunnel.rung) == (TunnelState.RUNNING, Rung.SORT)
+    assert not any_tunnel_active(tunnel_locks_dir_for(test_config.paths.data_dir))
+
+
+@pytest.mark.usefixtures("sigterm_net")
+def test_a_kill_landing_before_the_body_blocks_the_tunnel_killed(store: AppStore, test_config: Config) -> None:
+    """The kill lands while the worker still starts (its config, its store): held, then the tunnel blocked « killed ».
+
+    Never the default action, whose ``-15`` the supervisor would requeue: the kill would be lost.
+    """
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    ran: list[Rung] = []
+
+    def recording(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        ran.append(Rung.INGEST)
+        return None
+
+    worker.hold_sigterm()  # what ``main`` does first
+    _kill_asked(test_config, request)
+    os.kill(os.getpid(), signal.SIGTERM)
+
+    code = worker.tunnel_body(_opener({Rung.INGEST: recording}))(test_config, None, request, store)  # type: ignore[arg-type]
+
+    assert code == KILLED_EXIT
+    assert ran == []
+    assert _blocked_killed_on(store) is Rung.INGEST
+
+
+@pytest.mark.usefixtures("sigterm_net")
+def test_a_sigterm_held_for_a_pipeline_run_dies_of_it_before_the_body(
+    store: AppStore, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pipeline-lane worker keeps SIGTERM's default action: one held since its start kills it, the body unrun."""
+
+    class _Died(Exception):
+        """The stand-in for the death by the signal."""
+
+    def die() -> None:
+        raise _Died
+
+    monkeypatch.setattr(worker, "_die_of_sigterm", die)
+    request = RunRequest.ask(RunKind.PIPELINE, RunTrigger.SYSTEM, RunOptions(), AccountId("account-a"), 100.0)
+    store.runs.insert(request)
+    request.admit(os.getpid(), 100.0)
+    store.runs.save(request)
+    ran: list[RunUid] = []
+
+    def pipeline(config: Config, settings: object, req: RunRequest) -> int:
+        ran.append(req.uid)
+        return 0
+
+    worker.hold_sigterm()
+    os.kill(os.getpid(), signal.SIGTERM)
+
+    with pytest.raises(_Died):
+        worker.run_request(
+            request.uid,
+            config=test_config,
+            settings=None,  # type: ignore[arg-type] — the stub body never reads it
+            store=store,
+            bodies=worker.Bodies(pipeline=pipeline),  # type: ignore[arg-type] — the stub ignores the settings' type
+        )
+
+    assert ran == []
+
+
+@pytest.mark.usefixtures("sigterm_net")
+def test_a_kill_a_kernel_s_own_handler_swallowed_stops_at_the_next_boundary(
+    store: AppStore, test_config: Config
+) -> None:
+    """A kernel that installs its own SIGTERM handler (the disk scan) takes the signal: the mark still stops the climb.
+
+    The tunnel is blocked « killed » on the next rung, never carried on to its end.
+    """
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    after: list[Rung] = []
+
+    def scanning(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        previous = signal.signal(signal.SIGTERM, lambda signum, frame: None)  # the scan's handler: a flag, no raise
+        try:
+            _kill_asked(test_config, request)
+            os.kill(os.getpid(), signal.SIGTERM)
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+        return None
+
+    def recording(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        after.append(Rung.CLEAN)
+        return None
+
+    body = worker.tunnel_body(_opener({Rung.INGEST: _passing, Rung.SORT: scanning, Rung.CLEAN: recording}))
+
+    code = body(test_config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
+
+    assert code == KILLED_EXIT
+    assert after == []
+    assert _blocked_killed_on(store) is Rung.CLEAN
+
+
+@pytest.mark.usefixtures("sigterm_net")
+def test_a_second_kill_during_the_block_is_ignored(
+    store: AppStore, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second ``killPipeline`` re-signals the worker while it blocks its tunnel: the block is still written."""
+    from personalscraper.app.tunnels import steps  # noqa: PLC0415 — patched where the body imports it from
+
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    real_block = steps.block_failed_execution
+
+    def block_under_a_second_kill(*args: object, **kwargs: object) -> bool:
+        os.kill(os.getpid(), signal.SIGTERM)
+        return real_block(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(steps, "block_failed_execution", block_under_a_second_kill)
+
+    def killed(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        _kill_asked(test_config, request)
+        os.kill(os.getpid(), signal.SIGTERM)
+        return None  # pragma: no cover — the handler raises before this line
+
+    body = worker.tunnel_body(_opener({Rung.INGEST: _passing, Rung.SORT: killed}))
+
+    code = body(test_config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
+
+    assert code == KILLED_EXIT
+    assert _blocked_killed_on(store) is Rung.SORT
+
+
+@pytest.mark.usefixtures("sigterm_net")
+def test_a_kill_that_left_the_tunnel_lock_held_still_blocks_the_tunnel(
+    store: AppStore, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The kill lands as the runner releases the tunnel's lock: the worker's own lock released, the block written.
+
+    Without it the block is refused (the lock names a live pid, this one) and the tunnel stays on its way
+    with no request left to move it.
+    """
+    from personalscraper.app.tunnels import steps  # noqa: PLC0415 — patched where the runner calls it
+
+    request = _running_tunnel(store)
+    data_dir = test_config.paths.data_dir
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "pipeline.pause").write_text("")  # the climb stops at its first boundary, the tunnel queued
+    real_release = steps.release_tunnel_lock
+    releases: list[Path] = []
+
+    def release_under_a_kill(item_lock: Path) -> None:
+        releases.append(item_lock)
+        if len(releases) == 1:
+            _kill_asked(test_config, request)
+            os.kill(os.getpid(), signal.SIGTERM)
+        real_release(item_lock)
+
+    monkeypatch.setattr(steps, "release_tunnel_lock", release_under_a_kill)
+
+    code = worker.tunnel_body(_opener({Rung.INGEST: _passing}))(test_config, None, request, store)  # type: ignore[arg-type]
+
+    assert code == KILLED_EXIT
+    assert _blocked_killed_on(store) is Rung.INGEST
+    assert not any_tunnel_active(tunnel_locks_dir_for(data_dir))
+
+
+@pytest.mark.usefixtures("sigterm_net")
+def test_a_kill_while_a_failure_blocks_the_tunnel_keeps_that_block(
+    store: AppStore, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The kill lands while the body blocks a failure outside a kernel: the failure's block stands, its error raised.
+
+    Never a ``WorkerKilled`` escaping the body, which would leave the worker dead of an uncaught exception.
+    """
+    from personalscraper.app.tunnels import steps  # noqa: PLC0415 — patched where the body imports it from
+
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    real_block = steps.block_failed_execution
+
+    def block_under_a_kill(*args: object, **kwargs: object) -> bool:
+        _kill_asked(test_config, request)
+        os.kill(os.getpid(), signal.SIGTERM)
+        return real_block(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(steps, "block_failed_execution", block_under_a_kill)
+
+    with pytest.raises(RuntimeError, match="the torrent client is unreachable"):
+        worker.tunnel_body(_breaking_opener())(test_config, None, request, store)  # type: ignore[arg-type]
+
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None and tunnel.state is TunnelState.BLOCKED
+    assert "the torrent client is unreachable" in str(tunnel.block_details["error"])
+
+
+def test_the_worker_clears_its_kill_mark_when_it_ends(store: AppStore, test_config: Config) -> None:
+    """The mark is the request's: gone once its worker ends, so a request run again is not killed by an old kill."""
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    _kill_asked(test_config, request)
+
+    def body(config: Config, settings: object, req: RunRequest, app_store: AppStore) -> int:
+        return KILLED_EXIT
+
+    code = worker.run_request(
+        request.uid,
+        config=test_config,
+        settings=None,  # type: ignore[arg-type] — the stub body never reads it
+        store=store,
+        bodies=worker.Bodies(tunnel=body),  # type: ignore[arg-type] — the stub ignores the settings' type
+    )
+
+    assert code == KILLED_EXIT
+    assert not kill_mark(test_config.paths.data_dir, request.uid).exists()

@@ -2,15 +2,17 @@
 
 With tunnels the pipeline is N workers, not one run, and the levers act on all of them:
 
-- the **state** reads the queue over the pipeline and tunnel lanes (the acquisition lane runs beside
-  the pipeline and is not it): ``running`` while a request of either runs, ``queued`` while one only
-  waits, ``paused`` while ``pipeline.pause`` stands over either, else ``idle``;
+- the **state** reads the queue over every lane: ``paused`` while ``pipeline.pause`` stands, whatever
+  runs or waits (so a pause asked of an idle pipeline can be seen, and lifted); else ``running`` while
+  a request of any lane runs, ``queued`` while one only waits, else ``idle``;
 - the **pause** is the supervisor's sentinel, ``pipeline.pause``: admission stops (the supervisor's
   blocker), and each running tunnel stops at its next rung boundary (the rung runner reads it there);
   the **resume** lifts it;
-- the **kill** sends SIGTERM, once, to the worker of every running request of the two lanes whose
-  heartbeat is fresh (a silent worker's pid may name another process by now: the supervisor settles
-  it); a tunnel's worker blocks its tunnel ``step_error`` on the rung it was on, resumable by
+- the **kill** sends SIGTERM, once, to the worker of every running request of the pipeline and tunnel
+  lanes whose heartbeat is fresh (a silent worker's pid may name another process by now: the
+  supervisor settles it); the acquisition lane runs beside the pipeline and is not killed. A tunnel's
+  request gets its kill mark first (:func:`mark_killed`), which tells its worker the SIGTERM is the
+  lever's, not the machine's: it blocks its tunnel ``step_error`` on the rung it was on, resumable by
   ``requeueJourney``; a request still queued has no worker and stays queued. The pause is left as it
   stands, so a kill under a pause admits nothing behind it;
 - the **automatic trigger** is the ``watcher.paused`` sentinel the supervisor's watcher half reads:
@@ -35,7 +37,8 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.library.listing import library_unavailable
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor.model import Lane, RunRequest
+from personalscraper.app.supervisor.launcher import mark_killed
+from personalscraper.app.supervisor.model import Lane, RunKind, RunRequest
 from personalscraper.app.tunnels.model import Rung
 from personalscraper.i18n import t
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryReader, PipelineRunRecord
@@ -48,8 +51,8 @@ log = get_logger("app.tunnels.levers")
 #: The contract's ``PipelineState``.
 PipelineState = Literal["idle", "running", "queued", "paused", "stopping"]
 
-#: The lanes that are the pipeline: the batch runs and rescrapes, and the tunnels.
-_PIPELINE_LANES: Final = (Lane.PIPELINE, Lane.TUNNEL)
+#: The lanes the kill reaches: the batch runs and rescrapes, and the tunnels.
+_KILLED_LANES: Final = (Lane.PIPELINE, Lane.TUNNEL)
 
 #: The nine engine steps the pipeline reads, in their order: the rungs but Plex, which is no engine step.
 _STEPS: Final = tuple(rung.value for rung in Rung if rung is not Rung.PLEX)
@@ -211,13 +214,17 @@ class PipelineLevers:
             if pid is None or request.stale(now):
                 # No worker recorded, or one gone silent whose pid may be another process's now.
                 continue
+            # Written before the signal: the worker reads it in its handler, and at each rung boundary.
+            mark = mark_killed(self._data_dir, request.uid) if request.kind is RunKind.TUNNEL else None
             try:
                 send_signal(pid, signal.SIGTERM)
             except ProcessLookupError:
                 log.info("app.levers.worker_gone", uid=request.uid, worker_pid=pid)
+                self._take_back(mark)
                 continue
             except PermissionError:
                 log.warning("app.levers.kill_denied", uid=request.uid, worker_pid=pid)
+                self._take_back(mark)
                 continue
             signalled += 1
             log.info("app.levers.worker_signalled", uid=request.uid, kind=request.kind, worker_pid=pid)
@@ -244,27 +251,36 @@ class PipelineLevers:
         log.info("app.levers.watcher_set", account_id=actor.account_id, enabled=enabled)
         return not sentinel.exists()
 
+    @staticmethod
+    def _take_back(mark: Path | None) -> None:
+        """Remove a kill mark no worker took the signal of.
+
+        Args:
+            mark: The mark written, ``None`` for a request that gets none.
+        """
+        if mark is not None:
+            mark.unlink(missing_ok=True)
+
     def _running(self) -> list[RunRequest]:
-        """The running requests of the pipeline and tunnel lanes.
+        """The running requests of the lanes the kill reaches.
 
         Returns:
             Them, the pipeline lane's first.
         """
         with self._store.snapshot():
-            return [request for lane in _PIPELINE_LANES for request in self._store.runs.running(lane)]
+            return [request for lane in _KILLED_LANES for request in self._store.runs.running(lane)]
 
     def _state(self) -> PipelineState:
-        """What the pipeline does now, over its two lanes.
+        """What the pipeline does now, over every lane.
 
         Returns:
-            ``paused`` while the pause stands over a request running or waiting; else ``running``,
-            ``queued`` or ``idle``.
+            ``paused`` while the pause stands; else ``running``, ``queued`` or ``idle``.
         """
-        with self._store.snapshot():
-            running = any(self._store.runs.running(lane) for lane in _PIPELINE_LANES)
-            queued = any(self._store.runs.queued(lane) for lane in _PIPELINE_LANES)
-        if (running or queued) and (self._data_dir / PAUSE_SENTINEL).exists():
+        if (self._data_dir / PAUSE_SENTINEL).exists():
             return "paused"
+        with self._store.snapshot():
+            running = any(self._store.runs.running(lane) for lane in Lane)
+            queued = any(self._store.runs.queued(lane) for lane in Lane)
         if running:
             return "running"
         return "queued" if queued else "idle"

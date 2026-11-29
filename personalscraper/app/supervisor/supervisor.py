@@ -10,7 +10,8 @@ One loop, two cadences (:meth:`Supervisor.run`):
   writes no row: a gone or signal-killed tunnel worker is settled from its tunnel in ``app.db``,
   ``success`` once the tunnel is done, blocked or closed, back to the queue while it is still on its
   way (it resumes from its persisted rung); a tunnel worker the pause stopped at a rung boundary goes
-  back to the queue ``paused``, one ``killPipeline`` stopped (its tunnel blocked) settles ``killed``; announce the
+  back to the queue ``paused``, one ``killPipeline`` stopped settles ``killed`` once its tunnel is blocked
+  (still on its way, the block refused, it goes back to the queue, never lost); announce the
   requests seen for the first time; then, in each lane (``Lane``), while the lane has room, start its
   head — the pipeline lane's unless ``pipeline.pause`` is present or ``pipeline.lock`` (or a
   scrape-resolve lock) is held, the head then recording why it waits. The acquisition lane takes
@@ -685,10 +686,11 @@ class Supervisor:
                 self._settle(request, Settlement.ABANDONED, now, exit_code=code)
             elif code == PAUSED_EXIT and request.kind is RunKind.TUNNEL:
                 self._requeue_paused_tunnel(request)
-            elif code == KILLED_EXIT and request.kind is RunKind.TUNNEL:
+            elif code == KILLED_EXIT and request.kind is RunKind.TUNNEL and not self._tunnel_left_on_its_way(request):
                 # killPipeline: the worker blocked its tunnel; it waits for a hand, never run again from here.
                 self._settle(request, Settlement.KILLED, now, exit_code=code)
-            elif code is not None and code < 0 and self._tunnel_left_on_its_way(request):
+            elif code is not None and (code < 0 or code == KILLED_EXIT) and self._tunnel_left_on_its_way(request):
+                # Signalled mid-climb, or killed with its block refused: the tunnel resumes from its rung.
                 self._requeue_interrupted_tunnel(request)
             elif code is not None:
                 self._settle(request, _settlement_of(code), now, exit_code=code)

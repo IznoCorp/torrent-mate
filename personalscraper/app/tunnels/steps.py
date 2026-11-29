@@ -208,6 +208,18 @@ class TunnelRunOutcome(StrEnum):
     #: ``pipeline.pause`` stood at a rung boundary: it stopped before the next rung, nothing of it lost,
     #: and it climbs on from that rung once the pause is lifted.
     PAUSED = "paused"
+    #: ``killPipeline``'s kill was asked at a rung boundary (its signal swallowed by a handler of a kernel's
+    #: own, the disk scan's): it stopped before the next rung, for its worker to block it « killed ».
+    KILLED = "killed"
+
+
+def _never() -> bool:
+    """No kill asked: the default of a run no lever can kill.
+
+    Returns:
+        ``False``.
+    """
+    return False
 
 
 @dataclass(frozen=True)
@@ -220,6 +232,7 @@ class TunnelRunContext:
         data_dir: The pipeline data directory (``pipeline.lock`` and the tunnel locks under it).
         event_bus: Where the tunnel's moves are announced.
         clock: The epoch clock.
+        killed: Whether ``killPipeline`` asked this execution's kill, read at each rung boundary.
     """
 
     tunnels: TunnelStore
@@ -227,6 +240,7 @@ class TunnelRunContext:
     data_dir: Path
     event_bus: EventBus
     clock: Callable[[], float] = field(default=time.time)
+    killed: Callable[[], bool] = field(default=_never)
 
     def now(self) -> int:
         """Read the clock in whole seconds, the tunnel's unit.
@@ -353,7 +367,8 @@ def _at_boundary(
 ) -> tuple[TunnelRunOutcome | None, Path | None]:
     """Whether the climb stops before *rung*, and else where its kernel puts the medium.
 
-    Before a rung is entered: the pause (``pipeline.pause``) stops it ``paused``; a rung after the
+    Before a rung is entered: a kill asked stops it ``killed``, even when a kernel's own SIGTERM
+    handler took its signal; the pause (``pipeline.pause``) stops it ``paused``; a rung after the
     sort needs its medium folder's lock, and a placed kernel the lock of the folder it files into,
     a folder held stopping it ``locked``.
 
@@ -369,6 +384,9 @@ def _at_boundary(
         The outcome the climb stops with, or ``None`` to enter the rung; and the folder a placed
         kernel files into, ``None`` for any other.
     """
+    if ctx.killed():
+        log.info("tunnel.killed", tunnel_id=tunnel.id, rung=rung)
+        return TunnelRunOutcome.KILLED, None
     if (ctx.data_dir / "pipeline.pause").exists():
         log.info("tunnel.paused", tunnel_id=tunnel.id, rung=rung)
         return TunnelRunOutcome.PAUSED, None
@@ -396,7 +414,8 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
 
     Returns:
         ``done`` once every rung passed, ``blocked`` at the first that did not, ``locked`` at a
-        rung whose medium folder another tunnel works on, ``paused`` at a boundary the pause stood at.
+        rung whose medium folder another tunnel works on, ``paused`` at a boundary the pause stood at,
+        ``killed`` at one a kill was asked by.
     """
     medium = Path(tunnel.staging_path) if tunnel.staging_path is not None else None
     # A stay still open was left by a worker that stopped inside it: it ends unfinished, not done.

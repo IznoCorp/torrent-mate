@@ -23,6 +23,7 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.launcher import kill_mark
 from personalscraper.app.supervisor.model import (
     AcquisitionJob,
     JobKind,
@@ -194,12 +195,26 @@ class TestReadPipeline:
 
         assert client.get("/pipeline/status").json()["state"] == "queued"
 
-    def test_an_acquisition_pass_alone_is_not_the_pipeline_running(self, v1_client: Callable[..., TestClient]) -> None:
-        """The acquisition lane runs beside the pipeline: its pass leaves the pipeline ``idle``."""
+    def test_an_acquisition_pass_is_the_pipeline_running(self, v1_client: Callable[..., TestClient]) -> None:
+        """The state reads every lane: an acquisition pass alone is the pipeline ``running``."""
         client = v1_client(rights=_VIEW)
         _admitted(_services(client), RunKind.ACQUISITION, 4001, 10**10)
 
-        assert client.get("/pipeline/status").json()["state"] == "idle"
+        assert client.get("/pipeline/status").json()["state"] == "running"
+
+    def test_an_unreadable_library_is_unavailable(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """``library.db`` present but no database: 503 ``library.unavailable``, never a run-less ``last``."""
+        assert test_config.indexer.db_path is not None
+        index = Path(test_config.indexer.db_path)
+        index.parent.mkdir(parents=True, exist_ok=True)
+        index.write_bytes(b"not a database, " * 64)
+
+        response = v1_client(rights=_VIEW).get("/pipeline/status")
+
+        assert response.status_code == 503
+        assert response.json()["code"] == "library.unavailable"
 
     def test_the_last_run_is_the_newest_settled_pipeline_run(
         self, v1_client: Callable[..., TestClient], test_config: Config
@@ -248,9 +263,12 @@ class TestPause:
         assert (test_config.paths.data_dir / "pipeline.pause").exists()
         assert client.get("/pipeline/status").json()["state"] == "paused"
 
-    def test_a_pause_with_nothing_asked_reads_idle(self, v1_client: Callable[..., TestClient]) -> None:
-        """Nothing runs or waits: the pause stands for what comes, the pipeline is ``idle``."""
-        assert v1_client(rights=_CONTROL).post("/pipeline/pause").json() == {"state": "idle"}
+    def test_a_pause_with_nothing_asked_reads_paused(self, v1_client: Callable[..., TestClient]) -> None:
+        """Nothing runs or waits: the pause stands all the same, and reads ``paused`` so it can be lifted."""
+        client = v1_client(rights=_CONTROL | _VIEW)
+
+        assert client.post("/pipeline/pause").json() == {"state": "paused"}
+        assert client.get("/pipeline/status").json()["state"] == "paused"
 
     def test_paused_the_supervisor_admits_no_tunnel(
         self, v1_client: Callable[..., TestClient], test_config: Config
@@ -330,11 +348,11 @@ class TestKill:
     def test_the_acquisition_pass_is_not_the_pipeline_s(
         self, v1_client: Callable[..., TestClient], signals: _Signals
     ) -> None:
-        """The acquisition lane runs beside the pipeline: the kill leaves its pass running."""
+        """The kill reaches the pipeline and tunnel lanes only: the acquisition pass is left running, and read so."""
         client = v1_client(rights=_CONTROL)
         _admitted(_services(client), RunKind.ACQUISITION, 4001, 10**10)
 
-        assert client.post("/pipeline/kill").json() == {"state": "idle"}
+        assert client.post("/pipeline/kill").json() == {"state": "running"}
         assert signals.sent == []
 
     def test_a_silent_worker_s_pid_is_never_signalled(
@@ -358,6 +376,49 @@ class TestKill:
 
         assert response.status_code == 200
         assert signals.sent == [(4001, signal.SIGTERM)]
+
+    def test_a_tunnel_s_kill_is_marked_before_its_signal(
+        self,
+        v1_client: Callable[..., TestClient],
+        signals: _Signals,
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The tunnel's kill mark stands when its worker is signalled: its worker tells the lever's SIGTERM apart.
+
+        A pipeline-lane worker dies of its SIGTERM (as v0's run did): it gets no mark.
+        """
+        client = v1_client(rights=_CONTROL)
+        services = _services(client)
+        tunnel_uid = _admitted(services, RunKind.TUNNEL, 4001, 10**10)
+        pipeline_uid = _admitted(services, RunKind.PIPELINE, 4002, 10**10)
+        data_dir = test_config.paths.data_dir
+        marked_at_signal: list[bool] = []
+
+        def record(pid: int, sig: int) -> None:
+            if pid == 4001:
+                marked_at_signal.append(kill_mark(data_dir, tunnel_uid).exists())
+            signals(pid, sig)
+
+        monkeypatch.setattr("personalscraper.app.tunnels.levers.send_signal", record)
+
+        client.post("/pipeline/kill")
+
+        assert marked_at_signal == [True]
+        assert len(signals.sent) == 2
+        assert not kill_mark(data_dir, pipeline_uid).exists()
+
+    def test_a_gone_worker_s_mark_is_taken_back(
+        self, v1_client: Callable[..., TestClient], signals: _Signals, test_config: Config
+    ) -> None:
+        """No process took the signal: its mark is removed, so no later worker of that request reads an old kill."""
+        client = v1_client(rights=_CONTROL)
+        uid = _admitted(_services(client), RunKind.TUNNEL, 4001, 10**10)
+        signals.gone.add(4001)
+
+        client.post("/pipeline/kill")
+
+        assert not kill_mark(test_config.paths.data_dir, uid).exists()
 
     def test_the_kill_leaves_the_pause_as_it_stands(
         self, v1_client: Callable[..., TestClient], signals: _Signals, test_config: Config

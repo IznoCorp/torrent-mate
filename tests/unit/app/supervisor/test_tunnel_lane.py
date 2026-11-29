@@ -651,6 +651,21 @@ class TestTheLevers:
         tunnel = store.tunnels.get(TunnelId("tunnel-0"))
         assert tunnel is not None and tunnel.state is TunnelState.BLOCKED
 
+    def test_a_killed_worker_whose_tunnel_is_still_on_its_way_is_queued_again(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """Exit ``KILLED_EXIT`` but the block was never written: the request is queued again, the tunnel never lost."""
+        uid = _ask_tunnel(store, clock, "tunnel-0")
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        supervisor.tick_admission()
+        _tunnel_on(store, "tunnel-0", TunnelState.RUNNING)
+        launcher.exit(uid, KILLED_EXIT)
+
+        supervisor.tick_admission()
+
+        assert launcher.started == [uid, uid]
+        assert _state(store, uid)[0] is RequestState.RUNNING
+
 
 class TestTwoRequestsOfOneTunnel:
     """A rescrape queued behind its tunnel's running request waits for it, never started beside it."""
