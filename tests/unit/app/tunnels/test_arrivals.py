@@ -8,6 +8,8 @@ hand), never twice, never on a client-wide quiescence.
 
 from __future__ import annotations
 
+import errno
+import os
 import shutil
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
@@ -24,13 +26,17 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import Lane, RunTrigger, Settlement, TunnelAction
+from personalscraper.app.tunnels import arrivals
 from personalscraper.app.tunnels.arrivals import ArrivalWatch, Footprint, StagingTree, footprint
 from personalscraper.app.tunnels.model import ClosureReason, Rung, Tunnel, TunnelId, TunnelKind, TunnelState
-from personalscraper.app.tunnels.read_model import StagedFolder
+from personalscraper.app.tunnels.read_model import StagedFolder, staging_media_id
 from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.app.tunnels.staging import StagedMedia
 from personalscraper.app.tunnels.steps import RungSuperseded, TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.staging import ensure_staging_tree
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.sqlite import _fs_probe
 from personalscraper.core.tags import SEED_PURE
 from personalscraper.lock import (
     acquire_lock,
@@ -861,7 +867,7 @@ def test_a_superseded_folder_gone_from_the_staging_holds_its_name_no_longer(
     )
 
 
-@pytest.mark.parametrize("unproven", ["category-unreadable", "engine-at-work"])
+@pytest.mark.parametrize("unproven", ["category-missing", "engine-at-work"])
 def test_an_absence_that_proves_nothing_keeps_a_superseded_folder_held(
     store: AppStore, config: Config, tmp_path: Path, unproven: str
 ) -> None:
@@ -869,7 +875,7 @@ def test_an_absence_that_proves_nothing_keeps_a_superseded_folder_held(
     watch = _environment_watch(config, store)
     first, folder = _superseded_in_place(store, config, watch)
     away = tmp_path / "away"
-    gone = folder.parent if unproven == "category-unreadable" else folder
+    gone = folder.parent if unproven == "category-missing" else folder
     release = _hold_pipeline_lock(store, config) if unproven == "engine-at-work" else None
 
     gone.rename(away)
@@ -881,3 +887,187 @@ def test_an_absence_that_proves_nothing_keeps_a_superseded_folder_held(
 
     assert later == [(), (), ()]
     assert [tunnel.id for tunnel in store.tunnels.listed()] == [first]
+
+
+def _staged_media(config: Config, store: AppStore) -> StagedMedia:
+    """The app's own verbs over the staging, as far as reclassify and restore read them.
+
+    Args:
+        config: The config.
+        store: The store.
+
+    Returns:
+        The service.
+    """
+    return StagedMedia(
+        config=config,
+        store=store,
+        tunnels=TunnelService(store=store, event_bus=EventBus()),
+        journal=None,  # type: ignore[arg-type]  # neither verb journals
+        search=lambda kind, title, year: [],
+        client=None,
+        tracker_path=config.paths.data_dir / "ingested_torrents.json",
+        clock=lambda: 4500.0,
+    )
+
+
+def _media_id_of(config: Config, folder: Path) -> str:
+    """A staged folder's ``mediaId``.
+
+    Args:
+        config: The config.
+        folder: The folder.
+
+    Returns:
+        Its id.
+    """
+    return staging_media_id(str(folder), PurePosixPath(config.paths.staging_dir))
+
+
+@pytest.mark.parametrize("destination", ["ebooks", "autres"])
+def test_a_superseded_folder_reclassified_and_restored_stays_held(
+    store: AppStore, config: Config, destination: str
+) -> None:
+    """The app's own move there and back is no departure: the folder is back on its path, still held (BK4)."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    media = _staged_media(config, store)
+
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), destination)
+    assert not folder.exists()
+    assert watch.tick(None, 5000) == ()
+    media.restore(_ADMIN, moved.media_id)
+    assert folder.is_dir()
+    later = [watch.tick(None, at) for at in (6000, 7000, 8000)]
+
+    assert later == [(), (), ()]
+    assert [(tunnel.id, tunnel.folder_left_at) for tunnel in store.tunnels.listed()] == [(first, None)]
+
+
+def test_a_restore_landing_while_a_tick_reads_releases_nothing(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The web's restore between the folder read missing and its record read forgotten: the folder is back, held."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    media = _staged_media(config, store)
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
+    recorded = store.tunnels.reclassified_from
+
+    def restored_first() -> list[str]:
+        """Let the restore land before the records are read.
+
+        Returns:
+            The records as the restore leaves them.
+        """
+        if not folder.exists():
+            media.restore(_ADMIN, moved.media_id)
+        return recorded()
+
+    monkeypatch.setattr(store.tunnels, "reclassified_from", restored_first)
+
+    watch.tick(None, 5000)
+    held = store.tunnels.get(first)
+
+    assert folder.is_dir()
+    assert held is not None
+    assert held.folder_left_at is None
+
+
+@pytest.mark.parametrize(
+    "error",
+    [PermissionError(errno.EACCES, "refused"), OSError(errno.EIO, "failing disk")],
+    ids=["permission-refused", "disk-error"],
+)
+def test_a_held_folder_whose_read_is_refused_stays_held(
+    store: AppStore, config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: OSError
+) -> None:
+    """Not listed and its own read failing, its directory there: nothing says it is gone."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    folder.rename(tmp_path / "away")
+    real_stat = Path.stat
+
+    def stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        """Fail on the held folder alone.
+
+        Args:
+            path: What is read.
+            follow_symlinks: As ``Path.stat``.
+
+        Returns:
+            The real stat of any other path.
+
+        Raises:
+            OSError: The path is the held folder.
+        """
+        if path == folder:
+            raise error
+        return real_stat(path, follow_symlinks=follow_symlinks)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "stat", stat)
+        assert watch.tick(None, 5000) == ()
+    held = store.tunnels.get(first)
+
+    assert held is not None
+    assert held.folder_left_at is None
+
+
+@pytest.fixture
+def volume(config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, bool]:
+    """The staging as on an external volume (``tmp_path`` standing for ``/Volumes/<name>``).
+
+    Args:
+        config: The config.
+        tmp_path: The test's directory, the staging's parent.
+        monkeypatch: Stands in for the mount table.
+
+    Returns:
+        ``{"mounted": True}``: set it to ``False`` to unmount the volume.
+    """
+    state = {"mounted": True}
+    monkeypatch.setattr(arrivals, "volume_of", lambda path: str(tmp_path))
+    monkeypatch.setattr(_fs_probe, "_is_mount_root", lambda path: state["mounted"] and path == str(tmp_path))
+    return state
+
+
+def test_a_staging_recreated_empty_off_its_volume_releases_nothing(
+    store: AppStore, config: Config, volume: dict[str, bool]
+) -> None:
+    """The volume gone and the engine creating the tree again on the system disk: the folder is not gone."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    volume["mounted"] = False
+    shutil.rmtree(config.paths.staging_dir)
+    ensure_staging_tree(config)
+    # An ingest writing on the system disk meanwhile: the tree listing a medium proves nothing.
+    _stage(config, "001-MOVIES", "Written Off The Volume (2001)")
+
+    watch.tick(None, 5000)
+    held = store.tunnels.get(first)
+    assert held is not None
+    assert held.folder_left_at is None
+
+    volume["mounted"] = True
+    shutil.rmtree(config.paths.staging_dir)
+    _stage(config, "001-MOVIES", folder.name)
+    later = [watch.tick(None, at) for at in (6000, 7000, 8000)]
+
+    assert later == [(), (), ()]
+    assert [tunnel.id for tunnel in store.tunnels.listed()] == [first]
+
+
+def test_a_folder_gone_from_a_mounted_volume_is_released(
+    store: AppStore, config: Config, volume: dict[str, bool]
+) -> None:
+    """The volume mounted, the folder deleted: the hold ends as on the system disk."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    shutil.rmtree(folder)
+
+    watch.tick(None, 5000)
+    released = store.tunnels.get(first)
+
+    assert released is not None
+    assert released.folder_left_at == 5000
