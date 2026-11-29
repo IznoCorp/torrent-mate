@@ -126,6 +126,21 @@
         "title": "AccountSummaryModel",
         "type": "object"
       },
+      "Acknowledged": {
+        "additionalProperties": false,
+        "description": "An answer saying the verb was done (``continueStagedMedia``, ``restoreReclassifiedMedia``).\n\nAttributes:\n    ok: True.",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "Acknowledged",
+        "type": "object"
+      },
       "Acknowledgement": {
         "additionalProperties": false,
         "description": "The contract's ``deleteFollow`` answer.\n\nAttributes:\n    ok: Always true: it is gone.",
@@ -185,6 +200,26 @@
         "title": "AcquisitionStatusModel",
         "type": "object"
       },
+      "CardAccountModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``AccountRef``, as a card's ``requesters`` names an account.\n\nAttributes:\n    id: The account's key.\n    name: Its display name.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CardAccountModel",
+        "type": "object"
+      },
       "CastMemberModel": {
         "additionalProperties": false,
         "description": "The contract's ``CastMember``.\n\nAttributes:\n    name: The actor's name.\n    role: The character played.",
@@ -223,6 +258,97 @@
           "newPassword"
         ],
         "title": "ChangeOwnPasswordBody",
+        "type": "object"
+      },
+      "ClosureModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``Closure``: a tunnel closed without filing.\n\nAttributes:\n    reason: Why.\n    at: When, epoch seconds.\n    winner: For ``superseded``, the release line in place.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "reason": {
+            "enum": [
+              "torrent_removed",
+              "files_absent",
+              "superseded"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "winner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winner"
+          }
+        },
+        "required": [
+          "reason",
+          "at",
+          "winner"
+        ],
+        "title": "ClosureModel",
+        "type": "object"
+      },
+      "ContinueAsk": {
+        "additionalProperties": false,
+        "description": "``continueStagedMedia``'s ask.\n\nAttributes:\n    outcome: ``resolved`` (agreed with a candidate) or ``left`` (agreed with the machine).\n    choice: The title picked, when one was.",
+        "properties": {
+          "choice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "resolved",
+                  "left"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          }
+        },
+        "title": "ContinueAsk",
+        "type": "object"
+      },
+      "CopiesModel": {
+        "additionalProperties": false,
+        "description": "``readStagedMediaCopies``'s answer: whether the staging holds the only copy.\n\nAttributes:\n    case: ``keeps_files``, ``only_copy`` or ``unknown``.",
+        "properties": {
+          "case": {
+            "enum": [
+              "keeps_files",
+              "only_copy",
+              "unknown"
+            ],
+            "title": "Case",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case"
+        ],
+        "title": "CopiesModel",
         "type": "object"
       },
       "CreateAccountBody": {
@@ -374,6 +500,26 @@
         "title": "DeleteLibraryItemsResult",
         "type": "object"
       },
+      "DeletedModel": {
+        "additionalProperties": false,
+        "description": "``deleteStagedMedia``'s answer: the folder gone from the disk.\n\nAttributes:\n    ok: True.\n    journaled: Whether the deletion was read back from the deletion journal.",
+        "properties": {
+          "journaled": {
+            "title": "Journaled",
+            "type": "boolean"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "journaled"
+        ],
+        "title": "DeletedModel",
+        "type": "object"
+      },
       "DetectionLaunched": {
         "additionalProperties": false,
         "description": "The contract's ``runDetection`` answer.\n\nAttributes:\n    run_uid: The request answering the ask, whose figures are read from the run.",
@@ -387,6 +533,106 @@
           "runUid"
         ],
         "title": "DetectionLaunched",
+        "type": "object"
+      },
+      "DiscardedModel": {
+        "additionalProperties": false,
+        "description": "``discardStagedMedia``'s answer: the folder in the quarantine.\n\nAttributes:\n    ok: True.\n    journaled: Whether the move was read back from the deletion journal.\n    quarantine_path: Where the folder was put (snake_case on the wire, as the contract spells it).",
+        "properties": {
+          "journaled": {
+            "title": "Journaled",
+            "type": "boolean"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "quarantine_path": {
+            "title": "Quarantine Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "journaled",
+          "quarantine_path"
+        ],
+        "title": "DiscardedModel",
+        "type": "object"
+      },
+      "EnqueueAsk": {
+        "additionalProperties": false,
+        "description": "``enqueueForResolution``'s ask.\n\nAttributes:\n    media_kind: The kind an unsorted item is enqueued under; ignored for a film or a show.",
+        "properties": {
+          "mediaKind": {
+            "enum": [
+              "movie",
+              "tvshow",
+              null
+            ],
+            "title": "Mediakind",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "EnqueueAsk",
+        "type": "object"
+      },
+      "EnqueuedModel": {
+        "additionalProperties": false,
+        "description": "``enqueueForResolution``'s answer: the decision filed, or the one already pending.\n\nAttributes:\n    ok: True.\n    media_kind: The kind it is filed under.\n    title: The folder-derived title sent to arbitration.\n    decision_id: The pending decision, so the candidates screen opens on it.\n    candidates_count: How many candidates it carries.\n    candidates_seeded: False when no provider answered.",
+        "properties": {
+          "candidatesCount": {
+            "title": "Candidatescount",
+            "type": "integer"
+          },
+          "candidatesSeeded": {
+            "title": "Candidatesseeded",
+            "type": "boolean"
+          },
+          "decisionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisionid"
+          },
+          "mediaKind": {
+            "enum": [
+              "movie",
+              "tvshow",
+              "ebook",
+              "audio",
+              "app",
+              "other",
+              "unsorted"
+            ],
+            "title": "Mediakind",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "mediaKind",
+          "title",
+          "candidatesCount",
+          "candidatesSeeded"
+        ],
+        "title": "EnqueuedModel",
         "type": "object"
       },
       "EpisodeCompletenessModel": {
@@ -914,6 +1160,195 @@
         "title": "IncompleteShow",
         "type": "object"
       },
+      "JourneyStageModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its threshold.\n    minimum_ratio: For a ratio block, that tracker's threshold.\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    steps: The steps it carries, in order.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "blockedSince": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blockedsince"
+          },
+          "blocks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LiftedBlockModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocks"
+          },
+          "keptNewer": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keptnewer"
+          },
+          "minimumRatio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimumratio"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ratio_below_threshold",
+                  "insufficient_space",
+                  "content_missing",
+                  "library_full",
+                  "tracker_unreachable",
+                  "provider_unreachable",
+                  "plex_unreachable",
+                  "client_unreachable",
+                  "identity_pending",
+                  "plex_match",
+                  "step_error",
+                  "queued"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "resumes": {
+            "enum": [
+              "auto",
+              "hand",
+              null
+            ],
+            "title": "Resumes",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rung": {
+            "enum": [
+              "requested",
+              "searched",
+              "grabbed",
+              "downloading",
+              "arrived",
+              "identified",
+              "shelved",
+              "verified",
+              "sorted",
+              "enriched",
+              "metadata",
+              "posters",
+              "trailer"
+            ],
+            "title": "Rung",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "state": {
+            "enum": [
+              "done",
+              "now",
+              "waiting",
+              "blocked",
+              "aside",
+              "skipped",
+              "pending"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/JourneyStageModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
+          }
+        },
+        "required": [
+          "rung",
+          "state"
+        ],
+        "title": "JourneyStageModel",
+        "type": "object"
+      },
       "KeptReason": {
         "description": "Why a medium was kept (operator ruling R2): the first that holds, in this order.",
         "enum": [
@@ -1252,6 +1687,45 @@
           "kind"
         ],
         "title": "LibraryRow",
+        "type": "object"
+      },
+      "LiftedBlockModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``LiftedBlock``: a block the engine lifted.\n\nAttributes:\n    reason: Why it was blocked.\n    since: When it was blocked, epoch seconds.\n    resumed_at: When it was resumed, epoch seconds.",
+        "properties": {
+          "reason": {
+            "enum": [
+              "ratio_below_threshold",
+              "insufficient_space",
+              "content_missing",
+              "library_full",
+              "tracker_unreachable",
+              "provider_unreachable",
+              "plex_unreachable",
+              "client_unreachable",
+              "identity_pending",
+              "plex_match",
+              "step_error",
+              "queued"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "resumedAt": {
+            "title": "Resumedat",
+            "type": "number"
+          },
+          "since": {
+            "title": "Since",
+            "type": "number"
+          }
+        },
+        "required": [
+          "reason",
+          "since",
+          "resumedAt"
+        ],
+        "title": "LiftedBlockModel",
         "type": "object"
       },
       "MarkNoticesReadBody": {
@@ -1758,6 +2232,42 @@
         "title": "PasswordSet",
         "type": "object"
       },
+      "PlexMatchModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.",
+        "properties": {
+          "ids": {
+            "oneOf": [
+              {
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ids"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "PlexMatchModel",
+        "type": "object"
+      },
       "PlexPendingModel": {
         "additionalProperties": false,
         "description": "``signInWithPlex``'s 202: the PIN is not claimed yet.\n\nAttributes:\n    pending: Always true.",
@@ -1838,6 +2348,257 @@
         ],
         "title": "Provider",
         "type": "string"
+      },
+      "QueueCardModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``.\n    without_poster: True: no poster is known.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None``.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    closure: The tunnel's closure, until the reader saw it.",
+        "properties": {
+          "absorbedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Absorbedby"
+          },
+          "acquisitionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquisitionid"
+          },
+          "closure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClosureModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "droppedByHand": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Droppedbyhand"
+          },
+          "episode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode"
+          },
+          "failedStep": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ingest",
+                  "sort",
+                  "clean",
+                  "scrape",
+                  "cleanup",
+                  "enforce",
+                  "verify",
+                  "trailers",
+                  "dispatch"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failedstep"
+          },
+          "ids": {
+            "oneOf": [
+              {
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ids"
+          },
+          "journeyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeyid"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ladder": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/JourneyStageModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ladder"
+          },
+          "plexMatch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlexMatchModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "poster": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release"
+          },
+          "requester": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequesterModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requesters": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CardAccountModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requesters"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
+          },
+          "secondaryLine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secondaryline"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trigger": {
+            "enum": [
+              "manual",
+              "automatic",
+              null
+            ],
+            "title": "Trigger",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "withoutPoster": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withoutposter"
+          }
+        },
+        "required": [
+          "journeyId",
+          "acquisitionId",
+          "title",
+          "kind",
+          "ids",
+          "poster"
+        ],
+        "title": "QueueCardModel",
+        "type": "object"
       },
       "RankingBonusesBody": {
         "additionalProperties": false,
@@ -2140,6 +2901,41 @@
         "title": "ReassignBody",
         "type": "object"
       },
+      "ReclassifiedModel": {
+        "additionalProperties": false,
+        "description": "``reclassifyStagedMedia``'s answer.\n\nAttributes:\n    ok: True.\n    destination: Where it was filed.",
+        "properties": {
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "destination"
+        ],
+        "title": "ReclassifiedModel",
+        "type": "object"
+      },
+      "ReclassifyAsk": {
+        "additionalProperties": false,
+        "description": "``reclassifyStagedMedia``'s ask.\n\nAttributes:\n    destination: The label of a destination ``readStagingDestinations`` lists.",
+        "properties": {
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          }
+        },
+        "required": [
+          "destination"
+        ],
+        "title": "ReclassifyAsk",
+        "type": "object"
+      },
       "RefusalCode": {
         "description": "The closed set of refusal codes v1 answers (X4).\n\nEach lot adds its members; the interface owns every word (``fr.json``, by code).",
         "enum": [
@@ -2203,7 +2999,12 @@
           "acquisition.season_unknown",
           "follow.not_restorable",
           "follow.ambiguous",
-          "suggestion.not_found"
+          "suggestion.not_found",
+          "staging.not_in_tunnel",
+          "staging.not_reclassified",
+          "staging.place_taken",
+          "staging.not_enqueueable",
+          "staging.in_tunnel"
         ],
         "title": "RefusalCode",
         "type": "string"
@@ -2280,6 +3081,31 @@
           "episode"
         ],
         "title": "ReleaseModel",
+        "type": "object"
+      },
+      "RequesterModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``Requester``: who asked for a card's medium, and where.\n\nAttributes:\n    name: The account's display name.\n    via: Where it asked.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "via": {
+            "enum": [
+              "follow",
+              "qbittorrent",
+              "request"
+            ],
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "via"
+        ],
+        "title": "RequesterModel",
         "type": "object"
       },
       "Requesters": {
@@ -2941,6 +3767,65 @@
           "ok"
         ],
         "title": "SignedOut",
+        "type": "object"
+      },
+      "StagingBucketsModel": {
+        "additionalProperties": false,
+        "description": "``readStaging``'s answer: the staging's three buckets.\n\nAttributes:\n    stuck: Stopped before its filing.\n    moving: On its way through the steps.\n    settled: Filed, at its Plex check.",
+        "properties": {
+          "moving": {
+            "items": {
+              "$ref": "#/components/schemas/QueueCardModel"
+            },
+            "title": "Moving",
+            "type": "array"
+          },
+          "settled": {
+            "items": {
+              "$ref": "#/components/schemas/QueueCardModel"
+            },
+            "title": "Settled",
+            "type": "array"
+          },
+          "stuck": {
+            "items": {
+              "$ref": "#/components/schemas/QueueCardModel"
+            },
+            "title": "Stuck",
+            "type": "array"
+          }
+        },
+        "required": [
+          "stuck",
+          "moving",
+          "settled"
+        ],
+        "title": "StagingBucketsModel",
+        "type": "object"
+      },
+      "StagingDestinationModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``StagingDestination``: a directory a non-medium folder is filed into.\n\nAttributes:\n    id: The directory's numeric prefix.\n    name: Its label.\n    file_type: The kind of file the sort files there.",
+        "properties": {
+          "fileType": {
+            "title": "Filetype",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "fileType"
+        ],
+        "title": "StagingDestinationModel",
         "type": "object"
       },
       "StartedPlexSignInModel": {
@@ -9050,6 +9935,1064 @@
           }
         },
         "summary": "Update Role"
+      }
+    },
+    "/staging/destinations": {
+      "get": {
+        "description": "The directories a non-medium folder is filed into, as the configuration declares them.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Them, in the configuration's order.",
+        "operationId": "readStagingDestinations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StagingDestinationModel"
+                  },
+                  "title": "Response Readstagingdestinations",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Staging Destinations"
+      }
+    },
+    "/staging/media": {
+      "get": {
+        "description": "The staging's three buckets, as the actor may see them.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    scenario: The maquette's data dial; ignored.\n\nReturns:\n    ``stuck``, ``moving`` and ``settled``, each a list of cards.",
+        "operationId": "readStaging",
+        "parameters": [
+          {
+            "description": "THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds.",
+            "in": "query",
+            "name": "scenario",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "real",
+                    "loaded"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds.",
+              "title": "Scenario"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StagingBucketsModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Staging"
+      }
+    },
+    "/staging/media/{mediaId}": {
+      "delete": {
+        "description": "Remove a staged medium from the disk, journaled (\u00ab Supprimer \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the journal holds the deletion.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``library.locked`` while its tunnel runs.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.\n    AppForbidden: ``instance.forbidden_write`` on the staging clone, from the perimeter.",
+        "operationId": "deleteStagedMedia",
+        "parameters": [
+          {
+            "description": "the staged item",
+            "in": "path",
+            "name": "mediaId",
+            "required": true,
+            "schema": {
+              "description": "the staged item",
+              "title": "Mediaid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Delete Staged Media"
+      }
+    },
+    "/staging/media/{mediaId}/continue": {
+      "post": {
+        "description": "Resume the tunnel carrying a staged medium (\u00ab Continuer \u00bb).\n\nEvery outcome resumes: ``left`` (or none) keeps the automatic result, ``resolved`` agrees with a\ncandidate. No verb applies a picked title to a staged medium yet: ``choice`` is logged, not applied.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    ask: The outcome agreed with, and the title picked.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_in_tunnel``, or ``library.locked``.",
+        "operationId": "continueStagedMedia",
+        "parameters": [
+          {
+            "description": "the staged item",
+            "in": "path",
+            "name": "mediaId",
+            "required": true,
+            "schema": {
+              "description": "the staged item",
+              "title": "Mediaid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ContinueAsk"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Ask"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Continue Staged Media"
+      }
+    },
+    "/staging/media/{mediaId}/copies": {
+      "get": {
+        "description": "Whether the staging holds the only copy of a staged medium's files.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``keeps_files``, ``only_copy`` or ``unknown``.\n\nRaises:\n    AppNotFound: ``media.not_found``.",
+        "operationId": "readStagedMediaCopies",
+        "parameters": [
+          {
+            "description": "the staged item",
+            "in": "path",
+            "name": "mediaId",
+            "required": true,
+            "schema": {
+              "description": "the staged item",
+              "title": "Mediaid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopiesModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Staged Media Copies"
+      }
+    },
+    "/staging/media/{mediaId}/discard": {
+      "post": {
+        "description": "Move a staged medium into the quarantine, journaled (\u00ab Abandonner \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was put, and whether the journal holds the move (``quarantine_path`` on the wire).\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``library.locked`` while its tunnel runs.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.",
+        "operationId": "discardStagedMedia",
+        "parameters": [
+          {
+            "description": "the staged item",
+            "in": "path",
+            "name": "mediaId",
+            "required": true,
+            "schema": {
+              "description": "the staged item",
+              "title": "Mediaid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscardedModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Discard Staged Media"
+      }
+    },
+    "/staging/media/{mediaId}/enqueue": {
+      "post": {
+        "description": "File a pending decision for a staged medium, seeded with the providers' candidates.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    ask: The kind an unsorted item is enqueued under.\n\nReturns:\n    The decision filed, or the one already pending; ``candidatesSeeded`` false when no\n    provider answered.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_enqueueable``, ``staging.place_taken`` or ``library.locked``.\n    AppBadRequest: ``request.invalid`` naming ``mediaKind`` for an unsorted item with none.\n    AppUnavailable: ``library.unavailable``.",
+        "operationId": "enqueueForResolution",
+        "parameters": [
+          {
+            "description": "the staged item",
+            "in": "path",
+            "name": "mediaId",
+            "required": true,
+            "schema": {
+              "description": "the staged item",
+              "title": "Mediaid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/EnqueueAsk"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Ask"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnqueuedModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Enqueue For Resolution"
+      }
+    },
+    "/staging/media/{mediaId}/reclassify": {
+      "delete": {
+        "description": "Put a reclassified medium back where it came from.\n\nArgs:\n    media_id: The medium, where it was reclassified to.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_reclassified`` or ``staging.place_taken``.",
+        "operationId": "restoreReclassifiedMedia",
+        "parameters": [
+          {
+            "description": "the staged item",
+            "in": "path",
+            "name": "mediaId",
+            "required": true,
+            "schema": {
+              "description": "the staged item",
+              "title": "Mediaid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Restore Reclassified Media"
+      },
+      "post": {
+        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a queued or blocked tunnel\n        carries it, or ``library.locked`` while that tunnel runs.",
+        "operationId": "reclassifyStagedMedia",
+        "parameters": [
+          {
+            "description": "the staged item",
+            "in": "path",
+            "name": "mediaId",
+            "required": true,
+            "schema": {
+              "description": "the staged item",
+              "title": "Mediaid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReclassifyAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReclassifiedModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Reclassify Staged Media"
       }
     },
     "/version": {
