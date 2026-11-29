@@ -292,3 +292,97 @@ class TestAbandon:
 
         with pytest.raises(IllegalMove):
             service.abandon(_SYSTEM, TunnelId("tunnel-1"))
+
+    def test_abandon_in_the_admission_window_is_an_illegal_move(self, service: TunnelService, store: AppStore) -> None:
+        """Its request admitted, its worker not on a rung yet (the tunnel still queued): refused ``IllegalMove``."""
+        asked = service.start(_SYSTEM, _tunnel())
+        request = store.runs.get(asked.uid)
+        assert request is not None
+        request.admit(4000, 2000.0)
+        store.runs.save(request)
+
+        with pytest.raises(IllegalMove, match="running"):
+            service.abandon(_SYSTEM, TunnelId("tunnel-1"))
+
+        tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.state is TunnelState.QUEUED
+        assert _state_of(store, asked.uid) is RequestState.RUNNING
+
+
+def _state_of(store: AppStore, uid: str) -> RequestState:
+    """Read a request's state.
+
+    Args:
+        store: The store.
+        uid: The request.
+
+    Returns:
+        Its state.
+    """
+    request = store.runs.get(uid)  # type: ignore[arg-type] — a uid read back from an answer
+    assert request is not None
+    return request.state
+
+
+def _admit(store: AppStore, uid: str) -> None:
+    """Admit a queued request, as the supervisor does.
+
+    Args:
+        store: The store.
+        uid: The request.
+    """
+    request = store.runs.get(uid)  # type: ignore[arg-type] — a uid read back from an answer
+    assert request is not None
+    request.admit(4000, 2000.0)
+    store.runs.save(request)
+
+
+class TestARescrapeOverAnOpenRequest:
+    """A rescrape is not a duplicate of a start or a resume: it is never lost in a join (DESIGN § 2.3)."""
+
+    def test_a_rescrape_over_a_queued_resume_turns_it_into_a_rescrape(
+        self, service: TunnelService, store: AppStore
+    ) -> None:
+        """The queued request is the one that runs: its action becomes the rescrape, no second request."""
+        _blocked(store, Rung.VERIFY)
+        resumed = service.resume(_SYSTEM, TunnelId("tunnel-1"))
+
+        asked = service.rescrape(_pilot("account-own", Right.ACQUISITION_PILOT_OWN), TunnelId("tunnel-1"))
+
+        assert asked.uid == resumed.uid
+        assert _jobs(store) == [(RequestState.QUEUED, TunnelJob(TunnelAction.RESCRAPE, "tunnel-1"))]
+
+    def test_a_rescrape_over_a_running_start_queues_a_rescrape(self, service: TunnelService, store: AppStore) -> None:
+        """The running request may be past the scrape: a rescrape of its own is queued behind it."""
+        started = service.start(_SYSTEM, _tunnel())
+        _admit(store, started.uid)
+
+        asked = service.rescrape(_pilot("account-own", Right.ACQUISITION_PILOT_OWN), TunnelId("tunnel-1"))
+
+        assert not asked.joined and asked.uid != started.uid
+        assert _jobs(store) == [
+            (RequestState.QUEUED, TunnelJob(TunnelAction.RESCRAPE, "tunnel-1")),
+            (RequestState.RUNNING, TunnelJob(TunnelAction.START, "tunnel-1")),
+        ]
+
+    def test_a_second_rescrape_joins_the_queued_one(self, service: TunnelService, store: AppStore) -> None:
+        """Behind a running start, two rescrapes asked are one queued rescrape."""
+        started = service.start(_SYSTEM, _tunnel())
+        _admit(store, started.uid)
+        pilot = _pilot("account-own", Right.ACQUISITION_PILOT_OWN)
+        first = service.rescrape(pilot, TunnelId("tunnel-1"))
+
+        second = service.rescrape(pilot, TunnelId("tunnel-1"))
+
+        assert second.joined and second.uid == first.uid
+        assert len(_jobs(store)) == 2
+
+    def test_a_resume_over_a_queued_rescrape_joins_it(self, service: TunnelService, store: AppStore) -> None:
+        """A rescrape climbs from the scrape on: it covers a resume asked after it."""
+        _blocked(store, Rung.VERIFY)
+        rescraped = service.rescrape(_pilot("account-own", Right.ACQUISITION_PILOT_OWN), TunnelId("tunnel-1"))
+
+        again = service.resume(_SYSTEM, TunnelId("tunnel-1"))
+
+        assert again.joined and again.uid == rescraped.uid
+        assert _jobs(store) == [(RequestState.QUEUED, TunnelJob(TunnelAction.RESCRAPE, "tunnel-1"))]

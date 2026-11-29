@@ -362,3 +362,34 @@ class TestAResume:
         run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir), action=TunnelAction.RESCRAPE)
 
         assert [rung for rung, _ in kernels.calls] == _ENGINE_RUNGS[_ENGINE_RUNGS.index(Rung.SCRAPE) :]
+
+    def test_a_rescrape_queued_behind_a_run_that_blocked_still_rescrapes(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """Asked while a start ran, the rescrape finds the tunnel blocked: it lifts the block and climbs from scrape."""
+        _queued(store)
+        kernels.raises_on = Rung.VERIFY
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+        kernels.calls.clear()
+        kernels.raises_on = None
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir), action=TunnelAction.RESCRAPE)
+
+        assert outcome is TunnelRunOutcome.DONE
+        assert [rung for rung, _ in kernels.calls] == _ENGINE_RUNGS[_ENGINE_RUNGS.index(Rung.SCRAPE) :]
+        tunnel = _read(store)
+        assert [block.reason for block in tunnel.blocks] == [BlockReason.STEP_ERROR]
+
+    def test_a_resume_finding_the_tunnel_blocked_runs_nothing(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """Only a rescrape lifts a block at run time: a resume is the lift watch's, asked once it lifted."""
+        _queued(store)
+        kernels.raises_on = Rung.VERIFY
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+        kernels.calls.clear()
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir), action=TunnelAction.RESUME)
+
+        assert outcome is TunnelRunOutcome.IDLE
+        assert kernels.calls == []

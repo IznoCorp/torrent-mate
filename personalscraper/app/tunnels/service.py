@@ -4,7 +4,8 @@ Each act moves the tunnel by its own rules (:class:`~personalscraper.app.tunnels
 asks its run in the supervisor's queue, in ONE ``BEGIN IMMEDIATE`` transaction: the tunnel and its
 request are never seen apart. An ask for a tunnel already queued or running JOINS that request (the
 only refusal § 6 allows is the duplicate, answered as a join): the request that runs it reads the
-tunnel as the ask left it. A move the tunnel's state does not allow raises
+tunnel as the ask left it. A rescrape is a duplicate of a rescrape only: over a start or a resume it
+is never lost in a join. A move the tunnel's state does not allow raises
 :class:`~personalscraper.app.tunnels.model.IllegalMove`; an unknown tunnel :class:`TunnelNotFound` —
 their wire answers are the route phases'.
 
@@ -24,6 +25,7 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.errors import AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import (
+    RequestState,
     RunKind,
     RunRequest,
     RunTrigger,
@@ -168,16 +170,17 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
-            IllegalMove: The tunnel runs (its worker is on it), or has ended.
+            IllegalMove: The tunnel runs (its worker is on it, or its request is admitted), or has ended.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         now = self._clock()
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
-            if tunnel.state is TunnelState.RUNNING:
+            requests = self._store.runs.open_for_tunnel(tunnel_id)
+            # A request admitted is a worker on its way to the tunnel, even before its first rung moves it.
+            if tunnel.state is TunnelState.RUNNING or any(r.state is RequestState.RUNNING for r in requests):
                 raise IllegalMove(f"abandon of tunnel {tunnel_id} refused: it is running")
-            request = self._store.runs.open_for_tunnel(tunnel_id)
-            if request is not None:
+            for request in requests:
                 request.abandon(now)
                 self._store.runs.save(request)
             tunnel.done(int(now))
@@ -211,7 +214,9 @@ class TunnelService:
     def _ask(self, actor: Actor, tunnel_id: TunnelId, action: TunnelAction, trigger: RunTrigger) -> RunAsked:
         """Queue the tunnel's request, or answer with the one of that tunnel queued or running.
 
-        Runs inside the caller's transaction.
+        A rescrape joins only a rescrape: over a start or a resume still queued it takes that
+        request's place (its action becomes the rescrape); over one running, it is queued behind it,
+        the tunnel's lock serialising the two. Runs inside the caller's transaction.
 
         Args:
             actor: Who asks.
@@ -223,14 +228,24 @@ class TunnelService:
             The answer.
         """
         asked = RunRequest.ask(RunKind.TUNNEL, trigger, TunnelJob(action, tunnel_id), actor.account_id, self._clock())
-        joinable = self._store.runs.open_for_tunnel(tunnel_id)
-        if joinable is not None and asked.joins(joinable):
+        opened = self._store.runs.open_for_tunnel(tunnel_id)
+        joinable = next((request for request in opened if asked.joins(request)), None)
+        queued = next((request for request in opened if request.state is RequestState.QUEUED), None)
+        event = "app.tunnels.asked"
+        if joinable is not None:
             answer = RunAsked(uid=joinable.uid, state=ANSWERS[joinable.state], joined=True)
+            event = "app.tunnels.joined"
+        elif action is TunnelAction.RESCRAPE and queued is not None:
+            # A start or a resume not admitted yet: it runs as the rescrape, the tunnel's one request.
+            queued.rescrape_instead()
+            self._store.runs.save(queued)
+            answer = RunAsked(uid=queued.uid, state="queued", joined=True)
+            event = "app.tunnels.turned_rescrape"
         else:
             self._store.runs.insert(asked)
             answer = RunAsked(uid=asked.uid, state="queued", joined=False)
         log.info(
-            "app.tunnels.joined" if answer.joined else "app.tunnels.asked",
+            event,
             uid=answer.uid,
             tunnel_id=tunnel_id,
             action=action,

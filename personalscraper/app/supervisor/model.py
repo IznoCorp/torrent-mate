@@ -364,10 +364,11 @@ class RunRequest:
         A pipeline run sweeps the whole staging, so an ask equal in kind and options to a request
         still queued joins it; a running one does not absorb it (new arrivals may have come). An
         acquisition pass follows the same rule (a running pass has already read the queue it works
-        on). A rescrape joins a queued or a running request of the same item; a tunnel ask, whatever
-        its action, a queued or a running request of the same tunnel (the tunnel's state is in
-        ``app.db``: the request that runs it reads it as the ask left it). Never a refusal: an ask
-        that does not join is queued.
+        on). A rescrape joins a queued or a running request of the same item. A tunnel ask joins a
+        queued or a running request of the same tunnel (the tunnel's state is in ``app.db``: the
+        request that runs it reads it as the ask left it) — save a tunnel rescrape, which joins only
+        a rescrape: a start or a resume may run past the scrape, so it is no duplicate of one. Never
+        a refusal: an ask that does not join is queued.
 
         Args:
             other: The request to join.
@@ -378,9 +379,11 @@ class RunRequest:
         if self.kind is not other.kind:
             return False
         if self.kind is RunKind.TUNNEL:
-            return other.tunnel_job.tunnel_id == self.tunnel_job.tunnel_id and other.state in (
-                RequestState.QUEUED,
-                RequestState.RUNNING,
+            mine, theirs = self.tunnel_job, other.tunnel_job
+            return (
+                theirs.tunnel_id == mine.tunnel_id
+                and other.state in (RequestState.QUEUED, RequestState.RUNNING)
+                and (mine.action is not TunnelAction.RESCRAPE or theirs.action is TunnelAction.RESCRAPE)
             )
         if self.kind is RunKind.RESCRAPE:
             item_id = self.options.item_id
@@ -437,6 +440,16 @@ class RunRequest:
         """
         self._require(RequestState.RUNNING, "record the worker of")
         self.worker_pid = pid
+
+    def rescrape_instead(self) -> None:
+        """Turn a queued tunnel request into a rescrape of its tunnel: the rescrape asked over it runs in its place.
+
+        Raises:
+            RunRequestStateError: If it is not a tunnel request, or not queued (a running one may be
+                past the scrape: the rescrape is then a request of its own).
+        """
+        self._require(RequestState.QUEUED, "turn into a rescrape")
+        self.options_json = _canonical(TunnelJob(TunnelAction.RESCRAPE, self.tunnel_job.tunnel_id))
 
     def back_to_queue(self, reason: WaitReason) -> None:
         """Send it back: ``running`` → ``queued`` (its worker lost ``pipeline.lock``), waiting for *reason*.

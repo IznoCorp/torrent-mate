@@ -216,7 +216,8 @@ def run_tunnel(
     Args:
         tunnel_id: The tunnel.
         ctx: The kernels, the store, the data directory and the clock.
-        action: What the request asks: a rescrape starts back at the scrape.
+        action: What the request asks: a rescrape starts back at the scrape, and lifts the block of a
+            tunnel a run before it left blocked (it was asked while that run ran).
 
     Returns:
         How the execution ended (:class:`TunnelRunOutcome`).
@@ -229,6 +230,10 @@ def run_tunnel(
         return TunnelRunOutcome.LOCKED
     try:
         tunnel = ctx.tunnels.get(tunnel_id)
+        if tunnel is not None and tunnel.state is TunnelState.BLOCKED and action is TunnelAction.RESCRAPE:
+            # A rescrape asked while another request ran, and that run blocked: the rescrape lifts it.
+            tunnel.resume(ctx.now())
+            ctx.tunnels.save(tunnel)
         if tunnel is None or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
             log.info("tunnel.nothing_to_run", tunnel_id=tunnel_id, state=None if tunnel is None else tunnel.state)
             return TunnelRunOutcome.IDLE

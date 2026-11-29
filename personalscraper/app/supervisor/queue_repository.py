@@ -235,23 +235,24 @@ class QueueRepository:
         return None if row is None else _request(row)
 
     @serialised
-    def open_for_tunnel(self, tunnel_id: str) -> RunRequest | None:
-        """The oldest request of a tunnel still queued or running: the one an ask for that tunnel joins.
+    def open_for_tunnel(self, tunnel_id: str) -> tuple[RunRequest, ...]:
+        """Every request of a tunnel still queued or running, oldest ask first: the ones an ask for it may join.
 
-        :meth:`RunRequest.joins` stays the rule: this only narrows the rows it is asked about.
+        :meth:`RunRequest.joins` stays the rule: this only narrows the rows it is asked about. A tunnel
+        has two at most: the one running, and a rescrape queued behind it.
 
         Args:
             tunnel_id: The tunnel.
 
         Returns:
-            The request, or ``None`` when nothing of that tunnel is queued or running.
+            The requests; empty when nothing of that tunnel is queued or running.
         """
-        row = self._conn.execute(
+        rows = self._conn.execute(
             f"SELECT {_COLUMNS} FROM run_request WHERE kind = ? AND state IN (?, ?)"  # noqa: S608 — fixed columns
-            f" AND json_extract(options_json, '$.tunnel_id') = ? {_FIFO} LIMIT 1",
+            f" AND json_extract(options_json, '$.tunnel_id') = ? {_FIFO}",
             (RunKind.TUNNEL.value, RequestState.QUEUED.value, RequestState.RUNNING.value, tunnel_id),
-        ).fetchone()
-        return None if row is None else _request(row)
+        ).fetchall()
+        return tuple(_request(row) for row in rows)
 
     @serialised
     def touch_heartbeat(self, uid: RunUid, now: float) -> bool:
