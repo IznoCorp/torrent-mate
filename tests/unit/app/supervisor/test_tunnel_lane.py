@@ -589,3 +589,37 @@ class TestATunnelWorkerThatEnds:
 
         assert _state(store, uid)[:2] == (RequestState.SETTLED, Settlement.SUCCESS)
         assert launcher.started == [uid]
+
+
+class TestTwoRequestsOfOneTunnel:
+    """A rescrape queued behind its tunnel's running request waits for it, never started beside it."""
+
+    def test_a_rescrape_behind_its_tunnel_s_running_request_waits(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """Room in the lane, but its tunnel runs: the rescrape waits ``behind_run`` (its worker would lose the lock)."""
+        started = _ask_tunnel(store, clock, "tunnel-0")
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        supervisor.tick_admission()
+        clock.now += 1
+        rescrape = RunRequest.ask(
+            RunKind.TUNNEL,
+            RunTrigger.WEB,
+            TunnelJob(TunnelAction.RESCRAPE, "tunnel-0"),
+            AccountId("account-admin"),
+            clock.now,
+        )
+        store.runs.insert(rescrape)
+        other = _ask_tunnel(store, clock, "tunnel-1")
+
+        supervisor.tick_admission()
+
+        assert launcher.started == [started, other]
+        assert _state(store, rescrape.uid) == (RequestState.QUEUED, None, WaitReason.BEHIND_RUN)
+
+        _tunnel_on(store, "tunnel-0", TunnelState.DONE)
+        launcher.exit(started, 0)
+        launcher.exit(other, 0)
+        supervisor.tick_admission()
+
+        assert launcher.started == [started, other, rescrape.uid]

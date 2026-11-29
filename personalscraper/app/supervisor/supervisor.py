@@ -733,7 +733,7 @@ class Supervisor:
             now: The tick's epoch.
         """
         runs = self._store.runs
-        head = runs.first_queued(lane)
+        head = self._head(lane)
         reason = WaitReason.BEHIND_RUN
         while head is not None and len(runs.running(lane)) < self._room(lane):
             blocker = self._blocker(lane)
@@ -742,11 +742,29 @@ class Supervisor:
                 break
             if not self._start(head, now):
                 return
-            head = runs.first_queued(lane)
-        if head is None:
-            return
-        for waiting in runs.queued(lane) if lane is Lane.TUNNEL else (head,):
-            self._wait(waiting, reason)
+            head = self._head(lane)
+        if lane is Lane.TUNNEL:
+            for waiting in runs.queued(lane):
+                self._wait(waiting, reason)
+        elif head is not None:
+            self._wait(head, reason)
+
+    def _head(self, lane: Lane) -> RunRequest | None:
+        """The request *lane* starts next.
+
+        Args:
+            lane: The lane.
+
+        Returns:
+            The oldest queued request — in the tunnel lane, the oldest whose tunnel has no request
+            running (a rescrape queued behind its tunnel's run waits for it: its worker would only
+            find the tunnel's lock held); ``None`` when there is none.
+        """
+        runs = self._store.runs
+        if lane is not Lane.TUNNEL:
+            return runs.first_queued(lane)
+        running = {request.tunnel_job.tunnel_id for request in runs.running(lane)}
+        return next((request for request in runs.queued(lane) if request.tunnel_job.tunnel_id not in running), None)
 
     def _blocker(self, lane: Lane) -> WaitReason | None:
         """Why the head of *lane* may not start now, if anything stops it.
