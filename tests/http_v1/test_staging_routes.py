@@ -22,6 +22,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.decisions import search as search_module
 from personalscraper.app.services import AppServices
+from personalscraper.app.supervisor.model import RunKind, TunnelAction, TunnelJob
 from personalscraper.app.tunnels import staging as staging_module
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.read_model import media_id_for
@@ -286,6 +287,40 @@ class TestContinue:
         assert (response.status_code, response.json()) == (200, {"ok": True})
         resumed = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
         assert resumed is not None and resumed.state is not TunnelState.BLOCKED
+
+    @pytest.mark.parametrize(
+        ("ask", "choice_logged"),
+        [(None, False), ({"outcome": "left"}, False), ({"outcome": "resolved", "choice": "Dune: Part One"}, True)],
+        ids=["no-body", "left", "resolved-with-choice"],
+    )
+    def test_every_outcome_resumes_from_the_stopped_rung(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        logged_events: LoggedEvents,
+        ask: dict[str, str] | None,
+        choice_logged: bool,
+    ) -> None:
+        """No body, ``left``, ``resolved``: each resumes the tunnel, never a re-scrape; a picked title is logged.
+
+        No verb applies a title to a staged medium yet: the ``choice`` is logged
+        ``http_v1.staging.choice_not_applied``, never silently dropped.
+        """
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        _tunnel_on(client, folder, TunnelState.BLOCKED)
+
+        with logged_events() as logs:
+            response = client.post(f"/staging/media/{media_id}/continue", json=ask)
+
+        assert (response.status_code, response.json()) == (200, {"ok": True})
+        runs = _services(client).app_store.runs
+        jobs = [request.tunnel_job for request in [*runs.queued(), *runs.running()] if request.kind is RunKind.TUNNEL]
+        assert jobs == [TunnelJob(TunnelAction.RESUME, "tunnel-1")]
+        noted = [one for one in logs if one["event"] == "http_v1.staging.choice_not_applied"]
+        assert [(one["media_id"], one["outcome"]) for one in noted] == (
+            [(media_id, "resolved")] if choice_logged else []
+        )
 
     def test_continue_of_a_folder_no_tunnel_carries_is_refused(
         self, v1_client: Callable[..., TestClient], test_config: Config
