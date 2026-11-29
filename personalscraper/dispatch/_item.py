@@ -597,6 +597,33 @@ def _merge_beside(spec: DispatchSpec, src: Path, dest: Path, cap: FilesystemCapa
     return outcome
 
 
+def _superseded_without_room(
+    result: DispatchResult, src: Path, spec: DispatchSpec, precedence: FilingPrecedencePort | None
+) -> bool:
+    """Tell whether a medium skipped for lack of room is in fact wholly superseded (DESIGN § 2.8).
+
+    A superseded medium files nothing, so the room it lacks does not refuse it. Asked only where the
+    room is short, so every other refusal keeps its order; a medium only partly held stays skipped,
+    the result cleared of what the precedence said of its episodes.
+
+    Args:
+        result: The result, filled as superseded when it is.
+        src: The staged medium.
+        spec: Its family.
+        precedence: The rule bound to the release being filed; ``None`` for the batch.
+
+    Returns:
+        ``True`` when the medium is superseded.
+    """
+    if precedence is None:
+        return False
+    if _apply_precedence(result, src, spec, precedence) is None:
+        return True
+    result.episodes_filed = ()
+    result.kept_newer = ()
+    return False
+
+
 def _lacks_room(result: DispatchResult, item_size_gb: float, needed_gb: float, disk_id: str | None) -> None:
     """Name, on a result skipped for lack of room, the item's size and the room it needed.
 
@@ -754,6 +781,10 @@ def _dispatch_item_holding(
         )
         disk_free = free_space_by_id.get(existing.disk, 0.0)
         if disk_free < threshold:
+            # A medium a later choice wholly supersedes files nothing, so it needs no room.
+            if _superseded_without_room(result, src, spec, precedence):
+                log.info("dispatch.superseded", item=src.name, winner=result.winner, destination=str(dest))
+                return result
             result.action = "skipped"
             result.reason = f"Disk {existing.disk} full, cannot {verb}"
             _lacks_room(result, item_size_gb, threshold, existing.disk)
@@ -795,20 +826,21 @@ def _dispatch_item_holding(
 
         if hold_disk is not None:
             hold_disk(existing.disk)
+            if precedence is not None:
+                # A later choice of the same medium may have filed while this one waited: ask again
+                # under the lock, which every tunnel's filing onto this disk holds. Asked before the
+                # room, which a superseded medium does not need.
+                to_leave = _apply_precedence(result, src, spec, precedence)
+                if to_leave is None:
+                    log.info("dispatch.superseded", item=src.name, winner=result.winner, destination=str(dest))
+                    return result
+                kept_newer = to_leave
             # Another tunnel may have filed onto the disk while this one waited for its lock.
             if _free_space_gb_now(dispatcher, existing.disk) < threshold:
                 result.action = "skipped"
                 result.reason = f"Disk {existing.disk} full, cannot {verb}"
                 _lacks_room(result, item_size_gb, threshold, existing.disk)
                 return result
-            if precedence is not None:
-                # A later choice of the same medium may have filed while this one waited: ask again
-                # under the lock, which every tunnel's filing onto this disk holds.
-                to_leave = _apply_precedence(result, src, spec, precedence)
-                if to_leave is None:
-                    log.info("dispatch.superseded", item=src.name, winner=result.winner, destination=str(dest))
-                    return result
-                kept_newer = to_leave
 
         # Three-state seedtime-aware policy (DESIGN §7.3): the supersede deletes
         # OLD on-disk content. If a live seed obligation on it is unmet, the new

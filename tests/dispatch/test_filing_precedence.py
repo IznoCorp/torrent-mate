@@ -617,6 +617,76 @@ def test_a_later_choice_filed_while_the_dispatch_waited_for_the_disk_wins(
 
 
 # ---------------------------------------------------------------------------
+# A superseded medium files nothing, so it needs no room
+# ---------------------------------------------------------------------------
+
+
+def test_a_superseded_film_on_a_disk_short_of_room_is_superseded(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A later choice in place on a full disk: superseded with its winner, not skipped for lack of room."""
+    name = "Dune (2021)"
+    in_place = _on_disk(config, disk, CID.MOVIES, name, {"Dune (2021).mkv": b"in-place"})
+    source = _folder(tmp_path / "staging", name, {"Dune (2021).mkv": b"incoming"})
+    real_status = _item.get_disk_status
+    monkeypatch.setattr(
+        _item, "get_disk_status", lambda disk_config: replace(real_status(disk_config), free_space_gb=0.0)
+    )
+    monkeypatch.setattr(_item._transfer, "dir_size_gb", lambda path: 0.001)
+
+    result = _dispatch(
+        config,
+        source,
+        CID.MOVIES,
+        _precedence(_FILM, 100, _in_place(FilingUnit(_FILM), "Dune.2021.2160p.WEB", chosen_at=200)),
+        disk_lock=True,
+    )
+
+    assert result.action == "superseded"
+    assert result.winner == "Dune.2021.2160p.WEB"
+    assert result.needed_gb is None
+    assert (in_place / "Dune (2021).mkv").read_bytes() == b"in-place"
+    assert (source / "Dune (2021).mkv").read_bytes() == b"incoming"
+
+
+def test_a_later_choice_that_filled_the_disk_while_the_dispatch_waited_supersedes_it(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under the lock the winner is recorded and the disk is full: superseded with its winner, no room asked."""
+    name = "Dune (2021)"
+    in_place = _on_disk(config, disk, CID.MOVIES, name, {"Dune (2021).mkv": b"newer"})
+    source = _folder(tmp_path / "staging", name, {"Dune (2021).mkv": b"older"})
+    records = _Records()
+    locked: list[str] = []
+    real_lock = _item.dispatch_disk_lock
+
+    @contextmanager
+    def _lock(disk_id: str, data_dir: Path) -> Iterator[None]:
+        with real_lock(disk_id, data_dir):
+            # B, chosen later, filed onto this disk and recorded while this dispatch waited.
+            records.add(
+                FiledRelease(
+                    FilingUnit(_FILM), TunnelId("t-b"), "b" * 40, "Dune.2021.2160p.WEB", chosen_at=200, filed_at=1
+                )
+            )
+            locked.append(disk_id)
+            yield
+
+    monkeypatch.setattr(_item, "dispatch_disk_lock", _lock)
+    monkeypatch.setattr(_item, "_free_space_gb_now", lambda dispatcher, disk_id: 0.0 if locked else 100.0)
+    monkeypatch.setattr(_item._transfer, "dir_size_gb", lambda path: 0.001)
+
+    result = _dispatch(config, source, CID.MOVIES, FilingPrecedence(records).for_release(_FILM, 100), disk_lock=True)
+
+    assert locked == ["disk1"]
+    assert result.action == "superseded"
+    assert result.winner == "Dune.2021.2160p.WEB"
+    assert result.needed_gb is None
+    assert (in_place / "Dune (2021).mkv").read_bytes() == b"newer"
+    assert (source / "Dune (2021).mkv").read_bytes() == b"older"
+
+
+# ---------------------------------------------------------------------------
 # A file covering several episodes
 # ---------------------------------------------------------------------------
 
