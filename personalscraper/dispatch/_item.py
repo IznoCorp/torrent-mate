@@ -364,6 +364,22 @@ def _classify_merge_impact(source: Path, dest: Path) -> MergeImpact:
     return "metadata-refresh" if sidecar_rewritten else "add-only"
 
 
+def _lacks_room(result: DispatchResult, item_size_gb: float, needed_gb: float, disk_id: str | None) -> None:
+    """Name, on a result skipped for lack of room, the item's size and the room it needed.
+
+    The batch reads only the skip's reason; a tunnel blocks ``library_full`` on these (K4b P9).
+
+    Args:
+        result: The skipped result.
+        item_size_gb: The item's size.
+        needed_gb: The free space the filing needed.
+        disk_id: The one disk that must have it (a supersede's); ``None`` for any disk of the category.
+    """
+    result.item_size_gb = item_size_gb
+    result.needed_gb = needed_gb
+    result.needed_disk = disk_id
+
+
 def _free_space_gb_now(dispatcher: Dispatcher, disk_id: str) -> float:
     """Read one disk's free space again, as the template's gate reads it.
 
@@ -488,6 +504,7 @@ def _dispatch_item_holding(
         if disk_free < threshold:
             result.action = "skipped"
             result.reason = f"Disk {existing.disk} full, cannot {verb}"
+            _lacks_room(result, item_size_gb, threshold, existing.disk)
             return result
 
         # Resolve the destination disk capability, then gate illegal filenames
@@ -520,6 +537,7 @@ def _dispatch_item_holding(
             if _free_space_gb_now(dispatcher, existing.disk) < threshold:
                 result.action = "skipped"
                 result.reason = f"Disk {existing.disk} full, cannot {verb}"
+                _lacks_room(result, item_size_gb, threshold, existing.disk)
                 return result
 
         # Three-state seedtime-aware policy (DESIGN §7.3): the supersede deletes
@@ -587,6 +605,12 @@ def _dispatch_item_holding(
         if not target_disk:
             result.action = "skipped"
             result.reason = f"No disk with enough space for category '{category_id}'"
+            _lacks_room(
+                result,
+                item_size_gb,
+                max(dispatcher.config.thresholds.min_free_space_disk_gb, item_size_gb * 1.5),
+                None,
+            )
             return result
 
         dest = resolver.folder_for(dispatcher.config, target_disk, category_id) / src.name
@@ -612,6 +636,8 @@ def _dispatch_item_holding(
             if _free_space_gb_now(dispatcher, target_disk.id) < pick_threshold:
                 result.action = "skipped"
                 result.reason = f"Disk {target_disk.id} full, cannot move"
+                # New media: any disk of the category may take it, not only the one picked.
+                _lacks_room(result, item_size_gb, pick_threshold, None)
                 return result
 
         # Write-before-move (DESIGN §7.2): the new media may itself be a live

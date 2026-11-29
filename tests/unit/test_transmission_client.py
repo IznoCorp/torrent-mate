@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -15,6 +16,7 @@ import transmission_rpc
 
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.api.torrent._errors import TorrentAuthError, TorrentUnreachableError
 from personalscraper.api.torrent.transmission import (
     TransmissionClient,
     _torrent_item,
@@ -376,3 +378,42 @@ class TestBuildClient:
         result = build_client("transmission", _entry(), _env())
         assert isinstance(result, TransmissionClient)
         mock_client_cls.assert_called_once_with(host="localhost", port=9091, username="user", password="pass")
+
+
+class TestNeutralErrors:
+    """Transmission's transport failures reach consumers as the family-neutral errors, as qBittorrent's do."""
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda c: c.get_completed(),
+            lambda c: c.get_all_hashes(),
+            lambda c: c.get_by_hashes({"abc123"}),
+        ],
+        ids=["get_completed", "get_all_hashes", "get_by_hashes"],
+    )
+    @pytest.mark.parametrize(
+        "error",
+        [transmission_rpc.TransmissionConnectError("refused"), transmission_rpc.TransmissionTimeoutError("timed out")],
+        ids=["connect", "timeout"],
+    )
+    def test_an_unreachable_daemon_raises_torrent_unreachable(self, call: Any, error: Exception) -> None:
+        """A refused connection or a timeout on a listing → ``TorrentUnreachableError``, no HTTP status."""
+        client = TransmissionClient.__new__(TransmissionClient)
+        client._client = MagicMock()
+        client._client.get_torrents.side_effect = error
+
+        with pytest.raises(TorrentUnreachableError) as raised:
+            call(client)
+        assert raised.value.http_status == 0
+        assert raised.value.__cause__ is error
+
+    def test_a_rejected_login_raises_torrent_auth(self) -> None:
+        """Transmission refusing the credentials on a listing → ``TorrentAuthError`` (401)."""
+        client = TransmissionClient.__new__(TransmissionClient)
+        client._client = MagicMock()
+        client._client.get_torrents.side_effect = transmission_rpc.TransmissionAuthError("bad login")
+
+        with pytest.raises(TorrentAuthError) as raised:
+            client.get_completed()
+        assert raised.value.http_status == 401

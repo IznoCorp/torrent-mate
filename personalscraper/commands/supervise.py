@@ -22,6 +22,8 @@ from personalscraper import cli_helpers
 from personalscraper.app.composition import build_app_context, build_app_services
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
+from personalscraper.app.tunnels.lifts import LiftWatch
+from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.commands import watch as watch_command
@@ -152,10 +154,10 @@ def supervise(ctx: typer.Context) -> None:
     signal.signal(signal.SIGINT, _on_signal)
 
     # The torrent client serves only the watcher, and with the tunnels on the arrivals (the watch's
-    # ticks and the sweep a run asked is): tunnels off, a disabled watcher never contacts it.
-    app_context = build_app_context(
-        config, settings, build_torrent_client=config.watch.enabled or config.pipeline.tunnels.enabled
-    )
+    # ticks and the sweep a run asked is) and the lift probes: tunnels off, a disabled watcher never
+    # contacts it.
+    tunnels_on = config.pipeline.tunnels.enabled
+    app_context = build_app_context(config, settings, build_torrent_client=config.watch.enabled or tunnels_on)
     services = build_app_services(config, settings, event_bus=app_context.event_bus)
     # The supervisor's events reach the stream like the watcher's did (fail-soft: Redis down never
     # blocks the boot). The workers' runs wire their own publisher.
@@ -178,9 +180,28 @@ def supervise(ctx: typer.Context) -> None:
             watcher = WatchHelpers(config, app_context.torrent_client, acquire.store if acquire is not None else None)
 
     # The arrival watch (tunnels on) reads the same client the watcher half polls.
-    supervisor = Supervisor.from_services(
-        services, config, ProcessWorkerLauncher(), watcher=watcher, torrent_client=app_context.torrent_client
-    )
+    if tunnels_on:
+        # The lift watch resumes, as the system, the tunnels whose external cause lifted (K4b P9).
+        lifts = LiftWatch(
+            services.app_store.tunnels,
+            resume=lambda tunnel: services.tunnels.tunnels.lift(services.credentials.system_actor(), tunnel),
+        )
+        probes = EngineLiftProbes(
+            config, torrent_client=app_context.torrent_client, registry=app_context.provider_registry
+        )
+        supervisor = Supervisor.from_services(
+            services,
+            config,
+            ProcessWorkerLauncher(),
+            watcher=watcher,
+            torrent_client=app_context.torrent_client,
+            lifts=lifts,
+            lift_probes=probes,
+        )
+    else:
+        supervisor = Supervisor.from_services(
+            services, config, ProcessWorkerLauncher(), watcher=watcher, torrent_client=app_context.torrent_client
+        )
     typer.echo(t("cli_core.supervise.started", pid=os.getpid()))
     try:
         supervisor.run(lambda: _stop_requested)

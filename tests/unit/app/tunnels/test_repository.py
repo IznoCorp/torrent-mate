@@ -283,3 +283,29 @@ def test_filed_of_reads_every_unit_of_a_medium(repository: TunnelRepository) -> 
 
     assert repository.filed_of("show:tvdb:2") == [earlier, later]
     assert repository.filed_of("show:tvdb:9") == []
+
+
+def _blocked_on(tunnel_id: str, reason: BlockReason, since: int) -> Tunnel:
+    """Build a tunnel blocked on the ingest for *reason* since *since*.
+
+    Args:
+        tunnel_id: Its id.
+        reason: Its block.
+        since: When it was blocked.
+
+    Returns:
+        The tunnel.
+    """
+    tunnel = Tunnel(id=TunnelId(tunnel_id), created_at=100, updated_at=100, info_hash=tunnel_id.ljust(40, "0"))
+    tunnel.advance(Rung.INGEST, since)
+    tunnel.block(reason, {}, since)
+    return tunnel
+
+
+def test_the_tunnels_blocked_on_their_own_read_the_longest_blocked_first(repository: TunnelRepository) -> None:
+    """The lift watch's walk: ``resumes`` auto alone, by block time, whatever the order they were stored in."""
+    repository.save(_blocked_on("newer", BlockReason.CLIENT_UNREACHABLE, 300))
+    repository.save(_blocked_on("by-hand", BlockReason.STEP_ERROR, 100))
+    repository.save(_blocked_on("older", BlockReason.INSUFFICIENT_SPACE, 200))
+
+    assert [tunnel.id for tunnel in repository.blocked_on_their_own()] == ["older", "newer"]

@@ -296,6 +296,19 @@ class TunnelRepository:
         return self._tunnel(row)
 
     @serialised
+    def blocked_on_their_own(self) -> list[Tunnel]:
+        """Read the tunnels blocked on an external cause, which lift on their own: the lift watch's walk.
+
+        Returns:
+            The tunnels blocked with ``resumes`` auto, the longest blocked first.
+        """
+        rows = self._conn.execute(
+            f"{_SELECT} WHERE state = ? AND resumes = ? ORDER BY blocked_since, rowid",
+            (TunnelState.BLOCKED, Resumes.AUTO),
+        ).fetchall()
+        return [tunnel for tunnel in (self._tunnel(row) for row in rows) if tunnel is not None]
+
+    @serialised
     def listed(self) -> list[Tunnel]:
         """Read every tunnel, whatever its state: the card reads' one walk (DESIGN § 2.9).
 

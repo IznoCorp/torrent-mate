@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, NoReturn
 
 import transmission_rpc
 
@@ -36,7 +36,11 @@ from personalscraper.api.torrent._contracts import (
     TorrentStateInspector,
     TorrentTagger,
 )
-from personalscraper.api.torrent._errors import UnsupportedCapabilityError
+from personalscraper.api.torrent._errors import (
+    TorrentAuthError,
+    TorrentUnreachableError,
+    UnsupportedCapabilityError,
+)
 from personalscraper.api.transport._auth import LoginAuth
 from personalscraper.api.transport._http import HttpTransport
 from personalscraper.api.transport._policy import TransportPolicy
@@ -99,25 +103,32 @@ class TransmissionClient(
 
         Returns:
             TorrentItem list for completed torrents.
+
+        Raises:
+            TorrentAuthError: Transmission rejected the credentials.
+            TorrentUnreachableError: Transmission could not be reached (refused, timed out).
         """
-        torrents = self._client.get_torrents(
-            arguments=[
-                "id",
-                "hashString",
-                "name",
-                "totalSize",
-                "percentDone",
-                "status",
-                "downloadDir",
-                "addedDate",
-                "rateUpload",
-                "uploadRatio",
-                "labels",
-                "error",
-                "errorString",
-                "secondsSeeding",
-            ]
-        )
+        try:
+            torrents = self._client.get_torrents(
+                arguments=[
+                    "id",
+                    "hashString",
+                    "name",
+                    "totalSize",
+                    "percentDone",
+                    "status",
+                    "downloadDir",
+                    "addedDate",
+                    "rateUpload",
+                    "uploadRatio",
+                    "labels",
+                    "error",
+                    "errorString",
+                    "secondsSeeding",
+                ]
+            )
+        except (transmission_rpc.TransmissionAuthError, transmission_rpc.TransmissionConnectError) as exc:
+            _raise_neutral_torrent_error("get_completed", exc)
         return [_torrent_item(t) for t in torrents if t.status in _COMPLETED_STATES]
 
     def get_all_hashes(self) -> set[str]:
@@ -125,8 +136,15 @@ class TransmissionClient(
 
         Returns:
             Set of torrent hash strings (any status).
+
+        Raises:
+            TorrentAuthError: Transmission rejected the credentials.
+            TorrentUnreachableError: Transmission could not be reached (refused, timed out).
         """
-        torrents = self._client.get_torrents(arguments=["hashString"])
+        try:
+            torrents = self._client.get_torrents(arguments=["hashString"])
+        except (transmission_rpc.TransmissionAuthError, transmission_rpc.TransmissionConnectError) as exc:
+            _raise_neutral_torrent_error("get_all_hashes", exc)
         return {t.hash_string for t in torrents}
 
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
@@ -140,29 +158,36 @@ class TransmissionClient(
 
         Returns:
             The matching torrents as :class:`TorrentItem` records.
+
+        Raises:
+            TorrentAuthError: Transmission rejected the credentials.
+            TorrentUnreachableError: Transmission could not be reached (refused, timed out).
         """
         if not hashes:
             return []
-        torrents = self._client.get_torrents(
-            ids=list(hashes),
-            arguments=[
-                "id",
-                "hashString",
-                "name",
-                "totalSize",
-                "percentDone",
-                "status",
-                "downloadDir",
-                "addedDate",
-                "rateUpload",
-                "uploadRatio",
-                "labels",
-                "error",
-                "errorString",
-                "eta",
-                "secondsSeeding",
-            ],
-        )
+        try:
+            torrents = self._client.get_torrents(
+                ids=list(hashes),
+                arguments=[
+                    "id",
+                    "hashString",
+                    "name",
+                    "totalSize",
+                    "percentDone",
+                    "status",
+                    "downloadDir",
+                    "addedDate",
+                    "rateUpload",
+                    "uploadRatio",
+                    "labels",
+                    "error",
+                    "errorString",
+                    "eta",
+                    "secondsSeeding",
+                ],
+            )
+        except (transmission_rpc.TransmissionAuthError, transmission_rpc.TransmissionConnectError) as exc:
+            _raise_neutral_torrent_error("get_by_hashes", exc)
         return [_torrent_item(t) for t in torrents]
 
     def is_seeding(self, torrent: TorrentItem) -> bool:
@@ -467,6 +492,35 @@ def build_client(name: str, entry: TorrentClientEntry, env: Mapping[str, str]) -
 
 
 # -- Internal helpers --------------------------------------------------------
+
+
+def _raise_neutral_torrent_error(op: str, exc: BaseException) -> NoReturn:
+    """Translate a Transmission transport/auth exception into the family-neutral hierarchy.
+
+    The listing calls raise what qBittorrent's raise (``qbittorrent._raise_neutral_torrent_error``),
+    so a consumer (the ingest, the tunnels' client block and its probe) classifies both clients
+    alike without importing ``transmission_rpc``.
+
+    Args:
+        op: The client operation name embedded in the resulting error message.
+        exc: The caught ``transmission_rpc`` exception.
+
+    Raises:
+        TorrentAuthError: Transmission rejected the credentials (401).
+        TorrentUnreachableError: Transmission could not be reached (a refused connection, a timeout).
+    """
+    provider = ProviderName.TRANSMISSION.value
+    if isinstance(exc, transmission_rpc.TransmissionAuthError):
+        raise TorrentAuthError(
+            provider=provider,
+            http_status=401,
+            message=(
+                f"Transmission {op} login failed: {exc}. Fix: check TRANSMISSION_USERNAME/TRANSMISSION_PASSWORD in .env"
+            ),
+        ) from exc
+    raise TorrentUnreachableError(
+        provider=provider, http_status=0, message=f"Transmission {op} unreachable: {exc}"
+    ) from exc
 
 
 def _split_labels(labels: list[str]) -> tuple[str | None, list[str]]:
