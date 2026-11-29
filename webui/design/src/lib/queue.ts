@@ -171,7 +171,11 @@ export async function servedCard(
     queryFn: async () => read<AcquisitionQueue>("/api/v1/acquisition/to-handle",
       new URLSearchParams(scenario ? { scenario } : {})),
   });
-  const staging = heldClient.getQueryData<Staging>(stagingKey(scenario));
+  const queued = cardOfSubject(everyCard(queue), subject, which);
+  if (queued !== undefined) return queued;
+  // A FOLDER IN STAGING IS SERVED BY THE STAGING READ: its journey is opened from a decision or a
+  // folder as much as from the queue, so a cold open reads that answer too.
+  const staging = await heldClient.ensureQueryData({ queryKey: stagingKey(scenario), queryFn: stagingRead(scenario) });
   return cardOfSubject(everyCard(queue, staging), subject, which);
 }
 
@@ -224,21 +228,21 @@ export const queueKey = (scenario: string) => [
  * @returns The query, its cards already in the engine's names.
  */
 export function useStaging(scenario: string) {
-  return useQuery({
-    queryKey: stagingKey(scenario),
-    queryFn: async () => {
-      const parameters = new URLSearchParams(scenario ? { scenario } : {});
-      const answer = await read<Record<string, QueueCard[]>>(
-        "/api/v1/staging/media",
-        parameters,
-      );
-      return {
-        stuck: answer.stuck,
-        moving: answer.moving,
-        settled: answer.settled,
-      } satisfies Staging;
-    },
-  });
+  return useQuery({ queryKey: stagingKey(scenario), queryFn: stagingRead(scenario) });
+}
+
+/**
+ * The staging read, as `useStaging` and a cold journey both ask it.
+ *
+ * @param scenario Which world, as the harness's own dial names it.
+ * @returns The query function, its answer in the three lists.
+ */
+function stagingRead(scenario: string): () => Promise<Staging> {
+  return async () => {
+    const parameters = new URLSearchParams(scenario ? { scenario } : {});
+    const answer = await read<Record<string, QueueCard[]>>("/api/v1/staging/media", parameters);
+    return { stuck: answer.stuck, moving: answer.moving, settled: answer.settled } satisfies Staging;
+  };
 }
 
 /**

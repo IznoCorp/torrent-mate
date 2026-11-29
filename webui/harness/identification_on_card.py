@@ -7,7 +7,8 @@ identified now reads on EACH medium's card, from its own journey.
 WHAT IS READ, on « En cours » (`acq-card-rungs`), for the card the layer lays at
 « identifié » running (« Furious »):
 
-  1. the medium's own journey read (`/api/v1/acquisition/journeys/{subject}`) holds
+  1. the medium's own journey read (`/api/v1/acquisition/journeys/{journeyId}`, by the
+     key its card serves — K4b-G1) holds
      the rung « identifié » in the state `now`;
   2. its card's chip names that rung, in the running tone — never done, never
      blocked;
@@ -20,7 +21,7 @@ import asyncio
 import json
 import pathlib
 
-from common import ACTED, PANEL_IN, SETTLED, Journal, open_page, read_at, browser_channel, chrome_launch_args
+from common import ACTED, PANEL_IN, SETTLED, Journal, open_page, read_at, browser_channel, chrome_launch_args, running_lead
 from playwright.async_api import async_playwright
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -37,6 +38,19 @@ CARD = """(subject) => {
     .map((chip) => ({label: chip.textContent.trim(), tone: chip.dataset.tone}));
   const stages = window.__queries.getQueryData(['/api/v1/acquisition/journeys', subject]) ?? null;
   return {card: !!card, chips, stages};
+}"""
+
+# THE JOURNEY IS READ BY THE KEY ITS CARD SERVES (K4b-G1), never by a title: the
+# card is found in the answers the screen drew from, and its journey cached under the
+# acquisition, as the sheet caches it.
+JOURNEY = """async (subject) => {
+  const held = [['/api/v1/acquisition/to-handle'], ['/api/v1/staging/media']]
+    .flatMap((queryKey) => window.__queries.getQueriesData({queryKey}))
+    .flatMap(([, answer]) => Object.values(answer ?? {}).filter(Array.isArray).flat());
+  const card = held.find((one) => one.title === subject);
+  return window.__queries.fetchQuery({queryKey: ['/api/v1/acquisition/journeys', subject],
+    queryFn: () => fetch('/api/v1/acquisition/journeys/' + encodeURIComponent(card.journeyId))
+      .then((answer) => answer.json())});
 }"""
 
 SHEET = """(rung) => {
@@ -59,9 +73,7 @@ async def main():
         page.on("pageerror", lambda error: errors.append(str(error)))
 
         await read_at(page, "acq-card-rungs", "() => true")
-        await page.evaluate("(subject) => window.__queries.fetchQuery({queryKey: ['/api/v1/acquisition/journeys', subject], "
-                            "queryFn: () => fetch('/api/v1/acquisition/journeys/' + encodeURIComponent(subject))"
-                            ".then((answer) => answer.json())})", SUBJECT)
+        await page.evaluate(JOURNEY, SUBJECT)
         await page.wait_for_timeout(ACTED)
         seen = await page.evaluate(CARD, SUBJECT)
         journal.check(f"« {SUBJECT} »'s card is on « En cours »", seen["card"], str(seen["card"]))
@@ -75,8 +87,9 @@ async def main():
         await page.evaluate("(subject) => window.__panel.produce('journey', subject)", SUBJECT)
         await page.wait_for_timeout(PANEL_IN + SETTLED)
         row = await page.evaluate(SHEET, IDENTIFIED)
-        journal.check("its journey sheet draws « identifié » running, with the journey's own words",
-                      row is not None and rung is not None and row["tone"] == "info" and row["value"] == rung["when"],
+        journal.check("its journey sheet draws « identifié » running, with the running rung's words",
+                      row is not None and rung is not None and row["tone"] == "info"
+                      and (row["value"] or "").startswith(running_lead(WORDS)),
                       str({"row": row, "journey": rung}))
 
         calls = await page.evaluate("() => window.__mocks.answered().map((call) => call.path)")

@@ -36,7 +36,7 @@ OWNER = json.loads((SOURCE / "mocks/seeds/account.json").read_text(encoding="utf
 SESSION = {
     "POST /auth/login", "POST /auth/logout", "POST /auth/plex", "POST /auth/plex/start", "PUT /auth/password",
     "PUT /notifications/preferences/{type}", "POST /notifications/devices",
-    "POST /acquisition/journeys/{infoHash}/closure/seen",
+    "POST /acquisition/journeys/{journeyId}/closure/seen",
     # The account's own language carries no right (the operator, 2026-10-03: FG-1 B).
     "PUT /auth/language",
     # Ending one of the account's own other sessions carries no right either: a session act, scoped to

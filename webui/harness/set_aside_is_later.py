@@ -29,6 +29,7 @@ Red before the move: « Laisser tel quel » took the folder out of both lists an
 nothing drew it anywhere.
 """
 import asyncio
+import datetime
 import json
 import pathlib
 
@@ -67,7 +68,7 @@ READING = f"""(title) => {{
     last: aside !== null && sections[sections.length - 1] === aside,
     folded: aside ? !aside.querySelector('details')?.open : null,
     reason: card ? (card.querySelector('[data-part="card/reason"]') || {{}}).textContent || null : null,
-    when: rung ? rung.when : null,
+    when: rung ? rung.at : null,
     asideRung: rung ? rung.rung : null,
     cells,
     figure: figure ? figure.textContent : null,
@@ -116,7 +117,8 @@ async def main():
         journal.check("« Mis de côté » is the tab's LAST section, and folded",
                       after["last"] and after["folded"] is True,
                       f"last {after['last']}, folded {after['folded']}")
-        day = str(int(after["when"][8:10])) if after["when"] else None
+        # THE RUNG CARRIES AN EPOCH (K4b-G3): its day is read in the reader's zone, as the card's.
+        day = str(datetime.datetime.fromtimestamp(after["when"]).day) if after["when"] else None
         journal.check("its reason says « mis de côté par vous, le <day> », the day the layer answered",
                       day is not None and after["reason"] is not None
                       and after["reason"].startswith("Mis de côté par vous, le ") and day in after["reason"],
