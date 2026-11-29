@@ -377,12 +377,13 @@ def _exhausting(monkeypatch: pytest.MonkeyPatch, bus: EventBus, medium: Path, *r
         monkeypatch: The test's monkeypatch.
         bus: The bus the registry emits on.
         medium: The medium scraped.
-        *reasons: Each attempted provider's failure, ``tmdb`` first.
+        *reasons: Each attempted provider's failure, ``tmdb`` first, as ``reason`` or
+            ``reason:detail`` (the exception's class name the chain records).
     """
     names = ["tmdb", "tvdb"]
     attempted = tuple(
-        AttemptOutcome(provider=names[i], reason=reason)  # type: ignore[arg-type]
-        for i, reason in enumerate(reasons)
+        AttemptOutcome(provider=names[i], reason=reason, detail=detail or None)  # type: ignore[arg-type]
+        for i, (reason, _, detail) in enumerate(r.partition(":") for r in reasons)
     )
 
     def _scrape_item(path: Path, ctx: object) -> ScrapeResult:
@@ -414,13 +415,42 @@ def test_a_scrape_whose_providers_do_not_answer_blocks_provider_unreachable(
     """Every provider of the chain timed out or had its circuit open: the block waits for the first."""
     bus = EventBus()
     medium = _medium(config)
-    _exhausting(monkeypatch, bus, medium, "network", "circuit_open")
+    _exhausting(monkeypatch, bus, medium, "network:ConnectTimeout", "circuit_open")
 
     block = _block(lambda: _kernels(config, event_bus=bus).scrape(_tunnel(), medium))
 
     assert block.reason is BlockReason.PROVIDER_UNREACHABLE
     assert block.reason.resumes is Resumes.AUTO
     assert block.details == {"provider": "tmdb"}
+
+
+@pytest.mark.parametrize("detail", ["ConnectionError", "ReadTimeout", "Timeout", "TimeoutError", "gaierror"])
+def test_a_transport_failure_with_no_response_counts_as_unanswered(
+    config: Config, monkeypatch: pytest.MonkeyPatch, detail: str
+) -> None:
+    """A refused connection, a timeout, a name not resolved: no response came, the provider is unreachable."""
+    bus = EventBus()
+    medium = _medium(config)
+    _exhausting(monkeypatch, bus, medium, f"network:{detail}", f"network:{detail}")
+
+    block = _block(lambda: _kernels(config, event_bus=bus).scrape(_tunnel(), medium))
+
+    assert block.reason is BlockReason.PROVIDER_UNREACHABLE
+
+
+@pytest.mark.parametrize("detail", ["ApiError", "JSONDecodeError", "HTTPError", None])
+def test_an_answered_http_error_is_never_unreachable(
+    config: Config, monkeypatch: pytest.MonkeyPatch, detail: str | None
+) -> None:
+    """Every provider answered with an error (a 401, a 404, a body not JSON): ``step_error``, never a lift."""
+    bus = EventBus()
+    medium = _medium(config)
+    reason = "network" if detail is None else f"network:{detail}"
+    _exhausting(monkeypatch, bus, medium, reason, reason)
+
+    with pytest.raises(RungRefused) as raised:
+        _kernels(config, event_bus=bus).scrape(_tunnel(), medium)
+    assert not isinstance(raised.value, RungBlocked)
 
 
 def test_a_scrape_failing_otherwise_is_no_block(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:

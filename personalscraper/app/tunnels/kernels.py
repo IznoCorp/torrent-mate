@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -32,7 +33,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
-    from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.api.metadata.registry import AttemptOutcome, ProviderRegistry
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.tunnels.steps import RungKernel, RungKernels
@@ -52,10 +53,6 @@ _FILED: Final = frozenset({"moved", "replaced", "merged"})
 
 #: The verify statuses a medium is dispatched on.
 _DISPATCHABLE: Final = frozenset({"valid", "fixed"})
-
-#: The failures of a provider that say it did not answer (a timeout, a refused connection, its
-#: circuit open), as the registry's chain classifies them; an error it answered with is not one.
-_UNANSWERED: Final = frozenset({"circuit_open", "network"})
 
 
 @dataclass(frozen=True)
@@ -289,11 +286,7 @@ class EngineKernels:
             self.event_bus.unsubscribe(token)
         if result.action == "error":
             unanswered = next(
-                (
-                    event
-                    for event in exhausted
-                    if event.attempted and all(outcome.reason in _UNANSWERED for outcome in event.attempted)
-                ),
+                (event for event in exhausted if event.attempted and all(map(_unanswered, event.attempted))),
                 None,
             )
             if unanswered is not None:
@@ -466,6 +459,55 @@ def _raise_lack_of_room(result: DispatchResult, category: str | None) -> None:
         },
         f"dispatch {result.action}: {result.reason}",
     )
+
+
+def _unanswered(outcome: AttemptOutcome) -> bool:
+    """Say whether a provider's failed attempt got no response at all.
+
+    Its circuit open, or a ``network`` attempt whose exception is a transport failure (a refused
+    connection, a timeout, a name not resolved). An error the provider answered with — an
+    ``ApiError`` carrying its HTTP status, a body that does not parse — is never one (ruling 1 of
+    torrent-mate#966's review): the scrape is refused, not blocked on a cause to wait out.
+
+    Args:
+        outcome: One attempt of an exhausted chain.
+
+    Returns:
+        Whether the provider did not answer.
+    """
+    if outcome.reason == "circuit_open":
+        return True
+    return outcome.reason == "network" and outcome.detail in _no_response_names()
+
+
+@cache
+def _no_response_names() -> frozenset[str]:
+    """The class names of the transport failures that mean no response came.
+
+    A chain's ``network`` attempt records its exception's class name (``AttemptOutcome.detail``):
+    these are the names of ``requests``' connection errors and timeouts, the builtin
+    ``ConnectionError`` and ``TimeoutError``, the resolver's ``gaierror``, and of every subclass.
+
+    Returns:
+        The names.
+    """
+    import socket  # noqa: PLC0415
+
+    import requests  # noqa: PLC0415
+
+    roots: list[type[BaseException]] = [
+        requests.ConnectionError,
+        requests.Timeout,
+        ConnectionError,
+        TimeoutError,
+        socket.gaierror,
+    ]
+    names: set[str] = set()
+    while roots:
+        root = roots.pop()
+        names.add(root.__name__)
+        roots.extend(root.__subclasses__())
+    return frozenset(names)
 
 
 def _required(medium: Path | None) -> Path:
