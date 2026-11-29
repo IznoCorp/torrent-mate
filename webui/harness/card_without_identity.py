@@ -2,15 +2,15 @@
 
 An arrival is an acquisition card (ruling 2), and a folder the sort could not
 name is one too (ruling 5): the folder's own name for a title, no poster, the
-ladder resting on « identifié » with `blocked` and its reason IN FULL. It has no
+ladder resting on « identifié » with `blocked` and its reason IN FULL — since K4b-G2,
+the interface's own words for the rung's `identity_pending` token, never the seed's sentence. It has no
 sheet to open and nothing to follow — and NE-DOIT-PAS-9's exception says where
 it leads instead: to the candidates screen, never to a dead link or a sheet that
 does not exist.
 
 Read on the operator's own data: a folder the sort typed as a medium and that no
 provider identifies — « Backrooms.2026.MULTi.2160p.WEB-DL », in the dense world's
-stuck list, its reason the sort's own sentence (« ni TMDB ni TVDB ne renvoient de
-correspondance »).
+stuck list.
 
 RE-AIMED OUT LOUD: this rule was read on the real world's game folder, « c'est un
 jeu, pas un média ». The sort files a folder with no video as « autre », and ruling
@@ -47,6 +47,10 @@ WORDS = json.loads((pathlib.Path(__file__).resolve().parents[1]
 IDENTIFIED = WORDS["surfaces"]["ladder"]["rungs"]["identified"] if "ladder" in WORDS["surfaces"] else None
 # The ladder's sixth rung, « identifié », counted from one.
 IDENTIFIED_INDEX = 5
+# RE-AIMED (K4b-G2, ruled 2026-11-29): the card carries no sentence any more. A stopped rung
+# that names no cause of its own and no failed step carries `identity_pending`
+# (`mocks/handlers/ladder.ts` withCause), and the card draws the catalogue's words for that token.
+IDENTITY_PENDING = WORDS["surfaces"]["ladder"]["reasons"]["identity_pending"]
 
 CARD = """(title) => {
   const card = [...document.querySelectorAll('#view [data-part="card"]')]
@@ -97,7 +101,7 @@ async def main():
             len(cells) == 8 and cells[IDENTIFIED_INDEX] == "blocked"
             and card.get("rung") == IDENTIFIED,
             f"cells={cells} rung={card.get('rung')!r}")
-        journal.check("its reason is drawn in full", card.get("reason") == FOLDER["reason"],
+        journal.check("its reason is drawn in full", card.get("reason") == IDENTITY_PENDING,
                       repr(card.get("reason")))
         journal.check("its foot leads to the candidates screen for that folder",
                       card.get("resolution") == FOLDER["title"], repr(card.get("resolution")))
