@@ -24,9 +24,10 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import Lane, RunTrigger, Settlement, TunnelAction
 from personalscraper.app.tunnels.arrivals import ArrivalWatch, Footprint, StagingTree, footprint
-from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.model import ClosureReason, Rung, Tunnel, TunnelId, TunnelKind, TunnelState
 from personalscraper.app.tunnels.read_model import StagedFolder
 from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.app.tunnels.steps import RungSuperseded, TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.tags import SEED_PURE
@@ -371,6 +372,76 @@ def test_a_folder_its_tunnel_carries_under_another_spelling_gets_none(store: App
     world.watch.tick(None, 2000)
 
     assert _asked(store) == []
+
+
+def test_a_superseded_tunnel_s_folder_gets_no_second_tunnel(store: AppStore, world: _World, tmp_path: Path) -> None:
+    """A dispatch outranked by a later choice leaves the folder staged: it is not tunnelled again (BK4).
+
+    A second tunnel would carry no medium key and no choice date, so it would file without
+    precedence and the older release could replace the newer one.
+    """
+    world.folders.held.append(StagedFolder("/staging/001-MOVIES/Old Film (2000)", kind=TunnelKind.MOVIE))
+    world.watch.tick(None, 2000)
+    (first,) = world.watch.tick(None, 2000 + _SETTLE_S)
+
+    def outranked(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """The dispatch finds a later choice in place.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Its folder.
+
+        Raises:
+            RungSuperseded: Always.
+        """
+        raise RungSuperseded("Newer.Release")
+
+    kernels = {rung: lambda tunnel, medium: None for rung in Rung if rung is not Rung.PLEX}
+    kernels[Rung.DISPATCH] = outranked
+    outcome = run_tunnel(first, TunnelRunContext(store.tunnels, kernels, tmp_path, EventBus()))
+    assert outcome is TunnelRunOutcome.CLOSED
+
+    later = [world.watch.tick(None, 2000 + tick * _SETTLE_S) for tick in range(2, 6)]
+
+    assert later == [(), (), (), ()]
+    assert [(tunnel.id, tunnel.closure_reason) for tunnel in store.tunnels.listed()] == [
+        (first, ClosureReason.SUPERSEDED)
+    ]
+
+
+@pytest.mark.parametrize(
+    "ended",
+    [
+        pytest.param([(TunnelState.DONE, None)], id="filed-or-abandoned"),
+        pytest.param([(TunnelState.CLOSED, ClosureReason.TORRENT_REMOVED)], id="torrent-removed"),
+        pytest.param([(TunnelState.CLOSED, ClosureReason.FILES_ABSENT)], id="files-absent"),
+        pytest.param(
+            [(TunnelState.CLOSED, ClosureReason.SUPERSEDED), (TunnelState.DONE, None)], id="superseded-then-done"
+        ),
+    ],
+)
+def test_a_folder_whose_latest_tunnel_ended_otherwise_gets_a_new_one(
+    store: AppStore, world: _World, ended: list[tuple[TunnelState, ClosureReason | None]]
+) -> None:
+    """Only the latest tunnel's ``superseded`` holds a folder: a medium of that name staged otherwise is new."""
+    path = "/staging/001-MOVIES/Back Again (2020)"
+    for opened_at, (state, reason) in enumerate(ended, start=1):
+        store.tunnels.save(
+            Tunnel(
+                id=TunnelId(f"ended-{opened_at}"),
+                created_at=opened_at,
+                updated_at=opened_at,
+                staging_path=path,
+                state=state,
+                closure_reason=reason,
+            )
+        )
+    world.folders.held.append(StagedFolder(path, kind=TunnelKind.MOVIE))
+
+    world.watch.tick(None, 2000)
+    opened = world.watch.tick(None, 2000 + _SETTLE_S)
+
+    assert opened == ("tunnel-1",)
 
 
 def test_no_folder_is_asked_while_a_worker_may_be_moving_one(store: AppStore, world: _World) -> None:

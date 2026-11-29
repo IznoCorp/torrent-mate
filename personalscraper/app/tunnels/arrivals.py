@@ -7,8 +7,11 @@ opened and its start asked (``TunnelJob(start)``). It reads NO client-wide count
 of the batch watcher (``acquire/watcher.py``) does not apply, a per-hash settle replaces it. **A v1
 tunnel starts per release on its own completion, never on a client-wide quiescence.**
 
-A folder in the staging that no open tunnel carries (dropped there by hand, or left by the batch) is
-a release of its own: one tunnel too, with no torrent (``droppedByHand``). The folders are matched to
+A folder in the staging that no tunnel carries (dropped there by hand, or left by the batch) is a
+release of its own: one tunnel too, with no torrent (``droppedByHand``). A tunnel carries its folder
+while open, and the latest tunnel of a folder still carries it once closed ``superseded``: a later
+choice holds the place and nothing was moved (DESIGN § 2.8), so a new tunnel, with no medium key nor
+choice date, would file the older release over the newer one. The folders are matched to
 the tunnels by ``mediaId`` (their paths may differ in Unicode form or in being relative), and are
 read only while nothing of the engine may be moving one (no tunnel worker, no ``pipeline.lock``, no
 scrape resolve): a folder a worker has just moved or renamed is not on its tunnel's row yet, and must
@@ -37,7 +40,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, scoped, triage_skip_reason
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.model import Lane, RunTrigger
-from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.model import ClosureReason, Tunnel, TunnelId, TunnelKind, TunnelState
 from personalscraper.app.tunnels.read_model import StagedFolder, StagedFolderFacts, staging_media_id
 from personalscraper.logger import get_logger
 
@@ -105,7 +108,7 @@ class TunnelLookup(Protocol):
         """Read every tunnel.
 
         Returns:
-            Them.
+            Them, the oldest opened first.
         """
         ...
 
@@ -305,8 +308,27 @@ class ArrivalWatch:
             arrived.append(torrent)
         return arrived
 
+    def _carried(self) -> set[str]:
+        """The folders a tunnel carries: an open one's, and one its latest tunnel left ``superseded``.
+
+        Returns:
+            Their ``mediaId``.
+        """
+        open_on: set[str] = set()
+        latest: dict[str, Tunnel] = {}
+        for tunnel in self._tunnels.listed():  # the oldest opened first: the last read of a folder is its latest
+            if tunnel.staging_path is None:
+                continue
+            media_id = staging_media_id(tunnel.staging_path, self._staging_root)
+            latest[media_id] = tunnel
+            if tunnel.state in _OPEN:
+                open_on.add(media_id)
+        return open_on | {
+            media_id for media_id, tunnel in latest.items() if tunnel.closure_reason is ClosureReason.SUPERSEDED
+        }
+
     def _dropped(self, now: float) -> list[StagedFolder]:
-        """The staged folders no open tunnel carries and that are still, while nothing may be moving one.
+        """The staged folders no tunnel carries and that are still, while nothing may be moving one.
 
         The folders are read before the tunnels and the quiet after them: a folder a worker moved
         while they were read is then either on its tunnel's row, or the worker still runs. A folder
@@ -320,11 +342,7 @@ class ArrivalWatch:
             Them; none while a worker, a ``pipeline.lock`` holder or a resolve may be moving a folder.
         """
         folders = self._folders.staged_folders()
-        carried = {
-            staging_media_id(tunnel.staging_path, self._staging_root)
-            for tunnel in self._tunnels.listed()
-            if tunnel.staging_path is not None and tunnel.state in _OPEN
-        }
+        carried = self._carried()
         if not folders or not self._quiet():
             return []
         seen: dict[str, tuple[Footprint, float]] = {}
