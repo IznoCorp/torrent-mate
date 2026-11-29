@@ -284,9 +284,13 @@ async def main():
         # `data-journey` fell nothing, because the wait lives in the branch the
         # seam call steps over. A rule must cover the path actually walked, and
         # the path is a finger on an action carrying `data-journey`.
+        # RE-AIMED (K4b-G1, ruled 2026-11-29): a journey is read off the card a medium is served
+        # as, so the panel the tap leaves from is the follow of a medium the queue serves —
+        # « Wicker », still searching, whose card's own ladder is its journey (no tunnel yet).
+        # « American Dad! », the named state's follow, has no card: its journey draws no rung.
         for verb, drive, tap in (
             ("journey",
-             """()=>{window.__go('followsheet-complete');}""",
+             """()=>{window.__go('followsheet-complete'); window.__panel.produce('follow', 'Wicker');}""",
              """()=>{const a = document.querySelector('#sheet [data-journey]');
                      if (!a) return false; a.click(); return true;}"""),
         ):

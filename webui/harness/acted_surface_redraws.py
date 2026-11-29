@@ -40,6 +40,12 @@ RE-AIMED when the queue's cards took the contract's names: a card's title is
 read as `title` (it was the engine's `t`). The holds and what they compare are
 unchanged.
 
+RE-AIMED when the journey sheet read the card's own ladder (K4b-G1, ruled 2026-11-29): the
+queue's only RUNNING stages are now downloads, and a download still running offers no
+« Remettre en file ». The subject is the first whose sheet offers the verb and holds a stage
+the requeue moves — one neither passed nor already to come (« Lucky », stopped at « identifié »).
+The holds and what they compare are unchanged.
+
 RE-AIMED when the follows took the contract's names: a follow's title, kind and
 status are read as `title`, `kind` and `status` (and `owned`), where they were
 the engine's `t`, `k` and `st`. The holds and what they compare are unchanged.
@@ -108,7 +114,12 @@ STAGES_HELD = """(title)=>{
 # moved » on such a subject would measure the fixture, not the interface — the
 # first version of this rule did exactly that and failed on a journey with
 # nothing running.
-RUNNING_STAGE = "now"
+# What a requeue leaves as it found it: a stage passed, or one already to come.
+UNMOVED = ("done", "pending", "skipped")
+
+# WHETHER THE OPEN SHEET OFFERS « Remettre en file » at all.
+OFFERS_REQUEUE = """()=>[...document.querySelectorAll('#sheetin [data-part="sheet/action"]')]
+  .some((one) => 'journeyRequeue' in one.dataset)"""
 
 # A FOLLOW WITH A SEASON THAT HAS A HOLE — the only subject the grab applies to.
 A_HOLE = """()=>{
@@ -623,17 +634,18 @@ async def main():
                 "(t)=>window.__panel.produce('journey', t)", candidate)
             await page.wait_for_timeout(PANEL_IN)
             stages = await page.evaluate(STAGES_HELD, candidate)
-            if stages and RUNNING_STAGE in stages:
+            if stages and any(state not in UNMOVED for state in stages) and await page.evaluate(OFFERS_REQUEUE):
                 subject = candidate
                 break
             await page.evaluate("()=>window.__panel.close()")
             await page.wait_for_timeout(PANEL_IN)
         journal.check(
-            "the queue carries a medium whose tunnel has a stage RUNNING — the "
-            "only kind a requeue moves, since it sets everything from the first "
-            "unfinished stage onward to « upcoming »",
+            "the queue carries a medium whose sheet offers « Remettre en file » and "
+            "whose tunnel holds a stage the requeue moves — neither passed nor already "
+            "to come, since it sets everything from the first unfinished stage onward "
+            "to « upcoming »",
             bool(subject),
-            subject or f"none of {len(carried)} carried medium(s) is running")
+            subject or f"none of {len(carried)} carried medium(s) can be moved by a requeue")
         if not subject:
             await context.close()
             await browser.close()
