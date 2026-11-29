@@ -1,7 +1,8 @@
 """Unit tests for the supervisor's arrivals (K4b P8, DESIGN § 2.3, § 2.4, O-7 A).
 
-With ``pipeline.tunnels.enabled`` the watcher tick runs the arrival watch instead of the batch
-watcher's cycle, gated by ``watch.enabled`` and ``watcher.paused`` as today; and a pipeline run asked
+With ``pipeline.tunnels.enabled`` the watcher tick runs the arrival watch in place of the batch
+trigger only — the watcher's cycle still cross-seeds and publishes — gated by ``watch.enabled`` and
+``watcher.paused`` as today; and a pipeline run asked
 (``runPipeline``, CLI ``run``) is answered by one arrival sweep at once, never a batch run. Tunnels
 off, nothing changes. One tick at a time over a ``tmp_path`` ``app.db``, fakes and the test's clock.
 """
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.acquire.watcher import WatcherInput
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
@@ -123,6 +125,31 @@ def _config(config: Config, *, tunnels: bool = True, watch: bool = True) -> Conf
     )
 
 
+def _input(
+    *, completed: frozenset[str] = frozenset(), downloading: int = 0, sentinel: bool = False, now: float = 1000.0
+) -> WatcherInput:
+    """A watcher input, the pipeline lock free.
+
+    Args:
+        completed: The completed hashes, none ingested.
+        downloading: How many downloads still run.
+        sentinel: Whether ``watch.trigger`` is present.
+        now: The cycle's epoch.
+
+    Returns:
+        The input.
+    """
+    return WatcherInput(
+        completed_hashes=completed,
+        ingested_hashes=frozenset(),
+        triage_skipped_hashes=frozenset(),
+        sentinel_present=sentinel,
+        pipeline_lock_held=False,
+        now=now,
+        downloading_count=downloading,
+    )
+
+
 class _World:
     """A supervisor holding its lease, with a watcher half and an arrival watch.
 
@@ -197,14 +224,60 @@ def _state(store: AppStore, uid: RunUid) -> tuple[RequestState, Settlement | Non
 class TestTheWatcherTick:
     """Tunnels on: the watcher tick is the arrival watch's, under the watcher's own gates."""
 
-    def test_the_arrival_watch_ticks_instead_of_the_batch_cycle(self, store: AppStore, test_config: Config) -> None:
-        """The arrivals tick over the client, now; the batch watcher is not polled."""
+    def test_the_arrival_watch_ticks_and_the_cycle_still_runs(self, store: AppStore, test_config: Config) -> None:
+        """The arrivals tick over the client, now; the watcher is still polled for its other duties."""
         world = _World(store, _config(test_config))
 
         world.supervisor.tick_watcher()
 
         assert world.arrivals.ticks == [(_CLIENT, 1000.0)]
-        assert world.watcher.polls == 0
+        assert world.watcher.polls == 1
+
+    def test_the_cross_seed_and_the_pending_publish_keep_running(self, store: AppStore, test_config: Config) -> None:
+        """Tunnels on, a completed hash is still cross-seeded and each cycle still publishes, no debounce armed."""
+        world = _World(store, _config(test_config))
+        world.watcher.inputs = [_input(completed=frozenset({"h1"}), downloading=2), _input(downloading=1)]
+
+        world.supervisor.tick_watcher()
+        world.supervisor.tick_watcher()
+
+        assert world.watcher.cross_seeded == [["h1"]]
+        assert world.watcher.pending == [(None, 2, 1000.0), (None, 1, 1000.0)]
+
+    def test_the_batch_trigger_asks_no_run(self, store: AppStore, test_config: Config) -> None:
+        """Tunnels on, a cycle the batch would fire on (completion, safety net) asks no pipeline run."""
+        world = _World(store, _config(test_config))
+        arrived = frozenset({"h1"})
+        # Cross-seed, arm the grace window, fire past it (completion); then idle, no run ever (safety net).
+        world.watcher.inputs = [
+            _input(completed=arrived),
+            _input(completed=arrived),
+            _input(completed=arrived, now=5000.0),
+            _input(now=5000.0),
+        ]
+
+        for _ in range(4):
+            world.supervisor.tick_watcher()
+
+        assert world.watcher.polls == 4
+        assert store.runs.queued() == ()
+
+    def test_a_manual_poke_is_still_asked_and_swept(self, store: AppStore, test_config: Config) -> None:
+        """Tunnels on, ``watch-now`` asks its run, eats its sentinel, and the admission sweeps it."""
+        config = _config(test_config)
+        sentinel = config.paths.data_dir / "watch.trigger"
+        sentinel.parent.mkdir(parents=True, exist_ok=True)
+        sentinel.write_text("")
+        world = _World(store, config)
+        world.watcher.inputs = [_input(sentinel=True)]
+
+        world.supervisor.tick_watcher()
+
+        assert not sentinel.exists()
+        (asked,) = store.runs.queued()
+        world.supervisor.tick_admission()
+        assert _state(store, asked.uid) == (RequestState.SETTLED, Settlement.SUCCESS)
+        assert world.launcher.started == []
 
     def test_a_paused_watcher_asks_nothing(self, store: AppStore, test_config: Config) -> None:
         """``watcher.paused`` present: no arrival tick."""

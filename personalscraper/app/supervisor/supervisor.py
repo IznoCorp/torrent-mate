@@ -27,11 +27,13 @@ One loop, two cadences (:meth:`Supervisor.run`):
   request is queued or running », so a requeue keeps its meaning. An ask that is not taken (refused,
   or raising) restores the state the decision started from, so the trigger fires again. The lease is
   renewed from a thread while the tick runs (a poll or a cross-seed child can outlast its TTL). With
-  ``pipeline.tunnels.enabled`` the tick is the arrival watch's instead (:class:`Arrivals`, K4b
-  DESIGN § 2.4): a tunnel per release on its own completion, under the same ``watch.enabled`` and
-  ``watcher.paused``; and a pipeline run asked (``runPipeline``, CLI ``run``) is answered at the next
-  admission tick by one arrival sweep, settled at once, never a batch run (O-7 A) — a dry run stays
-  the batch's preview, which moves nothing.
+  ``pipeline.tunnels.enabled`` the arrival watch (:class:`Arrivals`, K4b DESIGN § 2.4) replaces only
+  the batch trigger: a tunnel per release on its own completion, under the same ``watch.enabled`` and
+  ``watcher.paused``, while the watcher's cycle still runs its cross-seed and publishes what it waits
+  for, its completion and safety-net runs never asked (a manual poke still is, and is swept); and a
+  pipeline run asked (``runPipeline``, CLI ``run``) is answered at the next admission tick by one
+  arrival sweep, settled at once, never a batch run (O-7 A) — a dry run stays the batch's preview,
+  which moves nothing.
 
 Only the lease's holder admits or watches: a second supervisor idles until the lease lapses, or
 until its holder is gone from this machine. Workers are detached and outlive the supervisor; a
@@ -456,7 +458,7 @@ class Supervisor:
         return self._arrivals if self._config.pipeline.tunnels.enabled else None
 
     def tick_watcher(self) -> None:
-        """Run one watcher cycle — or, tunnels on, one arrival tick — the lease kept meanwhile."""
+        """Run one watcher cycle — tunnels on, one arrival tick then the cycle — the lease kept meanwhile."""
         arrivals = self._arrivals_on()
         if not self._holding or (self._watcher is None and arrivals is None) or not self._config.watch.enabled:
             return
@@ -472,8 +474,9 @@ class Supervisor:
             if arrivals is not None:
                 # A tunnel per release on its own completion: the batch's quiescence gate is not read.
                 arrivals.tick(self._torrent_client, self._clock())
-            elif self._watcher is not None:
-                self._watch_cycle(self._watcher)
+            if self._watcher is not None:
+                # Tunnels on, the cycle still cross-seeds and publishes; only its batch trigger is gone.
+                self._watch_cycle(self._watcher, batch=arrivals is None)
 
     def _sweep_asked(self, now: float) -> None:
         """Answer the pipeline runs asked while the tunnels are on with one arrival sweep, now (O-7 A).
@@ -508,11 +511,15 @@ class Supervisor:
             if self._store.runs.save(request):
                 self._bus.emit(RunSettled(uid=request.uid, kind=request.kind, settlement=settlement))
 
-    def _watch_cycle(self, watcher: WatcherHalf) -> None:
+    def _watch_cycle(self, watcher: WatcherHalf, *, batch: bool = True) -> None:
         """Poll, decide, publish, and act on the decision; a FIRE_RUN not taken leaves the state as it was.
 
         Args:
             watcher: The watcher half.
+            batch: Whether the cycle triggers the batch; ``False`` (tunnels on) asks no completion or
+                safety-net run and publishes no debounced run, since the arrivals start each release.
+                A manual poke is still asked: the admission answers it with one arrival sweep (O-7 A),
+                and it consumes the sentinel that would otherwise shadow the cross-seed for ever.
 
         Raises:
             Exception: Whatever the ask raised, after the state was restored.
@@ -528,13 +535,15 @@ class Supervisor:
         before = dataclasses.replace(self.watcher_state)
         out = self._engine.evaluate(inp, self.watcher_state)
         self.watcher_state = out.new_state
+        fires_at = self.watcher_state.debounce_until if batch else None
         try:
-            watcher.publish_pending(
-                fires_at=self.watcher_state.debounce_until, active_downloads=inp.downloading_count, now=inp.now
-            )
+            watcher.publish_pending(fires_at=fires_at, active_downloads=inp.downloading_count, now=inp.now)
         except Exception:  # advisory: visibility never breaks the watch
             log.warning("supervisor.pending_run_publish_failed", exc_info=True)
-        if out.decision is WatcherDecision.FIRE_RUN:
+        if out.decision is WatcherDecision.FIRE_RUN and not batch and out.run_reason != RunTrigger.MANUAL.value:
+            # The arrivals replaced the batch trigger: the window is not kept, as for an ask not taken.
+            self.watcher_state = before
+        elif out.decision is WatcherDecision.FIRE_RUN:
             try:
                 taken = self._ask(out.run_reason)
             except Exception:
