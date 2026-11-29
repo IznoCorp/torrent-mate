@@ -8,7 +8,7 @@ interface REQUIRES — against `contract/openapi.generated.json`, which
 the two cannot separate. Edit the contract or v1, not this file.
 
 **ITS ROW COUNT IS THE MEASURE OF THE BACKEND'S END**: v1 is done when sections 1, 2,
-2b, 2c and 4 read « None. » (section 3 is a demand on the contract's fields, which v1
+2b, 2c, 4 and 5 read « None. » (section 3 is a demand on the contract's fields, which v1
 answers as declared). The v0 register, `docs/reference/frontend-backend-demands.md`,
 compares the same contract against today's backend; this one does not replace it.
 
@@ -33,6 +33,7 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | served, answered with a different status | 0 |
 | fields carried pre-formatted | 15 |
 | v1 serves and the interface does not declare | 0 |
+| served, a value v1 cannot give yet | 4 |
 
 ---
 
@@ -133,3 +134,15 @@ v1 is written from the contract, so a row here is a defect: the contract declare
 v1 drops it.
 
 None.
+
+## 5. Operations v1 serves with a value it cannot give yet
+
+WRITTEN BY HAND in `scripts/compare-contracts.py` (`V1_VALUE_GAPS`), emitted verbatim: both
+documents declare these fields, so no diff sees them; only the value differs.
+
+| operation | field | what v1 serves | why |
+| --- | --- | --- | --- |
+| `GET /api/v1/staging/media` (`readStaging`) | `QueueCard.acquisitionId` | `null` for a staged folder no tunnel carries yet, even when an acquisition asked for it | the staging's folders carry no wanted row: the link from a torrent to its acquisition is row 100 |
+| `GET /api/v1/staging/media` (`readStaging`) | `QueueCard.kind` | `show` for a card whose kind nothing says (a folder of the ingest's or the `other` directory with no acquisition behind it), logged `http_v1.cards.kind_unknown` | `kind` is required and is `movie` or `show`: the contract has no member for an unknown kind (row 106) |
+| `GET /api/v1/staging/media` (`readStaging`) | `QueueCard.poster`, `QueueCard.withoutPoster` | `null` and `true` on every card | the card read model knows no poster |
+| `POST /api/v1/staging/media/{mediaId}/continue` (`continueStagedMedia`) | request `choice` | every outcome resumes the tunnel; a picked title is logged `http_v1.staging.choice_not_applied`, not applied | no verb applies a picked title to a staged medium yet |
