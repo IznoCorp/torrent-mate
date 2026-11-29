@@ -29,6 +29,8 @@ from personalscraper.app.supervisor.model import (
     RunTrigger,
     Settlement,
 )
+from personalscraper.app.supervisor.sweeps import record_sweep
+from personalscraper.app.tunnels.model import Tunnel, TunnelId
 from personalscraper.cli import app
 from personalscraper.commands.run_follow import _read_only
 from personalscraper.conf.environment import StoreName, store_path
@@ -343,6 +345,77 @@ class TestLiveLeaseEnqueues:
         assert detached.exit_code == 0, detached.output
         assert t("cli_core.run.queued", uid="left-uid", position=1) in detached.output
         assert t("cli_core.run.following", uid="left-uid") not in detached.output
+
+
+class TestASweptRun:
+    """O-7 A: tunnels on, the run asked is one arrival sweep; the follower prints one line per tunnel it opened."""
+
+    def test_prints_one_line_per_tunnel_the_sweep_opened(
+        self,
+        store: AppStore,
+        library_db: Path,
+        pipeline_run: MagicMock,
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Two tunnels opened by the sweep that answered the run: two lines, by release, then the end."""
+        monkeypatch.setenv(_UID_ENV, "swept-uid")
+        for tunnel_id, release in (("tunnel-a", "Show.S01E01"), ("tunnel-b", "Film.2020")):
+            store.tunnels.save(Tunnel(id=TunnelId(tunnel_id), created_at=1, updated_at=1, release_name=release))
+
+        def _sweep() -> None:
+            _admit(store, "swept-uid")
+            record_sweep(test_config.paths.data_dir, ["swept-uid"], ["tunnel-a", "tunnel-b"])
+            _settle(store, "swept-uid", Settlement.SUCCESS)
+
+        with patch(_SLEEP, _script(_sweep)):
+            result = runner.invoke(app, ["run"])
+
+        assert result.exit_code == 0, result.output
+        out = result.output
+        first = t("cli_core.run.tunnel_opened", tunnel="tunnel-a", release="Show.S01E01")
+        second = t("cli_core.run.tunnel_opened", tunnel="tunnel-b", release="Film.2020")
+        assert out.count(first) == 1
+        assert out.count(second) == 1
+        end = t("cli_core.run.finished", uid="swept-uid", settlement="success")
+        assert out.index(first) < out.index(second) < out.index(end)
+
+    def test_a_sweep_that_opened_nothing_says_so(
+        self,
+        store: AppStore,
+        library_db: Path,
+        pipeline_run: MagicMock,
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A sweep with nothing arrived: one line saying it opened no tunnel."""
+        monkeypatch.setenv(_UID_ENV, "empty-uid")
+
+        def _sweep() -> None:
+            _admit(store, "empty-uid")
+            record_sweep(test_config.paths.data_dir, ["empty-uid"], [])
+            _settle(store, "empty-uid", Settlement.SUCCESS)
+
+        with patch(_SLEEP, _script(_sweep)):
+            result = runner.invoke(app, ["run"])
+
+        assert result.exit_code == 0, result.output
+        assert t("cli_core.run.swept_none") in result.output
+
+    def test_a_batch_run_prints_no_sweep_line(
+        self, store: AppStore, library_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No sweep answered the run (tunnels off): no tunnel line, no none line."""
+        monkeypatch.setenv(_UID_ENV, "batch-uid")
+        with patch(
+            _SLEEP,
+            _script(lambda: _admit(store, "batch-uid"), lambda: _settle(store, "batch-uid", Settlement.SUCCESS)),
+        ):
+            result = runner.invoke(app, ["run"])
+
+        assert result.exit_code == 0, result.output
+        assert t("cli_core.run.swept_none") not in result.output
+        assert "tunnel" not in result.output
 
 
 class TestLeaseLost:

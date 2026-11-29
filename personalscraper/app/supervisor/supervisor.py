@@ -67,6 +67,7 @@ from personalscraper.app.supervisor.model import (
     Settlement,
     WaitReason,
 )
+from personalscraper.app.supervisor.sweeps import record_sweep
 from personalscraper.app.tunnels.model import TunnelId, TunnelState
 from personalscraper.indexer.library_view import IndexUnavailable
 from personalscraper.lock import (
@@ -481,8 +482,9 @@ class Supervisor:
     def _sweep_asked(self, now: float) -> None:
         """Answer the pipeline runs asked while the tunnels are on with one arrival sweep, now (O-7 A).
 
-        Every non-preview run queued is settled by the one sweep: ``success`` once it ran, ``error``
-        when it raised (the client unreachable). No worker starts, no batch runs beside the tunnels.
+        Every non-preview run queued is settled by the one sweep: ``success`` once it ran, the
+        tunnels it opened recorded for the CLI follower first (:mod:`.sweeps`); ``error`` when it
+        raised. No worker starts, no batch runs beside the tunnels.
 
         Args:
             now: The tick's epoch.
@@ -505,6 +507,11 @@ class Supervisor:
         else:
             log.info("supervisor.swept", uids=[request.uid for request in asked], opened=list(opened))
             settlement = Settlement.SUCCESS
+            try:
+                # Before the settlement: a follower that sees it settled finds what the sweep opened.
+                record_sweep(self._config.paths.data_dir, [str(request.uid) for request in asked], list(opened))
+            except OSError:  # advisory: the follower then prints the settlement alone
+                log.warning("supervisor.sweep_unrecorded", uids=[request.uid for request in asked], exc_info=True)
         for request in asked:
             request.admit(None, now)
             request.settle(settlement, now)

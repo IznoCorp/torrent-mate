@@ -10,11 +10,12 @@ off, nothing changes. One tick at a time over a ``tmp_path`` ``app.db``, fakes a
 from __future__ import annotations
 
 from collections.abc import Iterator
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
 from personalscraper.acquire.watcher import WatcherInput
+from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
@@ -22,8 +23,12 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import RequestState, RunOptions, RunTrigger, Settlement
 from personalscraper.app.supervisor.service import RunService
-from personalscraper.app.supervisor.supervisor import Supervisor
+from personalscraper.app.supervisor.supervisor import MAX_CONSECUTIVE_TICK_FAILURES, Arrivals, Supervisor
+from personalscraper.app.supervisor.sweeps import read_sweep
+from personalscraper.app.tunnels.arrivals import ArrivalWatch
 from personalscraper.app.tunnels.model import TunnelId
+from personalscraper.app.tunnels.read_model import StagedFolder
+from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
 from personalscraper.core.event_bus import EventBus
@@ -162,17 +167,21 @@ class _World:
         config: Its configuration.
     """
 
-    def __init__(self, store: AppStore, config: Config) -> None:
+    def __init__(
+        self, store: AppStore, config: Config, *, arrivals: Arrivals | None = None, client: object = None
+    ) -> None:
         """Build the supervisor and take the lease.
 
         Args:
             store: The store.
             config: The configuration.
+            arrivals: The arrival watch; a recording fake by default.
+            client: The torrent client the watch reads; a token by default.
         """
         self.config = config
         self.clock = _Clock()
         self.watcher = FakeWatcherHalf()
-        self.arrivals = _Arrivals()
+        self.arrivals = arrivals if arrivals is not None else _Arrivals()
         self.launcher = FakeWorkerLauncher()
         self.supervisor = Supervisor(
             store=store,
@@ -183,7 +192,7 @@ class _World:
             launcher=self.launcher,
             watcher=self.watcher,
             arrivals=self.arrivals,
-            torrent_client=_CLIENT,  # type: ignore[arg-type]  # the fake watch never reads it
+            torrent_client=_CLIENT if client is None else client,  # type: ignore[arg-type]  # fakes
             clock=self.clock,
             pid=100,
             host="host-a",
@@ -307,6 +316,89 @@ class TestTheWatcherTick:
         assert world.watcher.polls == 1
         assert world.arrivals.ticks == []
 
+    def test_tunnels_off_with_the_watch_wired_the_batch_still_fires_and_publishes(
+        self, store: AppStore, test_config: Config
+    ) -> None:
+        """Wired as in production (an arrival watch given), tunnels off: the completion run and the debounce stay."""
+        config = _config(test_config, tunnels=False)
+        world = _World(store, config)
+        arrived = frozenset({"h1"})
+        # Cross-seed, arm the grace window, then fire past it (completion).
+        world.watcher.inputs = [
+            _input(completed=arrived),
+            _input(completed=arrived),
+            _input(completed=arrived, now=5000.0),
+        ]
+
+        for _ in range(3):
+            world.supervisor.tick_watcher()
+
+        assert world.watcher.pending[1][0] == 1000.0 + config.watch.debounce_s
+        (asked,) = store.runs.queued()
+        assert asked.trigger is RunTrigger.COMPLETION
+        assert world.arrivals.ticks == []
+
+    def test_an_unreachable_client_never_fails_the_watcher_tick(self, store: AppStore, test_config: Config) -> None:
+        """The client down, the real watch: no tick raises toward the wedge; the cycle polls; a folder is tunnelled."""
+        watch = ArrivalWatch(
+            tunnels=store.tunnels,
+            service=TunnelService(store=store),
+            actor=lambda: _ADMIN,
+            folders=_OneFolder(),
+            ingested=lambda: _NothingIngested(),
+            scope=None,
+            settle_s=60,
+            staging_root=PurePosixPath("/staging"),
+            quiet=lambda: True,
+            footprint_of=lambda _path: (1, 1),
+        )
+        world = _World(store, _config(test_config), arrivals=watch, client=_DownClient())
+
+        for _ in range(MAX_CONSECUTIVE_TICK_FAILURES):
+            world.supervisor.tick_watcher()
+
+        assert world.watcher.polls == MAX_CONSECUTIVE_TICK_FAILURES
+        assert [tunnel.release_name for tunnel in store.tunnels.listed()] == ["Dropped (2020)"]
+
+
+class _OneFolder:
+    """A staging holding one folder dropped by hand."""
+
+    def staged_folders(self) -> list[StagedFolder]:
+        """Read it.
+
+        Returns:
+            The one folder.
+        """
+        return [StagedFolder("/staging/001-MOVIES/Dropped (2020)")]
+
+
+class _NothingIngested:
+    """An ingest record with nothing in it."""
+
+    def is_ingested(self, torrent_hash: str) -> bool:
+        """Nothing was ingested.
+
+        Args:
+            torrent_hash: The hash.
+
+        Returns:
+            False.
+        """
+        return False
+
+
+class _DownClient:
+    """A torrent client that cannot be reached."""
+
+    def get_completed(self) -> list[object]:
+        """Fail as qBittorrent down fails.
+
+        Raises:
+            TorrentUnreachableError: Always.
+        """
+        raise TorrentUnreachableError(provider="qbittorrent", http_status=0, message="connection refused")
+
 
 class TestARunAskedIsASweep:
     """O-7 A: tunnels on, a pipeline run asked is one arrival sweep at once, never a batch run."""
@@ -321,6 +413,31 @@ class TestARunAskedIsASweep:
         assert world.arrivals.ticks == [(_CLIENT, world.clock.now)]
         assert _state(store, uid) == (RequestState.SETTLED, Settlement.SUCCESS)
         assert world.launcher.started == []
+
+    def test_the_sweep_records_the_tunnels_it_opened_for_the_follower(
+        self, store: AppStore, test_config: Config
+    ) -> None:
+        """O-7 A: what the sweep opened is kept under each request it answered, for the CLI ``run`` follower."""
+        config = _config(test_config, watch=False)
+        world = _World(store, config)
+        first = world.ask_run(store)
+        second = world.ask_run(store)
+
+        world.supervisor.tick_admission()
+
+        assert read_sweep(config.paths.data_dir, str(first)) == ["tunnel-1"]
+        assert read_sweep(config.paths.data_dir, str(second)) == ["tunnel-1"]
+
+    def test_a_sweep_that_failed_records_nothing(self, store: AppStore, test_config: Config) -> None:
+        """A sweep that raised opened nothing to say: its request settles ``error`` with no record."""
+        config = _config(test_config, watch=False)
+        world = _World(store, config)
+        world.arrivals.raises = ConnectionError("down")
+        uid = world.ask_run(store)
+
+        world.supervisor.tick_admission()
+
+        assert read_sweep(config.paths.data_dir, str(uid)) is None
 
     def test_two_runs_asked_are_one_sweep(self, store: AppStore, test_config: Config) -> None:
         """Two asks waiting: one sweep answers both."""
