@@ -27,6 +27,7 @@ from personalscraper.app.tunnels.model import (
     FiledRelease,
     FilingUnit,
     LiftedBlock,
+    Reclassification,
     Resumes,
     Rung,
     RungEntry,
@@ -1349,3 +1350,25 @@ def test_a_superseded_folder_gone_from_the_staging_has_no_staging_card(
     staging = reads.staging(_actor(OWNER))
 
     assert (staging.stuck, staging.moving, staging.settled) == ((), (), ())
+
+
+def test_a_reclassified_folder_has_no_staging_card(
+    reads: CardReads, repository: TunnelRepository, folders: FakeFolders
+) -> None:
+    """A folder moved aside as no medium leaves the staging read, never a hand-dropped one waiting in « moving »."""
+    moved_to = f"{STAGING_ROOT}/098-AUTRES/Old Film (2000)"
+    folders.held.append(StagedFolder(moved_to))
+    folders.held.append(StagedFolder(f"{STAGING_ROOT}/098-AUTRES/Dropped (2020)"))
+    repository.record_reclassification(
+        Reclassification(
+            media_id=media_id_for("098-AUTRES/Old Film (2000)"),
+            from_path=f"{STAGING_ROOT}/001-MOVIES/Old Film (2000)",
+            to_path=moved_to,
+            at=100,
+        )
+    )
+
+    staging = reads.staging(_actor(OWNER, Right.ACQUISITION_SEE_OTHERS))
+
+    assert (staging.stuck, staging.settled) == ((), ())
+    assert [card.title for card in staging.moving] == ["Dropped (2020)"]

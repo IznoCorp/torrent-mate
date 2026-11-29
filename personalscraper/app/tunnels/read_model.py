@@ -16,7 +16,8 @@ closed and not yet seen by the reader; ``takeable``, ``blocked`` and ``inFlight`
 acquisitions before any tunnel carries them, bucketed as K3 derives their state. A tunnel at its end
 has no card; its journey answers. The staging's buckets hold the open staged tunnels, every staged
 folder no tunnel carries yet, and every staged folder a ``superseded`` tunnel still holds
-(:func:`superseded_holds`), carded from that closed tunnel until the reader saw its closure.
+(:func:`superseded_holds`), carded from that closed tunnel until the reader saw its closure. A
+folder a medium was reclassified into (:func:`reclassified_places`) has no card.
 
 **Membership** as K3: a reader holding ``acquisition.see.others`` reads every card, any other the
 cards it asked for; a card nobody asked for (a folder dropped by hand) is read as the owner's.
@@ -466,7 +467,7 @@ def reclassified_places(reclassified_to: Sequence[str], staging_root: PurePath) 
     """The staging folders a medium was reclassified into, while their record stands (DESIGN § 2.12).
 
     Such a folder is the medium moved aside as no medium, which a restore puts back: the arrivals
-    open no tunnel on it.
+    open no tunnel on it, and the staging read has no card for it.
 
     Args:
         reclassified_to: The folder each standing reclassification moved a medium into.
@@ -795,7 +796,8 @@ class CardReads:
             ``superseded`` tunnel holds (stopped before its filing, its torrent left seeding), its
             closure named, with no card once the actor saw that closure; ``moving`` the rest and every
             folder no tunnel carries or holds yet (it waits at « arrivé » for the sweep that opens its
-            tunnel, O-7 A); each card keyed by its ``mediaId``.
+            tunnel, O-7 A), save one a medium was reclassified into, which has no card; each card keyed
+            by its ``mediaId``.
         """
         stuck: list[Card] = []
         moving: list[Card] = []
@@ -819,9 +821,11 @@ class CardReads:
         # (NFD on macOS) or in being relative to the staging root.
         carried = {self._media_id(tunnel.staging_path) for tunnel in tunnels if tunnel.state in _OPEN}
         held = superseded_holds(tunnels, self._staging_root)
+        # A medium moved aside as no medium has left the staging read, as it leaves the acquisitions.
+        reclassified = reclassified_places(self._tunnels.reclassified_to(), self._staging_root)
         for folder in staged:
             media_id = staging_media_id(folder.path, self._staging_root)
-            if media_id in carried:
+            if media_id in carried or media_id in reclassified:
                 continue
             closed = held.get(media_id)
             if closed is None:
