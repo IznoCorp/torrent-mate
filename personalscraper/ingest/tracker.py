@@ -26,6 +26,22 @@ from personalscraper.logger import get_logger
 log = get_logger("tracker")
 
 
+#: The tracker's file name, under the configuration's data directory.
+TRACKER_FILE_NAME = "ingested_torrents.json"
+
+
+def tracker_file(data_dir: Path) -> Path:
+    """Return the tracker's file under a data directory (``Config.paths.data_dir``).
+
+    Args:
+        data_dir: The data directory.
+
+    Returns:
+        Path to ``ingested_torrents.json`` in it.
+    """
+    return data_dir / TRACKER_FILE_NAME
+
+
 def _default_tracker_file() -> Path:
     """Return the default tracker file path from the loaded Config.
 
@@ -44,7 +60,7 @@ def _default_tracker_file() -> Path:
     from personalscraper.conf.loader import load_config, resolve_config_path
 
     config = load_config(resolve_config_path())
-    return config.paths.data_dir / "ingested_torrents.json"
+    return tracker_file(config.paths.data_dir)
 
 
 class IngestTracker:

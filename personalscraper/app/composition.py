@@ -515,12 +515,110 @@ def build_app_services(
             app_store, key_path=fingerprint_key_path(store_path(config.paths.data_dir, StoreName.APP))
         ),
         acquisition=acquisition,
-        tunnels=TunnelServices(
-            tunnels=TunnelService(store=app_store, event_bus=event_bus, requesters=AcquireRequesters(acquire_db)),
-        ),
+        tunnels=_build_tunnel_services(config, settings, app_store, credentials, event_bus),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
     )
+
+
+def _build_tunnel_services(
+    config: Config,
+    settings: Settings,
+    app_store: AppStore,
+    credentials: CredentialService,
+    event_bus: EventBus,
+) -> TunnelServices:
+    """Build the tunnels' services (K4b), inert: the stores and the client are opened at each call.
+
+    Args:
+        config: The typed configuration; ``acquire.db_path`` and ``indexer.db_path`` are resolved.
+        settings: The env-var settings (the provider API keys an enqueue searches with).
+        app_store: The environment's ``app.db``.
+        credentials: Names the account a direct add or a requester-less follow is the ask of (ruling 9).
+        event_bus: The process's bus.
+
+    Returns:
+        The bundle.
+    """
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+    from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.facts import AcquireFacts, SharedTorrentClient  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
+    from personalscraper.ingest.tracker import tracker_file  # noqa: PLC0415 — idem
+
+    acquire_db = config.acquire.db_path
+    index_db = config.indexer.db_path
+    assert acquire_db is not None and index_db is not None  # resolved by the config loader
+    tunnels = TunnelService(store=app_store, event_bus=event_bus, requesters=AcquireRequesters(acquire_db))
+    active = config.torrent.active and not config.torrent.active_client_disabled()
+    client = SharedTorrentClient(config.torrent) if active else None
+
+    def name_of(account: AccountId) -> str:
+        """An account's display name.
+
+        Args:
+            account: Its key.
+
+        Returns:
+            Its name; its key when the account is gone.
+        """
+        found = app_store.accounts.account(account)
+        return found.name if found is not None else account
+
+    def owner() -> AccountId:
+        """The account unattended acts are attributed to: the system actor's (ruling 9).
+
+        Returns:
+            Its key.
+        """
+        return credentials.system_actor().account_id
+
+    def open_cards() -> CardReads:
+        """Build the card reads for one call: the owner named now, the stores opened by each read.
+
+        Returns:
+            The reads.
+        """
+        owner_id = owner()
+        return CardReads(
+            app_store.tunnels,
+            AcquireFacts(open_store=lambda: build_acquire_store(config.acquire), name_of=name_of, owner=owner),
+            client if client is not None else _NoDownloads(),
+            StagingTree(config),
+            owner=CardRequester(owner_id, name_of(owner_id), RequesterVia.QBITTORRENT),
+            staging_root=config.paths.staging_dir,
+        )
+
+    return TunnelServices(
+        tunnels=tunnels,
+        staged=StagedMedia(
+            config=config,
+            store=app_store,
+            tunnels=tunnels,
+            journal=LibraryJournal(index_db),
+            search=v1_candidate_search(config, settings),
+            client=client,
+            tracker_path=tracker_file(config.paths.data_dir),
+        ),
+        cards=open_cards,
+    )
+
+
+class _NoDownloads:
+    """The card's download facts where no torrent client is configured: no torrent is held."""
+
+    def download(self, info_hash: str) -> None:
+        """Hold no torrent.
+
+        Args:
+            info_hash: The hash asked.
+
+        Returns:
+            ``None``.
+        """
+        return None
 
 
 def _build_acquisition_services(

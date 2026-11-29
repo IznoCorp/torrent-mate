@@ -7,6 +7,7 @@ field and its builder line.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -45,7 +46,9 @@ if TYPE_CHECKING:
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.sheets import MediaSheets
+    from personalscraper.app.tunnels.read_model import CardReads
     from personalscraper.app.tunnels.service import TunnelService
+    from personalscraper.app.tunnels.staging import StagedMedia
 
 
 @dataclass(frozen=True)
@@ -79,9 +82,13 @@ class TunnelServices:
 
     Attributes:
         tunnels: Start, resume, requeue, rescrape and abandon a tunnel.
+        staged: The staged medium's verbs.
+        cards: Builds the card reads for one call (the owner is named, and the stores read, then).
     """
 
     tunnels: TunnelService
+    staged: StagedMedia
+    cards: Callable[[], CardReads]
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,413 @@
+"""The card bodies: a ``QueueCard`` and its ladder (``JourneyStage``), from the one card read-model.
+
+Written from the contract's ``QueueCard``, ``JourneyStage``, ``LiftedBlock``, ``Closure``, ``PlexMatch``,
+``Requester`` and ``AccountRef``, for every answer that carries cards (``readStaging`` first). The read
+model holds facts the contract shapes; three places say more than the read model holds, and the
+mapping is deliberate:
+
+* ``acquisitionId`` is the card's wanted row, ``null`` for a direct add, a folder dropped by hand,
+  and a staged folder no tunnel links to its torrent yet (the folders carry no wanted row, row 100);
+* ``kind`` is required, ``movie`` or ``show``: a film is a ``movie``; an episode, a season and a
+  folder of a show's directory a ``show``. A card whose kind nothing says (a folder of the ingest's
+  or of the « other » directory, no acquisition behind it) has no member of its own in the contract
+  (row 106): it is served ``show`` and logged ``http_v1.cards.kind_unknown``, never silently;
+* ``poster`` is ``null`` and ``withoutPoster`` true: the read model knows no poster.
+
+A block's details are named as the engine writes them (``tracker``, ``threshold``, ``provider``,
+``size_bytes``) and served under the contract's names.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Final, Literal, get_args
+
+from pydantic import WithJsonSchema
+
+from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.errors import AppBadRequest
+from personalscraper.app.tunnels.model import BlockDetails, FilingUnit, LiftedBlock, TunnelKind
+from personalscraper.app.tunnels.read_model import Card, CardRequester, Closure, PlexMatch, Stage
+from personalscraper.http_v1.contract import ContractModel
+from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
+from personalscraper.http_v1.models.media import ProviderIdValue
+from personalscraper.logger import get_logger
+
+log = get_logger("http_v1.models.cards")
+
+#: The contract's ``BlockReason``: the engine's eleven, and ``queued`` (a rung waiting behind a bound).
+_BlockReason = Literal[
+    "ratio_below_threshold",
+    "insufficient_space",
+    "content_missing",
+    "library_full",
+    "tracker_unreachable",
+    "provider_unreachable",
+    "plex_unreachable",
+    "client_unreachable",
+    "identity_pending",
+    "plex_match",
+    "step_error",
+    "queued",
+]
+
+#: ``JourneyStage.resumes``, with the ``null`` the contract lists among its members.
+_Resumes = Annotated[
+    Literal["auto", "hand"] | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": ["auto", "hand", None]}),
+]
+
+#: ``QueueCard.trigger``, with the ``null`` the contract lists among its members.
+_Trigger = Annotated[
+    Literal["manual", "automatic"] | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": ["manual", "automatic", None]}),
+]
+
+#: The contract's ``QueueCard.failedStep``: the engine's steps a tunnel error stops on.
+_FailedStep = Literal["ingest", "sort", "clean", "scrape", "cleanup", "enforce", "verify", "trailers", "dispatch"]
+
+#: The rungs ``failedStep`` names: a step error at the Plex check (``plex``, no pipeline step) is told
+#: by the ladder's blocked rung alone.
+_FAILED_STEPS: Final[frozenset[str]] = frozenset(get_args(_FailedStep))
+
+#: The engine's block details → the contract's ``JourneyStage`` names.
+_DETAIL_NAMES = {"tracker": "tracker", "threshold": "minimum_ratio", "provider": "provider", "size_bytes": "size"}
+
+
+class LiftedBlockModel(ContractModel):
+    """The contract's ``LiftedBlock``: a block the engine lifted.
+
+    Attributes:
+        reason: Why it was blocked.
+        since: When it was blocked, epoch seconds.
+        resumed_at: When it was resumed, epoch seconds.
+    """
+
+    reason: _BlockReason
+    since: float
+    resumed_at: float
+
+    @classmethod
+    def from_block(cls, block: LiftedBlock) -> LiftedBlockModel:
+        """Map one lifted block.
+
+        Args:
+            block: The read model's block.
+
+        Returns:
+            The body.
+        """
+        return cls(reason=block.reason.value, since=block.blocked_at, resumed_at=block.resumed_at)
+
+
+class JourneyStageModel(ContractModel):
+    """The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.
+
+    Attributes:
+        rung: Which rung.
+        state: How it stands.
+        at: When it was passed, or since when it runs; ``None`` when unknown or not reached.
+        reason: Why it is blocked, while it is.
+        tracker: For a ratio block, the tracker under its threshold.
+        minimum_ratio: For a ratio block, that tracker's threshold.
+        provider: For ``provider_unreachable``, the provider that does not answer.
+        size: For ``library_full``, the bytes the medium needs.
+        resumes: Who lifts the block; ``None`` on a rung not stopped.
+        blocked_since: When it stopped.
+        blocks: The blocks the engine lifted on it, oldest first.
+        kept_newer: On « rangé », the episodes a pack's filing left to a later choice (``S03E07``).
+        steps: The steps it carries, in order.
+    """
+
+    rung: Literal[
+        "requested",
+        "searched",
+        "grabbed",
+        "downloading",
+        "arrived",
+        "identified",
+        "shelved",
+        "verified",
+        "sorted",
+        "enriched",
+        "metadata",
+        "posters",
+        "trailer",
+    ]
+    state: Literal["done", "now", "waiting", "blocked", "aside", "skipped", "pending"]
+    at: float | None = None
+    reason: _BlockReason | None = None
+    tracker: str | None = None
+    minimum_ratio: float | None = None
+    provider: str | None = None
+    size: float | None = None
+    resumes: _Resumes = None
+    blocked_since: float | None = None
+    blocks: list[LiftedBlockModel] | None = None
+    kept_newer: list[str] | None = None
+    steps: list[JourneyStageModel] | None = None
+
+    @classmethod
+    def from_stage(cls, stage: Stage) -> JourneyStageModel:
+        """Map one rung, and the steps it carries.
+
+        Args:
+            stage: The read model's rung.
+
+        Returns:
+            The body; only what the rung holds is set.
+        """
+        values: dict[str, Any] = {"rung": stage.rung.value, "state": stage.state.value, "at": stage.at}
+        if stage.reason is not None:
+            values["reason"] = stage.reason.value
+            values["blocked_since"] = stage.blocked_since
+        if stage.resumes is not None:
+            values["resumes"] = stage.resumes.value
+        values.update(_details(stage.details))
+        if stage.blocks:
+            values["blocks"] = [LiftedBlockModel.from_block(block) for block in stage.blocks]
+        if stage.kept_newer:
+            values["kept_newer"] = [_episode_label(unit) for unit in stage.kept_newer]
+        if stage.steps:
+            values["steps"] = [cls.from_stage(step) for step in stage.steps]
+        return cls(**values)
+
+
+class ClosureModel(ContractModel):
+    """The contract's ``Closure``: a tunnel closed without filing.
+
+    Attributes:
+        reason: Why.
+        at: When, epoch seconds.
+        winner: For ``superseded``, the release line in place.
+    """
+
+    reason: Literal["torrent_removed", "files_absent", "superseded"]
+    at: float
+    winner: str | None
+
+    @classmethod
+    def from_closure(cls, closure: Closure) -> ClosureModel:
+        """Map one closure.
+
+        Args:
+            closure: The read model's closure.
+
+        Returns:
+            The body.
+        """
+        return cls(reason=closure.reason.value, at=closure.at, winner=closure.winner)
+
+
+class PlexMatchModel(ContractModel):
+    """The contract's ``PlexMatch``: the medium Plex matched a filed folder to.
+
+    Attributes:
+        title: Its title.
+        ids: Its provider identity, ``None`` when the match names no key the providers know.
+    """
+
+    title: str
+    ids: ProviderIdsOrNull = None
+
+    @classmethod
+    def from_match(cls, match: PlexMatch) -> PlexMatchModel:
+        """Map one match.
+
+        Args:
+            match: The read model's match.
+
+        Returns:
+            The body.
+        """
+        return cls(title=match.title, ids=_ids_of_key(match.media_key))
+
+
+class RequesterModel(ContractModel):
+    """The contract's ``Requester``: who asked for a card's medium, and where.
+
+    Attributes:
+        name: The account's display name.
+        via: Where it asked.
+    """
+
+    name: str
+    via: Literal["follow", "qbittorrent", "request"]
+
+
+class CardAccountModel(ContractModel):
+    """The contract's ``AccountRef``, as a card's ``requesters`` names an account.
+
+    Attributes:
+        id: The account's key.
+        name: Its display name.
+    """
+
+    id: str
+    name: str
+
+    @classmethod
+    def from_requester(cls, requester: CardRequester) -> CardAccountModel:
+        """Map one requester.
+
+        Args:
+            requester: The read model's requester.
+
+        Returns:
+            The body.
+        """
+        return cls(id=requester.account_id, name=requester.name)
+
+
+class QueueCardModel(ContractModel):
+    """The contract's ``QueueCard``: one acquisition's card, on its ladder.
+
+    Attributes:
+        journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.
+        acquisition_id: The wanted row's opaque id; ``None`` where the card names none.
+        title: The medium's title, else the release's name.
+        secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim
+            (D-L08-5), and a server sends facts.
+        kind: ``movie`` or ``show``.
+        without_poster: True: no poster is known.
+        ids: The medium's provider identity, ``None`` before it is identified.
+        poster: The poster's address; ``None``.
+        requester: The first who asked, and where, when anyone did.
+        ladder: The eight rungs.
+        failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.
+        plex_match: Plex's match, while it waits for the operator.
+        dropped_by_hand: The folder was put in the staging by hand.
+        requesters: Who asked for it.
+        season: Its season, if any.
+        episode: Its episode, if any.
+        absorbed_by: The season's journey that carries it, if any.
+        trigger: Who launched the acquisition, when known.
+        release: The release it follows, once one is taken.
+        closure: The tunnel's closure, until the reader saw it.
+    """
+
+    journey_id: str | None
+    acquisition_id: str | None
+    title: str
+    secondary_line: str | None = None
+    kind: Literal["movie", "show"]
+    without_poster: bool | None = None
+    ids: ProviderIdsOrNull
+    poster: str | None
+    requester: RequesterModel | None = None
+    ladder: list[JourneyStageModel] | None = None
+    failed_step: _FailedStep | None = None
+    plex_match: PlexMatchModel | None = None
+    dropped_by_hand: bool | None = None
+    requesters: list[CardAccountModel] | None = None
+    season: int | None = None
+    episode: int | None = None
+    absorbed_by: str | None = None
+    trigger: _Trigger = None
+    release: str | None = None
+    closure: ClosureModel | None = None
+
+    @classmethod
+    def from_card(cls, card: Card) -> QueueCardModel:
+        """Map one card.
+
+        Args:
+            card: The read model's card.
+
+        Returns:
+            The body; an optional field the card does not hold is left out.
+        """
+        values: dict[str, Any] = {
+            "journey_id": card.journey_id,
+            "acquisition_id": None if card.wanted_id is None else str(card.wanted_id),
+            "title": card.title,
+            "kind": _kind_of(card),
+            "without_poster": True,
+            "ids": _ids_of_key(card.media_key),
+            "poster": None,
+            "ladder": [JourneyStageModel.from_stage(stage) for stage in card.ladder],
+            "dropped_by_hand": card.dropped_by_hand,
+            "requesters": [CardAccountModel.from_requester(one) for one in card.requesters],
+            "season": card.season,
+            "episode": card.episode,
+            "absorbed_by": card.absorbed_by,
+            "trigger": card.trigger if card.trigger in ("manual", "automatic") else None,
+            "release": card.release,
+        }
+        if card.requesters:
+            first = card.requesters[0]
+            values["requester"] = RequesterModel(name=first.name, via=first.via.value)
+        if card.failed_step is not None and card.failed_step.value in _FAILED_STEPS:
+            values["failed_step"] = card.failed_step.value
+        if card.plex_match is not None:
+            values["plex_match"] = PlexMatchModel.from_match(card.plex_match)
+        if card.closure is not None:
+            values["closure"] = ClosureModel.from_closure(card.closure)
+        return cls(**values)
+
+
+def _kind_of(card: Card) -> Literal["movie", "show"]:
+    """Say a card's kind as the contract does.
+
+    Args:
+        card: The card.
+
+    Returns:
+        ``movie`` for a film; ``show`` for an episode, a season or a show's folder, and for a card
+        whose kind nothing says, which the contract cannot carry (row 106): that one is logged.
+    """
+    if card.kind is TunnelKind.MOVIE:
+        return "movie"
+    if card.kind is None and not card.series:
+        log.warning("http_v1.cards.kind_unknown", journey_id=card.journey_id, media_id=card.media_id)
+    return "show"
+
+
+def _details(details: BlockDetails) -> dict[str, Any]:
+    """Name a block's details as the contract does; a detail it does not name is left out.
+
+    Args:
+        details: What the block names beside its reason.
+
+    Returns:
+        The ``JourneyStage`` fields they set.
+    """
+    named: dict[str, Any] = {}
+    for engine, wire in _DETAIL_NAMES.items():
+        value = details.get(engine)
+        if wire in ("minimum_ratio", "size"):
+            if isinstance(value, int | float) and not isinstance(value, bool):
+                named[wire] = float(value)
+        elif isinstance(value, str):
+            named[wire] = value
+    return named
+
+
+def _episode_label(unit: FilingUnit) -> str:
+    """Label a filed unit as the journey names it.
+
+    Args:
+        unit: The unit.
+
+    Returns:
+        ``S03E07`` for an episode; the medium's key for a film.
+    """
+    if unit.season is None or unit.episode is None:
+        return unit.media_key
+    return f"S{unit.season:02d}E{unit.episode:02d}"
+
+
+def _ids_of_key(media_key: str | None) -> dict[str, ProviderIdValue] | None:
+    """Spell a medium's ``AcquisitionKey`` wire form as the contract's ``ProviderIds``.
+
+    Args:
+        media_key: ``tvdb:81189``, ``tmdb:603``…; ``None`` before the medium is identified.
+
+    Returns:
+        Its ids; ``None`` for no key, or one no provider can hold.
+    """
+    if media_key is None:
+        return None
+    try:
+        return ids_of(AcquisitionKey.parse(media_key).ref())
+    except AppBadRequest:
+        return None

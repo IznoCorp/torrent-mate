@@ -88,6 +88,11 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.FOLLOW_NOT_RESTORABLE: "Nothing removed under this acquisition key can be put back.",
     RefusalCode.FOLLOW_AMBIGUOUS: "Several follow rows hold this provider identity.",
     RefusalCode.SUGGESTION_NOT_FOUND: "No suggestion answers this id.",
+    RefusalCode.STAGING_NOT_IN_TUNNEL: "No tunnel carries this staged medium.",
+    RefusalCode.STAGING_NOT_RECLASSIFIED: "This staged medium was never reclassified.",
+    RefusalCode.STAGING_PLACE_TAKEN: "A folder of that name already holds the place.",
+    RefusalCode.STAGING_NOT_ENQUEUEABLE: "This staged medium is not one a decision resolves.",
+    RefusalCode.STAGING_IN_TUNNEL: "A tunnel that does not run carries this staged medium.",
 }
 
 _INTERNAL_DETAIL: Final[str] = "An unexpected error occurred."

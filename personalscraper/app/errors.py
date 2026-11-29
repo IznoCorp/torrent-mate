@@ -85,6 +85,11 @@ class RefusalCode(StrEnum):
     FOLLOW_NOT_RESTORABLE = "follow.not_restorable"
     FOLLOW_AMBIGUOUS = "follow.ambiguous"
     SUGGESTION_NOT_FOUND = "suggestion.not_found"
+    STAGING_NOT_IN_TUNNEL = "staging.not_in_tunnel"
+    STAGING_NOT_RECLASSIFIED = "staging.not_reclassified"
+    STAGING_PLACE_TAKEN = "staging.place_taken"
+    STAGING_NOT_ENQUEUEABLE = "staging.not_enqueueable"
+    STAGING_IN_TUNNEL = "staging.in_tunnel"
 
 
 class AppRefusal(Exception):

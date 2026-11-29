@@ -36,6 +36,7 @@ from personalscraper.http_v1.routes import (
     media,
     notifications,
     pipeline,
+    staging,
     system,
 )
 from personalscraper.http_v1.security_headers import SecurityHeaders
@@ -182,6 +183,7 @@ def create_v1_app(
     include_v1_router(app, acquisition.router)
     include_v1_router(app, acquisition_reads.router)
     include_v1_router(app, acquisition_runs.router)
+    include_v1_router(app, staging.router)
     return app
 
 
