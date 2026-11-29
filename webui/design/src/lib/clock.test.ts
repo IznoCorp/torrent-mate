@@ -6,7 +6,7 @@
 // be (a day in the past), so a clock that ignored the freeze, or one that
 // ignored the real date, fails one of the two.
 import i18next from "i18next";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "./unit-words";
 import { dayStampOf, freezeClock, momentOf, runningSince, timeOfDay, today } from "./clock";
 
@@ -45,6 +45,32 @@ describe("dayStampOf", () => {
     // french-ok: the rendered moments the test asserts, from fr.json's words
     expect([dayStampOf(MORNING), dayStampOf(EVENING_BEFORE), dayStampOf(WEEKS_BEFORE)])
       .toEqual(["aujourd'hui, 06 h 16", "hier, 22 h 51", "15 juillet, 14 h 52"]); // french-ok: rendered copy
+  });
+});
+
+describe("dayStampOf, on the real clock", () => {
+  const ZONE = process.env.TZ;
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.resetModules();
+    process.env.TZ = ZONE;
+  });
+
+  // REGRESSION (review of torrent-mate#963, finding 5): unfrozen, the day an instant falls on is
+  // the reader's local day, and so must be the today it is compared with — never the UTC date.
+  // Read at 00:30 in Paris on 11 August (22:30 UTC on the 10th): 00:15 that night is today, and
+  // 23:00 the evening before is yesterday.
+  it("names today and yesterday by the reader's local day, across midnight UTC/Paris", async () => {
+    process.env.TZ = "Europe/Paris";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-08-10T22:30:00Z"));
+    vi.resetModules();
+    const thawed = await import("./clock");
+    const JUST_AFTER_MIDNIGHT = Date.parse("2026-08-10T22:15:00Z") / 1000;
+    const LATE_EVENING_BEFORE = Date.parse("2026-08-10T21:00:00Z") / 1000;
+    // french-ok: the rendered moments the test asserts, from fr.json's words
+    expect([thawed.dayStampOf(JUST_AFTER_MIDNIGHT), thawed.dayStampOf(LATE_EVENING_BEFORE)])
+      .toEqual(["aujourd'hui, 00 h 15", "hier, 23 h 00"]); // french-ok: rendered copy
   });
 });
 

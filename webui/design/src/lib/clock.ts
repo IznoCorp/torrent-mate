@@ -135,13 +135,15 @@ export function stampOf(epochSeconds: number): string {
  * @returns The day and the time in the interface's language.
  */
 export function dayStampOf(epochSeconds: number): string {
-  const instant = new Date(epochSeconds * 1000);
-  const day = localDay(instant);
+  const day = localDay(new Date(epochSeconds * 1000));
   const time = timeOfDay(epochSeconds);
-  if (day === today()) return i18next.t("surfaces.clock.today", { time });
-  const yesterday = new Date(epochOfDay(today()) * 1000);
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (day === localDay(yesterday)) return i18next.t("surfaces.clock.yesterday", { time });
+  // LOCAL DAYS ON BOTH SIDES: the instant's day is the reader's, so is the today it is compared
+  // with — `today()` answers the UTC date when unfrozen, a day off between midnight in Paris and
+  // midnight UTC.
+  const current = frozen ?? localDay(new Date());
+  if (day === current) return i18next.t("surfaces.clock.today", { time });
+  const [year, month, date] = current.split("-").map(Number);
+  if (day === localDay(new Date(year, month - 1, date - 1))) return i18next.t("surfaces.clock.yesterday", { time });
   return stampOf(epochSeconds);
 }
 
