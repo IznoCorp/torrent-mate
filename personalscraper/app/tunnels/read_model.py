@@ -468,7 +468,7 @@ def superseded_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[
 
     The one rule the arrivals (no new tunnel on such a folder) and the staging read (its card is
     the closed tunnel's) share. A hold ends once the folder is recorded gone (``folder_left_at``): by
-    the arrivals' tick that saw it missing, or by the app's verb that removed it.
+    the arrivals' tick that saw it missing, or by the app's verb that removed it at that name.
 
     Args:
         tunnels: Every tunnel, the oldest opened first.

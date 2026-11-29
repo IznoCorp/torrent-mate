@@ -977,6 +977,22 @@ class TestEnqueueGuards:
         assert folder.is_dir()
         assert list((config.paths.staging_dir / "001-MOVIES").iterdir()) == []
 
+    def test_a_decision_not_written_keeps_where_the_item_was_reclassified_from(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The item goes back into ``autres``, where its record still says where it came from."""
+        _, media_id = _folder(config, "001-MOVIES", "The Wild Robot (2024)")
+        media = _media(config, store, tracker)
+        moved = media.reclassify(_OPERATOR, media_id, "autres")
+        monkeypatch.setattr(StagedMedia, "_upsert", lambda *args: None)
+
+        with pytest.raises(LibraryUnavailable):
+            media.enqueue(_OPERATOR, moved.media_id, media_kind="movie")
+
+        passed = config.paths.staging_dir / "098-AUTRES" / "The Wild Robot (2024)"
+        assert passed.is_dir()
+        assert store.tunnels.reclassification_to(str(passed)) is not None
+
     def test_a_film_whose_decision_is_not_written_is_a_failure(
         self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

@@ -11,6 +11,7 @@ from __future__ import annotations
 import errno
 import os
 import shutil
+import sqlite3
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
@@ -19,6 +20,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+import personalscraper.indexer.migrations as library_migrations
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.app.accounts.actor import Actor
@@ -57,6 +59,7 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import _fs_probe
 from personalscraper.core.tags import SEED_PURE
+from personalscraper.indexer.db import apply_migrations
 from personalscraper.lock import (
     acquire_lock,
     acquire_scrape_resolve_lock,
@@ -1260,10 +1263,10 @@ def test_a_superseded_folder_removed_by_the_app_holds_its_name_no_longer(
 
 @pytest.mark.parametrize("moves", [("ebooks",), ("ebooks", "audio")], ids=["moved-once", "moved-twice"])
 @pytest.mark.parametrize("verb", ["delete", "discard"])
-def test_a_superseded_folder_removed_where_it_was_reclassified_holds_its_old_name_no_longer(
+def test_a_superseded_folder_removed_where_it_was_reclassified_keeps_its_old_name_held(
     store: AppStore, config: Config, verb: str, moves: tuple[str, ...]
 ) -> None:
-    """Removed from its new place, its record dropped: the folder already at the old name stays its own."""
+    """The records hold paths, not folders: nothing proves the one removed away is the held one."""
     watch = _environment_watch(config, store)
     first, folder = _superseded_in_place(store, config, watch)
     media = _staged_media(config, store)
@@ -1273,11 +1276,12 @@ def test_a_superseded_folder_removed_where_it_was_reclassified_holds_its_old_nam
     _stage(config, "001-MOVIES", folder.name)
 
     getattr(media, verb)(_ADMIN, media_id)
+    later = [watch.tick(None, at) for at in (5000, 6000, 7000)]
 
-    _assert_a_card_of_its_own(config, store, first, folder)
-    released = store.tunnels.get(first)
-    assert released is not None
-    assert released.folder_left_at == 4500
+    held = store.tunnels.get(first)
+    assert held is not None
+    assert held.folder_left_at is None
+    assert later == [(), (), ()]
 
 
 def _other_removed_at_the_old_name(config: Config, media: StagedMedia, folder: Path, verb: str) -> None:
@@ -1342,3 +1346,95 @@ def test_removing_another_folder_of_a_held_name_keeps_the_hold(
     held = store.tunnels.get(first)
     assert held is not None
     assert held.folder_left_at is None
+
+
+@pytest.mark.parametrize("verb", ["delete", "discard"])
+def test_removing_a_folder_that_passed_the_held_one_s_destination_keeps_the_hold(
+    store: AppStore, config: Config, verb: str
+) -> None:
+    """B left ``ebooks`` before A came there: no record of A's is a step of B's way."""
+    watch = _environment_watch(config, store)
+    media = _staged_media(config, store)
+    other = _stage(config, "001-MOVIES", "Old Film (2000)")
+    other_id = _media_id_of(config, other)
+    for destination in ("ebooks", "audio"):
+        other_id = media.reclassify(_ADMIN, other_id, destination).media_id
+    first, folder = _superseded_in_place(store, config, watch)
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
+
+    getattr(media, verb)(_ADMIN, other_id)
+
+    held = store.tunnels.get(first)
+    assert held is not None
+    assert held.folder_left_at is None
+    media.restore(_ADMIN, moved.media_id)
+    assert folder.is_dir()
+    assert [watch.tick(None, at) for at in (5000, 6000, 7000)] == [(), (), ()]
+
+
+def _with_library(config: Config, tmp_path: Path) -> Config:
+    """The config with a migrated ``library.db``: an enqueue files its decision there.
+
+    Args:
+        config: The config.
+        tmp_path: The test's directory.
+
+    Returns:
+        The config.
+    """
+    library = tmp_path / "library.db"
+    conn = sqlite3.connect(str(library))
+    apply_migrations(conn, Path(library_migrations.__file__).parent)
+    conn.close()
+    return config.model_copy(update={"indexer": config.indexer.model_copy(update={"db_path": library})})
+
+
+def _enqueued_back(config: Config, store: AppStore, watch: ArrivalWatch) -> tuple[TunnelId, Path, Path, StagedMedia]:
+    """A superseded folder reclassified into ``autres``, then enqueued as a film: back on its path.
+
+    Args:
+        config: The config, with a library.
+        store: The store.
+        watch: The watch.
+
+    Returns:
+        The closed tunnel, its folder, the place it passed through in ``autres``, and the verbs.
+    """
+    first, folder = _superseded_in_place(store, config, watch)
+    media = _staged_media(config, store)
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "autres")
+    media.enqueue(_ADMIN, moved.media_id, media_kind="movie")
+    assert folder.is_dir()
+    return first, folder, config.paths.staging_dir / "098-AUTRES" / folder.name, media
+
+
+def test_a_superseded_folder_enqueued_back_is_carded_with_its_closure(
+    store: AppStore, config: Config, tmp_path: Path
+) -> None:
+    """The enqueue moved it back on its name: no record says it is elsewhere."""
+    config = _with_library(config, tmp_path)
+    first, folder, passed, _ = _enqueued_back(config, store, _environment_watch(config, store))
+
+    cards = _staging_cards(config, store, _media_id_of(config, folder))
+
+    assert [(card.journey_id, card.closure and card.closure.reason) for card in cards] == [
+        (first, ClosureReason.SUPERSEDED)
+    ]
+    assert store.tunnels.reclassification_to(str(passed)) is None
+
+
+def test_a_folder_removed_from_where_an_enqueue_took_the_held_one_keeps_the_hold(
+    store: AppStore, config: Config, tmp_path: Path
+) -> None:
+    """Another folder of that name put in ``autres`` and deleted: the held one is back on its path, still held."""
+    config = _with_library(config, tmp_path)
+    watch = _environment_watch(config, store)
+    first, folder, passed, media = _enqueued_back(config, store, watch)
+    other = _stage(config, "098-AUTRES", passed.name)
+
+    media.delete(_ADMIN, _media_id_of(config, other))
+
+    held = store.tunnels.get(first)
+    assert held is not None
+    assert held.folder_left_at is None
+    assert [watch.tick(None, at) for at in (5000, 6000, 7000)] == [(), (), ()]
