@@ -7,10 +7,10 @@
 // (demand SR1): the season's card, and `absorbedBy` on every card it covers. A
 // FOLLOWED series' ask used to queue no card at all — the one-off's guard was
 // the only path that queued one (DESIGN maquette-season-recovery § 0.1 item 1).
-import SEASONS from "../seeds/seasons.json";
-import { mockState } from "../state";
-import { acquisitionKey } from "../../lib/arrival-slots";
-import { forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, type Position } from "./ladder";
+import SEASONS from "../seeds/seasons.json" with { type: "json" };
+import { mockState } from "../state.ts";
+import { acquisitionKey } from "../../lib/arrival-slots.ts";
+import { forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, type Position } from "./ladder.ts";
 import type { components } from "../../contract/types";
 import type { HeldCard } from "../held-card";
 

@@ -426,6 +426,11 @@ jobs:
       - run: npm test -- --run
         if: needs.changes.outputs.maquette == 'true'
         working-directory: webui/design
+      # The operation-rights stamp, run under node as `npm run` runs it: its imports must
+      # resolve under node's own loader, and the contract must come out unchanged.
+      - run: npm run stamp-operation-rights && cd ../.. && git diff --exit-code contract/openapi.json
+        if: needs.changes.outputs.maquette == 'true'
+        working-directory: webui/design
       # THE BUILD THAT SHIPS (`--mode app`): no mock layer, no harness, no phone frame.
       # Built on every change to what it is built from, and read by the check that
       # refuses any of the three in the bundle — the switchover's subtraction, proven

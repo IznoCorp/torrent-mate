@@ -10,8 +10,8 @@
 // ITS OWN FILE because the queue's module is at its size ceiling; it is the
 // optimistic half of one verb of that module, and only that module calls it.
 import type { QueryClient } from "@tanstack/react-query";
-import { epochOfDay, today } from "./clock";
-import { currentRung } from "./current-rung";
+import { epochOfDay, today } from "./clock.ts";
+import { currentRung } from "./current-rung.ts";
 import type { Schemas } from "./contract-schemas";
 
 type Card = Schemas["QueueCard"];

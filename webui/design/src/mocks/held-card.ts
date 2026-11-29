@@ -16,7 +16,7 @@
 // fresh one a medium back opened stand under one acquisition key, so the closed one's journey key
 // carries a mark of its own.
 import type { components } from "../contract/types";
-import { acquisitionKey } from "../lib/arrival-slots";
+import { acquisitionKey } from "../lib/arrival-slots.ts";
 
 type QueueCard = components["schemas"]["QueueCard"];
 
