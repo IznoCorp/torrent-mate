@@ -275,7 +275,7 @@ class Dispatcher:
     # Dispatch dispatchers (delegates to extracted sub-modules)
     # ------------------------------------------------------------------
 
-    def dispatch_movie(self, movie_dir: Path, category_id: str) -> DispatchResult:
+    def dispatch_movie(self, movie_dir: Path, category_id: str, *, disk_lock: bool = False) -> DispatchResult:
         """Dispatch a movie: replace if exists, move to best disk if new.
 
         Delegates to :func:`_movie.dispatch_movie`.
@@ -283,13 +283,14 @@ class Dispatcher:
         Args:
             movie_dir: Source movie directory.
             category_id: Category ID (e.g. ``"movies"``) from the classifier.
+            disk_lock: Hold the destination disk's dispatch lock (a tunnel's dispatch).
 
         Returns:
             DispatchResult with operation details.
         """
-        return _movie.dispatch_movie(self, movie_dir, category_id)
+        return _movie.dispatch_movie(self, movie_dir, category_id, disk_lock=disk_lock)
 
-    def dispatch_tvshow(self, show_dir: Path, category_id: str) -> DispatchResult:
+    def dispatch_tvshow(self, show_dir: Path, category_id: str, *, disk_lock: bool = False) -> DispatchResult:
         """Dispatch a TV show: merge if exists, move to best disk if new.
 
         Delegates to :func:`_tv.dispatch_tvshow`.
@@ -297,11 +298,12 @@ class Dispatcher:
         Args:
             show_dir: Source TV show directory.
             category_id: Category ID (e.g. ``"tv_shows"``) from the classifier.
+            disk_lock: Hold the destination disk's dispatch lock (a tunnel's dispatch).
 
         Returns:
             DispatchResult with operation details.
         """
-        return _tv.dispatch_tvshow(self, show_dir, category_id)
+        return _tv.dispatch_tvshow(self, show_dir, category_id, disk_lock=disk_lock)
 
     # ------------------------------------------------------------------
     # Delegator methods (kept so ``_move_new`` and tests still work)

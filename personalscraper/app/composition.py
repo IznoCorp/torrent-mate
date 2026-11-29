@@ -26,10 +26,11 @@ from personalscraper.app.accounts.sign_in_notice import SignInNotifier
 from personalscraper.app.accounts.token_vault import MalformedTokenKey, TokenVault
 from personalscraper.app.build_info import BUILD_INFO
 from personalscraper.app.idempotency.service import IdempotencyService, fingerprint_key_path, load_or_make_key
-from personalscraper.app.services import AcquisitionServices, AppServices
+from personalscraper.app.services import AcquisitionServices, AppServices, TunnelServices
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
@@ -514,6 +515,9 @@ def build_app_services(
             app_store, key_path=fingerprint_key_path(store_path(config.paths.data_dir, StoreName.APP))
         ),
         acquisition=acquisition,
+        tunnels=TunnelServices(
+            tunnels=TunnelService(store=app_store, requesters=AcquireRequesters(acquire_db)),
+        ),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
     )

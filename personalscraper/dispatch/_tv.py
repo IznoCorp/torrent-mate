@@ -84,6 +84,8 @@ def dispatch_tvshow(
     dispatcher: Dispatcher,
     show_dir: Path,
     category_id: str,
+    *,
+    disk_lock: bool = False,
 ) -> DispatchResult:
     """Dispatch a TV show: merge if exists, move to best disk if new.
 
@@ -100,10 +102,13 @@ def dispatch_tvshow(
         show_dir: Source TV show directory.
         category_id: Category ID (e.g. ``"tv_shows"``) from the classifier.
 
+        disk_lock: Hold the destination disk's dispatch lock (a tunnel's dispatch); the batch's
+            default takes none.
+
     Returns:
         DispatchResult with operation details.
     """
-    return _dispatch_item(dispatcher, show_dir, category_id, _TV_SPEC)
+    return _dispatch_item(dispatcher, show_dir, category_id, _TV_SPEC, disk_lock=disk_lock)
 
 
 def merge(

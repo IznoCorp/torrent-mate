@@ -4,9 +4,10 @@ A tunnel is one RELEASE — a torrent, or a folder dropped in the staging by han
 completion to its Plex match. Its id is opaque: the wire key of its journey and its closure (ruling
 O-1 A). The closed sets here are the ones ``014_tunnels.sql`` CHECKs. Times are epoch seconds.
 
-The rules live on :class:`Tunnel` (``advance``, ``block``, ``resume``, ``close``, ``done``); a move
-its state does not allow raises :class:`IllegalMove`, a programming error. :class:`FilingPrecedence`
-says whether a release files over the one in place: the last chosen wins (BK4).
+The rules live on :class:`Tunnel` (``advance``, ``leave_unfinished``, ``pass_rung``, ``block``,
+``resume``, ``close``, ``done``); a move its state does not allow raises :class:`IllegalMove`, a
+programming error. :class:`FilingPrecedence` says whether a release files over the one in place: the
+last chosen wins (BK4).
 """
 
 from __future__ import annotations
@@ -267,6 +268,40 @@ class Tunnel:
         self.rungs.append(RungEntry(rung, RungState.RUNNING, now))
         self.rung = rung
         self.state = TunnelState.RUNNING
+        self.updated_at = now
+
+    def leave_unfinished(self, now: int) -> None:
+        """Close the stay a stopped worker left open, as it stood (running), never done.
+
+        The rung runner calls it before it enters a rung again (its worker was killed inside the
+        rung) or climbs back to the scrape (a rescrape over an open later rung): the journey's times
+        then show a stay that never finished, not a rung done. A tunnel on no open stay is left alone.
+
+        Args:
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is neither queued nor running.
+        """
+        self._require("leave", TunnelState.QUEUED, TunnelState.RUNNING)
+        self._leave(None, now)
+
+    def pass_rung(self, now: int) -> None:
+        """Leave the rung the tunnel is on, done: it stays running, on that rung, until it enters the next.
+
+        The rung runner persists the exit of each rung apart from the entry of the next, so a worker
+        stopped between the two resumes at the next rung rather than running this one again.
+
+        Args:
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is not running, or is on no open stay.
+        """
+        self._require("pass", TunnelState.RUNNING)
+        if not self.rungs or self.rungs[-1].left_at is not None:
+            raise IllegalMove(f"pass of tunnel {self.id} refused: it is on no rung")
+        self._leave(RungState.DONE, now)
         self.updated_at = now
 
     def block(self, reason: BlockReason, details: BlockDetails, now: int) -> None:

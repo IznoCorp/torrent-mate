@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.sheets import MediaSheets
+    from personalscraper.app.tunnels.service import TunnelService
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,17 @@ class AcquisitionServices:
 
 
 @dataclass(frozen=True)
+class TunnelServices:
+    """The tunnels' services (K4b DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
+
+    Attributes:
+        tunnels: Start, resume, requeue, rescrape and abandon a tunnel.
+    """
+
+    tunnels: TunnelService
+
+
+@dataclass(frozen=True)
 class AppServices:
     """The application services of one process.
 
@@ -98,6 +110,7 @@ class AppServices:
         sign_in_notifier: The Plex sign-in notifier, whose pending pushes ``close`` drains.
         idempotency: The v1 writes' idempotency keys and their first answers.
         acquisition: The acquisition's services (K3).
+        tunnels: The tunnels' services (K4b).
         owned_providers: The provider registry these services built for themselves, closed
             with them; ``None`` when the process handed its own over, which its owner closes.
     """
@@ -120,6 +133,7 @@ class AppServices:
     runs: RunService
     idempotency: IdempotencyService
     acquisition: AcquisitionServices
+    tunnels: TunnelServices
     owned_providers: LazyProviders | None = None
     sign_in_notifier: SignInNotifier | None = None
 

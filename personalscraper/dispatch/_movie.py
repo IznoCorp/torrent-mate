@@ -60,6 +60,8 @@ def dispatch_movie(
     dispatcher: Dispatcher,
     movie_dir: Path,
     category_id: str,
+    *,
+    disk_lock: bool = False,
 ) -> DispatchResult:
     """Dispatch a movie: replace if exists, move to best disk if new.
 
@@ -76,10 +78,13 @@ def dispatch_movie(
         movie_dir: Source movie directory.
         category_id: Category ID (e.g. ``"movies"``) from the classifier.
 
+        disk_lock: Hold the destination disk's dispatch lock (a tunnel's dispatch); the batch's
+            default takes none.
+
     Returns:
         DispatchResult with operation details.
     """
-    return _dispatch_item(dispatcher, movie_dir, category_id, _MOVIE_SPEC)
+    return _dispatch_item(dispatcher, movie_dir, category_id, _MOVIE_SPEC, disk_lock=disk_lock)
 
 
 def _is_skipped_for_illegal_names(

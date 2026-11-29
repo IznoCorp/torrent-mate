@@ -1,0 +1,536 @@
+"""Unit tests for the rung runner, :func:`run_tunnel` (K4b P7, DESIGN § 2.2, § 2.7).
+
+A fake staging and fake kernels: the runner climbs the rungs in order, each persisted on entry and
+on exit, under the tunnel's lock; a kernel that raises blocks the tunnel ``step_error`` with its
+rung named; a resumed tunnel starts at its persisted rung, never back at ingest.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import TunnelAction
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    Resumes,
+    Rung,
+    RungState,
+    Tunnel,
+    TunnelId,
+    TunnelState,
+)
+from personalscraper.app.tunnels.repository import TunnelRepository
+from personalscraper.app.tunnels.steps import RungKernel, TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.lock import acquire_tunnel_lock, any_tunnel_active, release_tunnel_lock, tunnel_locks_dir_for
+
+#: The rungs a P7 tunnel climbs: every one but Plex, which has no kernel before P14.
+_ENGINE_RUNGS = [rung for rung in Rung if rung is not Rung.PLEX]
+
+
+class _Clock:
+    """A clock that ticks one second at each read."""
+
+    def __init__(self) -> None:
+        """Start at epoch 1000."""
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        """Read it, then move it on.
+
+        Returns:
+            The epoch.
+        """
+        self.now += 1
+        return self.now
+
+
+class _Kernels:
+    """Fake kernels over a fake staging: each moves the medium into a folder named after its rung.
+
+    Attributes:
+        calls: The rungs run, in order, with the medium each was handed.
+        seen: What the store held for the tunnel while each kernel ran: its rung and that stay's state.
+        locked: Whether a tunnel lock was live while each kernel ran.
+        raises_on: The rung whose kernel raises, if any.
+    """
+
+    def __init__(self, repository: TunnelRepository, staging: Path, data_dir: Path) -> None:
+        """Record nothing yet.
+
+        Args:
+            repository: The store the kernels read the tunnel back from.
+            staging: The fake staging root.
+            data_dir: The data directory the tunnel locks live under.
+        """
+        self.calls: list[tuple[Rung, Path | None]] = []
+        self.seen: list[tuple[Rung | None, RungState]] = []
+        self.locked: list[bool] = []
+        self.raises_on: Rung | None = None
+        self._repository = repository
+        self._staging = staging
+        self._data_dir = data_dir
+
+    def kernel(self, rung: Rung) -> RungKernel:
+        """The fake kernel of one rung.
+
+        Args:
+            rung: The rung.
+
+        Returns:
+            A kernel that records its call and moves the medium to ``<staging>/<rung>``.
+        """
+
+        def run(tunnel: Tunnel, medium: Path | None) -> Path | None:
+            stored = self._repository.get(tunnel.id)
+            assert stored is not None
+            self.seen.append((stored.rung, stored.rungs[-1].state))
+            self.locked.append(any_tunnel_active(tunnel_locks_dir_for(self._data_dir)))
+            self.calls.append((rung, medium))
+            if rung is self.raises_on:
+                raise RuntimeError(f"the {rung} kernel broke")
+            moved = self._staging / rung.value
+            moved.mkdir(parents=True, exist_ok=True)
+            return moved
+
+        return run
+
+    def all(self) -> dict[Rung, RungKernel]:
+        """Every engine rung's fake kernel; none for Plex.
+
+        Returns:
+            The kernels by rung.
+        """
+        return {rung: self.kernel(rung) for rung in _ENGINE_RUNGS}
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[AppStore]:
+    """A fresh ``app.db`` on ``tmp_path``.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The store.
+    """
+    app_store = AppStore(tmp_path / "app.db")
+    try:
+        yield app_store
+    finally:
+        app_store.close()
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path) -> Path:
+    """The data directory the locks live under.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Returns:
+        ``<tmp>/data``, created.
+    """
+    path = tmp_path / "data"
+    path.mkdir()
+    return path
+
+
+@pytest.fixture
+def kernels(store: AppStore, tmp_path: Path, data_dir: Path) -> _Kernels:
+    """The fake kernels over a fake staging.
+
+    Args:
+        store: The store.
+        tmp_path: The test's temporary directory.
+        data_dir: The data directory.
+
+    Returns:
+        The fakes.
+    """
+    return _Kernels(store.tunnels, tmp_path / "staging", data_dir)
+
+
+def _queued(store: AppStore, tunnel_id: str = "tunnel-1") -> Tunnel:
+    """Store a tunnel queued for its first rung, as an arrival opens it.
+
+    Args:
+        store: The store.
+        tunnel_id: Its id.
+
+    Returns:
+        The stored tunnel.
+    """
+    tunnel = Tunnel(id=TunnelId(tunnel_id), created_at=900, updated_at=900, info_hash="a" * 40)
+    store.tunnels.save(tunnel)
+    return tunnel
+
+
+def _context(store: AppStore, kernels: _Kernels, data_dir: Path) -> TunnelRunContext:
+    """The runner's context over the test's store, fakes and clock.
+
+    Args:
+        store: The store.
+        kernels: The fake kernels.
+        data_dir: The data directory.
+
+    Returns:
+        The context.
+    """
+    return TunnelRunContext(tunnels=store.tunnels, kernels=kernels.all(), data_dir=data_dir, clock=_Clock())
+
+
+def _read(store: AppStore, tunnel_id: str = "tunnel-1") -> Tunnel:
+    """Read a tunnel back.
+
+    Args:
+        store: The store.
+        tunnel_id: Its id.
+
+    Returns:
+        The tunnel.
+    """
+    tunnel = store.tunnels.get(TunnelId(tunnel_id))
+    assert tunnel is not None
+    return tunnel
+
+
+class TestTheClimb:
+    """A tunnel runs its rungs in order, each persisted, and ends done."""
+
+    def test_the_rungs_run_in_order_each_persisted(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path, tmp_path: Path
+    ) -> None:
+        """Every engine rung once, in order; each stay saved running before its kernel, done after."""
+        _queued(store)
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+
+        assert outcome is TunnelRunOutcome.DONE
+        assert [rung for rung, _ in kernels.calls] == _ENGINE_RUNGS
+        assert kernels.seen == [(rung, RungState.RUNNING) for rung in _ENGINE_RUNGS]
+        tunnel = _read(store)
+        assert tunnel.state is TunnelState.DONE
+        assert [(entry.rung, entry.state) for entry in tunnel.rungs] == [
+            (rung, RungState.DONE) for rung in _ENGINE_RUNGS
+        ]
+        assert all(entry.left_at is not None for entry in tunnel.rungs)
+
+    def test_each_rung_is_handed_the_medium_the_one_before_left(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path, tmp_path: Path
+    ) -> None:
+        """The medium moves between rungs (ingest, sort, a rename): each kernel gets where the last put it."""
+        _queued(store)
+
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+
+        staging = tmp_path / "staging"
+        handed = [medium for _, medium in kernels.calls]
+        assert handed == [None, *(staging / rung.value for rung in _ENGINE_RUNGS[:-1])]
+        assert _read(store).staging_path == str(staging / Rung.DISPATCH.value)
+
+    def test_the_tunnel_lock_is_held_for_the_run_and_released_after(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """Every kernel runs under a live tunnel lock (``pipeline.lock`` backs off); none is left after."""
+        _queued(store)
+
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+
+        assert kernels.locked == [True] * len(_ENGINE_RUNGS)
+        assert not any_tunnel_active(tunnel_locks_dir_for(data_dir))
+
+    def test_a_tunnel_already_locked_runs_nothing(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
+        """Its lock held by a live process: no kernel runs, the tunnel is left as it was."""
+        _queued(store)
+        held = acquire_tunnel_lock(Path("tunnel-1"), data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+        assert held is not None
+        try:
+            outcome = run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+        finally:
+            release_tunnel_lock(held)
+
+        assert outcome is TunnelRunOutcome.LOCKED
+        assert kernels.calls == []
+        assert _read(store).state is TunnelState.QUEUED
+
+    def test_an_ended_tunnel_runs_nothing(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
+        """A tunnel already done (or closed) is not run again: no kernel, nothing written."""
+        tunnel = _queued(store)
+        tunnel.done(950)
+        store.tunnels.save(tunnel)
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+
+        assert outcome is TunnelRunOutcome.IDLE
+        assert kernels.calls == []
+
+    def test_an_unknown_tunnel_runs_nothing(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
+        """No such tunnel: nothing to run."""
+        assert run_tunnel(TunnelId("nobody"), _context(store, kernels, data_dir)) is TunnelRunOutcome.IDLE
+        assert kernels.calls == []
+
+
+class TestAStepError:
+    """A kernel's exception blocks the tunnel on its rung, ``step_error``, its step named."""
+
+    def test_a_kernel_raising_blocks_step_error_with_its_rung_named(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """The scrape kernel raises: the tunnel is blocked ``step_error`` on scrape, by hand; nothing after ran."""
+        _queued(store)
+        kernels.raises_on = Rung.SCRAPE
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+
+        assert outcome is TunnelRunOutcome.BLOCKED
+        assert [rung for rung, _ in kernels.calls] == [Rung.INGEST, Rung.SORT, Rung.CLEAN, Rung.SCRAPE]
+        tunnel = _read(store)
+        assert tunnel.state is TunnelState.BLOCKED
+        assert tunnel.block_reason is BlockReason.STEP_ERROR
+        assert tunnel.failed_step is Rung.SCRAPE
+        assert tunnel.resumes is Resumes.HAND
+        assert tunnel.rung is Rung.SCRAPE
+        assert tunnel.rungs[-1].state is RungState.BLOCKED
+        assert "the scrape kernel broke" in str(tunnel.block_details["error"])
+        assert not any_tunnel_active(tunnel_locks_dir_for(data_dir)), "a blocked run left its lock behind"
+
+
+class TestAResume:
+    """A resumed tunnel climbs on from its persisted rung."""
+
+    def test_a_resume_starts_at_the_persisted_rung_not_at_ingest(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path, tmp_path: Path
+    ) -> None:
+        """Blocked on scrape, then resumed: the run starts at scrape, with the medium where it was left."""
+        _queued(store)
+        kernels.raises_on = Rung.SCRAPE
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+        tunnel = _read(store)
+        tunnel.resume(2000)
+        store.tunnels.save(tunnel)
+        kernels.calls.clear()
+        kernels.raises_on = None
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir), action=TunnelAction.RESUME)
+
+        assert outcome is TunnelRunOutcome.DONE
+        assert [rung for rung, _ in kernels.calls] == _ENGINE_RUNGS[_ENGINE_RUNGS.index(Rung.SCRAPE) :]
+        assert kernels.calls[0][1] == tmp_path / "staging" / Rung.CLEAN.value
+        assert _read(store).state is TunnelState.DONE
+
+    def test_an_interrupted_run_resumes_at_the_rung_it_was_on(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """A worker killed inside verify left the tunnel running on verify: the next run reruns verify."""
+        tunnel = _queued(store)
+        for at, rung in enumerate(_ENGINE_RUNGS[: _ENGINE_RUNGS.index(Rung.VERIFY) + 1]):
+            tunnel.advance(rung, 1000 + at)
+        store.tunnels.save(tunnel)
+
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+
+        assert [rung for rung, _ in kernels.calls] == [Rung.VERIFY, Rung.TRAILERS, Rung.DISPATCH]
+
+    def test_a_rung_left_done_before_the_interruption_is_not_rerun(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """A worker killed between a rung's exit and the next entry: the next run starts at the next rung."""
+        tunnel = _queued(store)
+        tunnel.advance(Rung.INGEST, 1000)
+        tunnel.pass_rung(1001)
+        store.tunnels.save(tunnel)
+
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+
+        assert [rung for rung, _ in kernels.calls] == _ENGINE_RUNGS[1:]
+
+    def test_a_rescrape_starts_back_at_the_scrape(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
+        """A tunnel blocked on verify, rescraped: the run starts at scrape, not at verify."""
+        _queued(store)
+        kernels.raises_on = Rung.VERIFY
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+        tunnel = _read(store)
+        tunnel.resume(2000)
+        store.tunnels.save(tunnel)
+        kernels.calls.clear()
+        kernels.raises_on = None
+
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir), action=TunnelAction.RESCRAPE)
+
+        assert [rung for rung, _ in kernels.calls] == _ENGINE_RUNGS[_ENGINE_RUNGS.index(Rung.SCRAPE) :]
+
+    def test_a_rescrape_queued_behind_a_run_that_blocked_still_rescrapes(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """Asked while a start ran, the rescrape finds the tunnel blocked: it lifts the block and climbs from scrape."""
+        _queued(store)
+        kernels.raises_on = Rung.VERIFY
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+        kernels.calls.clear()
+        kernels.raises_on = None
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir), action=TunnelAction.RESCRAPE)
+
+        assert outcome is TunnelRunOutcome.DONE
+        assert [rung for rung, _ in kernels.calls] == _ENGINE_RUNGS[_ENGINE_RUNGS.index(Rung.SCRAPE) :]
+        tunnel = _read(store)
+        assert [block.reason for block in tunnel.blocks] == [BlockReason.STEP_ERROR]
+
+    def test_a_resume_finding_the_tunnel_blocked_runs_nothing(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """Only a rescrape lifts a block at run time: a resume is the lift watch's, asked once it lifted."""
+        _queued(store)
+        kernels.raises_on = Rung.VERIFY
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+        kernels.calls.clear()
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir), action=TunnelAction.RESUME)
+
+        assert outcome is TunnelRunOutcome.IDLE
+        assert kernels.calls == []
+
+    def test_an_interrupted_stay_is_not_recorded_done(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
+        """The stay a killed worker left open is closed as it stood, running, before the rung is entered again."""
+        tunnel = _queued(store)
+        tunnel.advance(Rung.INGEST, 1000)
+        store.tunnels.save(tunnel)
+
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+
+        first, again = _read(store).rungs[:2]
+        assert (first.rung, first.state, first.left_at is not None) == (Rung.INGEST, RungState.RUNNING, True)
+        assert (again.rung, again.state) == (Rung.INGEST, RungState.DONE)
+
+    def test_a_rescrape_from_a_later_open_rung_does_not_record_it_done(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """Left open on verify, rescraped: the verify stay is closed unfinished, not done."""
+        tunnel = _queued(store)
+        tunnel.advance(Rung.VERIFY, 1000)
+        store.tunnels.save(tunnel)
+
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir), action=TunnelAction.RESCRAPE)
+
+        verify, scrape = _read(store).rungs[:2]
+        assert (verify.rung, verify.state) == (Rung.VERIFY, RungState.RUNNING)
+        assert (scrape.rung, scrape.state) == (Rung.SCRAPE, RungState.DONE)
+
+
+class _RecordingStore:
+    """The tunnel store, recording what each save wrote: the rung and the state of each stay.
+
+    Attributes:
+        saved: Per save, the ``(rung, state, left)`` of every stay.
+    """
+
+    def __init__(self, inner: TunnelRepository) -> None:
+        """Wrap the real repository.
+
+        Args:
+            inner: The repository written through.
+        """
+        self.saved: list[list[tuple[Rung, RungState, bool]]] = []
+        self._inner = inner
+
+    def get(self, tunnel_id: TunnelId) -> Tunnel | None:
+        """Read through.
+
+        Args:
+            tunnel_id: The tunnel.
+
+        Returns:
+            The tunnel, or ``None``.
+        """
+        return self._inner.get(tunnel_id)
+
+    def save(self, tunnel: Tunnel) -> None:
+        """Record the stays, then write through.
+
+        Args:
+            tunnel: The tunnel.
+        """
+        self.saved.append([(entry.rung, entry.state, entry.left_at is not None) for entry in tunnel.rungs])
+        self._inner.save(tunnel)
+
+
+def test_each_rung_is_saved_done_before_the_next_is_entered(store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
+    """A save of every rung's exit of its own: a worker killed before the next entry does not run it again."""
+    _queued(store)
+    recording = _RecordingStore(store.tunnels)
+    context = TunnelRunContext(tunnels=recording, kernels=kernels.all(), data_dir=data_dir, clock=_Clock())
+
+    run_tunnel(TunnelId("tunnel-1"), context)
+
+    exits = [stays for stays in recording.saved if stays and stays[-1][1:] == (RungState.DONE, True)]
+    for rung in _ENGINE_RUNGS:
+        assert any(len(stays) == _ENGINE_RUNGS.index(rung) + 1 and stays[-1][0] is rung for stays in exits), (
+            f"no save left {rung} done before the next rung was entered"
+        )
+
+
+class TestTwoTunnelsOnOneMedium:
+    """Two tunnels whose media share one folder (two episodes of one show) never work on it at once (§ 2.3)."""
+
+    def test_a_second_tunnel_waits_while_the_first_works_on_their_folder(
+        self, store: AppStore, data_dir: Path, tmp_path: Path
+    ) -> None:
+        """B's sort lands in the folder A is cleaning: B stops LOCKED after its sort, no later rung of it runs."""
+        show = tmp_path / "staging" / "002-TVSHOWS" / "Show"
+        show.mkdir(parents=True)
+        ran: list[tuple[str, Rung]] = []
+        inner: list[TunnelRunOutcome] = []
+
+        def kernel_of(rung: Rung) -> RungKernel:
+            def run(tunnel: Tunnel, medium: Path | None) -> Path | None:
+                ran.append((tunnel.id, rung))
+                if tunnel.id == "tunnel-a" and rung is Rung.CLEAN:
+                    # While A works on the show's folder, B climbs: its sort files its episode there too.
+                    inner.append(run_tunnel(TunnelId("tunnel-b"), context))
+                return show if rung is Rung.SORT else None
+
+            return run
+
+        context = TunnelRunContext(
+            tunnels=store.tunnels,
+            kernels={rung: kernel_of(rung) for rung in _ENGINE_RUNGS},
+            data_dir=data_dir,
+            clock=_Clock(),
+        )
+        _queued(store, "tunnel-a")
+        store.tunnels.save(Tunnel(id=TunnelId("tunnel-b"), created_at=900, updated_at=900, info_hash="b" * 40))
+
+        assert run_tunnel(TunnelId("tunnel-a"), context) is TunnelRunOutcome.DONE
+
+        assert inner == [TunnelRunOutcome.LOCKED]
+        assert [rung for tunnel_id, rung in ran if tunnel_id == "tunnel-b"] == [Rung.INGEST, Rung.SORT]
+        b = _read(store, "tunnel-b")
+        assert (b.state, b.rung, b.rungs[-1].state) == (TunnelState.RUNNING, Rung.SORT, RungState.DONE)
+        assert b.staging_path == str(show)
+
+    def test_the_waiting_tunnel_climbs_on_once_the_folder_is_free(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path, tmp_path: Path
+    ) -> None:
+        """Its folder held: nothing runs; released: the next run starts at the rung after its sort."""
+        show = tmp_path / "staging" / "002-TVSHOWS" / "Show"
+        show.mkdir(parents=True)
+        tunnel = _queued(store)
+        tunnel.advance(Rung.SORT, 1000)
+        tunnel.staging_path = str(show)
+        tunnel.pass_rung(1001)
+        store.tunnels.save(tunnel)
+        held = acquire_tunnel_lock(show, data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+        assert held is not None
+        try:
+            assert run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir)) is TunnelRunOutcome.LOCKED
+            assert kernels.calls == []
+        finally:
+            release_tunnel_lock(held)
+
+        assert run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir)) is TunnelRunOutcome.DONE
+        assert kernels.calls[0] == (Rung.CLEAN, show)
+        assert not any_tunnel_active(tunnel_locks_dir_for(data_dir)), "a medium lock was left behind"
