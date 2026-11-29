@@ -228,10 +228,16 @@ class TestDisabledActiveClient:
         real_from_services = Supervisor.from_services.__func__  # type: ignore[attr-defined]
 
         def spy(
-            cls: type[Supervisor], services: object, cfg: Config, launcher: object, *, watcher: object
+            cls: type[Supervisor],
+            services: object,
+            cfg: Config,
+            launcher: object,
+            *,
+            watcher: object,
+            torrent_client: object = None,
         ) -> Supervisor:
             watchers.append(watcher)
-            return real_from_services(cls, services, cfg, launcher, watcher=watcher)
+            return real_from_services(cls, services, cfg, launcher, watcher=watcher, torrent_client=torrent_client)
 
         def one_tick(self: Supervisor, should_stop: object, sleep: object = None) -> None:
             self.tick_admission()

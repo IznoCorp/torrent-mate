@@ -902,7 +902,7 @@ def test_the_media_id_is_v0s_for_a_decomposed_name_and_a_relative_path(
     """NFD names on macOS: the id is v0's ``media_id_for`` of the NFC path (constants computed from v0)."""
     acquisitions.add(_acquisition(1, ALICE))
     acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="b" * 40))
-    decomposed = unicodedata.normalize("NFD", "/staging/Séries/Amélie")
+    decomposed = unicodedata.normalize("NFD", "/staging/Séries/Am\u00e9lie")
     repository.save(_tunnel("t-nfd", rung=Rung.SORT, state=TunnelState.RUNNING, staging_path=decomposed))
     repository.save(
         _tunnel(
@@ -1070,3 +1070,35 @@ def test_a_staged_torrent_no_tunnel_carries_reads_its_acquisition(
     assert [stage.at for stage in asked.ladder[:3]] == [10, 20, 30]
     assert direct.requesters == (CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),)
     assert not direct.dropped_by_hand
+
+
+def test_a_staged_folder_its_tunnel_carries_under_another_spelling_is_one_card(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
+) -> None:
+    """The tunnel's path NFC and relative, the folder's NFD and absolute: one card each, the tunnel's (P12 review)."""
+    acquisitions.add(_acquisition(1, ALICE))
+    acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="b" * 40))
+    repository.save(
+        _tunnel(
+            "t-nfc",
+            rung=Rung.SORT,
+            state=TunnelState.RUNNING,
+            staging_path=unicodedata.normalize("NFC", "001-TV Shows/Am\u00e9lie"),
+        )
+    )
+    repository.save(
+        _tunnel(
+            "t-relative",
+            info_hash="b" * 40,
+            wanted_id=2,
+            rung=Rung.SORT,
+            state=TunnelState.RUNNING,
+            staging_path="001-TV Shows/Silo",
+        )
+    )
+    folders.held.append(StagedFolder(unicodedata.normalize("NFD", f"{STAGING_ROOT}/001-TV Shows/Am\u00e9lie")))
+    folders.held.append(StagedFolder(f"{STAGING_ROOT}/001-TV Shows/Silo"))
+
+    moving = reads.staging(_actor(OWNER, Right.ACQUISITION_SEE_OTHERS)).moving
+
+    assert sorted(card.journey_id or "folder" for card in moving) == ["t-nfc", "t-relative"]

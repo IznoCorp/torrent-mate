@@ -28,6 +28,11 @@ RUN_UID_ENV: Final = "PERSONALSCRAPER_RUN_UID"
 #: written, and the supervisor puts its request back in the queue.
 LOST_LOCK_EXIT: Final = 3
 
+#: The exit code of a tunnel worker whose rescrape found its tunnel ended (the run it was queued
+#: behind filed the medium): nothing ran, and the supervisor settles its request ``abandoned``, never
+#: ``success``.
+NOT_RUN_EXIT: Final = 4
+
 #: The worker's module, run with ``python -m``.
 WORKER_MODULE: Final = "personalscraper.app.supervisor.worker"
 

@@ -17,7 +17,7 @@ import pytest
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
-from personalscraper.app.supervisor.launcher import LOST_LOCK_EXIT
+from personalscraper.app.supervisor.launcher import LOST_LOCK_EXIT, NOT_RUN_EXIT
 from personalscraper.app.supervisor.model import RunKind, RunRequest, RunTrigger, TunnelAction, TunnelJob
 from personalscraper.app.tunnels.events import TunnelAdmitted, TunnelBlocked, TunnelDone, TunnelProgressed
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
@@ -268,6 +268,26 @@ def test_a_body_failing_mid_climb_blocks_its_tunnel_on_its_rung(store: AppStore,
     tunnel = store.tunnels.get(TunnelId("tunnel-1"))
     assert tunnel is not None
     assert (tunnel.state, tunnel.failed_step) == (TunnelState.BLOCKED, Rung.INGEST)
+
+
+def test_a_rescrape_of_a_tunnel_that_ended_exits_not_run(store: AppStore, test_config: Config) -> None:
+    """The start it was queued behind filed the medium: the rescrape runs nothing and exits ``NOT_RUN_EXIT``."""
+    request = _running_tunnel(store, TunnelAction.RESCRAPE)
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None
+    tunnel.advance(Rung.DISPATCH, 950)
+    tunnel.done(960)
+    store.tunnels.save(tunnel)
+    ran: list[Rung] = []
+
+    def kernel(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        ran.append(Rung.SCRAPE)
+        return medium
+
+    code = worker.tunnel_body(_opener({Rung.SCRAPE: kernel}))(test_config, None, request, store)  # type: ignore[arg-type]
+
+    assert code == NOT_RUN_EXIT
+    assert ran == []
 
 
 def test_the_tunnel_moves_go_out_on_the_streamed_bus(

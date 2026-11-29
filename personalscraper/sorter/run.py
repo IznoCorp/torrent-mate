@@ -10,6 +10,7 @@ explicit ``staging_dir`` parameter; when config is provided, ingest_dir is
 resolved via staging_path(config, find_ingest_dir(config)).
 """
 
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -226,6 +227,7 @@ def sort_one(
     *,
     event_bus: EventBus,
     provenance: "StagingProvenanceWriter | None" = None,
+    admit: Callable[[Path], bool] | None = None,
 ) -> SortResult:
     """Sort one item out of the ingest directory: the sort step's kernel for a tunnel.
 
@@ -240,6 +242,7 @@ def sort_one(
         dry_run: If True, simulate the move.
         event_bus: The bus the item's events go to.
         provenance: Optional advisory provenance writer, kept on the item's live folder.
+        admit: Judges the destination before anything moves (:meth:`Sorter.sort_item`).
 
     Returns:
         The item's sort result; a ``moved`` one's media folder is
@@ -255,7 +258,7 @@ def sort_one(
     assert_all_within_sandbox(config, staging_dir, item)
     sorter = Sorter(config=config, cleaner=NameCleaner(), dry_run=dry_run)
     event_bus.emit(ItemProgressed(step="sort", item=item.name, status="started"))
-    result = sorter.sort_item(item, staging_dir)
+    result = sorter.sort_item(item, staging_dir, admit=admit)
     _record_sort_terminal(StepReport(name="sort"), event_bus, result)
     if not dry_run and result.status == "moved":
         if provenance is not None:

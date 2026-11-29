@@ -38,6 +38,8 @@ from personalscraper.app.supervisor.model import (
     RunTrigger,
     Settlement,
 )
+from personalscraper.app.supervisor.sweeps import read_sweep
+from personalscraper.app.tunnels.model import TunnelId
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite._pragmas import apply_pragmas
@@ -303,10 +305,35 @@ def _follow(services: AppServices, config: Config, console: Console, uid: RunUid
             )
             return _EXIT_CODES[Settlement.ABANDONED]
         if request.state is RequestState.SETTLED and request.settlement is not None:
+            _print_sweep(services, config, console, uid)
             return _finish(console, config, request, request.settlement, steps, options)
         if not live:
             return _lease_lost(console, request)
         time.sleep(POLL_INTERVAL_S)
+
+
+def _print_sweep(services: AppServices, config: Config, console: Console, uid: RunUid) -> None:
+    """Print one line per tunnel the arrival sweep that answered the request opened (O-7 A).
+
+    With the tunnels on, a run asked is one sweep with no step to print: these lines are what it
+    did. A request no sweep answered (a batch run) prints nothing here.
+
+    Args:
+        services: The application services (the tunnels' release names).
+        config: The loaded configuration (the data directory the record is in).
+        console: Where it prints.
+        uid: The request.
+    """
+    opened = read_sweep(config.paths.data_dir, str(uid))
+    if opened is None:
+        return
+    if not opened:
+        console.print(t("cli_core.run.swept_none"), highlight=False)
+        return
+    for tunnel_id in opened:
+        tunnel = services.app_store.tunnels.get(TunnelId(tunnel_id))
+        release = tunnel.release_name if tunnel is not None and tunnel.release_name else tunnel_id
+        console.print(t("cli_core.run.tunnel_opened", tunnel=tunnel_id, release=release), highlight=False)
 
 
 def _lease_lost(console: Console, request: RunRequest) -> int:
