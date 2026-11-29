@@ -22,9 +22,10 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol, cast
 
 from personalscraper.app.tunnels.model import (
     FiledRelease,
@@ -374,7 +375,7 @@ class EngineKernels:
         verified = verify_one(_required(medium), self.settings, self.config, fix=False, event_bus=self.event_bus)
         if verified.status not in _DISPATCHABLE:
             raise RungRefused(f"verify {verified.status} at dispatch: {'; '.join(verified.errors)}")
-        precedence = self._precedence_for(tunnel)
+        precedence = self._precedence_for(tunnel, verified.media_type)
         reconcile = build_post_dispatch_reconcile_subscriber(self.event_bus, self.acquire)
         try:
             result = dispatch_one(
@@ -390,13 +391,9 @@ class EngineKernels:
                 raise RungSuperseded(result.winner)
             if result.action not in _FILED:
                 raise RungRefused(f"dispatch {result.action}: {result.reason}")
-            # Filed: the rung has passed. What runs after is logged when it raises, never a block —
-            # a resume at this rung would verify a medium no longer in the staging, for good.
-            if precedence is not None:
-                try:
-                    self._record_filing(tunnel, precedence, verified.media_type, result)
-                except Exception:  # the medium is filed: an unrecorded unit reads « older than anything »
-                    log.error("tunnel.filed_record_failed", tunnel_id=tunnel.id, exc_info=True)
+            # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
+            # when it raises, never a block — a resume at this rung would verify a medium no longer in
+            # the staging, for good.
             try:
                 maybe_run_post_dispatch_maintenance(self.config, [result], dry_run=False, event_bus=self.event_bus)
                 if reconcile is not None:
@@ -408,11 +405,15 @@ class EngineKernels:
                 reconcile.close()
         return None
 
-    def _precedence_for(self, tunnel: Tunnel) -> ReleasePrecedence | None:
+    def _precedence_for(self, tunnel: Tunnel, media_type: str) -> ReleasePrecedence | None:
         """The last chosen wins, bound to the tunnel's release, when it can be judged.
+
+        The rule records the tunnel's filing when the dispatch hands it the result, still under
+        the disk's lock.
 
         Args:
             tunnel: The tunnel.
+            media_type: The medium's type, as the verify read it.
 
         Returns:
             The bound rule; ``None`` without the records, or for a tunnel whose medium or choice date
@@ -420,7 +421,24 @@ class EngineKernels:
         """
         if self.filings is None or tunnel.media_key is None or tunnel.chosen_at is None:
             return None
-        return FilingPrecedence(self.filings).for_release(tunnel.media_key, tunnel.chosen_at)
+        bound = FilingPrecedence(self.filings).for_release(tunnel.media_key, tunnel.chosen_at)
+        return replace(bound, on_filed=partial(self._record_filed_soft, tunnel, bound, media_type))
+
+    def _record_filed_soft(
+        self, tunnel: Tunnel, precedence: ReleasePrecedence, media_type: str, result: object
+    ) -> None:
+        """Record the tunnel's filing, logged and never raised when it fails.
+
+        Args:
+            tunnel: The tunnel.
+            precedence: The rule its dispatch was handed.
+            media_type: The medium's type, as the verify read it.
+            result: The filed dispatch's result.
+        """
+        try:
+            self._record_filing(tunnel, precedence, media_type, cast("DispatchResult", result))
+        except Exception:  # the medium is filed: an unrecorded unit reads « older than anything »
+            log.error("tunnel.filed_record_failed", tunnel_id=tunnel.id, exc_info=True)
 
     def _record_filing(
         self, tunnel: Tunnel, precedence: ReleasePrecedence, media_type: str, result: DispatchResult

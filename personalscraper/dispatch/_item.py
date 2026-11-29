@@ -365,6 +365,9 @@ def _classify_merge_impact(source: Path, dest: Path) -> MergeImpact:
     return "metadata-refresh" if sidecar_rewritten else "add-only"
 
 
+#: The actions of a dispatch that filed its medium, whose records a filing precedence is handed.
+_FILED_ACTIONS = frozenset({"moved", "replaced", "merged"})
+
 #: Where a show's episodes a later choice holds wait while the rest of it is merged: a hidden sibling of
 #: the staged show (every step skips a dot folder), so the merge never sees them.
 _KEPT_NEWER_PREFIX = ".kept-newer-"
@@ -640,7 +643,8 @@ def _dispatch_item(
         spec: Per-family :class:`DispatchSpec` selecting replace vs merge.
         disk_lock: Hold the destination disk's :func:`~personalscraper.lock.dispatch_disk_lock`
             from the moment the disk is known (past the dry-run preview) until the item's
-            index write, outbox publish and emit are done. A tunnel worker hands it, since
+            index write, outbox publish and emit are done — and, with a precedence, until the
+            filing is recorded (:meth:`FilingPrecedencePort.filed`). A tunnel worker hands it, since
             several file at once; the batch never does — it runs alone under
             ``pipeline.lock``, and its path stays as it was.
         precedence: The last chosen wins (K4b DESIGN § 2.8), bound to the release being filed — a
@@ -660,7 +664,12 @@ def _dispatch_item(
             def hold_disk(disk_id: str) -> None:
                 held.enter_context(dispatch_disk_lock(disk_id, data_dir))
 
-        return _dispatch_item_holding(dispatcher, src, category_id, spec, hold_disk, precedence)
+        result = _dispatch_item_holding(dispatcher, src, category_id, spec, hold_disk, precedence)
+        if precedence is not None and not dispatcher.dry_run and result.action in _FILED_ACTIONS:
+            # Recorded before the disk lock is released: a later dispatch of the same medium
+            # waiting on it asks the precedence once this filing's record is in place.
+            precedence.filed(result)
+        return result
 
 
 def _dispatch_item_holding(

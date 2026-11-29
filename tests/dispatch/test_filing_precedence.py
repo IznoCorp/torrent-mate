@@ -12,8 +12,11 @@ from __future__ import annotations
 
 import logging
 import shutil
+import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -24,7 +27,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import Event, EventBus
-from personalscraper.dispatch import _transfer
+from personalscraper.dispatch import _item, _transfer
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
@@ -194,6 +197,7 @@ def _dispatch(
     *,
     dry_run: bool = False,
     events: list[Event] | None = None,
+    disk_lock: bool = False,
 ) -> DispatchResult:
     """Dispatch *source* with *precedence* through the dispatcher's entry point for its family.
 
@@ -204,6 +208,7 @@ def _dispatch(
         precedence: The bound rule, or ``None`` for today's path.
         dry_run: Preview only.
         events: Where the bus's events are collected, if anywhere.
+        disk_lock: Hold the destination disk's dispatch lock, as a tunnel's dispatch does.
 
     Returns:
         The dispatch result.
@@ -217,8 +222,8 @@ def _dispatch(
     dispatcher = Dispatcher(config, Settings(), index, event_bus=bus, dry_run=dry_run)
     try:
         if category == CID.MOVIES:
-            return dispatcher.dispatch_movie(source, category, precedence=precedence)
-        return dispatcher.dispatch_tvshow(source, category, precedence=precedence)
+            return dispatcher.dispatch_movie(source, category, disk_lock=disk_lock, precedence=precedence)
+        return dispatcher.dispatch_tvshow(source, category, disk_lock=disk_lock, precedence=precedence)
     finally:
         index.close()
 
@@ -557,34 +562,58 @@ def test_an_aside_a_stopped_worker_left_goes_back_into_a_superseded_pack(
 def test_a_later_choice_filed_while_the_dispatch_waited_for_the_disk_wins(
     config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A newer film is recorded while this dispatch waits for the disk's lock: asked again under it, superseded."""
+    """B, chosen later, files and records under the real disk lock while A, chosen earlier, waits: A is superseded.
+
+    A asks the precedence before the lock (nothing recorded yet), then waits; B's record trails its
+    filing by a moment, so a lock released before the record lets A in first and A files over B.
+    """
     name = "Dune (2021)"
-    in_place = _on_disk(config, disk, CID.MOVIES, name, {"Dune (2021).mkv": b"newer"})
-    source = _folder(tmp_path / "staging", name, {"Dune (2021).mkv": b"incoming"})
+    in_place = _on_disk(config, disk, CID.MOVIES, name, {"Dune (2021).mkv": b"before-both"})
+    staged_b = _folder(tmp_path / "staging-b", name, {"Dune (2021).mkv": b"newer"})
+    staged_a = _folder(tmp_path / "staging-a", name, {"Dune (2021).mkv": b"older"})
     records = _Records()
+    b_holds, a_waits = threading.Event(), threading.Event()
+
+    def _record_b(result: object) -> None:
+        time.sleep(0.3)
+        records.add(
+            FiledRelease(FilingUnit(_FILM), TunnelId("t-b"), "b" * 40, "Dune.2021.2160p.WEB", chosen_at=200, filed_at=1)
+        )
+
+    real_lock = _item.dispatch_disk_lock
 
     @contextmanager
     def _lock(disk_id: str, data_dir: Path) -> Iterator[None]:
-        # The other tunnel files and records while this one waits.
-        records.add(_in_place(FilingUnit(_FILM), "Dune.2021.2160p.WEB", chosen_at=200))
-        yield
+        if threading.current_thread().name == "tunnel-a":
+            a_waits.set()
+        with real_lock(disk_id, data_dir):
+            if threading.current_thread().name == "tunnel-b":
+                b_holds.set()
+                assert a_waits.wait(5)
+            yield
 
     monkeypatch.setattr("personalscraper.dispatch._item.dispatch_disk_lock", _lock)
-    db_path = config.indexer.db_path
-    assert db_path is not None
-    index = MediaIndex(db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(config, Settings(), index, event_bus=EventBus())
-    try:
-        result = dispatcher.dispatch_movie(
-            source, CID.MOVIES, disk_lock=True, precedence=FilingPrecedence(records).for_release(_FILM, 100)
-        )
-    finally:
-        index.close()
+    results: dict[str, DispatchResult] = {}
 
-    assert result.action == "superseded"
-    assert result.winner == "Dune.2021.2160p.WEB"
+    def _tunnel(label: str, source: Path, precedence: ReleasePrecedence) -> threading.Thread:
+        def _run() -> None:
+            results[label] = _dispatch(config, source, CID.MOVIES, precedence, disk_lock=True)
+
+        return threading.Thread(target=_run, name=f"tunnel-{label}")
+
+    tunnel_b = _tunnel("b", staged_b, replace(FilingPrecedence(records).for_release(_FILM, 200), on_filed=_record_b))
+    tunnel_a = _tunnel("a", staged_a, FilingPrecedence(records).for_release(_FILM, 100))
+    tunnel_b.start()
+    assert b_holds.wait(5)
+    tunnel_a.start()
+    tunnel_b.join(10)
+    tunnel_a.join(10)
+
+    assert results["b"].action == "replaced"
+    assert results["a"].action == "superseded"
+    assert results["a"].winner == "Dune.2021.2160p.WEB"
     assert (in_place / "Dune (2021).mkv").read_bytes() == b"newer"
-    assert (source / "Dune (2021).mkv").read_bytes() == b"incoming"
+    assert (staged_a / "Dune (2021).mkv").read_bytes() == b"older"
 
 
 # ---------------------------------------------------------------------------

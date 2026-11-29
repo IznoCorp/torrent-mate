@@ -13,6 +13,7 @@ the port the dispatch is handed (``dispatch._types.FilingPrecedencePort``).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import NewType, Protocol
@@ -514,11 +515,14 @@ class ReleasePrecedence:
         precedence: The rule over the records of what is in place.
         media_key: The incoming medium's ``AcquisitionKey`` wire form.
         chosen_at: The incoming release's choice date.
+        on_filed: Records what the dispatch filed, called under the disk's lock (the tunnel
+            kernel's); ``None`` records nothing.
     """
 
     precedence: FilingPrecedence
     media_key: str
     chosen_at: int
+    on_filed: Callable[[object], None] | None = None
 
     def held_by(self, season: int | None, episode: int | None) -> str | None:
         """Name the release a later choice holds a unit with.
@@ -533,3 +537,12 @@ class ReleasePrecedence:
         """
         in_place = self.precedence.newer_in_place(FilingUnit(self.media_key, season, episode), self.chosen_at)
         return None if in_place is None else in_place.release_name
+
+    def filed(self, result: object) -> None:
+        """Hand what the dispatch filed to :attr:`on_filed`, under the disk's lock.
+
+        Args:
+            result: The filed dispatch's result.
+        """
+        if self.on_filed is not None:
+            self.on_filed(result)

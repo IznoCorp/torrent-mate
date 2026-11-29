@@ -68,3 +68,14 @@ class FilingPrecedencePort(Protocol):
             ``None`` when the one being filed goes over it.
         """
         ...
+
+    def filed(self, result: DispatchResult) -> None:
+        """Record what the dispatch filed, while it still holds the destination disk's lock.
+
+        The next dispatch of the same medium waits on that lock, then asks :meth:`held_by`: the
+        record is in place before it reads. Never raises: the medium is filed whatever it does.
+
+        Args:
+            result: The filed dispatch's result (``moved``, ``replaced`` or ``merged``).
+        """
+        ...

@@ -491,6 +491,8 @@ def _filing(
 ) -> tuple[list[object], _Dispatched]:
     """Fake the dispatch kernel's steps, the dispatch answering *result*, its precedence kept.
 
+    A filed result is handed to the precedence, as the real dispatch hands it under the disk lock.
+
     Args:
         monkeypatch: The test's monkeypatch.
         result: What the dispatch answers.
@@ -509,6 +511,8 @@ def _filing(
         verified: VerifyResult, *args: object, precedence: object = None, **kwargs: object
     ) -> DispatchResult:
         handed.append(precedence)
+        if isinstance(precedence, ReleasePrecedence) and result.action in {"moved", "replaced", "merged"}:
+            precedence.filed(result)  # as the dispatch does, under the disk lock
         return result
 
     monkeypatch.setattr("personalscraper.verify.run.verify_one", _verify_one)
