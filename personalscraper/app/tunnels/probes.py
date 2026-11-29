@@ -1,0 +1,171 @@
+"""The engine's lift probes: what the lift watch reads of the world, once per cause per cycle (K4b P9).
+
+:class:`EngineLiftProbes` answers :class:`~personalscraper.app.tunnels.lifts.LiftProbes` over the
+supervisor's own torrent client and provider registry, the mount table and the disks:
+
+- the client answers when it lists its hashes; the ratios are one ``get_by_hashes`` call;
+- a metadata provider answers when one search of it returns — a provider whose circuit is open in
+  this process refuses at once, so a dead provider costs one timeout per circuit cooldown;
+- a volume is mounted per ``is_mounted`` (``core/sqlite/_fs_probe.py``);
+- the room is the ingest directory's free bytes and each library disk's free GB, an unmounted disk
+  at ``0``, with the disks each category may be filed on.
+
+No rung blocks on a tracker or on Plex yet (the Plex rung is P14): those probes answer « not
+lifted », so such a block waits for its own probe rather than resuming blind.
+"""
+
+from __future__ import annotations
+
+import shutil
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Final
+
+from personalscraper.app.tunnels.lifts import SpaceReading
+from personalscraper.app.tunnels.model import BlockReason
+from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.api.torrent.qbittorrent import QBitClient
+    from personalscraper.api.torrent.transmission import TransmissionClient
+    from personalscraper.conf.models.config import Config
+
+__all__ = ["EngineLiftProbes"]
+
+log = get_logger("app.tunnels.probes")
+
+#: The title one search of a provider asks, to see it answer.
+PROBE_TITLE: Final = "Inception"
+
+
+class EngineLiftProbes:
+    """The lift probes over the supervisor's client, registry, mount table and disks."""
+
+    def __init__(
+        self,
+        config: Config,
+        *,
+        torrent_client: QBitClient | TransmissionClient | None,
+        registry: ProviderRegistry | None,
+        mounted: Callable[[str], bool] = is_mounted,
+    ) -> None:
+        """Hold what the probes read.
+
+        Args:
+            config: Loaded configuration (the staging, the disks).
+            torrent_client: The supervisor's torrent client; ``None`` when none was built.
+            registry: The supervisor's provider registry; ``None`` when none was built.
+            mounted: Whether a volume is mounted.
+        """
+        self._config = config
+        self._client = torrent_client
+        self._registry = registry
+        self._mounted = mounted
+
+    def answering(self, reason: BlockReason, subject: str | None) -> bool:
+        """Say whether a service answers.
+
+        Args:
+            reason: The cause, naming the kind of service.
+            subject: Which provider, for ``provider_unreachable``.
+
+        Returns:
+            Whether it answers; ``False`` for a service with no probe yet (a tracker, Plex).
+        """
+        from personalscraper.api.torrent._errors import TorrentClientError  # noqa: PLC0415
+
+        if reason is BlockReason.CLIENT_UNREACHABLE:
+            if self._client is None:
+                return False
+            try:
+                self._client.get_all_hashes()
+            except TorrentClientError:
+                return False
+            return True
+        if reason is BlockReason.PROVIDER_UNREACHABLE and subject is not None:
+            return self._provider_answers(subject)
+        log.debug("tunnel.lift_probe_absent", reason=reason, subject=subject)
+        return False
+
+    def _provider_answers(self, name: str) -> bool:
+        """Search one provider once, to see it answer.
+
+        Args:
+            name: The provider, as the registry names it.
+
+        Returns:
+            Whether the search returned; ``False`` for a provider the registry does not hold or that
+            cannot search.
+        """
+        import requests  # noqa: PLC0415
+
+        from personalscraper.api.metadata.registry._errors import RegistryError  # noqa: PLC0415
+        from personalscraper.core._contracts import ApiError, CircuitOpenError  # noqa: PLC0415
+
+        if self._registry is None:
+            return False
+        try:
+            provider = self._registry.get(name)
+        except RegistryError:
+            return False
+        search = getattr(provider, "search", None)
+        if search is None:
+            return False
+        try:
+            search(PROBE_TITLE)
+        except (ApiError, CircuitOpenError, requests.RequestException, OSError):
+            return False
+        return True
+
+    def mounted(self, volume: str) -> bool:
+        """Say whether a volume is mounted.
+
+        Args:
+            volume: The volume.
+
+        Returns:
+            Whether it is.
+        """
+        return self._mounted(volume)
+
+    def space(self) -> SpaceReading:
+        """Read the ingest directory's free bytes and every library disk's free GB.
+
+        Returns:
+            The reading.
+        """
+        from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
+        from personalscraper.dispatch.disk_scanner import get_disk_configs, get_disk_status  # noqa: PLC0415
+
+        ingest_dir = staging_path(self._config, find_ingest_dir(self._config))
+        staging_free = shutil.disk_usage(ingest_dir if ingest_dir.exists() else self._config.paths.staging_dir).free
+        disks = get_disk_configs(self._config)
+        free: dict[str, float] = {}
+        category_disks: dict[str, list[str]] = {}
+        for disk in disks:
+            status = get_disk_status(disk)
+            free[disk.id] = status.free_space_gb if status.is_mounted else 0.0
+            for category in disk.categories:
+                category_disks.setdefault(category, []).append(disk.id)
+        return SpaceReading(
+            staging_free_bytes=staging_free,
+            disk_free_gb=free,
+            category_disks={category: tuple(ids) for category, ids in category_disks.items()},
+        )
+
+    def ratios(self, hashes: frozenset[str]) -> Mapping[str, float]:
+        """Read the live ratio of some torrents in one client call.
+
+        Args:
+            hashes: The torrents.
+
+        Returns:
+            The ratio of each one the client knows.
+
+        Raises:
+            RuntimeError: No torrent client was built, so no ratio can be read.
+        """
+        if self._client is None:
+            raise RuntimeError("no torrent client to read the ratios from")
+        return {item.hash: float(item.ratio or 0.0) for item in self._client.get_by_hashes(set(hashes))}

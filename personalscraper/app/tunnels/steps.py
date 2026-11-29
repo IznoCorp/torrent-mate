@@ -6,9 +6,10 @@ on: the rung persisted on entry (``advance``) and on exit (``pass_rung``), the m
 from each kernel to the next. Every rung after the sort also runs under the per-item lock of the
 medium's folder, so two tunnels on one folder (two episodes of one show) never work on it at once.
 A block ENDS the execution (§ 20-2): the reason is persisted and the runner returns, the worker
-exits 0 and its request settles ``success``; a resume is a new request of the same tunnel. Here a
-kernel that raises is the one block: ``step_error``, its rung the failed step (the classified causes
-are P9's).
+exits 0 and its request settles ``success``; a resume is a new request of the same tunnel. A kernel
+that raises :class:`~personalscraper.app.tunnels.blocks.RungBlocked` blocks its tunnel on that
+external cause, ``resumes`` auto, its details kept (P9: the lift watch resumes it); any other
+exception is ``step_error``, its rung the failed step, lifted by hand.
 
 The kernels are a port (:data:`RungKernels`): the engine's live in
 :mod:`personalscraper.app.tunnels.kernels`, a test hands fakes. A rung with no kernel is passed by
@@ -25,6 +26,7 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from personalscraper.app.supervisor.model import TunnelAction
+from personalscraper.app.tunnels.blocks import RungBlocked
 from personalscraper.app.tunnels.model import BlockReason, Rung, RungState, Tunnel, TunnelId, TunnelState
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
@@ -67,7 +69,8 @@ class RungKernel(Protocol):
             leaves it where it was.
 
         Raises:
-            Exception: The rung did not pass; the tunnel is blocked ``step_error`` on it.
+            RungBlocked: The rung did not pass for an external cause; the tunnel is blocked on it.
+            Exception: The rung did not pass otherwise; the tunnel is blocked ``step_error`` on it.
         """
         ...
 
@@ -234,6 +237,11 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         log.info("tunnel.rung_entered", tunnel_id=tunnel.id, rung=rung)
         try:
             moved = kernel(tunnel, medium)
+        except RungBlocked as blocked:  # an external cause: the lift watch resumes it once it lifts
+            log.info("tunnel.blocked", tunnel_id=tunnel.id, rung=rung, reason=blocked.reason)
+            tunnel.block(blocked.reason, blocked.details, ctx.now())
+            ctx.tunnels.save(tunnel)
+            return TunnelRunOutcome.BLOCKED
         except Exception as exc:  # a step's failure blocks its tunnel, never the worker
             log.warning("tunnel.step_error", tunnel_id=tunnel.id, rung=rung, exc_info=True)
             error = (str(exc) or type(exc).__name__)[:_ERROR_CHARS]

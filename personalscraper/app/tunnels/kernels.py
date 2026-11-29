@@ -9,19 +9,25 @@ one medium, ``dispatch_one`` under the destination disk's lock — and returns w
 after it.
 
 A step that ran and did not pass raises :class:`RungRefused`, which the runner turns into the
-``step_error`` block (the classified causes are P9's). The engine is reached only here: the rung
-runner (:mod:`personalscraper.app.tunnels.steps`) sees the kernels as a port.
+``step_error`` block. One that did not pass for an external cause raises :class:`RungBlocked`, its
+cause classified (P9, DESIGN § 2.5): an ingest deferral (the ratio under the tracker's own floor,
+else the global one — O-15 A; the content's volume absent; the staging full), the torrent client
+not answering, every metadata provider of the scrape's chain unreachable, a dispatch with no disk
+that has the room (``library_full``). The engine is reached only here: the rung runner
+(:mod:`personalscraper.app.tunnels.steps`) sees the kernels as a port.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.app.tunnels.model import Rung, Tunnel
+from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, deferral_block, ratio_threshold
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel
+from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -34,8 +40,10 @@ if TYPE_CHECKING:
     from personalscraper.config import Settings
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.provenance_port import StagingProvenanceWriter
+    from personalscraper.dispatch._types import DispatchResult
+    from personalscraper.ingest.outcome import IngestOutcome
 
-__all__ = ["EngineKernels", "RungRefused", "open_engine_kernels"]
+__all__ = ["EngineKernels", "RungBlocked", "RungRefused", "open_engine_kernels"]
 
 log = get_logger("app.tunnels.kernels")
 
@@ -45,9 +53,9 @@ _FILED: Final = frozenset({"moved", "replaced", "merged"})
 #: The verify statuses a medium is dispatched on.
 _DISPATCHABLE: Final = frozenset({"valid", "fixed"})
 
-
-class RungRefused(Exception):
-    """A rung's step ran on the medium and did not pass it: the tunnel blocks on the rung."""
+#: The failures of a provider that say it did not answer (a timeout, a refused connection, its
+#: circuit open), as the registry's chain classifies them; an error it answered with is not one.
+_UNANSWERED: Final = frozenset({"circuit_open", "network"})
 
 
 @dataclass(frozen=True)
@@ -74,6 +82,8 @@ class EngineKernels:
         registry: The provider registry (scrape, trailers).
         torrent_client: The boot-wired torrent client; ``None`` when none is configured.
         acquire: The acquire lobe (provenance, delete authority, ownership); ``None`` without one.
+        mounted: Whether a volume is mounted (``is_mounted``): a content missing on an absent
+            volume waits for it, on a present one it is gone.
     """
 
     config: Config
@@ -82,6 +92,7 @@ class EngineKernels:
     registry: ProviderRegistry
     torrent_client: QBitClient | TransmissionClient | None
     acquire: AcquireContext | None
+    mounted: Callable[[str], bool] = field(default=is_mounted)
 
     @property
     def _provenance(self) -> StagingProvenanceWriter | None:
@@ -118,10 +129,15 @@ class EngineKernels:
             hand, or a torrent already ingested by an execution that left its medium in place.
 
         Raises:
+            RungBlocked: The client does not answer (``client_unreachable``), or the ingest was
+                deferred on a cause that can lift (its ratio, its content's absent volume, the
+                staging's room).
             RungRefused: No client, the torrent not completed in the client, or its ingest
-                deferred, skipped or failed.
+                deferred on no such cause, skipped or failed.
         """
+        from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415
         from personalscraper.api.torrent import scoped  # noqa: PLC0415
+        from personalscraper.api.torrent._errors import TorrentUnreachableError  # noqa: PLC0415
         from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
         from personalscraper.ingest.ingest import IngestContext, ingest_one  # noqa: PLC0415
         from personalscraper.ingest.outcome import OutcomeKind  # noqa: PLC0415
@@ -132,11 +148,19 @@ class EngineKernels:
         if self.torrent_client is None:
             raise RungRefused("no torrent client configured")
         scope = self.config.torrent.active_scope()
-        torrent = next(
-            (t for t in scoped(self.torrent_client.get_completed(), scope) if t.hash == tunnel.info_hash), None
-        )
+        try:
+            completed = self.torrent_client.get_completed()
+        except TorrentUnreachableError as exc:
+            raise self._client_unreachable(exc) from exc
+        torrent = next((t for t in scoped(completed, scope) if t.hash == tunnel.info_hash), None)
         if torrent is None:
             raise RungRefused(f"torrent {tunnel.info_hash} is not completed in the client")
+        # The ratio floor is the torrent's tracker's own, else the global one (ruling O-15 A).
+        tracker, threshold = ratio_threshold(
+            getattr(torrent, "tags", None) or (),
+            tracker_economies(self.config.tracker.providers),
+            self.config.ingest.min_ratio,
+        )
         ingest_dir = staging_path(self.config, find_ingest_dir(self.config))
         ingest_dir.mkdir(parents=True, exist_ok=True)
         context = IngestContext(
@@ -149,13 +173,46 @@ class EngineKernels:
             staging_dir=self.config.paths.staging_dir,
             seed_checker=getattr(self.acquire, "delete_authority", None),
             provenance=self._provenance,
+            min_ratio=threshold,
         )
-        outcome = ingest_one(torrent, context)
+        try:
+            outcome = ingest_one(torrent, context)
+        except TorrentUnreachableError as exc:
+            raise self._client_unreachable(exc) from exc
         if outcome.dest is not None and outcome.kind in (OutcomeKind.TRANSFERRED, OutcomeKind.SKIPPED):
             return outcome.dest
         if outcome.kind is OutcomeKind.SKIPPED and outcome.reason == "already_ingested" and medium is not None:
             return None
+        if outcome.kind is OutcomeKind.DEFERRED:
+            self._raise_deferral(outcome, tracker)
         raise RungRefused(f"ingest {outcome.kind}: {outcome.reason}")
+
+    def _client_unreachable(self, error: Exception) -> RungBlocked:
+        """The block of a torrent client that did not answer.
+
+        Args:
+            error: What the client raised.
+
+        Returns:
+            The ``client_unreachable`` block, naming the active client.
+        """
+        return RungBlocked(
+            BlockReason.CLIENT_UNREACHABLE, {"client": self.config.torrent.active}, f"client unreachable: {error}"
+        )
+
+    def _raise_deferral(self, outcome: IngestOutcome, tracker: str | None) -> None:
+        """Raise the block an ingest deferral waits on, when it waits on a cause that can lift.
+
+        Args:
+            outcome: The deferred outcome.
+            tracker: The torrent's tracker, when the ratio floor was its own.
+
+        Raises:
+            RungBlocked: The deferral's block (:func:`~personalscraper.app.tunnels.blocks.deferral_block`).
+        """
+        block = deferral_block(outcome.reason, outcome.details, tracker=tracker, mounted=self.mounted)
+        if block is not None:
+            raise block
 
     def sort(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Sort the medium out of the ingest directory into its category.
@@ -213,15 +270,39 @@ class EngineKernels:
             The folder after the scrape renamed it.
 
         Raises:
-            RungRefused: No medium, its scrape failed, or it awaits a decision.
+            RungBlocked: The scrape failed with every provider of a chain unreachable
+                (``provider_unreachable``, the first of them named).
+            RungRefused: No medium, its scrape failed otherwise, or it awaits a decision.
         """
+        from personalscraper.api.metadata.registry._events import ProviderExhaustedEvent  # noqa: PLC0415
         from personalscraper.scraper.run import is_enqueued, open_scrape_context, scrape_item  # noqa: PLC0415
 
-        with open_scrape_context(
-            self.settings, self.config, event_bus=self.event_bus, registry=self.registry
-        ) as context:
-            result = scrape_item(_required(medium), context)
+        # The scraper turns an exhausted chain into a failed result: the registry's event, on the
+        # boundary's bus, still says whether every provider of it failed to answer.
+        exhausted: list[ProviderExhaustedEvent] = []
+        token = self.event_bus.subscribe(ProviderExhaustedEvent, exhausted.append)
+        try:
+            with open_scrape_context(
+                self.settings, self.config, event_bus=self.event_bus, registry=self.registry
+            ) as context:
+                result = scrape_item(_required(medium), context)
+        finally:
+            self.event_bus.unsubscribe(token)
         if result.action == "error":
+            unanswered = next(
+                (
+                    event
+                    for event in exhausted
+                    if event.attempted and all(outcome.reason in _UNANSWERED for outcome in event.attempted)
+                ),
+                None,
+            )
+            if unanswered is not None:
+                raise RungBlocked(
+                    BlockReason.PROVIDER_UNREACHABLE,
+                    {"provider": str(unanswered.attempted[0].provider)},
+                    f"scrape failed: {result.error}",
+                )
             raise RungRefused(f"scrape failed: {result.error}")
         if is_enqueued(result):
             raise RungRefused(f"scrape awaits a decision: {result.decision_trigger}")
@@ -323,6 +404,7 @@ class EngineKernels:
             ``None``: the staging path stays the tunnel's last.
 
         Raises:
+            RungBlocked: No disk it may file on has the room (``library_full``).
             RungRefused: No medium, it no longer verifies, or the dispatch skipped or failed it.
         """
         from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance  # noqa: PLC0415
@@ -347,6 +429,7 @@ class EngineKernels:
                 **resolve_dispatch_authority(self),
             )
             if result.action not in _FILED:
+                _raise_lack_of_room(result, verified.category)
                 raise RungRefused(f"dispatch {result.action}: {result.reason}")
             # Filed: the rung has passed. What runs after is logged when it raises, never a block —
             # a resume at this rung would verify a medium no longer in the staging, for good.
@@ -360,6 +443,30 @@ class EngineKernels:
             if reconcile is not None:
                 reconcile.close()
         return None
+
+
+def _raise_lack_of_room(result: DispatchResult, category: str | None) -> None:
+    """Raise ``library_full`` for a dispatch skipped because no disk it may file on has the room.
+
+    Args:
+        result: The dispatch's result, not filed.
+        category: The medium's category.
+
+    Raises:
+        RungBlocked: The result names the room it needed (``DispatchResult.needed_gb``).
+    """
+    if result.needed_gb is None:
+        return
+    raise RungBlocked(
+        BlockReason.LIBRARY_FULL,
+        {
+            "size_gb": result.item_size_gb,
+            "needed_gb": result.needed_gb,
+            "disk": result.needed_disk,
+            "category": category,
+        },
+        f"dispatch {result.action}: {result.reason}",
+    )
 
 
 def _required(medium: Path | None) -> Path:

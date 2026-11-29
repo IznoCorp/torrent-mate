@@ -253,3 +253,88 @@ class TestDisabledActiveClient:
         assert result.exit_code == 0, result.output
         assert watchers == [None]
         assert leases and leases[0] is not None
+
+
+class TestLiftWatch:
+    """With the tunnels on, the supervisor is built with the lift watch and the engine's probes."""
+
+    def _boot(self, cli_runner: CliRunner, config: Config) -> dict[str, object]:
+        """Boot the command for one admission tick, and hand back what the supervisor was built with.
+
+        Args:
+            cli_runner: The CLI runner.
+            config: The configuration the command loads.
+
+        Returns:
+            The keyword arguments ``from_services`` received.
+        """
+        built: dict[str, object] = {}
+        real_from_services = Supervisor.from_services.__func__  # type: ignore[attr-defined]
+
+        def spy(cls: type[Supervisor], services: object, cfg: Config, launcher: object, **kwargs: object) -> Supervisor:
+            built.update(kwargs)
+            return real_from_services(cls, services, cfg, launcher, **kwargs)
+
+        def one_tick(self: Supervisor, should_stop: object, sleep: object = None) -> None:
+            self.tick_admission()
+            self.stop()
+
+        with (
+            patch(_PATCH_RESOLVE_PATH, return_value=config.paths.data_dir / "fake.json5"),
+            patch(_PATCH_LOAD_CONFIG, return_value=config),
+            patch("personalscraper.cli.configure_logging"),
+            patch("personalscraper.api.metadata.registry.ProviderRegistry"),
+            patch("personalscraper.commands.supervise.build_redis_publisher", return_value=None),
+            patch("personalscraper.commands.supervise.signal.signal"),
+            patch.object(Supervisor, "from_services", classmethod(spy)),
+            patch.object(Supervisor, "run", one_tick),
+        ):
+            result = cli_runner.invoke(cli_app, ["supervise"])
+        assert result.exit_code == 0, result.output
+        return built
+
+    def _config(self, test_config: Config, monkeypatch: pytest.MonkeyPatch, *, tunnels: bool) -> Config:
+        """The staging config with the watcher off, no client to reach, and the tunnels on or off.
+
+        Args:
+            test_config: The synthetic configuration.
+            monkeypatch: The test's monkeypatch.
+            tunnels: ``pipeline.tunnels.enabled``.
+
+        Returns:
+            The configuration.
+        """
+        from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
+        from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
+
+        config = _staging(test_config, monkeypatch, "staging")
+        return config.model_copy(
+            update={
+                "watch": config.watch.model_copy(update={"enabled": False}),
+                "pipeline": PipelineConfig(tunnels=TunnelsConfig(enabled=tunnels)),
+                "torrent": TorrentConfig(
+                    active="qbittorrent", clients={"qbittorrent": TorrentClientEntry(enabled=False)}
+                ),
+            }
+        )
+
+    def test_the_tunnels_on_build_the_lift_watch_and_its_probes(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The supervisor is handed the lift watch and the engine's probes."""
+        from personalscraper.app.tunnels.lifts import LiftWatch
+        from personalscraper.app.tunnels.probes import EngineLiftProbes
+
+        built = self._boot(cli_runner, self._config(test_config, monkeypatch, tunnels=True))
+
+        assert isinstance(built["lifts"], LiftWatch)
+        assert isinstance(built["lift_probes"], EngineLiftProbes)
+
+    def test_the_tunnels_off_build_no_lift_watch(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With the tunnels off the supervisor is built as before: no lift watch, no probe."""
+        built = self._boot(cli_runner, self._config(test_config, monkeypatch, tunnels=False))
+
+        assert "lifts" not in built
+        assert "lift_probes" not in built

@@ -1385,3 +1385,84 @@ def test_dispatch_one_keeps_its_filing_when_a_step_after_it_raises(
     result = dispatch_one(verified, Settings(), char_config, event_bus=EventBus(), disk_lock=True)
 
     assert result.action == "moved"
+
+
+# ---------------------------------------------------------------------------
+# The room a skip for lack of space needed (K4b P9: a tunnel blocks ``library_full`` on it)
+# ---------------------------------------------------------------------------
+
+
+def test_new_media_with_no_disk_to_take_it_names_the_room_it_needed(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every disk full: the skip names the item's size and the room any disk of its category needs."""
+    _patch_disk_usage(monkeypatch, {str(d): 0 for d in char_disks})
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    try:
+        result = _dispatch_item(
+            dispatcher, source, CID.MOVIES, _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False))
+        )
+    finally:
+        index.close()
+
+    assert result.action == "skipped"
+    assert result.item_size_gb == pytest.approx(4096 / _GB)
+    assert result.needed_gb == pytest.approx(4096 / _GB * 1.5)
+    assert result.needed_disk is None
+
+
+def test_a_supersede_onto_a_full_disk_names_that_disk_and_the_room_it_needed(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The copy in place sits on a full disk: the skip names that disk, the only one it may file on."""
+    name = "Dune (2021)"
+    _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    _patch_disk_usage(monkeypatch, {str(char_disks[0]): 0})
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    try:
+        result = _dispatch_item(
+            dispatcher, source, CID.MOVIES, _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False))
+        )
+    finally:
+        index.close()
+
+    assert result.action == "skipped"
+    assert result.needed_gb == pytest.approx(4096 / _GB * 1.5)
+    assert result.needed_disk == "disk1"
+
+
+def test_a_filed_medium_names_no_room_needed(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A medium filed needed nothing it lacked: the batch's results are as they always were."""
+    _patch_disk_usage(monkeypatch, {str(d): 500 * _GB for d in char_disks})
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    monkeypatch.setattr(dispatcher, "_move_new", lambda src, dst, capability=None: True)
+    try:
+        result = _dispatch_item(
+            dispatcher, source, CID.MOVIES, _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False))
+        )
+    finally:
+        index.close()
+
+    assert result.action == "moved"
+    assert result.needed_gb is None
+    assert result.needed_disk is None

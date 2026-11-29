@@ -27,6 +27,9 @@ One loop, two cadences (:meth:`Supervisor.run`):
   request is queued or running », so a requeue keeps its meaning. An ask that is not taken (refused,
   or raising) restores the state the decision started from, so the trigger fires again. The lease is
   renewed from a thread while the tick runs (a poll or a cross-seed child can outlast its TTL).
+- **The lifts**, on the watcher's cadence while ``pipeline.tunnels.enabled`` (:meth:`Supervisor.tick_lifts`):
+  the lift watch probes each external cause blocking a tunnel once, and resumes the tunnels the
+  lifted ones held (K4b P9) — the lease kept meanwhile, as for the watcher.
 
 Only the lease's holder admits or watches: a second supervisor idles until the lease lapses, or
 until its holder is gone from this machine. Workers are detached and outlive the supervisor; a
@@ -71,6 +74,7 @@ if TYPE_CHECKING:
     from personalscraper.app.services import AppServices
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.service import RunService
+    from personalscraper.app.tunnels.lifts import LiftProbes, LiftWatch
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
 
@@ -279,6 +283,8 @@ class Supervisor:
         pid: int | None = None,
         host: str | None = None,
         pid_alive: Callable[[int], bool] = pid_alive,
+        lifts: LiftWatch | None = None,
+        lift_probes: LiftProbes | None = None,
     ) -> None:
         """Build the supervisor; nothing is claimed until the first tick.
 
@@ -295,6 +301,8 @@ class Supervisor:
             pid: This process's id, the lease's holder; ``os.getpid()`` when ``None``.
             host: This machine; ``socket.gethostname()`` when ``None``.
             pid_alive: Whether a process id names a live process of this machine.
+            lifts: The lift watch of the blocked tunnels; ``None`` probes nothing.
+            lift_probes: The probes it is handed each cycle; ``None`` probes nothing.
         """
         self._store = store
         self._runs = runs
@@ -312,6 +320,8 @@ class Supervisor:
         self._pid = pid if pid is not None else os.getpid()
         self._host = host if host is not None else socket.gethostname()
         self._pid_alive = pid_alive
+        self._lifts = lifts
+        self._lift_probes = lift_probes
         self._holding = False
         self._held_logged = False
         self._seen: set[str] = set()
@@ -323,7 +333,14 @@ class Supervisor:
 
     @classmethod
     def from_services(
-        cls, services: AppServices, config: Config, launcher: WorkerLauncher, *, watcher: WatcherHalf | None
+        cls,
+        services: AppServices,
+        config: Config,
+        launcher: WorkerLauncher,
+        *,
+        watcher: WatcherHalf | None,
+        lifts: LiftWatch | None = None,
+        lift_probes: LiftProbes | None = None,
     ) -> Supervisor:
         """Build the supervisor over a process's application services.
 
@@ -332,6 +349,8 @@ class Supervisor:
             config: Loaded configuration.
             launcher: Starts the workers.
             watcher: The watcher half, or ``None``.
+            lifts: The lift watch, or ``None``.
+            lift_probes: Its probes, or ``None``.
 
         Returns:
             The supervisor.
@@ -344,6 +363,8 @@ class Supervisor:
             config=config,
             launcher=launcher,
             watcher=watcher,
+            lifts=lifts,
+            lift_probes=lift_probes,
         )
 
     @property
@@ -372,6 +393,7 @@ class Supervisor:
                 self._guarded(self.tick_admission, failures)
                 if self._clock() >= next_watch:
                     self._guarded(self.tick_watcher, failures)
+                    self._guarded(self.tick_lifts, failures)
                     next_watch = self._clock() + self._config.watch.poll_interval_s
                 sleep(ADMISSION_INTERVAL_S)
         finally:
@@ -408,6 +430,25 @@ class Supervisor:
         )
         with keeper.running():
             self._watch_cycle(self._watcher)
+
+    def tick_lifts(self) -> None:
+        """Run one lift cycle: each external cause probed once, the tunnels it lifted resumed — the lease kept.
+
+        Only under the lease, and only while ``pipeline.tunnels.enabled``: with the tunnels off nothing
+        is probed. A probe can wait out a dead service's timeout, so a thread renews the lease meanwhile.
+        """
+        if not self._holding or self._lifts is None or self._lift_probes is None:
+            return
+        if not self._config.pipeline.tunnels.enabled:
+            return
+        lifts, probes = self._lifts, self._lift_probes
+        keeper = _LeaseKeeper(
+            lambda: self._store.lease.renew(self._pid, self._host, self._clock(), LEASE_TTL_S), LEASE_KEEP_INTERVAL_S
+        )
+        with keeper.running():
+            resumed = lifts.tick(probes, int(self._clock()))
+        if resumed:
+            log.info("supervisor.tunnels_lifted", count=len(resumed))
 
     def _watch_cycle(self, watcher: WatcherHalf) -> None:
         """Poll, decide, publish, and act on the decision; a FIRE_RUN not taken leaves the state as it was.
