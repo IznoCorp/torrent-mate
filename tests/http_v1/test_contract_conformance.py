@@ -1008,7 +1008,9 @@ def test_the_ladder_speaks_the_read_model_s_tokens() -> None:
     assert _schema("LiftedBlock")["properties"]["reason"]["$ref"] == "#/components/schemas/BlockReason"
 
 
-@pytest.mark.parametrize(("schema", "nullable"), [("JourneyStage", True), ("PendingDecision", False), ("SettledDecision", False)])
+@pytest.mark.parametrize(
+    ("schema", "nullable"), [("JourneyStage", True), ("PendingDecision", False), ("SettledDecision", False)]
+)
 def test_a_time_is_epoch_seconds(schema: str, nullable: bool) -> None:
     """A rung's and a decision's time is ``at``, epoch seconds, never a pre-formatted ``when`` (K4b-G3)."""
     shape = _schema(schema)
