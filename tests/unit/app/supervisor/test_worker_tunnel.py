@@ -152,3 +152,70 @@ def test_a_tunnel_whose_lock_is_taken_exits_lost_lock(store: AppStore, test_conf
         release_tunnel_lock(held)
 
     assert code == LOST_LOCK_EXIT
+
+
+def _breaking_opener() -> worker.KernelOpener:
+    """An opener whose boundary fails to open: no kernel is ever handed.
+
+    Returns:
+        The opener.
+    """
+
+    @contextmanager
+    def open_kernels(config: Config, settings: object) -> Iterator[Mapping[Rung, RungKernel]]:
+        raise RuntimeError("the torrent client is unreachable")
+        yield {}  # pragma: no cover — never reached
+
+    return open_kernels  # type: ignore[return-value] — the fake ignores the settings' type
+
+
+def test_a_body_failing_outside_a_kernel_blocks_its_tunnel(store: AppStore, test_config: Config) -> None:
+    """The kernels never opened: the worker fails, and its tunnel is blocked ``step_error``, not left queued."""
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+
+    code = worker.run_request(
+        request.uid,
+        config=test_config,
+        settings=None,  # type: ignore[arg-type] — the fake opener never reads it
+        store=store,
+        bodies=worker.Bodies(tunnel=worker.tunnel_body(_breaking_opener())),
+    )
+
+    assert code == worker.FAILED_EXIT
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None
+    assert (tunnel.state, tunnel.block_reason, tunnel.failed_step) == (
+        TunnelState.BLOCKED,
+        BlockReason.STEP_ERROR,
+        Rung.INGEST,
+    )
+    assert "the torrent client is unreachable" in str(tunnel.block_details["error"])
+    assert not is_lock_held(test_config.paths.data_dir / "pipeline.lock")
+
+
+def test_a_body_failing_mid_climb_blocks_its_tunnel_on_its_rung(store: AppStore, test_config: Config) -> None:
+    """The store fails the save of a rung's exit: the tunnel is blocked on that rung, not left running."""
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    real_save = store.tunnels.save
+    saves: list[int] = []
+
+    def flaky_save(tunnel: Tunnel) -> None:
+        saves.append(1)
+        if len(saves) == 2:  # the exit of the first rung
+            raise OSError("disk I/O error")
+        real_save(tunnel)
+
+    def passing(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        return None
+
+    body = worker.tunnel_body(_opener({Rung.INGEST: passing, Rung.SORT: passing}))
+    store.tunnels.save = flaky_save  # type: ignore[method-assign] — the repository's one write, made to fail once
+
+    with pytest.raises(OSError, match="disk I/O error"):
+        body(test_config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
+
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None
+    assert (tunnel.state, tunnel.failed_step) == (TunnelState.BLOCKED, Rung.INGEST)

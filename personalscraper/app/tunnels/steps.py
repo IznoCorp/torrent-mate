@@ -31,6 +31,7 @@ from personalscraper.logger import get_logger
 
 __all__ = [
     "RungKernel",
+    "block_failed_execution",
     "RungKernels",
     "TunnelRunContext",
     "TunnelRunOutcome",
@@ -286,4 +287,49 @@ def run_tunnel(
     finally:
         for medium_lock in held.values():
             release_tunnel_lock(medium_lock)
+        release_tunnel_lock(lock)
+
+
+def block_failed_execution(
+    tunnel_id: TunnelId, ctx: TunnelRunContext, *, action: TunnelAction, error: BaseException
+) -> bool:
+    """Block a tunnel whose execution failed outside its kernels: ``step_error`` on the rung it was due to run.
+
+    The boundary did not open, or the store failed a save mid-climb: the worker fails, and without
+    this its tunnel would stay queued or running with no request to move it. Under the tunnel's own
+    lock, from what the store holds: the rung the execution was due to run is blocked — its stay if
+    the failure came inside it, else entered for the block (a stay left open on another rung closed
+    unfinished) — the error kept.
+
+    Args:
+        tunnel_id: The tunnel.
+        ctx: The store, the data directory and the clock (its kernels are not run).
+        action: What the failed request asked.
+        error: What the execution raised.
+
+    Returns:
+        ``True`` when the tunnel was blocked; ``False`` when its lock is held (another execution of it
+        runs) or it was no longer queued or running.
+    """
+    lock = acquire_tunnel_lock(
+        tunnel_lock_key(tunnel_id), ctx.data_dir / "pipeline.lock", tunnel_locks_dir_for(ctx.data_dir)
+    )
+    if lock is None:
+        return False
+    try:
+        tunnel = ctx.tunnels.get(tunnel_id)
+        if tunnel is None or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
+            return False
+        now = ctx.now()
+        rung = _start_rung(tunnel, action)
+        last = tunnel.rungs[-1] if tunnel.rungs else None
+        if tunnel.state is not TunnelState.RUNNING or last is None or last.left_at is not None or last.rung is not rung:
+            # Not inside that rung's stay (the failure came before it): enter it, to block it there.
+            tunnel.leave_unfinished(now)
+            tunnel.advance(rung, now)
+        tunnel.block(BlockReason.STEP_ERROR, {"error": (str(error) or type(error).__name__)[:_ERROR_CHARS]}, now)
+        ctx.tunnels.save(tunnel)
+        log.warning("tunnel.execution_failed", tunnel_id=tunnel_id, rung=tunnel.rung)
+        return True
+    finally:
         release_tunnel_lock(lock)

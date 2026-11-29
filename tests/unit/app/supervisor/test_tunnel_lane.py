@@ -36,6 +36,7 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
 from personalscraper.core.event_bus import EventBus
@@ -180,8 +181,9 @@ def _supervisor(
     pid: int = 100,
     watcher: FakeWatcherHalf | None = None,
     watcher_service: _FireOnce | None = None,
+    alive: bool = True,
 ) -> Supervisor:
-    """Build a supervisor over the test's store, fakes and clock; every process id is alive.
+    """Build a supervisor over the test's store, fakes and clock; every process id alive, or none.
 
     Args:
         store: The store.
@@ -191,6 +193,7 @@ def _supervisor(
         pid: Its process id.
         watcher: The fake watcher half, or ``None``.
         watcher_service: The decision engine, or ``None`` for the real one.
+        alive: Whether every process id is alive (else every one is gone).
 
     Returns:
         The supervisor.
@@ -207,7 +210,7 @@ def _supervisor(
         clock=clock,
         pid=pid,
         host=_HOST,
-        pid_alive=lambda _pid: True,
+        pid_alive=lambda _pid: alive,
     )
 
 
@@ -474,3 +477,115 @@ class TestRestart:
         assert [_state(store, uid)[0] for uid in uids[:2]] == [RequestState.RUNNING] * 2
         adopted = [event["uid"] for event in events if event["event"] == "supervisor.adopted"]
         assert sorted(adopted) == sorted(uids[:2])
+
+
+def _tunnel_on(store: AppStore, tunnel_id: str, state: TunnelState) -> None:
+    """Store a tunnel as its worker left it: running on verify, or ended done, or blocked there.
+
+    Args:
+        store: The store.
+        tunnel_id: Its id.
+        state: ``running``, ``done`` or ``blocked``.
+    """
+    tunnel = Tunnel(id=TunnelId(tunnel_id), created_at=900, updated_at=900)
+    tunnel.advance(Rung.VERIFY, 950)
+    if state is TunnelState.DONE:
+        tunnel.done(960)
+    elif state is TunnelState.BLOCKED:
+        tunnel.block(BlockReason.STEP_ERROR, {"error": "boom"}, 960)
+    store.tunnels.save(tunnel)
+
+
+class TestATunnelWorkerThatEnds:
+    """A tunnel request settles from its tunnel's state (DESIGN § 2.2, § 2.3): its worker writes no run row."""
+
+    def _adopted(self, store: AppStore, config: Config, clock: _Clock, launcher: FakeWorkerLauncher) -> RunUid:
+        """A tunnel request admitted by a supervisor gone since, its worker having beaten once.
+
+        Args:
+            store: The store.
+            config: The configuration.
+            clock: The clock.
+            launcher: The first supervisor's launcher.
+
+        Returns:
+            The request's uid.
+        """
+        uid = _ask_tunnel(store, clock, "tunnel-0")
+        _supervisor(store, config, launcher, clock, pid=100).tick_admission()
+        clock.now += 5
+        store.runs.touch_heartbeat(uid, clock.now)
+        clock.now += LEASE_TTL_S + 1
+        return uid
+
+    @pytest.mark.parametrize("state", [TunnelState.DONE, TunnelState.BLOCKED], ids=["done", "blocked"])
+    def test_an_adopted_worker_that_ended_its_tunnel_settles_success(
+        self,
+        state: TunnelState,
+        store: AppStore,
+        tunnels_on: Config,
+        launcher: FakeWorkerLauncher,
+        clock: _Clock,
+    ) -> None:
+        """Its pid gone after a beat, its tunnel done or blocked: ``success``, the tunnel untouched, nothing restarted.
+
+        Args:
+            state: How the worker left its tunnel.
+            store: The store.
+            tunnels_on: The configuration.
+            launcher: The launcher.
+            clock: The clock.
+        """
+        uid = self._adopted(store, tunnels_on, clock, launcher)
+        _tunnel_on(store, "tunnel-0", state)
+        fresh = FakeWorkerLauncher(first_pid=9000)
+
+        _supervisor(store, tunnels_on, fresh, clock, pid=300, alive=False).tick_admission()
+
+        assert _state(store, uid)[:2] == (RequestState.SETTLED, Settlement.SUCCESS)
+        assert fresh.started == []
+        tunnel = store.tunnels.get(TunnelId("tunnel-0"))
+        assert tunnel is not None and tunnel.state is state
+
+    def test_an_adopted_worker_killed_mid_rung_is_run_again(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """Its pid gone after a beat, its tunnel still running: the request is queued and started again."""
+        uid = self._adopted(store, tunnels_on, clock, launcher)
+        _tunnel_on(store, "tunnel-0", TunnelState.RUNNING)
+        fresh = FakeWorkerLauncher(first_pid=9000)
+
+        _supervisor(store, tunnels_on, fresh, clock, pid=300, alive=False).tick_admission()
+
+        assert fresh.started == [uid], "the tunnel was left running with no request to resume it"
+        assert _state(store, uid)[0] is RequestState.RUNNING
+
+    def test_a_child_killed_by_a_signal_mid_rung_is_run_again(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """A child of this supervisor killed by a signal, its tunnel still running: started again."""
+        uid = _ask_tunnel(store, clock, "tunnel-0")
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        supervisor.tick_admission()
+        _tunnel_on(store, "tunnel-0", TunnelState.RUNNING)
+        launcher.exit(uid, -9)
+
+        supervisor.tick_admission()
+
+        assert launcher.started == [uid, uid]
+        assert _state(store, uid)[0] is RequestState.RUNNING
+
+    def test_a_child_that_ended_its_tunnel_settles_success(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """Exit 0, the tunnel done: ``success``, as for any request."""
+        uid = _ask_tunnel(store, clock, "tunnel-0")
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        supervisor.tick_admission()
+        _tunnel_on(store, "tunnel-0", TunnelState.DONE)
+        launcher.exit(uid, 0)
+
+        supervisor.tick_admission()
+
+        assert _state(store, uid)[:2] == (RequestState.SETTLED, Settlement.SUCCESS)
+        assert launcher.started == [uid]

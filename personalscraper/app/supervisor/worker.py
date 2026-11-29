@@ -325,15 +325,40 @@ def tunnel_body(opener: KernelOpener = _open_engine_kernels) -> TunnelBody:
 
         Returns:
             0 when the tunnel ran (done or blocked: a block settles its request ``success``) or had
-            nothing to run; :data:`LOST_LOCK_EXIT` when its lock is held, so it is queued again.
+            nothing to run; :data:`LOST_LOCK_EXIT` when a lock it needs is held, so it is queued again.
+
+        Raises:
+            Exception: What failed outside the kernels (the boundary, a save), after the tunnel was
+                blocked ``step_error`` on the rung it was due to run; the worker exits
+                :data:`FAILED_EXIT`.
         """
         from personalscraper.app.tunnels.model import TunnelId  # noqa: PLC0415 — the tunnels load only for a tunnel
-        from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel  # noqa: PLC0415
+        from personalscraper.app.tunnels.steps import (  # noqa: PLC0415
+            TunnelRunContext,
+            TunnelRunOutcome,
+            block_failed_execution,
+            run_tunnel,
+        )
 
         job = request.tunnel_job
-        with opener(config, settings) as kernels:
-            context = TunnelRunContext(tunnels=store.tunnels, kernels=kernels, data_dir=config.paths.data_dir)
-            outcome = run_tunnel(TunnelId(job.tunnel_id), context, action=job.action)
+        tunnel_id = TunnelId(job.tunnel_id)
+        data_dir = config.paths.data_dir
+        try:
+            with opener(config, settings) as kernels:
+                context = TunnelRunContext(tunnels=store.tunnels, kernels=kernels, data_dir=data_dir)
+                outcome = run_tunnel(tunnel_id, context, action=job.action)
+        except Exception as exc:
+            # Failed outside a kernel (the boundary, a save): the tunnel is blocked, never left in limbo.
+            try:
+                block_failed_execution(
+                    tunnel_id,
+                    TunnelRunContext(tunnels=store.tunnels, kernels={}, data_dir=data_dir),
+                    action=job.action,
+                    error=exc,
+                )
+            except Exception:
+                log.exception("worker.tunnel_block_failed", uid=request.uid, tunnel_id=job.tunnel_id)
+            raise
         log.info("worker.tunnel_ran", uid=request.uid, tunnel_id=job.tunnel_id, outcome=outcome)
         return LOST_LOCK_EXIT if outcome is TunnelRunOutcome.LOCKED else 0
 

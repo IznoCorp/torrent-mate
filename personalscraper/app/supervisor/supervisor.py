@@ -6,7 +6,10 @@ One loop, two cadences (:meth:`Supervisor.run`):
   lease (claim it, or renew it); settle the requests whose worker ended (its exit code, for a worker
   this process started), is gone (an adopted worker's pid no longer runs) or went silent (a stale
   heartbeat): the outcome of its ``pipeline_run`` row, else ``interrupted`` — or back to the queue
-  for a gone worker that never beat and left no row (it lost ``pipeline.lock``); announce the
+  for a gone worker that never beat and left no row (it lost ``pipeline.lock``). A tunnel request
+  writes no row: a gone or signal-killed tunnel worker is settled from its tunnel in ``app.db``,
+  ``success`` once the tunnel is done, blocked or closed, back to the queue while it is still on its
+  way (it resumes from its persisted rung); announce the
   requests seen for the first time; then, in each lane (``Lane``), while the lane has room, start its
   head — the pipeline lane's unless ``pipeline.pause`` is present or ``pipeline.lock`` (or a
   scrape-resolve lock) is held, the head then recording why it waits. The acquisition lane takes
@@ -57,6 +60,7 @@ from personalscraper.app.supervisor.model import (
     Settlement,
     WaitReason,
 )
+from personalscraper.app.tunnels.model import TunnelId, TunnelState
 from personalscraper.indexer.library_view import IndexUnavailable
 from personalscraper.lock import any_scrape_resolve_active, is_lock_held, scrape_locks_dir_for
 from personalscraper.logger import get_logger
@@ -518,13 +522,17 @@ class Supervisor:
             code = None if pid is None else self._launcher.exit_code(pid)
             if code == LOST_LOCK_EXIT:
                 self._requeue_lost_lock(request)
+            elif code is not None and code < 0 and self._tunnel_left_on_its_way(request):
+                self._requeue_interrupted_tunnel(request)
             elif code is not None:
                 self._settle(request, _settlement_of(code), now, exit_code=code)
             else:
                 # Not a child of this process (adopted), or a pid never recorded: its pid tells it is
                 # gone at once; its heartbeat tells it went silent.
                 gone = pid is not None and not self._pid_alive(pid)
-                if gone or request.stale(now):
+                if gone and request.kind is RunKind.TUNNEL:
+                    self._settle_gone_tunnel(request, now)
+                elif gone or request.stale(now):
                     self._settle_silent(request, now, gone=gone)
         self._launcher.reap(
             keep={request.worker_pid for request in self._store.runs.running() if request.worker_pid is not None}
@@ -539,6 +547,47 @@ class Supervisor:
         request.back_to_queue(WaitReason.PIPELINE_LOCK_HELD)
         if self._store.runs.save(request):
             log.info("supervisor.worker_lost_lock", uid=request.uid, kind=request.kind)
+
+    def _tunnel_left_on_its_way(self, request: RunRequest) -> bool:
+        """Whether *request* is a tunnel's whose worker stopped with the tunnel still queued or running.
+
+        Args:
+            request: The running request.
+
+        Returns:
+            ``True`` for a tunnel request whose tunnel is queued or running in ``app.db``.
+        """
+        if request.kind is not RunKind.TUNNEL:
+            return False
+        tunnel = self._store.tunnels.get(TunnelId(request.tunnel_job.tunnel_id))
+        return tunnel is not None and tunnel.state in (TunnelState.QUEUED, TunnelState.RUNNING)
+
+    def _requeue_interrupted_tunnel(self, request: RunRequest) -> None:
+        """Put back in the queue a tunnel request whose worker stopped mid-climb: it resumes from its persisted rung.
+
+        Args:
+            request: The running request.
+        """
+        request.back_to_queue(WaitReason.BEHIND_RUN)
+        if self._store.runs.save(request):
+            log.info("supervisor.tunnel_interrupted_requeued", uid=request.uid, tunnel_id=request.tunnel_job.tunnel_id)
+
+    def _settle_gone_tunnel(self, request: RunRequest, now: float) -> None:
+        """Settle a tunnel request whose worker is gone, from its tunnel's state (a tunnel writes no run row).
+
+        Its tunnel done, blocked or closed: the worker ended its execution, the request settles
+        ``success`` (a block ends an execution, DESIGN § 2.2). Still queued or running: the worker
+        stopped mid-climb (killed, or it lost a lock unseen), so the request is queued again and the
+        tunnel resumes from its last persisted rung (§ 2.3).
+
+        Args:
+            request: The running request.
+            now: The tick's epoch.
+        """
+        if self._tunnel_left_on_its_way(request):
+            self._requeue_interrupted_tunnel(request)
+        else:
+            self._settle(request, Settlement.SUCCESS, now, exit_code=None)
 
     def _settle_silent(self, request: RunRequest, now: float, *, gone: bool) -> None:
         """Settle a request whose worker is gone or silent, from its ``pipeline_run`` row.
@@ -565,9 +614,10 @@ class Supervisor:
                 self._settle(request, Settlement.INTERRUPTED, now, exit_code=None)
             return
         self._unreadable_reads.pop(request.uid, None)
-        # Only a lane that takes a lock can lose it (``pipeline.lock``, or a tunnel's own lock): an
-        # acquisition worker that vanished unseen may have run (its passes write as they go), so it is
-        # settled, never run a second time. A tunnel run again resumes from its persisted rung.
+        # Only a lane that takes ``pipeline.lock`` can lose it: an acquisition worker that vanished
+        # unseen may have run (its passes write as they go), so it is settled, never run a second time.
+        # A gone tunnel worker is settled from its tunnel (``_settle_gone_tunnel``); one here is silent
+        # but alive, and its run is not started twice beside it.
         if (
             gone
             and outcome is None
