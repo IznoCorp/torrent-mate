@@ -12,12 +12,12 @@ import pytest
 import personalscraper.app.tunnels.facts as facts_module
 from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
-from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.tunnels.facts import AcquireFacts, SharedTorrentClient
 from personalscraper.app.tunnels.model import TunnelKind
 from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia
 from personalscraper.conf.models.config import Config
+from personalscraper.core import ApiError
 from personalscraper.core.identity import MediaRef
 
 _HASH = "d" * 40
@@ -237,7 +237,7 @@ class TestSharedTorrentClient:
         _borrowing(monkeypatch, _Client(ConnectionError("down")))
         holder = SharedTorrentClient(test_config.torrent)
 
-        with pytest.raises(TorrentUnreachableError):
+        with pytest.raises(ApiError):
             holder.get_by_hashes({_HASH})
         assert holder.download(_HASH) is None
 
@@ -245,5 +245,5 @@ class TestSharedTorrentClient:
         """The session lends none: an ``ApiError``, never an empty answer taken for « not held »."""
         _borrowing(monkeypatch, None)
 
-        with pytest.raises(TorrentUnreachableError):
+        with pytest.raises(ApiError):
             SharedTorrentClient(test_config.torrent).get_by_hashes({_HASH})

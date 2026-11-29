@@ -20,7 +20,7 @@ from contextlib import closing
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.domain import WantedItem
-from personalscraper.api.torrent._errors import TORRENT_LISTING_ERRORS, TorrentUnreachableError
+from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.torrent_session import shared_torrent_client
@@ -169,17 +169,17 @@ class SharedTorrentClient:
             One torrent per hash held.
 
         Raises:
-            ApiError: The client is not configured, or does not answer (``TorrentUnreachableError``).
+            ApiError: The client is not configured, or does not answer.
         """
         try:
             with shared_torrent_client(self._torrent) as client:
                 if client is None:
-                    raise TorrentUnreachableError(provider=_NO_CLIENT, http_status=0, message="no client configured")
+                    raise ApiError(provider=_NO_CLIENT, http_status=0, message="no client configured")
                 return list(client.get_by_hashes(hashes))
         except ApiError:
             raise
         except TORRENT_LISTING_ERRORS as exc:
-            raise TorrentUnreachableError(provider=_NO_CLIENT, http_status=0, message=type(exc).__name__) from exc
+            raise ApiError(provider=_NO_CLIENT, http_status=0, message=type(exc).__name__) from exc
 
     def download(self, info_hash: str) -> Download | None:
         """Read one torrent's progress.
