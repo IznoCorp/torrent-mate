@@ -28,6 +28,7 @@ __all__ = [
     "IllegalMove",
     "LiftedBlock",
     "ReleasePrecedence",
+    "ReplacedRelease",
     "Resumes",
     "Rung",
     "RungEntry",
@@ -423,6 +424,19 @@ class FiledRelease:
     release_name: str
     chosen_at: int
     filed_at: int
+
+
+@dataclass(frozen=True, slots=True)
+class ReplacedRelease:
+    """A record a later filing of its unit replaced, kept so a pack's « rangé » still names it.
+
+    Attributes:
+        release: The record as it stood while in place.
+        replaced_at: The later filing's ``filed_at``: until then, ``release`` was in place.
+    """
+
+    release: FiledRelease
+    replaced_at: int
 
 
 class FiledReleases(Protocol):

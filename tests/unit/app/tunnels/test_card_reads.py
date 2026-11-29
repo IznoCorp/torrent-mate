@@ -1070,3 +1070,59 @@ def test_a_staged_torrent_no_tunnel_carries_reads_its_acquisition(
     assert [stage.at for stage in asked.ladder[:3]] == [10, 20, 30]
     assert direct.requesters == (CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),)
     assert not direct.dropped_by_hand
+
+
+def test_an_episode_the_pack_left_in_place_stays_named_once_filed_again(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """S03E07 left in place by the pack, then filed again by a third tunnel: the pack's « rangé » still names it."""
+    acquisitions.add(_acquisition(1, ALICE, kind=TunnelKind.SEASON, episode=None))
+    pack = _tunnel(
+        "t-pack",
+        kind=TunnelKind.SEASON,
+        season=3,
+        episode=None,
+        chosen_at=100,
+        rung=Rung.PLEX,
+        state=TunnelState.RUNNING,
+        rungs=[*_passed(Rung.INGEST, Rung.SORT, Rung.DISPATCH), RungEntry(Rung.PLEX, RungState.RUNNING, 130)],
+    )
+    newer = _tunnel("t-newer", info_hash="b" * 40, wanted_id=2, season=3, episode=7, state=TunnelState.DONE)
+    third = _tunnel("t-third", info_hash="c" * 40, wanted_id=3, season=3, episode=7, state=TunnelState.DONE)
+    for tunnel in (newer, third, pack):
+        repository.save(tunnel)
+    # The pack's dispatch left at 130: the newer E07 was in place then; the third tunnel filed E07 at 400.
+    repository.record_filed(FiledRelease(FilingUnit(SHOW, 3, 7), newer.id, "b" * 40, "Silo.S03E07.2160p", 200, 120))
+    repository.record_filed(FiledRelease(FilingUnit(SHOW, 3, 1), pack.id, "a" * 40, "Silo.S03.1080p", 100, 125))
+    repository.record_filed(FiledRelease(FilingUnit(SHOW, 3, 7), third.id, "c" * 40, "Silo.S03E07.REPACK", 300, 400))
+
+    card = next(card for card in reads.queue(_actor(ALICE)).arrivals if card.journey_id == "t-pack")
+
+    assert _rung(card.ladder, LadderRung.SHELVED).kept_newer == (FilingUnit(SHOW, 3, 7),)
+
+
+def test_an_episode_replaced_before_the_pack_filed_is_named_once(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """E07 filed by one later choice, then by another before the pack filed: named once, as the one in place."""
+    acquisitions.add(_acquisition(1, ALICE, kind=TunnelKind.SEASON, episode=None))
+    pack = _tunnel(
+        "t-pack",
+        kind=TunnelKind.SEASON,
+        season=3,
+        episode=None,
+        chosen_at=100,
+        rung=Rung.PLEX,
+        state=TunnelState.RUNNING,
+        rungs=[*_passed(Rung.INGEST, Rung.SORT, Rung.DISPATCH), RungEntry(Rung.PLEX, RungState.RUNNING, 130)],
+    )
+    first = _tunnel("t-first", info_hash="b" * 40, wanted_id=2, season=3, episode=7, state=TunnelState.DONE)
+    second = _tunnel("t-second", info_hash="c" * 40, wanted_id=3, season=3, episode=7, state=TunnelState.DONE)
+    for tunnel in (first, second, pack):
+        repository.save(tunnel)
+    repository.record_filed(FiledRelease(FilingUnit(SHOW, 3, 7), first.id, "b" * 40, "Silo.S03E07.1080p", 200, 110))
+    repository.record_filed(FiledRelease(FilingUnit(SHOW, 3, 7), second.id, "c" * 40, "Silo.S03E07.2160p", 250, 120))
+
+    card = next(card for card in reads.queue(_actor(ALICE)).arrivals if card.journey_id == "t-pack")
+
+    assert _rung(card.ladder, LadderRung.SHELVED).kept_newer == (FilingUnit(SHOW, 3, 7),)

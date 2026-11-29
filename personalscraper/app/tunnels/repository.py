@@ -1,7 +1,8 @@
-"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2, ``014_tunnels.sql``).
+"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2, ``014_tunnels.sql``, ``015_filed_release_history.sql``).
 
-Rows ↔ :class:`~personalscraper.app.tunnels.model.Tunnel` and
-:class:`~personalscraper.app.tunnels.model.FiledRelease`. A tunnel is saved whole — its row, its
+Rows ↔ :class:`~personalscraper.app.tunnels.model.Tunnel`,
+:class:`~personalscraper.app.tunnels.model.FiledRelease` and
+:class:`~personalscraper.app.tunnels.model.ReplacedRelease`. A tunnel is saved whole — its row, its
 rungs and its lifted blocks — in one ``BEGIN IMMEDIATE`` transaction, or joins the caller's
 (``AppStore.immediate``). Nothing outside ``app/tunnels/`` reads these tables.
 
@@ -23,6 +24,7 @@ from personalscraper.app.tunnels.model import (
     FiledRelease,
     FilingUnit,
     LiftedBlock,
+    ReplacedRelease,
     Resumes,
     Rung,
     RungEntry,
@@ -405,8 +407,30 @@ class TunnelRepository:
         return [_filed(row) for row in rows]
 
     @serialised
+    def replaced_of(self, media_key: str) -> list[ReplacedRelease]:
+        """Read every record a later filing replaced, for one medium.
+
+        Args:
+            media_key: The medium's ``AcquisitionKey`` wire form.
+
+        Returns:
+            Its replaced records, by season, episode then replacement date; empty when no unit of
+            it was filed twice.
+        """
+        rows = self._conn.execute(
+            "SELECT media_key, season, episode, tunnel_id, info_hash, release_name, chosen_at, filed_at,"
+            " replaced_at FROM filed_release_history WHERE media_key = ?"
+            " ORDER BY season, episode, replaced_at, rowid",
+            (media_key,),
+        ).fetchall()
+        return [ReplacedRelease(_filed(row[:-1]), row[-1]) for row in rows]
+
+    @serialised
     def record_filed(self, release: FiledRelease) -> None:
         """Record the release a tunnel filed for a unit, in place of the one recorded before.
+
+        The record replaced moves to ``filed_release_history``, dated by this filing, so the read of
+        what was in place at a past instant survives later filings (P12's ``keptNewer``).
 
         Args:
             release: The record.
@@ -416,6 +440,13 @@ class TunnelRepository:
         """
         unit = release.unit
         with self._writer():
+            self._conn.execute(
+                "INSERT INTO filed_release_history"
+                " (media_key, season, episode, tunnel_id, info_hash, release_name, chosen_at, filed_at, replaced_at)"
+                " SELECT media_key, season, episode, tunnel_id, info_hash, release_name, chosen_at, filed_at, ?"
+                " FROM filed_release WHERE media_key = ? AND season IS ? AND episode IS ?",
+                (release.filed_at, unit.media_key, unit.season, unit.episode),
+            )
             self._conn.execute(
                 "DELETE FROM filed_release WHERE media_key = ? AND season IS ? AND episode IS ?",
                 (unit.media_key, unit.season, unit.episode),
