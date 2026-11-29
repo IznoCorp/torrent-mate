@@ -186,6 +186,25 @@ class TestLegalMoves:
             RungEntry(Rung.SORT, RungState.RUNNING, 160),
         ]
 
+    def test_an_open_stay_is_left_unfinished(self) -> None:
+        """``leave_unfinished``: the open stay closed as it stood, running; the tunnel still on its rung."""
+        tunnel = _running(Rung.VERIFY, 110)
+        tunnel.leave_unfinished(130)
+        assert tunnel.rungs == [RungEntry(Rung.VERIFY, RungState.RUNNING, 110, 130)]
+        assert (tunnel.state, tunnel.rung) == (TunnelState.RUNNING, Rung.VERIFY)
+
+    def test_a_blocked_tunnel_cannot_leave_a_stay_unfinished(self) -> None:
+        """A blocked tunnel has no worker on it: the move is illegal."""
+        with pytest.raises(IllegalMove, match="leave.*blocked"):
+            _blocked().leave_unfinished(200)
+
+    def test_a_stay_left_done_is_not_touched_by_leave_unfinished(self) -> None:
+        """No open stay (the last one passed): nothing changes."""
+        tunnel = _running(Rung.VERIFY, 110)
+        tunnel.pass_rung(120)
+        tunnel.leave_unfinished(130)
+        assert tunnel.rungs == [RungEntry(Rung.VERIFY, RungState.DONE, 110, 120)]
+
     @pytest.mark.parametrize("build", [_queued, _running, _blocked], ids=["queued", "running", "blocked"])
     def test_a_tunnel_on_its_way_closes_and_keeps_the_winner(self, build: object) -> None:
         """``close`` from queued, running or blocked: the reason, the winner and the time kept.

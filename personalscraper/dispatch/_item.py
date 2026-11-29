@@ -364,6 +364,23 @@ def _classify_merge_impact(source: Path, dest: Path) -> MergeImpact:
     return "metadata-refresh" if sidecar_rewritten else "add-only"
 
 
+def _free_space_gb_now(dispatcher: Dispatcher, disk_id: str) -> float:
+    """Read one disk's free space again, as the template's gate reads it.
+
+    Args:
+        dispatcher: The dispatcher whose configured disks are read.
+        disk_id: The disk.
+
+    Returns:
+        Its free space in GB; ``0.0`` when it is unmounted or not configured.
+    """
+    for disk_config in dispatcher._disk_configs:
+        if disk_config.id == disk_id:
+            status = get_disk_status(disk_config)
+            return status.free_space_gb if status.is_mounted else 0.0
+    return 0.0
+
+
 def _dispatch_item(
     dispatcher: Dispatcher,
     src: Path,
@@ -499,6 +516,11 @@ def _dispatch_item_holding(
 
         if hold_disk is not None:
             hold_disk(existing.disk)
+            # Another tunnel may have filed onto the disk while this one waited for its lock.
+            if _free_space_gb_now(dispatcher, existing.disk) < threshold:
+                result.action = "skipped"
+                result.reason = f"Disk {existing.disk} full, cannot {verb}"
+                return result
 
         # Three-state seedtime-aware policy (DESIGN §7.3): the supersede deletes
         # OLD on-disk content. If a live seed obligation on it is unmet, the new
@@ -584,6 +606,13 @@ def _dispatch_item_holding(
 
         if hold_disk is not None:
             hold_disk(target_disk.id)
+            # The disk was picked on free space read before its lock: another tunnel may have
+            # filed onto it meanwhile. The pick's own threshold, read again under the lock.
+            pick_threshold = max(dispatcher.config.thresholds.min_free_space_disk_gb, item_size_gb * 1.5)
+            if _free_space_gb_now(dispatcher, target_disk.id) < pick_threshold:
+                result.action = "skipped"
+                result.reason = f"Disk {target_disk.id} full, cannot move"
+                return result
 
         # Write-before-move (DESIGN §7.2): the new media may itself be a live
         # seed, so record its obligation BEFORE the FS move. No permit consult

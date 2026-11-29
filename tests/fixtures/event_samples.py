@@ -265,6 +265,76 @@ def make_run_settled() -> RunSettled:
 
 
 # ---------------------------------------------------------------------------
+# k4b-events — the tunnels' events (E4, E9)
+# ---------------------------------------------------------------------------
+
+from personalscraper.app.tunnels.events import (  # noqa: E402
+    PipelineState,
+    PipelineStateChanged,
+    TunnelAdmitted,
+    TunnelBlocked,
+    TunnelClosed,
+    TunnelDone,
+    TunnelIdentity,
+    TunnelProgressed,
+    TunnelQueued,
+    TunnelResumed,
+)
+from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Resumes, Rung, TunnelId  # noqa: E402
+
+#: The tunnel every sample tunnel event names: an episode, identified.
+_SAMPLE_TUNNEL = TunnelIdentity(tunnel_id=TunnelId("tunnel-sample"), media_key="tvdb:81189", season=2, episode=5)
+
+
+@register_factory(TunnelQueued)
+def make_tunnel_queued() -> TunnelQueued:
+    """Realistic :class:`TunnelQueued` factory."""
+    return TunnelQueued(**_SAMPLE_TUNNEL)
+
+
+@register_factory(TunnelAdmitted)
+def make_tunnel_admitted() -> TunnelAdmitted:
+    """Realistic :class:`TunnelAdmitted` factory."""
+    return TunnelAdmitted(**_SAMPLE_TUNNEL)
+
+
+@register_factory(TunnelProgressed)
+def make_tunnel_progressed() -> TunnelProgressed:
+    """Realistic :class:`TunnelProgressed` factory."""
+    return TunnelProgressed(**_SAMPLE_TUNNEL, rung=Rung.SCRAPE)
+
+
+@register_factory(TunnelBlocked)
+def make_tunnel_blocked() -> TunnelBlocked:
+    """Realistic :class:`TunnelBlocked` factory."""
+    return TunnelBlocked(**_SAMPLE_TUNNEL, reason=BlockReason.PROVIDER_UNREACHABLE, resumes=Resumes.AUTO)
+
+
+@register_factory(TunnelResumed)
+def make_tunnel_resumed() -> TunnelResumed:
+    """Realistic :class:`TunnelResumed` factory."""
+    return TunnelResumed(**_SAMPLE_TUNNEL, reason=BlockReason.PROVIDER_UNREACHABLE)
+
+
+@register_factory(TunnelClosed)
+def make_tunnel_closed() -> TunnelClosed:
+    """Realistic :class:`TunnelClosed` factory."""
+    return TunnelClosed(**_SAMPLE_TUNNEL, reason=ClosureReason.TORRENT_REMOVED)
+
+
+@register_factory(TunnelDone)
+def make_tunnel_done() -> TunnelDone:
+    """Realistic :class:`TunnelDone` factory."""
+    return TunnelDone(**_SAMPLE_TUNNEL)
+
+
+@register_factory(PipelineStateChanged)
+def make_pipeline_state_changed() -> PipelineStateChanged:
+    """Realistic :class:`PipelineStateChanged` factory."""
+    return PipelineStateChanged(state=PipelineState.PAUSED)
+
+
+# ---------------------------------------------------------------------------
 # provider-ids feature — sub-phase 8.4 backfill events
 # ---------------------------------------------------------------------------
 
