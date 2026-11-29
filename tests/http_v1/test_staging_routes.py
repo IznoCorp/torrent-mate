@@ -10,7 +10,8 @@ from __future__ import annotations
 import errno
 import os
 import sqlite3
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Any, Final
 
@@ -23,6 +24,7 @@ from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.decisions import search as search_module
 from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.model import RunKind, TunnelAction, TunnelJob
+from personalscraper.app.tunnels import facts as facts_module
 from personalscraper.app.tunnels import staging as staging_module
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.read_model import media_id_for
@@ -31,6 +33,7 @@ from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.conf.staging import folder_name
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.destructive_journal import list_recent
+from personalscraper.ingest.tracker import IngestTracker, tracker_file
 from tests.conftest import LoggedEvents
 
 _CONTROL = frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_SEE_OTHERS})
@@ -124,6 +127,45 @@ def _tunnel_on(client: TestClient, folder: Path, state: TunnelState) -> Tunnel:
         tunnel.block(BlockReason.STEP_ERROR, {"error": "boom"}, 1200)
     _services(client).app_store.tunnels.save(tunnel)
     return tunnel
+
+
+def _client_holding(hashes: set[str]) -> Callable[[Any], AbstractContextManager[Any]]:
+    """A stand-in for the process's shared torrent client: it holds the torrents of *hashes*.
+
+    Args:
+        hashes: The hashes it holds.
+
+    Returns:
+        ``shared_torrent_client``'s shape: the ``torrent`` section in, the client borrowed.
+    """
+
+    class _Client:
+        """The client: it answers the torrents it holds."""
+
+        def get_by_hashes(self, asked: set[str]) -> list[str]:
+            """Answer the torrents asked that it holds.
+
+            Args:
+                asked: The hashes asked.
+
+            Returns:
+                One entry per hash held.
+            """
+            return sorted(asked & hashes)
+
+    @contextmanager
+    def borrow(torrent: Any) -> Iterator[_Client]:
+        """Lend the client.
+
+        Args:
+            torrent: The ``torrent`` section.
+
+        Yields:
+            The client.
+        """
+        yield _Client()
+
+    return borrow
 
 
 def _problem(response: Any) -> tuple[int, str]:
@@ -262,6 +304,35 @@ class TestDestinationsAndCopies:
         response = v1_client(rights=_READER).get(f"/staging/media/{media_id}/copies")
 
         assert (response.status_code, response.json()) == (200, {"case": "unknown"})
+
+    @pytest.mark.parametrize(
+        ("action", "held", "case"),
+        [("copied", True, "keeps_files"), ("moved", True, "only_copy"), ("copied", False, "only_copy")],
+        ids=["copied-held", "moved", "copied-gone"],
+    )
+    def test_the_tracker_and_the_client_say_the_copies(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+        action: str,
+        held: bool,
+        case: str,
+    ) -> None:
+        """Through the process's wiring: ingest's tracker under the data directory, the shared torrent client.
+
+        Copied while the client holds the torrent: ``keeps_files``; moved, or the torrent gone: ``only_copy``.
+        """
+        monkeypatch.setattr(test_config.torrent, "active", "qbittorrent")
+        monkeypatch.setattr(facts_module, "shared_torrent_client", _client_holding({_HASH} if held else set()))
+        IngestTracker(tracker_file(test_config.paths.data_dir)).mark_ingested(_HASH, "Dune", action)
+        client = v1_client(rights=_READER)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        _tunnel_on(client, folder, TunnelState.BLOCKED)
+
+        response = client.get(f"/staging/media/{media_id}/copies")
+
+        assert (response.status_code, response.json()) == (200, {"case": case})
 
     def test_copies_of_an_unknown_id_is_not_found(self, v1_client: Callable[..., TestClient]) -> None:
         """No staged folder has the id: 404 ``media.not_found``."""

@@ -45,9 +45,6 @@ log = get_logger("app.composition")
 #: cannot hold the request through a backed-off retry loop (D1).
 ONE_ATTEMPT: Final[RetryPolicy] = RetryPolicy(max_attempts=1)
 
-#: The ingest tracker's file, under the data directory (``IngestTracker``).
-_INGEST_TRACKER: Final = "ingested_torrents.json"
-
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.catalogue import ProviderLookup, TvCatalogueClient
@@ -549,6 +546,7 @@ def _build_tunnel_services(
     from personalscraper.app.tunnels.facts import AcquireFacts, SharedTorrentClient  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
+    from personalscraper.ingest.tracker import tracker_file  # noqa: PLC0415 — idem
 
     acquire_db = config.acquire.db_path
     index_db = config.indexer.db_path
@@ -602,7 +600,7 @@ def _build_tunnel_services(
             journal=LibraryJournal(index_db),
             search=v1_candidate_search(config, settings),
             client=client,
-            tracker_path=config.paths.data_dir / _INGEST_TRACKER,
+            tracker_path=tracker_file(config.paths.data_dir),
         ),
         cards=open_cards,
     )
