@@ -5,6 +5,7 @@
 // date computed here, and the frozen day chosen is one the real date can never
 // be (a day in the past), so a clock that ignored the freeze, or one that
 // ignored the real date, fails one of the two.
+import i18next from "i18next";
 import { describe, expect, it } from "vitest";
 import "./unit-words";
 import { dayStampOf, freezeClock, momentOf, runningSince, timeOfDay, today } from "./clock";
@@ -53,8 +54,10 @@ describe("runningSince", () => {
   const at = (minutes: number) => (STARTED * 1000) + minutes * MINUTE_MS;
 
   it("counts the minutes since the rung began, relative to now, never a dated stamp", () => {
-    // french-ok: the rendered durations the test asserts, from fr.json's words
-    expect([runningSince(STARTED, at(0.5)), runningSince(STARTED, at(4)), runningSince(STARTED, at(175))])
-      .toEqual(["en cours depuis moins d'une minute", "en cours depuis 4 min", "en cours depuis 2 h 55"]); // french-ok: rendered copy
+    expect([runningSince(STARTED, at(0.5)), runningSince(STARTED, at(4)), runningSince(STARTED, at(175))]).toEqual([
+      i18next.t("surfaces.ladder.nowJustNow"),
+      i18next.t("surfaces.ladder.nowSince", { count: 4 }),
+      i18next.t("surfaces.ladder.nowSinceHours", { hours: 2, minutes: "55" }),
+    ]);
   });
 });

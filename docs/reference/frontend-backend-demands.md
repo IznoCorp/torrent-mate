@@ -24,13 +24,13 @@ than a blank page.
 
 | | |
 | --- | ---: |
-| operations the interface requires | 111 |
+| operations the interface requires | 112 |
 | operations the backend has | 65 |
-| required and missing | 58 |
+| required and missing | 59 |
 | declared by both, different response shape | 53 |
 | declared by both, path parameter spelled differently | 17 |
 | declared by both, answered with a different status | 10 |
-| fields carried pre-formatted | 19 |
+| fields carried pre-formatted | 15 |
 | the backend has and the interface does not use | 12 |
 
 ---
@@ -48,7 +48,7 @@ than a blank page.
 | `DELETE /api/v1/staging/media/{mediaId}/reclassify` | `restoreReclassifiedMedia` | Put a reclassified folder back in the staging area |
 | `DELETE /api/v1/torrents/{infoHash}/cross-seed/exclusions` | `undoCrossSeedExclusion` | Lift an exclusion, of one pair or of a whole title |
 | `GET /api/v1/accounts` | `readAccounts` | Every account and every role |
-| `GET /api/v1/acquisition/journeys/{infoHash}` | `readJourney` | One medium's ladder, rung by rung |
+| `GET /api/v1/acquisition/journeys/{journeyId}` | `readJourney` | One medium's ladder, rung by rung |
 | `GET /api/v1/acquisition/releases` | `readReleases` | The release candidates for one wanted item |
 | `GET /api/v1/acquisition/search/by-id` | `searchProviderById` | Find the one medium a source knows under an identifier |
 | `GET /api/v1/acquisition/suggestions` | `readSuggestions` | Titles worth following, and why |
@@ -74,13 +74,14 @@ than a blank page.
 | `POST /api/v1/accounts` | `createAccount` | Create an account |
 | `POST /api/v1/accounts/{accountId}/password` | `resetAccountPassword` | Reset a local account's password to a provisional one |
 | `POST /api/v1/acquisition/followed/{followedId}/restore` | `restoreFollow` | Put a removed follow back, as it was |
-| `POST /api/v1/acquisition/journeys/{infoHash}/closure/seen` | `dismissClosure` | Mark one closed tunnel seen, for the caller — the seen mark stored per account (BK5); the engine closes the tunnel itself, its medium vanished (BK3) or a later choice in place (BK4) |
-| `POST /api/v1/acquisition/journeys/{infoHash}/plex-match` | `resolvePlexMatch` | Confirm or correct the match Plex made for a medium — the Plex match's CORRECTION VERB, OPEN 9's fifth demand; the disagreement is POSED in the maquette (RULINGS 24), the backend compares Plex's real match with the identity held |
+| `POST /api/v1/acquisition/journeys/{journeyId}/closure/seen` | `dismissClosure` | Mark one closed tunnel seen, for the caller — the seen mark stored per account (BK5); the engine closes the tunnel itself, its medium vanished (BK3) or a later choice in place (BK4) |
+| `POST /api/v1/acquisition/journeys/{journeyId}/plex-match` | `resolvePlexMatch` | Confirm or correct the match Plex made for a medium — the Plex match's CORRECTION VERB, OPEN 9's fifth demand; the disagreement is POSED in the maquette (RULINGS 24), the backend compares Plex's real match with the identity held |
 | `POST /api/v1/acquisition/requesters/reassign` | `reassignRequester` | Move one requester of an acquisition to another account |
 | `POST /api/v1/acquisition/suggestions/{suggestionId}/rejection` | `rejectSuggestion` | Reject a suggestion, for the signed-in account alone |
 | `POST /api/v1/auth/plex` | `signInWithPlex` | Open a session through Plex |
 | `POST /api/v1/auth/plex/start` | `startPlexSignIn` | Start a Plex sign-in |
 | `POST /api/v1/decisions/{decisionId}/reopen` | `reopenDecision` | Re-open a settled decision for arbitration, with the candidates a provider search finds |
+| `POST /api/v1/decisions/{decisionId}/unresolve` | `unresolveDecision` | Undo a resolve: the decision waits again, with the candidates it offered |
 | `POST /api/v1/media/{provider}/{providerId}/rescrape` | `rescrapeMedia` | Ask the providers for one medium's metadata again |
 | `POST /api/v1/notices/read` | `markNoticesRead` | Mark the signed-in account's notices read, up to one |
 | `POST /api/v1/notifications/devices` | `registerPushDevice` | Register this device's push token for the signed-in account (K5) |
@@ -112,14 +113,14 @@ reports a difference for every optional field and drowns the real findings.
 | `GET /api/v1/acquisition/obligations` (`readObligations`) | `accumulatedSeedTimeSeconds`, `addedAt`, `breachedAt`, `crossSeedOf`, `dispatchedPath`, `hitAndRunCount`, `infoHash`, `media`, `minimumRatio`, `minimumSeedTimeSeconds`, `observedRatio`, `releasedAt`, `releasedBy`, `requiredRatio`, `satisfiedAt`, `satisfiedBy`, `sourceTracker` | `accumulated_seed_time_s`, `added_at`, `breached_at`, `dispatched_path`, `hnr_count`, `info_hash`, `min_ratio`, `min_seed_time_s`, `observed_ratio`, `released_at`, `satisfied_at`, `source_tracker` |
 | `GET /api/v1/acquisition/search` (`searchProviders`) | `followed`, `ids`, `owned`, `poster`, `shown` | `already_owned`, `limit`, `offset`, `poster_url`, `provider`, `provider_id`, `score` |
 | `GET /api/v1/acquisition/status` (`readAcquisitionStatus`) | `cadence`, `nextSearch`, `runState` | `command`, `deferred`, `ended_at`, `last_successful_run_at`, `name`, `outcome`, `reason`, `recent_runs`, `result`, `run_uid`, `started_at`, `trigger`, `watcher_enabled` |
-| `GET /api/v1/acquisition/to-handle` (`readAcquisitionQueue`) | `absorbedBy`, `arrivals`, `at`, `blocked`, `blockedSince`, `blocks`, `chip`, `closure`, `droppedByHand`, `failedStep`, `id`, `ids`, `inFlight`, `keptNewer`, `ladder`, `minimumRatio`, `name`, `plexMatch`, `poster`, `provider`, `release`, `requester`, `requesters`, `resumedAt`, `resumes`, `rung`, `secondaryLine`, `since`, `size`, `state`, `steps`, `strip`, `takeable`, `text`, `tone`, `tracker`, `trigger`, `via`, `when`, `winner`, `withoutPoster` | `candidates_count`, `created_at`, `decision_id`, `degraded`, `followed_id`, `info_hash`, `items`, `orphan_count`, `stage`, `year` |
+| `GET /api/v1/acquisition/to-handle` (`readAcquisitionQueue`) | `absorbedBy`, `arrivals`, `at`, `blocked`, `blockedSince`, `blocks`, `closure`, `droppedByHand`, `failedStep`, `id`, `ids`, `inFlight`, `journeyId`, `keptNewer`, `ladder`, `minimumRatio`, `name`, `plexMatch`, `poster`, `provider`, `release`, `requester`, `requesters`, `resumedAt`, `resumes`, `rung`, `secondaryLine`, `since`, `size`, `state`, `steps`, `takeable`, `tracker`, `trigger`, `via`, `winner`, `withoutPoster` | `candidates_count`, `created_at`, `decision_id`, `degraded`, `followed_id`, `info_hash`, `items`, `orphan_count`, `stage`, `year` |
 | `GET /api/v1/auth/me` (`readAccount`) | `avatar`, `defaultFor`, `email`, `forbiddenWrites`, `id`, `kind`, `language`, `name`, `rights`, `role`, `signInKind` | — |
 | `GET /api/v1/config/files` (`readConfigurationFiles`) | `changed` | `files`, `mtime`, `owned_keys`, `sha256`, `shadowed_keys`, `size` |
 | `GET /api/v1/config/files/{name}` (`readConfigurationFile`) | `digest`, `shadowedKeys` | `sha256`, `shadowed_keys` |
 | `GET /api/v1/config/schema` (`readSettings`) | `displayedValue`, `file`, `fileNames`, `id`, `key`, `name`, `note`, `precision`, `raw`, `secondaryLine`, `settings`, `title`, `type` | `json_schema`, `ownership`, `restart_impact` |
 | `GET /api/v1/config/secrets` (`readSecrets`) | `defined`, `label` | `description`, `is_set`, `secrets` |
 | `GET /api/v1/config/status` (`readConfigurationStatus`) | `restartRequired` | `read_only`, `restart_configured`, `restart_required`, `role`, `stale_files` |
-| `GET /api/v1/decisions/` (`readDecisions`) | `candidates`, `choice`, `folder`, `kept`, `kind`, `overview`, `pending`, `poster`, `provider`, `reason`, `score`, `settled`, `settledBy`, `state`, `title`, `via`, `when`, `withoutPoster`, `year` | `candidates_count`, `created_at`, `extracted_title`, `extracted_year`, `items`, `media_kind`, `page`, `page_size`, `pending_count`, `staging_path`, `status`, `total`, `trigger` |
+| `GET /api/v1/decisions/` (`readDecisions`) | `at`, `candidates`, `choice`, `folder`, `kept`, `kind`, `overview`, `pending`, `poster`, `provider`, `reason`, `score`, `settled`, `settledBy`, `state`, `title`, `via`, `withoutPoster`, `year` | `candidates_count`, `created_at`, `extracted_title`, `extracted_year`, `items`, `media_kind`, `page`, `page_size`, `pending_count`, `staging_path`, `status`, `total`, `trigger` |
 | `GET /api/v1/maintenance/actions` (`readMaintenanceActions`) | `dryRun`, `group`, `long` | `actions`, `category`, `category_counts`, `default`, `dry_run`, `enum_values`, `help`, `long_running`, `name`, `options`, `required`, `title`, `type` |
 | `GET /api/v1/maintenance/destructive-log` (`readDeletionJournal`) | `label`, `rows`, `secondaryLine`, `total`, `value` | `actor`, `detail`, `entries`, `op`, `path`, `run_uid`, `ts` |
 | `GET /api/v1/maintenance/disks` (`readDisks`) | `secondaryLine`, `since`, `state`, `tone`, `value` | `disks`, `free_gb`, `id`, `mounted`, `total_gb`, `used_pct` |
@@ -129,8 +130,8 @@ reports a difference for every optional field and drowns the real findings.
 | `GET /api/v1/media/{provider}/{providerId}` (`readMediaSheet`) | `airDate`, `cast`, `castPortraits`, `duration`, `episodes`, `hero`, `ids`, `key`, `language`, `metadataRefreshedAt`, `name`, `number`, `poster`, `posterHighDefinition`, `rating`, `role`, `runtime`, `status`, `tmdbTelevisionId`, `trailer`, `trailerVideo` | `aired_count`, `degraded_reason`, `episode_count`, `owned_count`, `ownership`, `poster_url`, `provider`, `provider_id`, `season_number`, `series_status`, `trailer_url` |
 | `GET /api/v1/pipeline/history` (`readPipelineHistory`) | `available`, `cause`, `counts`, `detected`, `dryRun`, `durationS`, `endedAt`, `errorCount`, `grabbed`, `name`, `result`, `runUid`, `skipCount`, `startedAt`, `status`, `steps`, `succeeded`, `successCount`, `unmatchedCount`, `when` | `dry_run`, `duration_s`, `ended_at`, `run_uid`, `started_at` |
 | `GET /api/v1/pipeline/history/{runUid}` (`readRun`) | `available`, `detected`, `dryRun`, `durationS`, `elapsedS`, `endedAt`, `errorCount`, `grabbed`, `optionsJson`, `outputTail`, `runUid`, `skipCount`, `startedAt`, `successCount`, `unmatchedCount` | `dry_run`, `duration_s`, `elapsed_s`, `ended_at`, `error_count`, `options_json`, `output_tail`, `run_uid`, `skip_count`, `started_at`, `success_count`, `unmatched_count` |
-| `GET /api/v1/pipeline/status` (`readPipeline`) | `blockedCount`, `description`, `duration`, `facts`, `label`, `last`, `name`, `outcome`, `result`, `secondaryLine`, `steps`, `trigger`, `triggers`, `uid`, `watcherDown`, `watcherEnabled`, `when` | `paused`, `pid`, `run_uid`, `step`, `watcher_enabled` |
-| `GET /api/v1/staging/media` (`readStaging`) | `absorbedBy`, `at`, `blockedSince`, `blocks`, `chip`, `closure`, `droppedByHand`, `episode`, `failedStep`, `ids`, `keptNewer`, `kind`, `ladder`, `minimumRatio`, `moving`, `name`, `plexMatch`, `poster`, `provider`, `release`, `requester`, `requesters`, `resumedAt`, `resumes`, `rung`, `secondaryLine`, `settled`, `since`, `size`, `steps`, `strip`, `stuck`, `text`, `tone`, `tracker`, `trigger`, `via`, `when`, `winner`, `withoutPoster` | `absent`, `ambiguous`, `awaiting_action`, `blocked_reason`, `category`, `category_id`, `continuation_requested_at`, `counts`, `decision_id`, `decision_trigger`, `disk`, `dispatch_target`, `episode_count`, `folder`, `has_nfo`, `has_poster`, `has_trailer`, `items`, `key`, `label`, `match`, `matched`, `media_kind`, `mode`, `modified_at`, `overview`, `page`, `page_size`, `position_stage`, `position_state`, `poster_url`, `provider_ids`, `relative_path`, `scraped`, `seasons`, `size_bytes`, `stages`, `total`, `video_count`, `with_trailer`, `year` |
+| `GET /api/v1/pipeline/status` (`readPipeline`) | `blockedCount`, `description`, `duration`, `facts`, `label`, `last`, `name`, `outcome`, `result`, `secondaryLine`, `steps`, `trigger`, `uid`, `watcherDown`, `watcherEnabled`, `when` | `paused`, `pid`, `run_uid`, `step`, `watcher_enabled` |
+| `GET /api/v1/staging/media` (`readStaging`) | `absorbedBy`, `at`, `blockedSince`, `blocks`, `closure`, `droppedByHand`, `episode`, `failedStep`, `ids`, `journeyId`, `keptNewer`, `kind`, `ladder`, `minimumRatio`, `moving`, `name`, `plexMatch`, `poster`, `provider`, `release`, `requester`, `requesters`, `resumedAt`, `resumes`, `rung`, `secondaryLine`, `settled`, `since`, `size`, `steps`, `stuck`, `tracker`, `trigger`, `via`, `winner`, `withoutPoster` | `absent`, `ambiguous`, `awaiting_action`, `blocked_reason`, `category`, `category_id`, `continuation_requested_at`, `counts`, `decision_id`, `decision_trigger`, `disk`, `dispatch_target`, `episode_count`, `folder`, `has_nfo`, `has_poster`, `has_trailer`, `items`, `key`, `label`, `match`, `matched`, `media_kind`, `mode`, `modified_at`, `overview`, `page`, `page_size`, `position_stage`, `position_state`, `poster_url`, `provider_ids`, `relative_path`, `scraped`, `seasons`, `size_bytes`, `stages`, `total`, `video_count`, `with_trailer`, `year` |
 | `GET /api/v1/version` (`readVersion`) | `commit` | `build_commit` |
 | `PATCH /api/v1/acquisition/followed/{followedId}` (`updateFollow`) | `addedAt`, `aired`, `fresh`, `ids`, `name`, `nextAirDate`, `ownPaused`, `ownQuality`, `paused`, `poster`, `quality`, `requesters`, `searches`, `showStatus` | `acquiring_count`, `active`, `added_at`, `aired_count`, `announced_count`, `cadence`, `cadence_tier`, `imdb_id`, `last_search_at`, `last_search_found`, `last_search_outcome`, `media_ref`, `movie_facts`, `next_search_at`, `original_title`, `overview`, `owned_count`, `pending_count`, `poster_url`, `priming_running`, `quality_profile`, `season_count`, `series_status`, `tmdb_id`, `to_grab_count`, `tvdb_id`, `tvdb_unresolved`, `unverified_count`, `wanted_grabbed`, `wanted_pending`, `wanted_status` |
 | `POST /api/v1/acquisition/detect` (`runDetection`) | `runUid` | `run_uid` |
@@ -138,8 +139,8 @@ reports a difference for every optional field and drowns the real findings.
 | `POST /api/v1/acquisition/followed/{followedId}/grab` (`grabForFollow`) | `runUid` | `run_uid` |
 | `POST /api/v1/acquisition/followed/{followedId}/search` (`searchForFollow`) | `queued`, `runUid` | `run_uid` |
 | `POST /api/v1/acquisition/follows/{followedId}/seasons/{season}/grab` (`grabSeasonForFollow`) | `absorbedCount`, `queued`, `runUid` | `absorbed_count`, `run_started`, `run_uid`, `season_wanted_id` |
-| `POST /api/v1/acquisition/journeys/{infoHash}/requeue` (`requeueJourney`) | `queued`, `runUid` | `run_uid` |
-| `POST /api/v1/acquisition/journeys/{infoHash}/rescrape` (`rescrapeJourney`) | `queued`, `runUid` | `run_uid` |
+| `POST /api/v1/acquisition/journeys/{journeyId}/requeue` (`requeueJourney`) | `queued`, `runUid` | `run_uid` |
+| `POST /api/v1/acquisition/journeys/{journeyId}/rescrape` (`rescrapeJourney`) | `queued`, `runUid` | `run_uid` |
 | `POST /api/v1/acquisition/ranking/preview` (`previewRanking`) | `freeleech`, `knownTrackers`, `sizeBytes`, `trackerRatioState` | `is_freeleech`, `known_trackers` |
 | `POST /api/v1/auth/login` (`signIn`) | `avatar`, `defaultFor`, `email`, `forbiddenWrites`, `id`, `kind`, `language`, `name`, `rights`, `role`, `signInKind` | — |
 | `POST /api/v1/auth/logout` (`signOut`) | `ok` | — |
@@ -175,8 +176,8 @@ operator's call rather than this file's.
 | `POST /api/v1/acquisition/followed/{followedId}/grab` | `POST /api/acquisition/followed/{followed_id}/grab` |
 | `POST /api/v1/acquisition/followed/{followedId}/search` | `POST /api/acquisition/followed/{followed_id}/search` |
 | `POST /api/v1/acquisition/follows/{followedId}/seasons/{season}/grab` | `POST /api/acquisition/follows/{followed_id}/seasons/{season}/grab` |
-| `POST /api/v1/acquisition/journeys/{infoHash}/requeue` | `POST /api/acquisition/journeys/{info_hash}/requeue` |
-| `POST /api/v1/acquisition/journeys/{infoHash}/rescrape` | `POST /api/acquisition/journeys/{info_hash}/rescrape` |
+| `POST /api/v1/acquisition/journeys/{journeyId}/requeue` | `POST /api/acquisition/journeys/{info_hash}/requeue` |
+| `POST /api/v1/acquisition/journeys/{journeyId}/rescrape` | `POST /api/acquisition/journeys/{info_hash}/rescrape` |
 | `POST /api/v1/decisions/{decisionId}/dismiss` | `POST /api/decisions/{decision_id}/dismiss` |
 | `POST /api/v1/decisions/{decisionId}/resolve` | `POST /api/decisions/{decision_id}/resolve` |
 | `POST /api/v1/decisions/{decisionId}/search` | `POST /api/decisions/{decision_id}/search` |
@@ -230,8 +231,6 @@ yet.
 | `Fact` | `value` |
 | `JournalRow` | `secondaryLine` |
 | `JournalRow` | `value` |
-| `JourneyStage` | `when` |
-| `PendingDecision` | `when` |
 | `PipelineExecution` | `cause` |
 | `PipelineExecution` | `result` |
 | `PipelineExecution` | `when` |
@@ -239,9 +238,7 @@ yet.
 | `PipelineFact` | `secondaryLine` |
 | `PipelineRunSummary` | `duration` |
 | `PipelineRunSummary` | `when` |
-| `QueueCard` | `reason` |
 | `QueueCard` | `secondaryLine` |
-| `SettledDecision` | `when` |
 
 ## 4. Operations the backend has and the interface does not use
 
