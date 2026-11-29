@@ -7,6 +7,10 @@ without circular-dependency issues.
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
+
+#: One episode of a show, as its file names it: ``(season, episode)``.
+type EpisodeKey = tuple[int, int]
 
 
 class DispatchError(Exception):
@@ -25,6 +29,12 @@ class DispatchResult:
         reason: Reason for skip or error.
         files_copied: Number of files transferred.
         size_mb: Total size transferred in MB.
+        winner: The release line in place a later choice holds it with, when the
+            action is ``superseded`` (a filing precedence was handed).
+        episodes_filed: The episodes a show's filing placed, when a filing
+            precedence was handed; empty otherwise.
+        kept_newer: The episodes a show's filing left in place because a later
+            choice holds them (a filing precedence was handed).
     """
 
     source: Path
@@ -34,3 +44,27 @@ class DispatchResult:
     reason: str | None = None
     files_copied: int = 0
     size_mb: float = 0
+    winner: str | None = None
+    episodes_filed: tuple[EpisodeKey, ...] = ()
+    kept_newer: tuple[EpisodeKey, ...] = ()
+
+
+class FilingPrecedencePort(Protocol):
+    """The last chosen wins, bound to the release being filed (K4b DESIGN § 2.8, BK4).
+
+    A tunnel's dispatch is handed it (``app.tunnels.model.ReleasePrecedence``); the batch's never is,
+    and files as it always did.
+    """
+
+    def held_by(self, season: int | None, episode: int | None) -> str | None:
+        """Name the release a later choice holds a unit with.
+
+        Args:
+            season: The episode's season; ``None`` for a film.
+            episode: The episode; ``None`` for a film.
+
+        Returns:
+            The release line in place when it was chosen later than the one being filed;
+            ``None`` when the one being filed goes over it.
+        """
+        ...

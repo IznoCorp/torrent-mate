@@ -14,7 +14,7 @@ from personalscraper.dispatch._item import (
     canonical_name_from_destination,
     replace_transfer,
 )
-from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
@@ -62,6 +62,7 @@ def dispatch_movie(
     category_id: str,
     *,
     disk_lock: bool = False,
+    precedence: FilingPrecedencePort | None = None,
 ) -> DispatchResult:
     """Dispatch a movie: replace if exists, move to best disk if new.
 
@@ -80,11 +81,13 @@ def dispatch_movie(
 
         disk_lock: Hold the destination disk's dispatch lock (a tunnel's dispatch); the batch's
             default takes none.
+        precedence: The last chosen wins, bound to the release being filed (a tunnel's
+            dispatch); the batch's ``None`` files as it always did.
 
     Returns:
         DispatchResult with operation details.
     """
-    return _dispatch_item(dispatcher, movie_dir, category_id, _MOVIE_SPEC, disk_lock=disk_lock)
+    return _dispatch_item(dispatcher, movie_dir, category_id, _MOVIE_SPEC, disk_lock=disk_lock, precedence=precedence)
 
 
 def _is_skipped_for_illegal_names(

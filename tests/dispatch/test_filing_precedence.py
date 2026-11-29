@@ -1,0 +1,436 @@
+"""The last chosen wins at filing: ``_dispatch_item`` handed a filing precedence (K4b P11, DESIGN § 2.8, BK4).
+
+A real :class:`Dispatcher` over ``tmp_path`` disks and a DB-backed index; the precedence is the
+app's rule (:class:`FilingPrecedence`) bound to the incoming release, over a fake of the records of
+what is in place. A film whose release in place was chosen later is not filed and its folder stays
+as it is; a pack files every episode but the ones a later choice holds, which it names. No record
+is « older than anything ». ``precedence=None`` is today's path, which the rest of
+``tests/dispatch`` pins unedited.
+"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from personalscraper.app.tunnels.model import FiledRelease, FilingPrecedence, FilingUnit, ReleasePrecedence, TunnelId
+from personalscraper.conf import ids as CID
+from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.disks import DiskConfig
+from personalscraper.config import Settings
+from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch.dispatcher import Dispatcher
+from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
+
+_FILM = "movie:tmdb:438631"
+_SHOW = "show:tvdb:403245"
+_SEASON = "Saison 01"
+
+
+class _Records:
+    """The records of what is in place, by unit."""
+
+    def __init__(self, *records: FiledRelease) -> None:
+        """Hold *records*.
+
+        Args:
+            *records: The releases in place.
+        """
+        self._by_unit = {record.unit: record for record in records}
+
+    def filed(self, unit: FilingUnit) -> FiledRelease | None:
+        """Read the release in place for a unit.
+
+        Args:
+            unit: The film or episode.
+
+        Returns:
+            Its record, or ``None``.
+        """
+        return self._by_unit.get(unit)
+
+
+def _in_place(unit: FilingUnit, name: str, chosen_at: int) -> FiledRelease:
+    """A release in place, filed by another tunnel.
+
+    Args:
+        unit: What it holds.
+        name: Its release line.
+        chosen_at: Its choice date.
+
+    Returns:
+        The record.
+    """
+    return FiledRelease(unit, TunnelId("t-in-place"), "b" * 40, name, chosen_at=chosen_at, filed_at=chosen_at + 1)
+
+
+def _precedence(media_key: str, chosen_at: int, *records: FiledRelease) -> ReleasePrecedence:
+    """The rule bound to the incoming release, over *records*.
+
+    Args:
+        media_key: The incoming medium's key.
+        chosen_at: The incoming release's choice date.
+        *records: The releases in place.
+
+    Returns:
+        The bound precedence.
+    """
+    return FilingPrecedence(_Records(*records)).for_release(media_key, chosen_at)
+
+
+@pytest.fixture(autouse=True)
+def _rsync_available() -> None:
+    """Skip when rsync is absent: the dispatcher requires it."""
+    if shutil.which("rsync") is None:
+        pytest.skip("rsync not available on this system")
+
+
+@pytest.fixture
+def disk(tmp_path: Path) -> Path:
+    """The one storage disk's root.
+
+    Args:
+        tmp_path: The test's directory.
+
+    Returns:
+        The root.
+    """
+    root = tmp_path / "Disk1"
+    root.mkdir()
+    return root
+
+
+@pytest.fixture
+def config(test_config: Config, disk: Path) -> Config:
+    """A config filing movies and shows on one disk, no free-space threshold, the index under the data dir.
+
+    Args:
+        test_config: The synthetic config.
+        disk: The disk root.
+
+    Returns:
+        The config.
+    """
+    indexer = test_config.indexer.model_copy(update={"db_path": test_config.paths.data_dir / "library.db"})
+    thresholds = test_config.thresholds.model_copy(
+        update={"min_free_space_staging_gb": 0, "min_free_space_disk_gb": 0.0}
+    )
+    config = test_config.model_copy(
+        update={
+            "disks": [DiskConfig(id="disk1", path=disk, categories=[CID.MOVIES, CID.TV_SHOWS])],
+            "indexer": indexer,
+            "thresholds": thresholds,
+        }
+    )
+    config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    return config
+
+
+def _folder(parent: Path, name: str, files: dict[str, bytes]) -> Path:
+    """Create ``parent/name`` holding *files*.
+
+    Args:
+        parent: Where.
+        name: The folder's name.
+        files: Relative path → bytes.
+
+    Returns:
+        The folder.
+    """
+    folder = parent / name
+    for rel, data in files.items():
+        target = folder / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    return folder
+
+
+def _on_disk(config: Config, disk: Path, category: str, name: str, files: dict[str, bytes]) -> Path:
+    """Create and index a medium already in the library.
+
+    Args:
+        config: The config.
+        disk: The disk root.
+        category: Its category.
+        name: Its folder's name.
+        files: Its files.
+
+    Returns:
+        Its folder.
+    """
+    folder = _folder(disk / config.category(category).folder_name, name, files)
+    media_type = "movie" if category == CID.MOVIES else "tvshow"
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    index = MediaIndex(db_path, event_bus=EventBus())
+    try:
+        index.add(IndexEntry(name=name, disk="disk1", category=category, path=str(folder), media_type=media_type))
+    finally:
+        index.close()
+    return folder
+
+
+def _dispatch(
+    config: Config,
+    source: Path,
+    category: str,
+    precedence: ReleasePrecedence | None,
+    *,
+    dry_run: bool = False,
+    events: list[Event] | None = None,
+) -> DispatchResult:
+    """Dispatch *source* with *precedence* through the dispatcher's entry point for its family.
+
+    Args:
+        config: The config.
+        source: The staged medium.
+        category: Its category.
+        precedence: The bound rule, or ``None`` for today's path.
+        dry_run: Preview only.
+        events: Where the bus's events are collected, if anywhere.
+
+    Returns:
+        The dispatch result.
+    """
+    bus = EventBus()
+    if events is not None:
+        bus.subscribe(Event, events.append)
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    index = MediaIndex(db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(config, Settings(), index, event_bus=bus, dry_run=dry_run)
+    try:
+        if category == CID.MOVIES:
+            return dispatcher.dispatch_movie(source, category, precedence=precedence)
+        return dispatcher.dispatch_tvshow(source, category, precedence=precedence)
+    finally:
+        index.close()
+
+
+# ---------------------------------------------------------------------------
+# A film
+# ---------------------------------------------------------------------------
+
+
+def test_a_film_whose_release_in_place_was_chosen_later_is_not_filed(
+    config: Config, disk: Path, tmp_path: Path
+) -> None:
+    """The release in place was chosen after the incoming one: superseded, its winner named, both folders intact."""
+    name = "Dune (2021)"
+    in_place = _on_disk(config, disk, CID.MOVIES, name, {"Dune (2021).mkv": b"in-place"})
+    source = _folder(tmp_path / "staging", name, {"Dune (2021).mkv": b"incoming"})
+    events: list[Event] = []
+
+    result = _dispatch(
+        config,
+        source,
+        CID.MOVIES,
+        _precedence(_FILM, 100, _in_place(FilingUnit(_FILM), "Dune.2021.2160p.WEB", chosen_at=200)),
+        events=events,
+    )
+
+    assert result.action == "superseded"
+    assert result.winner == "Dune.2021.2160p.WEB"
+    assert result.destination == in_place
+    assert (in_place / "Dune (2021).mkv").read_bytes() == b"in-place"
+    assert (source / "Dune (2021).mkv").read_bytes() == b"incoming"
+    assert not [event for event in events if isinstance(event, ItemDispatched)]
+
+
+def test_a_film_whose_release_in_place_was_chosen_earlier_is_replaced(
+    config: Config, disk: Path, tmp_path: Path
+) -> None:
+    """The release in place was chosen before the incoming one: the film is replaced, as today."""
+    name = "Dune (2021)"
+    in_place = _on_disk(config, disk, CID.MOVIES, name, {"Dune (2021).mkv": b"in-place"})
+    source = _folder(tmp_path / "staging", name, {"Dune (2021).mkv": b"incoming"})
+
+    result = _dispatch(
+        config,
+        source,
+        CID.MOVIES,
+        _precedence(_FILM, 300, _in_place(FilingUnit(_FILM), "Dune.2021.1080p", chosen_at=200)),
+    )
+
+    assert result.action == "replaced"
+    assert result.winner is None
+    assert (in_place / "Dune (2021).mkv").read_bytes() == b"incoming"
+    assert not source.exists()
+
+
+def test_a_film_with_no_record_in_place_is_filed(config: Config, disk: Path, tmp_path: Path) -> None:
+    """Nothing recorded for the film in place (filed before K4b): it is older than anything, so replaced."""
+    name = "Dune (2021)"
+    in_place = _on_disk(config, disk, CID.MOVIES, name, {"Dune (2021).mkv": b"in-place"})
+    source = _folder(tmp_path / "staging", name, {"Dune (2021).mkv": b"incoming"})
+
+    result = _dispatch(config, source, CID.MOVIES, _precedence(_FILM, 1))
+
+    assert result.action == "replaced"
+    assert (in_place / "Dune (2021).mkv").read_bytes() == b"incoming"
+
+
+def test_a_film_superseded_in_a_dry_run_is_previewed_so(config: Config, disk: Path, tmp_path: Path) -> None:
+    """The preview says what the filing would do: superseded, by its winner."""
+    name = "Dune (2021)"
+    _on_disk(config, disk, CID.MOVIES, name, {"Dune (2021).mkv": b"in-place"})
+    source = _folder(tmp_path / "staging", name, {"Dune (2021).mkv": b"incoming"})
+
+    result = _dispatch(
+        config,
+        source,
+        CID.MOVIES,
+        _precedence(_FILM, 100, _in_place(FilingUnit(_FILM), "Dune.2021.2160p.WEB", chosen_at=200)),
+        dry_run=True,
+    )
+
+    assert result.action == "superseded"
+    assert result.winner == "Dune.2021.2160p.WEB"
+
+
+# ---------------------------------------------------------------------------
+# A season pack
+# ---------------------------------------------------------------------------
+
+
+def _pack(tmp_path: Path) -> Path:
+    """Stage a three-episode pack of season 1, each episode with its NFO.
+
+    Args:
+        tmp_path: The test's directory.
+
+    Returns:
+        The staged show folder.
+    """
+    files: dict[str, bytes] = {"tvshow.nfo": b"<tvshow/>"}
+    for episode in (1, 2, 3):
+        files[f"{_SEASON}/Silo S01E0{episode}.mkv"] = f"pack-e{episode}".encode()
+        files[f"{_SEASON}/Silo S01E0{episode}.nfo"] = b"<episodedetails/>"
+    return _folder(tmp_path / "staging", "Silo (2023)", files)
+
+
+def _show_in_place(config: Config, disk: Path) -> Path:
+    """The show in the library with its episode 2, filed by a release chosen later than the pack.
+
+    Args:
+        config: The config.
+        disk: The disk root.
+
+    Returns:
+        Its folder.
+    """
+    return _on_disk(
+        config,
+        disk,
+        CID.TV_SHOWS,
+        "Silo (2023)",
+        {
+            "tvshow.nfo": b"<tvshow/>",
+            f"{_SEASON}/Silo S01E02 - The Newer.mkv": b"newer-e2",
+            f"{_SEASON}/Silo S01E02 - The Newer.nfo": b"<episodedetails/>",
+        },
+    )
+
+
+_NEWER_E2 = _in_place(FilingUnit(_SHOW, 1, 2), "Silo.S01E02.2160p", chosen_at=200)
+
+
+def test_a_pack_files_every_episode_but_the_one_a_later_choice_holds(
+    config: Config, disk: Path, tmp_path: Path
+) -> None:
+    """The pack over a newer episode 2: episodes 1 and 3 merged, episode 2 left in place and named."""
+    in_place = _show_in_place(config, disk)
+    source = _pack(tmp_path)
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2))
+
+    assert result.action == "merged"
+    assert result.kept_newer == ((1, 2),)
+    assert result.episodes_filed == ((1, 1), (1, 3))
+    season = in_place / _SEASON
+    assert (season / "Silo S01E01.mkv").read_bytes() == b"pack-e1"
+    assert (season / "Silo S01E03.mkv").read_bytes() == b"pack-e3"
+    assert (season / "Silo S01E02 - The Newer.mkv").read_bytes() == b"newer-e2"
+    assert (season / "Silo S01E02 - The Newer.nfo").exists()
+    assert not (season / "Silo S01E02.mkv").exists()
+    assert not (season / "Silo S01E02.nfo").exists()
+    # The staged pack is consumed by its filing, the episode set aside with it: nothing is left behind.
+    assert not source.exists()
+    assert [path.name for path in source.parent.iterdir()] == []
+
+
+def test_a_pack_older_than_nothing_in_place_files_every_episode(config: Config, disk: Path, tmp_path: Path) -> None:
+    """No later choice holds any episode: the whole pack is merged, every episode named as filed."""
+    in_place = _show_in_place(config, disk)
+    source = _pack(tmp_path)
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 300, _NEWER_E2))
+
+    assert result.action == "merged"
+    assert result.kept_newer == ()
+    assert result.episodes_filed == ((1, 1), (1, 2), (1, 3))
+    assert (in_place / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+    assert not (in_place / _SEASON / "Silo S01E02 - The Newer.mkv").exists()
+
+
+def test_a_pack_every_episode_of_which_is_held_is_superseded(config: Config, disk: Path, tmp_path: Path) -> None:
+    """Every episode of the pack is held by a later choice: nothing filed, the pack left staged."""
+    in_place = _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    held = [_in_place(FilingUnit(_SHOW, 1, episode), f"Silo.S01E0{episode}.2160p", 200) for episode in (1, 2, 3)]
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, *held))
+
+    assert result.action == "superseded"
+    assert result.winner == "Silo.S01E01.2160p"
+    assert result.kept_newer == ((1, 1), (1, 2), (1, 3))
+    assert sorted(path.name for path in (in_place / _SEASON).iterdir()) == [
+        "Silo S01E02 - The Newer.mkv",
+        "Silo S01E02 - The Newer.nfo",
+    ]
+    assert (source / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+
+
+def test_a_failed_merge_puts_the_held_episode_back_in_the_pack(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The merge fails: the staged pack is whole again, the held episode with it, the library unchanged."""
+    in_place = _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync_merge", lambda *args, **kwargs: False)
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2))
+
+    assert result.action == "error"
+    assert (source / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+    assert (source / _SEASON / "Silo S01E02.nfo").exists()
+    assert sorted(path.name for path in source.parent.iterdir()) == ["Silo (2023)"]
+    assert (in_place / _SEASON / "Silo S01E02 - The Newer.mkv").read_bytes() == b"newer-e2"
+
+
+def test_a_pack_previewed_in_a_dry_run_names_what_it_would_leave(config: Config, disk: Path, tmp_path: Path) -> None:
+    """The preview names the episode a later choice holds, and touches neither the pack nor the library."""
+    in_place = _show_in_place(config, disk)
+    source = _pack(tmp_path)
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2), dry_run=True)
+
+    assert result.action == "merged"
+    assert result.kept_newer == ((1, 2),)
+    assert (source / _SEASON / "Silo S01E02.mkv").exists()
+    assert not (in_place / _SEASON / "Silo S01E01.mkv").exists()
+
+
+def test_a_new_show_names_every_episode_it_files(config: Config, tmp_path: Path) -> None:
+    """No copy in the library: the pack is moved whole, every episode named as filed."""
+    source = _pack(tmp_path)
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100))
+
+    assert result.action == "moved"
+    assert result.episodes_filed == ((1, 1), (1, 2), (1, 3))
+    assert result.kept_newer == ()

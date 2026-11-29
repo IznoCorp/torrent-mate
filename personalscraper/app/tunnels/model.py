@@ -7,7 +7,8 @@ O-1 A). The closed sets here are the ones ``014_tunnels.sql`` CHECKs. Times are 
 The rules live on :class:`Tunnel` (``advance``, ``leave_unfinished``, ``pass_rung``, ``block``,
 ``resume``, ``close``, ``done``); a move its state does not allow raises :class:`IllegalMove`, a
 programming error. :class:`FilingPrecedence` says whether a release files over the one in place: the
-last chosen wins (BK4).
+last chosen wins (BK4). Bound to one incoming release (:meth:`FilingPrecedence.for_release`), it is
+the port the dispatch is handed (``dispatch._types.FilingPrecedencePort``).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ __all__ = [
     "FilingUnit",
     "IllegalMove",
     "LiftedBlock",
+    "ReleasePrecedence",
     "Resumes",
     "Rung",
     "RungEntry",
@@ -460,5 +462,60 @@ class FilingPrecedence:
             ``False`` when the release in place was chosen later; ``True`` when it was chosen
             earlier or at the same time (the later filing wins a tie), or nothing is recorded.
         """
+        return self.newer_in_place(unit, incoming_chosen_at) is None
+
+    def newer_in_place(self, unit: FilingUnit, incoming_chosen_at: int) -> FiledRelease | None:
+        """Read the release in place for a unit when it was chosen later than the incoming one.
+
+        Args:
+            unit: The film or episode the incoming release would file.
+            incoming_chosen_at: Its choice date.
+
+        Returns:
+            The release in place that keeps its place; ``None`` when the incoming one files.
+        """
         in_place = self._repository.filed(unit)
-        return in_place is None or in_place.chosen_at <= incoming_chosen_at
+        if in_place is None or in_place.chosen_at <= incoming_chosen_at:
+            return None
+        return in_place
+
+    def for_release(self, media_key: str, chosen_at: int) -> ReleasePrecedence:
+        """Bind the rule to one incoming release: what the dispatch is handed.
+
+        Args:
+            media_key: The incoming medium's ``AcquisitionKey`` wire form.
+            chosen_at: The incoming release's choice date.
+
+        Returns:
+            The rule for that release.
+        """
+        return ReleasePrecedence(self, media_key, chosen_at)
+
+
+@dataclass(frozen=True, slots=True)
+class ReleasePrecedence:
+    """The last chosen wins, for one incoming release: the dispatch asks it per unit it would file.
+
+    Attributes:
+        precedence: The rule over the records of what is in place.
+        media_key: The incoming medium's ``AcquisitionKey`` wire form.
+        chosen_at: The incoming release's choice date.
+    """
+
+    precedence: FilingPrecedence
+    media_key: str
+    chosen_at: int
+
+    def held_by(self, season: int | None, episode: int | None) -> str | None:
+        """Name the release a later choice holds a unit with.
+
+        Args:
+            season: The episode's season; ``None`` for a film.
+            episode: The episode; ``None`` for a film.
+
+        Returns:
+            The release line in place when it was chosen later than this one; ``None`` when this
+            release files over it, or nothing is recorded (« older than anything »).
+        """
+        in_place = self.precedence.newer_in_place(FilingUnit(self.media_key, season, episode), self.chosen_at)
+        return None if in_place is None else in_place.release_name
