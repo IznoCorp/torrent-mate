@@ -534,6 +534,39 @@ def test_a_folder_still_coming_in_waits_until_it_is_still(store: AppStore, world
     assert _asked(store) == [(None, TunnelAction.START)]
 
 
+def test_a_folder_is_still_by_the_time_it_held_not_by_the_ticks_that_read_it(store: AppStore, world: _World) -> None:
+    """Two ticks a second apart (a sweep right after a watcher tick) open nothing; the settle elapsed, one."""
+    path = "/staging/001-MOVIES/Stalled Copy (2020)"
+    world.folders.held.append(StagedFolder(path, kind=TunnelKind.MOVIE))
+    world.footprints[path] = (100, 1)
+
+    world.watch.tick(None, 2000)
+    world.watch.tick(None, 2001)
+    assert _asked(store) == [], "a footprint unchanged for one second is not still"
+
+    world.watch.tick(None, 2000 + _SETTLE_S - 1)
+    assert _asked(store) == [], "nor one unchanged for less than the settle"
+
+    world.watch.tick(None, 2000 + _SETTLE_S)
+    assert _asked(store) == [(None, TunnelAction.START)]
+
+
+def test_a_folder_that_changes_waits_a_whole_settle_again(store: AppStore, world: _World) -> None:
+    """A footprint that moves restarts the settle from the tick that saw it move."""
+    path = "/staging/001-MOVIES/Resumed Copy (2020)"
+    world.folders.held.append(StagedFolder(path, kind=TunnelKind.MOVIE))
+    world.footprints[path] = (100, 1)
+    world.watch.tick(None, 2000)
+
+    world.footprints[path] = (200, 2)
+    world.watch.tick(None, 2000 + _SETTLE_S)
+    world.watch.tick(None, 2000 + _SETTLE_S + 1)
+    assert _asked(store) == [], "the copy moved at the settle's end: it waits a settle from there"
+
+    world.watch.tick(None, 2000 + 2 * _SETTLE_S)
+    assert _asked(store) == [(None, TunnelAction.START)]
+
+
 def test_a_folder_whose_footprint_cannot_be_read_waits(store: AppStore, world: _World) -> None:
     """An unreadable folder is never taken for still."""
     path = "/staging/001-MOVIES/Unreadable (2020)"

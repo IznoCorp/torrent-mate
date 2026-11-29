@@ -356,6 +356,7 @@ class TestTheWatcherTick:
 
         for _ in range(MAX_CONSECUTIVE_TICK_FAILURES):
             world.supervisor.tick_watcher()
+            world.clock.now += 60  # one poll apart: the folder holds still for the settle
 
         assert world.watcher.polls == MAX_CONSECUTIVE_TICK_FAILURES
         assert [tunnel.release_name for tunnel in store.tunnels.listed()] == ["Dropped (2020)"]

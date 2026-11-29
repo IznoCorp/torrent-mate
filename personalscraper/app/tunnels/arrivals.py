@@ -13,8 +13,10 @@ the tunnels by ``mediaId`` (their paths may differ in Unicode form or in being r
 read only while nothing of the engine may be moving one (no tunnel worker, no ``pipeline.lock``, no
 scrape resolve): a folder a worker has just moved or renamed is not on its tunnel's row yet, and must
 not be taken for a dropped one. A folder is tunnelled only once it is still: the same size and the
-same newest modification on two ticks in a row, so a copy still coming in from outside the engine
-(Finder, SMB, rsync) is not taken half-written.
+same newest modification for the whole settle (``watch.debounce_s``, the torrents' own), measured in
+time from the tick that first read that footprint, however many ticks read it meanwhile (a sweep
+asked right after a watcher tick is no second proof), so a copy still coming in from outside the
+engine (Finder, SMB, rsync) or stalled for an instant is not taken half-written.
 
 A torrent client that cannot be reached skips the torrents of that tick (logged), never the tick:
 the staged folders are still read, and the watcher's own cycle still runs after it.
@@ -173,7 +175,8 @@ class ArrivalWatch:
             folders: The staging's folders.
             ingested: Reads the ingest tracker's record afresh, once per tick.
             scope: The environment's scope in a shared client; ``None`` for the whole client.
-            settle_s: How old a torrent's own completion must be before its tunnel is asked.
+            settle_s: How old a torrent's own completion must be before its tunnel is asked, and how
+                long a dropped folder's footprint must hold unchanged before its tunnel is.
             staging_root: The staging root a ``mediaId`` is relative to.
             quiet: Whether nothing of the engine may be moving a staged folder now (no tunnel worker,
                 no ``pipeline.lock``, no scrape resolve); the folders are read only then.
@@ -191,8 +194,9 @@ class ArrivalWatch:
         self._quiet = quiet
         self._new_id = new_id
         self._footprint_of = footprint_of
-        # The footprint each folder in no tunnel had at the last tick it was read, by its mediaId.
-        self._footprints: dict[str, Footprint] = {}
+        # By mediaId, the footprint each folder in no tunnel had at the last tick it was read, and the
+        # epoch of the tick that first read that footprint unchanged.
+        self._footprints: dict[str, tuple[Footprint, float]] = {}
 
     @classmethod
     def for_environment(
@@ -262,7 +266,7 @@ class ArrivalWatch:
         try:
             for torrent in self._arrived(client, now):
                 opened.append(self._open(self._torrent_tunnel(torrent, now), RunTrigger.COMPLETION))
-            for folder in self._dropped():
+            for folder in self._dropped(now):
                 opened.append(self._open(self._folder_tunnel(folder, now), RunTrigger.SYSTEM))
         except AppForbidden as exc:
             # Every ask of this tick would be refused alike (a read-only instance, a right withdrawn).
@@ -301,13 +305,16 @@ class ArrivalWatch:
             arrived.append(torrent)
         return arrived
 
-    def _dropped(self) -> list[StagedFolder]:
+    def _dropped(self, now: float) -> list[StagedFolder]:
         """The staged folders no open tunnel carries and that are still, while nothing may be moving one.
 
         The folders are read before the tunnels and the quiet after them: a folder a worker moved
         while they were read is then either on its tunnel's row, or the worker still runs. A folder
-        is still when its footprint is the one it had at the last tick it was read: the first tick
-        that sees it only notes it.
+        is still when its footprint has not changed for the settle, timed from the tick that first
+        read it: the first tick that sees it only notes it, and a changed footprint starts over.
+
+        Args:
+            now: The tick's epoch.
 
         Returns:
             Them; none while a worker, a ``pipeline.lock`` holder or a resolve may be moving a folder.
@@ -320,15 +327,19 @@ class ArrivalWatch:
         }
         if not folders or not self._quiet():
             return []
-        seen: dict[str, Footprint] = {}
+        seen: dict[str, tuple[Footprint, float]] = {}
         still: list[StagedFolder] = []
         for folder in folders:
             media_id = staging_media_id(folder.path, self._staging_root)
             if media_id in carried:
                 continue
             current = self._footprint_of(folder.path)
-            seen[media_id] = current
-            if current is not None and self._footprints.get(media_id) == current:
+            last = self._footprints.get(media_id)
+            if last is None or last[0] != current:
+                seen[media_id] = (current, now)  # first read, or moved since: the settle starts here
+                continue
+            seen[media_id] = last
+            if current is not None and now - last[1] >= self._settle_s:
                 still.append(folder)
         # Only the folders read this tick are kept: one that went and came back is new again.
         self._footprints = seen
