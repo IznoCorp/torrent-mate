@@ -8,7 +8,7 @@ Returns a list of SortResult for reporting and downstream pipeline steps.
 
 import os
 import shutil
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
 
@@ -30,6 +30,9 @@ from personalscraper.sorter.strategies import (
 )
 
 log = get_logger("sorter")
+
+#: The message of a move its ``admit`` refused: the destination is not the one the caller holds.
+DESTINATION_REFUSED = "destination refused: not the folder held"
 
 
 def _get_strategy(file_type: FileType) -> SortingStrategy:
@@ -160,7 +163,7 @@ class Sorter:
 
         return results
 
-    def sort_item(self, item: Path, dest_root: Path) -> SortResult:
+    def sort_item(self, item: Path, dest_root: Path, *, admit: Callable[[Path], bool] | None = None) -> SortResult:
         """Sort a single file or directory.
 
         Detects type, determines destination via strategy, then moves
@@ -169,6 +172,9 @@ class Sorter:
         Args:
             item: Path to the file or directory to sort.
             dest_root: Root directory where category subdirectories live.
+            admit: Judges the destination the strategy chose, before anything moves: ``False``
+                refuses the move (``skipped``, :data:`DESTINATION_REFUSED`). A tunnel's sort passes
+                one, so the item lands only in the media folder whose lock it holds.
 
         Returns:
             SortResult with source, destination, type, and status.
@@ -179,7 +185,7 @@ class Sorter:
                 file_type = detect_dir_type(item)
             else:
                 file_type = detect_file_type(item)
-            return self._place_item(item, dest_root, file_type)
+            return self._place_item(item, dest_root, file_type, admit=admit)
         except Exception as exc:
             log.error("sort_item_error", source=str(item), exc_info=True, error=str(exc))
             return SortResult(
@@ -230,7 +236,9 @@ class Sorter:
                 message=str(exc),
             )
 
-    def _place_item(self, item: Path, dest_root: Path, file_type: FileType) -> SortResult:
+    def _place_item(
+        self, item: Path, dest_root: Path, file_type: FileType, *, admit: Callable[[Path], bool] | None = None
+    ) -> SortResult:
         """Compute the destination for *file_type* and move *item* there.
 
         The shared core of :meth:`sort_item` (detected type) and :meth:`reclass_item`
@@ -241,6 +249,7 @@ class Sorter:
             item: The file or directory to place.
             dest_root: Root directory where category subdirectories live.
             file_type: The resolved media type deciding the destination category.
+            admit: Judges the final destination before anything moves; ``False`` refuses the move.
 
         Returns:
             A :class:`SortResult` (``moved`` / ``skipped`` / ``dry-run``).
@@ -265,6 +274,21 @@ class Sorter:
         else:
             # Files, TV shows, and all other types go INTO the target dir
             dest_path = dest_dir / item.name
+
+        if admit is not None and not admit(dest_path):
+            # Judged on the strategy's own answer, after its fuzzy match of the existing folders.
+            log.warning("sort_item_destination_refused", source=str(item), dest=str(dest_path))
+            return SortResult(
+                source=item,
+                destination=dest_path,
+                media_type=file_type.value,
+                title=title,
+                year=year,
+                season=season,
+                episode=episode,
+                status="skipped",
+                message=DESTINATION_REFUSED,
+            )
 
         # Movie dirs replace existing; everything else skips
         is_movie_dir_replace = item.is_dir() and file_type == FileType.MOVIE and dest_path.exists()

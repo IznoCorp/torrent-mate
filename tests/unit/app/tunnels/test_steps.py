@@ -24,7 +24,13 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
-from personalscraper.app.tunnels.steps import RungKernel, TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.app.tunnels.steps import (
+    PlacementChanged,
+    RungKernel,
+    TunnelRunContext,
+    TunnelRunOutcome,
+    run_tunnel,
+)
 from personalscraper.lock import acquire_tunnel_lock, any_tunnel_active, release_tunnel_lock, tunnel_locks_dir_for
 
 #: The rungs a P7 tunnel climbs: every one but Plex, which has no kernel before P14.
@@ -541,6 +547,7 @@ class _PlacedSort:
 
     Attributes:
         placements: The tunnels it was asked a placement for, in order.
+        confined_to: The folders each confined run was held to, in order.
     """
 
     def __init__(self, run: RungKernel, folder: Path) -> None:
@@ -551,6 +558,7 @@ class _PlacedSort:
             folder: The media folder it files every medium into.
         """
         self.placements: list[str] = []
+        self.confined_to: list[Path] = []
         self._run = run
         self._folder = folder
 
@@ -578,6 +586,20 @@ class _PlacedSort:
         """
         self.placements.append(tunnel.id)
         return self._folder
+
+    def run_into(self, tunnel: Tunnel, medium: Path | None, folder: Path) -> Path | None:
+        """Sort into the folder held; the fake always files where it said.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+            folder: The folder held.
+
+        Returns:
+            What the wrapped kernel returns.
+        """
+        self.confined_to.append(folder)
+        return self._run(tunnel, medium)
 
 
 class TestTheSortUnderTheFolderLock:
@@ -677,6 +699,65 @@ class TestTheSortUnderTheFolderLock:
         assert not tunnel_waits_on_held("tunnel-1", locks)
         assert run_tunnel(TunnelId("tunnel-1"), context) is TunnelRunOutcome.DONE
         assert not (locks / "waits").exists() or not any((locks / "waits").iterdir())
+
+
+class _MovedSort(_PlacedSort):
+    """A placed sort whose real move would file elsewhere than the folder it placed (the fuzzy match moved on)."""
+
+    def __init__(self, run: RungKernel, folder: Path, real: Path) -> None:
+        """Wrap a sort kernel.
+
+        Args:
+            run: The kernel that sorts.
+            folder: The folder it places the medium in.
+            real: The folder its real move would choose.
+        """
+        super().__init__(run, folder)
+        self._real = real
+
+    def run_into(self, tunnel: Tunnel, medium: Path | None, folder: Path) -> Path | None:
+        """Refuse, as the engine's sort does when its destination is not the folder held.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+            folder: The folder held.
+
+        Raises:
+            PlacementChanged: Always, naming the real folder.
+        """
+        self.confined_to.append(folder)
+        raise PlacementChanged(self._real)
+
+
+class TestTheSortMovesOnlyIntoTheFolderHeld:
+    """A real move that would land elsewhere than the folder locked moves nothing (P8 review, 8)."""
+
+    def test_a_moved_placement_stops_locked_and_waits_on_the_real_folder(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path, tmp_path: Path
+    ) -> None:
+        """The sort is run held to its placement, refuses, and the execution stops LOCKED, waiting on the real one."""
+        from personalscraper.lock import tunnel_waits_on_held
+
+        placed = tmp_path / "staging" / "002-TVSHOWS" / "Show"
+        real = tmp_path / "staging" / "002-TVSHOWS" / "Show (2015)"
+        all_kernels = kernels.all()
+        sort = _MovedSort(all_kernels[Rung.SORT], placed, real)
+        all_kernels[Rung.SORT] = sort
+        context = TunnelRunContext(tunnels=store.tunnels, kernels=all_kernels, data_dir=data_dir, clock=_Clock())
+        _queued(store)
+        locks = tunnel_locks_dir_for(data_dir)
+        holder = acquire_tunnel_lock(real, data_dir / "pipeline.lock", locks)
+        assert holder is not None
+        try:
+            assert run_tunnel(TunnelId("tunnel-1"), context) is TunnelRunOutcome.LOCKED
+            assert sort.confined_to == [placed]
+            assert tunnel_waits_on_held("tunnel-1", locks)
+        finally:
+            release_tunnel_lock(holder)
+
+        assert [rung for rung, _ in kernels.calls] == [Rung.INGEST]
+        assert _read(store).rung is Rung.SORT
 
 
 class TestARescrapeBehindARunThatFiled:

@@ -6,9 +6,11 @@ on: the rung persisted on entry (``advance``) and on exit (``pass_rung``), the m
 from each kernel to the next. Every rung after the sort also runs under the per-item lock of the
 medium's folder, so two tunnels on one folder (two episodes of one show) never work on it at once;
 the sort itself takes the lock of the folder it is about to file into BEFORE it moves anything, when
-its kernel can say where (:class:`PlacedKernel`). A tunnel refused at a folder's lock records the
-folder (:func:`~personalscraper.lock.record_tunnel_wait`), so the supervisor does not start it again
-while that folder is held.
+its kernel can say where (:class:`PlacedKernel`), and then moves only into that folder: a real move
+the strategy would send elsewhere (its fuzzy match found another show's folder since) is refused
+(:class:`PlacementChanged`) and the execution stops ``locked``, nothing moved. A tunnel refused at a
+folder's lock records the folder (:func:`~personalscraper.lock.record_tunnel_wait`), so the
+supervisor does not start it again while that folder is held.
 A block ENDS the execution (§ 20-2): the reason is persisted and the runner returns, the worker
 exits 0 and its request settles ``success``; a resume is a new request of the same tunnel. Here a
 kernel that raises is the one block: ``step_error``, its rung the failed step (the classified causes
@@ -41,6 +43,7 @@ from personalscraper.logger import get_logger
 
 __all__ = [
     "PlacedKernel",
+    "PlacementChanged",
     "RungKernel",
     "block_failed_execution",
     "RungKernels",
@@ -86,6 +89,23 @@ class RungKernel(Protocol):
         ...
 
 
+class PlacementChanged(Exception):
+    """A placed rung refused to move the medium: its real destination is not the folder it holds.
+
+    Attributes:
+        folder: The media folder the real move would have filed the medium into.
+    """
+
+    def __init__(self, folder: Path) -> None:
+        """Name the folder the real move chose.
+
+        Args:
+            folder: It.
+        """
+        super().__init__(f"the sort would file into {folder}, not the folder held")
+        self.folder = folder
+
+
 @runtime_checkable
 class PlacedKernel(RungKernel, Protocol):
     """A rung's kernel that can say, moving nothing, which media folder it is about to put the medium in.
@@ -104,6 +124,22 @@ class PlacedKernel(RungKernel, Protocol):
         Returns:
             The media folder the rung will put it in; ``None`` when it cannot say (the rung will
             not move the medium, or will refuse it).
+        """
+        ...
+
+    def run_into(self, tunnel: Tunnel, medium: Path | None, folder: Path) -> Path | None:
+        """Run the rung, moving the medium into *folder* only.
+
+        Args:
+            tunnel: The tunnel, inside the rung.
+            medium: Where the medium is now.
+            folder: The media folder whose lock the execution holds.
+
+        Returns:
+            What the kernel returns.
+
+        Raises:
+            PlacementChanged: The real move would file the medium elsewhere; nothing moved.
         """
         ...
 
@@ -289,15 +325,20 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             continue
         if medium is not None and _LADDER.index(rung) > _AFTER_SORT and not _hold_medium(medium, held, ctx):
             return _refused(tunnel, rung, medium, ctx)
-        if isinstance(kernel, PlacedKernel):
-            destination = kernel.placement(tunnel, medium)
-            if destination is not None and not _hold_medium(destination, held, ctx):
-                return _refused(tunnel, rung, destination, ctx)
+        destination = kernel.placement(tunnel, medium) if isinstance(kernel, PlacedKernel) else None
+        if destination is not None and not _hold_medium(destination, held, ctx):
+            return _refused(tunnel, rung, destination, ctx)
         tunnel.advance(rung, ctx.now())
         ctx.tunnels.save(tunnel)
         log.info("tunnel.rung_entered", tunnel_id=tunnel.id, rung=rung)
         try:
-            moved = kernel(tunnel, medium)
+            if destination is not None and isinstance(kernel, PlacedKernel):
+                moved = kernel.run_into(tunnel, medium, destination)
+            else:
+                moved = kernel(tunnel, medium)
+        except PlacementChanged as exc:
+            # Nothing moved: the next execution places the medium again, under the folder it now names.
+            return _refused(tunnel, rung, exc.folder, ctx)
         except Exception as exc:  # a step's failure blocks its tunnel, never the worker
             log.warning("tunnel.step_error", tunnel_id=tunnel.id, rung=rung, exc_info=True)
             error = (str(exc) or type(exc).__name__)[:_ERROR_CHARS]
