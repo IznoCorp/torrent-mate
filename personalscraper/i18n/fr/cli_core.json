@@ -216,6 +216,8 @@
     "joined": "Le run {{uid}} était déjà demandé.",
     "following": "Suivi du run {{uid}} ; Ctrl-C le laisse au superviseur.",
     "step_done": "  {{step}} : {{status}}",
+    "tunnel_opened": "  tunnel {{tunnel}} ouvert : {{release}}",
+    "swept_none": "  le balayage n'a ouvert aucun tunnel",
     "finished": "Run {{uid}} terminé : {{settlement}}.",
     "detached": "Détaché du run {{uid}} ; il continue.",
     "lease_lost_queued": "Le superviseur s'est arrêté : le run {{uid}} reste en file jusqu'au retour d'un superviseur.",

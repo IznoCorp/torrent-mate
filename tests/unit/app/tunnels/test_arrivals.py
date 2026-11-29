@@ -1,0 +1,702 @@
+"""Unit tests for :class:`ArrivalWatch` — a tunnel per release, on its own completion (K4b P8, DESIGN § 2.4, row 29).
+
+A fake torrent client (only ``get_completed`` may be read: a client-wide count raises), a fake staging
+and a ``tmp_path`` ``app.db``: each tick asks one tunnel per completed torrent of the scope past its own
+settle with no tunnel yet and not ingested, and one per staged folder no tunnel carries (dropped by
+hand), never twice, never on a client-wide quiescence.
+"""
+
+from __future__ import annotations
+
+import unicodedata
+from collections.abc import Callable, Iterator, Sequence
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
+
+import pytest
+
+from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.api.torrent._errors import TorrentUnreachableError
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import Lane, RunTrigger, Settlement, TunnelAction
+from personalscraper.app.tunnels.arrivals import ArrivalWatch, Footprint, StagingTree, footprint
+from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.read_model import StagedFolder
+from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.conf.models.config import Config
+from personalscraper.core.event_bus import EventBus
+from personalscraper.core.tags import SEED_PURE
+from personalscraper.lock import (
+    acquire_lock,
+    acquire_scrape_resolve_lock,
+    acquire_tunnel_lock,
+    release_lock,
+    release_scrape_resolve_lock,
+    release_tunnel_lock,
+    scrape_locks_dir_for,
+    tunnel_locks_dir_for,
+)
+from tests.fixtures.config import CANONICAL_STAGING_DIRS
+
+_ADMIN = Actor.system(
+    InstanceCeiling(forbidden=frozenset(), read_only=False), account_id=AccountId("account-admin"), name="admin"
+)
+
+#: The settle: a release's own completion must be this old before its tunnel is asked.
+_SETTLE_S = 60
+
+_STAGING_ROOT = PurePosixPath("/staging")
+
+
+class _Client:
+    """A torrent client whose only readable listing is the completed torrents'.
+
+    Attributes:
+        torrents: Every torrent it holds, downloading or completed.
+    """
+
+    def __init__(self, *torrents: TorrentItem) -> None:
+        """Hold the torrents.
+
+        Args:
+            *torrents: The torrents.
+        """
+        self.torrents = list(torrents)
+
+    def get_completed(self) -> list[TorrentItem]:
+        """The torrents whose download is complete.
+
+        Returns:
+            Them.
+        """
+        return [torrent for torrent in self.torrents if torrent.progress >= 1.0]
+
+    @property
+    def downloading_count(self) -> int:
+        """A client-wide count: an arrival never reads one (DESIGN § 2.4).
+
+        Raises:
+            AssertionError: Always.
+        """
+        raise AssertionError("the arrivals read a client-wide count")
+
+    def get_all_hashes(self) -> set[str]:
+        """Every hash: a client-wide read the arrivals never make.
+
+        Raises:
+            AssertionError: Always.
+        """
+        raise AssertionError("the arrivals read every hash of the client")
+
+
+class _Ingested:
+    """The ingest tracker's record.
+
+    Attributes:
+        hashes: The hashes ingested.
+    """
+
+    def __init__(self) -> None:
+        """Nothing ingested."""
+        self.hashes: set[str] = set()
+
+    def is_ingested(self, torrent_hash: str) -> bool:
+        """Whether a torrent was ingested.
+
+        Args:
+            torrent_hash: Its hash.
+
+        Returns:
+            True once it was.
+        """
+        return torrent_hash in self.hashes
+
+
+class _Folders:
+    """The staging's folders.
+
+    Attributes:
+        held: The folders it holds.
+    """
+
+    def __init__(self) -> None:
+        """No folder."""
+        self.held: list[StagedFolder] = []
+
+    def staged_folders(self) -> Sequence[StagedFolder]:
+        """Read them.
+
+        Returns:
+            The folders.
+        """
+        return list(self.held)
+
+
+class _Ids:
+    """Tunnel ids in sequence: ``tunnel-1``, ``tunnel-2`` and on."""
+
+    def __init__(self) -> None:
+        """Start at one."""
+        self._next = 0
+
+    def __call__(self) -> TunnelId:
+        """The next id.
+
+        Returns:
+            It.
+        """
+        self._next += 1
+        return TunnelId(f"tunnel-{self._next}")
+
+
+def _torrent(
+    letter: str, *, progress: float = 1.0, completed_at: int | None = 0, speed: int = 0, tags: list[str] | None = None
+) -> TorrentItem:
+    """A torrent of the client.
+
+    Args:
+        letter: The hash's letter (40 of it) and the release's name.
+        progress: Its progress.
+        completed_at: Its completion epoch; ``None`` when never completed.
+        speed: Its download speed.
+        tags: Its tags.
+
+    Returns:
+        The torrent.
+    """
+    return TorrentItem(
+        hash=letter * 40,
+        name=f"Release.{letter}",
+        size_bytes=1024,
+        progress=progress,
+        state="uploading" if progress >= 1.0 else "downloading",
+        tags=tags or [],
+        added_on=datetime.fromtimestamp(500, tz=UTC),
+        completion_on=completed_at if progress >= 1.0 else None,
+        download_speed=speed,
+    )
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[AppStore]:
+    """A fresh ``app.db`` on ``tmp_path``.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The store.
+    """
+    app_store = AppStore(tmp_path / "app.db")
+    try:
+        yield app_store
+    finally:
+        app_store.close()
+
+
+class _World:
+    """The watch and what it reads.
+
+    Attributes:
+        watch: The arrival watch.
+        ingested: The ingest record.
+        folders: The staging's folders.
+        quiet: Whether no worker moves a staged folder now.
+        footprints: Each staged folder's footprint by path; one not named reads ``(1, 1)``, still.
+    """
+
+    def __init__(self, store: AppStore) -> None:
+        """Build the watch over the store and the fakes.
+
+        Args:
+            store: The store.
+        """
+        self.ingested = _Ingested()
+        self.folders = _Folders()
+        self.quiet = True
+        self.footprints: dict[str, Footprint] = {}
+        self.watch = ArrivalWatch(
+            tunnels=store.tunnels,
+            service=TunnelService(store=store, event_bus=EventBus()),
+            actor=lambda: _ADMIN,
+            folders=self.folders,
+            ingested=lambda: self.ingested,
+            scope=None,
+            settle_s=_SETTLE_S,
+            staging_root=_STAGING_ROOT,
+            quiet=lambda: self.quiet,
+            new_id=_Ids(),
+            footprint_of=lambda path: self.footprints.get(path, (1, 1)),
+        )
+
+
+@pytest.fixture
+def world(store: AppStore) -> _World:
+    """The watch over the test's store.
+
+    Args:
+        store: The store.
+
+    Returns:
+        The world.
+    """
+    return _World(store)
+
+
+def _asked(store: AppStore) -> list[tuple[str | None, TunnelAction]]:
+    """The tunnel requests queued, by their tunnel's hash.
+
+    Args:
+        store: The store.
+
+    Returns:
+        ``(info_hash, action)`` per queued request, oldest first.
+    """
+    asked = []
+    for request in store.runs.queued(Lane.TUNNEL):
+        tunnel = store.tunnels.get(TunnelId(request.tunnel_job.tunnel_id))
+        assert tunnel is not None
+        asked.append((tunnel.info_hash, request.tunnel_job.action))
+    return asked
+
+
+def test_a_stalled_torrent_delays_no_other_release(store: AppStore, world: _World) -> None:
+    """Row 29: one torrent downloading for ever never holds back a release that completed beside it."""
+    stalled = _torrent("s", progress=0.4, speed=50_000)
+    done = _torrent("d", completed_at=1000)
+    client = _Client(stalled, done)
+
+    opened = world.watch.tick(client, 1000 + _SETTLE_S)
+
+    assert _asked(store) == [("d" * 40, TunnelAction.START)]
+    assert len(opened) == 1
+    for tick in range(1, 11):
+        world.watch.tick(client, 1000 + _SETTLE_S + tick * 30)
+    third = _torrent("t", completed_at=1400)
+    client.torrents.append(third)
+
+    world.watch.tick(client, 1400 + _SETTLE_S)
+
+    assert stalled in client.torrents, "the slow torrent left the client: the proof needs it still downloading"
+    assert _asked(store) == [("d" * 40, TunnelAction.START), ("t" * 40, TunnelAction.START)]
+
+
+def test_a_hash_already_tunnelled_is_not_asked_twice(store: AppStore, world: _World) -> None:
+    """A second tick, or a tunnel the hash already has whatever its state: no second ask."""
+    store.tunnels.save(
+        Tunnel(id=TunnelId("old"), created_at=1, updated_at=1, info_hash="o" * 40, state=TunnelState.DONE)
+    )
+    client = _Client(_torrent("d", completed_at=1000), _torrent("o", completed_at=1000))
+
+    world.watch.tick(client, 2000)
+    world.watch.tick(client, 2100)
+
+    assert _asked(store) == [("d" * 40, TunnelAction.START)]
+
+
+def test_a_torrent_completed_inside_its_settle_waits(store: AppStore, world: _World) -> None:
+    """Completed less than the settle ago: no tunnel yet; past it, its tunnel."""
+    client = _Client(_torrent("d", completed_at=1000))
+
+    world.watch.tick(client, 1000 + _SETTLE_S - 1)
+    assert _asked(store) == []
+
+    world.watch.tick(client, 1000 + _SETTLE_S)
+    assert _asked(store) == [("d" * 40, TunnelAction.START)]
+
+
+def test_an_ingested_or_triage_skipped_torrent_is_not_asked(store: AppStore, world: _World) -> None:
+    """Ingested by the batch already, or one the ingest's triage leaves alone (seed-pure): no tunnel."""
+    world.ingested.hashes.add("i" * 40)
+    client = _Client(_torrent("i", completed_at=1000), _torrent("p", completed_at=1000, tags=[SEED_PURE]))
+
+    world.watch.tick(client, 2000)
+
+    assert _asked(store) == []
+
+
+def test_the_tunnel_carries_its_release(store: AppStore, world: _World) -> None:
+    """The tunnel opened names its torrent, its release and its choice date (the client's add date)."""
+    world.watch.tick(_Client(_torrent("d", completed_at=1000)), 2000)
+
+    tunnel = store.tunnels.by_hash("d" * 40)
+    assert tunnel is not None
+    assert (tunnel.release_name, tunnel.chosen_at, tunnel.state, tunnel.created_at) == (
+        "Release.d",
+        500,
+        TunnelState.QUEUED,
+        2000,
+    )
+    request = store.runs.queued(Lane.TUNNEL)[0]
+    assert request.trigger is RunTrigger.COMPLETION
+
+
+def test_a_staged_folder_in_no_tunnel_gets_one_dropped_by_hand(store: AppStore, world: _World) -> None:
+    """A folder no tunnel carries: one tunnel on it, no torrent; a second tick asks nothing more."""
+    world.folders.held.append(StagedFolder("/staging/001-MOVIES/Dropped (2020)", kind=TunnelKind.MOVIE))
+
+    world.watch.tick(None, 2000)
+    world.watch.tick(None, 2100)
+
+    assert _asked(store) == [(None, TunnelAction.START)]
+    tunnel = store.tunnels.by_staging_path("/staging/001-MOVIES/Dropped (2020)")
+    assert tunnel is not None
+    assert (tunnel.info_hash, tunnel.wanted_id, tunnel.kind, tunnel.release_name) == (
+        None,
+        None,
+        TunnelKind.MOVIE,
+        "Dropped (2020)",
+    )
+    assert store.runs.queued(Lane.TUNNEL)[0].trigger is RunTrigger.SYSTEM
+
+
+def test_a_folder_its_tunnel_carries_under_another_spelling_gets_none(store: AppStore, world: _World) -> None:
+    """The tunnel's path relative and NFC, the folder's absolute and NFD: the same medium, no second tunnel."""
+    store.tunnels.save(
+        Tunnel(
+            id=TunnelId("carrier"),
+            created_at=1,
+            updated_at=1,
+            info_hash="c" * 40,
+            staging_path=unicodedata.normalize("NFC", "002-TVSHOWS/Am\u00e9lie"),
+            state=TunnelState.BLOCKED,
+        )
+    )
+    world.folders.held.append(StagedFolder(unicodedata.normalize("NFD", "/staging/002-TVSHOWS/Am\u00e9lie")))
+
+    world.watch.tick(None, 2000)
+
+    assert _asked(store) == []
+
+
+def test_no_folder_is_asked_while_a_worker_may_be_moving_one(store: AppStore, world: _World) -> None:
+    """A tunnel or a step at work may hold a folder its row does not name yet: the folders wait; the torrents do not."""
+    world.folders.held.append(StagedFolder("/staging/001-MOVIES/Dropped (2020)"))
+    world.quiet = False
+
+    world.watch.tick(_Client(_torrent("d", completed_at=1000)), 2000)
+
+    assert _asked(store) == [("d" * 40, TunnelAction.START)]
+
+
+def test_a_refused_ask_stops_the_tick(store: AppStore) -> None:
+    """An instance that forbids piloting the pipeline refuses the ask: nothing is opened, nothing raises out."""
+    read_only = Actor.system(
+        InstanceCeiling(forbidden=frozenset({Right.PIPELINE_CONTROL}), read_only=True),
+        account_id=AccountId("account-admin"),
+        name="admin",
+    )
+    watch = ArrivalWatch(
+        tunnels=store.tunnels,
+        service=TunnelService(store=store, event_bus=EventBus()),
+        actor=lambda: read_only,
+        folders=_Folders(),
+        ingested=_Ingested,
+        scope=None,
+        settle_s=_SETTLE_S,
+        staging_root=_STAGING_ROOT,
+        quiet=lambda: True,
+    )
+
+    assert watch.tick(_Client(_torrent("d", completed_at=1000), _torrent("e", completed_at=1000)), 2000) == ()
+    assert store.tunnels.listed() == []
+
+
+# ---------------------------------------------------------------------------
+# the staging's folders
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def config(tmp_path: Path) -> Config:
+    """A config whose staging is under ``tmp_path``.
+
+    Args:
+        tmp_path: The test's directory.
+
+    Returns:
+        The config.
+    """
+    return Config.model_validate(
+        {
+            "paths": {
+                "torrent_complete_dir": str(tmp_path / "torrents"),
+                "staging_dir": str(tmp_path / "staging"),
+                "data_dir": str(tmp_path / ".data"),
+            },
+            "disks": [{"id": "disk_a", "path": str(tmp_path / "disk_a"), "categories": ["movies"]}],
+            "staging_dirs": [s.model_dump() for s in CANONICAL_STAGING_DIRS],
+        }
+    )
+
+
+def _stage(config: Config, category: str, name: str, *, content: bool = True) -> Path:
+    """Put one folder in the staging.
+
+    Args:
+        config: The config.
+        category: Its category folder.
+        name: Its name.
+        content: Whether it holds a video (else only junk).
+
+    Returns:
+        The folder.
+    """
+    folder = config.paths.staging_dir / category / name
+    folder.mkdir(parents=True)
+    (folder / (f"{name}.mkv" if content else ".DS_Store")).write_bytes(b"\x00" * 16)
+    return folder
+
+
+def test_the_staging_tree_lists_each_media_folder(config: Config) -> None:
+    """Each first-level folder of a media category and of the ingest directory; a film's kind said."""
+    movie = _stage(config, "001-MOVIES", "Inception (2010)")
+    show = _stage(config, "002-TVSHOWS", "Silo")
+    unsorted = _stage(config, "097-TEMP", "Some.Release.1080p")
+
+    folders = {folder.path: folder.kind for folder in StagingTree(config).staged_folders()}
+
+    assert folders == {str(movie): TunnelKind.MOVIE, str(show): None, str(unsorted): None}
+
+
+def test_the_staging_tree_leaves_out_what_is_not_a_medium(config: Config) -> None:
+    """A loose file, an empty folder, a hidden one, a parked category's folder: none is a medium on its way."""
+    (config.paths.staging_dir / "001-MOVIES").mkdir(parents=True)
+    (config.paths.staging_dir / "001-MOVIES" / "loose.mkv").write_bytes(b"\x00")
+    _stage(config, "001-MOVIES", "Empty", content=False)
+    _stage(config, "001-MOVIES", ".hidden")
+    _stage(config, "003-EBOOKS", "A Book")
+
+    assert StagingTree(config).staged_folders() == []
+
+
+def test_the_staging_tree_of_a_missing_staging_is_empty(config: Config) -> None:
+    """No staging directory yet: no folder, no error."""
+    assert StagingTree(config).staged_folders() == []
+
+
+# ---------------------------------------------------------------------------
+# a client that cannot be reached, a folder still coming in (review torrent-mate#964, 1 and 7)
+# ---------------------------------------------------------------------------
+
+
+class _DownClient:
+    """A torrent client that cannot be reached: every listing raises, as qBittorrent down does.
+
+    Attributes:
+        reads: How many times it was read.
+    """
+
+    def __init__(self) -> None:
+        """Never read yet."""
+        self.reads = 0
+
+    def get_completed(self) -> list[TorrentItem]:
+        """Fail as an unreachable client fails.
+
+        Raises:
+            TorrentUnreachableError: Always.
+        """
+        self.reads += 1
+        raise TorrentUnreachableError(provider="qbittorrent", http_status=0, message="connection refused")
+
+
+def test_an_unreachable_client_skips_the_torrents_never_the_tick(store: AppStore, world: _World) -> None:
+    """The client down: the tick raises nothing, asks no torrent's tunnel, and still tunnels a dropped folder."""
+    world.folders.held.append(StagedFolder("/staging/001-MOVIES/Dropped (2020)", kind=TunnelKind.MOVIE))
+    client = _DownClient()
+
+    world.watch.tick(client, 2000)
+    world.watch.tick(client, 2100)
+
+    assert client.reads == 2
+    assert _asked(store) == [(None, TunnelAction.START)]
+
+
+def test_a_folder_still_coming_in_waits_until_it_is_still(store: AppStore, world: _World) -> None:
+    """A folder is tunnelled only once its size and newest modification held across two ticks."""
+    path = "/staging/001-MOVIES/Copying (2020)"
+    world.folders.held.append(StagedFolder(path, kind=TunnelKind.MOVIE))
+
+    world.footprints[path] = (100, 1)
+    world.watch.tick(None, 2000)
+    assert _asked(store) == [], "a folder seen once is only noted"
+
+    world.footprints[path] = (200, 2)
+    world.watch.tick(None, 2060)
+    assert _asked(store) == [], "a folder that grew since the last tick is still coming in"
+
+    world.watch.tick(None, 2120)
+    assert _asked(store) == [(None, TunnelAction.START)]
+
+
+def test_a_folder_is_still_by_the_time_it_held_not_by_the_ticks_that_read_it(store: AppStore, world: _World) -> None:
+    """Two ticks a second apart (a sweep right after a watcher tick) open nothing; the settle elapsed, one."""
+    path = "/staging/001-MOVIES/Stalled Copy (2020)"
+    world.folders.held.append(StagedFolder(path, kind=TunnelKind.MOVIE))
+    world.footprints[path] = (100, 1)
+
+    world.watch.tick(None, 2000)
+    world.watch.tick(None, 2001)
+    assert _asked(store) == [], "a footprint unchanged for one second is not still"
+
+    world.watch.tick(None, 2000 + _SETTLE_S - 1)
+    assert _asked(store) == [], "nor one unchanged for less than the settle"
+
+    world.watch.tick(None, 2000 + _SETTLE_S)
+    assert _asked(store) == [(None, TunnelAction.START)]
+
+
+def test_a_folder_that_changes_waits_a_whole_settle_again(store: AppStore, world: _World) -> None:
+    """A footprint that moves restarts the settle from the tick that saw it move."""
+    path = "/staging/001-MOVIES/Resumed Copy (2020)"
+    world.folders.held.append(StagedFolder(path, kind=TunnelKind.MOVIE))
+    world.footprints[path] = (100, 1)
+    world.watch.tick(None, 2000)
+
+    world.footprints[path] = (200, 2)
+    world.watch.tick(None, 2000 + _SETTLE_S)
+    world.watch.tick(None, 2000 + _SETTLE_S + 1)
+    assert _asked(store) == [], "the copy moved at the settle's end: it waits a settle from there"
+
+    world.watch.tick(None, 2000 + 2 * _SETTLE_S)
+    assert _asked(store) == [(None, TunnelAction.START)]
+
+
+def test_a_folder_whose_footprint_cannot_be_read_waits(store: AppStore, world: _World) -> None:
+    """An unreadable folder is never taken for still."""
+    path = "/staging/001-MOVIES/Unreadable (2020)"
+    world.folders.held.append(StagedFolder(path))
+    world.footprints[path] = None
+
+    for tick in range(3):
+        world.watch.tick(None, 2000 + tick * 60)
+
+    assert _asked(store) == []
+
+
+def test_the_footprint_follows_size_and_modification(tmp_path: Path) -> None:
+    """The real footprint changes when a file grows or a file is added, and is ``None`` for a missing folder."""
+    folder = tmp_path / "Copying"
+    folder.mkdir()
+    (folder / "part1.mkv").write_bytes(b"\x00" * 10)
+    first = footprint(str(folder))
+    assert first is not None and first[0] == 10
+    assert footprint(str(folder)) == first
+
+    (folder / "part2.mkv").write_bytes(b"\x00" * 5)
+
+    second = footprint(str(folder))
+    assert second is not None and second[0] == 15
+    assert second != first
+    assert footprint(str(tmp_path / "missing")) is None
+
+
+# ---------------------------------------------------------------------------
+# the environment's own quiet: every holder that may move a staged folder (review torrent-mate#964, 2)
+# ---------------------------------------------------------------------------
+
+
+def _hold_running_tunnel(store: AppStore, config: Config) -> Callable[[], None]:
+    """A tunnel request running, as a worker on it.
+
+    Args:
+        store: The store.
+        config: The config.
+
+    Returns:
+        What ends it.
+    """
+    TunnelService(store=store, event_bus=EventBus()).start(
+        _ADMIN, Tunnel(id=TunnelId("busy"), created_at=1, updated_at=1, info_hash="b" * 40)
+    )
+    request = store.runs.queued(Lane.TUNNEL)[0]
+    request.admit(4242, 10.0)
+    assert store.runs.save(request)
+
+    def release() -> None:
+        running = store.runs.get(request.uid)
+        assert running is not None
+        running.settle(Settlement.SUCCESS, 20.0)
+        assert store.runs.save(running)
+
+    return release
+
+
+def _hold_pipeline_lock(store: AppStore, config: Config) -> Callable[[], None]:
+    """``pipeline.lock`` held by this live process.
+
+    Args:
+        store: The store.
+        config: The config.
+
+    Returns:
+        What releases it.
+    """
+    lock = config.paths.data_dir / "pipeline.lock"
+    assert acquire_lock(lock)
+    return lambda: release_lock(lock)
+
+
+def _hold_tunnel_lock(store: AppStore, config: Config) -> Callable[[], None]:
+    """A tunnel's item lock held.
+
+    Args:
+        store: The store.
+        config: The config.
+
+    Returns:
+        What releases it.
+    """
+    data_dir = config.paths.data_dir
+    lock = acquire_tunnel_lock(Path("/elsewhere"), data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+    assert lock is not None
+    return lambda: release_tunnel_lock(lock)
+
+
+def _hold_scrape_resolve(store: AppStore, config: Config) -> Callable[[], None]:
+    """A scrape resolve's lock held (``scrape-resolve``, ``spine``, the decision runner).
+
+    Args:
+        store: The store.
+        config: The config.
+
+    Returns:
+        What releases it.
+    """
+    data_dir = config.paths.data_dir
+    lock = acquire_scrape_resolve_lock(Path("/elsewhere"), data_dir / "pipeline.lock", scrape_locks_dir_for(data_dir))
+    assert lock is not None
+    return lambda: release_scrape_resolve_lock(lock)
+
+
+@pytest.mark.parametrize(
+    "hold",
+    [_hold_running_tunnel, _hold_pipeline_lock, _hold_tunnel_lock, _hold_scrape_resolve],
+    ids=lambda f: f.__name__,
+)
+def test_the_environment_s_watch_reads_no_folder_while_anything_may_move_one(
+    store: AppStore, config: Config, hold: Callable[[AppStore, Config], Callable[[], None]]
+) -> None:
+    """``for_environment``'s quiet: each holder in turn defers a dropped folder; none left, it is tunnelled."""
+    _stage(config, "001-MOVIES", "Dropped (2020)")
+    watch = ArrivalWatch.for_environment(
+        config, store=store, service=TunnelService(store=store, event_bus=EventBus()), actor=lambda: _ADMIN
+    )
+    release = hold(store, config)
+    try:
+        for tick in range(3):
+            watch.tick(None, 2000 + tick * 60)
+        assert [tunnel.release_name for tunnel in store.tunnels.listed() if tunnel.info_hash is None] == []
+    finally:
+        release()
+
+    watch.tick(None, 3000)
+    watch.tick(None, 3060)
+
+    dropped = [tunnel.release_name for tunnel in store.tunnels.listed() if tunnel.info_hash is None]
+    assert dropped == ["Dropped (2020)"]

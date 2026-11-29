@@ -153,7 +153,9 @@ def supervise(ctx: typer.Context) -> None:
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
 
-    # The torrent client serves the watcher and the tunnels' lift probes: with both off it is never contacted.
+    # The torrent client serves only the watcher, and with the tunnels on the arrivals (the watch's
+    # ticks and the sweep a run asked is) and the lift probes: tunnels off, a disabled watcher never
+    # contacts it.
     tunnels_on = config.pipeline.tunnels.enabled
     app_context = build_app_context(config, settings, build_torrent_client=config.watch.enabled or tunnels_on)
     services = build_app_services(config, settings, event_bus=app_context.event_bus)
@@ -177,6 +179,7 @@ def supervise(ctx: typer.Context) -> None:
         else:
             watcher = WatchHelpers(config, app_context.torrent_client, acquire.store if acquire is not None else None)
 
+    # The arrival watch (tunnels on) reads the same client the watcher half polls.
     if tunnels_on:
         # The lift watch resumes, as the system, the tunnels whose external cause lifted (K4b P9).
         lifts = LiftWatch(
@@ -187,10 +190,18 @@ def supervise(ctx: typer.Context) -> None:
             config, torrent_client=app_context.torrent_client, registry=app_context.provider_registry
         )
         supervisor = Supervisor.from_services(
-            services, config, ProcessWorkerLauncher(), watcher=watcher, lifts=lifts, lift_probes=probes
+            services,
+            config,
+            ProcessWorkerLauncher(),
+            watcher=watcher,
+            torrent_client=app_context.torrent_client,
+            lifts=lifts,
+            lift_probes=probes,
         )
     else:
-        supervisor = Supervisor.from_services(services, config, ProcessWorkerLauncher(), watcher=watcher)
+        supervisor = Supervisor.from_services(
+            services, config, ProcessWorkerLauncher(), watcher=watcher, torrent_client=app_context.torrent_client
+        )
     typer.echo(t("cli_core.supervise.started", pid=os.getpid()))
     try:
         supervisor.run(lambda: _stop_requested)

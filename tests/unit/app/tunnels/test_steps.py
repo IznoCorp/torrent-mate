@@ -24,7 +24,13 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
-from personalscraper.app.tunnels.steps import RungKernel, TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.app.tunnels.steps import (
+    PlacementChanged,
+    RungKernel,
+    TunnelRunContext,
+    TunnelRunOutcome,
+    run_tunnel,
+)
 from personalscraper.core.event_bus import EventBus
 from personalscraper.lock import acquire_tunnel_lock, any_tunnel_active, release_tunnel_lock, tunnel_locks_dir_for
 
@@ -540,3 +546,250 @@ class TestTwoTunnelsOnOneMedium:
         assert run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir)) is TunnelRunOutcome.DONE
         assert kernels.calls[0] == (Rung.CLEAN, show)
         assert not any_tunnel_active(tunnel_locks_dir_for(data_dir)), "a medium lock was left behind"
+
+
+class _PlacedSort:
+    """A fake sort kernel that says where it will file the medium before it moves it (the engine's dry run).
+
+    Attributes:
+        placements: The tunnels it was asked a placement for, in order.
+        confined_to: The folders each confined run was held to, in order.
+    """
+
+    def __init__(self, run: RungKernel, folder: Path) -> None:
+        """Wrap a sort kernel.
+
+        Args:
+            run: The kernel that sorts.
+            folder: The media folder it files every medium into.
+        """
+        self.placements: list[str] = []
+        self.confined_to: list[Path] = []
+        self._run = run
+        self._folder = folder
+
+    def __call__(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Sort.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            What the wrapped kernel returns.
+        """
+        return self._run(tunnel, medium)
+
+    def placement(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Say where the sort will file the medium, moving nothing.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            The media folder.
+        """
+        self.placements.append(tunnel.id)
+        return self._folder
+
+    def run_into(self, tunnel: Tunnel, medium: Path | None, folder: Path) -> Path | None:
+        """Sort into the folder held; the fake always files where it said.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+            folder: The folder held.
+
+        Returns:
+            What the wrapped kernel returns.
+        """
+        self.confined_to.append(folder)
+        return self._run(tunnel, medium)
+
+
+class TestTheSortUnderTheFolderLock:
+    """The sort moves nothing into a folder another tunnel holds: its destination is locked first (P7 review, 1)."""
+
+    def _context(
+        self, store: AppStore, data_dir: Path, show: Path, inner: list[TunnelRunOutcome]
+    ) -> tuple[TunnelRunContext, list[tuple[str, Rung]], _PlacedSort]:
+        """Kernels over one show folder; A's clean climbs B inside it.
+
+        Args:
+            store: The store.
+            data_dir: The data directory.
+            show: The show's folder both tunnels file into.
+            inner: Where B's outcome, climbed inside A's clean, is put.
+
+        Returns:
+            The context, the rungs run per tunnel, and the placed sort.
+        """
+        ran: list[tuple[str, Rung]] = []
+        holder: list[TunnelRunContext] = []
+
+        def kernel_of(rung: Rung) -> RungKernel:
+            def run(tunnel: Tunnel, medium: Path | None) -> Path | None:
+                ran.append((tunnel.id, rung))
+                if tunnel.id == "tunnel-a" and rung is Rung.CLEAN:
+                    inner.append(run_tunnel(TunnelId("tunnel-b"), holder[0]))
+                return show if rung is Rung.SORT else None
+
+            return run
+
+        kernels: dict[Rung, RungKernel] = {rung: kernel_of(rung) for rung in _ENGINE_RUNGS}
+        sort = _PlacedSort(kernels[Rung.SORT], show)
+        kernels[Rung.SORT] = sort
+        context = TunnelRunContext(
+            tunnels=store.tunnels, kernels=kernels, data_dir=data_dir, clock=_Clock(), event_bus=EventBus()
+        )
+        holder.append(context)
+        return context, ran, sort
+
+    def test_a_second_tunnel_s_sort_waits_while_the_first_holds_its_destination(
+        self, store: AppStore, data_dir: Path, tmp_path: Path
+    ) -> None:
+        """B, climbing inside A's clean, comes back LOCKED with its sort NOT run; nothing of it lands in A's folder."""
+        show = tmp_path / "staging" / "002-TVSHOWS" / "Show"
+        show.mkdir(parents=True)
+        inner: list[TunnelRunOutcome] = []
+        context, ran, sort = self._context(store, data_dir, show, inner)
+        _queued(store, "tunnel-a")
+        store.tunnels.save(Tunnel(id=TunnelId("tunnel-b"), created_at=900, updated_at=900, info_hash="b" * 40))
+
+        assert run_tunnel(TunnelId("tunnel-a"), context) is TunnelRunOutcome.DONE
+
+        assert inner == [TunnelRunOutcome.LOCKED]
+        assert [rung for tunnel_id, rung in ran if tunnel_id == "tunnel-b"] == [Rung.INGEST]
+        assert sort.placements == ["tunnel-a", "tunnel-b"]
+        b = _read(store, "tunnel-b")
+        assert (b.state, b.rung, b.rungs[-1].state) == (TunnelState.RUNNING, Rung.INGEST, RungState.DONE)
+
+    def test_the_waiting_sort_runs_once_the_folder_is_released(
+        self, store: AppStore, data_dir: Path, tmp_path: Path
+    ) -> None:
+        """A done and its folder released: B's next execution sorts and climbs to the end."""
+        show = tmp_path / "staging" / "002-TVSHOWS" / "Show"
+        show.mkdir(parents=True)
+        inner: list[TunnelRunOutcome] = []
+        context, ran, _ = self._context(store, data_dir, show, inner)
+        _queued(store, "tunnel-a")
+        store.tunnels.save(Tunnel(id=TunnelId("tunnel-b"), created_at=900, updated_at=900, info_hash="b" * 40))
+        run_tunnel(TunnelId("tunnel-a"), context)
+        ran.clear()
+
+        assert run_tunnel(TunnelId("tunnel-b"), context) is TunnelRunOutcome.DONE
+
+        assert [rung for _, rung in ran][:2] == [Rung.SORT, Rung.CLEAN]
+        assert not any_tunnel_active(tunnel_locks_dir_for(data_dir)), "a medium lock was left behind"
+
+    def test_a_sort_refused_at_its_destination_records_what_it_waits_on(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path, tmp_path: Path
+    ) -> None:
+        """The refusal is recorded for the supervisor; the next execution that holds its own lock forgets it."""
+        from personalscraper.lock import tunnel_waits_on_held
+
+        show = tmp_path / "staging" / "002-TVSHOWS" / "Show"
+        show.mkdir(parents=True)
+        all_kernels = kernels.all()
+        all_kernels[Rung.SORT] = _PlacedSort(all_kernels[Rung.SORT], show)
+        context = TunnelRunContext(
+            tunnels=store.tunnels, kernels=all_kernels, data_dir=data_dir, clock=_Clock(), event_bus=EventBus()
+        )
+        _queued(store)
+        locks = tunnel_locks_dir_for(data_dir)
+        held = acquire_tunnel_lock(show, data_dir / "pipeline.lock", locks)
+        assert held is not None
+        try:
+            assert run_tunnel(TunnelId("tunnel-1"), context) is TunnelRunOutcome.LOCKED
+            assert tunnel_waits_on_held("tunnel-1", locks)
+        finally:
+            release_tunnel_lock(held)
+
+        assert not tunnel_waits_on_held("tunnel-1", locks)
+        assert run_tunnel(TunnelId("tunnel-1"), context) is TunnelRunOutcome.DONE
+        assert not (locks / "waits").exists() or not any((locks / "waits").iterdir())
+
+
+class _MovedSort(_PlacedSort):
+    """A placed sort whose real move would file elsewhere than the folder it placed (the fuzzy match moved on)."""
+
+    def __init__(self, run: RungKernel, folder: Path, real: Path) -> None:
+        """Wrap a sort kernel.
+
+        Args:
+            run: The kernel that sorts.
+            folder: The folder it places the medium in.
+            real: The folder its real move would choose.
+        """
+        super().__init__(run, folder)
+        self._real = real
+
+    def run_into(self, tunnel: Tunnel, medium: Path | None, folder: Path) -> Path | None:
+        """Refuse, as the engine's sort does when its destination is not the folder held.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+            folder: The folder held.
+
+        Raises:
+            PlacementChanged: Always, naming the real folder.
+        """
+        self.confined_to.append(folder)
+        raise PlacementChanged(self._real)
+
+
+class TestTheSortMovesOnlyIntoTheFolderHeld:
+    """A real move that would land elsewhere than the folder locked moves nothing (P8 review, 8)."""
+
+    def test_a_moved_placement_stops_locked_and_waits_on_the_real_folder(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path, tmp_path: Path
+    ) -> None:
+        """The sort is run held to its placement, refuses, and the execution stops LOCKED, waiting on the real one."""
+        from personalscraper.lock import tunnel_waits_on_held
+
+        placed = tmp_path / "staging" / "002-TVSHOWS" / "Show"
+        real = tmp_path / "staging" / "002-TVSHOWS" / "Show (2015)"
+        all_kernels = kernels.all()
+        sort = _MovedSort(all_kernels[Rung.SORT], placed, real)
+        all_kernels[Rung.SORT] = sort
+        context = TunnelRunContext(
+            tunnels=store.tunnels, kernels=all_kernels, data_dir=data_dir, clock=_Clock(), event_bus=EventBus()
+        )
+        _queued(store)
+        locks = tunnel_locks_dir_for(data_dir)
+        holder = acquire_tunnel_lock(real, data_dir / "pipeline.lock", locks)
+        assert holder is not None
+        try:
+            assert run_tunnel(TunnelId("tunnel-1"), context) is TunnelRunOutcome.LOCKED
+            assert sort.confined_to == [placed]
+            assert tunnel_waits_on_held("tunnel-1", locks)
+        finally:
+            release_tunnel_lock(holder)
+
+        assert [rung for rung, _ in kernels.calls] == [Rung.INGEST]
+        assert _read(store).rung is Rung.SORT
+
+
+class TestARescrapeBehindARunThatFiled:
+    """A rescrape queued behind a run that ended ``done`` is never settled as run (P7 review, 3)."""
+
+    def test_a_rescrape_over_a_done_tunnel_is_not_run(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
+        """The start before it filed the medium: the rescrape runs nothing and says so (``not_run``), never idle."""
+        _queued(store)
+        assert run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir)) is TunnelRunOutcome.DONE
+        kernels.calls.clear()
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir), action=TunnelAction.RESCRAPE)
+
+        assert outcome is TunnelRunOutcome.NOT_RUN
+        assert kernels.calls == []
+        assert _read(store).state is TunnelState.DONE
+
+    def test_a_start_over_a_done_tunnel_stays_idle(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
+        """Only the rescrape is answered ``not_run``: any other ask of an ended tunnel has nothing to run."""
+        _queued(store)
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+
+        assert run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir)) is TunnelRunOutcome.IDLE

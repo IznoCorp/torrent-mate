@@ -53,6 +53,9 @@ log = get_logger("lock")
 #: The tunnel locks' directory under ``<data_dir>/locks/``, beside the scrape locks.
 _TUNNEL_LOCKS_SUBDIR = "tunnel"
 
+#: Where a tunnel refused at an item lock records that lock, under the tunnel locks' directory.
+_TUNNEL_WAITS_SUBDIR = "waits"
+
 #: The dispatch disk locks' directory under ``<data_dir>/locks/``.
 _DISK_LOCKS_SUBDIR = "disk"
 
@@ -292,6 +295,20 @@ def acquire_pipeline_lock(lock_file: Path, scrape_locks_dir: Path) -> bool:
     return True
 
 
+def _item_lock_path(staging_path: Path, locks_dir: Path) -> Path:
+    """The lock file of one staging item: ``<sha1(str(staging_path))>.lock`` in *locks_dir*.
+
+    Args:
+        staging_path: The staging directory of the item.
+        locks_dir: The directory of the item locks.
+
+    Returns:
+        The item's lock file path (it need not exist).
+    """
+    digest = hashlib.sha1(str(staging_path).encode()).hexdigest()  # non-cryptographic key derivation
+    return locks_dir / f"{digest}.lock"
+
+
 def _acquire_item_lock(staging_path: Path, pipeline_lock: Path, locks_dir: Path, backoff_event: str) -> Path | None:
     """Register a per-staging-item lock in *locks_dir*, fail-closed against the pipeline.
 
@@ -310,8 +327,7 @@ def _acquire_item_lock(staging_path: Path, pipeline_lock: Path, locks_dir: Path,
         global pipeline holder is active.
     """
     locks_dir.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha1(str(staging_path).encode()).hexdigest()  # non-cryptographic key derivation
-    item_lock = locks_dir / f"{digest}.lock"
+    item_lock = _item_lock_path(staging_path, locks_dir)
 
     if not acquire_lock(item_lock):
         # The SAME staging item is already locked (identical lock name held by a
@@ -438,6 +454,82 @@ def release_tunnel_lock(item_lock: Path) -> None:
         item_lock: The item-lock path returned by :func:`acquire_tunnel_lock`.
     """
     release_lock(item_lock)
+
+
+def is_tunnel_lock_held(staging_path: Path, tunnel_locks_dir: Path) -> bool:
+    """Return ``True`` when a tunnel holds the lock of one staging item live.
+
+    The per-item counterpart of :func:`any_tunnel_active`: a read-only probe, a lock left by a
+    dead worker read as free.
+
+    Args:
+        staging_path: The key the lock was taken under (a medium folder, or a tunnel's own key).
+        tunnel_locks_dir: The directory holding the tunnel locks (``<data_dir>/locks/tunnel/``).
+
+    Returns:
+        ``True`` when that item's lock is held by a live process.
+    """
+    return is_lock_held(_item_lock_path(staging_path, tunnel_locks_dir))
+
+
+def _tunnel_wait_path(waiter: str, tunnel_locks_dir: Path) -> Path:
+    """The file that records which item lock a tunnel was refused at.
+
+    Args:
+        waiter: The refused tunnel's id.
+        tunnel_locks_dir: The directory holding the tunnel locks.
+
+    Returns:
+        ``<tunnel_locks_dir>/waits/<sha1(waiter)>.wait``, beside the locks (never matched by
+        their ``*.lock`` glob).
+    """
+    digest = hashlib.sha1(waiter.encode()).hexdigest()  # non-cryptographic key derivation
+    return tunnel_locks_dir / _TUNNEL_WAITS_SUBDIR / f"{digest}.wait"
+
+
+def record_tunnel_wait(waiter: str, staging_path: Path, tunnel_locks_dir: Path) -> None:
+    """Record that a tunnel was refused at the lock of *staging_path*, so it is not started while it is held.
+
+    The supervisor reads it back (:func:`tunnel_waits_on_held`) before it starts the tunnel's next
+    request: a worker started only to find the folder held again would be spawned at every
+    admission tick for as long as the holder works.
+
+    Args:
+        waiter: The refused tunnel's id.
+        staging_path: The key of the lock it was refused at.
+        tunnel_locks_dir: The directory holding the tunnel locks.
+    """
+    wait = _tunnel_wait_path(waiter, tunnel_locks_dir)
+    wait.parent.mkdir(parents=True, exist_ok=True)
+    wait.write_text(str(staging_path), encoding="utf-8")
+
+
+def clear_tunnel_wait(waiter: str, tunnel_locks_dir: Path) -> None:
+    """Forget the lock a tunnel was refused at: it holds its own lock and climbs again.
+
+    Args:
+        waiter: The tunnel's id.
+        tunnel_locks_dir: The directory holding the tunnel locks.
+    """
+    _tunnel_wait_path(waiter, tunnel_locks_dir).unlink(missing_ok=True)
+
+
+def tunnel_waits_on_held(waiter: str, tunnel_locks_dir: Path) -> bool:
+    """Return ``True`` when a tunnel was refused at an item lock that is still held live.
+
+    Args:
+        waiter: The tunnel's id.
+        tunnel_locks_dir: The directory holding the tunnel locks.
+
+    Returns:
+        ``True`` while the lock its last execution was refused at is held by a live process;
+        ``False`` when it recorded no refusal, the record is unreadable, or that lock is free.
+    """
+    try:
+        held = _tunnel_wait_path(waiter, tunnel_locks_dir).read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return is_tunnel_lock_held(Path(held), tunnel_locks_dir)
 
 
 @contextmanager
