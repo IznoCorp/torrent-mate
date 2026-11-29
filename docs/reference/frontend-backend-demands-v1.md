@@ -26,8 +26,8 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | | |
 | --- | ---: |
 | operations the interface requires | 112 |
-| operations v1 serves | 52 |
-| required and not served | 60 |
+| operations v1 serves | 57 |
+| required and not served | 55 |
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
@@ -64,7 +64,6 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `GET /api/v1/notifications/preferences` | `readNotificationPreferences` | The signed-in account's notification switches, one per type it may receive |
 | `GET /api/v1/pipeline/history` | `readPipelineHistory` | The recent runs, a page at a time, and whether the list can be trusted |
 | `GET /api/v1/pipeline/history/{runUid}` | `readRun` | One passage: what triggered it, how it ended, its steps with their counts and their reasons, and its raw output |
-| `GET /api/v1/pipeline/status` | `readPipeline` | The pipeline, its nine steps, and its last run |
 | `GET /api/v1/staging/destinations` | `readStagingDestinations` | Where the sort files what is not a medium |
 | `GET /api/v1/staging/media` | `readStaging` | What is in the staging area, by bucket |
 | `GET /api/v1/staging/media/{mediaId}/copies` | `readStagedMediaCopies` | Whether a staged folder is the only copy of its files — POSED in the maquette (RULINGS 22); the backend reads the torrent's presence in qBittorrent at the gesture |
@@ -84,10 +83,6 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `POST /api/v1/decisions/{decisionId}/unresolve` | `unresolveDecision` | Undo a resolve: the decision waits again, with the candidates it offered |
 | `POST /api/v1/maintenance/actions/{actionId}/run` | `runMaintenanceAction` | Run one maintenance action |
 | `POST /api/v1/notifications/devices` | `registerPushDevice` | Register this device's push token for the signed-in account (K5) |
-| `POST /api/v1/pipeline/kill` | `killPipeline` | Stop every running tunnel and pipeline worker |
-| `POST /api/v1/pipeline/pause` | `pausePipeline` | Pause the pipeline: no tunnel admitted, the running ones stop at their next rung |
-| `POST /api/v1/pipeline/resume` | `resumePipeline` | Resume the pipeline: tunnels admitted again, the paused ones continue |
-| `POST /api/v1/pipeline/watcher` | `setWatcher` | Turn the automatic trigger on or off, and say which it now is |
 | `POST /api/v1/staging/media/{mediaId}/continue` | `continueStagedMedia` | Send a staged item back through the pipeline |
 | `POST /api/v1/staging/media/{mediaId}/discard` | `discardStagedMedia` | Quarantine a staged folder |
 | `POST /api/v1/staging/media/{mediaId}/enqueue` | `enqueueForResolution` | Send a staged medium to arbitration: a pending decision, with the candidates a provider search found |

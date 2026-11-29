@@ -1,0 +1,40 @@
+{
+  "steps": {
+    "ingest": {
+      "label": "Retrieval",
+      "description": "Finished downloads are copied into the sorting area."
+    },
+    "sort": {
+      "label": "Sorting",
+      "description": "Each file joins its category, and its name is cleaned."
+    },
+    "clean": {
+      "label": "Names and duplicates",
+      "description": "Folder names are reworked, duplicates spotted."
+    },
+    "scrape": {
+      "label": "Identification",
+      "description": "The medium is recognised, its sheet and posters fetched."
+    },
+    "cleanup": {
+      "label": "Empty folders",
+      "description": "What the identification left behind."
+    },
+    "enforce": {
+      "label": "Formatting",
+      "description": "File names are sanitised, the structure validated."
+    },
+    "verify": {
+      "label": "Check",
+      "description": "The last review before filing. This is where a medium is blocked."
+    },
+    "trailers": {
+      "label": "Trailers",
+      "description": "The trailer is fetched when one exists."
+    },
+    "dispatch": {
+      "label": "Filing",
+      "description": "The medium joins its disk, and the library sees it."
+    }
+  }
+}

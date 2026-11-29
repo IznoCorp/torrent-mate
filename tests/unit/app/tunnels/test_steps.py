@@ -793,3 +793,55 @@ class TestARescrapeBehindARunThatFiled:
         run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
 
         assert run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir)) is TunnelRunOutcome.IDLE
+
+
+class TestAPause:
+    """``pipeline.pause`` stops a running tunnel at its next rung boundary, never mid-rung (K4b P21, § 2.13)."""
+
+    def test_a_pause_stops_the_climb_before_the_next_rung(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """The sentinel lands during the sort: the sort ends done, no later rung runs, the tunnel stays running."""
+        _queued(store)
+        context = _context(store, kernels, data_dir)
+        sort = context.kernels[Rung.SORT]
+
+        def sort_then_pause(tunnel: Tunnel, medium: Path | None) -> Path | None:
+            moved = sort(tunnel, medium)
+            (data_dir / "pipeline.pause").write_text("")
+            return moved
+
+        paused = TunnelRunContext(
+            tunnels=context.tunnels,
+            kernels={**context.kernels, Rung.SORT: sort_then_pause},
+            data_dir=data_dir,
+            event_bus=context.event_bus,
+            clock=_Clock(),
+        )
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), paused)
+
+        assert outcome is TunnelRunOutcome.PAUSED
+        assert [rung for rung, _ in kernels.calls] == [Rung.INGEST, Rung.SORT]
+        tunnel = _read(store)
+        assert (tunnel.state, tunnel.rung, tunnel.rungs[-1].state) == (TunnelState.RUNNING, Rung.SORT, RungState.DONE)
+        assert not any_tunnel_active(tunnel_locks_dir_for(data_dir))
+
+        # The pause lifted, the next execution starts at the rung after the boundary, never back at ingest.
+        (data_dir / "pipeline.pause").unlink()
+        kernels.calls.clear()
+        assert run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir)) is TunnelRunOutcome.DONE
+        assert [rung for rung, _ in kernels.calls] == _ENGINE_RUNGS[2:]
+
+    def test_a_pause_before_the_first_rung_runs_nothing(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """Admitted as the pause lands: no rung is entered, the tunnel stays queued for its first one."""
+        _queued(store)
+        (data_dir / "pipeline.pause").write_text("")
+
+        assert run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir)) is TunnelRunOutcome.PAUSED
+
+        assert kernels.calls == []
+        tunnel = _read(store)
+        assert (tunnel.state, tunnel.rung) == (TunnelState.QUEUED, None)

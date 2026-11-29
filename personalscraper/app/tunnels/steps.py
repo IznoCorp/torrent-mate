@@ -15,6 +15,9 @@ A block ENDS the execution (§ 20-2): the reason is persisted and the runner ret
 exits 0 and its request settles ``success``; a resume is a new request of the same tunnel. Here a
 kernel that raises is the one block: ``step_error``, its rung the failed step (the classified causes
 are P9's).
+The pause (``pausePipeline``, the ``pipeline.pause`` sentinel) is read at each rung boundary, before a
+rung is entered: standing, the execution stops ``paused``, the rungs it passed persisted and the next
+one not entered, never mid-rung; the next execution starts at that rung (K4b P21, DESIGN § 2.13).
 
 The kernels are a port (:data:`RungKernels`): the engine's live in
 :mod:`personalscraper.app.tunnels.kernels`, a test hands fakes. A rung with no kernel is passed by
@@ -199,6 +202,9 @@ class TunnelRunOutcome(StrEnum):
     #: A rescrape of a tunnel that ended before it ran (the run it was queued behind filed the
     #: medium): nothing ran, and its request must not settle as if it had.
     NOT_RUN = "not_run"
+    #: ``pipeline.pause`` stood at a rung boundary: it stopped before the next rung, nothing of it lost,
+    #: and it climbs on from that rung once the pause is lifted.
+    PAUSED = "paused"
 
 
 @dataclass(frozen=True)
@@ -364,6 +370,9 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         kernel = ctx.kernels.get(rung)
         if kernel is None:
             continue
+        if (ctx.data_dir / "pipeline.pause").exists():
+            log.info("tunnel.paused", tunnel_id=tunnel.id, rung=rung)
+            return TunnelRunOutcome.PAUSED
         if medium is not None and _LADDER.index(rung) > _AFTER_SORT and not _hold_medium(medium, held, ctx):
             return _refused(tunnel, rung, medium, ctx)
         destination = kernel.placement(tunnel, medium) if isinstance(kernel, PlacedKernel) else None

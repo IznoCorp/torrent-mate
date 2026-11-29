@@ -8,6 +8,7 @@ whose lock is taken exits :data:`LOST_LOCK_EXIT`, so the supervisor queues it ag
 from __future__ import annotations
 
 import os
+import signal
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -17,15 +18,21 @@ import pytest
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
-from personalscraper.app.supervisor.launcher import LOST_LOCK_EXIT, NOT_RUN_EXIT
+from personalscraper.app.supervisor.launcher import KILLED_EXIT, LOST_LOCK_EXIT, NOT_RUN_EXIT, PAUSED_EXIT
 from personalscraper.app.supervisor.model import RunKind, RunRequest, RunTrigger, TunnelAction, TunnelJob
 from personalscraper.app.tunnels.events import TunnelAdmitted, TunnelBlocked, TunnelDone, TunnelProgressed
-from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.steps import RungKernel
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.web import WebConfig
 from personalscraper.core.event_bus import Event, EventBus
-from personalscraper.lock import acquire_tunnel_lock, is_lock_held, release_tunnel_lock, tunnel_locks_dir_for
+from personalscraper.lock import (
+    acquire_tunnel_lock,
+    any_tunnel_active,
+    is_lock_held,
+    release_tunnel_lock,
+    tunnel_locks_dir_for,
+)
 
 
 class _Publisher:
@@ -330,3 +337,69 @@ def test_a_body_failing_outside_a_kernel_announces_its_block(store: AppStore, te
         worker.tunnel_body(_breaking_opener(), events)(test_config, None, request, store)  # type: ignore[arg-type]
 
     assert [type(event) for event in seen] == [TunnelAdmitted, TunnelProgressed, TunnelBlocked]
+
+
+def _passing(tunnel: Tunnel, medium: Path | None) -> Path | None:
+    """A kernel that passes, moving nothing.
+
+    Args:
+        tunnel: The tunnel.
+        medium: Its medium.
+
+    Returns:
+        ``None``: the medium stays where it is.
+    """
+    return None
+
+
+def test_a_paused_tunnel_exits_paused(store: AppStore, test_config: Config) -> None:
+    """``pipeline.pause`` present at a rung boundary: the worker exits ``PAUSED_EXIT``, the tunnel left on its way."""
+    request = _running_tunnel(store)
+    data_dir = test_config.paths.data_dir
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    def ingest_then_pause(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        (data_dir / "pipeline.pause").write_text("")
+        return None
+
+    body = worker.tunnel_body(_opener({Rung.INGEST: ingest_then_pause, Rung.SORT: _passing}))
+
+    code = body(test_config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
+
+    assert code == PAUSED_EXIT
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None and (tunnel.state, tunnel.rung) == (TunnelState.RUNNING, Rung.INGEST)
+
+
+def test_a_sigterm_mid_rung_blocks_its_tunnel_killed_on_that_rung(store: AppStore, test_config: Config) -> None:
+    """``killPipeline``'s SIGTERM inside a rung: the tunnel stands ``step_error`` « killed » there.
+
+    The worker exits ``KILLED_EXIT``: settled, never put back in the queue on its own.
+    """
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    after: list[Rung] = []
+
+    def killed(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        after.append(Rung.SORT)  # pragma: no cover — the handler raises before this line
+        return None
+
+    body = worker.tunnel_body(_opener({Rung.INGEST: _passing, Rung.SORT: killed, Rung.CLEAN: _passing}))
+    previous = signal.getsignal(signal.SIGTERM)
+
+    code = body(test_config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
+
+    assert code == KILLED_EXIT
+    assert after == []
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None
+    assert (tunnel.state, tunnel.block_reason, tunnel.failed_step) == (
+        TunnelState.BLOCKED,
+        BlockReason.STEP_ERROR,
+        Rung.SORT,
+    )
+    assert tunnel.block_details["error"] == "killed"
+    assert tunnel.resumes is Resumes.HAND
+    assert signal.getsignal(signal.SIGTERM) == previous, "the body left its SIGTERM handler installed"
+    assert not any_tunnel_active(tunnel_locks_dir_for(test_config.paths.data_dir))

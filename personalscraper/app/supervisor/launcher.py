@@ -33,6 +33,16 @@ LOST_LOCK_EXIT: Final = 3
 #: ``success``.
 NOT_RUN_EXIT: Final = 4
 
+#: The exit code of a tunnel worker that stopped at a rung boundary because ``pipeline.pause`` stands
+#: (``pausePipeline``): its tunnel is left on its way, and the supervisor puts its request back in the
+#: queue, waiting ``paused`` until ``resumePipeline`` lifts the sentinel.
+PAUSED_EXIT: Final = 5
+
+#: The exit code of a tunnel worker stopped by ``killPipeline``'s SIGTERM: it blocked its tunnel
+#: ``step_error`` on the rung it was on (resumable by ``requeueJourney``), and the supervisor settles its
+#: request ``killed``, never queued again on its own.
+KILLED_EXIT: Final = 6
+
 #: The worker's module, run with ``python -m``.
 WORKER_MODULE: Final = "personalscraper.app.supervisor.worker"
 

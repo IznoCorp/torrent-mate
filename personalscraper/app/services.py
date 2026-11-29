@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.sheets import MediaSheets
+    from personalscraper.app.tunnels.levers import PipelineLevers
     from personalscraper.app.tunnels.service import TunnelService
 
 
@@ -79,9 +80,12 @@ class TunnelServices:
 
     Attributes:
         tunnels: Start, resume, requeue, rescrape and abandon a tunnel.
+        levers: The pipeline's state and its global levers over every lane: pause, resume, kill and the
+            automatic trigger.
     """
 
     tunnels: TunnelService
+    levers: PipelineLevers
 
 
 @dataclass(frozen=True)

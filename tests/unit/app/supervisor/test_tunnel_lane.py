@@ -21,7 +21,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
-from personalscraper.app.supervisor.launcher import NOT_RUN_EXIT
+from personalscraper.app.supervisor.launcher import KILLED_EXIT, NOT_RUN_EXIT, PAUSED_EXIT
 from personalscraper.app.supervisor.model import (
     LEASE_TTL_S,
     Lane,
@@ -592,6 +592,64 @@ class TestATunnelWorkerThatEnds:
 
         assert _state(store, uid)[:2] == (RequestState.SETTLED, Settlement.SUCCESS)
         assert launcher.started == [uid]
+
+
+class TestTheLevers:
+    """A tunnel worker stopped by a lever (K4b P21): paused at a boundary it waits, killed it is settled."""
+
+    def test_a_worker_paused_at_a_boundary_waits_paused_in_the_queue(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """Exit ``PAUSED_EXIT``: back in the queue ``paused``, not started again while the pause stands."""
+        uid = _ask_tunnel(store, clock, "tunnel-0")
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        supervisor.tick_admission()
+        _tunnel_on(store, "tunnel-0", TunnelState.RUNNING)
+        tunnels_on.paths.data_dir.mkdir(parents=True, exist_ok=True)
+        (tunnels_on.paths.data_dir / "pipeline.pause").write_text("")
+        launcher.exit(uid, PAUSED_EXIT)
+
+        supervisor.tick_admission()
+
+        assert launcher.started == [uid]
+        assert _state(store, uid) == (RequestState.QUEUED, None, WaitReason.PAUSED)
+
+    def test_a_paused_worker_runs_again_once_resumed(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """The pause lifted, the request waiting ``paused`` is started again: its tunnel climbs on."""
+        uid = _ask_tunnel(store, clock, "tunnel-0")
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        supervisor.tick_admission()
+        _tunnel_on(store, "tunnel-0", TunnelState.RUNNING)
+        pause = tunnels_on.paths.data_dir / "pipeline.pause"
+        tunnels_on.paths.data_dir.mkdir(parents=True, exist_ok=True)
+        pause.write_text("")
+        launcher.exit(uid, PAUSED_EXIT)
+        supervisor.tick_admission()
+        pause.unlink()
+
+        supervisor.tick_admission()
+
+        assert launcher.started == [uid, uid]
+        assert _state(store, uid)[0] is RequestState.RUNNING
+
+    def test_a_killed_worker_settles_killed_and_its_tunnel_waits_blocked(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """Exit ``KILLED_EXIT``, its tunnel blocked ``step_error``: settled ``killed``, never started again."""
+        uid = _ask_tunnel(store, clock, "tunnel-0")
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        supervisor.tick_admission()
+        _tunnel_on(store, "tunnel-0", TunnelState.BLOCKED)
+        launcher.exit(uid, KILLED_EXIT)
+
+        supervisor.tick_admission()
+
+        assert _state(store, uid)[:2] == (RequestState.SETTLED, Settlement.KILLED)
+        assert launcher.started == [uid]
+        tunnel = store.tunnels.get(TunnelId("tunnel-0"))
+        assert tunnel is not None and tunnel.state is TunnelState.BLOCKED
 
 
 class TestTwoRequestsOfOneTunnel:

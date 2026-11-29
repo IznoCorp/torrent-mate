@@ -1,0 +1,287 @@
+"""``PipelineLevers``: the pipeline's state and its global levers over every lane (K4b DESIGN § 2.13, O-6 A).
+
+With tunnels the pipeline is N workers, not one run, and the levers act on all of them:
+
+- the **state** reads the queue over the pipeline and tunnel lanes (the acquisition lane runs beside
+  the pipeline and is not it): ``running`` while a request of either runs, ``queued`` while one only
+  waits, ``paused`` while ``pipeline.pause`` stands over either, else ``idle``;
+- the **pause** is the supervisor's sentinel, ``pipeline.pause``: admission stops (the supervisor's
+  blocker), and each running tunnel stops at its next rung boundary (the rung runner reads it there);
+  the **resume** lifts it;
+- the **kill** sends SIGTERM, once, to the worker of every running request of the two lanes whose
+  heartbeat is fresh (a silent worker's pid may name another process by now: the supervisor settles
+  it); a tunnel's worker blocks its tunnel ``step_error`` on the rung it was on, resumable by
+  ``requeueJourney``; a request still queued has no worker and stays queued. The pause is left as it
+  stands, so a kill under a pause admits nothing behind it;
+- the **automatic trigger** is the ``watcher.paused`` sentinel the supervisor's watcher half reads:
+  off, no arrival and no completion run is asked on its own; ``watcherDown`` tells a trigger ON whose
+  supervisor holds no live lease (a technical fault) from a person turning it off.
+
+The last run is the newest settled pipeline run of ``library.db`` (:meth:`LibraryReader.last_pipeline_run`).
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import time
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final, Literal
+
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.library.listing import library_unavailable
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import Lane, RunRequest
+from personalscraper.app.tunnels.model import Rung
+from personalscraper.i18n import t
+from personalscraper.indexer.library_view import IndexUnavailable, LibraryReader, PipelineRunRecord
+from personalscraper.logger import get_logger
+
+__all__ = ["PipelineLevers", "PipelineState", "PipelineStep", "PipelineView", "send_signal"]
+
+log = get_logger("app.tunnels.levers")
+
+#: The contract's ``PipelineState``.
+PipelineState = Literal["idle", "running", "queued", "paused", "stopping"]
+
+#: The lanes that are the pipeline: the batch runs and rescrapes, and the tunnels.
+_PIPELINE_LANES: Final = (Lane.PIPELINE, Lane.TUNNEL)
+
+#: The nine engine steps the pipeline reads, in their order: the rungs but Plex, which is no engine step.
+_STEPS: Final = tuple(rung.value for rung in Rung if rung is not Rung.PLEX)
+
+#: The supervisor's pause sentinel, under ``paths.data_dir``.
+PAUSE_SENTINEL: Final = "pipeline.pause"
+
+#: The automatic trigger's off sentinel, under ``paths.data_dir``.
+WATCHER_PAUSED_SENTINEL: Final = "watcher.paused"
+
+
+def send_signal(pid: int, sig: int) -> None:
+    """Send *sig* to *pid* (``os.kill``); the one place a lever signals a process.
+
+    Args:
+        pid: The worker's process id.
+        sig: The signal.
+    """
+    os.kill(pid, sig)
+
+
+@dataclass(frozen=True)
+class PipelineStep:
+    """One engine step, with the words the backend's ``pipeline`` catalogue gives it.
+
+    Attributes:
+        name: The step's identifier.
+        label: Its name, in the process's language.
+        description: What it does, in the same language.
+    """
+
+    name: str
+    label: str
+    description: str
+
+
+@dataclass(frozen=True)
+class PipelineView:
+    """What ``readPipeline`` answers, as facts.
+
+    Attributes:
+        steps: The nine engine steps, in their order.
+        state: What the pipeline does right now.
+        watcher_enabled: Whether the automatic trigger is on.
+        watcher_down: Whether it is on while no supervisor holds a live lease.
+        last: The newest settled pipeline run, or ``None`` before any.
+    """
+
+    steps: tuple[PipelineStep, ...]
+    state: PipelineState
+    watcher_enabled: bool
+    watcher_down: bool
+    last: PipelineRunRecord | None
+
+
+class PipelineLevers:
+    """Reads the pipeline's state and moves its global levers."""
+
+    def __init__(
+        self,
+        *,
+        store: AppStore,
+        data_dir: Path,
+        open_index: Callable[[], AbstractContextManager[LibraryReader]],
+        index_path: Path | None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        """Build the levers; nothing is opened until the first call.
+
+        Args:
+            store: The environment's ``app.db`` (the queue and the lease).
+            data_dir: The pipeline data directory, where the sentinels live.
+            open_index: Opens a reader over ``library.db``.
+            index_path: ``library.db``'s path; absent, no run has ever been recorded.
+            clock: The epoch clock.
+        """
+        self._store = store
+        self._data_dir = data_dir
+        self._open_index = open_index
+        self._index_path = index_path
+        self._clock = clock
+
+    @requires("readPipeline")
+    def read(self, actor: Actor) -> PipelineView:
+        """Read the pipeline: its state, its automatic trigger, and its last run.
+
+        Args:
+            actor: Who reads; needs ``system.view``.
+
+        Returns:
+            The view.
+
+        Raises:
+            AppUnavailable: ``library.unavailable`` when ``library.db`` exists but cannot be read.
+        """
+        with self._store.snapshot():
+            lease = self._store.lease.read()
+        watcher_enabled = not (self._data_dir / WATCHER_PAUSED_SENTINEL).exists()
+        lease_live = lease is not None and lease.live(self._clock())
+        return PipelineView(
+            steps=tuple(
+                PipelineStep(
+                    name=name,
+                    label=t(f"pipeline.steps.{name}.label"),
+                    description=t(f"pipeline.steps.{name}.description"),
+                )
+                for name in _STEPS
+            ),
+            state=self._state(),
+            watcher_enabled=watcher_enabled,
+            watcher_down=watcher_enabled and not lease_live,
+            last=self._last_run(),
+        )
+
+    @requires("pausePipeline")
+    def pause(self, actor: Actor) -> PipelineState:
+        """Pause: no request admitted, each running tunnel stopped at its next rung boundary.
+
+        Args:
+            actor: Who asks; needs ``pipeline.control``.
+
+        Returns:
+            The state it leaves the pipeline in.
+        """
+        self._data_dir.mkdir(parents=True, exist_ok=True)
+        (self._data_dir / PAUSE_SENTINEL).touch()
+        log.info("app.levers.paused", account_id=actor.account_id)
+        return self._state()
+
+    @requires("resumePipeline")
+    def resume(self, actor: Actor) -> PipelineState:
+        """Resume: requests admitted again, the paused tunnels climbing on from their boundary.
+
+        Args:
+            actor: Who asks; needs ``pipeline.control``.
+
+        Returns:
+            The state it leaves the pipeline in.
+        """
+        (self._data_dir / PAUSE_SENTINEL).unlink(missing_ok=True)
+        log.info("app.levers.resumed", account_id=actor.account_id)
+        return self._state()
+
+    @requires("killPipeline")
+    def kill(self, actor: Actor) -> PipelineState:
+        """Stop every running tunnel and pipeline-lane worker: one SIGTERM each.
+
+        Args:
+            actor: Who asks; needs ``pipeline.control``.
+
+        Returns:
+            ``stopping`` when a worker was signalled (its request settles once it has exited), else
+            the state the pipeline stands in.
+        """
+        now = self._clock()
+        signalled = 0
+        for request in self._running():
+            pid = request.worker_pid
+            if pid is None or request.stale(now):
+                # No worker recorded, or one gone silent whose pid may be another process's now.
+                continue
+            try:
+                send_signal(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                log.info("app.levers.worker_gone", uid=request.uid, worker_pid=pid)
+                continue
+            except PermissionError:
+                log.warning("app.levers.kill_denied", uid=request.uid, worker_pid=pid)
+                continue
+            signalled += 1
+            log.info("app.levers.worker_signalled", uid=request.uid, kind=request.kind, worker_pid=pid)
+        log.info("app.levers.killed", account_id=actor.account_id, signalled=signalled)
+        return "stopping" if signalled else self._state()
+
+    @requires("setWatcher")
+    def set_watcher(self, actor: Actor, *, enabled: bool) -> bool:
+        """Turn the automatic trigger on or off.
+
+        Args:
+            actor: Who asks; needs ``pipeline.control``.
+            enabled: Whether it is on.
+
+        Returns:
+            Whether it is now on.
+        """
+        sentinel = self._data_dir / WATCHER_PAUSED_SENTINEL
+        if enabled:
+            sentinel.unlink(missing_ok=True)
+        else:
+            self._data_dir.mkdir(parents=True, exist_ok=True)
+            sentinel.touch()
+        log.info("app.levers.watcher_set", account_id=actor.account_id, enabled=enabled)
+        return not sentinel.exists()
+
+    def _running(self) -> list[RunRequest]:
+        """The running requests of the pipeline and tunnel lanes.
+
+        Returns:
+            Them, the pipeline lane's first.
+        """
+        with self._store.snapshot():
+            return [request for lane in _PIPELINE_LANES for request in self._store.runs.running(lane)]
+
+    def _state(self) -> PipelineState:
+        """What the pipeline does now, over its two lanes.
+
+        Returns:
+            ``paused`` while the pause stands over a request running or waiting; else ``running``,
+            ``queued`` or ``idle``.
+        """
+        with self._store.snapshot():
+            running = any(self._store.runs.running(lane) for lane in _PIPELINE_LANES)
+            queued = any(self._store.runs.queued(lane) for lane in _PIPELINE_LANES)
+        if (running or queued) and (self._data_dir / PAUSE_SENTINEL).exists():
+            return "paused"
+        if running:
+            return "running"
+        return "queued" if queued else "idle"
+
+    def _last_run(self) -> PipelineRunRecord | None:
+        """The newest settled pipeline run.
+
+        Returns:
+            It; ``None`` before any, or with no ``library.db`` at all.
+
+        Raises:
+            AppUnavailable: ``library.unavailable`` when ``library.db`` exists but cannot be read.
+        """
+        if self._index_path is None or not self._index_path.exists():
+            return None
+        try:
+            with self._open_index() as reader:
+                return reader.last_pipeline_run()
+        except IndexUnavailable as exc:
+            raise library_unavailable(exc) from exc

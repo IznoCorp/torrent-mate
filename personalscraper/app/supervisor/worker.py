@@ -13,7 +13,9 @@ services (:func:`run_acquisition_job`), never as a CLI step, with what the comma
 reconcile and reswitch, the Telegram and Redis subscribers). A tunnel request takes no
 ``pipeline.lock`` either (N tunnels run at once): it runs the rung runner
 (:func:`~personalscraper.app.tunnels.steps.run_tunnel`), which takes the tunnel's own lock — a lock
-it cannot take exits :data:`LOST_LOCK_EXIT` too, and a block exits 0. The tunnel's moves go out on a
+it cannot take exits :data:`LOST_LOCK_EXIT` too, and a block exits 0; a pause at a rung boundary
+exits :data:`PAUSED_EXIT`, and ``killPipeline``'s SIGTERM blocks the tunnel ``step_error`` on its rung
+and exits :data:`KILLED_EXIT`. The tunnel's moves go out on a
 bus of their own, streamed to Redis (E4), opened before the kernels so a failure to open them still
 announces the block it leaves. A heartbeat thread
 writes the request's ``heartbeat_at`` meanwhile; the body knows nothing of it. The worker only
@@ -27,6 +29,7 @@ supervisor that adopts a silent worker can settle it from that row.
 from __future__ import annotations
 
 import os
+import signal
 import sys
 import threading
 import time
@@ -50,7 +53,7 @@ from personalscraper.app.supervisor.acquisition_execution import (
 )
 from personalscraper.app.supervisor.execution import execute_run, rescrape_item
 from personalscraper.app.supervisor.ids import RunUid
-from personalscraper.app.supervisor.launcher import LOST_LOCK_EXIT, NOT_RUN_EXIT, RUN_UID_ENV
+from personalscraper.app.supervisor.launcher import KILLED_EXIT, LOST_LOCK_EXIT, NOT_RUN_EXIT, PAUSED_EXIT, RUN_UID_ENV
 from personalscraper.app.supervisor.model import (
     HEARTBEAT_INTERVAL_S,
     AcquisitionJob,
@@ -95,6 +98,50 @@ TunnelEventsOpener = Callable[["Config"], "AbstractContextManager[EventBus]"]
 
 #: The ``pipeline_run`` command a rescrape is recorded under, as the CLI command always was.
 RESCRAPE_COMMAND: Final = "library-rescrape-item"
+
+#: What a tunnel stopped by ``killPipeline`` is blocked with: the ``step_error`` it stands, by hand.
+KILLED_ERROR: Final = "killed"
+
+
+class WorkerKilled(BaseException):
+    """``killPipeline``'s SIGTERM, raised in a tunnel worker wherever its climb stands.
+
+    A ``BaseException``, so no kernel's ``except Exception`` swallows it: it unwinds the climb, whose
+    ``finally`` releases the tunnel's locks, up to the tunnel body, which blocks the tunnel.
+    """
+
+
+@contextmanager
+def _killable() -> Iterator[None]:
+    """Turn SIGTERM into :class:`WorkerKilled` for the block, once; the previous handler restored after.
+
+    A second SIGTERM while the first unwinds is ignored, so the block the first one leads to is written.
+
+    Yields:
+        Nothing; the block runs with the handler installed.
+    """
+    raised: list[bool] = []
+
+    def on_sigterm(signum: int, frame: object) -> None:
+        """Raise :class:`WorkerKilled` the first time.
+
+        Args:
+            signum: The signal.
+            frame: The frame it interrupted.
+
+        Raises:
+            WorkerKilled: At the first SIGTERM.
+        """
+        if raised:
+            return
+        raised.append(True)
+        raise WorkerKilled(KILLED_ERROR)
+
+    previous = signal.signal(signal.SIGTERM, on_sigterm)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def _run_pipeline(config: Config, settings: Settings, request: RunRequest) -> int:
@@ -357,7 +404,10 @@ def tunnel_body(
         Returns:
             0 when the tunnel ran (done or blocked: a block settles its request ``success``) or had
             nothing to run; :data:`LOST_LOCK_EXIT` when a lock it needs is held, so it is queued again;
-            :data:`NOT_RUN_EXIT` for a rescrape of a tunnel that ended before it ran.
+            :data:`NOT_RUN_EXIT` for a rescrape of a tunnel that ended before it ran;
+            :data:`PAUSED_EXIT` when ``pipeline.pause`` stopped it at a rung boundary;
+            :data:`KILLED_EXIT` when a SIGTERM (``killPipeline``) stopped it, its tunnel blocked
+            ``step_error`` « killed » on the rung it was on.
 
         Raises:
             Exception: What failed outside the kernels (the boundary, a save), after the tunnel was
@@ -375,11 +425,21 @@ def tunnel_body(
         job = request.tunnel_job
         tunnel_id = TunnelId(job.tunnel_id)
         data_dir = config.paths.data_dir
-        with events(config) as bus:
+        with events(config) as bus, _killable():
             try:
                 with opener(config, settings) as kernels:
                     context = TunnelRunContext(tunnels=store.tunnels, kernels=kernels, data_dir=data_dir, event_bus=bus)
                     outcome = run_tunnel(tunnel_id, context, action=job.action)
+            except WorkerKilled as killed:
+                # killPipeline: the tunnel stands ``step_error`` on its rung, waiting for requeueJourney.
+                blocked = block_failed_execution(
+                    tunnel_id,
+                    TunnelRunContext(tunnels=store.tunnels, kernels={}, data_dir=data_dir, event_bus=bus),
+                    action=job.action,
+                    error=killed,
+                )
+                log.warning("worker.tunnel_killed", uid=request.uid, tunnel_id=job.tunnel_id, blocked=blocked)
+                return KILLED_EXIT
             except Exception as exc:
                 # Failed outside a kernel (the boundary, a save): the tunnel is blocked, never left in limbo.
                 try:
@@ -395,6 +455,8 @@ def tunnel_body(
         log.info("worker.tunnel_ran", uid=request.uid, tunnel_id=job.tunnel_id, outcome=outcome)
         if outcome is TunnelRunOutcome.LOCKED:
             return LOST_LOCK_EXIT
+        if outcome is TunnelRunOutcome.PAUSED:
+            return PAUSED_EXIT
         return NOT_RUN_EXIT if outcome is TunnelRunOutcome.NOT_RUN else 0
 
     return run_tunnel_request
