@@ -12,7 +12,7 @@ import os
 import sqlite3
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import pytest
 from fastapi.testclient import TestClient
@@ -453,6 +453,74 @@ class TestReclassify:
         response = v1_client(rights=_CONTROL).delete(f"/staging/media/{media_id}/reclassify")
 
         assert _problem(response) == (409, "staging.not_reclassified")
+
+
+#: The six writes, each ``(method, path under the medium, body)``.
+_WRITES: Final = (
+    ("POST", "/continue", None),
+    ("POST", "/discard", None),
+    ("POST", "/enqueue", None),
+    ("DELETE", "", None),
+    ("POST", "/reclassify", {"destination": "ebooks"}),
+    ("DELETE", "/reclassify", None),
+)
+
+#: The three reads, each ``(path, whether it names a medium)``.
+_READS: Final = (("/staging/media", False), ("/staging/destinations", False), ("/copies", True))
+
+
+class TestRights:
+    """Each verb's right, checked before it reaches the disk: a write needs ``pipeline.control``."""
+
+    @pytest.mark.parametrize(("method", "suffix", "body"), _WRITES)
+    def test_a_write_without_pipeline_control_is_forbidden(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        method: str,
+        suffix: str,
+        body: dict[str, str] | None,
+    ) -> None:
+        """A reader: 403 ``right.missing`` naming ``pipeline.control``; the folder intact."""
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+
+        response = v1_client(rights=_READER).request(method, f"/staging/media/{media_id}{suffix}", json=body)
+
+        assert _problem(response) == (403, "right.missing")
+        assert response.json()["params"] == {"rights": ["pipeline.control"]}
+        assert (folder / "video.mkv").is_file()
+
+    @pytest.mark.parametrize(("method", "suffix", "body"), _WRITES)
+    def test_a_write_on_the_staging_instance_is_forbidden(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        method: str,
+        suffix: str,
+        body: dict[str, str] | None,
+    ) -> None:
+        """The read-only instance (the staging clone): 403 ``instance.forbidden_write`` even to an Admin."""
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        ceiling = InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True)
+
+        response = v1_client(role="admin", ceiling=ceiling).request(
+            method, f"/staging/media/{media_id}{suffix}", json=body
+        )
+
+        assert _problem(response) == (403, "instance.forbidden_write")
+        assert (folder / "video.mkv").is_file()
+
+    @pytest.mark.parametrize(("path", "of_a_medium"), _READS)
+    def test_a_read_without_an_acquisition_right_is_forbidden(
+        self, v1_client: Callable[..., TestClient], test_config: Config, path: str, of_a_medium: bool
+    ) -> None:
+        """Neither ``acquisition.request`` nor ``acquisition.see.others``: 403 ``right.missing``."""
+        _, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        address = f"/staging/media/{media_id}{path}" if of_a_medium else path
+
+        response = v1_client(rights=frozenset({Right.LIBRARY_READ})).get(address)
+
+        assert _problem(response) == (403, "right.missing")
 
 
 class TestRefusalsOfTheDisk:
