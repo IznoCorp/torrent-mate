@@ -16,7 +16,7 @@ from personalscraper.config import Settings
 from personalscraper.core.delete_permit import AllowAllPermit, DeletePermit, SeedObligationRecorder
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import refuse_newer_schema
-from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort
 from personalscraper.dispatch.crash_recovery import DryRunPolicy, RootKind, SweepRoot, sweep_orphans
 from personalscraper.dispatch.disk_scanner import get_disk_configs
 from personalscraper.dispatch.dispatcher import Dispatcher
@@ -207,6 +207,7 @@ def dispatch_one(
     permit: DeletePermit = AllowAllPermit(),
     recorder: SeedObligationRecorder = AllowAllPermit(),
     disk_lock: bool = False,
+    precedence: FilingPrecedencePort | None = None,
 ) -> DispatchResult:
     """Dispatch one verified medium: the dispatch step's kernel for a tunnel.
 
@@ -224,6 +225,8 @@ def dispatch_one(
         recorder: The seed-obligation recorder written before the transfer.
         disk_lock: Hold the destination disk's dispatch lock while the item is filed — a
             tunnel's dispatch, since several file at once.
+        precedence: The last chosen wins, bound to the tunnel's release (K4b DESIGN § 2.8);
+            ``None`` files as the batch does.
 
     Returns:
         The item's dispatch result.
@@ -246,9 +249,13 @@ def dispatch_one(
         if not verified.category:
             result = DispatchResult(source=verified.media_path, action="skipped", reason="No category assigned")
         elif verified.media_type == "movie":
-            result = dispatcher.dispatch_movie(verified.media_path, verified.category, disk_lock=disk_lock)
+            result = dispatcher.dispatch_movie(
+                verified.media_path, verified.category, disk_lock=disk_lock, precedence=precedence
+            )
         else:
-            result = dispatcher.dispatch_tvshow(verified.media_path, verified.category, disk_lock=disk_lock)
+            result = dispatcher.dispatch_tvshow(
+                verified.media_path, verified.category, disk_lock=disk_lock, precedence=precedence
+            )
         _record_dispatch_terminal(StepReport(name="dispatch"), event_bus, result)
         # The medium is filed now: what runs after it never undoes that. A tunnel whose dispatch
         # raised past its filing would block on a medium no longer in the staging, for good.
@@ -302,6 +309,7 @@ def _record_dispatch_terminal(report: StepReport, bus: EventBus, r: DispatchResu
       ``action=<pad8> <name> → <disk>``; event payload ``{dest, disk}``.
     * ``skipped`` → ``skip_count``; detail ``action=skipped  <name>: <reason>``;
       warning appended only when a reason is present; event payload ``{reason}``.
+      A tunnel's ``superseded`` (a later choice holds the place) is recorded as a skip.
     * ``error`` → ``error_count``; detail ``action=error    <name>: <reason>``;
       warning always appended; event payload ``{action, reason}``.
     * any other (unknown) action → emits an ``error`` event WITHOUT touching any
@@ -325,7 +333,8 @@ def _record_dispatch_terminal(report: StepReport, bus: EventBus, r: DispatchResu
             detail=f"action={r.action:<8} {name} → {r.disk}",
             event_details={"dest": str(r.destination) if r.destination else "", "disk": r.disk or ""},
         )
-    elif r.action == "skipped":
+    elif r.action in ("skipped", "superseded"):
+        # A tunnel's medium a later choice outranks (K4b DESIGN § 2.8) is left unfiled, as a skip is.
         record(
             report,
             bus,
