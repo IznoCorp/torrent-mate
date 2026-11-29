@@ -71,13 +71,15 @@ def ratio_threshold(
         global_min: ``ingest.min_ratio``.
 
     Returns:
-        ``(tracker, threshold)``: the tracker and its ``economy.min_ratio``; ``(None, global_min)``
-        when no tag names a tracker with an economy.
+        ``(tracker, threshold)``: the tracker and its ``economy.min_ratio`` when its config sets one,
+        else the tracker and ``global_min`` — the schema's default is not the tracker's own;
+        ``(None, global_min)`` when no tag names a tracker with an economy.
     """
     for tag in tags:
         economy = economies.get(tag)
         if economy is not None:
-            return tag, economy.min_ratio
+            own = "min_ratio" in economy.model_fields_set
+            return tag, economy.min_ratio if own else global_min
     return None, global_min
 
 

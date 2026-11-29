@@ -27,6 +27,7 @@ from personalscraper.app.tunnels.blocks import RungBlocked, ratio_threshold, vol
 from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
@@ -43,13 +44,17 @@ _HASH = "a" * 40
 _TRACKER = "c411"
 
 
-def _config(tmp_path: Path, *, global_min: float = 0.5, tracker_min: float | None = 2.0) -> Config:
+def _config(
+    tmp_path: Path, *, global_min: float = 0.5, tracker_min: float | None = 2.0, economy_sets_min: bool = True
+) -> Config:
     """A config whose staging is under ``tmp_path``, with a global ratio floor and a tracker's own.
 
     Args:
         tmp_path: The test's directory.
         global_min: ``ingest.min_ratio``.
         tracker_min: The tracker's ``economy.min_ratio``; ``None`` declares no economy.
+        economy_sets_min: Whether the tracker's economy sets ``min_ratio``; ``False`` leaves it to
+            the schema's default.
 
     Returns:
         The config.
@@ -57,6 +62,8 @@ def _config(tmp_path: Path, *, global_min: float = 0.5, tracker_min: float | Non
     tracker: dict[str, Any] = {"enabled": True}
     if tracker_min is not None:
         tracker["economy"] = {"target_ratio": max(tracker_min, 1.0), "min_ratio": tracker_min, "min_seed_time": "72h"}
+        if not economy_sets_min:
+            del tracker["economy"]["min_ratio"]
     return Config.model_validate(
         {
             "paths": {
@@ -169,16 +176,16 @@ def _block(call: Any) -> RungBlocked:
 
 def test_the_trackers_own_threshold_is_read_before_the_global_one(config: Config) -> None:
     """A torrent tagged with a tracker that declares an economy waits on that tracker's floor."""
-    economy = SimpleNamespace(min_ratio=2.0)
+    economy = TrackerEconomyConfig.model_validate({"target_ratio": 2.0, "min_ratio": 2.0, "min_seed_time": "72h"})
 
-    assert ratio_threshold([_TRACKER], {_TRACKER: economy}, 0.5) == (_TRACKER, 2.0)  # type: ignore[dict-item]
+    assert ratio_threshold([_TRACKER], {_TRACKER: economy}, 0.5) == (_TRACKER, 2.0)
 
 
 def test_a_torrent_of_no_tracker_with_an_economy_waits_on_the_global_threshold() -> None:
     """No tag names a tracker with an economy: the global ``ingest.min_ratio`` holds."""
-    economy = SimpleNamespace(min_ratio=2.0)
+    economy = TrackerEconomyConfig.model_validate({"target_ratio": 2.0, "min_ratio": 2.0, "min_seed_time": "72h"})
 
-    assert ratio_threshold(["manual"], {_TRACKER: economy}, 0.5) == (None, 0.5)  # type: ignore[dict-item]
+    assert ratio_threshold(["manual"], {_TRACKER: economy}, 0.5) == (None, 0.5)
 
 
 def test_the_ingest_defers_on_the_trackers_own_threshold(config: Config) -> None:
@@ -198,6 +205,33 @@ def test_the_ingest_defers_on_the_global_threshold_for_a_tracker_with_no_economy
 
     assert block.reason is BlockReason.RATIO_BELOW_THRESHOLD
     assert block.details == {"tracker": None, "threshold": 0.5, "ratio": 0.2}
+
+
+def test_a_tracker_economy_with_no_min_ratio_of_its_own_waits_on_the_global_threshold() -> None:
+    """The economy leaves ``min_ratio`` to the schema's default: not the tracker's own, the global holds."""
+    economy = TrackerEconomyConfig.model_validate({"target_ratio": 2.0, "min_seed_time": "72h"})
+
+    assert ratio_threshold([_TRACKER], {_TRACKER: economy}, 0.0) == (_TRACKER, 0.0)
+
+
+def test_no_deferral_when_the_tracker_sets_no_min_ratio_and_the_global_floor_is_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tracker's economy sets no ``min_ratio``, ``ingest.min_ratio`` is 0: the ingest is not deferred."""
+    config = _config(tmp_path, global_min=0.0, tracker_min=2.0, economy_sets_min=False)
+    config.paths.data_dir.mkdir(parents=True)
+    floors: list[float | None] = []
+
+    def _ingest_one(torrent: object, ctx: Any) -> IngestOutcome:
+        floors.append(ctx.min_ratio)
+        return IngestOutcome(OutcomeKind.TRANSFERRED, dest=tmp_path / "staging" / "release-aaaa")
+
+    monkeypatch.setattr("personalscraper.ingest.ingest.ingest_one", _ingest_one)
+
+    dest = _kernels(config, _client(ratio=0.2)).ingest(_tunnel(), None)
+
+    assert floors == [0.0]
+    assert dest == tmp_path / "staging" / "release-aaaa"
 
 
 # ---------------------------------------------------------------------------
