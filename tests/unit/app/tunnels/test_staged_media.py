@@ -1021,6 +1021,29 @@ class TestSafeMove:
         assert [row["path"] for row in _journal_rows(config)] == [str(target)]
         assert store.tunnels.reclassification_to(str(target)) is None
 
+    def test_a_rename_refused_for_another_cause_copies_nothing(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Only a cross-device rename falls back to a copy: any other refusal moves nothing and copies nothing."""
+        folder, media_id = _folder(config, "001-MOVIES", "Book")
+
+        def rename(source: object, target: object) -> None:
+            raise OSError(errno.EACCES, "Permission denied")
+
+        def copytree(source: object, target: object, **kwargs: object) -> None:
+            raise AssertionError("a rename refused for another cause than EXDEV must not copy")
+
+        monkeypatch.setattr(staging_module.os, "rename", rename)
+        monkeypatch.setattr(staging_module.shutil, "copytree", copytree)
+
+        with pytest.raises(StagingMoveFailed, match="nothing moved"):
+            _media(config, store, tracker).reclassify(_OPERATOR, media_id, "ebooks")
+
+        assert (folder / "video.mkv").read_bytes() == b"x"
+        assert not (config.paths.staging_dir / "004-EBOOKS" / "Book").exists()
+        assert _journal_rows(config) == []
+        assert store.tunnels.reclassification_to(str(config.paths.staging_dir / "004-EBOOKS" / "Book")) is None
+
     def test_a_move_across_filesystems_completes(
         self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
