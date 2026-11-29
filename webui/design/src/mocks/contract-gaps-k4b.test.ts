@@ -93,14 +93,23 @@ describe("journeys are addressed by the opaque key their card serves (K4b-G1)", 
     expect(untunnelled.length).toBeGreaterThan(0);
   });
 
-  it("serves an acquisitionId on every card, neither its title nor its acquisition's key", () => {
+  // NULL ON A DIRECT ADD (contract `QueueCard.acquisitionId`, review of torrent-mate#963 r2 item 1):
+  // a folder dropped in the staging area by hand was asked for by no acquisition.
+  it("serves an acquisitionId on every card but the dropped-by-hand ones, null on those", () => {
+    const byHand: string[] = [];
     for (const world of WORLDS) {
       for (const card of everyCard(world)) {
+        if (card.droppedByHand === true) {
+          byHand.push(card.title);
+          expect(card.acquisitionId, card.title).toBeNull();
+          continue;
+        }
         expect(typeof card.acquisitionId, card.title).toBe("string");
         expect(card.acquisitionId).not.toBe(card.title);
         expect(card.acquisitionId).not.toBe(acquisitionKey(card as never));
       }
     }
+    expect(byHand.length).toBeGreaterThan(0);
   });
 
   it("answers a card's own ladder when its journey is asked by that key", () => {
