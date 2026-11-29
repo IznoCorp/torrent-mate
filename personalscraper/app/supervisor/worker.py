@@ -39,6 +39,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from types import FrameType, TracebackType
 from typing import TYPE_CHECKING, Any, Final, Protocol
@@ -89,6 +90,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
     from personalscraper.acquire.reconcile import ReconcileSummary
+    from personalscraper.app.tunnels.kernels import FilingRecords
     from personalscraper.app.tunnels.steps import RungKernels, TunnelRunContext
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
@@ -475,19 +477,22 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
     return run_acquisition
 
 
-def _open_engine_kernels(config: Config, settings: Settings) -> AbstractContextManager[RungKernels]:
+def _open_engine_kernels(
+    config: Config, settings: Settings, *, filings: FilingRecords | None = None
+) -> AbstractContextManager[RungKernels]:
     """Open the engine's kernels over the CLI's per-invocation boundary.
 
     Args:
         config: Loaded configuration.
         settings: Loaded settings.
+        filings: The records of what is in place, which the dispatch files by (K4b DESIGN § 2.8).
 
     Returns:
         The kernels' context.
     """
     from personalscraper.app.tunnels.kernels import open_engine_kernels  # noqa: PLC0415 — the engine loads only for a tunnel
 
-    return open_engine_kernels(config, settings)
+    return open_engine_kernels(config, settings, filings=filings)
 
 
 @contextmanager
@@ -512,13 +517,12 @@ def _open_tunnel_events(config: Config) -> Iterator[EventBus]:
             publisher.close()
 
 
-def tunnel_body(
-    opener: KernelOpener = _open_engine_kernels, events: TunnelEventsOpener = _open_tunnel_events
-) -> TunnelBody:
+def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener = _open_tunnel_events) -> TunnelBody:
     """Make the body that runs a tunnel request through the rung runner, over the kernels *opener* opens.
 
     Args:
-        opener: Opens the rung kernels; the engine's by default, fakes in a test.
+        opener: Opens the rung kernels, fakes in a test; ``None`` opens the engine's, filing by the
+            records of what is in place the environment's ``app.db`` holds.
         events: Opens the bus the tunnel's moves are announced on; streamed to Redis by default.
 
     Returns:
@@ -563,6 +567,7 @@ def tunnel_body(
         job = request.tunnel_job
         tunnel_id = TunnelId(job.tunnel_id)
         data_dir = config.paths.data_dir
+        open_kernels = opener or partial(_open_engine_kernels, filings=store.tunnels)
         mark = kill_mark(data_dir, request.uid)
 
         def killed() -> bool:
@@ -572,7 +577,7 @@ def tunnel_body(
             blank = TunnelRunContext(tunnels=store.tunnels, kernels={}, data_dir=data_dir, event_bus=bus)
             try:
                 switch.deliver_held()
-                with opener(config, settings) as kernels:
+                with open_kernels(config, settings) as kernels:
                     context = TunnelRunContext(
                         tunnels=store.tunnels, kernels=kernels, data_dir=data_dir, event_bus=bus, killed=killed
                     )

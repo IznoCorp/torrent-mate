@@ -44,6 +44,7 @@ from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
     ClosureReason,
+    FiledRelease,
     FilingUnit,
     LiftedBlock,
     Resumes,
@@ -961,23 +962,32 @@ class CardReads:
             tunnel: The tunnel.
 
         Returns:
-            For a pack past its filing, the units of its season another tunnel had filed, with a
-            later choice date, by the time the pack's dispatch left; empty otherwise.
+            For a pack past its filing, the units of its season in place, from another tunnel with a
+            later choice date, when the pack's dispatch left — read from the records in place and
+            those a later filing replaced since, so a third filing does not erase them; by season
+            then episode, each once; empty otherwise.
         """
         if tunnel.kind is not TunnelKind.SEASON or tunnel.media_key is None or tunnel.chosen_at is None:
             return ()
         dispatched_at = _left(tunnel, _DISPATCHED)
         if dispatched_at is None:
             return ()
-        chosen_at = tunnel.chosen_at
-        return tuple(
+        in_place: list[tuple[FiledRelease, int | None]] = [
+            (record, None) for record in self._tunnels.filed_of(tunnel.media_key)
+        ]
+        in_place += [
+            (replaced.release, replaced.replaced_at) for replaced in self._tunnels.replaced_of(tunnel.media_key)
+        ]
+        kept = {
             record.unit
-            for record in self._tunnels.filed_of(tunnel.media_key)
+            for record, replaced_at in in_place
             if record.unit.season == tunnel.season
             and record.tunnel_id != tunnel.id
-            and record.chosen_at > chosen_at
+            and record.chosen_at > tunnel.chosen_at
             and record.filed_at <= dispatched_at
-        )
+            and (replaced_at is None or replaced_at > dispatched_at)
+        }
+        return tuple(sorted(kept, key=lambda unit: (unit.season or 0, unit.episode or 0)))
 
     def _acquisition_card(self, acquisition: Acquisition, tunnels: Sequence[Tunnel]) -> Card:
         """Build the card of an acquisition no open tunnel carries.

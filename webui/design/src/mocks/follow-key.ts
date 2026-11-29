@@ -6,10 +6,10 @@
 // keeps no copy of the interface's own reading (`lib/follow-key.ts`): two
 // implementations of one rule are what lets a test of the pair catch either one
 // being wrong.
-import ACCOUNTS from "./seeds/accounts.json";
-import INCOMPLETE_SHOWS from "./seeds/incomplete-shows.json";
-import { knownMedium } from "./handlers/media";
-import { mockState } from "./state";
+import ACCOUNTS from "./seeds/accounts.json" with { type: "json" };
+import INCOMPLETE_SHOWS from "./seeds/incomplete-shows.json" with { type: "json" };
+import { knownMedium } from "./handlers/media.ts";
+import { mockState } from "./state.ts";
 import type { components } from "../contract/types";
 
 type Follow = components["schemas"]["Follow"];

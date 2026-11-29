@@ -19,6 +19,7 @@ from personalscraper.app.tunnels.model import (
     FiledRelease,
     FilingUnit,
     LiftedBlock,
+    ReplacedRelease,
     Resumes,
     Rung,
     RungEntry,
@@ -283,6 +284,23 @@ def test_filed_of_reads_every_unit_of_a_medium(repository: TunnelRepository) -> 
 
     assert repository.filed_of("show:tvdb:2") == [earlier, later]
     assert repository.filed_of("show:tvdb:9") == []
+
+
+def test_a_record_replaced_by_a_later_filing_is_kept_with_its_replacement_date(repository: TunnelRepository) -> None:
+    """``replaced_of`` reads what was in place before each later filing, and when the later one replaced it."""
+    repository.save(_blocked_tunnel("t-1"))
+    repository.save(_blocked_tunnel("t-2", info_hash="b" * 40))
+    repository.save(_blocked_tunnel("t-3", info_hash="c" * 40))
+    episode = FilingUnit("show:tvdb:2", season=1, episode=3)
+    first = FiledRelease(episode, TunnelId("t-1"), "a" * 40, "Show.S01E03.720p", chosen_at=50, filed_at=60)
+    second = FiledRelease(episode, TunnelId("t-2"), "b" * 40, "Show.S01E03.1080p", chosen_at=70, filed_at=80)
+    third = FiledRelease(episode, TunnelId("t-3"), "c" * 40, "Show.S01E03.2160p", chosen_at=90, filed_at=95)
+    for release in (first, second, third):
+        repository.record_filed(release)
+
+    assert repository.filed(episode) == third
+    assert repository.replaced_of("show:tvdb:2") == [ReplacedRelease(first, 80), ReplacedRelease(second, 95)]
+    assert repository.replaced_of("movie:tmdb:1") == []
 
 
 def _blocked_on(tunnel_id: str, reason: BlockReason, since: int) -> Tunnel:

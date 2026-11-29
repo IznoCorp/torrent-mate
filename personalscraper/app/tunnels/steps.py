@@ -15,10 +15,13 @@ A block ENDS the execution (§ 20-2): the reason is persisted and the runner ret
 exits 0 and its request settles ``success``; a resume is a new request of the same tunnel. A kernel
 that raises :class:`~personalscraper.app.tunnels.blocks.RungBlocked` blocks its tunnel on that
 external cause, ``resumes`` auto, its details kept (P9: the lift watch resumes it); any other
-exception is ``step_error``, its rung the failed step, lifted by hand.
+exception is ``step_error``, its rung the failed step, lifted by hand. A dispatch a later choice
+outranks raises :class:`RungSuperseded`: the tunnel closes ``superseded``, its winner named (DESIGN
+§ 2.8), and nothing touches the client.
 The pause (``pausePipeline``, the ``pipeline.pause`` sentinel) is read at each rung boundary, before a
 rung is entered: standing, the execution stops ``paused``, the rungs it passed persisted and the next
-one not entered, never mid-rung; the next execution starts at that rung (K4b P21, DESIGN § 2.13).
+one not entered, never mid-rung; the next execution starts at that rung (K4b P21, DESIGN § 2.13). A kill
+asked (``killPipeline``'s mark, read there too) stops it ``killed``, for its worker to block it.
 
 The kernels are a port (:data:`RungKernels`): the engine's live in
 :mod:`personalscraper.app.tunnels.kernels`, a test hands fakes. A rung with no kernel is passed by
@@ -26,7 +29,8 @@ The kernels are a port (:data:`RungKernels`): the engine's live in
 
 Each move is announced on the context's bus once it is saved (E4): ``TunnelAdmitted`` when a queued
 tunnel enters its first rung, ``TunnelProgressed`` at each rung entered, ``TunnelBlocked``,
-``TunnelResumed`` when a rescrape lifts a block, ``TunnelDone``.
+``TunnelResumed`` when a rescrape lifts a block, ``TunnelClosed`` when a later choice supersedes it,
+``TunnelDone``.
 """
 
 from __future__ import annotations
@@ -43,12 +47,21 @@ from personalscraper.app.tunnels.blocks import RungBlocked
 from personalscraper.app.tunnels.events import (
     TunnelAdmitted,
     TunnelBlocked,
+    TunnelClosed,
     TunnelDone,
     TunnelProgressed,
     TunnelResumed,
     identity_of,
 )
-from personalscraper.app.tunnels.model import BlockReason, Rung, RungState, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    ClosureReason,
+    Rung,
+    RungState,
+    Tunnel,
+    TunnelId,
+    TunnelState,
+)
 from personalscraper.core.event_bus import EventBus
 from personalscraper.lock import (
     acquire_tunnel_lock,
@@ -65,6 +78,7 @@ __all__ = [
     "RungKernel",
     "block_failed_execution",
     "RungKernels",
+    "RungSuperseded",
     "TunnelRunContext",
     "TunnelRunOutcome",
     "TunnelStore",
@@ -106,6 +120,23 @@ class RungKernel(Protocol):
             Exception: The rung did not pass otherwise; the tunnel is blocked ``step_error`` on it.
         """
         ...
+
+
+class RungSuperseded(Exception):
+    """The rung found its medium outranked: a release chosen later holds its place (DESIGN § 2.8, BK4).
+
+    Attributes:
+        winner: The release line in place.
+    """
+
+    def __init__(self, winner: str) -> None:
+        """Name the release that keeps its place.
+
+        Args:
+            winner: The release line in place.
+        """
+        super().__init__(f"superseded by {winner}")
+        self.winner = winner
 
 
 class PlacementChanged(Exception):
@@ -200,6 +231,8 @@ class TunnelRunOutcome(StrEnum):
     #: A lock it needs is held (the same tunnel runs elsewhere, another tunnel works on its medium's
     #: folder, or ``pipeline.lock`` is held): it stopped before the next rung, nothing of it lost.
     LOCKED = "locked"
+    #: A rung found the medium outranked by a later choice: the tunnel is closed ``superseded``.
+    CLOSED = "closed"
     #: Nothing to run: no such tunnel, or one blocked, closed or done.
     IDLE = "idle"
     #: A rescrape of a tunnel that ended before it ran (the run it was queued behind filed the
@@ -398,6 +431,23 @@ def _at_boundary(
     return None, destination
 
 
+def _run_kernel(kernel: RungKernel, tunnel: Tunnel, medium: Path | None, destination: Path | None) -> Path | None:
+    """Run a rung's kernel: into the folder held when it placed the medium, as it chooses otherwise.
+
+    Args:
+        kernel: The rung's kernel.
+        tunnel: The tunnel, inside the rung.
+        medium: Where the medium is now.
+        destination: The media folder whose lock the execution holds for a placed kernel, if any.
+
+    Returns:
+        What the kernel returns.
+    """
+    if destination is not None and isinstance(kernel, PlacedKernel):
+        return kernel.run_into(tunnel, medium, destination)
+    return kernel(tunnel, medium)
+
+
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
 
@@ -413,9 +463,9 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         held: The medium locks this execution holds; the caller releases them.
 
     Returns:
-        ``done`` once every rung passed, ``blocked`` at the first that did not, ``locked`` at a
-        rung whose medium folder another tunnel works on, ``paused`` at a boundary the pause stood at,
-        ``killed`` at one a kill was asked by.
+        ``done`` once every rung passed, ``blocked`` at the first that did not, ``closed`` at one
+        that found its medium outranked, ``locked`` at a rung whose medium folder another tunnel
+        works on, ``paused`` at a boundary the pause stood at, ``killed`` at one a kill was asked by.
     """
     medium = Path(tunnel.staging_path) if tunnel.staging_path is not None else None
     # A stay still open was left by a worker that stopped inside it: it ends unfinished, not done.
@@ -433,10 +483,13 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         log.info("tunnel.rung_entered", tunnel_id=tunnel.id, rung=rung)
         _announce_entry(tunnel, rung, admitted, ctx)
         try:
-            if destination is not None and isinstance(kernel, PlacedKernel):
-                moved = kernel.run_into(tunnel, medium, destination)
-            else:
-                moved = kernel(tunnel, medium)
+            moved = _run_kernel(kernel, tunnel, medium, destination)
+        except RungSuperseded as superseded:
+            tunnel.close(ClosureReason.SUPERSEDED, superseded.winner, ctx.now())
+            ctx.tunnels.save(tunnel)
+            log.info("tunnel.superseded", tunnel_id=tunnel.id, rung=rung, winner=superseded.winner)
+            ctx.event_bus.emit(TunnelClosed(**identity_of(tunnel), reason=ClosureReason.SUPERSEDED))
+            return TunnelRunOutcome.CLOSED
         except PlacementChanged as exc:
             # Nothing moved: the next execution places the medium again, under the folder it now names.
             return _refused(tunnel, rung, exc.folder, ctx)
