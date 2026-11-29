@@ -10,6 +10,7 @@ engine's ``StepErrored``, ``VerifyItemDone`` and ``GrabFailed`` carry a code bes
 from __future__ import annotations
 
 import json
+import sqlite3
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -17,6 +18,8 @@ from pathlib import Path
 import fakeredis
 import pytest
 
+from personalscraper.acquire._dedup import SearchOutcome
+from personalscraper.acquire.desired import QualityProfile
 from personalscraper.acquire.events import GrabFailed
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
@@ -44,6 +47,7 @@ from personalscraper.app.tunnels.model import (
     Tunnel,
     TunnelId,
     TunnelKind,
+    TunnelState,
 )
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.steps import (
@@ -56,13 +60,16 @@ from personalscraper.app.tunnels.steps import (
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.web import WebConfig
 from personalscraper.config import Settings
+from personalscraper.core._contracts import CircuitOpenError
 from personalscraper.core.event_bus import Event, EventBus, event_from_envelope
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.pipeline import Pipeline
 from personalscraper.pipeline_events import StepErrored
 from personalscraper.subscribers.redis_stream import RedisEventPublisher
 from personalscraper.verify.events import VerifyItemDone
-from personalscraper.verify.run import verify_one
+from personalscraper.verify.run import run_verify, verify_one
+from personalscraper.verify.verifier import Verifier
+from tests.acquire.test_orchestrator import _make_orchestrator, _make_wanted
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 from tests.fixtures.event_bus import CollectingSubscriber
 from tests.pipeline.test_pipeline_lifecycle_events import _run_pipeline, _step_registry, _stub_app
@@ -323,18 +330,50 @@ class TestTheRunnerEmits:
 
         assert seen.events == []
 
-    def test_an_execution_failed_outside_its_kernels_emits_its_block_once(
+    def test_an_execution_failed_before_its_first_rung_is_announced_on_it(
         self, store: AppStore, data_dir: Path, bus: EventBus, seen: _Recorder
     ) -> None:
-        """``block_failed_execution`` blocks the tunnel ``step_error`` and says so once."""
+        """A queued tunnel failed outside its kernels: admitted, on the ingest, then blocked, once each."""
         store.tunnels.save(_tunnel())
 
         assert block_failed_execution(
             TunnelId("tunnel-1"), _context(store, data_dir, bus), action=TunnelAction.START, error=OSError("gone")
         )
 
+        assert seen.kinds() == [TunnelAdmitted, TunnelProgressed, TunnelBlocked]
+        progressed = seen.events[1]
+        assert isinstance(progressed, TunnelProgressed) and progressed.rung is Rung.INGEST
+        assert all(_identity(event) == _IDENTITY for event in seen.events)
+
+    def test_an_execution_failed_inside_its_rung_announces_the_block_only(
+        self, store: AppStore, data_dir: Path, bus: EventBus, seen: _Recorder
+    ) -> None:
+        """The failure came inside the rung's stay, already announced: only ``TunnelBlocked``."""
+        tunnel = _tunnel()
+        tunnel.advance(Rung.INGEST, 950)
+        store.tunnels.save(tunnel)
+
+        assert block_failed_execution(
+            TunnelId("tunnel-1"), _context(store, data_dir, bus), action=TunnelAction.START, error=OSError("gone")
+        )
+
         assert seen.kinds() == [TunnelBlocked]
-        assert _identity(seen.events[0]) == _IDENTITY
+
+    def test_a_rescrape_failed_outside_its_kernels_is_announced_on_the_scrape(
+        self, store: AppStore, data_dir: Path, bus: EventBus, seen: _Recorder
+    ) -> None:
+        """A rescrape of a tunnel left on the dispatch fails: the scrape it was due to run, then the block."""
+        tunnel = _tunnel()
+        tunnel.advance(Rung.DISPATCH, 950)
+        store.tunnels.save(tunnel)
+
+        assert block_failed_execution(
+            TunnelId("tunnel-1"), _context(store, data_dir, bus), action=TunnelAction.RESCRAPE, error=OSError("gone")
+        )
+
+        assert seen.kinds() == [TunnelProgressed, TunnelBlocked]
+        progressed = seen.events[0]
+        assert isinstance(progressed, TunnelProgressed) and progressed.rung is Rung.SCRAPE
 
 
 class TestTheServiceEmits:
@@ -385,8 +424,10 @@ class TestTheServiceEmits:
 
         assert seen.kinds() == [TunnelDone]
 
-    def test_a_refused_move_emits_nothing(self, service: TunnelService, store: AppStore, seen: _Recorder) -> None:
-        """A start of a tunnel that has ended is refused: its transaction rolls back and no event is emitted."""
+    def test_a_start_of_an_ended_tunnel_emits_nothing(
+        self, service: TunnelService, store: AppStore, seen: _Recorder
+    ) -> None:
+        """A start of a tunnel that has ended is refused with ``IllegalMove`` and announces nothing."""
         tunnel = _tunnel()
         tunnel.done(1000)
         store.tunnels.save(tunnel)
@@ -395,6 +436,55 @@ class TestTheServiceEmits:
             service.start(_SYSTEM, _tunnel())
 
         assert seen.events == []
+
+    def test_a_start_whose_transaction_fails_announces_nothing(
+        self, service: TunnelService, store: AppStore, seen: _Recorder, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A new tunnel whose ask fails inside the transaction: rolled back, no tunnel saved, no ``TunnelQueued``."""
+
+        def broken_ask(*args: object) -> None:
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(service, "_ask", broken_ask)
+
+        with pytest.raises(sqlite3.OperationalError):
+            service.start(_SYSTEM, _tunnel())
+
+        assert seen.events == []
+        assert store.tunnels.get(TunnelId("tunnel-1")) is None
+
+    def test_each_move_is_announced_once_committed(
+        self, service: TunnelService, store: AppStore, bus: EventBus, tmp_path: Path
+    ) -> None:
+        """A listener reading ``app.db`` on a connection of its own finds each move committed when it hears of it."""
+        reader = AppStore(tmp_path / "app.db")
+        read: list[tuple[str, object]] = []
+
+        def read_back(event: Event) -> None:
+            assert isinstance(event, (TunnelQueued, TunnelResumed, TunnelDone))
+            stored = reader.tunnels.get(event.tunnel_id)
+            read.append((type(event).__name__, None if stored is None else stored.state))
+
+        for kind in (TunnelQueued, TunnelResumed, TunnelDone):
+            bus.subscribe(kind, read_back)
+        try:
+            service.start(_SYSTEM, _tunnel())
+            blocked = _tunnel()
+            blocked.id = TunnelId("tunnel-2")
+            blocked.info_hash = "b" * 40
+            blocked.advance(Rung.SCRAPE, 1100)
+            blocked.block(BlockReason.STEP_ERROR, {"error": "boom"}, 1200)
+            store.tunnels.save(blocked)
+            service.resume(_SYSTEM, TunnelId("tunnel-2"))
+            service.abandon(_SYSTEM, TunnelId("tunnel-2"))
+        finally:
+            reader.close()
+
+        assert read == [
+            ("TunnelQueued", TunnelState.QUEUED),
+            ("TunnelResumed", TunnelState.QUEUED),
+            ("TunnelDone", TunnelState.DONE),
+        ]
 
 
 def _samples() -> list[Event]:
@@ -500,11 +590,66 @@ class TestTheEngineCodes:
         assert "nfo_present" in event.error_codes
         assert event.error_codes == result.error_codes
 
+    @pytest.mark.parametrize(("category", "verify"), [("001-MOVIES", "verify_movie"), ("002-TVSHOWS", "verify_tvshow")])
+    def test_a_verification_that_raises_is_coded_verify_error_on_the_batch_event(
+        self, verify_config: Config, monkeypatch: pytest.MonkeyPatch, category: str, verify: str
+    ) -> None:
+        """The batch verify: a medium whose verification raised is blocked, its event coded ``verify_error``."""
+        (verify_config.paths.staging_dir / category / "Dark (2017)").mkdir(parents=True)
+
+        def broken(self: object, path: Path) -> None:
+            raise OSError("unreadable")
+
+        monkeypatch.setattr(Verifier, verify, broken)
+        bus = EventBus()
+        done: list[VerifyItemDone] = []
+        bus.subscribe(VerifyItemDone, done.append)
+
+        run_verify(Settings(), verify_config, event_bus=bus)
+
+        [event] = done
+        assert (event.status, event.errors, event.error_codes) == ("blocked", ["unreadable"], ["verify_error"])
+
+    def test_the_batch_verify_event_carries_the_failed_checks_codes(self, verify_config: Config) -> None:
+        """``run_verify`` over an unscraped movie: its ``VerifyItemDone`` names each blocking error by its code."""
+        folder = verify_config.paths.staging_dir / "001-MOVIES" / "Inception (2010)"
+        folder.mkdir(parents=True)
+        (folder / "Inception (2010).mkv").write_bytes(b"\x00" * 1024)
+        bus = EventBus()
+        done: list[VerifyItemDone] = []
+        bus.subscribe(VerifyItemDone, done.append)
+
+        run_verify(Settings(), verify_config, event_bus=bus)
+
+        [event] = done
+        assert event.status == "blocked"
+        assert len(event.error_codes) == len(event.errors)
+        assert "nfo_present" in event.error_codes
+
     def test_verify_item_done_defaults_to_no_codes(self) -> None:
         """An event built as v0 builds it carries no code: the field is additive."""
         assert VerifyItemDone(item="X (2020)", status="valid").error_codes == []
 
-    def test_a_grab_failure_carries_its_code(self) -> None:
-        """``GrabFailed`` names its reason as a code; built as v0 builds it, it has none."""
+    def test_a_grab_failure_built_as_v0_builds_it_has_no_code(self) -> None:
+        """``GrabFailed.code`` is additive: an event built without it carries ``None``."""
         assert GrabFailed(media_ref=None, source_tracker=None, reason="no_candidates").code is None
-        assert GrabFailed(media_ref=None, source_tracker=None, reason="x", code="no_candidates").code == "no_candidates"
+
+    def test_a_retryable_grab_failure_carries_its_code(self) -> None:
+        """The orchestrator's retryable outcome (a circuit open) emits ``GrabFailed`` coded ``circuit_open``."""
+        orchestrator, spy, registry, _client, _seed = _make_orchestrator()
+        registry.search_candidates.side_effect = CircuitOpenError("c411", 30.0)
+
+        orchestrator.grab(_make_wanted(), QualityProfile())
+
+        [failed] = [event for event in spy.events if isinstance(event, GrabFailed)]
+        assert (failed.code, failed.reason) == ("circuit_open", "circuit_open")
+
+    def test_a_grab_that_found_nothing_carries_its_code(self) -> None:
+        """The orchestrator's not-found outcome (a clean search, no hit) emits ``GrabFailed`` ``no_candidates``."""
+        no_hits = SearchOutcome(results=[], trackers_queried=1, trackers_errored=0)
+        orchestrator, spy, _registry, _client, _seed = _make_orchestrator(search_outcome=no_hits)
+
+        orchestrator.grab(_make_wanted(), QualityProfile())
+
+        [failed] = [event for event in spy.events if isinstance(event, GrabFailed)]
+        assert (failed.code, failed.reason) == ("no_candidates", "no_candidates")

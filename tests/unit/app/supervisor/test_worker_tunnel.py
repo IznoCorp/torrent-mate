@@ -309,4 +309,4 @@ def test_a_body_failing_outside_a_kernel_announces_its_block(store: AppStore, te
     with pytest.raises(RuntimeError, match="unreachable"):
         worker.tunnel_body(_breaking_opener(), events)(test_config, None, request, store)  # type: ignore[arg-type]
 
-    assert [type(event) for event in seen] == [TunnelBlocked]
+    assert [type(event) for event in seen] == [TunnelAdmitted, TunnelProgressed, TunnelBlocked]
