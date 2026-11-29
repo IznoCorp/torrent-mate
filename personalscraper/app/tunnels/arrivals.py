@@ -11,15 +11,19 @@ A folder in the staging that no tunnel carries (dropped there by hand, or left b
 release of its own: one tunnel too, with no torrent (``droppedByHand``). A tunnel carries its folder
 while open, and the latest tunnel of a folder still carries it once closed ``superseded``: a later
 choice holds the place and nothing was moved (DESIGN § 2.8), so a new tunnel, with no medium key nor
-choice date, would file the older release over the newer one. The folders are matched to
-the tunnels by ``mediaId`` (their paths may differ in Unicode form or in being relative), and are
-read only while nothing of the engine may be moving one (no tunnel worker, no ``pipeline.lock``, no
-scrape resolve): a folder a worker has just moved or renamed is not on its tunnel's row yet, and must
-not be taken for a dropped one. A folder is tunnelled only once it is still: the same size and the
-same newest modification for the whole settle (``watch.debounce_s``, the torrents' own), measured in
-time from the tick that first read that footprint, however many ticks read it meanwhile (a sweep
-asked right after a watcher tick is no second proof), so a copy still coming in from outside the
-engine (Finder, SMB, rsync) or stalled for an instant is not taken half-written.
+choice date, would file the older release over the newer one. That hold ends with the folder: once a
+tick sees it gone from the staging (discarded, deleted, moved away), the closed tunnel records it
+(``folder_left_at``) and a folder of that name staged later is a new release. Gone means missing
+from a directory that is still there: a staging that cannot be read releases nothing. The folders
+are matched to the tunnels by ``mediaId`` (their paths may differ in Unicode form or in being
+relative). They are tunnelled, and a gone one released, only while nothing of the engine may be
+moving one (no tunnel worker, no ``pipeline.lock``, no scrape resolve): a folder a worker has just
+moved or renamed is not on its tunnel's row yet, and must not be taken for a dropped one. A folder
+is tunnelled only once it is still: the same size and the same newest modification for the whole
+settle (``watch.debounce_s``, the torrents' own), measured in time from the tick that first read
+that footprint, however many ticks read it meanwhile (a sweep asked right after a watcher tick is no
+second proof), so a copy still coming in from outside the engine (Finder, SMB, rsync) or stalled for
+an instant is not taken half-written.
 
 A torrent client that cannot be reached skips the torrents of that tick (logged), never the tick:
 the staged folders are still read, and the watcher's own cycle still runs after it.
@@ -91,7 +95,7 @@ class IngestRecord(Protocol):
 
 
 class TunnelLookup(Protocol):
-    """Where the arrivals read the tunnels (``TunnelRepository``)."""
+    """Where the arrivals read the tunnels, and record a held folder gone (``TunnelRepository``)."""
 
     def by_hash(self, info_hash: str) -> Tunnel | None:
         """Read a torrent's tunnel.
@@ -109,6 +113,14 @@ class TunnelLookup(Protocol):
 
         Returns:
             Them, the oldest opened first.
+        """
+        ...
+
+    def save(self, tunnel: Tunnel) -> None:
+        """Write a tunnel as it now is.
+
+        Args:
+            tunnel: The tunnel.
         """
         ...
 
@@ -140,6 +152,25 @@ def footprint(path: str) -> Footprint:
     except OSError:
         return None
     return size, newest
+
+
+def _gone(folder: Path) -> bool:
+    """Whether a folder is positively gone: missing from a directory that is still there.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        ``False`` too when it cannot be told: its directory missing (a staging not mounted) or a
+        read refused.
+    """
+    try:
+        folder.stat()
+    except FileNotFoundError:
+        return folder.parent.is_dir()
+    except OSError:
+        return False
+    return False
 
 
 def _new_tunnel_id() -> TunnelId:
@@ -308,11 +339,12 @@ class ArrivalWatch:
             arrived.append(torrent)
         return arrived
 
-    def _carried(self) -> set[str]:
-        """The folders a tunnel carries: an open one's, and one its latest tunnel left ``superseded``.
+    def _holders(self) -> tuple[set[str], dict[str, Tunnel]]:
+        """The tunnels that carry a folder: the open ones, and a folder's latest left ``superseded``.
 
         Returns:
-            Their ``mediaId``.
+            The ``mediaId`` an open tunnel carries; and, by ``mediaId``, the latest tunnel of each
+            folder it closed ``superseded`` and still holds (not seen gone since).
         """
         open_on: set[str] = set()
         latest: dict[str, Tunnel] = {}
@@ -323,17 +355,40 @@ class ArrivalWatch:
             latest[media_id] = tunnel
             if tunnel.state in _OPEN:
                 open_on.add(media_id)
-        return open_on | {
-            media_id for media_id, tunnel in latest.items() if tunnel.closure_reason is ClosureReason.SUPERSEDED
+        held = {
+            media_id: tunnel
+            for media_id, tunnel in latest.items()
+            if tunnel.closure_reason is ClosureReason.SUPERSEDED and tunnel.folder_left_at is None
         }
+        return open_on, held
+
+    def _release_gone(self, held: dict[str, Tunnel], listed: set[str], now: float) -> None:
+        """Record each held folder now gone from the staging: its tunnel holds that name no longer.
+
+        Args:
+            held: By ``mediaId``, the closed tunnels holding a folder; a released one leaves it.
+            listed: The ``mediaId`` of the folders the staging lists now.
+            now: The tick's epoch.
+        """
+        for media_id, tunnel in list(held.items()):
+            if media_id in listed or tunnel.staging_path is None:
+                continue
+            # A relative path is under the staging root; an absolute one stays itself.
+            if not _gone(Path(self._staging_root) / tunnel.staging_path):
+                continue
+            tunnel.folder_left(int(now))
+            self._tunnels.save(tunnel)
+            del held[media_id]
+            log.info("tunnel.folder_left", tunnel_id=tunnel.id, staging_path=tunnel.staging_path)
 
     def _dropped(self, now: float) -> list[StagedFolder]:
         """The staged folders no tunnel carries and that are still, while nothing may be moving one.
 
-        The folders are read before the tunnels and the quiet after them: a folder a worker moved
-        while they were read is then either on its tunnel's row, or the worker still runs. A folder
-        is still when its footprint has not changed for the settle, timed from the tick that first
-        read it: the first tick that sees it only notes it, and a changed footprint starts over.
+        A folder a ``superseded`` tunnel holds, now gone, is released first. The folders are read
+        before the tunnels and the quiet after them: a folder a worker moved while they were read is
+        then either on its tunnel's row, or the worker still runs. A folder is still when its
+        footprint has not changed for the settle, timed from the tick that first read it: the first
+        tick that sees it only notes it, and a changed footprint starts over.
 
         Args:
             now: The tick's epoch.
@@ -342,13 +397,15 @@ class ArrivalWatch:
             Them; none while a worker, a ``pipeline.lock`` holder or a resolve may be moving a folder.
         """
         folders = self._folders.staged_folders()
-        carried = self._carried()
-        if not folders or not self._quiet():
+        open_on, held = self._holders()
+        if not self._quiet():
             return []
+        media_ids = [staging_media_id(folder.path, self._staging_root) for folder in folders]
+        self._release_gone(held, set(media_ids), now)
+        carried = open_on | held.keys()
         seen: dict[str, tuple[Footprint, float]] = {}
         still: list[StagedFolder] = []
-        for folder in folders:
-            media_id = staging_media_id(folder.path, self._staging_root)
+        for folder, media_id in zip(folders, media_ids, strict=True):
             if media_id in carried:
                 continue
             current = self._footprint_of(folder.path)

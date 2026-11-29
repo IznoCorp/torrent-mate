@@ -137,6 +137,17 @@ def test_saving_again_replaces_the_rungs_and_blocks(repository: TunnelRepository
     assert repository.get(tunnel.id) == tunnel
 
 
+def test_a_folder_seen_gone_reads_back(repository: TunnelRepository) -> None:
+    """``folder_left_at`` is saved with its closed tunnel."""
+    tunnel = Tunnel(id=TunnelId("t-1"), created_at=100, updated_at=100, staging_path="/staging/x")
+    tunnel.close(ClosureReason.SUPERSEDED, "Film.2160p", 120)
+    repository.save(tunnel)
+    tunnel.folder_left(130)
+    repository.save(tunnel)
+
+    assert repository.get(tunnel.id) == tunnel
+
+
 def test_a_step_error_reads_back_its_failed_step(repository: TunnelRepository) -> None:
     """A tunnel blocked on a step's error: ``failed_step`` comes back with the rest."""
     tunnel = Tunnel(id=TunnelId("t-1"), created_at=100, updated_at=100)

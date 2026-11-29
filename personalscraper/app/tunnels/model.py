@@ -5,10 +5,11 @@ completion to its Plex match. Its id is opaque: the wire key of its journey and 
 O-1 A). The closed sets here are the ones ``014_tunnels.sql`` CHECKs. Times are epoch seconds.
 
 The rules live on :class:`Tunnel` (``advance``, ``leave_unfinished``, ``pass_rung``, ``block``,
-``resume``, ``close``, ``done``); a move its state does not allow raises :class:`IllegalMove`, a
-programming error. :class:`FilingPrecedence` says whether a release files over the one in place: the
-last chosen wins (BK4). Bound to one incoming release (:meth:`FilingPrecedence.for_release`), it is
-the port the dispatch is handed (``dispatch._types.FilingPrecedencePort``).
+``resume``, ``close``, ``done``, ``folder_left``); a move its state does not allow raises
+:class:`IllegalMove`, a programming error. :class:`FilingPrecedence` says whether a release files
+over the one in place: the last chosen wins (BK4). Bound to one incoming release
+(:meth:`FilingPrecedence.for_release`), it is the port the dispatch is handed
+(``dispatch._types.FilingPrecedencePort``).
 """
 
 from __future__ import annotations
@@ -204,6 +205,7 @@ class Tunnel:
         closure_reason: Why it closed.
         closed_at: When it closed.
         closure_winner: The release line in place when it closed ``superseded``.
+        folder_left_at: When its folder was seen gone from the staging, once closed.
         rungs: Every stay on a rung, oldest first.
         blocks: Every block it was resumed from, oldest first.
     """
@@ -231,6 +233,7 @@ class Tunnel:
     closure_reason: ClosureReason | None = None
     closed_at: int | None = None
     closure_winner: str | None = None
+    folder_left_at: int | None = None
     rungs: list[RungEntry] = field(default_factory=list)
     blocks: list[LiftedBlock] = field(default_factory=list)
 
@@ -372,6 +375,19 @@ class Tunnel:
         self.closure_reason = reason
         self.closure_winner = winner
         self.closed_at = now
+        self.updated_at = now
+
+    def folder_left(self, now: int) -> None:
+        """Record that a closed tunnel's folder is gone from the staging: it holds that folder no longer.
+
+        Args:
+            now: When it was seen gone.
+
+        Raises:
+            IllegalMove: The tunnel is not closed.
+        """
+        self._require("folder_left", TunnelState.CLOSED)
+        self.folder_left_at = now
         self.updated_at = now
 
     def done(self, now: int) -> None:

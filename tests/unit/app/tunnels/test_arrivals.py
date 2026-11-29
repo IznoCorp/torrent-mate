@@ -8,6 +8,7 @@ hand), never twice, never on a client-wide quiescence.
 
 from __future__ import annotations
 
+import shutil
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
@@ -771,3 +772,112 @@ def test_the_environment_s_watch_reads_no_folder_while_anything_may_move_one(
 
     dropped = [tunnel.release_name for tunnel in store.tunnels.listed() if tunnel.info_hash is None]
     assert dropped == ["Dropped (2020)"]
+
+
+# ---------------------------------------------------------------------------
+# a superseded folder's hold ends with the folder (real staging, real folders)
+# ---------------------------------------------------------------------------
+
+
+def _environment_watch(config: Config, store: AppStore) -> ArrivalWatch:
+    """The environment's own watch, as the supervisor builds it.
+
+    Args:
+        config: The config.
+        store: The store.
+
+    Returns:
+        A new watch, holding nothing from an earlier one.
+    """
+    return ArrivalWatch.for_environment(
+        config, store=store, service=TunnelService(store=store, event_bus=EventBus()), actor=lambda: _ADMIN
+    )
+
+
+def _superseded_in_place(store: AppStore, config: Config, watch: ArrivalWatch) -> tuple[TunnelId, Path]:
+    """Stage a folder, tunnel it and close it ``superseded``: it stays staged, held.
+
+    Args:
+        store: The store.
+        config: The config.
+        watch: The watch.
+
+    Returns:
+        The closed tunnel and its folder.
+    """
+    folder = _stage(config, "001-MOVIES", "Old Film (2000)")
+    watch.tick(None, 2000)
+    (first,) = watch.tick(None, 3000)
+
+    def outranked(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """The dispatch finds a later choice in place.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Its folder.
+
+        Raises:
+            RungSuperseded: Always.
+        """
+        raise RungSuperseded("Newer.Release")
+
+    kernels = {rung: lambda tunnel, medium: None for rung in Rung if rung is not Rung.PLEX}
+    kernels[Rung.DISPATCH] = outranked
+    context = TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus())
+    assert run_tunnel(first, context) is TunnelRunOutcome.CLOSED
+    assert watch.tick(None, 4000) == ()
+    return first, folder
+
+
+@pytest.mark.parametrize(
+    "leave",
+    [
+        pytest.param(lambda folder, away: shutil.rmtree(folder), id="deleted"),
+        pytest.param(lambda folder, away: folder.rename(away), id="moved-away"),
+    ],
+)
+def test_a_superseded_folder_gone_from_the_staging_holds_its_name_no_longer(
+    store: AppStore, config: Config, tmp_path: Path, leave: Callable[[Path, Path], object]
+) -> None:
+    """The folder deleted or moved out: one of that name dropped later by hand gets its tunnel, even after a restart."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+
+    leave(folder, tmp_path / "away")
+    assert watch.tick(None, 5000) == ()
+    _stage(config, "001-MOVIES", folder.name)
+    restarted = _environment_watch(config, store)
+    restarted.tick(None, 6000)
+    opened = restarted.tick(None, 7000)
+
+    assert len(opened) == 1
+    assert opened[0] != first
+    closed = store.tunnels.get(first)
+    assert closed is not None
+    assert (closed.state, closed.closure_reason, closed.staging_path) == (
+        TunnelState.CLOSED,
+        ClosureReason.SUPERSEDED,
+        str(folder),
+    )
+
+
+@pytest.mark.parametrize("unproven", ["category-unreadable", "engine-at-work"])
+def test_an_absence_that_proves_nothing_keeps_a_superseded_folder_held(
+    store: AppStore, config: Config, tmp_path: Path, unproven: str
+) -> None:
+    """Its whole directory missing, or the engine maybe moving it: the folder is back, still held."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    away = tmp_path / "away"
+    gone = folder.parent if unproven == "category-unreadable" else folder
+    release = _hold_pipeline_lock(store, config) if unproven == "engine-at-work" else None
+
+    gone.rename(away)
+    watch.tick(None, 5000)
+    away.rename(gone)
+    if release is not None:
+        release()
+    later = [watch.tick(None, at) for at in (6000, 7000, 8000)]
+
+    assert later == [(), (), ()]
+    assert [tunnel.id for tunnel in store.tunnels.listed()] == [first]
