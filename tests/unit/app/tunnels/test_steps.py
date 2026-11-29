@@ -393,3 +393,81 @@ class TestAResume:
 
         assert outcome is TunnelRunOutcome.IDLE
         assert kernels.calls == []
+
+    def test_an_interrupted_stay_is_not_recorded_done(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
+        """The stay a killed worker left open is closed as it stood, running, before the rung is entered again."""
+        tunnel = _queued(store)
+        tunnel.advance(Rung.INGEST, 1000)
+        store.tunnels.save(tunnel)
+
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+
+        first, again = _read(store).rungs[:2]
+        assert (first.rung, first.state, first.left_at is not None) == (Rung.INGEST, RungState.RUNNING, True)
+        assert (again.rung, again.state) == (Rung.INGEST, RungState.DONE)
+
+    def test_a_rescrape_from_a_later_open_rung_does_not_record_it_done(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """Left open on verify, rescraped: the verify stay is closed unfinished, not done."""
+        tunnel = _queued(store)
+        tunnel.advance(Rung.VERIFY, 1000)
+        store.tunnels.save(tunnel)
+
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir), action=TunnelAction.RESCRAPE)
+
+        verify, scrape = _read(store).rungs[:2]
+        assert (verify.rung, verify.state) == (Rung.VERIFY, RungState.RUNNING)
+        assert (scrape.rung, scrape.state) == (Rung.SCRAPE, RungState.DONE)
+
+
+class _RecordingStore:
+    """The tunnel store, recording what each save wrote: the rung and the state of each stay.
+
+    Attributes:
+        saved: Per save, the ``(rung, state, left)`` of every stay.
+    """
+
+    def __init__(self, inner: TunnelRepository) -> None:
+        """Wrap the real repository.
+
+        Args:
+            inner: The repository written through.
+        """
+        self.saved: list[list[tuple[Rung, RungState, bool]]] = []
+        self._inner = inner
+
+    def get(self, tunnel_id: TunnelId) -> Tunnel | None:
+        """Read through.
+
+        Args:
+            tunnel_id: The tunnel.
+
+        Returns:
+            The tunnel, or ``None``.
+        """
+        return self._inner.get(tunnel_id)
+
+    def save(self, tunnel: Tunnel) -> None:
+        """Record the stays, then write through.
+
+        Args:
+            tunnel: The tunnel.
+        """
+        self.saved.append([(entry.rung, entry.state, entry.left_at is not None) for entry in tunnel.rungs])
+        self._inner.save(tunnel)
+
+
+def test_each_rung_is_saved_done_before_the_next_is_entered(store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
+    """A save of every rung's exit of its own: a worker killed before the next entry does not run it again."""
+    _queued(store)
+    recording = _RecordingStore(store.tunnels)
+    context = TunnelRunContext(tunnels=recording, kernels=kernels.all(), data_dir=data_dir, clock=_Clock())
+
+    run_tunnel(TunnelId("tunnel-1"), context)
+
+    exits = [stays for stays in recording.saved if stays and stays[-1][1:] == (RungState.DONE, True)]
+    for rung in _ENGINE_RUNGS:
+        assert any(len(stays) == _ENGINE_RUNGS.index(rung) + 1 and stays[-1][0] is rung for stays in exits), (
+            f"no save left {rung} done before the next rung was entered"
+        )

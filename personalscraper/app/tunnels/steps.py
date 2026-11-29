@@ -182,6 +182,8 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext) -> TunnelRunOutco
         ``done`` once every rung passed, ``blocked`` at the first that did not.
     """
     medium = Path(tunnel.staging_path) if tunnel.staging_path is not None else None
+    # A stay still open was left by a worker that stopped inside it: it ends unfinished, not done.
+    tunnel.leave_unfinished(ctx.now())
     for rung in _LADDER[_LADDER.index(start) :]:
         kernel = ctx.kernels.get(rung)
         if kernel is None:
