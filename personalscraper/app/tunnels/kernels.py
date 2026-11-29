@@ -685,7 +685,7 @@ def _media_key(media_type: str, folder: Path) -> str | None:
     Returns:
         The key's wire form; ``None`` for a medium whose NFO names no id a key can hold.
     """
-    from personalscraper.dispatch._identity import media_ref_from_nfo  # noqa: PLC0415
+    from personalscraper.dispatch import media_ref_from_nfo  # noqa: PLC0415
 
     ref = media_ref_from_nfo(media_type, folder)
     if ref is None:
