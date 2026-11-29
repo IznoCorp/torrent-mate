@@ -1,0 +1,175 @@
+"""Unit tests for the engine's lift probes, :class:`EngineLiftProbes` (K4b P9).
+
+Fakes for the torrent client, the provider registry and the disks: each probe is one read of the
+world, and a service that does not answer reads « not lifted ».
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+from personalscraper.api.metadata.registry._errors import UnknownProviderError
+from personalscraper.api.torrent._errors import TorrentUnreachableError
+from personalscraper.app.tunnels.model import BlockReason
+from personalscraper.app.tunnels.probes import PROBE_TITLE, EngineLiftProbes
+from personalscraper.conf.models.config import Config
+from personalscraper.core._contracts import ApiError, CircuitOpenError
+from personalscraper.dispatch.disk_scanner import DiskStatus
+from tests.fixtures.config import CANONICAL_STAGING_DIRS
+
+
+@pytest.fixture
+def config(tmp_path: Path) -> Config:
+    """A config with its staging and two disks under ``tmp_path``.
+
+    Args:
+        tmp_path: The test's directory.
+
+    Returns:
+        The config.
+    """
+    return Config.model_validate(
+        {
+            "paths": {
+                "torrent_complete_dir": str(tmp_path / "torrents"),
+                "staging_dir": str(tmp_path / "staging"),
+                "data_dir": str(tmp_path / ".data"),
+            },
+            "disks": [
+                {"id": "disk_a", "path": str(tmp_path / "disk_a"), "categories": ["movies"]},
+                {"id": "disk_b", "path": str(tmp_path / "disk_b"), "categories": ["movies", "tv_shows"]},
+            ],
+            "staging_dirs": [s.model_dump() for s in CANONICAL_STAGING_DIRS],
+        }
+    )
+
+
+def _probes(config: Config, *, client: object | None = None, registry: object | None = None) -> EngineLiftProbes:
+    """The probes over fakes.
+
+    Args:
+        config: The test's config.
+        client: The torrent client.
+        registry: The provider registry.
+
+    Returns:
+        The probes.
+    """
+    return EngineLiftProbes(
+        config,
+        torrent_client=client,  # type: ignore[arg-type]
+        registry=registry,  # type: ignore[arg-type]
+        mounted=lambda volume: volume == "/Volumes/A",
+    )
+
+
+def test_the_client_answers_when_it_lists_its_hashes(config: Config) -> None:
+    """One listing: answered, the client is back."""
+    client = MagicMock()
+    client.get_all_hashes.return_value = set()
+
+    assert _probes(config, client=client).answering(BlockReason.CLIENT_UNREACHABLE, None) is True
+    client.get_all_hashes.assert_called_once_with()
+
+
+def test_the_client_does_not_answer_when_unreachable_or_absent(config: Config) -> None:
+    """The client raising its unreachable error, or no client built: not answering."""
+    client = MagicMock()
+    client.get_all_hashes.side_effect = TorrentUnreachableError(provider="qbittorrent", http_status=0, message="x")
+
+    assert _probes(config, client=client).answering(BlockReason.CLIENT_UNREACHABLE, None) is False
+    assert _probes(config).answering(BlockReason.CLIENT_UNREACHABLE, None) is False
+
+
+def test_a_provider_answers_when_one_search_returns(config: Config) -> None:
+    """The provider's one search returns: it answers."""
+    provider = MagicMock()
+    registry = MagicMock()
+    registry.get.return_value = provider
+
+    assert _probes(config, registry=registry).answering(BlockReason.PROVIDER_UNREACHABLE, "tmdb") is True
+    registry.get.assert_called_once_with("tmdb")
+    provider.search.assert_called_once_with(PROBE_TITLE)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ApiError(provider="tmdb", http_status=0, message="timed out"),
+        CircuitOpenError("tmdb", 30.0),
+        OSError("connection refused"),
+    ],
+)
+def test_a_provider_whose_search_fails_does_not_answer(config: Config, error: Exception) -> None:
+    """A timeout, an open circuit, a refused connection: not answering.
+
+    Args:
+        config: The test's config.
+        error: What the search raises.
+    """
+    registry = MagicMock()
+    registry.get.return_value.search.side_effect = error
+
+    assert _probes(config, registry=registry).answering(BlockReason.PROVIDER_UNREACHABLE, "tmdb") is False
+
+
+def test_a_provider_the_registry_does_not_hold_does_not_answer(config: Config) -> None:
+    """An unknown provider, or no registry: not answering."""
+    registry = MagicMock()
+    registry.get.side_effect = UnknownProviderError("nope")
+
+    assert _probes(config, registry=registry).answering(BlockReason.PROVIDER_UNREACHABLE, "nope") is False
+    assert _probes(config).answering(BlockReason.PROVIDER_UNREACHABLE, "tmdb") is False
+
+
+def test_a_service_with_no_probe_yet_reads_not_lifted(config: Config) -> None:
+    """No rung blocks on a tracker or on Plex yet: their probes never resume blind."""
+    probes = _probes(config, client=MagicMock(), registry=MagicMock())
+
+    assert probes.answering(BlockReason.TRACKER_UNREACHABLE, "c411") is False
+    assert probes.answering(BlockReason.PLEX_UNREACHABLE, None) is False
+
+
+def test_a_volume_is_read_on_the_mount_probe(config: Config) -> None:
+    """The mount probe answers per volume."""
+    probes = _probes(config)
+
+    assert probes.mounted("/Volumes/A") is True
+    assert probes.mounted("/Volumes/B") is False
+
+
+def test_the_space_reading_holds_the_staging_and_each_disk(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The staging's free bytes, each disk's free GB (an unmounted one at 0), and each category's disks."""
+    config.paths.staging_dir.mkdir(parents=True)
+    statuses = {"disk_a": (120.0, True), "disk_b": (900.0, False)}
+
+    def _status(disk: object) -> DiskStatus:
+        free, mounted = statuses[disk.id]  # type: ignore[attr-defined]
+        return DiskStatus(config=disk, free_space_gb=free, is_mounted=mounted)  # type: ignore[arg-type]
+
+    monkeypatch.setattr("personalscraper.dispatch.disk_scanner.get_disk_status", _status)
+
+    reading = _probes(config).space()
+
+    assert reading.staging_free_bytes > 0
+    assert reading.disk_free_gb == {"disk_a": 120.0, "disk_b": 0.0}
+    assert reading.category_disks == {"movies": ("disk_a", "disk_b"), "tv_shows": ("disk_b",)}
+
+
+def test_the_ratios_are_one_client_call(config: Config) -> None:
+    """Every waiting torrent's ratio from one ``get_by_hashes``; a ratio never read reads 0."""
+    client = MagicMock()
+    client.get_by_hashes.return_value = [SimpleNamespace(hash="h1", ratio=1.5), SimpleNamespace(hash="h2", ratio=None)]
+
+    assert _probes(config, client=client).ratios(frozenset({"h1", "h2", "h3"})) == {"h1": 1.5, "h2": 0.0}
+    client.get_by_hashes.assert_called_once_with({"h1", "h2", "h3"})
+
+
+def test_the_ratios_cannot_be_read_without_a_client(config: Config) -> None:
+    """No client: the ratio probe fails, so the lift watch keeps the blocks."""
+    with pytest.raises(RuntimeError):
+        _probes(config).ratios(frozenset({"h1"}))
