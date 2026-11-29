@@ -8,7 +8,8 @@ medium's folder, so two tunnels on one folder (two episodes of one show) never w
 A block ENDS the execution (§ 20-2): the reason is persisted and the runner returns, the worker
 exits 0 and its request settles ``success``; a resume is a new request of the same tunnel. Here a
 kernel that raises is the one block: ``step_error``, its rung the failed step (the classified causes
-are P9's).
+are P9's). A dispatch a later choice outranks raises :class:`RungSuperseded`: the tunnel closes
+``superseded``, its winner named (DESIGN § 2.8), and nothing touches the client.
 
 The kernels are a port (:data:`RungKernels`): the engine's live in
 :mod:`personalscraper.app.tunnels.kernels`, a test hands fakes. A rung with no kernel is passed by
@@ -25,7 +26,15 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from personalscraper.app.supervisor.model import TunnelAction
-from personalscraper.app.tunnels.model import BlockReason, Rung, RungState, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    ClosureReason,
+    Rung,
+    RungState,
+    Tunnel,
+    TunnelId,
+    TunnelState,
+)
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
 
@@ -33,6 +42,7 @@ __all__ = [
     "RungKernel",
     "block_failed_execution",
     "RungKernels",
+    "RungSuperseded",
     "TunnelRunContext",
     "TunnelRunOutcome",
     "TunnelStore",
@@ -72,6 +82,23 @@ class RungKernel(Protocol):
         ...
 
 
+class RungSuperseded(Exception):
+    """The rung found its medium outranked: a release chosen later holds its place (DESIGN § 2.8, BK4).
+
+    Attributes:
+        winner: The release line in place.
+    """
+
+    def __init__(self, winner: str) -> None:
+        """Name the release that keeps its place.
+
+        Args:
+            winner: The release line in place.
+        """
+        super().__init__(f"superseded by {winner}")
+        self.winner = winner
+
+
 #: The kernel of each rung a tunnel climbs; a rung missing here is passed by.
 type RungKernels = Mapping[Rung, RungKernel]
 
@@ -109,6 +136,8 @@ class TunnelRunOutcome(StrEnum):
     #: A lock it needs is held (the same tunnel runs elsewhere, another tunnel works on its medium's
     #: folder, or ``pipeline.lock`` is held): it stopped before the next rung, nothing of it lost.
     LOCKED = "locked"
+    #: A rung found the medium outranked by a later choice: the tunnel is closed ``superseded``.
+    CLOSED = "closed"
     #: Nothing to run: no such tunnel, or one blocked, closed or done.
     IDLE = "idle"
 
@@ -216,8 +245,9 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         held: The medium locks this execution holds; the caller releases them.
 
     Returns:
-        ``done`` once every rung passed, ``blocked`` at the first that did not, ``locked`` at a
-        rung whose medium folder another tunnel works on.
+        ``done`` once every rung passed, ``blocked`` at the first that did not, ``closed`` at one
+        that found its medium outranked, ``locked`` at a rung whose medium folder another tunnel
+        works on.
     """
     medium = Path(tunnel.staging_path) if tunnel.staging_path is not None else None
     # A stay still open was left by a worker that stopped inside it: it ends unfinished, not done.
@@ -234,6 +264,11 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         log.info("tunnel.rung_entered", tunnel_id=tunnel.id, rung=rung)
         try:
             moved = kernel(tunnel, medium)
+        except RungSuperseded as superseded:
+            tunnel.close(ClosureReason.SUPERSEDED, superseded.winner, ctx.now())
+            ctx.tunnels.save(tunnel)
+            log.info("tunnel.superseded", tunnel_id=tunnel.id, rung=rung, winner=superseded.winner)
+            return TunnelRunOutcome.CLOSED
         except Exception as exc:  # a step's failure blocks its tunnel, never the worker
             log.warning("tunnel.step_error", tunnel_id=tunnel.id, rung=rung, exc_info=True)
             error = (str(exc) or type(exc).__name__)[:_ERROR_CHARS]

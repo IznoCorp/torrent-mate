@@ -9,19 +9,33 @@ one medium, ``dispatch_one`` under the destination disk's lock — and returns w
 after it.
 
 A step that ran and did not pass raises :class:`RungRefused`, which the runner turns into the
-``step_error`` block (the classified causes are P9's). The engine is reached only here: the rung
-runner (:mod:`personalscraper.app.tunnels.steps`) sees the kernels as a port.
+``step_error`` block (the classified causes are P9's). Handed the records of what is in place, the
+dispatch files by the last chosen wins (DESIGN § 2.8): the rule bound to the tunnel's release is
+handed to the engine's dispatch, each unit it filed is recorded with the tunnel's choice date, and a
+medium a later choice outranks raises :class:`~personalscraper.app.tunnels.steps.RungSuperseded`.
+The engine is reached only here: the rung runner (:mod:`personalscraper.app.tunnels.steps`) sees
+the kernels as a port.
 """
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Protocol
 
-from personalscraper.app.tunnels.model import Rung, Tunnel
+from personalscraper.app.tunnels.model import (
+    FiledRelease,
+    FiledReleases,
+    FilingPrecedence,
+    FilingUnit,
+    ReleasePrecedence,
+    Rung,
+    Tunnel,
+)
+from personalscraper.app.tunnels.steps import RungSuperseded
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -34,16 +48,32 @@ if TYPE_CHECKING:
     from personalscraper.config import Settings
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.provenance_port import StagingProvenanceWriter
+    from personalscraper.dispatch._types import DispatchResult
 
-__all__ = ["EngineKernels", "RungRefused", "open_engine_kernels"]
+__all__ = ["EngineKernels", "FilingRecords", "RungRefused", "open_engine_kernels"]
 
 log = get_logger("app.tunnels.kernels")
 
 #: The dispatch actions that filed the medium.
 _FILED: Final = frozenset({"moved", "replaced", "merged"})
 
+#: The dispatch action of a medium a later choice outranks (DESIGN § 2.8).
+_SUPERSEDED: Final = "superseded"
+
 #: The verify statuses a medium is dispatched on.
 _DISPATCHABLE: Final = frozenset({"valid", "fixed"})
+
+
+class FilingRecords(FiledReleases, Protocol):
+    """The records of what is in place, read by the filing precedence and written per filed unit."""
+
+    def record_filed(self, release: FiledRelease) -> None:
+        """Record the release a tunnel filed for a unit, in place of the one recorded before.
+
+        Args:
+            release: The record.
+        """
+        ...
 
 
 class RungRefused(Exception):
@@ -74,6 +104,8 @@ class EngineKernels:
         registry: The provider registry (scrape, trailers).
         torrent_client: The boot-wired torrent client; ``None`` when none is configured.
         acquire: The acquire lobe (provenance, delete authority, ownership); ``None`` without one.
+        filings: The records of what is in place (the tunnel store); ``None`` files every medium as
+            the batch does, recording nothing.
     """
 
     config: Config
@@ -82,6 +114,7 @@ class EngineKernels:
     registry: ProviderRegistry
     torrent_client: QBitClient | TransmissionClient | None
     acquire: AcquireContext | None
+    filings: FilingRecords | None = None
 
     @property
     def _provenance(self) -> StagingProvenanceWriter | None:
@@ -315,6 +348,10 @@ class EngineKernels:
         closes, as the batch's dispatch step runs them — fail-soft, logged with the tunnel: the
         medium is filed, so the rung has passed whatever they raise.
 
+        With the records of what is in place, and a tunnel that knows its medium and its choice
+        date, the last chosen wins (DESIGN § 2.8): the dispatch is handed the rule bound to the
+        tunnel's release, and each unit it filed — the film, or each episode — is recorded.
+
         Args:
             tunnel: The tunnel.
             medium: Where the medium is.
@@ -324,6 +361,7 @@ class EngineKernels:
 
         Raises:
             RungRefused: No medium, it no longer verifies, or the dispatch skipped or failed it.
+            RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
         """
         from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance  # noqa: PLC0415
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
@@ -336,6 +374,7 @@ class EngineKernels:
         verified = verify_one(_required(medium), self.settings, self.config, fix=False, event_bus=self.event_bus)
         if verified.status not in _DISPATCHABLE:
             raise RungRefused(f"verify {verified.status} at dispatch: {'; '.join(verified.errors)}")
+        precedence = self._precedence_for(tunnel)
         reconcile = build_post_dispatch_reconcile_subscriber(self.event_bus, self.acquire)
         try:
             result = dispatch_one(
@@ -344,10 +383,15 @@ class EngineKernels:
                 self.config,
                 event_bus=self.event_bus,
                 disk_lock=True,
+                precedence=precedence,
                 **resolve_dispatch_authority(self),
             )
+            if result.action == _SUPERSEDED and result.winner is not None:
+                raise RungSuperseded(result.winner)
             if result.action not in _FILED:
                 raise RungRefused(f"dispatch {result.action}: {result.reason}")
+            if precedence is not None:
+                self._record_filing(tunnel, precedence, verified.media_type, result)
             # Filed: the rung has passed. What runs after is logged when it raises, never a block —
             # a resume at this rung would verify a medium no longer in the staging, for good.
             try:
@@ -360,6 +404,44 @@ class EngineKernels:
             if reconcile is not None:
                 reconcile.close()
         return None
+
+    def _precedence_for(self, tunnel: Tunnel) -> ReleasePrecedence | None:
+        """The last chosen wins, bound to the tunnel's release, when it can be judged.
+
+        Args:
+            tunnel: The tunnel.
+
+        Returns:
+            The bound rule; ``None`` without the records, or for a tunnel whose medium or choice date
+            is not known (it files as the batch does).
+        """
+        if self.filings is None or tunnel.media_key is None or tunnel.chosen_at is None:
+            return None
+        return FilingPrecedence(self.filings).for_release(tunnel.media_key, tunnel.chosen_at)
+
+    def _record_filing(
+        self, tunnel: Tunnel, precedence: ReleasePrecedence, media_type: str, result: DispatchResult
+    ) -> None:
+        """Record the release the tunnel filed for each unit it placed (ruling O-2 A).
+
+        Args:
+            tunnel: The tunnel.
+            precedence: The rule its dispatch was handed (its medium and choice date).
+            media_type: The medium's type, as the verify read it.
+            result: The dispatch's result.
+        """
+        assert self.filings is not None  # a precedence is only bound over the records
+        if media_type == "movie":
+            units = [FilingUnit(precedence.media_key)]
+        else:
+            units = [FilingUnit(precedence.media_key, season, episode) for season, episode in result.episodes_filed]
+        filed_at = int(time.time())
+        release_name = tunnel.release_name or result.source.name
+        for unit in units:
+            self.filings.record_filed(
+                FiledRelease(unit, tunnel.id, tunnel.info_hash, release_name, precedence.chosen_at, filed_at)
+            )
+        log.info("tunnel.filed_recorded", tunnel_id=tunnel.id, units=len(units), kept_newer=list(result.kept_newer))
 
 
 def _required(medium: Path | None) -> Path:
@@ -380,12 +462,16 @@ def _required(medium: Path | None) -> Path:
 
 
 @contextmanager
-def open_engine_kernels(config: Config, settings: Settings) -> Iterator[RungKernels]:
+def open_engine_kernels(
+    config: Config, settings: Settings, *, filings: FilingRecords | None = None
+) -> Iterator[RungKernels]:
     """Open the engine's kernels over the CLI's per-step boundary, and close it after.
 
     Args:
         config: Loaded configuration.
         settings: Loaded settings.
+        filings: The records of what is in place, which the dispatch files by; ``None`` files as the
+            batch does.
 
     Yields:
         The kernel of each rung the engine runs.
@@ -400,6 +486,7 @@ def open_engine_kernels(config: Config, settings: Settings) -> Iterator[RungKern
             registry=app.provider_registry,
             torrent_client=app.torrent_client,
             acquire=app.acquire,
+            filings=filings,
         )
         log.info("tunnel.kernels_opened", torrent_client=app.torrent_client is not None)
         yield kernels.by_rung()

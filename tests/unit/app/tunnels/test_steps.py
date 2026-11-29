@@ -16,6 +16,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import TunnelAction
 from personalscraper.app.tunnels.model import (
     BlockReason,
+    ClosureReason,
     Resumes,
     Rung,
     RungState,
@@ -24,7 +25,13 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
-from personalscraper.app.tunnels.steps import RungKernel, TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.app.tunnels.steps import (
+    RungKernel,
+    RungSuperseded,
+    TunnelRunContext,
+    TunnelRunOutcome,
+    run_tunnel,
+)
 from personalscraper.lock import acquire_tunnel_lock, any_tunnel_active, release_tunnel_lock, tunnel_locks_dir_for
 
 #: The rungs a P7 tunnel climbs: every one but Plex, which has no kernel before P14.
@@ -534,3 +541,35 @@ class TestTwoTunnelsOnOneMedium:
         assert run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir)) is TunnelRunOutcome.DONE
         assert kernels.calls[0] == (Rung.CLEAN, show)
         assert not any_tunnel_active(tunnel_locks_dir_for(data_dir)), "a medium lock was left behind"
+
+
+class TestSuperseded:
+    """A dispatch a later choice outranks closes the tunnel with its winner (K4b P11, DESIGN § 2.8, BK4)."""
+
+    def test_a_superseded_dispatch_closes_the_tunnel_with_its_winner(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """The dispatch kernel says a later choice holds the place: closed ``superseded``, the winner named."""
+        _queued(store)
+        context = _context(store, kernels, data_dir)
+
+        def superseded(tunnel: Tunnel, medium: Path | None) -> Path | None:
+            raise RungSuperseded("Dune.2021.2160p.WEB")
+
+        context = TunnelRunContext(
+            tunnels=store.tunnels,
+            kernels={**context.kernels, Rung.DISPATCH: superseded},
+            data_dir=data_dir,
+            clock=_Clock(),
+        )
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), context)
+
+        assert outcome is TunnelRunOutcome.CLOSED
+        tunnel = _read(store)
+        assert tunnel.state is TunnelState.CLOSED
+        assert tunnel.closure_reason is ClosureReason.SUPERSEDED
+        assert tunnel.closure_winner == "Dune.2021.2160p.WEB"
+        assert tunnel.rung is Rung.DISPATCH
+        assert tunnel.block_reason is None
+        assert not any_tunnel_active(tunnel_locks_dir_for(data_dir))

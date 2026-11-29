@@ -219,3 +219,24 @@ def test_a_body_failing_mid_climb_blocks_its_tunnel_on_its_rung(store: AppStore,
     tunnel = store.tunnels.get(TunnelId("tunnel-1"))
     assert tunnel is not None
     assert (tunnel.state, tunnel.failed_step) == (TunnelState.BLOCKED, Rung.INGEST)
+
+
+def test_the_engines_kernels_file_by_the_records_of_the_environments_store(
+    store: AppStore, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no opener given, the engine's kernels are opened over the store's tunnels: the last chosen wins."""
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    handed: list[object] = []
+
+    @contextmanager
+    def open_engine_kernels(config: Config, settings: object, *, filings: object) -> Iterator[dict[Rung, RungKernel]]:
+        handed.append(filings)
+        yield {}
+
+    monkeypatch.setattr("personalscraper.app.tunnels.kernels.open_engine_kernels", open_engine_kernels)
+
+    code = worker.tunnel_body()(test_config, None, request, store)  # type: ignore[arg-type] — the fake ignores them
+
+    assert code == 0
+    assert handed == [store.tunnels]
