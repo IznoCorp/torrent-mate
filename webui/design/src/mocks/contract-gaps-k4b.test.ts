@@ -105,7 +105,8 @@ describe("journeys are addressed by the opaque key their card serves (K4b-G1)", 
 
   it("answers a card's own ladder when its journey is asked by that key", () => {
     for (const world of WORLDS) {
-      for (const card of everyCard(world).filter((one) => one.ladder !== undefined)) {
+      // A card no tunnel carries has no journey to ask: its own `ladder` is its journey (K4b-G1).
+      for (const card of everyCard(world).filter((one) => one.ladder !== undefined && one.journeyId != null)) {
         const journey = call("GET", `/acquisition/journeys/${encodeURIComponent(card.journeyId)}`);
         expect(journey.status, card.title).toBe(200);
         expect(journey.payload).toEqual(card.ladder);

@@ -233,17 +233,17 @@ function itemOf(key: string): string {
 function coverOf(subject: string, queue: AcquisitionQueue | undefined) {
   const cards = everyCard(queue);
   const own = cardOfSubject(cards, subject);
-  // THE POINTER NAMES THE COVERING CARD'S JOURNEY (K4b-G4): the card found by that key names the
-  // acquisition a landing is dialled to.
+  // THE POINTER NAMES THE COVERING ACQUISITION (K4b-G4), not its journey: a season pack still
+  // downloading has none yet. The card found by that key names the acquisition a landing is dialled to.
   const cover = own?.absorbedBy ?? undefined;
-  const covering = cover === undefined ? undefined : cards.find((card) => card.journeyId === cover);
+  const covering = cover === undefined ? undefined : cards.find((card) => card.acquisitionId === cover);
   const coverKey = covering === undefined ? undefined : acquisitionKey(covering);
   return {
     own,
     cover,
     coverKey,
     tab: queue && coverKey ? tabHolding(queue, coverKey) : undefined,
-    covered: own?.journeyId == null ? [] : cards.filter((card) => card.absorbedBy === own.journeyId),
+    covered: own?.acquisitionId == null ? [] : cards.filter((card) => card.absorbedBy === own.acquisitionId),
   };
 }
 

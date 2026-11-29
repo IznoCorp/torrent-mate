@@ -1911,6 +1911,8 @@ export interface components {
         QueueCard: {
             /** @description the JOURNEY this card stands for — the tunnel's opaque id (O-1 A), the key `readJourney`, `requeueJourney`, `rescrapeJourney`, `resolvePlexMatch` and `dismissClosure` are addressed by. An acquisition's journey is its current tunnel; null while no tunnel carries it yet (searching, no release, downloading), and then its card's own `ladder` is its journey. Opaque: the interface reads it off the card and never composes it (K4b-G1) */
             journeyId: string | null;
+            /** @description the ACQUISITION this card stands for — the engine's wanted row, as an opaque id, served from the request on, before any tunnel carries it (searching, no release, downloading). What `absorbedBy` names a cover by. Null for an arrival no acquisition asked for (a direct add). Opaque: the interface reads it off the card and never composes it (K4b-G4) */
+            acquisitionId: string | null;
             title: string;
             /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. Optional (K4b-G2): a server that sends no line leaves the card's subtitle empty. */
             secondaryLine?: string;
@@ -1944,7 +1946,7 @@ export interface components {
             season?: number | null;
             /** @description the episode this acquisition is of, 1-based — null for a film and for a whole season. Read off the engine's wanted row, never off the line: demand SR1. */
             episode?: number | null;
-            /** @description the acquisition that COVERS this one — a whole season's, while it runs — named by ITS card's `journeyId` (K4b-G4), never by a title; null when nothing covers it. The engine holds it as the wanted row's `absorbed_by` (demand SR1). The interface finds the covering card by that key and compares no label. */
+            /** @description the acquisition that COVERS this one — a whole season's, while it runs — named by ITS card's `acquisitionId` (K4b-G4), never by a title nor by a journey: the cover is typically a season pack still downloading, which no tunnel carries yet; null when nothing covers it. The engine holds it as the wanted row's `absorbed_by` (demand SR1). The interface finds the covering card by that key and compares no label. */
             absorbedBy?: string | null;
             /**
              * @description who launched the acquisition: `manual` a person's ask, `automatic` the engine's own rule (the season detection, R4); null when it is not known, and then nothing is drawn. The engine records no such column yet: demand SR5.

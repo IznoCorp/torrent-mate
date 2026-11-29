@@ -4,8 +4,9 @@
 // still reads the strip to lay a card's ladder. None of it goes on the wire: the contract's card
 // carries facts only (K4b-G2), and the interface words them. What the wire adds is the card's
 // journey key, `journeyId` (K4b-G1): opaque, the layer's own, never a title — the interface reads
-// it off the card and addresses `readJourney` and the four journey verbs by it, and a covering
-// season names its covered episodes' `absorbedBy` by it (K4b-G4).
+// it off the card and addresses `readJourney` and the four journey verbs by it; null until a tunnel
+// carries the card. A covering season names its covered episodes' `absorbedBy` by its
+// `acquisitionId`, which it serves before any tunnel (K4b-G4).
 //
 // REVERSIBLE, so the routes find the acquisition a key names without a registry a reset would have
 // to forget: the key is the acquisition's own (`acquisitionKey`), encoded. A server's is the
@@ -19,9 +20,10 @@ import { acquisitionKey } from "../lib/arrival-slots";
 
 type QueueCard = components["schemas"]["QueueCard"];
 
-/** A card as the layer holds it: the served card, its journey key not yet given, the seed's copy kept. */
-export type HeldCard = Omit<QueueCard, "journeyId"> & {
+/** A card as the layer holds it: the served card, its journey and acquisition keys not yet given, the seed's copy kept. */
+export type HeldCard = Omit<QueueCard, "journeyId" | "acquisitionId"> & {
   journeyId?: string | null;
+  acquisitionId?: string | null;
   /** The seed's five positions, from which the layer lays the ladder — never served. */
   strip?: (number | string)[];
   /** The seed's chip — the fixture's words, never served. */
@@ -29,6 +31,14 @@ export type HeldCard = Omit<QueueCard, "journeyId"> & {
   /** The seed's sentence — the fixture's words, never served. */
   reason?: string;
 };
+
+// What an acquisition key starts with: the layer's mark, apart from a journey's.
+const ACQUISITION_PREFIX = "wanted-";
+
+// The rungs a tunnel carries: from « arrivé » on, a medium is in the staging area and its tunnel exists.
+const TUNNEL_RUNGS: ReadonlySet<string> = new Set(["arrived", "identified", "shelved", "verified"]);
+// The states of a rung nothing reached.
+const UNREACHED: ReadonlySet<string> = new Set(["pending", "skipped"]);
 
 /** Why a journey asked by anything but the key its card served is refused. */
 export const NO_JOURNEY = "no journey answers to that key";
@@ -91,7 +101,32 @@ export function keyOfJourney(journeyId: string): string | null {
 }
 
 /**
- * One card as the wire carries it: its journey key given, its cover named by key, the copy dropped.
+ * The opaque id the layer gives an acquisition — what a cover is named by (K4b-G4).
+ *
+ * @param key The acquisition's key, « Silo|S03 » or a title.
+ * @returns Its opaque acquisition id, apart from any journey key.
+ */
+export function acquisitionIdOf(key: string): string {
+  return ACQUISITION_PREFIX + journeyIdOf(key).slice(JOURNEY_PREFIX.length);
+}
+
+/**
+ * Whether a tunnel carries a card: closed, in the staging area, or past « arrivé » on its ladder.
+ *
+ * NULL BEFORE THE TUNNEL (K4b-G1): searching, no release, downloading — an acquisition's journey
+ * is its current tunnel, and none exists until the medium arrives.
+ *
+ * @param card The card the layer holds.
+ * @returns True once a tunnel carries it.
+ */
+function tunnelled(card: HeldCard): boolean {
+  if (card.closure != null || card.ladder === undefined) return true;
+  return card.ladder.some((rung) => TUNNEL_RUNGS.has(rung.rung) && !UNREACHED.has(rung.state));
+}
+
+/**
+ * One card as the wire carries it: its journey key given once a tunnel carries it, its acquisition
+ * named, its cover named by the covering acquisition, the copy dropped.
  *
  * @param card The card the layer holds.
  * @returns The served card.
@@ -99,9 +134,11 @@ export function keyOfJourney(journeyId: string): string | null {
 export function onTheWire(card: HeldCard): QueueCard {
   const { strip: _strip, chip: _chip, reason: _reason, ...served } = card;
   const cover = card.absorbedBy;
+  const key = acquisitionKey(card);
   return {
     ...served,
-    journeyId: journeyIdOf(card.closure != null ? closedKey(acquisitionKey(card)) : acquisitionKey(card)),
-    ...(cover == null ? {} : { absorbedBy: journeyIdOf(cover) }),
+    journeyId: tunnelled(card) ? journeyIdOf(card.closure != null ? closedKey(key) : key) : null,
+    acquisitionId: acquisitionIdOf(key),
+    ...(cover == null ? {} : { absorbedBy: acquisitionIdOf(cover) }),
   };
 }

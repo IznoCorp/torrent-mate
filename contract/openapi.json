@@ -7909,6 +7909,13 @@
             ],
             "description": "the JOURNEY this card stands for — the tunnel's opaque id (O-1 A), the key `readJourney`, `requeueJourney`, `rescrapeJourney`, `resolvePlexMatch` and `dismissClosure` are addressed by. An acquisition's journey is its current tunnel; null while no tunnel carries it yet (searching, no release, downloading), and then its card's own `ladder` is its journey. Opaque: the interface reads it off the card and never composes it (K4b-G1)"
           },
+          "acquisitionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the ACQUISITION this card stands for — the engine's wanted row, as an opaque id, served from the request on, before any tunnel carries it (searching, no release, downloading). What `absorbedBy` names a cover by. Null for an arrival no acquisition asked for (a direct add). Opaque: the interface reads it off the card and never composes it (K4b-G4)"
+          },
           "title": {
             "type": "string"
           },
@@ -8006,7 +8013,7 @@
               "string",
               "null"
             ],
-            "description": "the acquisition that COVERS this one — a whole season's, while it runs — named by ITS card's `journeyId` (K4b-G4), never by a title; null when nothing covers it. The engine holds it as the wanted row's `absorbed_by` (demand SR1). The interface finds the covering card by that key and compares no label."
+            "description": "the acquisition that COVERS this one — a whole season's, while it runs — named by ITS card's `acquisitionId` (K4b-G4), never by a title nor by a journey: the cover is typically a season pack still downloading, which no tunnel carries yet; null when nothing covers it. The engine holds it as the wanted row's `absorbed_by` (demand SR1). The interface finds the covering card by that key and compares no label."
           },
           "trigger": {
             "type": [
@@ -8040,6 +8047,7 @@
           }
         },
         "required": [
+          "acquisitionId",
           "ids",
           "journeyId",
           "kind",
