@@ -181,7 +181,7 @@ def supervise(ctx: typer.Context) -> None:
         # The lift watch resumes, as the system, the tunnels whose external cause lifted (K4b P9).
         lifts = LiftWatch(
             services.app_store.tunnels,
-            resume=lambda tunnel_id: services.tunnels.tunnels.resume(services.credentials.system_actor(), tunnel_id),
+            resume=lambda tunnel: services.tunnels.tunnels.lift(services.credentials.system_actor(), tunnel),
         )
         probes = EngineLiftProbes(
             config, torrent_client=app_context.torrent_client, registry=app_context.provider_registry

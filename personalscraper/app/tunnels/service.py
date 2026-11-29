@@ -33,7 +33,7 @@ from personalscraper.app.supervisor.model import (
     TunnelJob,
 )
 from personalscraper.app.supervisor.service import ANSWERS, RequesterLookup, RunAsked
-from personalscraper.app.tunnels.model import IllegalMove, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import IllegalMove, Resumes, Tunnel, TunnelId, TunnelState
 from personalscraper.logger import get_logger
 
 __all__ = ["TunnelNotFound", "TunnelService"]
@@ -113,6 +113,48 @@ class TunnelService:
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         return self._relaunch(actor, tunnel_id, TunnelAction.RESUME, trigger)
+
+    @requires("runPipeline")
+    def lift(self, actor: Actor, seen: Tunnel) -> RunAsked | None:
+        """Resume a tunnel on the block the lift watch probed, and on no other (the lift watch's act).
+
+        The watch reads the blocked tunnels, then probes, which can wait out a dead service's
+        timeouts: meanwhile the tunnel may have been resumed by hand, run and blocked again. Under
+        one transaction, the stored block is compared to the one seen — its cause, its time, still
+        ``resumes`` auto — and the tunnel resumed only when they are the same block.
+
+        Args:
+            actor: Who asks: the lift watch, as the system.
+            seen: The tunnel as the watch read it before its probes.
+
+        Returns:
+            The request answering the ask; ``None`` when the tunnel no longer holds that block
+            (nothing is resumed nor asked).
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        with self._store.immediate():
+            tunnel = self._read(seen.id)
+            same = (
+                tunnel.state is TunnelState.BLOCKED
+                and tunnel.block_reason is seen.block_reason
+                and tunnel.blocked_since == seen.blocked_since
+                and tunnel.resumes is Resumes.AUTO
+            )
+            if not same:
+                log.info(
+                    "app.tunnels.lift_stale",
+                    tunnel_id=seen.id,
+                    probed=seen.block_reason,
+                    held=tunnel.block_reason,
+                    state=tunnel.state,
+                )
+                return None
+            tunnel.resume(int(self._clock()))
+            self._store.tunnels.save(tunnel)
+            return self._ask(actor, seen.id, TunnelAction.RESUME, RunTrigger.SYSTEM)
 
     @requires("requeueJourney")
     def requeue(self, actor: Actor, tunnel_id: TunnelId) -> RunAsked:

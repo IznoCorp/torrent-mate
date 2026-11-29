@@ -163,7 +163,7 @@ def watch(store: AppStore) -> LiftWatch:
         The watch.
     """
     service = TunnelService(store=store, clock=lambda: float(_NOW))
-    return LiftWatch(store.tunnels, resume=lambda tunnel_id: service.resume(_ADMIN, tunnel_id))
+    return LiftWatch(store.tunnels, resume=lambda tunnel: service.lift(_ADMIN, tunnel))
 
 
 def _blocked(
@@ -406,13 +406,76 @@ def test_a_resume_refused_for_one_tunnel_resumes_the_others(store: AppStore) -> 
         _blocked(store, f"client-{n}", BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
     service = TunnelService(store=store, clock=lambda: float(_NOW))
 
-    def _resume(tunnel_id: TunnelId) -> object:
-        if tunnel_id == "client-1":
+    def _resume(tunnel: Tunnel) -> object:
+        if tunnel.id == "client-1":
             raise RuntimeError("refused")
-        return service.resume(_ADMIN, tunnel_id)
+        return service.lift(_ADMIN, tunnel)
 
     probes = _Probes()
     probes.answering_.add((BlockReason.CLIENT_UNREACHABLE, None))
 
     assert sorted(LiftWatch(store.tunnels, resume=_resume).tick(probes, _NOW)) == ["client-0", "client-2"]
     assert _state(store, "client-1") is TunnelState.BLOCKED
+
+
+class _Reblocking(_Probes):
+    """Probes that, while the client probe waits, see the tunnel resumed by hand, run and blocked again."""
+
+    def __init__(self, store: AppStore, tunnel_id: str, reason: BlockReason, at: int) -> None:
+        """Re-block *tunnel_id* on *reason* at *at* during the client probe.
+
+        Args:
+            store: The store.
+            tunnel_id: The tunnel.
+            reason: Its new block.
+            at: When it is blocked again.
+        """
+        super().__init__()
+        self._store = store
+        self._tunnel_id = TunnelId(tunnel_id)
+        self._reason = reason
+        self._at = at
+
+    def answering(self, reason: BlockReason, subject: str | None) -> bool:
+        """Re-block the tunnel, then answer as the client back.
+
+        Args:
+            reason: The cause, naming the kind of service.
+            subject: Which one.
+
+        Returns:
+            ``True``: the client answers.
+        """
+        tunnel = self._store.tunnels.get(self._tunnel_id)
+        assert tunnel is not None
+        tunnel.resume(self._at - 2)
+        tunnel.advance(Rung.SORT, self._at - 1)
+        tunnel.block(self._reason, {"error": "boom"} if self._reason is BlockReason.STEP_ERROR else {}, self._at)
+        self._store.tunnels.save(tunnel)
+        super().answering(reason, subject)
+        return True
+
+
+def test_a_block_changed_to_one_waiting_on_a_person_is_not_lifted(store: AppStore, watch: LiftWatch) -> None:
+    """Read on ``client_unreachable``, blocked ``step_error`` meanwhile: the client back resumes nothing."""
+    _blocked(store, "client-1", BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
+    probes = _Reblocking(store, "client-1", BlockReason.STEP_ERROR, _BLOCKED_AT + 500)
+
+    assert watch.tick(probes, _NOW) == []
+    tunnel = store.tunnels.get(TunnelId("client-1"))
+    assert tunnel is not None
+    assert tunnel.state is TunnelState.BLOCKED
+    assert tunnel.block_reason is BlockReason.STEP_ERROR
+    assert _resume_asks(store, "client-1") == []
+
+
+def test_a_block_posed_again_on_the_same_cause_is_not_the_one_probed(store: AppStore, watch: LiftWatch) -> None:
+    """Read on ``client_unreachable``, blocked again on it later: not the block probed, nothing resumed."""
+    _blocked(store, "client-1", BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
+    probes = _Reblocking(store, "client-1", BlockReason.CLIENT_UNREACHABLE, _BLOCKED_AT + 500)
+
+    assert watch.tick(probes, _NOW) == []
+    tunnel = store.tunnels.get(TunnelId("client-1"))
+    assert tunnel is not None
+    assert tunnel.blocked_since == _BLOCKED_AT + 500
+    assert _resume_asks(store, "client-1") == []

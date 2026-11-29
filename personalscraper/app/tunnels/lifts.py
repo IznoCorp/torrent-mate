@@ -14,7 +14,8 @@ tunnel):
 
 A lifted cause resumes every tunnel it holds, and none another cause holds: each resume asks a
 ``TunnelJob(resume)`` through :class:`~personalscraper.app.tunnels.service.TunnelService`, which
-moves the block among the tunnel's lifted ones (``tunnel_block``) with its ``resumed_at``. A probe
+moves the block among the tunnel's lifted ones (``tunnel_block``) with its ``resumed_at`` — only
+when the tunnel still holds the very block that was probed (``TunnelService.lift``). A probe
 that fails keeps its blocks; a block whose details name nothing to probe is kept, never resumed
 blind. A block waiting on a judgement (``resumes`` hand) is never probed.
 """
@@ -124,12 +125,13 @@ class BlockedTunnels(Protocol):
 class LiftWatch:
     """Probes each external cause once per cycle and resumes the tunnels the lifted ones held."""
 
-    def __init__(self, tunnels: BlockedTunnels, *, resume: Callable[[TunnelId], object]) -> None:
+    def __init__(self, tunnels: BlockedTunnels, *, resume: Callable[[Tunnel], object | None]) -> None:
         """Hold where the blocked tunnels are read and how one is resumed.
 
         Args:
             tunnels: The blocked tunnels.
-            resume: Resumes one tunnel: ``TunnelService.resume`` as the system.
+            resume: Resumes one tunnel on the block it was read with, ``None`` when it no longer
+                holds that block: ``TunnelService.lift`` as the system.
         """
         self._tunnels = tunnels
         self._resume = resume
@@ -175,9 +177,11 @@ class LiftWatch:
             Whether it was resumed.
         """
         try:
-            self._resume(tunnel.id)
+            asked = self._resume(tunnel)
         except Exception:  # one tunnel ended or refused meanwhile: the others of its cause resume
             log.warning("tunnel.lift_resume_failed", tunnel_id=tunnel.id, reason=tunnel.block_reason, exc_info=True)
+            return False
+        if asked is None:  # its block changed since the read: the probe proved nothing of the new one
             return False
         log.info(
             "tunnel.lifted",
