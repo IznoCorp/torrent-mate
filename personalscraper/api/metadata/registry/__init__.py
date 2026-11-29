@@ -45,10 +45,12 @@ from personalscraper.api.metadata.registry._errors import (
 )
 from personalscraper.api.metadata.registry._events import (
     LockedCapabilityUnresolved,
-    ProviderExhaustedEvent,
     ProviderFallbackTriggered,
     RegistryBootValidated,
     RegistryFanOutCompleted,
+)
+from personalscraper.api.metadata.registry._events import (
+    ProviderExhaustedEvent as ProviderExhaustedEvent,
 )
 from personalscraper.api.metadata.registry._semantics import (
     CAPABILITY_KEYS,
