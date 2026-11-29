@@ -20,9 +20,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused, open_engine_kernels
 from personalscraper.app.tunnels.model import FiledRelease, FilingUnit, ReleasePrecedence, Rung, Tunnel, TunnelId
-from personalscraper.app.tunnels.steps import RungSuperseded
+from personalscraper.app.tunnels.steps import PlacedKernel, RungSuperseded
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
@@ -58,6 +59,24 @@ def config(tmp_path: Path) -> Config:
             "staging_dirs": [s.model_dump() for s in CANONICAL_STAGING_DIRS],
         }
     )
+
+
+@pytest.fixture
+def store_for_runs(tmp_path: Path, config: Config) -> Iterator[tuple[AppStore, Path]]:
+    """An ``app.db`` on ``tmp_path`` and the config's data directory, for the rung runner.
+
+    Args:
+        tmp_path: The test's directory.
+        config: The test's config.
+
+    Yields:
+        The store and the data directory.
+    """
+    app_store = AppStore(tmp_path / "app.db")
+    try:
+        yield app_store, config.paths.data_dir
+    finally:
+        app_store.close()
 
 
 def _kernels(config: Config, client: object | None = None) -> EngineKernels:
@@ -202,6 +221,116 @@ def test_the_sort_files_the_ingested_medium_under_its_category(config: Config) -
     assert sorted_to.parent == config.paths.staging_dir / "001-MOVIES"
     assert sorted_to.is_dir()
     assert not medium.exists()
+
+
+def test_the_sort_says_where_it_files_the_medium_before_it_moves_it(config: Config) -> None:
+    """The placement is the folder the sort then files into, and it moves nothing (P7 review, 1)."""
+    medium = _folder(config, "097-TEMP", "Inception.2010.1080p.BluRay.x264")
+    kernels = _kernels(config)
+    sort = kernels.by_rung()[Rung.SORT]
+    assert isinstance(sort, PlacedKernel)
+
+    placed = sort.placement(_tunnel(), medium)
+
+    assert medium.is_dir(), "the placement moved the medium"
+    assert placed is not None
+    assert sort(_tunnel(), medium) == placed
+
+
+def _episode(config: Config, name: str) -> Path:
+    """Put one episode FILE in the ingest directory, as a single-file release lands there.
+
+    Args:
+        config: The test's config.
+        name: Its file name.
+
+    Returns:
+        The file.
+    """
+    ingest = config.paths.staging_dir / "097-TEMP"
+    ingest.mkdir(parents=True, exist_ok=True)
+    episode = ingest / name
+    episode.write_bytes(b"\x00" * 1024)
+    return episode
+
+
+def test_an_episode_is_placed_in_its_show_s_folder_and_filed_there(config: Config) -> None:
+    """An episode file is placed in its show's folder (not the file), moving nothing, then filed there (P7, 1)."""
+    show = config.paths.staging_dir / "002-TVSHOWS" / "Silo"
+    show.mkdir(parents=True)
+    (show / "Silo.S01E01.1080p.WEB.mkv").write_bytes(b"\x00" * 1024)
+    episode = _episode(config, "Silo.S01E02.1080p.WEB.mkv")
+    sort = _kernels(config).by_rung()[Rung.SORT]
+    assert isinstance(sort, PlacedKernel)
+
+    placed = sort.placement(_tunnel(), episode)
+
+    assert placed == show
+    assert episode.is_file(), "the placement moved the episode"
+    assert sort.run_into(_tunnel(), episode, show) == show
+    assert (show / episode.name).is_file()
+
+
+def test_a_held_show_folder_keeps_a_second_episode_in_the_ingest(
+    config: Config, store_for_runs: tuple[AppStore, Path]
+) -> None:
+    """The show folder held by a first tunnel: the second's real sort is refused LOCKED, its episode unmoved."""
+    from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
+    from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
+
+    store, data_dir = store_for_runs
+    show = config.paths.staging_dir / "002-TVSHOWS" / "Silo"
+    show.mkdir(parents=True)
+    (show / "Silo.S01E01.1080p.WEB.mkv").write_bytes(b"\x00" * 1024)
+    episode = _episode(config, "Silo.S01E02.1080p.WEB.mkv")
+    store.tunnels.save(Tunnel(id=TunnelId("tunnel-b"), created_at=1, updated_at=1, staging_path=str(episode)))
+    context = TunnelRunContext(
+        tunnels=store.tunnels,
+        kernels={Rung.SORT: _kernels(config).by_rung()[Rung.SORT]},
+        data_dir=data_dir,
+        event_bus=EventBus(),
+    )
+    held = acquire_tunnel_lock(show, data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+    assert held is not None
+    try:
+        assert run_tunnel(TunnelId("tunnel-b"), context) is TunnelRunOutcome.LOCKED
+    finally:
+        release_tunnel_lock(held)
+
+    assert episode.is_file()
+    assert not (show / episode.name).exists()
+
+
+def test_a_real_destination_other_than_the_folder_held_moves_nothing(config: Config) -> None:
+    """The fuzzy match now names another folder than the one locked: refused, the episode unmoved (P8 review, 8)."""
+    from personalscraper.app.tunnels.steps import PlacementChanged
+
+    episode = _episode(config, "The.Expanse.S01E01.1080p.WEB.mkv")
+    sort = _kernels(config).by_rung()[Rung.SORT]
+    assert isinstance(sort, PlacedKernel)
+    locked = sort.placement(_tunnel(), episode)
+    assert locked is not None
+    # Another tunnel files The Expanse (2015) meanwhile: the real sort's fuzzy match now picks that folder.
+    other = config.paths.staging_dir / "002-TVSHOWS" / "The Expanse (2015)"
+    other.mkdir(parents=True)
+    assert sort.placement(_tunnel(), episode) == other, "the race needs the fuzzy match to pick the new folder"
+
+    with pytest.raises(PlacementChanged) as refused:
+        sort.run_into(_tunnel(), episode, locked)
+
+    assert refused.value.folder == other
+    assert episode.is_file()
+    assert list(other.iterdir()) == []
+
+
+def test_a_medium_the_sort_does_not_move_has_no_placement(config: Config) -> None:
+    """Already in its category, or none: the sort will not move it, so there is no folder to lock first."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    sort = _kernels(config).by_rung()[Rung.SORT]
+    assert isinstance(sort, PlacedKernel)
+
+    assert sort.placement(_tunnel(), medium) is None
+    assert sort.placement(_tunnel(), None) is None
 
 
 def test_a_medium_already_in_its_category_passes_the_sort(config: Config) -> None:

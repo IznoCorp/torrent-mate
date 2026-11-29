@@ -32,7 +32,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from os import PathLike
-from pathlib import PurePosixPath
+from pathlib import PurePath, PurePosixPath
 from typing import Final, Protocol
 
 from personalscraper.app.accounts.actor import Actor
@@ -76,6 +76,7 @@ __all__ = [
     "StagedFolderFacts",
     "StagingBuckets",
     "media_id_for",
+    "staging_media_id",
 ]
 
 
@@ -435,6 +436,22 @@ def media_id_for(relative_path: str) -> str:
     return hashlib.sha1(normalised.encode("utf-8"), usedforsecurity=False).hexdigest()[:_MEDIA_ID_LENGTH]
 
 
+def staging_media_id(staging_path: str, staging_root: PurePath) -> str:
+    """The ``mediaId`` of a staging folder, whether its path is absolute or relative, NFC or NFD.
+
+    Args:
+        staging_path: The folder, absolute under the staging root or already relative to it.
+        staging_root: The staging root.
+
+    Returns:
+        Its id: :func:`media_id_for` of its path relative to the root.
+    """
+    path = PurePosixPath(unicodedata.normalize("NFC", staging_path))
+    root = PurePosixPath(unicodedata.normalize("NFC", str(staging_root)))
+    relative = path.relative_to(root) if path.is_relative_to(root) else path
+    return media_id_for(relative.as_posix())
+
+
 def _left(tunnel: Tunnel, rungs: frozenset[Rung]) -> int | None:
     """When the tunnel last left one of these rungs done.
 
@@ -743,9 +760,11 @@ class CardReads:
                 stuck.append(card)
             else:
                 moving.append(card)
-        carried = {tunnel.staging_path for tunnel in tunnels if tunnel.state in _OPEN}
+        # By mediaId on both sides: a tunnel's path and the folder's may differ in their Unicode form
+        # (NFD on macOS) or in being relative to the staging root.
+        carried = {self._media_id(tunnel.staging_path) for tunnel in tunnels if tunnel.state in _OPEN}
         for folder in self._folders.staged_folders():
-            if folder.path in carried:
+            if self._media_id(folder.path) in carried:
                 continue
             card = self._folder_card(folder)
             if self._readable(actor, card):
@@ -777,11 +796,7 @@ class CardReads:
         Returns:
             Its id, or ``None`` for a tunnel with no folder.
         """
-        if staging_path is None:
-            return None
-        path = PurePosixPath(staging_path)
-        relative = path.relative_to(self._staging_root) if path.is_relative_to(self._staging_root) else path
-        return media_id_for(relative.as_posix())
+        return None if staging_path is None else staging_media_id(staging_path, self._staging_root)
 
     def _tunnel_card(self, tunnel: Tunnel) -> Card:
         """Build one tunnel's card.
