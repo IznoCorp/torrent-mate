@@ -1134,7 +1134,9 @@ def test_a_folder_gone_from_a_mounted_volume_is_released(
 
 
 def _tunnelled_where_reclassified(store: AppStore, config: Config) -> tuple[StagedMedia, TunnelId, Path, str]:
-    """A superseded folder reclassified into ``autres`` and left there past the settle: the watch tunnels it.
+    """A superseded folder reclassified into ``autres``, a tunnel then opened on it there.
+
+    The arrivals open none on a reclassified folder; one already stored there is started directly.
 
     Args:
         store: The store.
@@ -1147,9 +1149,13 @@ def _tunnelled_where_reclassified(store: AppStore, config: Config) -> tuple[Stag
     _, folder = _superseded_in_place(store, config, watch)
     media = _staged_media(config, store)
     moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "autres")
-    watch.tick(None, 5000)
-    (second,) = watch.tick(None, 6000)
-    return media, second, config.paths.staging_dir / "098-AUTRES" / folder.name, moved.media_id
+    target = config.paths.staging_dir / "098-AUTRES" / folder.name
+    second = TunnelId("tunnel-where-reclassified")
+    TunnelService(store=store, event_bus=EventBus()).start(
+        _ADMIN,
+        Tunnel(id=second, created_at=5000, updated_at=5000, release_name=target.name, staging_path=str(target)),
+    )
+    return media, second, target, moved.media_id
 
 
 def test_the_tunnel_of_a_reclassified_superseded_folder_cannot_file_it(store: AppStore, config: Config) -> None:
@@ -1371,3 +1377,54 @@ def test_an_engine_grab_climbing_to_its_dispatch_files_by_the_last_chosen(
         assert outcome is TunnelRunOutcome.DONE
         assert tunnel.media_key is None
         assert (in_place / f"{name}.mkv").read_bytes() != b"in-place"
+
+
+# ---------------------------------------------------------------------------
+# a reclassified folder is not re-tunnelled (real staging, real verbs)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("superseded", [False, True], ids=["never-tunnelled", "superseded"])
+def test_a_reclassified_folder_gets_no_tunnel_and_can_be_restored(
+    store: AppStore, config: Config, superseded: bool
+) -> None:
+    """Left in ``autres`` past the settle, the watch opens nothing on it, so the restore goes through.
+
+    Args:
+        store: The store.
+        config: The config.
+        superseded: Whether a ``superseded`` tunnel holds it in its first place.
+    """
+    watch = _environment_watch(config, store)
+    if superseded:
+        _, folder = _superseded_in_place(store, config, watch)
+    else:
+        folder = _stage(config, "001-MOVIES", "Old Film (2000)")
+    media = _staged_media(config, store)
+    before = [tunnel.id for tunnel in store.tunnels.listed()]
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "autres")
+
+    ticks = [watch.tick(None, at) for at in (5000, 6000, 7000)]
+
+    assert ticks == [(), (), ()]
+    assert [tunnel.id for tunnel in store.tunnels.listed()] == before
+    media.restore(_ADMIN, moved.media_id)
+    assert folder.is_dir()
+
+
+def test_a_restored_folder_is_tunnelled_where_it_was(store: AppStore, config: Config) -> None:
+    """The record gone with the restore, the folder back in its place is tunnelled by the usual rules."""
+    watch = _environment_watch(config, store)
+    folder = _stage(config, "001-MOVIES", "Old Film (2000)")
+    media = _staged_media(config, store)
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "autres")
+    watch.tick(None, 5000)
+    watch.tick(None, 6000)
+    media.restore(_ADMIN, moved.media_id)
+
+    watch.tick(None, 7000)
+    (opened,) = watch.tick(None, 8000)
+
+    tunnel = store.tunnels.get(opened)
+    assert tunnel is not None
+    assert tunnel.staging_path == str(folder)

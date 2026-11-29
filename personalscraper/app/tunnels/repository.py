@@ -514,6 +514,15 @@ class TunnelRepository:
         return [str(row[0]) for row in self._conn.execute("SELECT from_path FROM reclassification")]
 
     @serialised
+    def reclassified_to(self) -> list[str]:
+        """Read the folder each standing reclassification moved a medium into: no new medium is there.
+
+        Returns:
+            Their paths, one per record.
+        """
+        return [str(row[0]) for row in self._conn.execute("SELECT to_path FROM reclassification")]
+
+    @serialised
     def reclassification_to(self, to_path: str) -> Reclassification | None:
         """Read the move that put a staged medium in its folder.
 

@@ -27,6 +27,10 @@ that footprint, however many ticks read it meanwhile (a sweep asked right after 
 second proof), so a copy still coming in from outside the engine (Finder, SMB, rsync) or stalled for
 an instant is not taken half-written.
 
+A folder a reclassification moved a medium into is no release either, while its record stands: a
+tunnel there could not pass its scrape, and would refuse the restore that puts the folder back.
+Once restored, the record is gone and the folder is read in its old place like any other.
+
 A tunnel's choice date (DESIGN § 2.8) is when its release was grabbed, for an engine grab: the grab
 pass records it by hash in ``staging_provenance``. A torrent with no such record is a direct add,
 dated by the client's add date. A dropped folder takes the grab date of the records still in it,
@@ -56,6 +60,7 @@ from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, Tunn
 from personalscraper.app.tunnels.read_model import (
     StagedFolder,
     StagedFolderFacts,
+    reclassified_places,
     staging_media_id,
     superseded_holds,
 )
@@ -168,6 +173,14 @@ class TunnelLookup(Protocol):
 
     def reclassified_from(self) -> list[str]:
         """Read the folder each recorded reclassification moved a medium out of.
+
+        Returns:
+            Their paths.
+        """
+        ...
+
+    def reclassified_to(self) -> list[str]:
+        """Read the folder each standing reclassification moved a medium into.
 
         Returns:
             Their paths.
@@ -476,6 +489,8 @@ class ArrivalWatch:
     def _dropped(self, now: float) -> list[StagedFolder]:
         """The staged folders no tunnel carries and that are still, while nothing may be moving one.
 
+        A folder a medium was reclassified into is never one of them.
+
         A folder a ``superseded`` tunnel holds, now gone, is released first. The folders are read
         before the tunnels and the quiet after them: a folder a worker moved while they were read is
         then either on its tunnel's row, or the worker still runs. A folder is still when its
@@ -494,11 +509,12 @@ class ArrivalWatch:
             return []
         media_ids = [staging_media_id(folder.path, self._staging_root) for folder in folders]
         self._release_gone(held, set(media_ids), now)
-        carried = open_on | held.keys()
+        # Read after the folders: a reclassification records before it moves.
+        skipped = open_on | held.keys() | reclassified_places(self._tunnels.reclassified_to(), self._staging_root)
         seen: dict[str, tuple[Footprint, float]] = {}
         still: list[StagedFolder] = []
         for folder, media_id in zip(folders, media_ids, strict=True):
-            if media_id in carried:
+            if media_id in skipped:
                 continue
             current = self._footprint_of(folder.path)
             last = self._footprints.get(media_id)

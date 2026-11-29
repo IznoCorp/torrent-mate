@@ -77,6 +77,7 @@ __all__ = [
     "StagedFolderFacts",
     "StagingBuckets",
     "media_id_for",
+    "reclassified_places",
     "staging_media_id",
     "superseded_holds",
 ]
@@ -459,6 +460,22 @@ def staging_media_id(staging_path: str, staging_root: PurePath) -> str:
     root = PurePosixPath(unicodedata.normalize("NFC", str(staging_root)))
     relative = path.relative_to(root) if path.is_relative_to(root) else path
     return media_id_for(relative.as_posix())
+
+
+def reclassified_places(reclassified_to: Sequence[str], staging_root: PurePath) -> set[str]:
+    """The staging folders a medium was reclassified into, while their record stands (DESIGN § 2.12).
+
+    Such a folder is the medium moved aside as no medium, which a restore puts back: the arrivals
+    open no tunnel on it.
+
+    Args:
+        reclassified_to: The folder each standing reclassification moved a medium into.
+        staging_root: The staging root a ``mediaId`` is relative to.
+
+    Returns:
+        Their ``mediaId``.
+    """
+    return {staging_media_id(path, staging_root) for path in reclassified_to}
 
 
 def superseded_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, Tunnel]:
