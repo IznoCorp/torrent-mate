@@ -342,7 +342,7 @@ class TestTheWatcherTick:
         """The client down, the real watch: no tick raises toward the wedge; the cycle polls; a folder is tunnelled."""
         watch = ArrivalWatch(
             tunnels=store.tunnels,
-            service=TunnelService(store=store),
+            service=TunnelService(store=store, event_bus=EventBus()),
             actor=lambda: _ADMIN,
             folders=_OneFolder(),
             ingested=lambda: _NothingIngested(),

@@ -282,7 +282,10 @@ def test_a_held_show_folder_keeps_a_second_episode_in_the_ingest(
     episode = _episode(config, "Silo.S01E02.1080p.WEB.mkv")
     store.tunnels.save(Tunnel(id=TunnelId("tunnel-b"), created_at=1, updated_at=1, staging_path=str(episode)))
     context = TunnelRunContext(
-        tunnels=store.tunnels, kernels={Rung.SORT: _kernels(config).by_rung()[Rung.SORT]}, data_dir=data_dir
+        tunnels=store.tunnels,
+        kernels={Rung.SORT: _kernels(config).by_rung()[Rung.SORT]},
+        data_dir=data_dir,
+        event_bus=EventBus(),
     )
     held = acquire_tunnel_lock(show, data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
     assert held is not None

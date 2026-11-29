@@ -148,6 +148,7 @@ def run_verify(
                 errors=list(r.errors),
                 checks_passed=r.checks_passed,
                 checks_total=r.checks_total,
+                error_codes=list(r.error_codes),
             )
         )
         # ItemProgressed lifecycle: ``started`` then the terminal transition.
@@ -222,6 +223,7 @@ def verify_one(
             errors=list(result.errors),
             checks_passed=result.checks_passed,
             checks_total=result.checks_total,
+            error_codes=list(result.error_codes),
         )
     )
     event_bus.emit(ItemProgressed(step="verify", item=result.media_path.name, status="started"))

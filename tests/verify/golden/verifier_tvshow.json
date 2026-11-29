@@ -3,6 +3,7 @@
     "category": "tv_shows",
     "checks_passed": 16,
     "checks_total": 19,
+    "error_codes": [],
     "errors": [],
     "fixes_applied": [
       "Removed empty dir: Extras"
@@ -20,6 +21,7 @@
     "category": "tv_shows",
     "checks_passed": 17,
     "checks_total": 19,
+    "error_codes": [],
     "errors": [],
     "fixes_applied": [],
     "media_path": "{tmp}/test_verifier_tvshow0/v_tv/TVShow NoEpNFO (2020)",
@@ -34,6 +36,9 @@
     "category": "tv_shows",
     "checks_passed": 15,
     "checks_total": 19,
+    "error_codes": [
+      "episode_renamed"
+    ],
     "errors": [
       "Unrenamed episodes: badfile.mkv"
     ],
@@ -53,6 +58,9 @@
     "category": "tv_shows",
     "checks_passed": 15,
     "checks_total": 19,
+    "error_codes": [
+      "episode_renamed"
+    ],
     "errors": [
       "Unrenamed episodes: episode02.mkv"
     ],
@@ -70,6 +78,7 @@
     "category": "tv_shows",
     "checks_passed": 17,
     "checks_total": 19,
+    "error_codes": [],
     "errors": [],
     "fixes_applied": [],
     "media_path": "{tmp}/test_verifier_tvshow0/v_tv/TVShow Valid (2024)",

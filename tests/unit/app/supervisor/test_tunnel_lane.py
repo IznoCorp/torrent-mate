@@ -640,7 +640,7 @@ class TestARescrapeBehindARunThatFiled:
         supervisor = _supervisor(store, tunnels_on, launcher, clock)
         supervisor.tick_admission()
         clock.now += 1
-        asked = TunnelService(store=store, clock=clock).rescrape(_ADMIN, TunnelId("tunnel-0"))
+        asked = TunnelService(store=store, event_bus=EventBus(), clock=clock).rescrape(_ADMIN, TunnelId("tunnel-0"))
         assert (asked.state, asked.joined) == ("queued", False)
 
         _tunnel_on(store, "tunnel-0", TunnelState.DONE)

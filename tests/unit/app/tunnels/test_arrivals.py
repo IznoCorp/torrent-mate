@@ -28,6 +28,7 @@ from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, Tunn
 from personalscraper.app.tunnels.read_model import StagedFolder
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.tags import SEED_PURE
 from personalscraper.lock import (
     acquire_lock,
@@ -220,7 +221,7 @@ class _World:
         self.footprints: dict[str, Footprint] = {}
         self.watch = ArrivalWatch(
             tunnels=store.tunnels,
-            service=TunnelService(store=store),
+            service=TunnelService(store=store, event_bus=EventBus()),
             actor=lambda: _ADMIN,
             folders=self.folders,
             ingested=lambda: self.ingested,
@@ -391,7 +392,7 @@ def test_a_refused_ask_stops_the_tick(store: AppStore) -> None:
     )
     watch = ArrivalWatch(
         tunnels=store.tunnels,
-        service=TunnelService(store=store),
+        service=TunnelService(store=store, event_bus=EventBus()),
         actor=lambda: read_only,
         folders=_Folders(),
         ingested=_Ingested,
@@ -577,7 +578,7 @@ def _hold_running_tunnel(store: AppStore, config: Config) -> Callable[[], None]:
     Returns:
         What ends it.
     """
-    TunnelService(store=store).start(
+    TunnelService(store=store, event_bus=EventBus()).start(
         _ADMIN, Tunnel(id=TunnelId("busy"), created_at=1, updated_at=1, info_hash="b" * 40)
     )
     request = store.runs.queued(Lane.TUNNEL)[0]
@@ -650,7 +651,9 @@ def test_the_environment_s_watch_reads_no_folder_while_anything_may_move_one(
 ) -> None:
     """``for_environment``'s quiet: each holder in turn defers a dropped folder; none left, it is tunnelled."""
     _stage(config, "001-MOVIES", "Dropped (2020)")
-    watch = ArrivalWatch.for_environment(config, store=store, service=TunnelService(store=store), actor=lambda: _ADMIN)
+    watch = ArrivalWatch.for_environment(
+        config, store=store, service=TunnelService(store=store, event_bus=EventBus()), actor=lambda: _ADMIN
+    )
     release = hold(store, config)
     try:
         for tick in range(3):

@@ -13,7 +13,9 @@ services (:func:`run_acquisition_job`), never as a CLI step, with what the comma
 reconcile and reswitch, the Telegram and Redis subscribers). A tunnel request takes no
 ``pipeline.lock`` either (N tunnels run at once): it runs the rung runner
 (:func:`~personalscraper.app.tunnels.steps.run_tunnel`), which takes the tunnel's own lock — a lock
-it cannot take exits :data:`LOST_LOCK_EXIT` too, and a block exits 0. A heartbeat thread
+it cannot take exits :data:`LOST_LOCK_EXIT` too, and a block exits 0. The tunnel's moves go out on a
+bus of their own, streamed to Redis (E4), opened before the kernels so a failure to open them still
+announces the block it leaves. A heartbeat thread
 writes the request's ``heartbeat_at`` meanwhile; the body knows nothing of it. The worker only
 exits: settling the request from its exit code is the supervisor's job.
 
@@ -71,6 +73,7 @@ if TYPE_CHECKING:
     from personalscraper.app.tunnels.steps import RungKernels
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
+    from personalscraper.core.event_bus import EventBus
 
 log = get_logger("app.supervisor.worker")
 
@@ -86,6 +89,9 @@ TunnelBody = Callable[["Config", "Settings", RunRequest, AppStore], int]
 
 #: Opens the engine's rung kernels for a tunnel's run, and closes what they hold after.
 KernelOpener = Callable[["Config", "Settings"], "AbstractContextManager[RungKernels]"]
+
+#: Opens the bus a tunnel's moves are announced on, and closes what it streams to after.
+TunnelEventsOpener = Callable[["Config"], "AbstractContextManager[EventBus]"]
 
 #: The ``pipeline_run`` command a rescrape is recorded under, as the CLI command always was.
 RESCRAPE_COMMAND: Final = "library-rescrape-item"
@@ -304,11 +310,36 @@ def _open_engine_kernels(config: Config, settings: Settings) -> AbstractContextM
     return open_engine_kernels(config, settings)
 
 
-def tunnel_body(opener: KernelOpener = _open_engine_kernels) -> TunnelBody:
+@contextmanager
+def _open_tunnel_events(config: Config) -> Iterator[EventBus]:
+    """Open the bus a tunnel's moves are announced on, streamed to Redis as every bus event is (E4).
+
+    Args:
+        config: Loaded configuration (its ``web`` section names the stream).
+
+    Yields:
+        The bus; its publisher is closed once the tunnel's execution ends.
+    """
+    from personalscraper.core.event_bus import EventBus  # noqa: PLC0415 — the tunnels load only for a tunnel
+    from personalscraper.subscribers import redis_stream  # noqa: PLC0415
+
+    bus = EventBus()
+    publisher = redis_stream.build_redis_publisher(bus, config.web)
+    try:
+        yield bus
+    finally:
+        if publisher is not None:
+            publisher.close()
+
+
+def tunnel_body(
+    opener: KernelOpener = _open_engine_kernels, events: TunnelEventsOpener = _open_tunnel_events
+) -> TunnelBody:
     """Make the body that runs a tunnel request through the rung runner, over the kernels *opener* opens.
 
     Args:
         opener: Opens the rung kernels; the engine's by default, fakes in a test.
+        events: Opens the bus the tunnel's moves are announced on; streamed to Redis by default.
 
     Returns:
         The body.
@@ -344,22 +375,23 @@ def tunnel_body(opener: KernelOpener = _open_engine_kernels) -> TunnelBody:
         job = request.tunnel_job
         tunnel_id = TunnelId(job.tunnel_id)
         data_dir = config.paths.data_dir
-        try:
-            with opener(config, settings) as kernels:
-                context = TunnelRunContext(tunnels=store.tunnels, kernels=kernels, data_dir=data_dir)
-                outcome = run_tunnel(tunnel_id, context, action=job.action)
-        except Exception as exc:
-            # Failed outside a kernel (the boundary, a save): the tunnel is blocked, never left in limbo.
+        with events(config) as bus:
             try:
-                block_failed_execution(
-                    tunnel_id,
-                    TunnelRunContext(tunnels=store.tunnels, kernels={}, data_dir=data_dir),
-                    action=job.action,
-                    error=exc,
-                )
-            except Exception:
-                log.exception("worker.tunnel_block_failed", uid=request.uid, tunnel_id=job.tunnel_id)
-            raise
+                with opener(config, settings) as kernels:
+                    context = TunnelRunContext(tunnels=store.tunnels, kernels=kernels, data_dir=data_dir, event_bus=bus)
+                    outcome = run_tunnel(tunnel_id, context, action=job.action)
+            except Exception as exc:
+                # Failed outside a kernel (the boundary, a save): the tunnel is blocked, never left in limbo.
+                try:
+                    block_failed_execution(
+                        tunnel_id,
+                        TunnelRunContext(tunnels=store.tunnels, kernels={}, data_dir=data_dir, event_bus=bus),
+                        action=job.action,
+                        error=exc,
+                    )
+                except Exception:
+                    log.exception("worker.tunnel_block_failed", uid=request.uid, tunnel_id=job.tunnel_id)
+                raise
         log.info("worker.tunnel_ran", uid=request.uid, tunnel_id=job.tunnel_id, outcome=outcome)
         if outcome is TunnelRunOutcome.LOCKED:
             return LOST_LOCK_EXIT
