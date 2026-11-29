@@ -18,10 +18,12 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import transmission_rpc
 
 from personalscraper.api.metadata.registry._events import ProviderExhaustedEvent
 from personalscraper.api.metadata.registry._types import AttemptOutcome
 from personalscraper.api.torrent._errors import TorrentUnreachableError
+from personalscraper.api.torrent.transmission import TransmissionClient
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.blocks import RungBlocked, ratio_threshold, volume_of
 from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused
@@ -340,6 +342,18 @@ def test_an_unreachable_client_at_the_ingest_blocks_client_unreachable(config: C
     assert block.reason is BlockReason.CLIENT_UNREACHABLE
     assert block.reason.resumes is Resumes.AUTO
     assert block.details == {"client": config.torrent.active}
+
+
+def test_an_unreachable_transmission_at_the_ingest_blocks_client_unreachable(config: Config) -> None:
+    """Transmission refusing the connection is classified as qBittorrent's: ``client_unreachable``."""
+    client = TransmissionClient.__new__(TransmissionClient)
+    client._client = MagicMock()
+    client._client.get_torrents.side_effect = transmission_rpc.TransmissionConnectError("refused")
+
+    block = _block(lambda: _kernels(config, client).ingest(_tunnel(), None))
+
+    assert block.reason is BlockReason.CLIENT_UNREACHABLE
+    assert block.reason.resumes is Resumes.AUTO
 
 
 @contextmanager
