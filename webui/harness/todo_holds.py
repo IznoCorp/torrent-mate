@@ -19,7 +19,9 @@ What this holds:
 2. a card to resolve offers « Résoudre → », the candidates screen;
 3. the tunnel error — derived from Top Chef's real stuck row, whose reason is a
    step that cannot finish — offers « Relancer », its reason in full, and NEVER
-   « Résoudre »: no identity pick unblocks a step;
+   « Résoudre »: no identity pick unblocks a step. RE-AIMED (K4b-G2, ruled
+   2026-11-29): the card carries no sentence any more; its reason is the
+   interface's own words for the step that failed, from the catalogue;
 4. a card WAITING behind a maintenance run is in « En cours » with its reason,
    and not in « À traiter ».
 """
@@ -33,6 +35,10 @@ from playwright.async_api import async_playwright
 SEEDS = pathlib.Path(__file__).resolve().parents[1] / "design/src/mocks/seeds"
 TUNNEL_ERROR = next(row for row in json.loads((SEEDS / "stuck.json").read_text(encoding="utf-8"))
                     if row["title"].startswith("Top Chef"))
+WORDS = json.loads((SEEDS.parent.parent / "i18n/fr.json").read_text(encoding="utf-8"))
+# Its reason, as the interface words the step that failed (K4b-G2): never the seed's sentence.
+TUNNEL_ERROR_REASON = WORDS["surfaces"]["card"]["failedStep"].replace(
+    "{{step}}", WORDS["screens"]["run"]["step"][TUNNEL_ERROR["failedStep"]])
 
 # EVERY FOOT IS READ, never the first alone: a card of « À traiter » carries two
 # since its two feet stand side by side (ruling 10), and a « Résoudre » on the
@@ -98,7 +104,7 @@ async def main():
         journal.check(
             "the tunnel error offers « Relancer », its reason in full, and never « Résoudre »",
             error is not None and error["requeue"] == TUNNEL_ERROR["title"]
-            and not error["resolve"] and error["reason"] == TUNNEL_ERROR["reason"],
+            and not error["resolve"] and error["reason"] == TUNNEL_ERROR_REASON,
             str(error))
         # RE-AIMED OUT LOUD: « En cours » is read in the loaded world, where
         # something is in flight — the real world's holds nothing moving — on

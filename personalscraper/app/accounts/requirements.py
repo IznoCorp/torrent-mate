@@ -120,6 +120,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "resolvePlexMatch": holds(Right.PIPELINE_CONTROL),
         "resolveDecision": holds(Right.PIPELINE_CONTROL),
         "reopenDecision": holds(Right.PIPELINE_CONTROL),
+        "unresolveDecision": holds(Right.PIPELINE_CONTROL),
         "enqueueForResolution": holds(Right.PIPELINE_CONTROL),
         "dismissDecision": holds(Right.PIPELINE_CONTROL),
         "searchForDecision": holds(Right.PIPELINE_CONTROL),

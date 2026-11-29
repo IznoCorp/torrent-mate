@@ -21,7 +21,7 @@ WHAT IT DOES NOT READ: reassigning (R283), quality and pause (R284).
 """
 import asyncio
 
-from common import SETTLED, PANEL_IN, Journal, open_page, browser_channel, chrome_launch_args
+from common import SETTLED, PANEL_IN, Journal, journey_id, open_page, browser_channel, chrome_launch_args
 from playwright.async_api import async_playwright
 
 OWN_CARD = "Star Trek: Strange New Worlds (2022)"
@@ -64,8 +64,9 @@ QUIET = """async (who) => {
   await new Promise((settle) => requestAnimationFrame(() => requestAnimationFrame(settle))); }"""
 PANEL_VERBS = """() => [...document.querySelectorAll('#sheet [data-journey-requeue], #sheet [data-journey-rescrape]')]
   .map((one) => one.getAttribute('data-journey-requeue') ? 'requeue' : 'rescrape')"""
-FORCE_REQUEUE = """async ([who, title]) => { window.__mocks.setIdentity(who);
-  return (await fetch('/api/v1/acquisition/journeys/' + encodeURIComponent(title) + '/requeue', { method: 'POST' })).status; }"""
+# BY THE KEY THE CARD SERVES (K4b-G1), never by its title.
+FORCE_REQUEUE = """async ([who, journey]) => { window.__mocks.setIdentity(who);
+  return (await fetch('/api/v1/acquisition/journeys/' + encodeURIComponent(journey) + '/requeue', { method: 'POST' })).status; }"""
 
 
 async def main():
@@ -117,7 +118,7 @@ async def main():
         journal.check("R-L18-k: another account's card opens its journey without the tunnel's verbs",
                       await page.evaluate("()=>!!document.querySelector('#sheet')?.textContent") and not foreign,
                       str(foreign))
-        refused = await page.evaluate(FORCE_REQUEUE, ["household-member-sees-all", FOREIGN_CARD])
+        refused = await page.evaluate(FORCE_REQUEUE, ["household-member-sees-all", journey_id(FOREIGN_CARD)])
         journal.check("R-L18-k: forcing « Remettre en file » on another's card answers 403", refused == 403,
                       str(refused))
         await go("acq-household")
@@ -125,7 +126,7 @@ async def main():
         await page.wait_for_timeout(PANEL_IN + SETTLED)
         mine = await page.evaluate(PANEL_VERBS)
         journal.check("R-L18-k: the account's own card offers the tunnel's verbs", "requeue" in mine, str(mine))
-        allowed = await page.evaluate(FORCE_REQUEUE, ["household-member", OWN_CARD])
+        allowed = await page.evaluate(FORCE_REQUEUE, ["household-member", journey_id(OWN_CARD)])
         journal.check("R-L18-k: « Remettre en file » on its own card is not refused", allowed != 403, str(allowed))
 
         await go("acq-household")

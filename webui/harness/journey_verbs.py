@@ -145,10 +145,13 @@ async def main():
         await page.wait_for_timeout(SETTLED)
         # THE SUBJECT IS THE MEDIUM THE QUEUE IS ACTUALLY CARRYING, read from
         # the queue rather than named here: a title written into a rule is a
-        # title that goes stale the day the fixture moves.
+        # title that goes stale the day the fixture moves. RE-AIMED (K4b-G1): the
+        # sheet now reads the journey of the card itself, by the key it serves,
+        # and an in-flight card's download is still running — nothing is put
+        # back in the queue then. A STOPPED card is the tunnel this rule resumes.
         subject = await page.evaluate(
             """()=>{const now = window.__queue?.() || {};
-                    const one = (now.inFlight || [])[0] || (now.blocked || [])[0]
+                    const one = (now.blocked || [])[0] || (now.inFlight || [])[0]
                              || (now.takeable || [])[0];
                     return one ? one.title : "";}""")
         journal.check(

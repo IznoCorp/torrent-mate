@@ -35,9 +35,8 @@ const ACTS: Readonly<Record<string, Asked>> = {
   "journey-abandon": PIPELINE,
   "staging-delete": PIPELINE,
   "journey-requeue": PILOT,
-  // THE ACCOUNT'S OWN SEEN MARK on a closed tunnel (BK5), under the right that
-  // opens « À traiter » and its badge, where the closure is read.
-  "closure-seen": { rights: ["acquisition.todo.view"] },
+  // « closure-seen » is NOT here: the account's own seen mark on a closed tunnel is a
+  // session write, offered to any signed-in account as the server serves it (K4b-G11).
   "journey-rescrape": PILOT,
   take: PILOT,
   sheetprim: PILOT,

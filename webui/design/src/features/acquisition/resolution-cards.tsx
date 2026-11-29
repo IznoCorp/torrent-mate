@@ -3,6 +3,7 @@
 // with what the ranking is allowed to claim about them. Each keeps the reason
 // it is the shape it is; the screen keeps only the arbitration.
 import { useTranslation } from "react-i18next";
+import { dayStampOf } from "../../lib/clock";
 import { type PendingDecision, type SettledDecision } from "./types";
 import { actionButton, ruleNote, type ChipTone } from "../../ui/variants";
 import {
@@ -186,7 +187,7 @@ export function DecisionCard({ decision }: { decision: SettledDecision }) {
           <CardTitle title={decision.folder}>
             <code>{decision.folder}</code>
           </CardTitle>
-          <CardSubtitle>{decision.when}</CardSubtitle>
+          <CardSubtitle>{dayStampOf(decision.at)}</CardSubtitle>
           {/* What was chosen is the most useful line here — it is the answer
               one comes back to read — so it wraps rather than truncating. On
               one line it lost its provider id and how it was found, which is
@@ -254,7 +255,7 @@ export function Candidates({ decision }: { decision: PendingDecision }) {
              placeholder itself, not by a sentence in a line that truncates. */
           opts={{
             genre: "candidat",
-            k: decision.kind as "movie" | "show",
+            k: decision.kind,
             provider: candidate.provider,
             poster: candidate.poster,
             noPoster: candidate.withoutPoster,

@@ -4,8 +4,10 @@ import { mockState } from "../state";
 import { forgetLadder } from "./ladder";
 import { releasesFor } from "./releases-of";
 import type { components } from "../../contract/types";
+import type { HeldCard } from "../held-card";
 
-type QueueCard = components["schemas"]["QueueCard"];
+/** A card as the layer holds it, before the wire (K4b-G1, G2). */
+type QueueCard = HeldCard;
 
 // A strip's cell in motion, and the same cell stopped.
 const RUNNING_NOW = "now";

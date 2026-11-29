@@ -22,6 +22,8 @@
 // one.
 import type { Right } from "../lib/rights";
 import { mediumOfKey } from "./follow-key";
+import { closedAcquisition, keyOfJourney } from "./held-card";
+import { keyTitle } from "../lib/arrival-slots";
 
 /** What one operation asks for: a right, any of several, or nothing. */
 export type Asked = Right | readonly Right[] | null;
@@ -132,6 +134,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   resolvePlexMatch: "pipeline.control",
   resolveDecision: "pipeline.control",
   reopenDecision: "pipeline.control",
+  unresolveDecision: "pipeline.control",
   enqueueForResolution: "pipeline.control",
   dismissDecision: "pipeline.control",
   searchForDecision: "pipeline.control",
@@ -213,10 +216,23 @@ export const OWN_SCOPED: ReadonlySet<string> = new Set([
  *
  * @param parameters What the path template captured.
  * @param query The request's query.
- * @returns The title — a follow's key is read to its medium's title, and a journey's subject is its title here.
+ * @returns The title — a follow's key is read to its medium's title, and a journey's key to its acquisition's.
  */
 export function subjectOf(parameters: Record<string, string>, query: URLSearchParams): string {
   // A follow's address is its medium's key: the requesters are held by title.
   const keyed = parameters.followedId === undefined ? undefined : mediumOfKey(parameters.followedId)?.title;
-  return keyed ?? parameters.followedId ?? parameters.infoHash ?? query.get("title") ?? "";
+  return keyed ?? parameters.followedId ?? journeyTitle(parameters.journeyId) ?? parameters.infoHash
+    ?? query.get("title") ?? "";
+}
+
+/**
+ * The title a journey's key names (K4b-G1), a closed tunnel's as its acquisition's.
+ *
+ * @param journeyId The key the path captured, if it captured one.
+ * @returns The title, or undefined when there is no key or the layer never issued it.
+ */
+function journeyTitle(journeyId: string | undefined): string | undefined {
+  const key = journeyId === undefined ? null : keyOfJourney(journeyId);
+  if (key === null) return undefined;
+  return keyTitle(closedAcquisition(key) ?? key);
 }

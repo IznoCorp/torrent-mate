@@ -111,7 +111,8 @@ export type BlockDetails = {
 export function poseBlock(title: string, cause: string, details: BlockDetails = {}): void {
   forgetLadder(title);
   const at = rungIndex(BLOCK_RUNG[cause] ?? "arrived");
-  const ladder = ladderOf(title, { current: at, state: WAITING, reason: cause });
+  // THE CAUSE IS ONE OF THE CONTRACT'S TOKENS (K4b-G8): the named states pose the external ones alone.
+  const ladder = ladderOf(title, { current: at, state: WAITING, reason: cause as Rung["reason"] });
   const rung = ladder[at];
   rung.resumes = "auto";
   rung.blockedSince = Math.floor(Date.now() / 1000) - (details.minutesAgo ?? 0) * MINUTE;

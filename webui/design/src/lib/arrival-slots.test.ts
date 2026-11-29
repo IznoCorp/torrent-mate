@@ -18,7 +18,7 @@ import { inFlightCards, setAsideCards, todoCards } from "./arrival-slots";
 function card(title: string, state: string): QueueCard {
   return {
     title, secondaryLine: "", kind: "show", ids: null, poster: null,
-    ladder: [{ rung: "downloading", when: "", state }] as QueueCard["ladder"],
+    ladder: [{ rung: "downloading", at: null, state }] as QueueCard["ladder"],
   } as QueueCard;
 }
 

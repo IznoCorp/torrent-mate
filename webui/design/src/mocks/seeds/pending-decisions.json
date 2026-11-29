@@ -4,7 +4,7 @@
     "kind": "show",
     "title": "Lucky",
     "reason": "ambiguous",
-    "when": "15 juillet, 14 h 52",
+    "at": 1784119920,
     "candidates": [
       {
         "title": "Lucky!",
@@ -63,7 +63,7 @@
     "kind": "show",
     "title": "S.W.A.T.",
     "reason": "ambiguous",
-    "when": "hier, 22 h 51",
+    "at": 1786308660,
     "candidates": [
       {
         "title": "S.W.A.T. (2017)",
@@ -93,7 +93,7 @@
     "title": "Backrooms",
     "year": 2026,
     "reason": "below_threshold",
-    "when": "aujourd'hui, 06 h 16",
+    "at": 1786335360,
     "candidates": []
   }
 ]

@@ -46,12 +46,6 @@
       "description": "Le média rejoint son disque, et la médiathèque le voit."
     }
   ],
-  "triggers": {
-    "completion": "la fin d'un téléchargement",
-    "safety_net": "le filet de sécurité",
-    "scheduled": "le planificateur",
-    "manual": "vous"
-  },
   "last": {
     "uid": "2b598104",
     "when": "aujourd'hui à 07 h 08",

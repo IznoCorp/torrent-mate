@@ -10,8 +10,9 @@ WHAT IS READ, once the pick's undo window has closed and its send has left:
     1. the card has left « À traiter »;
     2. on « En cours », the card of the medium chosen stands PAST « identifié » —
        its rung word is one the ladder orders after it;
-    3. and it no longer says why it was stopped — the blocked card's reason is
-       not carried onto the card that goes on;
+    3. and it no longer says why it was stopped — the blocked card's reason (the
+       catalogue's words for `identity_pending`, read on « Lucky » before the
+       pick) is not carried onto the card that goes on;
     4. the decision it waited on is no longer pending — it is settled, with the
        candidate chosen;
     4b. its journey sheet's « identifié » carries the time the choice was made
@@ -53,8 +54,11 @@ CARDS = """() => [...document.querySelectorAll('#view [data-part="card"]')].map(
   text: card.textContent.replace(/\\s+/g, ' '),
   chips: [...card.querySelectorAll('[data-part="chip"]')].map((chip) => chip.textContent.trim())}))"""
 
-BLOCKED_REASON = next(card["reason"] for card in json.loads((SOURCE / "mocks/seeds/blocked.json").read_text(encoding="utf-8"))
-                      if card["title"] == "Lucky")
+# RE-AIMED (K4b-G2, ruled 2026-11-29): the card carries no sentence any more, so the seed's
+# sentence reaches no card and its absence proved nothing. The blocked card's cause is the
+# interface's own words for its rung's `identity_pending` token — read on « Lucky » BEFORE the
+# pick, so the hold is seen able to fall, then read absent from the card that goes on.
+BLOCKED_REASON = WORDS["surfaces"]["ladder"]["reasons"]["identity_pending"]
 
 # Re-read from the layer: no surface on « En cours » observes the decisions read.
 PENDING = """async () => {
@@ -89,6 +93,9 @@ async def main():
         page.on("pageerror", lambda error: errors.append(str(error)))
 
         await read_at(page, "acq-card-blocked", "() => true")
+        before = next((card for card in await page.evaluate(CARDS) if card["title"] == "Lucky"), None)
+        journal.check("« À traiter »: before the pick, « Lucky » says why it is stopped (the hold below can fall)",
+                      before is not None and BLOCKED_REASON in before["text"], str(before and before["text"][:160]))
         await page.evaluate("() => window.__screens.resolution('Lucky')")
         await page.wait_for_timeout(PANEL_IN + SETTLED)
         choice = await page.evaluate(PICK)

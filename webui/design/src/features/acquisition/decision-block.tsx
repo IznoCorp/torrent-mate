@@ -12,6 +12,7 @@
 // place. While a decision is PENDING nothing is drawn: the medium is an
 // « À traiter » card and its card opens the arbitration.
 import { useTranslation } from "react-i18next";
+import { dayStampOf } from "../../lib/clock";
 import { registerBlock } from "../../ui/panel/contract";
 import { actionButton, factsPanel, keyValueRow, ruleNote, sheetActions, sheetFacts, sectionHeading } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
@@ -82,7 +83,7 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
        : decision.choice
          ? t("surfaces.decision.byOperator", { via: viaLabel(decision.choice.via) })
          : t("surfaces.decision.byOperatorAlone")],
-    ["when", t("surfaces.decision.when"), decision.when],
+    ["when", t("surfaces.decision.when"), dayStampOf(decision.at)],
   ];
   return (
     <section data-part="decision" data-decision-id={decision.id} data-settled-by={decision.settledBy}>

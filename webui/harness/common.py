@@ -18,6 +18,7 @@ rather than holds about it. A model read in one script is a model the next one
 transcribes, and a transcription drifts.
 """
 
+import base64
 import json
 import os
 import pathlib
@@ -551,6 +552,59 @@ PANEL_OUT = 250  # the panel's exit AS THE STORE REPORTS IT, which is the only
 # +900 ms, so a wait that claimed the content had gone would
 # be claiming something no reading supports
 ACTED = 700  # an action tapped: the mutation, the refetch, the redraw
+
+# THE SERVED TIMES ARE EPOCHS AND THE INTERFACE WORDS THEM (K4b-G3), so a rule
+# that asserts a time words it the same way, in the page, from the page's own
+# catalogue — never a copy the seed used to carry. The day the mock layer freezes
+# names « aujourd'hui » and « hier »; every build the harness reads is frozen.
+_SCENARIO = ROOT / "design" / "src" / "mocks" / "scenario.ts"
+FROZEN_DAY = re.search(r'FROZEN_CLOCK = "(\d{4}-\d{2}-\d{2})"', _SCENARIO.read_text(encoding="utf-8")).group(1)
+
+# A decision's moment, as `lib/clock.ts`'s `dayStampOf` words it: an in-page
+# function of an epoch and the frozen day, for a rule's script to inline.
+DAY_STAMP_JS = """const dayStamp = (at, today) => {
+  const t = window.__i18n.t.bind(window.__i18n);
+  const two = (value) => String(value).padStart(2, '0');
+  const instant = new Date(at * 1000);
+  const dayOf = (date) => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+  const time = t('surfaces.clock.timeOfDay', {hour: two(instant.getHours()), minute: two(instant.getMinutes())});
+  const yesterday = new Date(`${today}T12:00:00Z`);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (dayOf(instant) === today) return t('surfaces.clock.today', {time});
+  if (dayOf(instant) === dayOf(yesterday)) return t('surfaces.clock.yesterday', {time});
+  const day = new Intl.DateTimeFormat(window.__i18n.language, {day: 'numeric', month: 'long'}).format(instant);
+  return t('surfaces.clock.stamp', {day, time});
+};"""
+
+
+def journey_id(key):
+    """The journey key the mock layer serves on an acquisition's card (K4b-G1).
+
+    `mocks/held-card.ts`'s `journeyIdOf`, in Python: the acquisition's key,
+    base64url without padding, behind the layer's mark. The server's is the
+    tunnel's id; a rule asking a journey verb asks it by this key, never a title.
+
+    Args:
+        key: The acquisition's key, « Silo|S03E07 » or a title.
+
+    Returns:
+        The opaque journey key.
+    """
+    encoded = base64.urlsafe_b64encode(key.encode("utf-8")).decode("ascii").rstrip("=")
+    return "tunnel-" + encoded
+
+
+def running_lead(words):
+    """The words every running rung's line begins with, whatever its duration.
+
+    Args:
+        words: The catalogue, `fr.json` parsed.
+
+    Returns:
+        The lead of « en cours depuis {{count}} min », before its count.
+    """
+    return words["surfaces"]["ladder"]["nowSince_other"].split("{{")[0]
+
 
 # A LAYER'S WAIT READ FROM THE PAGE, NOT TYPED BESIDE IT (B-276). A sheet, a
 # scrim, a drawer: what a rule waits for after opening or closing one is its

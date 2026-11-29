@@ -25,7 +25,7 @@ import json
 import pathlib
 import re
 
-from common import PANEL_IN, SETTLED, Journal, open_page, read_at, browser_channel, chrome_launch_args
+from common import PANEL_IN, SETTLED, Journal, open_page, read_at, browser_channel, chrome_launch_args, running_lead
 from playwright.async_api import async_playwright
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -86,17 +86,14 @@ async def main():
         journal.check("each part with the state its journey holds",
                       len(drawn) == len(parts) and all(row["tone"] == PIP[part["state"]] for row, part in zip(drawn, parts)),
                       str([(row["tone"], part["state"]) for row, part in zip(drawn, parts)]))
-        upcoming = LADDER.get("upcoming") or next(stage["when"] for stage in json.loads(
-            (SOURCE / "mocks/seeds/journey-stages.json").read_text(encoding="utf-8")) if stage["state"] == "pending" and stage["when"])
+        upcoming = LADDER["upcoming"]
         begun = [row for row, part in zip(drawn, parts) if part["state"] != "pending" and row.get("value") == upcoming]
         journal.check("a part begun never reads « not yet »", begun == [], str(begun))
         journal.check("the parts are not all at one state — each says its own",
                       len({part["state"] for part in parts}) > 1, str([part["state"] for part in parts]))
-        # 4. Each step and part says its state in words, read off the seed's own
-        # running rung for « en cours depuis ».
-        running = next(stage["when"] for stage in json.loads(
-            (SOURCE / "mocks/seeds/journey-stages.json").read_text(encoding="utf-8")) if stage["state"] == "now")
-        running_lead = re.split(r"\d", running)[0].strip()
+        # 4. Each step and part says its state in words, the interface wording the
+        # epochs served (K4b-G3): « en cours depuis » is the catalogue's lead.
+        running = running_lead(WORDS)
         steps = shelved.get("steps", [])
         lines = [(step_word(step["rung"]), step["state"]) for step in steps] + [
             (part_word(part["rung"]), part["state"]) for part in parts]
@@ -107,7 +104,7 @@ async def main():
             if state == "done":
                 return bool(re.search(r"\d{1,2} h \d{2}", value or ""))
             if state == "now":
-                return (value or "").startswith(running_lead)
+                return (value or "").startswith(running)
             return value == upcoming
 
         mute = [(name, state, by_name.get(name)) for name, state in lines if not says(state, by_name.get(name))]

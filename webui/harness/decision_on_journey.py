@@ -35,7 +35,8 @@ import asyncio
 import json
 import pathlib
 
-from common import Journal, open_page, read_at, browser_channel, chrome_launch_args, PANEL_IN, SETTLED
+from common import (Journal, open_page, read_at, browser_channel, chrome_launch_args, running_lead, DAY_STAMP_JS,
+                    FROZEN_DAY, PANEL_IN, SETTLED)
 from playwright.async_api import async_playwright
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -51,11 +52,12 @@ STATES = (
 
 IDENTIFIED = WORDS["surfaces"]["ladder"]["rungs"]["identified"]
 NO_TIME = "—"
-RUNNING = [stage["when"] for stage in json.loads((SOURCE / "mocks/seeds/journey-stages.json").read_text(encoding="utf-8"))
-           if stage["state"] == "now"]
+# A running rung's words, whatever its duration: « en cours depuis … » (K4b-G3).
+RUNNING = running_lead(WORDS)
 
 READ = """(subject) => {
   const IDENTIFIED = %s;
+  %s
   const sheet = document.querySelector('#sheet[data-open]');
   const block = sheet?.querySelector('[data-part="decision"]');
   const rows = {};
@@ -70,8 +72,9 @@ READ = """(subject) => {
           meta: sheet?.querySelector('[data-part="sheet/meta"]')?.textContent.trim() ?? '',
           identified: identified ? {tone: identified.querySelector('[data-part="status-dot"]')?.dataset.tone,
                                     value: identified.querySelectorAll(':scope > span')[1]?.textContent.trim()} : null,
-          settled: answer?.settled.find((one) => one.title === subject || one.choice?.title === subject) ?? null};
-}""" % json.dumps(IDENTIFIED)
+          settled: answer?.settled.find((one) => one.title === subject || one.choice?.title === subject) ?? null,
+          stamps: Object.fromEntries((answer?.settled ?? []).map((one) => [one.id, dayStamp(one.at, %s)]))};
+}""" % (json.dumps(IDENTIFIED), DAY_STAMP_JS, json.dumps(FROZEN_DAY))
 
 
 def count_words(count):
@@ -87,16 +90,17 @@ def count_words(count):
     return BLOCK[key].replace("{{count}}", str(count))
 
 
-def expected(decision):
+def expected(decision, when):
     """What the block must say for one settled decision, from its data alone.
 
     Args:
         decision: The settled decision, as the layer answered it.
+        when: Its moment, worded from its epoch as the interface words it.
 
     Returns:
         The rows keyed by their part.
     """
-    rows = {"count": count_words(len(decision["candidates"])), "when": decision["when"]}
+    rows = {"count": count_words(len(decision["candidates"])), "when": when}
     if decision["state"] == "resolved" and decision.get("choice"):
         choice = decision["choice"]
         rows["choice"] = f"{choice['title']} · {choice['provider'].upper()} {choice['id']}"
@@ -127,7 +131,7 @@ async def main():
                 journal.check(f"{state}: the layer holds a settled decision for « {subject} »", False)
                 continue
             authors.add(seen["settled"]["settledBy"])
-            wanted = expected(seen["settled"])
+            wanted = expected(seen["settled"], seen["stamps"][seen["settled"]["id"]])
             for part, words in wanted.items():
                 journal.check(f"{state}: « {part} » reads « {words} »", seen["rows"].get(part) == words,
                               repr(seen["rows"].get(part)))
@@ -135,7 +139,7 @@ async def main():
                           set(seen["rows"]) == set(wanted), str(sorted(seen["rows"])))
             rung = seen["identified"] or {}
             journal.check(f"{state}: « {IDENTIFIED} » drawn done, not with the running rung's words",
-                          rung.get("tone") == "success" and rung.get("value") not in RUNNING, str(rung))
+                          rung.get("tone") == "success" and not (rung.get("value") or "").startswith(RUNNING), str(rung))
             journal.check(f"{state}: « {IDENTIFIED} » done says so in words, never « {NO_TIME} »",
                           rung.get("value") not in (NO_TIME, None, ""), str(rung))
             journal.check(f"{state}: the sheet names the release of its own acquisition",
@@ -154,19 +158,20 @@ async def main():
         journal.check("a medium whose decision is pending draws no block",
                       pending["open"] and not pending["block"], str(pending["block"]))
 
-        waited = await page.evaluate("""async () => {
+        waited = await page.evaluate("""async (seededAts) => {
+          %s
           const pending = window.__queries.getQueryData(['/api/v1/decisions/']).pending.find((one) => one.folder === 'Lucky');
           const kept = pending.candidates[0];
           await fetch('/api/v1/decisions/Lucky/resolve', {method: 'POST', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({provider: kept.provider, providerId: kept.id})});
           await window.__queries.refetchQueries({queryKey: ['/api/v1/decisions/']});
           window.__panel.close(); window.__panel.produce('journey', 'Lucky');
-          return {when: pending.when};
-        }""")
+          return {when: dayStamp(pending.at, %s), seeded: seededAts.map((at) => dayStamp(at, %s))};
+        }""" % (DAY_STAMP_JS, json.dumps(FROZEN_DAY), json.dumps(FROZEN_DAY)), [decision["at"] for decision in json.loads(
+            (SOURCE / "mocks/seeds/settled-decisions.json").read_text(encoding="utf-8"))])
         await page.wait_for_timeout(PANEL_IN + SETTLED)
         chosen = await page.evaluate(READ, "Lucky")
-        seeded = {decision["when"] for decision in json.loads(
-            (SOURCE / "mocks/seeds/settled-decisions.json").read_text(encoding="utf-8"))}
+        seeded = set(waited["seeded"])
         journal.check("a decision settled now reads now, never the pending decision's creation",
                       chosen["block"] and chosen["rows"].get("when") not in {waited["when"], "", None} | seeded,
                       f"block {chosen['rows'].get('when')!r}, pending since {waited['when']!r}")
