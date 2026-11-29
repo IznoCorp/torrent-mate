@@ -1735,12 +1735,14 @@
       "subStep": "· · {{name}}",
       "doneUntimed": "fait",
       "nowUntimed": "en cours",
+      "nowSince": "en cours depuis {{moment}}",
+      "upcoming": "à venir",
       "toConfirm": "{{rung}} — à confirmer",
       "closed": "clos",
       "ratioWithoutThreshold": "Différé : le ratio sur {{tracker}} est trop bas, et ce tracker n'a aucun seuil réglé.",
       "reasons": {
         "queued": "En file — ce passage attend que la maintenance en cours se termine.",
-        "confirmation": "Le match Plex attend votre confirmation.",
+        "plex_match": "Le match Plex attend votre confirmation.",
         "ratio_below_threshold": "Différé : le ratio sur {{tracker}} est sous son seuil de {{minimum}}.",
         "insufficient_space": "Différé : pas assez d'espace sur le disque de staging pour le recevoir.",
         "content_missing": "Différé : le disque où qBittorrent l'a téléchargé n'est pas lisible.",
@@ -1748,7 +1750,9 @@
         "tracker_unreachable": "{{tracker}} ne répond pas : le torrent ne peut pas être récupéré.",
         "provider_unreachable": "{{provider}} ne répond pas : l'identification attend.",
         "plex_unreachable": "Plex ne répond pas : le match ne peut pas être vérifié.",
-        "client_unreachable": "qBittorrent ne répond pas : le téléchargement n'est plus suivi."
+        "client_unreachable": "qBittorrent ne répond pas : le téléchargement n'est plus suivi.",
+        "identity_pending": "L'identification attend votre choix : le scrape ne peut pas décider seul.",
+        "step_error": "Une étape a échoué : seule une relance ou un abandon la débloque."
       },
       "lifts": {
         "ratio_below_threshold": "Il repart seul dès que ce ratio dépasse {{minimum}}.",
@@ -1776,7 +1780,8 @@
     },
     "clock": {
       "timeOfDay": "{{hour}} h {{minute}}",
-      "dayAndTime": "le {{day}} à {{time}}"
+      "dayAndTime": "le {{day}} à {{time}}",
+      "stamp": "{{day}}, {{time}}"
     },
     "season": {
       "offCatalogue": "hors catalogue ({{count}})"

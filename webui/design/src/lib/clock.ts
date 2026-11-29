@@ -58,7 +58,10 @@ export function today(): string {
 export function timeOfDay(epoch: number): string {
   const instant = new Date(epoch * 1000);
   const two = (value: number) => String(value).padStart(2, "0");
-  return i18next.t("surfaces.clock.timeOfDay", { hour: two(instant.getHours()), minute: two(instant.getMinutes()) });
+  return i18next.t("surfaces.clock.timeOfDay", {
+    hour: two(instant.getHours()),
+    minute: two(instant.getMinutes()),
+  });
 }
 
 /**
@@ -78,8 +81,14 @@ export function timeOfDay(epoch: number): string {
 export function momentOf(epoch: number, now: Date = new Date()): string {
   const instant = new Date(epoch * 1000);
   if (instant.toDateString() === now.toDateString()) return timeOfDay(epoch);
-  const date = new Intl.DateTimeFormat(i18next.language, { day: "numeric", month: "long" }).format(instant);
-  return i18next.t("surfaces.clock.dayAndTime", { day: date, time: timeOfDay(epoch) });
+  const date = new Intl.DateTimeFormat(i18next.language, {
+    day: "numeric",
+    month: "long",
+  }).format(instant);
+  return i18next.t("surfaces.clock.dayAndTime", {
+    day: date,
+    time: timeOfDay(epoch),
+  });
 }
 
 /**
@@ -93,7 +102,38 @@ export function momentOf(epoch: number, now: Date = new Date()): string {
  * @returns The day in the interface's language.
  */
 export function dayOf(epochSeconds: number): string {
-  return new Intl.DateTimeFormat(i18next.language, { day: "numeric", month: "long" }).format(
-    new Date(epochSeconds * 1000),
-  );
+  return new Intl.DateTimeFormat(i18next.language, {
+    day: "numeric",
+    month: "long",
+  }).format(new Date(epochSeconds * 1000));
+}
+
+/**
+ * A moment as a ladder line and a decision say it: the day, then the time — « 10 août, 01 h 12 ».
+ *
+ * The one wording of a rung passed and of a decision filed or settled, read off the epoch the
+ * server serves, never off a string it pre-formatted (K4b-G3).
+ *
+ * @param epochSeconds The moment, Unix-epoch seconds.
+ * @returns The day and the time in the interface's language.
+ */
+export function stampOf(epochSeconds: number): string {
+  return i18next.t("surfaces.clock.stamp", {
+    day: dayOf(epochSeconds),
+    time: timeOfDay(epochSeconds),
+  });
+}
+
+// Noon, in hours: a bare day read at noon UTC is the same day in every zone the interface runs in.
+const NOON_UTC = 12;
+
+/**
+ * The instant a bare day stands for, as the layer and an optimistic write date a day with it.
+ *
+ * @param date The day, `YYYY-MM-DD`.
+ * @returns Its noon UTC, epoch seconds.
+ */
+export function epochOfDay(date: string): number {
+  const [year, month, day] = date.split("-").map(Number);
+  return Date.UTC(year, month - 1, day, NOON_UTC) / 1000;
 }

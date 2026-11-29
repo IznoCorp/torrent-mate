@@ -19,7 +19,7 @@ type Card = Record<string, any>;
 type Rung = Record<string, any>;
 
 const SCHEMAS = (contract as any).components.schemas;
-const WORLDS = [{}, { scenario: "loaded" }];
+const WORLDS: Record<string, string>[] = [{}, { scenario: "loaded" }];
 const QUEUE_BUCKETS = ["takeable", "blocked", "inFlight", "arrivals"];
 const STAGING_BUCKETS = ["stuck", "moving", "settled"];
 

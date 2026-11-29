@@ -678,7 +678,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/acquisition/journeys/{infoHash}": {
+    "/acquisition/journeys/{journeyId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -695,7 +695,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/acquisition/journeys/{infoHash}/requeue": {
+    "/acquisition/journeys/{journeyId}/requeue": {
         parameters: {
             query?: never;
             header?: never;
@@ -712,7 +712,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/acquisition/journeys/{infoHash}/rescrape": {
+    "/acquisition/journeys/{journeyId}/rescrape": {
         parameters: {
             query?: never;
             header?: never;
@@ -883,7 +883,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Pause the run */
+        /**
+         * Pause the pipeline: no tunnel admitted, the running ones stop at their next rung
+         * @description Under tunnels (K4b, O-6 A) the pause is the supervisor's sentinel: no new tunnel is admitted, and every running tunnel stops at its next rung boundary — never mid-step — until `resumePipeline`.
+         */
         post: operations["pausePipeline"];
         delete?: never;
         options?: never;
@@ -900,7 +903,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Resume the run */
+        /** Resume the pipeline: tunnels admitted again, the paused ones continue */
         post: operations["resumePipeline"];
         delete?: never;
         options?: never;
@@ -917,7 +920,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Stop the run */
+        /**
+         * Stop every running tunnel and pipeline worker
+         * @description Under tunnels (K4b, O-6 A) the pipeline is N tunnels, not one run: every running tunnel and every pipeline-lane worker is stopped; each tunnel stopped stands `step_error` on the rung it was on, resumable by `requeueJourney`. A tunnel queued, not yet admitted, is left queued.
+         */
         post: operations["killPipeline"];
         delete?: never;
         options?: never;
@@ -1382,7 +1388,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/acquisition/journeys/{infoHash}/plex-match": {
+    "/acquisition/journeys/{journeyId}/plex-match": {
         parameters: {
             query?: never;
             header?: never;
@@ -1402,7 +1408,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/acquisition/journeys/{infoHash}/closure/seen": {
+    "/acquisition/journeys/{journeyId}/closure/seen": {
         parameters: {
             query?: never;
             header?: never;
@@ -1413,7 +1419,7 @@ export interface paths {
         put?: never;
         /**
          * Mark one closed tunnel seen, for the caller — the seen mark stored per account (BK5); the engine closes the tunnel itself, its medium vanished (BK3) or a later choice in place (BK4)
-         * @description « Marquer comme vu » in a closure card's panel (Q8, Q9; maquette-blocked § 1.5, § 1.6, DECIDED 2): the account has read why the tunnel closed — its medium vanished, or a later-chosen release is in place. The queue stops answering `closure` on that acquisition for THAT account, everywhere and for good: a reload does not bring it back. Idempotent: a closure already seen answers the same. A DEMAND (BK5): the engine stores the seen mark per account; it closes the tunnel itself (BK3, BK4).
+         * @description « Marquer comme vu » in a closure card's panel (Q8, Q9; maquette-blocked § 1.5, § 1.6, DECIDED 2): the account has read why the tunnel closed — its medium vanished, or a later-chosen release is in place. The queue stops answering `closure` on that acquisition for THAT account, everywhere and for good: a reload does not bring it back. Idempotent: a closure already seen answers the same. A session write (K4b-G11): any signed-in account marks its own seen, no right asked; the read-only instance refuses it by its own server. A DEMAND (BK5): the engine stores the seen mark per account; it closes the tunnel itself (BK3, BK4).
          */
         post: operations["dismissClosure"];
         delete?: never;
@@ -1581,6 +1587,26 @@ export interface paths {
          * @description « Corriger » on a decision the operator settled — in Acquisition or on a shelved medium (L24 OPEN 7 = A, OPEN 8 = A). DEMAND: the engine has no operation that re-opens a settled decision, nor one that re-identifies a shelved medium against candidates.
          */
         post: operations["reopenDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/decisions/{decisionId}/unresolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo a resolve: the decision waits again, with the candidates it offered
+         * @description « Annuler » on a candidate just picked — the resolve's inverse, « remettre en attente » (DOIT-7, arch § 9, B-393): the settled decision goes back among the pending ones with the candidates it offered, its tunnel back to `identity_pending`. Possible until the resumed tunnel starts its scrape (O-14, the recommended window while the operator's ruling is open); after it, the decision is corrected by `reopenDecision` (« Corriger »). A decision no resolve settled, or one past the window, is refused 409.
+         */
+        post: operations["unresolveDecision"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1882,27 +1908,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        Chip: {
-            /** @description INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n. */
-            tone: string;
-            /** @description INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n. */
-            text: string;
-        };
-        /** @description The five pipeline positions a card has reached: 0 not yet, 1 done, or a string naming the state it is stopped in. */
-        PipelineStrip: (number | string)[];
         QueueCard: {
+            /** @description the JOURNEY this card stands for — the tunnel's opaque id (O-1 A), the key `readJourney`, `requeueJourney`, `rescrapeJourney`, `resolvePlexMatch` and `dismissClosure` are addressed by. An acquisition's journey is its current tunnel; null while no tunnel carries it yet (searching, no release, downloading), and then its card's own `ladder` is its journey. Opaque: the interface reads it off the card and never composes it (K4b-G1) */
+            journeyId: string | null;
             title: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            secondaryLine: string;
+            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. Optional (K4b-G2): a server that sends no line leaves the card's subtitle empty. */
+            secondaryLine?: string;
             /**
              * @description whether the medium is a film or a series — carried by the card, so a panel opened from it never loses it (B-612)
              * @enum {string}
              */
             kind: "movie" | "show";
-            /** @description why this card is where it is, in full prose. CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            reason?: string;
-            chip?: components["schemas"]["Chip"];
-            strip?: components["schemas"]["PipelineStrip"];
             /** @description no poster is known for it, so the placeholder is what says so — never a truncating sentence */
             withoutPoster?: boolean;
             /** @description the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it */
@@ -1928,7 +1944,7 @@ export interface components {
             season?: number | null;
             /** @description the episode this acquisition is of, 1-based — null for a film and for a whole season. Read off the engine's wanted row, never off the line: demand SR1. */
             episode?: number | null;
-            /** @description the acquisition that COVERS this one — a whole season's, while it runs — named by its title and its season (« Silo|S03 »), the key the interface composes from `title`, `season` and `episode`; null when nothing covers it. The engine holds it as the wanted row's `absorbed_by` and does not serve it yet: demand SR1. The interface reads it as is and compares no label. */
+            /** @description the acquisition that COVERS this one — a whole season's, while it runs — named by ITS card's `journeyId` (K4b-G4), never by a title; null when nothing covers it. The engine holds it as the wanted row's `absorbed_by` (demand SR1). The interface finds the covering card by that key and compares no label. */
             absorbedBy?: string | null;
             /**
              * @description who launched the acquisition: `manual` a person's ask, `automatic` the engine's own rule (the season detection, R4); null when it is not known, and then nothing is drawn. The engine records no such column yet: demand SR5.
@@ -2177,10 +2193,6 @@ export interface components {
         };
         Pipeline: {
             steps: components["schemas"]["PipelineStep"][];
-            /** @description what each trigger token is called, in French. It is the same shape as every label map the register classifies `interface`, and it is carried here because the fixture carries it inside the pipeline. INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n. */
-            triggers: {
-                [key: string]: string;
-            };
             last: components["schemas"]["PipelineRunSummary"];
             /** @description whether the automatic trigger opens runs on its own. The layer PROJECTS it from the one field `setWatcher` writes, which the locks read also projects as `sentinels.watcherPaused` — one fact, two readers (§13). Not in the seed: it is store state, not a fixture */
             watcherEnabled?: boolean;
@@ -2312,12 +2324,16 @@ export interface components {
         PendingDecision: {
             /** @description the staging folder awaiting arbitration */
             folder: string;
-            kind: string;
+            /**
+             * @description whether the folder is a film or a series, in `QueueCard.kind`'s own two tokens (K4b-G7, arch § 13); the engine's `tvshow` is answered `show`
+             * @enum {string}
+             */
+            kind: "movie" | "show";
             title: string;
-            /** @description why the scrape could not decide alone, as a TOKEN. The engine keys its French wording by it (`REASON_LABEL`, classified `interface`) — unlike `QueueCard.reason`, which is a whole sentence. */
+            /** @description why the scrape could not decide alone, as a TOKEN. The engine keys its French wording by it (`REASON_LABEL`, classified `interface`). */
             reason: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            when: string;
+            /** @description when the decision was filed — epoch seconds; the interface words it (K4b-G3) */
+            at: number;
             candidates: components["schemas"]["DecisionCandidate"][];
             /** @description the year, where the folder names one */
             year?: number | null;
@@ -2328,13 +2344,17 @@ export interface components {
             /** @description the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` address it — what « Corriger » re-opens */
             id: string;
             folder: string;
-            kind: string;
+            /**
+             * @description whether the folder is a film or a series, in `QueueCard.kind`'s own two tokens (K4b-G7, arch § 13); the engine's `tvshow` is answered `show`
+             * @enum {string}
+             */
+            kind: "movie" | "show";
             title: string;
-            /** @description why the scrape could not decide alone, as a TOKEN. The engine keys its French wording by it (`REASON_LABEL`, classified `interface`) — unlike `QueueCard.reason`, which is a whole sentence. */
+            /** @description why the scrape could not decide alone, as a TOKEN. The engine keys its French wording by it (`REASON_LABEL`, classified `interface`). */
             reason: string;
             state: components["schemas"]["DecisionState"];
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            when: string;
+            /** @description when the decision was settled — epoch seconds; the interface words it (K4b-G3) */
+            at: number;
             year?: number;
             choice?: components["schemas"]["DecisionChoice"];
             /** @description the candidates the decision offered, as it offered them (the engine's `candidates_json`) — how many it was settled among, and what « Corriger » offers again */
@@ -2413,7 +2433,7 @@ export interface components {
             /** @description the held episode numbers of this season ABOVE what the catalogue lists (`episodes`), ascending; empty when the library holds nothing beyond it — what the row's line « hors catalogue (n) » counts, without judgement, the fraction staying on what aired (maquette-blocked § 1.10, B-475 = B). A DEMAND (BK7): the backend reads the held numbers and does not serve those off the catalogue */
             offCatalogue: number[];
         };
-        /** @description ONE RUNG OF A MEDIUM'S LADDER, from the wish to Plex (ruling 4; eight rungs, OPEN 4 ruled B). The card's strip and the journey sheet read the same list; « rangé » carries the three pipeline steps it merges as `steps`. « enrichi » carries, in turn, the three things the enrichment fetched as its own `steps`: the metadata, the posters, the trailer (L24 OPEN 5 = B). */
+        /** @description ONE RUNG OF A MEDIUM'S LADDER, from the wish to Plex (ruling 4; eight rungs, OPEN 4 ruled B). The card and the journey sheet read the same list; « rangé » carries the three pipeline steps it merges as `steps`. « enrichi » carries, in turn, the three things the enrichment fetched as its own `steps`: the metadata, the posters, the trailer (L24 OPEN 5 = B). */
         JourneyStage: {
             /**
              * @description which rung, as a token — its name is the interface's
@@ -2425,10 +2445,10 @@ export interface components {
              * @enum {string}
              */
             state: "done" | "now" | "waiting" | "blocked" | "aside" | "skipped" | "pending";
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            when: string;
-            /** @description why the rung is blocked or waiting, as a token, when it is — the engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); and the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` */
-            reason?: string;
+            /** @description when the rung was passed — or, for the rung in motion, since when it runs; for a rung set aside, when he set it aside — epoch seconds. Null on a rung not reached, never lived, or that nothing recorded; the interface words every case (K4b-G3) */
+            at?: number | null;
+            /** @description why the rung is stopped or waits, when it is */
+            reason?: components["schemas"]["BlockReason"];
             /** @description for a ratio deferral, the tracker whose ratio is under its own threshold. A DEMAND: `classify_deferrals` (personalscraper/ingest/deferral.py) answers the cause alone */
             tracker?: string | null;
             /** @description for a ratio deferral, THAT tracker's own threshold (its economy block's `min_ratio`). A DEMAND: the engine defers on the global `ingest.min_ratio` (deferral.py:73); the next version reads the tracker's own, which is what the interface names */
@@ -2451,6 +2471,11 @@ export interface components {
             /** @description the pipeline steps this rung merges, in order — carried by « rangé » alone */
             steps?: components["schemas"]["JourneyStage"][];
         };
+        /**
+         * @description WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null).
+         * @enum {string}
+         */
+        BlockReason: "ratio_below_threshold" | "insufficient_space" | "content_missing" | "library_full" | "tracker_unreachable" | "provider_unreachable" | "plex_unreachable" | "client_unreachable" | "identity_pending" | "plex_match" | "step_error" | "queued";
         Problem: {
             status: number;
             /** @description what went wrong, in one English line, for logs — never shown */
@@ -3146,7 +3171,7 @@ export interface components {
         /** @description A BLOCK THE ENGINE LIFTED on one rung (Q7, maquette-blocked § 1.4): its cause, when it stopped, when it resumed. A DEMAND (BK2) */
         LiftedBlock: {
             /** @description the cause's token, as the rung carried it while stopped */
-            reason: string;
+            reason: components["schemas"]["BlockReason"];
             /** @description when the rung stopped, epoch seconds */
             since: number;
             /** @description when the engine saw the cause lifted and the rung resumed, epoch seconds */
@@ -4720,7 +4745,7 @@ export interface operations {
     readAcquisitionQueue: {
         parameters: {
             query?: {
-                /** @description which body of data to answer with. `real` is the operator's system as it stands — calm, and what makes a REST state judgeable at all; `loaded` is a dense one, for judging density and scrolling. The prototype has always carried both, and an interface that could only ever be busy would never show its rest states. */
+                /** @description THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds. In the maquette it picks the body of data to answer with: `real` is the operator's system as it stands — calm, and what makes a REST state judgeable at all; `loaded` is a dense one, for judging density and scrolling. */
                 scenario?: "real" | "loaded";
             };
             header?: never;
@@ -4751,8 +4776,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description the torrent */
-                infoHash: string;
+                /** @description the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey */
+                journeyId: string;
             };
             cookie?: never;
         };
@@ -4783,8 +4808,8 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description the journey. The interface knows it by the medium's TITLE */
-                infoHash: string;
+                /** @description the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey */
+                journeyId: string;
             };
             cookie?: never;
         };
@@ -4821,8 +4846,8 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description the journey. The interface knows it by the medium's TITLE */
-                infoHash: string;
+                /** @description the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey */
+                journeyId: string;
             };
             cookie?: never;
         };
@@ -4887,7 +4912,7 @@ export interface operations {
     readStaging: {
         parameters: {
             query?: {
-                /** @description which body of data to answer with. `real` is the operator's system as it stands — calm, and what makes a REST state judgeable at all; `loaded` is a dense one, for judging density and scrolling. The prototype has always carried both, and an interface that could only ever be busy would never show its rest states. */
+                /** @description THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds. In the maquette it picks the body of data to answer with: `real` is the operator's system as it stands — calm, and what makes a REST state judgeable at all; `loaded` is a dense one, for judging density and scrolling. */
                 scenario?: "real" | "loaded";
             };
             header?: never;
@@ -6129,8 +6154,8 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description the medium */
-                infoHash: string;
+                /** @description the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey */
+                journeyId: string;
             };
             cookie?: never;
         };
@@ -6177,8 +6202,8 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description the closed acquisition. The interface knows it by its key — the title, then the season or the episode it is of */
-                infoHash: string;
+                /** @description the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey */
+                journeyId: string;
             };
             cookie?: never;
         };
@@ -6504,6 +6529,40 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    unresolveDecision: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the settled decision, as `SettledDecision.id` names it */
+                decisionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the decision waits again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];

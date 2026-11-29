@@ -6,7 +6,7 @@
     "title": "The Odyssey",
     "reason": "ambiguous",
     "state": "superseded",
-    "when": "6 août, 09 h 24",
+    "at": 1786001040,
     "year": 2026,
     "candidates": [
       {
@@ -49,7 +49,7 @@
     "title": "The Bombing of Pan Am S01E03",
     "reason": "below_threshold",
     "state": "resolved",
-    "when": "4 août, 12 h 37",
+    "at": 1785839820,
     "choice": {
       "title": "The Bombing of Pan Am S01E03",
       "provider": "tvdb",
@@ -88,7 +88,7 @@
     "title": "Star Trek",
     "reason": "mid_band",
     "state": "superseded",
-    "when": "30 juillet, 15 h 42",
+    "at": 1785418920,
     "candidates": [
       {
         "title": "Star Trek",
@@ -140,7 +140,7 @@
     "title": "The Hawk",
     "reason": "ambiguous",
     "state": "resolved",
-    "when": "22 juillet, 22 h 11",
+    "at": 1784751060,
     "choice": {
       "title": "The Hawk",
       "provider": "tvdb",
@@ -189,7 +189,7 @@
     "title": "Lucky",
     "reason": "ambiguous",
     "state": "resolved",
-    "when": "15 juillet, 14 h 55",
+    "at": 1784120100,
     "choice": {
       "title": "Lucky (2026)",
       "provider": "tvdb",
@@ -258,7 +258,7 @@
     "title": "Top Chef Le Concours Parallele",
     "reason": "mid_band",
     "state": "resolved",
-    "when": "13 juillet, 18 h 44",
+    "at": 1783961040,
     "year": 2026,
     "choice": {
       "title": "Top Chef Le Concours Parallele",
@@ -298,7 +298,7 @@
     "title": "Ferrari Tsamere Lecaplain La tournee du Trio",
     "reason": "manual",
     "state": "resolved",
-    "when": "13 juillet, 18 h 44",
+    "at": 1783961040,
     "year": 2025,
     "choice": {
       "title": "Ferrari, Tsamere, Lecaplain : La Tournée du Trio",
@@ -328,7 +328,7 @@
     "title": "Aymeric Lompret et Pierre Emmanuel Barre Woke me up",
     "reason": "manual",
     "state": "resolved",
-    "when": "13 juillet, 18 h 44",
+    "at": 1783961040,
     "year": 2026,
     "choice": {
       "title": "Aymeric Lompret et Pierre Emmanuel Barre Woke me up",
@@ -358,7 +358,7 @@
     "title": "Obsession",
     "reason": "manual",
     "state": "resolved",
-    "when": "13 juillet, 16 h 46",
+    "at": 1783953960,
     "year": 2026,
     "choice": {
       "title": "Obsession",
@@ -398,7 +398,7 @@
     "title": "Remarkably Bright Creatures",
     "reason": "manual",
     "state": "resolved",
-    "when": "13 juillet, 16 h 05",
+    "at": 1783951500,
     "year": 2026,
     "choice": {
       "title": "Remarkably Bright Creatures",
@@ -448,7 +448,7 @@
     "title": "President Curtis",
     "reason": "ambiguous",
     "state": "resolved",
-    "when": "12 juillet, 21 h 10",
+    "at": 1783883400,
     "year": 2026,
     "choice": {
       "title": "President Curtis",
@@ -498,7 +498,7 @@
     "title": "Furious",
     "reason": "confident",
     "state": "resolved",
-    "when": "12 juillet, 09 h 32",
+    "at": 1783841520,
     "year": 2026,
     "choice": {
       "title": "Furious",
@@ -528,7 +528,7 @@
     "title": "The Alabama Solution",
     "reason": "below_threshold",
     "state": "dismissed",
-    "when": "11 juillet, 18 h 05",
+    "at": 1783785900,
     "candidates": [
       {
         "title": "The Alabama Solution",

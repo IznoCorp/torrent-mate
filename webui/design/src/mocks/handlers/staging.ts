@@ -6,15 +6,17 @@ import { mockState } from "../state";
 import { FROM_BLOCKED, SOURCE_LISTS, arrivedOnly, copiesOf, takeOutOfStaging } from "./staged-folders";
 import { scenario } from "../scenario";
 import { refused, type MockRequest, type MockRoute } from "../router";
-import { confirmInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, type Origin, type Position } from "./ladder";
+import { confirmInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, withCause, type Origin, type Position } from "./ladder";
 import { accountName } from "../account";
 import { backToSearch } from "./follow-errors";
 import { continueMedia } from "./continued";
 import { acquisitionKey } from "../../lib/arrival-slots";
-import { dayOf } from "../../lib/clock";
+import { epochOfDay } from "../../lib/clock";
 import type { components } from "../../contract/types";
+import { NO_JOURNEY, keyOfJourney, onTheWire, type HeldCard } from "../held-card";
 
-type QueueCard = components["schemas"]["QueueCard"];
+/** A card as the layer holds it, before the wire (K4b-G1, G2). */
+type QueueCard = HeldCard;
 type HeldState = ReturnType<typeof mockState>;
 
 // The dense body of data, asked for by name. The engine has always carried two
@@ -41,8 +43,8 @@ const WAITING = "waiting";
 const STUCK_AT: Position = { current: rungIndex("identified"), state: BLOCKED };
 const SETTLED_AT: Position = { current: rungIndex("verified"), state: PENDING };
 // A settled folder whose Plex match waits for the operator: blocked there.
-// Its word says it waits for his answer (ruling 30), never a done-looking rung.
-const TO_CONFIRM = "confirmation";
+// Its word says it waits for his answer (ruling 30), never a done-looking rung — the contract's token (K4b-G8).
+const TO_CONFIRM: NonNullable<Position["reason"]> = "plex_match";
 const MATCH_TO_CONFIRM: Position = { current: rungIndex("verified"), state: BLOCKED, reason: TO_CONFIRM };
 // The rung state of a folder the operator set aside: the contract's own token.
 const ASIDE = "aside";
@@ -76,7 +78,7 @@ function served(card: QueueCard): QueueCard {
 }
 // The pipeline's state while a maintenance run holds the lock, and the reason
 // a card moving through it then gives — both the contract's own tokens.
-const MAINTENANCE_HOLDS = "queued";
+const MAINTENANCE_HOLDS: NonNullable<Position["reason"]> = "queued";
 
 // The staging area's quarantine, the backend's own directory name.
 const QUARANTINE_FOLDER = "_quarantine";
@@ -153,7 +155,7 @@ export function originOf(card: QueueCard, direct: boolean): { requester?: QueueC
   if (card.droppedByHand) return { origin: { from: "arrived" } };
   const follow = mockState().follows.find((one) => sameMedium(card, one.ids));
   if (follow !== undefined) {
-    return { requester: { name: accountName(), via: ASKED_BY_FOLLOW }, origin: { asked: dayOf(follow.addedAt) } };
+    return { requester: { name: accountName(), via: ASKED_BY_FOLLOW }, origin: { asked: follow.addedAt } };
   }
   return direct ? { requester: { name: accountName(), via: DIRECT_ADD }, origin: { direct: true } } : { origin: {} };
 }
@@ -211,8 +213,10 @@ export function arrivalsOf(dense: boolean): QueueCard[] {
   // is resolved by that decision, whatever step it stopped at.
   const namedByDecision = new Set(state.pendingDecisions.map((decision) => decision.folder));
   const inStaging = lists.flatMap(([cards, at]) => cards.map(served).map(({ strip, failedStep, ...stopped }) => {
-    const card = failedStep === undefined || namedByDecision.has(stopped.title) ? stopped : { ...stopped, failedStep };
-    const position = at({ ...card, strip });
+    const step = failedStep === undefined || namedByDecision.has(stopped.title) ? undefined : failedStep;
+    const card = step === undefined ? stopped : { ...stopped, failedStep: step };
+    // A STOPPED RUNG SAYS ITS CAUSE AS A TOKEN (K4b-G8): its failed step, else the identity it waits on.
+    const position = withCause(at({ ...card, strip }), step);
     const { requester, origin } = originOf(card, true);
     const asked = requester === undefined ? card : { ...card, requester };
     return position === undefined ? asked
@@ -245,7 +249,7 @@ export function setAside(title: string): boolean {
     const position = (list === FROM_BLOCKED ? stripPosition(found.strip) : undefined) ?? STUCK_AT;
     const ladder = ladderOf(title, position);
     const standing = position.current;
-    ladder[standing] = { rung: ladder[standing].rung, state: ASIDE, when: scenario().now };
+    ladder[standing] = { rung: ladder[standing].rung, state: ASIDE, at: epochOfDay(scenario().now) };
     return true;
   }
   return false;
@@ -279,12 +283,17 @@ export function stagingRoutes(): MockRoute[] {
       // screen that no run produced.
       if (request.query.get("scenario") === LOADED) {
         return {
-          stuck: state.stuckLoaded,
-          moving: arrivedOnly(state.moving),
-          settled: state.settledLoaded.map(served),
+          stuck: state.stuckLoaded.map(onTheWire),
+          moving: arrivedOnly(state.moving).map(onTheWire),
+          settled: state.settledLoaded.map(served).map(onTheWire),
         };
       }
-      return { stuck: state.stuck, moving: state.movingReel, settled: state.settled.map(served) };
+      // ON THE WIRE, each card carries its journey's key and its facts, never the seed's copy (K4b-G1, G2).
+      return {
+        stuck: state.stuck.map(onTheWire),
+        moving: state.movingReel.map(onTheWire),
+        settled: state.settled.map(served).map(onTheWire),
+      };
     }),
     route(
       "continueStagedMedia",
@@ -323,13 +332,15 @@ export function stagingRoutes(): MockRoute[] {
     route(
       "resolvePlexMatch",
       POST,
-      "/acquisition/journeys/{infoHash}/plex-match",
+      "/acquisition/journeys/{journeyId}/plex-match",
       (request) => {
         // THE ANSWER MOVES THE CARD: confirmed or corrected, the match no
         // longer waits for the operator, so the card leaves « À traiter » and
         // its ladder is laid again from where it now stands.
         const state = mockState();
-        const asked = request.parameters.infoHash;
+        // BY THE KEY ITS CARD SERVED (K4b-G1), never by a title.
+        const asked = keyOfJourney(request.parameters.journeyId);
+        if (asked === null) return refused(400, NO_JOURNEY, "request.invalid");
         const outcome = text(request.body, "outcome");
         // A CORRECTION NAMES THE RIGHT IDENTITY, or it corrects nothing.
         const identity = (request.body as { identity?: { title?: unknown } } | undefined)?.identity;
@@ -337,7 +348,7 @@ export function stagingRoutes(): MockRoute[] {
           return refused(400, WITHOUT_IDENTITY);
         }
         for (const list of SETTLED_LISTS) {
-          const found = state[list].find((card) => card.title === asked && card.plexMatch !== undefined);
+          const found = state[list].find((card) => acquisitionKey(card) === asked && card.plexMatch !== undefined);
           if (found === undefined) continue;
           // « CORRIGER » ASKS PLEX TO MATCH IT TO WHAT WE HOLD: the card
           // waits in « À traiter » until the corrected match is checked, its

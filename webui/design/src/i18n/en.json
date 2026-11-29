@@ -1735,12 +1735,14 @@
       "subStep": "· · {{name}}",
       "doneUntimed": "done",
       "nowUntimed": "in progress",
+      "nowSince": "in progress since {{moment}}",
+      "upcoming": "upcoming",
       "toConfirm": "{{rung}} — to confirm",
       "closed": "closed",
       "ratioWithoutThreshold": "Deferred: the ratio on {{tracker}} is too low, and this tracker has no threshold set.",
       "reasons": {
         "queued": "Queued — this pass waits for the maintenance in progress to finish.",
-        "confirmation": "The Plex match is waiting for your confirmation.",
+        "plex_match": "The Plex match is waiting for your confirmation.",
         "ratio_below_threshold": "Deferred: the ratio on {{tracker}} is below its {{minimum}} threshold.",
         "insufficient_space": "Deferred: not enough space on the staging disk to receive it.",
         "content_missing": "Deferred: the disk where qBittorrent downloaded it is not readable.",
@@ -1748,7 +1750,9 @@
         "tracker_unreachable": "{{tracker}} is not answering: the torrent cannot be retrieved.",
         "provider_unreachable": "{{provider}} is not answering: identification is waiting.",
         "plex_unreachable": "Plex is not answering: the match cannot be verified.",
-        "client_unreachable": "qBittorrent is not answering: the download is no longer tracked."
+        "client_unreachable": "qBittorrent is not answering: the download is no longer tracked.",
+        "identity_pending": "Identification is waiting for your choice: the scrape cannot decide alone.",
+        "step_error": "A step failed: only a relaunch or an abandon unblocks it."
       },
       "lifts": {
         "ratio_below_threshold": "It resumes on its own once this ratio exceeds {{minimum}}.",
@@ -1776,7 +1780,8 @@
     },
     "clock": {
       "timeOfDay": "{{hour}}:{{minute}}",
-      "dayAndTime": "on {{day}} at {{time}}"
+      "dayAndTime": "on {{day}} at {{time}}",
+      "stamp": "{{day}}, {{time}}"
     },
     "season": {
       "offCatalogue": "off-catalogue ({{count}})"

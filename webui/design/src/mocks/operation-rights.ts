@@ -132,6 +132,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   resolvePlexMatch: "pipeline.control",
   resolveDecision: "pipeline.control",
   reopenDecision: "pipeline.control",
+  unresolveDecision: "pipeline.control",
   enqueueForResolution: "pipeline.control",
   dismissDecision: "pipeline.control",
   searchForDecision: "pipeline.control",

@@ -26,25 +26,26 @@ const OPERATOR: DecisionAuthor = "operator";
 /** How a candidate was reached when it came from the offered list. */
 const PICKED: DecisionRoute = "pick";
 
-/** The language the seeds' dates are written in, which a stamp written now matches. */
-const SEED_WRITTEN_IN = "fr-FR";
+const MILLISECONDS_PER_SECOND = 1000;
+
+// A resolve past its inverse's window, as the contract's status says it.
+const CONFLICT = 409;
 
 /**
- * The moment a decision is settled, in the shape the seeds carry one.
+ * The moment a decision is settled, as the contract carries one: epoch seconds (K4b-G3).
  *
  * A DECISION SETTLED NOW READS NOW. It carried the pending decision's creation
  * — « 15 juillet » for a choice just made, older than the card's « arrivé ».
  * The day is the layer's frozen clock, the one every date-derived state reads;
  * the hour is the wall clock's, the one moment the layer has for « now ».
  *
- * @returns The day and the hour, as « 10 août, 14 h 05 ».
+ * @returns The frozen day at the wall clock's hour and minute, epoch seconds.
  */
-export function settledNow(): string {
-  const day = new Intl.DateTimeFormat(SEED_WRITTEN_IN, { day: "numeric", month: "long", timeZone: "UTC" })
-    .format(new Date(scenario().now));
+export function settledNow(): number {
+  const [year, month, day] = scenario().now.split("-").map(Number);
   const clock = new Date();
-  const two = (value: number) => String(value).padStart(2, "0");
-  return `${day}, ${two(clock.getHours())} h ${two(clock.getMinutes())}`;
+  const moment = new Date(year, month - 1, day, clock.getHours(), clock.getMinutes());
+  return Math.floor(moment.getTime() / MILLISECONDS_PER_SECOND);
 }
 
 /**
@@ -90,7 +91,7 @@ function settle(
       kind: found.kind,
       title: found.title,
       reason: found.reason,
-      when: settledNow(),
+      at: settledNow(),
       year: found.year ?? undefined,
       state,
       candidates: found.candidates,
@@ -110,7 +111,29 @@ function settle(
     },
     ...held.settledDecisions,
   ];
+  // A RESOLVE CAN BE UNDONE (K4b-G5): the pending decision it settled is kept, to be put back whole.
+  if (state === RESOLVED) held.undoableResolves[found.folder] = found;
   return { state };
+}
+
+/**
+ * Undoes a resolve: the decision waits again, as it waited before (K4b-G5).
+ *
+ * « REMETTRE EN ATTENTE » — the « Annuler » of a candidate just picked (B-393). Only a resolve
+ * this layer settled is undone, and once: a decision seeded settled, dismissed, or undone already
+ * is past the window (O-14), and is corrected through « Corriger ».
+ *
+ * @param decisionId The settled decision.
+ * @returns The acknowledgement, or a refusal when no resolve can be undone under that id.
+ */
+function unresolve(decisionId: string): unknown {
+  const held = mockState();
+  const pending = held.undoableResolves[decisionId];
+  if (pending === undefined) return refused(CONFLICT, "no resolve of that decision can be undone");
+  delete held.undoableResolves[decisionId];
+  held.settledDecisions = held.settledDecisions.filter((decision) => decision.id !== decisionId);
+  held.pendingDecisions = [pending, ...held.pendingDecisions.filter((decision) => decision.folder !== pending.folder)];
+  return { ok: true };
 }
 
 /**
@@ -164,7 +187,7 @@ function enqueue(mediaId: string): unknown {
     kind: identified!.kind,
     title: identified!.title,
     reason: SENT_BY_HAND,
-    when: identified!.when,
+    at: identified!.at,
     year: identified!.year ?? null,
     candidates: identified!.candidates,
     kept: identified!.choice,
@@ -207,7 +230,7 @@ function reopen(decisionId: string): unknown {
       kind: settled.kind,
       title: settled.title,
       reason: settled.reason,
-      when: settled.when,
+      at: settled.at,
       year: settled.year ?? null,
       candidates,
       kept: settled.choice,
@@ -241,6 +264,9 @@ export function decisionRoutes(): MockRoute[] {
     ),
     route("reopenDecision", POST, "/decisions/{decisionId}/reopen", (request) =>
       reopen(request.parameters.decisionId),
+    ),
+    route("unresolveDecision", POST, "/decisions/{decisionId}/unresolve", (request) =>
+      unresolve(request.parameters.decisionId),
     ),
     route("searchForDecision", POST, "/decisions/{decisionId}/search", (request) => {
       // A manual search over data that already exists: the candidates a

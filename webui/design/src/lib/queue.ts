@@ -36,6 +36,7 @@ import type { QueueCard } from "./engine-queue";
 import type { Schemas } from "./contract-schemas";
 import { store } from "./store-access";
 import { setAsideInQueue } from "./set-aside";
+import { acquisitionKey } from "./arrival-slots";
 
 /** The staging queue, as Arrivées and the deck both read it. */
 export type Staging = {
@@ -97,11 +98,124 @@ export function queueNow() {
   };
 }
 
+/** Which card of an acquisition, where two tunnels of it stand (a closed one, a fresh one). */
+type Which = (card: QueueCard) => boolean;
+
+const ANY_CARD: Which = () => true;
+
+/**
+ * The card an acquisition the interface names is served as.
+ *
+ * BY ITS KEY, and a key naming a title alone is the title (Q14 = A): a door naming a medium by its
+ * title alone lands on the first card of that title.
+ *
+ * @param cards The cards the answers hold.
+ * @param subject The acquisition's key, « Silo|S03E07 », or a title.
+ * @param which Which of its cards, where two tunnels of it stand.
+ * @returns Its card, or undefined when no answer holds one.
+ */
+export function cardOfSubject<Card extends QueueCard>(
+  cards: readonly Card[],
+  subject: string,
+  which: Which = ANY_CARD,
+): Card | undefined {
+  const kept = cards.filter(which);
+  return (
+    kept.find((card) => acquisitionKey(card) === subject) ??
+    kept.find((card) => card.title === subject)
+  );
+}
+
+/**
+ * Every card the queue and the staging answers hold, in one world.
+ *
+ * @param queue The queue's answer, if held.
+ * @param staging The staging's answer, if held.
+ * @returns The cards, the queue's first.
+ */
+export function everyCard(
+  queue: AcquisitionQueue | undefined,
+  staging?: Staging,
+): QueueCard[] {
+  return [
+    ...(queue
+      ? [
+          ...queue.arrivals,
+          ...queue.inFlight,
+          ...queue.blocked,
+          ...queue.takeable,
+        ]
+      : []),
+    ...(staging
+      ? [...staging.stuck, ...staging.moving, ...staging.settled]
+      : []),
+  ];
+}
+
+/**
+ * The card an acquisition the interface names is served as, the queue read when the cache holds
+ * none yet — a journey opened cold.
+ *
+ * @param subject The acquisition's key, or a title.
+ * @param which Which of its cards, where two tunnels of it stand.
+ * @returns Its card, or undefined when no answer serves one.
+ */
+export async function servedCard(
+  subject: string,
+  which: Which = ANY_CARD,
+): Promise<QueueCard | undefined> {
+  if (heldClient === null) return undefined;
+  const scenario = String(store?.read().state.scen ?? "") === "loaded" ? "loaded" : "";
+  const queue = await heldClient.ensureQueryData({
+    queryKey: queueKey(scenario),
+    queryFn: async () => read<AcquisitionQueue>("/api/v1/acquisition/to-handle",
+      new URLSearchParams(scenario ? { scenario } : {})),
+  });
+  const staging = heldClient.getQueryData<Staging>(stagingKey(scenario));
+  return cardOfSubject(everyCard(queue, staging), subject, which);
+}
+
+/**
+ * The journey's key an acquisition's card serves — what `readJourney` and the journey verbs are
+ * addressed by (K4b-G1).
+ *
+ * READ OFF THE CARD, NEVER COMPOSED: the key is the tunnel's, opaque, and no title or acquisition
+ * key names it.
+ *
+ * @param subject The acquisition's key, or a title.
+ * @param which Which of its cards, where two tunnels of it stand.
+ * @returns The key, or null when no card of it is served or none carries a tunnel yet.
+ */
+export async function journeyIdOf(
+  subject: string,
+  which: Which = ANY_CARD,
+): Promise<string | null> {
+  return (await servedCard(subject, which))?.journeyId ?? null;
+}
+
+/**
+ * The address of one journey's operation, by the key its card served (K4b-G1).
+ *
+ * @param journeyId The journey's key.
+ * @param verb The operation's segment after the journey, if any (« requeue », « closure/seen »).
+ * @returns The address.
+ */
+export function journeyAddress(journeyId: string, verb?: string): string {
+  const base = `/api/v1/acquisition/journeys/${encodeURIComponent(journeyId)}`;
+  return verb === undefined ? base : `${base}/${verb}`;
+}
+
 /** The key the staging read is cached under, scenario included. */
-export const stagingKey = (scenario: string) => ["/api/v1/staging/media", scenario];
+export const stagingKey = (scenario: string) => [
+  "/api/v1/staging/media",
+  scenario,
+];
 
 /** The key the acquisition queue is cached under, scenario included. */
-export const queueKey = (scenario: string) => ["/api/v1/acquisition/to-handle", scenario];
+export const queueKey = (scenario: string) => [
+  "/api/v1/acquisition/to-handle",
+  scenario,
+];
 
 /**
  * What is sitting in staging: stuck, moving, settled.
@@ -115,7 +229,9 @@ export function useStaging(scenario: string) {
     queryFn: async () => {
       const parameters = new URLSearchParams(scenario ? { scenario } : {});
       const answer = await read<Record<string, QueueCard[]>>(
-        "/api/v1/staging/media", parameters);
+        "/api/v1/staging/media",
+        parameters,
+      );
       return {
         stuck: answer.stuck,
         moving: answer.moving,
@@ -136,11 +252,13 @@ export function useAcquisitionQueue(scenario: string) {
     queryKey: queueKey(scenario),
     queryFn: async () => {
       const parameters = new URLSearchParams(scenario ? { scenario } : {});
-      return read<AcquisitionQueue>("/api/v1/acquisition/to-handle", parameters);
+      return read<AcquisitionQueue>(
+        "/api/v1/acquisition/to-handle",
+        parameters,
+      );
     },
   });
 }
-
 
 /**
  * Removes one card from wherever it is queued, in the cache, at once.
@@ -161,15 +279,19 @@ function takeOutOfQueue(
 ): { staging?: Staging; queue?: AcquisitionQueue } {
   const staging = queryClient.getQueryData<Staging>(stagingKey(scenario));
   const queue = queryClient.getQueryData<AcquisitionQueue>(queueKey(scenario));
-  const without = (cards: QueueCard[]) => cards.filter((card) => card.title !== title);
+  const without = (cards: QueueCard[]) =>
+    cards.filter((card) => card.title !== title);
   if (staging) {
     queryClient.setQueryData<Staging>(stagingKey(scenario), {
-      ...staging, stuck: without(staging.stuck),
+      ...staging,
+      stuck: without(staging.stuck),
     });
   }
   if (queue) {
     queryClient.setQueryData<AcquisitionQueue>(queueKey(scenario), {
-      ...queue, blocked: without(queue.blocked), takeable: without(queue.takeable),
+      ...queue,
+      blocked: without(queue.blocked),
+      takeable: without(queue.takeable),
     });
   }
   return { staging, queue };
@@ -187,7 +309,8 @@ function putBack(
   scenario: string,
   held: { staging?: Staging; queue?: AcquisitionQueue },
 ): void {
-  if (held.staging) queryClient.setQueryData(stagingKey(scenario), held.staging);
+  if (held.staging)
+    queryClient.setQueryData(stagingKey(scenario), held.staging);
   if (held.queue) queryClient.setQueryData(queueKey(scenario), held.queue);
 }
 
@@ -212,22 +335,29 @@ function putOneBack(
   const restored = (now: QueueCard[], before: QueueCard[] | undefined) => {
     const index = before?.findIndex((card) => card.title === title) ?? -1;
     const card = before?.[index];
-    if (card === undefined || now.some((one) => one.title === title)) return now;
+    if (card === undefined || now.some((one) => one.title === title))
+      return now;
     return [...now.slice(0, index), card, ...now.slice(index)];
   };
   const staging = queryClient.getQueryData<Staging>(stagingKey(scenario));
-  const queue = queryClient.getQueryData<NonNullable<typeof held.queue>>(queueKey(scenario));
+  const queue = queryClient.getQueryData<NonNullable<typeof held.queue>>(
+    queueKey(scenario),
+  );
   if (staging) {
     queryClient.setQueryData<Staging>(stagingKey(scenario), {
-      ...staging, stuck: restored(staging.stuck, held.staging?.stuck),
+      ...staging,
+      stuck: restored(staging.stuck, held.staging?.stuck),
     });
   }
   if (queue) {
-    queryClient.setQueryData<NonNullable<typeof held.queue>>(queueKey(scenario), {
-      ...queue,
-      blocked: restored(queue.blocked, held.queue?.blocked),
-      takeable: restored(queue.takeable, held.queue?.takeable),
-    });
+    queryClient.setQueryData<NonNullable<typeof held.queue>>(
+      queueKey(scenario),
+      {
+        ...queue,
+        blocked: restored(queue.blocked, held.queue?.blocked),
+        takeable: restored(queue.takeable, held.queue?.takeable),
+      },
+    );
   }
 }
 
@@ -250,7 +380,11 @@ const UNDO_WINDOW_MILLISECONDS = 7000;
 // own defect in the other direction. A take is a FOLLOW's grab, so a replayed
 // `/api/v1/acquisition/followed/…/grab` moves the two lists the take wrote to.
 export const ADDRESSES_THAT_MOVE_TOGETHER: readonly (readonly string[])[] = [
-  ["/api/v1/staging/media", "/api/v1/acquisition/to-handle", "/api/v1/acquisition/followed"],
+  [
+    "/api/v1/staging/media",
+    "/api/v1/acquisition/to-handle",
+    "/api/v1/acquisition/followed",
+  ],
 ];
 
 // THE WRITES WHOSE ONLINE VERB REFRESHES LISTS THAT ARE NOT UNDER THEIR OWN
@@ -267,13 +401,17 @@ export const ADDRESSES_THAT_MOVE_TOGETHER: readonly (readonly string[])[] = [
 // DECLARED HERE, beside the lists and the verbs that name them, for the reason
 // the pairing is: these are domain addresses, and invariant 10 refuses them in
 // `app/`. The frame reads the table without knowing what is in it.
-export const REPLAY_REFRESHES: readonly { readonly write: RegExp; readonly lists: readonly string[] }[] = [
+export const REPLAY_REFRESHES: readonly {
+  readonly write: RegExp;
+  readonly lists: readonly string[];
+}[] = [
   {
     write: /^\/api\/v1\/acquisition\/requesters\/reassign$/,
     lists: ["/api/v1/acquisition/to-handle", "/api/v1/acquisition/followed"],
   },
   {
-    write: /^\/api\/v1\/acquisition\/journeys\/[^/]+\/(plex-match|closure\/seen)$/,
+    write:
+      /^\/api\/v1\/acquisition\/journeys\/[^/]+\/(plex-match|closure\/seen)$/,
     lists: ["/api/v1/acquisition/to-handle"],
   },
   // A held season grab: its path says `follows`, not `followed`, so neither the
@@ -284,7 +422,8 @@ export const REPLAY_REFRESHES: readonly { readonly write: RegExp; readonly lists
   },
   // A decision correction: reopened, or a settled folder put back in the queue.
   {
-    write: /^\/api\/v1\/(decisions\/[^/]+\/reopen|staging\/media\/[^/]+\/enqueue)$/,
+    write:
+      /^\/api\/v1\/(decisions\/[^/]+\/reopen|staging\/media\/[^/]+\/enqueue)$/,
     lists: ["/api/v1/decisions/"],
   },
 ];
@@ -314,12 +453,20 @@ export function installQueueActions(queryClient: QueryClient): void {
 
   // THE SEND, apart from the optimistic write: a resolve sends at once, a pick
   // when its window closes, and a refusal puts back what each took, its own way.
-  const deliver = async (scenario: string, title: string, outcome: string,
-                         restore: () => void, choice?: string) => {
+  const deliver = async (
+    scenario: string,
+    title: string,
+    outcome: string,
+    restore: () => void,
+    choice?: string,
+  ) => {
     let answer: unknown;
     try {
-      answer = await send("POST", `/api/v1/staging/media/${encodeURIComponent(title)}/continue`,
-                          { outcome, ...(choice === undefined ? {} : { choice }) });
+      answer = await send(
+        "POST",
+        `/api/v1/staging/media/${encodeURIComponent(title)}/continue`,
+        { outcome, ...(choice === undefined ? {} : { choice }) },
+      );
     } catch (refusal) {
       restore();
       void queryClient.invalidateQueries({ queryKey: stagingKey(scenario) });
@@ -339,7 +486,13 @@ export function installQueueActions(queryClient: QueryClient): void {
   const settle = async (title: string, outcome: string, choice?: string) => {
     const scenario = scenarioNow();
     const held = takeOutOfQueue(queryClient, scenario, title);
-    await deliver(scenario, title, outcome, () => putBack(queryClient, scenario, held), choice);
+    await deliver(
+      scenario,
+      title,
+      outcome,
+      () => putBack(queryClient, scenario, held),
+      choice,
+    );
   };
 
   // THE WINDOW STAYS HONEST AGAINST THE CACHE. A FRESH ANSWER of either list is
@@ -353,7 +506,11 @@ export function installQueueActions(queryClient: QueryClient): void {
     const [address, scenario] = event.query.queryKey;
     if (!addresses.has(address)) return;
     if (event.type === "removed") heldActions.cancel(String(scenario));
-    if (event.type === "updated" && event.action.type === "success" && !event.action.manual) {
+    if (
+      event.type === "updated" &&
+      event.action.type === "success" &&
+      !event.action.manual
+    ) {
       heldActions.drawAgain(String(scenario));
     }
   });
@@ -387,14 +544,20 @@ export function installQueueActions(queryClient: QueryClient): void {
     leave: (title) => {
       const scenario = scenarioNow();
       const staging = queryClient.getQueryData<Staging>(stagingKey(scenario));
-      const queue = queryClient.getQueryData<AcquisitionQueue>(queueKey(scenario));
+      const queue = queryClient.getQueryData<AcquisitionQueue>(
+        queueKey(scenario),
+      );
       const queued = [
         ...(staging?.stuck ?? []),
         ...(queue?.blocked ?? []),
       ].some((card) => card.title === title);
       if (!queued) return false;
-      const held: Parameters<typeof putBack>[2] = { queue: setAsideInQueue(queryClient, queueKey(scenario), title) };
-      void deliver(scenario, title, "left", () => putBack(queryClient, scenario, held));
+      const held: Parameters<typeof putBack>[2] = {
+        queue: setAsideInQueue(queryClient, queueKey(scenario), title),
+      };
+      void deliver(scenario, title, "left", () =>
+        putBack(queryClient, scenario, held),
+      );
       return true;
     },
     // THE FOLLOW'S OWN GRAB, the backend's « claim now » for one follow: what
@@ -409,9 +572,13 @@ export function installQueueActions(queryClient: QueryClient): void {
       const held = takeOutOfQueue(queryClient, scenario, title);
       void asked
         .then((key) => {
-          if (key === null) throw new Error(`no provider identity names ${title}`);
-          return send("POST", `/api/v1/acquisition/followed/${followSegment(key)}/grab`,
-            releaseId === undefined ? undefined : { releaseId });
+          if (key === null)
+            throw new Error(`no provider identity names ${title}`);
+          return send(
+            "POST",
+            `/api/v1/acquisition/followed/${followSegment(key)}/grab`,
+            releaseId === undefined ? undefined : { releaseId },
+          );
         })
         .catch((refusal) => {
           putBack(queryClient, scenario, held);
@@ -424,24 +591,35 @@ export function installQueueActions(queryClient: QueryClient): void {
           });
           throw refusal;
         })
-        .then((outcome) => {
-        // NOT ON THE HELD PATH. `send` answers `HELD` when the network would not
-        // take the mutation: the optimistic write is the truth the operator is
-        // looking at, and refreshing over it replaces it with server state that
-        // does not contain the mutation — the action snapping back with no
-        // explanation, minutes before it actually applies.
-          if (outcome === HELD) return;
-          // BOTH KEYS, because `takeOutOfQueue` writes to both. Invalidating
-          // only the queue left staging holding the optimistic removal — the
-          // asymmetry `ADDRESSES_THAT_MOVE_TOGETHER` names, present in the
-          // ONLINE path that constant was written to mirror.
-          void queryClient.invalidateQueries({ queryKey: stagingKey(scenario) });
-          void queryClient.invalidateQueries({ queryKey: queueKey(scenario) });
-        }, () => {
-          // AND ON A REFUSAL, which the `.finally` this replaced also covered.
-          void queryClient.invalidateQueries({ queryKey: stagingKey(scenario) });
-          void queryClient.invalidateQueries({ queryKey: queueKey(scenario) });
-        });
+        .then(
+          (outcome) => {
+            // NOT ON THE HELD PATH. `send` answers `HELD` when the network would not
+            // take the mutation: the optimistic write is the truth the operator is
+            // looking at, and refreshing over it replaces it with server state that
+            // does not contain the mutation — the action snapping back with no
+            // explanation, minutes before it actually applies.
+            if (outcome === HELD) return;
+            // BOTH KEYS, because `takeOutOfQueue` writes to both. Invalidating
+            // only the queue left staging holding the optimistic removal — the
+            // asymmetry `ADDRESSES_THAT_MOVE_TOGETHER` names, present in the
+            // ONLINE path that constant was written to mirror.
+            void queryClient.invalidateQueries({
+              queryKey: stagingKey(scenario),
+            });
+            void queryClient.invalidateQueries({
+              queryKey: queueKey(scenario),
+            });
+          },
+          () => {
+            // AND ON A REFUSAL, which the `.finally` this replaced also covered.
+            void queryClient.invalidateQueries({
+              queryKey: stagingKey(scenario),
+            });
+            void queryClient.invalidateQueries({
+              queryKey: queueKey(scenario),
+            });
+          },
+        );
     },
   };
 }

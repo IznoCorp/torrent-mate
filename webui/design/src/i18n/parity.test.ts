@@ -71,7 +71,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.accountPage.language.names.fr", "screens.accountPage.language.names.en", "navigation.pages.acq",
   "navigation.pages.trackers", "navigation.pages.maint", "roles.seed.admin", "push.generic.title",
   // Notation: symbols, units and placeholders, no word of either language.
-  "screens.ranking.threshold", "screens.trackers.panel.stateWithReason", "screens.torrents.size",
+  "surfaces.clock.stamp", "screens.ranking.threshold", "screens.trackers.panel.stateWithReason", "screens.torrents.size",
   "screens.torrents.rate", "screens.torrents.volumes", "screens.torrents.downloadRate",
   "screens.torrents.uploadRate", "screens.torrents.selectorCountOff", "screens.media.minutesShort",
   "screens.system.arrow", "screens.system.runSeconds_one", "screens.system.runSeconds_other",

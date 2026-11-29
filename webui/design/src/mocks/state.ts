@@ -41,6 +41,7 @@ const CHANGED_ON_DISK = "notify";
 import { scenario } from "./scenario";
 import { liveCrossSeedSettings } from "./cross-seed-state";
 import type { components } from "../contract/types";
+import type { HeldCard } from "./held-card";
 
 /** The contract's own vocabulary for what the pipeline is doing. */
 export type PipelineState = components["schemas"]["PipelineState"];
@@ -149,16 +150,16 @@ export type MockState = {
    * read off the disk, and seeding them from the dense world would have the
    * layer answer with cards no run ever produced.
    */
-  stuck: Schemas["QueueCard"][];
-  stuckLoaded: Schemas["QueueCard"][];
-  moving: Schemas["QueueCard"][];
-  movingReel: Schemas["QueueCard"][];
-  settled: Schemas["QueueCard"][];
-  settledLoaded: Schemas["QueueCard"][];
-  takeable: Schemas["QueueCard"][];
-  blocked: Schemas["QueueCard"][];
-  inFlight: Schemas["QueueCard"][];
-  inFlightReel: Schemas["QueueCard"][];
+  stuck: HeldCard[];
+  stuckLoaded: HeldCard[];
+  moving: HeldCard[];
+  movingReel: HeldCard[];
+  settled: HeldCard[];
+  settledLoaded: HeldCard[];
+  takeable: HeldCard[];
+  blocked: HeldCard[];
+  inFlight: HeldCard[];
+  inFlightReel: HeldCard[];
   settings: Schemas["SettingsTopic"][];
   secrets: Schemas["Secret"][];
   /**
@@ -236,7 +237,12 @@ export type MockState = {
    */
   journeyStages: Record<string, Schemas["JourneyStage"][]>;
   /** When a medium's identification was settled by a choice, by the title it goes on under: its rung « identifié » carries it. */
-  identifiedAt: Record<string, string>;
+  identifiedAt: Record<string, number>;
+  /**
+   * The pending decisions a resolve settled in this layer, by the settled decision's id: what the
+   * resolve's inverse puts back (K4b-G5). A decision seeded settled was never resolved here.
+   */
+  undoableResolves: Record<string, Schemas["PendingDecision"]>;
   /** A staged folder's case, POSED by the harness (RULINGS 22) — no fixture records one. */
   stagedCopies: Record<string, string>;
   /** The releases already tried per title, which the release read no longer offers. */
@@ -318,15 +324,15 @@ const seeded = (): MockState => ({
   rejectedSuggestions: {},
   pushDevices: [],
   libraryDatabaseAvailable: true,
-  stuck: copyOf<Schemas["QueueCard"][]>(STUCK),
-  stuckLoaded: copyOf<Schemas["QueueCard"][]>(STUCK_LOADED),
-  moving: copyOf<Schemas["QueueCard"][]>(MOVING),
+  stuck: copyOf<HeldCard[]>(STUCK),
+  stuckLoaded: copyOf<HeldCard[]>(STUCK_LOADED),
+  moving: copyOf<HeldCard[]>(MOVING),
   movingReel: [],
-  settled: copyOf<Schemas["QueueCard"][]>(SETTLED),
-  settledLoaded: copyOf<Schemas["QueueCard"][]>(SETTLED_LOADED),
-  takeable: copyOf<Schemas["QueueCard"][]>(TAKEABLE),
-  blocked: copyOf<Schemas["QueueCard"][]>(BLOCKED),
-  inFlight: copyOf<Schemas["QueueCard"][]>(IN_FLIGHT),
+  settled: copyOf<HeldCard[]>(SETTLED),
+  settledLoaded: copyOf<HeldCard[]>(SETTLED_LOADED),
+  takeable: copyOf<HeldCard[]>(TAKEABLE),
+  blocked: copyOf<HeldCard[]>(BLOCKED),
+  inFlight: copyOf<HeldCard[]>(IN_FLIGHT),
   inFlightReel: [],
   // THE CROSS-SEED SWITCHES ON: the default scenario shows the live states (L17, round 9 Q9).
   settings: liveCrossSeedSettings(copyOf<Schemas["SettingsTopic"][]>(SETTINGS)),
@@ -347,6 +353,7 @@ const seeded = (): MockState => ({
   machineHealthy: false,
   journeyStages: {},
   identifiedAt: {},
+  undoableResolves: {},
   stagedCopies: {},
   triedReleases: {},
   uncataloguedShows: [],
@@ -434,8 +441,8 @@ export const mockDials: MockDials = {
     // derived from the acquisition queue, so an empty queue is the zero case —
     // and the zero case is a real answer, not an absent one.
     const held = mockState();
-    held.takeable = empty ? [] : copyOf<Schemas["QueueCard"][]>(TAKEABLE);
-    held.inFlight = empty ? [] : copyOf<Schemas["QueueCard"][]>(IN_FLIGHT);
+    held.takeable = empty ? [] : copyOf<HeldCard[]>(TAKEABLE);
+    held.inFlight = empty ? [] : copyOf<HeldCard[]>(IN_FLIGHT);
   },
   setHistoryEmpty: (empty: boolean) => {
     // A FRESH INSTALL, which is a real state and not an error: nothing has run
