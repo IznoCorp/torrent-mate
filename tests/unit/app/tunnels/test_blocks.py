@@ -209,6 +209,32 @@ def test_the_ingest_defers_on_the_global_threshold_for_a_tracker_with_no_economy
     assert block.details == {"tracker": None, "threshold": 0.5, "ratio": 0.2}
 
 
+def test_the_trackers_own_threshold_wins_below_the_global_one_too() -> None:
+    """The tracker sets 0.3 under a global 1.0: its own floor holds, not the higher of the two."""
+    economy = TrackerEconomyConfig.model_validate({"target_ratio": 1.0, "min_ratio": 0.3, "min_seed_time": "72h"})
+
+    assert ratio_threshold([_TRACKER], {_TRACKER: economy}, 1.0) == (_TRACKER, 0.3)
+
+
+def test_the_ingest_waits_on_the_trackers_floor_under_the_global_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ratio 0.5, the tracker's floor 0.3, the global 1.0: the ingest runs on 0.3, so it is not deferred."""
+    config = _config(tmp_path, global_min=1.0, tracker_min=0.3)
+    config.paths.data_dir.mkdir(parents=True)
+    staged = tmp_path / "staging" / "release-aaaa"
+    floors: list[float | None] = []
+
+    def _ingest_one(torrent: object, ctx: Any) -> IngestOutcome:
+        floors.append(ctx.min_ratio)
+        return IngestOutcome(OutcomeKind.TRANSFERRED, dest=staged)
+
+    monkeypatch.setattr("personalscraper.ingest.ingest.ingest_one", _ingest_one)
+
+    assert _kernels(config, _client(ratio=0.5)).ingest(_tunnel(), None) == staged
+    assert floors == [0.3]
+
+
 def test_a_tracker_economy_with_no_min_ratio_of_its_own_waits_on_the_global_threshold() -> None:
     """The economy leaves ``min_ratio`` to the schema's default: not the tracker's own, the global holds."""
     economy = TrackerEconomyConfig.model_validate({"target_ratio": 2.0, "min_seed_time": "72h"})

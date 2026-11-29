@@ -6,7 +6,8 @@ the tick's time, and only while ``pipeline.tunnels.enabled``: with the tunnels o
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
+from itertools import count
 from pathlib import Path
 
 import pytest
@@ -16,9 +17,10 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.service import RunService
-from personalscraper.app.supervisor.supervisor import Supervisor
-from personalscraper.app.tunnels.lifts import LiftProbes
-from personalscraper.app.tunnels.model import TunnelId
+from personalscraper.app.supervisor.supervisor import MAX_CONSECUTIVE_TICK_FAILURES, Supervisor
+from personalscraper.app.tunnels.lifts import LiftProbes, LiftWatch, SpaceReading
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
 from personalscraper.core.event_bus import EventBus
@@ -73,15 +75,24 @@ def store(tmp_path: Path) -> Iterator[AppStore]:
         app_store.close()
 
 
-def _supervisor(store: AppStore, config: Config, lifts: _Lifts, probes: object, *, enabled: bool) -> Supervisor:
-    """A supervisor over the store with the tunnels on or off, the watcher off, and the fake lifts.
+def _supervisor(
+    store: AppStore,
+    config: Config,
+    lifts: object,
+    probes: object,
+    *,
+    enabled: bool,
+    clock: Callable[[], float] = lambda: _NOW,
+) -> Supervisor:
+    """A supervisor over the store with the tunnels on or off, the watcher off, and the given lifts.
 
     Args:
         store: The store.
         config: The synthetic configuration.
-        lifts: The fake lift watch.
+        lifts: The lift watch, a fake or the real one.
         probes: The probes handed to it.
         enabled: ``pipeline.tunnels.enabled``.
+        clock: The supervisor's clock.
 
     Returns:
         The supervisor.
@@ -94,12 +105,12 @@ def _supervisor(store: AppStore, config: Config, lifts: _Lifts, probes: object, 
     )
     return Supervisor(
         store=store,
-        runs=RunService(store=store, data_dir=config.paths.data_dir, clock=lambda: _NOW),
+        runs=RunService(store=store, data_dir=config.paths.data_dir, clock=clock),
         system_actor=lambda: _ADMIN,
         event_bus=EventBus(),
         config=config,
         launcher=FakeWorkerLauncher(),
-        clock=lambda: _NOW,
+        clock=clock,
         pid=100,
         host="host-a",
         pid_alive=lambda _pid: True,
@@ -148,3 +159,109 @@ def test_the_loop_ticks_the_lifts_on_the_watchers_cadence(store: AppStore, test_
     supervisor.run(lambda: next(turns, True), sleep=lambda _s: None)
 
     assert len(lifts.ticks) == 1
+
+
+class _BrokenProbes:
+    """Probes that all raise, every cycle: the client, the volumes, the room and the ratios unreadable.
+
+    Attributes:
+        calls: How many probe calls were made.
+    """
+
+    def __init__(self) -> None:
+        """Count nothing yet."""
+        self.calls = 0
+
+    def _broken(self) -> None:
+        """Count a call, then raise.
+
+        Raises:
+            OSError: Always.
+        """
+        self.calls += 1
+        raise OSError("the probe broke")
+
+    def answering(self, reason: BlockReason, subject: str | None) -> bool:
+        """Raise.
+
+        Args:
+            reason: Ignored.
+            subject: Ignored.
+
+        Returns:
+            Never.
+        """
+        self._broken()
+        return False
+
+    def mounted(self, volume: str) -> bool:
+        """Raise.
+
+        Args:
+            volume: Ignored.
+
+        Returns:
+            Never.
+        """
+        self._broken()
+        return False
+
+    def space(self) -> SpaceReading:
+        """Raise.
+
+        Returns:
+            Never.
+        """
+        self._broken()
+        return SpaceReading(staging_free_bytes=0)
+
+    def ratios(self, hashes: frozenset[str]) -> Mapping[str, float]:
+        """Raise.
+
+        Args:
+            hashes: Ignored.
+
+        Returns:
+            Never.
+        """
+        self._broken()
+        return {}
+
+
+def test_probes_raising_every_cycle_never_wedge_the_supervisor(store: AppStore, test_config: Config) -> None:
+    """More watcher cycles than the wedge limit, every probe raising: the loop runs on, the blocks kept."""
+    for n, (reason, details) in enumerate(
+        [
+            (BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"}),
+            (BlockReason.CONTENT_MISSING, {"path": "/Volumes/A/x", "volume": "/Volumes/A"}),
+            (BlockReason.INSUFFICIENT_SPACE, {"size_bytes": 1, "min_free_gb": 0}),
+            (BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "c411", "threshold": 1.0, "ratio": 0.5}),
+        ]
+    ):
+        tunnel = Tunnel(id=TunnelId(f"t-{n}"), created_at=900, updated_at=900, info_hash=str(n) * 40)
+        tunnel.advance(Rung.INGEST, 900)
+        tunnel.block(reason, details, 900)
+        store.tunnels.save(tunnel)
+    service = TunnelService(store=store, clock=lambda: _NOW)
+    lifts = LiftWatch(store.tunnels, resume=lambda tunnel: service.lift(_ADMIN, tunnel))
+    probes = _BrokenProbes()
+    # Each read of the clock a watcher period later, so every turn of the loop is a lift cycle.
+    ticks = count()
+    supervisor = _supervisor(
+        store,
+        test_config,
+        lifts,
+        probes,
+        enabled=True,
+        clock=lambda: _NOW + next(ticks) * test_config.watch.poll_interval_s,
+    )
+    cycles = MAX_CONSECUTIVE_TICK_FAILURES + 5
+    turns = iter([False] * cycles)
+
+    supervisor.run(lambda: next(turns, True), sleep=lambda _s: None)
+
+    assert probes.calls >= cycles * 4
+    for n in range(4):
+        stored = store.tunnels.get(TunnelId(f"t-{n}"))
+        assert stored is not None
+        assert stored.state is TunnelState.BLOCKED

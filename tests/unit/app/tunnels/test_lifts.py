@@ -174,6 +174,7 @@ def _blocked(
     *,
     rung: Rung = Rung.INGEST,
     info_hash: str | None = None,
+    blocked_at: int = _BLOCKED_AT,
 ) -> Tunnel:
     """Store a tunnel blocked on *rung* for *reason*.
 
@@ -184,6 +185,7 @@ def _blocked(
         details: What the block names.
         rung: The rung it is blocked on.
         info_hash: Its torrent; derived from its id when ``None``.
+        blocked_at: When it was blocked.
 
     Returns:
         The stored tunnel.
@@ -194,8 +196,8 @@ def _blocked(
         updated_at=900,
         info_hash=info_hash if info_hash is not None else tunnel_id.ljust(40, "0"),
     )
-    tunnel.advance(rung, _BLOCKED_AT)
-    tunnel.block(reason, details or {}, _BLOCKED_AT)
+    tunnel.advance(rung, blocked_at)
+    tunnel.block(reason, details or {}, blocked_at)
     store.tunnels.save(tunnel)
     return tunnel
 
@@ -342,6 +344,101 @@ def test_the_staging_room_resumes_only_the_needs_it_holds(store: AppStore, watch
     assert watch.tick(probes, _NOW) == ["space-1"]
     assert probes.count("space") == 1
     assert _state(store, "space-2") is TunnelState.BLOCKED
+
+
+def test_the_staging_room_goes_to_the_longest_blocked_first(store: AppStore, watch: LiftWatch) -> None:
+    """Room for one: space-2, blocked earlier though stored after space-1, takes it."""
+    details: BlockDetails = {"size_bytes": 10 * _GIB, "min_free_gb": 5}
+    _blocked(store, "space-1", BlockReason.INSUFFICIENT_SPACE, details, blocked_at=_BLOCKED_AT + 100)
+    _blocked(store, "space-2", BlockReason.INSUFFICIENT_SPACE, details, blocked_at=_BLOCKED_AT)
+    probes = _Probes()
+    probes.reading = SpaceReading(staging_free_bytes=20 * _GIB, disk_free_gb={}, category_disks={})
+
+    assert watch.tick(probes, _NOW) == ["space-2"]
+    assert _state(store, "space-1") is TunnelState.BLOCKED
+
+
+class _Unordered:
+    """Blocked tunnels handed in the order given, whatever their block's time."""
+
+    def __init__(self, tunnels: list[Tunnel]) -> None:
+        """Hold the tunnels.
+
+        Args:
+            tunnels: In the order they are handed.
+        """
+        self._tunnels = tunnels
+
+    def blocked_on_their_own(self) -> list[Tunnel]:
+        """Hand the tunnels as held.
+
+        Returns:
+            The tunnels.
+        """
+        return list(self._tunnels)
+
+
+def test_the_room_is_shared_by_block_time_whatever_order_the_tunnels_are_read_in(store: AppStore) -> None:
+    """The newer block read first: the watch still hands the room to the older one."""
+    details: BlockDetails = {"size_bytes": 10 * _GIB, "min_free_gb": 5}
+    newer = _blocked(store, "space-1", BlockReason.INSUFFICIENT_SPACE, details, blocked_at=_BLOCKED_AT + 100)
+    older = _blocked(store, "space-2", BlockReason.INSUFFICIENT_SPACE, details, blocked_at=_BLOCKED_AT)
+    service = TunnelService(store=store, clock=lambda: float(_NOW))
+    watch = LiftWatch(_Unordered([newer, older]), resume=lambda tunnel: service.lift(_ADMIN, tunnel))
+    probes = _Probes()
+    probes.reading = SpaceReading(staging_free_bytes=20 * _GIB, disk_free_gb={}, category_disks={})
+
+    assert watch.tick(probes, _NOW) == ["space-2"]
+
+
+def test_the_library_room_is_taken_by_each_tunnel_it_lifts(store: AppStore, watch: LiftWatch) -> None:
+    """One disk with 20 GB, two movies needing 15 to file 10: the older resumes, the room left holds no other."""
+    details: BlockDetails = {"size_gb": 10.0, "needed_gb": 15.0, "disk": None, "category": "movies"}
+    _blocked(store, "movie-1", BlockReason.LIBRARY_FULL, details, rung=Rung.DISPATCH, blocked_at=_BLOCKED_AT + 100)
+    _blocked(store, "movie-2", BlockReason.LIBRARY_FULL, details, rung=Rung.DISPATCH, blocked_at=_BLOCKED_AT)
+    probes = _Probes()
+    probes.reading = SpaceReading(
+        staging_free_bytes=0, disk_free_gb={"disk_a": 20.0}, category_disks={"movies": ("disk_a",)}
+    )
+
+    assert watch.tick(probes, _NOW) == ["movie-2"]
+    assert probes.count("space") == 1
+    assert _state(store, "movie-1") is TunnelState.BLOCKED
+
+
+def test_a_raising_ratio_probe_keeps_its_blocks(store: AppStore, watch: LiftWatch) -> None:
+    """The ratio read raises (no client): the torrents waiting on their floor stay blocked."""
+    _blocked(store, "ratio-1", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "c411", "threshold": 1.0, "ratio": 0.5})
+    probes = _Probes()
+    probes.ratios_["ratio-1".ljust(40, "0")] = 2.0
+    probes.failing.add("ratios")
+
+    assert watch.tick(probes, _NOW) == []
+    assert probes.count("ratios") == 1
+    assert _state(store, "ratio-1") is TunnelState.BLOCKED
+    assert _resume_asks(store, "ratio-1") == []
+
+
+def test_a_raising_space_probe_keeps_its_blocks(store: AppStore, watch: LiftWatch) -> None:
+    """The space read raises: the staging and the library waits stay blocked."""
+    _blocked(store, "space-1", BlockReason.INSUFFICIENT_SPACE, {"size_bytes": 10 * _GIB, "min_free_gb": 5})
+    _blocked(
+        store,
+        "movie-1",
+        BlockReason.LIBRARY_FULL,
+        {"size_gb": 10.0, "needed_gb": 15.0, "disk": None, "category": "movies"},
+        rung=Rung.DISPATCH,
+    )
+    probes = _Probes()
+    probes.reading = SpaceReading(
+        staging_free_bytes=100 * _GIB, disk_free_gb={"disk_a": 100.0}, category_disks={"movies": ("disk_a",)}
+    )
+    probes.failing.add("space")
+
+    assert watch.tick(probes, _NOW) == []
+    assert probes.count("space") == 1
+    assert _state(store, "space-1") is TunnelState.BLOCKED
+    assert _state(store, "movie-1") is TunnelState.BLOCKED
 
 
 def test_the_library_room_is_read_on_the_disks_that_may_take_the_medium(store: AppStore, watch: LiftWatch) -> None:
