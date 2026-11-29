@@ -136,8 +136,7 @@ class EngineKernels:
                 deferred on no such cause, skipped or failed.
         """
         from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415
-        from personalscraper.api.torrent import scoped  # noqa: PLC0415
-        from personalscraper.api.torrent import TorrentUnreachableError  # noqa: PLC0415
+        from personalscraper.api.torrent import TorrentUnreachableError, scoped  # noqa: PLC0415
         from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
         from personalscraper.ingest.ingest import IngestContext, ingest_one  # noqa: PLC0415
         from personalscraper.ingest.outcome import OutcomeKind  # noqa: PLC0415
