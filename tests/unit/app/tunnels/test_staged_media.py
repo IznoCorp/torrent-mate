@@ -51,6 +51,7 @@ from personalscraper.app.tunnels.staging import (
 from personalscraper.conf import sandbox_guard
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.staging import StagingDirConfig
+from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.destructive_journal import OP_DELETE, list_recent
 from personalscraper.scraper.decision_candidate import DecisionCandidate
@@ -243,7 +244,7 @@ def _media(
     return StagedMedia(
         config=config,
         store=store,
-        tunnels=TunnelService(store=store, clock=lambda: 2000.0),
+        tunnels=TunnelService(store=store, event_bus=EventBus(), clock=lambda: 2000.0),
         journal=journal if journal is not None else LibraryJournal(config.indexer.db_path),
         search=search if search is not None else _Search([]),
         client=_Client({_HASH}) if client is _DEFAULT else client,  # type: ignore[arg-type]
