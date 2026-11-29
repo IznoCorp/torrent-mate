@@ -10,7 +10,10 @@ is « older than anything ». ``precedence=None`` is today's path, which the res
 
 from __future__ import annotations
 
+import logging
 import shutil
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -21,6 +24,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
@@ -41,6 +45,14 @@ class _Records:
             *records: The releases in place.
         """
         self._by_unit = {record.unit: record for record in records}
+
+    def add(self, record: FiledRelease) -> None:
+        """Put *record* in place, as another tunnel's filing does.
+
+        Args:
+            record: The release now in place.
+        """
+        self._by_unit[record.unit] = record
 
     def filed(self, unit: FilingUnit) -> FiledRelease | None:
         """Read the release in place for a unit.
@@ -434,3 +446,206 @@ def test_a_new_show_names_every_episode_it_files(config: Config, tmp_path: Path)
     assert result.action == "moved"
     assert result.episodes_filed == ((1, 1), (1, 2), (1, 3))
     assert result.kept_newer == ()
+
+
+# ---------------------------------------------------------------------------
+# The aside folder: settled whatever the merge does, recovered whatever the dispatch does
+# ---------------------------------------------------------------------------
+
+
+def _aside(source: Path) -> Path:
+    """The aside folder of a staged show.
+
+    Args:
+        source: The staged show.
+
+    Returns:
+        Its hidden sibling.
+    """
+    return source.parent / f".kept-newer-{source.name}"
+
+
+def test_a_filed_merge_whose_aside_cannot_be_removed_stays_filed(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The merge filed, then removing the aside fails: the dispatch answers merged, the folder left and logged."""
+    in_place = _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    real_rmtree = _transfer.force_rmtree
+
+    def _rmtree(path: Path) -> None:
+        if path.name.startswith(".kept-newer-"):
+            raise OSError("Directory not empty")
+        real_rmtree(path)
+
+    monkeypatch.setattr("personalscraper.dispatch._transfer.force_rmtree", _rmtree)
+
+    with caplog.at_level(logging.ERROR, logger="dispatcher.item"):
+        result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2))
+
+    assert result.action == "merged"
+    assert result.episodes_filed == ((1, 1), (1, 3))
+    assert (in_place / _SEASON / "Silo S01E01.mkv").read_bytes() == b"pack-e1"
+    assert (_aside(source) / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+    assert "dispatch.kept_newer_aside_left" in [
+        dict(record.msg)["event"] for record in caplog.records if isinstance(record.msg, dict)
+    ]
+
+
+def test_a_raising_merge_keeps_its_error_when_the_put_back_fails_too(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The merge raises, then putting the held episode back fails: the merge's error surfaces, the other noted."""
+    _show_in_place(config, disk)
+    source = _pack(tmp_path)
+
+    def _merge(*args: object, **kwargs: object) -> bool:
+        raise RuntimeError("rsync died")
+
+    def _put_back(aside: Path, show: Path) -> None:
+        raise OSError("Read-only file system")
+
+    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync_merge", _merge)
+    monkeypatch.setattr("personalscraper.dispatch._item._put_back", _put_back)
+
+    with pytest.raises(RuntimeError, match="rsync died") as raised:
+        _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2))
+
+    assert any("were not put back: Read-only file system" in note for note in raised.value.__notes__)
+
+
+def test_an_aside_a_stopped_worker_left_is_filed_with_its_pack(config: Config, disk: Path, tmp_path: Path) -> None:
+    """A worker stopped with episode 2 set aside; nothing holds it any more: the pack files whole, the aside gone."""
+    in_place = _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    aside = _aside(source)
+    (aside / _SEASON).mkdir(parents=True)
+    for suffix in (".mkv", ".nfo"):
+        (source / _SEASON / f"Silo S01E02{suffix}").rename(aside / _SEASON / f"Silo S01E02{suffix}")
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 300, _NEWER_E2))
+
+    assert result.action == "merged"
+    assert result.episodes_filed == ((1, 1), (1, 2), (1, 3))
+    assert (in_place / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+    assert not aside.exists()
+
+
+def test_an_aside_a_stopped_worker_left_goes_back_into_a_superseded_pack(
+    config: Config, disk: Path, tmp_path: Path
+) -> None:
+    """A worker stopped with episode 2 set aside; every episode is now held: superseded, the pack whole again."""
+    _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    aside = _aside(source)
+    (aside / _SEASON).mkdir(parents=True)
+    (source / _SEASON / "Silo S01E02.mkv").rename(aside / _SEASON / "Silo S01E02.mkv")
+    held = [_in_place(FilingUnit(_SHOW, 1, episode), f"Silo.S01E0{episode}.2160p", 200) for episode in (1, 2, 3)]
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, *held))
+
+    assert result.action == "superseded"
+    assert (source / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+    assert not aside.exists()
+
+
+# ---------------------------------------------------------------------------
+# The precedence asked again under the disk lock
+# ---------------------------------------------------------------------------
+
+
+def test_a_later_choice_filed_while_the_dispatch_waited_for_the_disk_wins(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A newer film is recorded while this dispatch waits for the disk's lock: asked again under it, superseded."""
+    name = "Dune (2021)"
+    in_place = _on_disk(config, disk, CID.MOVIES, name, {"Dune (2021).mkv": b"newer"})
+    source = _folder(tmp_path / "staging", name, {"Dune (2021).mkv": b"incoming"})
+    records = _Records()
+
+    @contextmanager
+    def _lock(disk_id: str, data_dir: Path) -> Iterator[None]:
+        # The other tunnel files and records while this one waits.
+        records.add(_in_place(FilingUnit(_FILM), "Dune.2021.2160p.WEB", chosen_at=200))
+        yield
+
+    monkeypatch.setattr("personalscraper.dispatch._item.dispatch_disk_lock", _lock)
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    index = MediaIndex(db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(config, Settings(), index, event_bus=EventBus())
+    try:
+        result = dispatcher.dispatch_movie(
+            source, CID.MOVIES, disk_lock=True, precedence=FilingPrecedence(records).for_release(_FILM, 100)
+        )
+    finally:
+        index.close()
+
+    assert result.action == "superseded"
+    assert result.winner == "Dune.2021.2160p.WEB"
+    assert (in_place / "Dune (2021).mkv").read_bytes() == b"newer"
+    assert (source / "Dune (2021).mkv").read_bytes() == b"incoming"
+
+
+# ---------------------------------------------------------------------------
+# A file covering several episodes
+# ---------------------------------------------------------------------------
+
+
+def _staged_show(tmp_path: Path, *videos: str) -> Path:
+    """Stage a show whose season folder holds *videos*, each with its NFO.
+
+    Args:
+        tmp_path: The test's directory.
+        *videos: The video stems.
+
+    Returns:
+        The staged show folder.
+    """
+    files: dict[str, bytes] = {"tvshow.nfo": b"<tvshow/>"}
+    for stem in videos:
+        files[f"{_SEASON}/{stem}.mkv"] = stem.encode()
+        files[f"{_SEASON}/{stem}.nfo"] = b"<episodedetails/>"
+    return _folder(tmp_path / "staging", "Silo (2023)", files)
+
+
+def test_a_range_pack_over_one_newer_episode_it_covers_is_superseded(
+    config: Config, disk: Path, tmp_path: Path
+) -> None:
+    """One file covers episodes 1 to 3 and a later choice holds 2: the file is left whole, superseded by 2's."""
+    in_place = _show_in_place(config, disk)
+    source = _staged_show(tmp_path, "Silo S01E01-E03 - Saison 1")
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2))
+
+    assert result.action == "superseded"
+    assert result.winner == "Silo.S01E02.2160p"
+    assert result.kept_newer == ((1, 1), (1, 2), (1, 3))
+    assert not (in_place / _SEASON / "Silo S01E01-E03 - Saison 1.mkv").exists()
+
+
+def test_a_double_episode_over_a_newer_second_half_is_left_and_the_rest_filed(
+    config: Config, disk: Path, tmp_path: Path
+) -> None:
+    """``S01E02E03`` and a later choice holds 3: the double is left, both its episodes named, episode 1 filed."""
+    in_place = _show_in_place(config, disk)
+    source = _staged_show(tmp_path, "Silo S01E01", "Silo S01E02E03")
+    newer_e3 = _in_place(FilingUnit(_SHOW, 1, 3), "Silo.S01E03.2160p", chosen_at=200)
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, newer_e3))
+
+    assert result.action == "merged"
+    assert result.kept_newer == ((1, 2), (1, 3))
+    assert result.episodes_filed == ((1, 1),)
+    assert (in_place / _SEASON / "Silo S01E01.mkv").exists()
+    assert not (in_place / _SEASON / "Silo S01E02E03.mkv").exists()
+
+
+def test_a_range_pack_names_every_episode_it_covers_as_filed(config: Config, tmp_path: Path) -> None:
+    """A new show filed from one file covering 1 to 3, and a bare span 4-5: every covered episode named."""
+    source = _staged_show(tmp_path, "Silo S01E01-E03 - Saison 1", "Silo S01E04-05")
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100))
+
+    assert result.action == "moved"
+    assert result.episodes_filed == ((1, 1), (1, 2), (1, 3), (1, 4), (1, 5))

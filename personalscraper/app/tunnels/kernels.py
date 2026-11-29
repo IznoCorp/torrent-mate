@@ -344,9 +344,9 @@ class EngineKernels:
 
         The medium is verified again, without fixes, for its category: a dispatch files only what
         verifies at the moment it files, and a tunnel resumed at this rung has no earlier result.
-        After the filing: the post-dispatch maintenance and the reconcile of the acquisition it
-        closes, as the batch's dispatch step runs them — fail-soft, logged with the tunnel: the
-        medium is filed, so the rung has passed whatever they raise.
+        After the filing: the records of what it placed, the post-dispatch maintenance and the
+        reconcile of the acquisition it closes, as the batch's dispatch step runs them — fail-soft,
+        logged with the tunnel: the medium is filed, so the rung has passed whatever they raise.
 
         With the records of what is in place, and a tunnel that knows its medium and its choice
         date, the last chosen wins (DESIGN § 2.8): the dispatch is handed the rule bound to the
@@ -390,10 +390,13 @@ class EngineKernels:
                 raise RungSuperseded(result.winner)
             if result.action not in _FILED:
                 raise RungRefused(f"dispatch {result.action}: {result.reason}")
-            if precedence is not None:
-                self._record_filing(tunnel, precedence, verified.media_type, result)
             # Filed: the rung has passed. What runs after is logged when it raises, never a block —
             # a resume at this rung would verify a medium no longer in the staging, for good.
+            if precedence is not None:
+                try:
+                    self._record_filing(tunnel, precedence, verified.media_type, result)
+                except Exception:  # the medium is filed: an unrecorded unit reads « older than anything »
+                    log.error("tunnel.filed_record_failed", tunnel_id=tunnel.id, exc_info=True)
             try:
                 maybe_run_post_dispatch_maintenance(self.config, [result], dry_run=False, event_bus=self.event_bus)
                 if reconcile is not None:

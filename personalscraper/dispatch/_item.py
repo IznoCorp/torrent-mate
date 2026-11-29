@@ -37,6 +37,7 @@ that later rewiring cannot form an import cycle.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -368,35 +369,71 @@ def _classify_merge_impact(source: Path, dest: Path) -> MergeImpact:
 #: the staged show (every step skips a dot folder), so the merge never sees them.
 _KEPT_NEWER_PREFIX = ".kept-newer-"
 
+#: An ``SxxEyy`` marker with its chained episodes (``S01E01E02``) and an optional span suffix that follows
+#: the last one at once: ``-Ezz`` (the scraper's ``S02E01-E151`` season-pack name) or ``-zz``
+#: (``S09E23-24``). A spaced `` - `` separates the marker from the title, never a span.
+_COVERED_RE = re.compile(r"[Ss](\d{1,2})((?:[Ee]\d{1,3})+)(?:[-–](?:[Ee](\d{1,4})|(\d{1,3})(?!\d)))?")
+_EPISODE_NUMBER_RE = re.compile(r"[Ee](\d{1,3})")
 
-def _episode_files(show: Path) -> Iterator[tuple[EpisodeKey, Path]]:
+#: Widest believable bare span (``S09E23-24``): a larger one is a parsing artefact (a resolution, a year)
+#: and the file covers its marked episodes only. An ``-Ezz`` span is the scraper's own and is believed.
+_MAX_BARE_SPAN = 60
+
+
+def _covered_episodes(name: str) -> tuple[EpisodeKey, ...]:
+    """Every episode one file covers, read from its name.
+
+    A single episode (``S01E04``, ``1x04``) covers one; a double (``S01E01E02``) both; a span
+    (``S02E01-E151``, ``S09E23-24``) each episode of it. The first one is the key
+    :func:`personalscraper.scraper.episode_manager._extract_season_episode` reads.
+
+    Args:
+        name: The file's name.
+
+    Returns:
+        The episodes, in order; empty when the name carries no episode.
+    """
+    from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415 — as the purge
+
+    match = _COVERED_RE.search(name)
+    if match is None:
+        season, episode = _extract_season_episode(name)
+        return () if season is None or episode is None else ((season, episode),)
+    season = int(match.group(1))
+    numbers = [int(number) for number in _EPISODE_NUMBER_RE.findall(match.group(2))]
+    last = numbers[-1]
+    if match.group(3) is not None and int(match.group(3)) > last:
+        numbers += range(last + 1, int(match.group(3)) + 1)
+    elif match.group(4) is not None and last < int(match.group(4)) <= last + _MAX_BARE_SPAN:
+        numbers += range(last + 1, int(match.group(4)) + 1)
+    return tuple((season, episode) for episode in sorted(set(numbers)))
+
+
+def _episode_files(show: Path) -> Iterator[tuple[tuple[EpisodeKey, ...], Path]]:
     """Walk a show's episode files, as the merge's conflict purge reads them.
 
     Only the files directly under a season folder carry an episode: the video and its sidecars
-    (``.nfo``, ``-thumb.jpg``), parsed by the same key parser as
-    :func:`personalscraper.dispatch._tv.purge_episode_conflicts`.
+    (``.nfo``, ``-thumb.jpg``), which share its name and so its episodes.
 
     Args:
         show: The show's folder.
 
     Yields:
-        Each episode file with its ``(season, episode)`` key.
+        Each episode file with every episode it covers.
     """
-    from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415 — as the purge
-
     for season_dir in sorted(show.iterdir()):
         if not season_dir.is_dir():
             continue
         for file in sorted(season_dir.iterdir()):
             if not file.is_file():
                 continue
-            season, episode = _extract_season_episode(file.name)
-            if season is not None and episode is not None:
-                yield (season, episode), file
+            covered = _covered_episodes(file.name)
+            if covered:
+                yield covered, file
 
 
 def _episodes_of(show: Path) -> tuple[EpisodeKey, ...]:
-    """The episodes a staged show carries: one per episode video.
+    """The episodes a staged show carries: every one its episode videos cover.
 
     Args:
         show: The staged show's folder.
@@ -404,7 +441,28 @@ def _episodes_of(show: Path) -> tuple[EpisodeKey, ...]:
     Returns:
         Their keys, sorted.
     """
-    return tuple(sorted({key for key, file in _episode_files(show) if _is_library_content(file.relative_to(show))}))
+    return tuple(
+        sorted(
+            {
+                key
+                for covered, file in _episode_files(show)
+                if _is_library_content(file.relative_to(show))
+                for key in covered
+            }
+        )
+    )
+
+
+def _aside_of(show: Path) -> Path:
+    """The aside folder of a staged show.
+
+    Args:
+        show: The staged show's folder.
+
+    Returns:
+        Its hidden sibling.
+    """
+    return show.parent / f"{_KEPT_NEWER_PREFIX}{show.name}"
 
 
 def _put_back(aside: Path, show: Path) -> None:
@@ -424,23 +482,31 @@ def _put_back(aside: Path, show: Path) -> None:
     _transfer.force_rmtree(aside)
 
 
-def _set_aside(show: Path, held: frozenset[EpisodeKey]) -> Path:
-    """Move the episodes a later choice holds out of the staged show, before its merge.
-
-    An aside folder a stopped worker left is put back first, so the show is whole before it is cut.
+def _recover_aside(show: Path) -> None:
+    """Put back an aside folder a stopped worker left, so the show is whole before anything reads it.
 
     Args:
         show: The staged show's folder.
-        held: The episodes to leave in place.
+    """
+    aside = _aside_of(show)
+    if aside.exists() and show.is_dir():
+        log.warning("dispatch.kept_newer_aside_recovered", item=show.name, aside=str(aside))
+        _put_back(aside, show)
+
+
+def _set_aside(show: Path, held: frozenset[EpisodeKey]) -> Path:
+    """Move the files covering an episode a later choice holds out of the staged show, before its merge.
+
+    Args:
+        show: The staged show's folder, whole (:func:`_recover_aside` ran).
+        held: The episodes a later choice holds.
 
     Returns:
         The aside folder, holding their files under their relative paths.
     """
-    aside = show.parent / f"{_KEPT_NEWER_PREFIX}{show.name}"
-    if aside.exists():
-        _put_back(aside, show)
-    for key, file in list(_episode_files(show)):
-        if key in held:
+    aside = _aside_of(show)
+    for covered, file in list(_episode_files(show)):
+        if held.intersection(covered):
             target = aside / file.relative_to(show)
             target.parent.mkdir(parents=True, exist_ok=True)
             file.rename(target)
@@ -452,8 +518,10 @@ def _apply_precedence(
 ) -> frozenset[EpisodeKey] | None:
     """Ask the filing precedence what of the staged medium files over the copy in place (DESIGN § 2.8).
 
-    A film a later choice holds is ``superseded`` by it. A show names the episodes it would file and
-    the ones a later choice holds; when it would file none, it is ``superseded`` by the first one's.
+    A film a later choice holds is ``superseded`` by it. A show asks for every episode each of its
+    videos covers: a video covering one a later choice holds is left whole, so ``kept_newer`` names
+    every episode such a video covers and ``episodes_filed`` the episodes of the others. When it
+    would file none, it is ``superseded`` by the first held episode's release.
 
     Args:
         result: The result, filled with what the precedence says.
@@ -462,7 +530,7 @@ def _apply_precedence(
         precedence: The rule bound to the release being filed.
 
     Returns:
-        The episodes to leave in place (possibly none); ``None`` when the medium is superseded.
+        The episodes a later choice holds (possibly none); ``None`` when the medium is superseded.
     """
     if spec.media_type == "movie":
         winner = precedence.held_by(None, None)
@@ -472,16 +540,58 @@ def _apply_precedence(
         result.winner = winner
         result.reason = f"Superseded by {winner}"
         return None
-    episodes = _episodes_of(src)
+    videos = [covered for covered, file in _episode_files(src) if _is_library_content(file.relative_to(src))]
+    episodes = sorted({key for covered in videos for key in covered})
     holders = {key: winner for key in episodes if (winner := precedence.held_by(*key)) is not None}
-    result.kept_newer = tuple(sorted(holders))
-    result.episodes_filed = tuple(key for key in episodes if key not in holders)
+    left = {key for covered in videos if holders.keys() & set(covered) for key in covered}
+    result.kept_newer = tuple(sorted(left))
+    result.episodes_filed = tuple(key for key in episodes if key not in left)
     if holders and not result.episodes_filed:
         result.action = "superseded"
-        result.winner = holders[result.kept_newer[0]]
+        result.winner = holders[min(holders)]
         result.reason = f"Superseded by {result.winner}"
         return None
     return frozenset(holders)
+
+
+def _merge_beside(spec: DispatchSpec, src: Path, dest: Path, cap: FilesystemCapability, aside: Path) -> TransferOutcome:
+    """Run the family's transfer while the held episodes wait aside, then settle the aside.
+
+    Filed, the aside goes with the staged show; a removal that fails is logged with the folder,
+    never raised: the medium is filed. Not filed, the episodes go back into the show; a transfer
+    that raised keeps its own exception, a put-back failing on top of it noted on it.
+
+    Args:
+        spec: The family.
+        src: The staged show, its held episodes set aside.
+        dest: The copy in place.
+        cap: The destination disk's capability.
+        aside: The aside folder.
+
+    Returns:
+        The transfer's outcome.
+
+    Raises:
+        BaseException: Whatever the transfer raised, once the episodes are put back.
+        OSError: A failed transfer's episodes could not be put back.
+    """
+    try:
+        outcome = spec.transfer_fn(src, dest, cap)
+    except BaseException as transfer_error:
+        try:
+            _put_back(aside, src)
+        except OSError as put_back_error:
+            log.error("dispatch.kept_newer_put_back_failed", item=src.name, aside=str(aside), exc_info=True)
+            transfer_error.add_note(f"the episodes set aside in {aside} were not put back: {put_back_error}")
+        raise
+    if not outcome.success:
+        _put_back(aside, src)
+        return outcome
+    try:
+        _transfer.force_rmtree(aside)
+    except OSError:
+        log.error("dispatch.kept_newer_aside_left", item=src.name, aside=str(aside), exc_info=True)
+    return outcome
 
 
 def _free_space_gb_now(dispatcher: Dispatcher, disk_id: str) -> float:
@@ -588,6 +698,10 @@ def _dispatch_item_holding(
 
     result = DispatchResult(source=src)
 
+    if precedence is not None and spec.media_type != "movie" and not dispatcher.dry_run:
+        # Episodes a stopped worker left set aside go back first, whatever this dispatch then does.
+        _recover_aside(src)
+
     # Disk statuses keyed by disk ID for the resolver / free-space gate.
     disk_statuses = [get_disk_status(c) for c in dispatcher._disk_configs]
     free_space_by_id = {s.config.id: s.free_space_gb if s.is_mounted else 0.0 for s in disk_statuses}
@@ -660,6 +774,14 @@ def _dispatch_item_holding(
                 result.action = "skipped"
                 result.reason = f"Disk {existing.disk} full, cannot {verb}"
                 return result
+            if precedence is not None:
+                # A later choice of the same medium may have filed while this one waited: ask again
+                # under the lock, which every tunnel's filing onto this disk holds.
+                to_leave = _apply_precedence(result, src, spec, precedence)
+                if to_leave is None:
+                    log.info("dispatch.superseded", item=src.name, winner=result.winner, destination=str(dest))
+                    return result
+                kept_newer = to_leave
 
         # Three-state seedtime-aware policy (DESIGN §7.3): the supersede deletes
         # OLD on-disk content. If a live seed obligation on it is unmet, the new
@@ -685,16 +807,8 @@ def _dispatch_item_holding(
             # The episodes a later choice holds wait beside the show while the rest is merged: gone with
             # the staged show once it is filed, back in it if the merge fails or raises.
             aside = _set_aside(src, kept_newer)
-            filed = False
-            try:
-                outcome = spec.transfer_fn(src, dest, cap)
-                filed = outcome.success
-            finally:
-                if filed:
-                    _transfer.force_rmtree(aside)
-                else:
-                    _put_back(aside, src)
-            log.info("dispatch.kept_newer", item=src.name, episodes=sorted(kept_newer), filed=filed)
+            outcome = _merge_beside(spec, src, dest, cap, aside)
+            log.info("dispatch.kept_newer", item=src.name, episodes=sorted(kept_newer), filed=outcome.success)
         else:
             outcome = spec.transfer_fn(src, dest, cap)
         result.action = spec.existing_action if outcome.success else "error"

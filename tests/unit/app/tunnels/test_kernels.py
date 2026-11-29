@@ -8,6 +8,8 @@ ran and did not pass raises :class:`RungRefused`, which the rung runner blocks `
 
 from __future__ import annotations
 
+import logging
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -592,6 +594,39 @@ def test_a_superseded_dispatch_ends_the_rung_with_its_winner_and_records_nothing
     assert superseded.value.winner == "Dune.2021.2160p.WEB"
     assert filings.recorded == []
     assert seen.maintained == []
+
+
+class _FailingFilings(_Filings):
+    """Records that cannot be written: ``app.db`` busy or its disk full."""
+
+    def record_filed(self, release: FiledRelease) -> None:
+        """Refuse the write.
+
+        Args:
+            release: The record.
+
+        Raises:
+            sqlite3.OperationalError: Always.
+        """
+        raise sqlite3.OperationalError("database is locked")
+
+
+def test_a_filed_medium_passes_the_dispatch_when_its_record_cannot_be_written(
+    config: Config, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Filed, then the record write fails: the rung passes, the failure logged, the maintenance still runs."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    _, seen = _filing(monkeypatch, DispatchResult(source=medium, action="replaced", disk="disk_a"))
+
+    with caplog.at_level(logging.ERROR, logger="app.tunnels.kernels"):
+        assert replace(_kernels(config), filings=_FailingFilings()).dispatch(_chosen(), medium) is None
+
+    assert [
+        dict(record.msg)["event"]
+        for record in caplog.records
+        if record.name == "app.tunnels.kernels" and isinstance(record.msg, dict)
+    ] == ["tunnel.filed_record_failed"]
+    assert [[result.action for result in results] for results in seen.maintained] == [["replaced"]]
 
 
 @pytest.mark.parametrize(
