@@ -49,11 +49,10 @@ describe("dayStampOf", () => {
 });
 
 describe("dayStampOf, on the real clock", () => {
-  const ZONE = process.env.TZ;
   afterEach(() => {
     vi.useRealTimers();
     vi.resetModules();
-    process.env.TZ = ZONE;
+    vi.unstubAllEnvs();
   });
 
   // REGRESSION (review of torrent-mate#963, finding 5): unfrozen, the day an instant falls on is
@@ -61,7 +60,7 @@ describe("dayStampOf, on the real clock", () => {
   // Read at 00:30 in Paris on 11 August (22:30 UTC on the 10th): 00:15 that night is today, and
   // 23:00 the evening before is yesterday.
   it("names today and yesterday by the reader's local day, across midnight UTC/Paris", async () => {
-    process.env.TZ = "Europe/Paris";
+    vi.stubEnv("TZ", "Europe/Paris");
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-08-10T22:30:00Z"));
     vi.resetModules();
