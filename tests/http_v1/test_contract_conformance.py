@@ -991,6 +991,19 @@ def test_a_card_serves_its_journey_id_and_no_copy() -> None:
     assert not {"Chip", "PipelineStrip"} & set(_contract()["components"]["schemas"])
 
 
+def test_a_cover_is_named_by_the_covering_acquisition() -> None:
+    """``absorbedBy`` names the covering card's ``acquisitionId``, which a card no tunnel carries serves (K4b-G4).
+
+    Ruled 2026-11-29 (review of torrent-mate#963, finding 4): the standard cover is a season pack
+    downloading, whose ``journeyId`` is null, so a journey key cannot name it.
+    """
+    card = _schema("QueueCard")
+    assert "acquisitionId" in card["required"]
+    assert set(card["properties"]["acquisitionId"]["type"]) == {"string", "null"}
+    assert set(card["properties"]["absorbedBy"]["type"]) == {"string", "null"}
+    assert "`acquisitionId`" in card["properties"]["absorbedBy"]["description"]
+
+
 def test_the_ladder_speaks_the_read_model_s_tokens() -> None:
     """The rung, state and closure enums equal the read-model's; every block reason it serves is declared (K4b-G8)."""
     from personalscraper.app.tunnels.model import BlockReason, ClosureReason

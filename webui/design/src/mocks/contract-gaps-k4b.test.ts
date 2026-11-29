@@ -67,14 +67,38 @@ function everyRung(ladder: Rung[] | undefined): Rung[] {
 beforeEach(() => resetMockState());
 
 describe("journeys are addressed by the opaque key their card serves (K4b-G1)", () => {
-  it("serves a journeyId on every card, which is neither its title nor its acquisition's key", () => {
+  // NULL EXACTLY WHILE NO TUNNEL CARRIES IT (ruled 2026-11-29, review of torrent-mate#963 finding 4):
+  // searching, no release, downloading — no rung from « arrivé » on was reached. Every other card
+  // serves an opaque key, neither its title nor its acquisition's key.
+  it("serves a journeyId exactly on the cards a tunnel carries, null on the others", () => {
+    const tunnelRungs = ["arrived", "identified", "shelved", "verified"];
+    const unreached = ["pending", "skipped"];
+    const untunnelled: string[] = [];
     for (const world of WORLDS) {
       const cards = everyCard(world);
       expect(cards.length).toBeGreaterThan(0);
       for (const card of cards) {
+        const tunnelled = card.closure != null || card.ladder === undefined || (card.ladder as Rung[])
+          .some((rung) => tunnelRungs.includes(rung.rung) && !unreached.includes(rung.state));
+        if (!tunnelled) {
+          untunnelled.push(card.title);
+          expect(card.journeyId, card.title).toBeNull();
+          continue;
+        }
         expect(typeof card.journeyId, card.title).toBe("string");
         expect(card.journeyId).not.toBe(card.title);
         expect(card.journeyId).not.toBe(acquisitionKey(card as never));
+      }
+    }
+    expect(untunnelled.length).toBeGreaterThan(0);
+  });
+
+  it("serves an acquisitionId on every card, neither its title nor its acquisition's key", () => {
+    for (const world of WORLDS) {
+      for (const card of everyCard(world)) {
+        expect(typeof card.acquisitionId, card.title).toBe("string");
+        expect(card.acquisitionId).not.toBe(card.title);
+        expect(card.acquisitionId).not.toBe(acquisitionKey(card as never));
       }
     }
   });
@@ -106,14 +130,21 @@ describe("journeys are addressed by the opaque key their card serves (K4b-G1)", 
     expect((contract as any).paths[template]?.[method.toLowerCase()]).toBeDefined();
   });
 
-  it("names a covering acquisition by its journey's key, one the queue serves (K4b-G4)", () => {
+  // BY THE ACQUISITION, NOT THE JOURNEY (ruled 2026-11-29): the standard cover is a season pack
+  // downloading, which no tunnel carries yet — its journeyId is null, its acquisitionId is not.
+  it("names a covering acquisition by its acquisitionId, one the queue serves, downloading or not (K4b-G4)", () => {
     const covered = WORLDS.flatMap(everyCard).filter((card) => card.absorbedBy != null);
     expect(covered.length).toBeGreaterThan(0);
+    let untunnelledCover = false;
     for (const world of WORLDS) {
       const cards = everyCard(world);
-      const ids = new Set(cards.map((card) => card.journeyId));
-      for (const card of cards.filter((one) => one.absorbedBy != null)) expect(ids).toContain(card.absorbedBy);
+      for (const card of cards.filter((one) => one.absorbedBy != null)) {
+        const cover = cards.find((one) => one.acquisitionId === card.absorbedBy);
+        expect(cover, card.title).toBeDefined();
+        untunnelledCover ||= cover?.journeyId === null;
+      }
     }
+    expect(untunnelledCover).toBe(true);
   });
 });
 
