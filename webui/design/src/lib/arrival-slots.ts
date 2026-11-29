@@ -146,7 +146,7 @@ function sameMedium(one: QueueCard, other: QueueCard): boolean {
     && identifiers[provider] != null && String(identifiers[provider]) === String(value));
   if (one.season != null && other.season != null)
     return shared && one.season === other.season && (one.episode ?? null) === (other.episode ?? null);
-  const episode = (card: QueueCard) => card.secondaryLine.match(EPISODE)?.[0] ?? "";
+  const episode = (card: QueueCard) => card.secondaryLine?.match(EPISODE)?.[0] ?? "";
   return shared && episode(one) === episode(other);
 }
 

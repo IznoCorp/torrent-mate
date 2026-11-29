@@ -11,7 +11,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { refusalWords } from "../../lib/refusal";
 import { sendVerb } from "./verb-outcome";
 import { registerVerb } from "../../lib/verbs";
-import { queueNow } from "../../lib/queue";
+import { journeyAddress, journeyIdOf, queueNow } from "../../lib/queue";
 import { toast } from "../../lib/shell-doors";
 import type { Schemas } from "../../lib/contract-schemas";
 
@@ -45,7 +45,10 @@ export function heldMatch(title: string): Identity | null {
  * @param identity The identity picked, which a correction carries.
  */
 export async function answerMatch(outcome: "confirm" | "correct", title: string, identity?: Identity): Promise<void> {
-  const sent = await sendVerb("POST", `/api/v1/acquisition/journeys/${encodeURIComponent(title)}/plex-match`,
+  // ADDRESSED BY THE JOURNEY'S KEY its card serves (K4b-G1); a medium no card carries is not sent.
+  const journeyId = await journeyIdOf(title);
+  if (journeyId === null) return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
+  const sent = await sendVerb("POST", journeyAddress(journeyId, "plex-match"),
     identity === undefined ? { outcome } : { outcome, identity });
   // HELD: the outbox keeps the answer, the match is not answered yet, and the queue is not read over it.
   if (sent.kind === "held") return void toast?.show({ message: i18next.t("verbs.acquisition.held") });

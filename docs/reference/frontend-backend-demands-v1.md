@@ -25,13 +25,13 @@ the contract field by field — enums, required sets, request bodies, refusals a
 
 | | |
 | --- | ---: |
-| operations the interface requires | 111 |
+| operations the interface requires | 112 |
 | operations v1 serves | 52 |
-| required and not served | 59 |
+| required and not served | 60 |
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
-| fields carried pre-formatted | 19 |
+| fields carried pre-formatted | 15 |
 | v1 serves and the interface does not declare | 0 |
 
 ---
@@ -45,7 +45,7 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `DELETE /api/v1/staging/media/{mediaId}/reclassify` | `restoreReclassifiedMedia` | Put a reclassified folder back in the staging area |
 | `DELETE /api/v1/torrents/{infoHash}/cross-seed/exclusions` | `undoCrossSeedExclusion` | Lift an exclusion, of one pair or of a whole title |
 | `GET /api/v1/acquisition/downloads` | `readDownloads` | Every entry the download client holds, one per tracker it is active on |
-| `GET /api/v1/acquisition/journeys/{infoHash}` | `readJourney` | One medium's ladder, rung by rung |
+| `GET /api/v1/acquisition/journeys/{journeyId}` | `readJourney` | One medium's ladder, rung by rung |
 | `GET /api/v1/acquisition/obligations` | `readObligations` | Every seeding obligation, open or ended |
 | `GET /api/v1/acquisition/to-handle` | `readAcquisitionQueue` | What the acquisition side is holding, by bucket |
 | `GET /api/v1/config/files` | `readConfigurationFiles` | The configuration files, and which have pending edits |
@@ -72,20 +72,21 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `GET /api/v1/system/errors` | `readErrors` | How many errors, out of how many runs, and the latest |
 | `GET /api/v1/system/services` | `readServices` | The services, and whether each answers |
 | `GET /api/v1/trackers` | `readTrackers` | Every configured tracker, its ratio, volumes, trend, alert threshold and health |
-| `POST /api/v1/acquisition/journeys/{infoHash}/closure/seen` | `dismissClosure` | Mark one closed tunnel seen, for the caller — the seen mark stored per account (BK5); the engine closes the tunnel itself, its medium vanished (BK3) or a later choice in place (BK4) |
-| `POST /api/v1/acquisition/journeys/{infoHash}/plex-match` | `resolvePlexMatch` | Confirm or correct the match Plex made for a medium — the Plex match's CORRECTION VERB, OPEN 9's fifth demand; the disagreement is POSED in the maquette (RULINGS 24), the backend compares Plex's real match with the identity held |
-| `POST /api/v1/acquisition/journeys/{infoHash}/requeue` | `requeueJourney` | Put one journey back in the queue |
-| `POST /api/v1/acquisition/journeys/{infoHash}/rescrape` | `rescrapeJourney` | Re-scrape one journey's tracked item |
+| `POST /api/v1/acquisition/journeys/{journeyId}/closure/seen` | `dismissClosure` | Mark one closed tunnel seen, for the caller — the seen mark stored per account (BK5); the engine closes the tunnel itself, its medium vanished (BK3) or a later choice in place (BK4) |
+| `POST /api/v1/acquisition/journeys/{journeyId}/plex-match` | `resolvePlexMatch` | Confirm or correct the match Plex made for a medium — the Plex match's CORRECTION VERB, OPEN 9's fifth demand; the disagreement is POSED in the maquette (RULINGS 24), the backend compares Plex's real match with the identity held |
+| `POST /api/v1/acquisition/journeys/{journeyId}/requeue` | `requeueJourney` | Put one journey back in the queue |
+| `POST /api/v1/acquisition/journeys/{journeyId}/rescrape` | `rescrapeJourney` | Re-scrape one journey's tracked item |
 | `POST /api/v1/config/restart-web` | `restartWeb` | Restart the web process so a change takes |
 | `POST /api/v1/decisions/{decisionId}/dismiss` | `dismissDecision` | Leave the folder as it is |
 | `POST /api/v1/decisions/{decisionId}/reopen` | `reopenDecision` | Re-open a settled decision for arbitration, with the candidates a provider search finds |
 | `POST /api/v1/decisions/{decisionId}/resolve` | `resolveDecision` | Choose a candidate and re-scrape |
 | `POST /api/v1/decisions/{decisionId}/search` | `searchForDecision` | Search the providers by hand for one decision |
+| `POST /api/v1/decisions/{decisionId}/unresolve` | `unresolveDecision` | Undo a resolve: the decision waits again, with the candidates it offered |
 | `POST /api/v1/maintenance/actions/{actionId}/run` | `runMaintenanceAction` | Run one maintenance action |
 | `POST /api/v1/notifications/devices` | `registerPushDevice` | Register this device's push token for the signed-in account (K5) |
-| `POST /api/v1/pipeline/kill` | `killPipeline` | Stop the run |
-| `POST /api/v1/pipeline/pause` | `pausePipeline` | Pause the run |
-| `POST /api/v1/pipeline/resume` | `resumePipeline` | Resume the run |
+| `POST /api/v1/pipeline/kill` | `killPipeline` | Stop every running tunnel and pipeline worker |
+| `POST /api/v1/pipeline/pause` | `pausePipeline` | Pause the pipeline: no tunnel admitted, the running ones stop at their next rung |
+| `POST /api/v1/pipeline/resume` | `resumePipeline` | Resume the pipeline: tunnels admitted again, the paused ones continue |
 | `POST /api/v1/pipeline/watcher` | `setWatcher` | Turn the automatic trigger on or off, and say which it now is |
 | `POST /api/v1/staging/media/{mediaId}/continue` | `continueStagedMedia` | Send a staged item back through the pipeline |
 | `POST /api/v1/staging/media/{mediaId}/discard` | `discardStagedMedia` | Quarantine a staged folder |
@@ -126,8 +127,6 @@ interface format it.
 | `Fact` | `value` |
 | `JournalRow` | `secondaryLine` |
 | `JournalRow` | `value` |
-| `JourneyStage` | `when` |
-| `PendingDecision` | `when` |
 | `PipelineExecution` | `cause` |
 | `PipelineExecution` | `result` |
 | `PipelineExecution` | `when` |
@@ -135,9 +134,7 @@ interface format it.
 | `PipelineFact` | `secondaryLine` |
 | `PipelineRunSummary` | `duration` |
 | `PipelineRunSummary` | `when` |
-| `QueueCard` | `reason` |
 | `QueueCard` | `secondaryLine` |
-| `SettledDecision` | `when` |
 
 ## 4. Operations v1 serves and the interface does not declare
 

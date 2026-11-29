@@ -18,6 +18,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { HELD, send } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { panel, toast } from "../../lib/shell-doors";
+import { journeyAddress, journeyIdOf } from "../../lib/queue";
 
 /** What both journey operations answer, as the contract declares it. */
 type JourneyAnswer = {
@@ -46,9 +47,9 @@ type Verb = "requeue" | "rescrape";
  *
  * Args:
  *     verb: Which of the two was asked for.
- *     subject: The journey, as this interface knows it — by the medium's TITLE.
- *         The backend wants an info hash; that is a demand on the register, not
- *         something to invent here.
+ *     subject: The acquisition, as this interface names it — its key. The
+ *         operation is addressed by the journey's key its card serves (K4b-G1),
+ *         read off the card, never composed.
  */
 async function resumeJourney(
   client: QueryClient,
@@ -56,10 +57,11 @@ async function resumeJourney(
   subject: string,
 ): Promise<void> {
   const say = (key: string) => i18next.t(`verbs.journey.${key}`);
-  const address =
-    `/api/v1/acquisition/journeys/${encodeURIComponent(subject)}/` +
-    (verb === "requeue" ? "requeue" : "rescrape");
   try {
+    // A CARD NO TUNNEL CARRIES has no journey to resume: said as a refusal, never sent to a guess.
+    const journeyId = await journeyIdOf(subject);
+    if (journeyId === null) throw new Error("no journey answers to that acquisition");
+    const address = journeyAddress(journeyId, verb === "requeue" ? "requeue" : "rescrape");
     const answered = await send<JourneyAnswer>("POST", address);
     if (answered === HELD) {
       toast?.show({ message: say(verb + "Held") });

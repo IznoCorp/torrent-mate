@@ -19,6 +19,7 @@
 import { describe, expect, it } from "vitest";
 import contract from "../../../../contract/openapi.json";
 import { routes } from "./handlers";
+import { journeyIdOf } from "./held-card";
 import { resetMockState } from "./state";
 import type { MockRequest } from "./router";
 
@@ -66,6 +67,8 @@ const KNOWN_VALUE: Record<string, string> = {
   provider: "tmdb",
   providerId: "125988",
   infoHash: "0".repeat(40),
+  // A journey the layer holds, by the key its card serves (K4b-G1).
+  journeyId: journeyIdOf("Lucky"),
   actionId: "library-status",
   settingId: "paths.torrent_complete_dir",
   key: "paths.torrent_complete_dir",

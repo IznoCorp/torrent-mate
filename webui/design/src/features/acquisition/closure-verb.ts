@@ -12,6 +12,7 @@ import { registerVerb } from "../../lib/verbs";
 import { panel, toast } from "../../lib/shell-doors";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { acquisitionKey } from "../../lib/arrival-slots";
+import { journeyAddress, journeyIdOf } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
 
 /** The queue's reads, in every world the cache holds one for. */
@@ -48,10 +49,13 @@ function takeOut(subject: string): [readonly unknown[], Queue | undefined][] {
  * @param subject The acquisition's key.
  */
 async function markSeen(subject: string): Promise<void> {
+  // ADDRESSED BY THE JOURNEY'S KEY its card serves (K4b-G1), read before the card leaves the cache.
+  const journeyId = await journeyIdOf(subject, (card) => card.closure != null);
   const before = takeOut(subject);
   panel?.close();
   try {
-    const outcome = await send("POST", `/api/v1/acquisition/journeys/${encodeURIComponent(subject)}/closure/seen`);
+    if (journeyId === null) throw new Error("no journey answers to that acquisition");
+    const outcome = await send("POST", journeyAddress(journeyId, "closure/seen"));
     if (outcome !== HELD) await sharedQueryClient?.invalidateQueries({ queryKey: QUEUE });
   } catch {
     for (const [key, queue] of before) sharedQueryClient?.setQueryData(key, queue);

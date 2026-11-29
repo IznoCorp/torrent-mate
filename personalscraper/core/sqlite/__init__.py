@@ -10,13 +10,14 @@ Public API:
   refuse_newer_schema(conn, dir_) — refuse a store migrated past the code (raw writers)
   safe_rollback(conn)          — best-effort ROLLBACK, no error when no transaction
   probe_mount(path)            — filesystem-type probe
+  is_mounted(path)             — whether a path's volume is mounted
   serialised                   — a store method run under its connection lock
   Sqlite*Error                 — marker exception hierarchy
 """
 
 from __future__ import annotations
 
-from personalscraper.core.sqlite._fs_probe import MountInfo, probe_mount
+from personalscraper.core.sqlite._fs_probe import MountInfo, is_mounted, probe_mount
 from personalscraper.core.sqlite._lock import db_lock
 from personalscraper.core.sqlite._migrate import apply_migrations, refuse_newer_schema, safe_rollback
 from personalscraper.core.sqlite._open import open_db
@@ -46,6 +47,7 @@ __all__ = [
     "apply_pragmas",
     "connect_read_only",
     "db_lock",
+    "is_mounted",
     "open_db",
     "probe_mount",
     "refuse_newer_schema",

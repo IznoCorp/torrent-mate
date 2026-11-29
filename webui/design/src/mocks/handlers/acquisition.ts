@@ -9,7 +9,9 @@ import SUGGESTIONS from "../seeds/suggestions.json";
 import { DELETE, GET, PATCH, POST, field, route, text } from "./shared";
 import { launchDetection } from "./pipeline";
 import { arrivalsOf, originOf } from "./staging";
-import { isVerifiedInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, type Position } from "./ladder";
+import { isVerifiedInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, withCause, type Position } from "./ladder";
+import { NO_JOURNEY, closedAcquisition, keyOfJourney, onTheWire, type HeldCard } from "../held-card";
+import { closedLadderOf } from "./posed-closure";
 import type { components } from "../../contract/types";
 import { stagesOf } from "./acquisition-verbs";
 import { withAcquisitionFacts, withRequesters } from "./requesters";
@@ -22,15 +24,8 @@ import { refused, type MockRequest, type MockRoute } from "../router";
 
 // How many suggestions one batch of the deck carries. The engine's own batch
 // size is `SUG_BATCH`, classified `interface` — the interface owns it.
-// What the card says once it has been restarted. The engine's own words,
-// carried verbatim (D-L08-5).
-const STARTED_LABEL = "Récupération lancée";  // french-ok: a carried fixture value
-
-// The strip's FIRST step, which is where a restarted item stands, and the tone
-// a card in motion wears. The engine's own tokens, carried like every other
-// value on a card.
+// The strip's FIRST step, which is where a restarted item stands: the layer lays its ladder from it.
 const RUNNING_NOW = "now";
-const INFORMATIVE = "info";
 
 const BATCH_SIZE = 30;
 
@@ -101,9 +96,10 @@ const TAKEABLE_AT: Position = { current: rungIndex("grabbed"), state: WAITING };
  * @param at Where the family stands, for cards that carry no strip.
  * @returns The cards, each with its ladder and without its strip.
  */
-function onTheLadder(cards: components["schemas"]["QueueCard"][], at?: Position) {
+function onTheLadder(cards: HeldCard[], at?: Position): HeldCard[] {
   return cards.map(({ strip, ...card }) => {
-    const position = stripPosition(strip) ?? at;
+    // A STOPPED RUNG SAYS ITS CAUSE AS A TOKEN (K4b-G8), never the seed's sentence.
+    const position = withCause(stripPosition(strip) ?? at, card.failedStep);
     // WHO ASKED, derived from the follow when one did: a row of the queue no
     // follow names carries none, and the card says its origin is unknown.
     const { requester, origin } = originOf(card, false);
@@ -404,7 +400,6 @@ export function acquisitionRoutes(): MockRoute[] {
             {
               ...found,
               strip: [RUNNING_NOW, 0, 0, 0, 0],
-              chip: { tone: INFORMATIVE, text: STARTED_LABEL },
             },
             ...state.inFlight,
           ];
@@ -510,11 +505,12 @@ export function acquisitionRoutes(): MockRoute[] {
       const arrivals = arrivalsOf(dense);
       const inFlight = (dense ? state.inFlight : state.inFlightReel)
         .filter((card) => !arrivals.some((arrival) => sameItem(arrival, card)));
+      // ON THE WIRE, each card carries its journey's key and its facts, never the seed's copy (K4b-G1, G2).
       return {
-        takeable: withRequesters(onTheLadder(state.takeable, TAKEABLE_AT)),
-        blocked: withRequesters(onTheLadder(state.blocked)),
-        inFlight: withRequesters(onTheLadder(inFlight)),
-        arrivals: withRequesters(arrivals),
+        takeable: withRequesters(onTheLadder(state.takeable, TAKEABLE_AT)).map(onTheWire),
+        blocked: withRequesters(onTheLadder(state.blocked)).map(onTheWire),
+        inFlight: withRequesters(onTheLadder(inFlight)).map(onTheWire),
+        arrivals: withRequesters(arrivals).map(onTheWire),
       };
     }),
     // THE STAGES THE VERBS MOVE, not the seed itself. This answered the
@@ -522,8 +518,14 @@ export function acquisitionRoutes(): MockRoute[] {
     // sheet only displayed them; « Remettre en file » and « Re-scraper » are
     // proved by the stages MOVING, and a shared constant moves for nobody — it
     // would also have been mutated in place for every other medium at once.
-    route("readJourney", GET, "/acquisition/journeys/{infoHash}",
-          (request) => stagesOf(request.parameters.infoHash)),
+    // BY THE KEY ITS CARD SERVED (K4b-G1): a title, or any key the layer never issued, names no journey.
+    route("readJourney", GET, "/acquisition/journeys/{journeyId}", (request) => {
+      const key = keyOfJourney(request.parameters.journeyId);
+      if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
+      // A CLOSED TUNNEL'S JOURNEY is the ladder its card keeps, apart from a fresh tunnel's.
+      const closed = closedAcquisition(key);
+      return closed === null ? stagesOf(key) : closedLadderOf(closed) ?? [];
+    }),
     // THE RELEASES OF THE MEDIUM ASKED FOR, by its key (K3-G5). The contract
     // declares `followedId`, `season` and `episode`; this answered the same eight
     // releases to every question, so the picker opened on « Ted Lasso » and then

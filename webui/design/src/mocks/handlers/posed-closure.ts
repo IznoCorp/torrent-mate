@@ -11,10 +11,12 @@ import { mockState } from "../state";
 import { trackersState } from "../trackers-state";
 import { forgetLadder, ladderOf, ownTimeOf, rungIndex, stripPosition } from "./ladder";
 import { POST, route } from "./shared";
-import type { MockRoute } from "../router";
+import { refused, type MockRoute } from "../router";
 import type { components } from "../../contract/types";
+import { NO_JOURNEY, closedAcquisition, keyOfJourney, type HeldCard } from "../held-card";
 
-type QueueCard = components["schemas"]["QueueCard"];
+/** A card as the layer holds it, before the wire (K4b-G1, G2). */
+type QueueCard = HeldCard;
 type Closure = components["schemas"]["Closure"];
 type Rung = components["schemas"]["JourneyStage"];
 
@@ -72,7 +74,7 @@ function closedLadder(row: QueueCard, reason: Closure["reason"]): Rung[] {
     void cause;
     void resumes;
     void blockedSince;
-    return { ...kept, state: NOT_REACHED, when: "" };
+    return { ...kept, state: NOT_REACHED, at: null };
   });
 }
 
@@ -213,14 +215,32 @@ export function poseFiled(pack: string): Rung[] {
   return ladderOf(pack, { current: rungIndex("verified"), state: RUNNING });
 }
 
+/**
+ * The ladder a closed tunnel's card holds, as its journey answers it.
+ *
+ * @param subject The acquisition's key.
+ * @returns The ladder, or undefined when no closed card of it is held.
+ */
+export function closedLadderOf(subject: string): Rung[] | undefined {
+  const state = mockState();
+  for (const list of QUEUE_LISTS) {
+    const closed = state[list].find((row) => acquisitionKey(row) === subject && row.closure != null);
+    if (closed !== undefined) return closed.ladder;
+  }
+  return undefined;
+}
+
 /** The routes of a closure: « Marquer comme vu ». */
 export function closureRoutes(): MockRoute[] {
   return [
     // SEEN IS GONE, for this account, in every world: the closed tunnel's card
     // leaves the queue's answer for good. IDEMPOTENT — a closure already seen,
     // or none, answers the same.
-    route("dismissClosure", POST, "/acquisition/journeys/{infoHash}/closure/seen", (request) => {
-      const subject = request.parameters.infoHash;
+    // BY THE KEY ITS CARD SERVED (K4b-G1): the closed tunnel's own journey, never the fresh one's.
+    route("dismissClosure", POST, "/acquisition/journeys/{journeyId}/closure/seen", (request) => {
+      const key = keyOfJourney(request.parameters.journeyId);
+      if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
+      const subject = closedAcquisition(key) ?? key;
       const state = mockState();
       for (const list of QUEUE_LISTS)
         state[list] = state[list].filter((row) => acquisitionKey(row) !== subject || row.closure == null);

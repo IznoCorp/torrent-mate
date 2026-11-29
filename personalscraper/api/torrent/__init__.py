@@ -13,6 +13,8 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent._base import triage_skip_reason as triage_skip_reason
     from personalscraper.api.torrent._contracts import TorrentAdder as TorrentAdder
     from personalscraper.api.torrent._errors import TORRENT_LISTING_ERRORS as TORRENT_LISTING_ERRORS
+    from personalscraper.api.torrent._errors import TorrentClientError as TorrentClientError
+    from personalscraper.api.torrent._errors import TorrentUnreachableError as TorrentUnreachableError
     from personalscraper.api.torrent._factory import build_active_torrent_client as build_active_torrent_client
 
 #: Public name -> the module that defines it, imported on first access: an eager import here would
@@ -20,6 +22,8 @@ if TYPE_CHECKING:
 _LAZY: dict[str, str] = {
     "TORRENT_LISTING_ERRORS": "personalscraper.api.torrent._errors",
     "TorrentAdder": "personalscraper.api.torrent._contracts",
+    "TorrentClientError": "personalscraper.api.torrent._errors",
+    "TorrentUnreachableError": "personalscraper.api.torrent._errors",
     "build_active_torrent_client": "personalscraper.api.torrent._factory",
     "scoped": "personalscraper.api.torrent._base",
     "triage_skip_reason": "personalscraper.api.torrent._base",
@@ -28,6 +32,8 @@ _LAZY: dict[str, str] = {
 __all__ = [
     "TORRENT_LISTING_ERRORS",
     "TorrentAdder",
+    "TorrentClientError",
+    "TorrentUnreachableError",
     "build_active_torrent_client",
     "scoped",
     "triage_skip_reason",

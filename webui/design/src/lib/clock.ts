@@ -58,7 +58,10 @@ export function today(): string {
 export function timeOfDay(epoch: number): string {
   const instant = new Date(epoch * 1000);
   const two = (value: number) => String(value).padStart(2, "0");
-  return i18next.t("surfaces.clock.timeOfDay", { hour: two(instant.getHours()), minute: two(instant.getMinutes()) });
+  return i18next.t("surfaces.clock.timeOfDay", {
+    hour: two(instant.getHours()),
+    minute: two(instant.getMinutes()),
+  });
 }
 
 /**
@@ -78,8 +81,14 @@ export function timeOfDay(epoch: number): string {
 export function momentOf(epoch: number, now: Date = new Date()): string {
   const instant = new Date(epoch * 1000);
   if (instant.toDateString() === now.toDateString()) return timeOfDay(epoch);
-  const date = new Intl.DateTimeFormat(i18next.language, { day: "numeric", month: "long" }).format(instant);
-  return i18next.t("surfaces.clock.dayAndTime", { day: date, time: timeOfDay(epoch) });
+  const date = new Intl.DateTimeFormat(i18next.language, {
+    day: "numeric",
+    month: "long",
+  }).format(instant);
+  return i18next.t("surfaces.clock.dayAndTime", {
+    day: date,
+    time: timeOfDay(epoch),
+  });
 }
 
 /**
@@ -93,7 +102,97 @@ export function momentOf(epoch: number, now: Date = new Date()): string {
  * @returns The day in the interface's language.
  */
 export function dayOf(epochSeconds: number): string {
-  return new Intl.DateTimeFormat(i18next.language, { day: "numeric", month: "long" }).format(
-    new Date(epochSeconds * 1000),
-  );
+  return new Intl.DateTimeFormat(i18next.language, {
+    day: "numeric",
+    month: "long",
+  }).format(new Date(epochSeconds * 1000));
+}
+
+/**
+ * A moment as a ladder line and a decision say it: the day, then the time — « 10 août, 01 h 12 ».
+ *
+ * The one wording of a rung passed and of a decision filed or settled, read off the epoch the
+ * server serves, never off a string it pre-formatted (K4b-G3).
+ *
+ * @param epochSeconds The moment, Unix-epoch seconds.
+ * @returns The day and the time in the interface's language.
+ */
+export function stampOf(epochSeconds: number): string {
+  return i18next.t("surfaces.clock.stamp", {
+    day: dayOf(epochSeconds),
+    time: timeOfDay(epochSeconds),
+  });
+}
+
+/**
+ * A moment as a decision says it: today or yesterday by name, an older day by its date — « aujourd'hui,
+ * 06 h 16 », « hier, 22 h 51 », « 15 juillet, 14 h 52 ».
+ *
+ * THE WORDS THE MAQUETTE SHOWS, read off the epoch the server serves (K4b-G3): the day is named
+ * against the interface's today, frozen with the mock layer, so the same seed reads the same page.
+ *
+ * @param epochSeconds The moment, Unix-epoch seconds.
+ * @returns The day and the time in the interface's language.
+ */
+export function dayStampOf(epochSeconds: number): string {
+  const day = localDay(new Date(epochSeconds * 1000));
+  const time = timeOfDay(epochSeconds);
+  // LOCAL DAYS ON BOTH SIDES: the instant's day is the reader's, so is the today it is compared
+  // with — `today()` answers the UTC date when unfrozen, a day off between midnight in Paris and
+  // midnight UTC.
+  const current = frozen ?? localDay(new Date());
+  if (day === current) return i18next.t("surfaces.clock.today", { time });
+  const [year, month, date] = current.split("-").map(Number);
+  if (day === localDay(new Date(year, month - 1, date - 1))) return i18next.t("surfaces.clock.yesterday", { time });
+  return stampOf(epochSeconds);
+}
+
+/**
+ * The local day an instant falls on, in the form `today()` answers.
+ *
+ * @param instant The instant.
+ * @returns Its day, `YYYY-MM-DD`, in the reader's zone.
+ */
+function localDay(instant: Date): string {
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${instant.getFullYear()}-${two(instant.getMonth() + 1)}-${two(instant.getDate())}`;
+}
+
+// A minute and an hour, in seconds.
+const MINUTE_S = 60;
+const HOUR_MINUTES = 60;
+
+/**
+ * How long a rung in motion has been going, as its line says it — « en cours depuis 4 min ».
+ *
+ * RELATIVE, computed from the epoch it started at and the reader's now (K4b-G3), in whole
+ * minutes, the words the run list uses for a passage under way; under the first minute in
+ * words, as « 0 min » would read as not begun; past the hour, in hours and minutes.
+ *
+ * @param epochSeconds When it started, Unix-epoch seconds.
+ * @param now The instant it is read at, epoch milliseconds.
+ * @returns The elapsed time in words.
+ */
+export function runningSince(epochSeconds: number, now: number = Date.now()): string {
+  const minutes = Math.floor(Math.max(0, now / 1000 - epochSeconds) / MINUTE_S);
+  if (minutes === 0) return i18next.t("surfaces.ladder.nowJustNow");
+  if (minutes < HOUR_MINUTES) return i18next.t("surfaces.ladder.nowSince", { count: minutes });
+  return i18next.t("surfaces.ladder.nowSinceHours", {
+    hours: Math.floor(minutes / HOUR_MINUTES),
+    minutes: String(minutes % HOUR_MINUTES).padStart(2, "0"),
+  });
+}
+
+// Noon, in hours: a bare day read at noon UTC is the same day in every zone the interface runs in.
+const NOON_UTC = 12;
+
+/**
+ * The instant a bare day stands for, as the layer and an optimistic write date a day with it.
+ *
+ * @param date The day, `YYYY-MM-DD`.
+ * @returns Its noon UTC, epoch seconds.
+ */
+export function epochOfDay(date: string): number {
+  const [year, month, day] = date.split("-").map(Number);
+  return Date.UTC(year, month - 1, day, NOON_UTC) / 1000;
 }

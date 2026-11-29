@@ -25,6 +25,7 @@ import { mockState } from "../state";
 import { accountName } from "../account";
 import { refused, type MockRoute } from "../router";
 import type { components } from "../../contract/types";
+import { NO_JOURNEY, keyOfJourney, type HeldCard } from "../held-card";
 import { seasonsAnswer } from "./media";
 import { recoverSeason } from "./season-recovery";
 
@@ -43,6 +44,7 @@ const IDLE = "idle";
 const DONE = "done";
 const RUNNING_NOW = "now";
 const UPCOMING = "pending";
+const MILLISECONDS_PER_SECOND = 1000;
 
 // What a follow being acquired reads as — the contract's own `Follow.status`
 // token, carried like every other token in this layer.
@@ -129,6 +131,8 @@ function restart(subject: string, running: boolean): void {
   stages.forEach((stage, index) => {
     if (index < from) return;
     stage.state = running && index === from ? RUNNING_NOW : UPCOMING;
+    // AND ITS TIME WITH IT (K4b-G3): the stage running again runs since now; one still to come has none.
+    stage.at = stage.state === RUNNING_NOW ? Math.floor(Date.now() / MILLISECONDS_PER_SECOND) : null;
   });
 }
 
@@ -176,7 +180,7 @@ function episodesMissingFromSeason(title: string, season: number): number {
  */
 function seasonCard(
   title: string, season: number, follow: { ids?: unknown; poster?: string | null } | undefined,
-): Schemas["QueueCard"] {
+): HeldCard {
   const show = follow ?? (INCOMPLETE_SHOWS as {
     title: string; ids: Record<string, string | number> | null; poster: string | null;
   }[]).find((one) => one.title === title);
@@ -254,20 +258,25 @@ export function acquisitionVerbRoutes(): MockRoute[] {
     route(
       "requeueJourney",
       POST,
-      "/acquisition/journeys/{infoHash}/requeue",
+      "/acquisition/journeys/{journeyId}/requeue",
       (request) => {
+        // BY THE KEY ITS CARD SERVED (K4b-G1), never by a title.
+        const key = keyOfJourney(request.parameters.journeyId);
+        if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
         // QUEUED, so nothing runs: every unfinished stage is waiting.
-        restart(request.parameters.infoHash, false);
+        restart(key, false);
         return { queued: queued(), runUid: null };
       },
     ),
     route(
       "rescrapeJourney",
       POST,
-      "/acquisition/journeys/{infoHash}/rescrape",
+      "/acquisition/journeys/{journeyId}/rescrape",
       (request) => {
+        const key = keyOfJourney(request.parameters.journeyId);
+        if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
         // RUNNING AGAIN, from the stage the passage stopped at.
-        restart(request.parameters.infoHash, true);
+        restart(key, true);
         return { queued: queued(), runUid: null };
       },
     ),

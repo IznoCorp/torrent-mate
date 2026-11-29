@@ -1,8 +1,8 @@
-// « Marquer comme vu » is offered by the right that opens « À traiter » and its
-// badge — `acquisition.todo.view` — never by the right to ask for acquisitions
-// (the orchestrator's ruling on the lot's open point 1): whoever reads the
-// closure in the list may mark it seen; whoever cannot open the list never
-// meets the closure.
+// « Marquer comme vu » is the account's own seen mark on a closed tunnel: a
+// session write, as the server serves `dismissClosure` (`SignedIn(write=True)`,
+// K4b-G11, ruled 2026-11-29 — the maquette's gate aligned to it). No right of
+// the catalogue gates it: whoever meets the closure may mark it seen, and the
+// read-only instance's server refuses the write.
 import { describe, expect, it } from "vitest";
 import { rightsOf, type Right } from "../../lib/rights";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -26,7 +26,7 @@ describe("« Marquer comme vu »", () => {
     expect(offeredActs(MARK_SEEN, {}, holding(["library.read", "acquisition.todo.view"]))).toHaveLength(1);
   });
 
-  it("is not offered to one that may ask but not read « À traiter »", () => {
-    expect(offeredActs(MARK_SEEN, {}, holding(["library.read", "acquisition.request"]))).toHaveLength(0);
+  it("is offered to a signed-in account holding no acquisition right at all", () => {
+    expect(offeredActs(MARK_SEEN, {}, holding(["library.read"]))).toHaveLength(1);
   });
 });

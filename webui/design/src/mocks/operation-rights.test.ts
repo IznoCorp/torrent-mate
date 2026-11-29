@@ -2,7 +2,8 @@
 // what it asks for, and every write names one right the ceiling can subtract.
 import { describe, expect, it } from "vitest";
 import { routes } from "./handlers";
-import { OPERATION_RIGHTS } from "./operation-rights";
+import { OPERATION_RIGHTS, subjectOf } from "./operation-rights";
+import { closedKey, journeyIdOf } from "./held-card";
 import CONTRACT from "../../../../contract/openapi.json";
 
 // The session's own acts: every identity, under any ceiling (F28). The account's own state
@@ -63,5 +64,17 @@ describe("the contract's x-rights", () => {
       .flatMap((operation) => [operation["x-rights"] ?? []].flat() as string[])
       .filter((right) => !declared.has(right));
     expect(unknown).toEqual([]);
+  });
+});
+
+// AN OWN-SCOPED JOURNEY VERB IS ASKED BY THE JOURNEY'S KEY (K4b-G1): the acquisition it acts on, by
+// which the requesters are found, is read off that key — never left empty, which no account owns.
+describe("the subject of a journey verb", () => {
+  it("is the title its journey key names, a closed tunnel's included", () => {
+    const none = new URLSearchParams();
+
+    expect(subjectOf({ journeyId: journeyIdOf("Silo|S03E07") }, none)).toBe("Silo");
+    expect(subjectOf({ journeyId: journeyIdOf(closedKey("Silo|S03E07")) }, none)).toBe("Silo");
+    expect(subjectOf({ journeyId: journeyIdOf("Furious") }, none)).toBe("Furious");
   });
 });

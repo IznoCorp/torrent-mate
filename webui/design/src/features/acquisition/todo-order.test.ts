@@ -19,7 +19,7 @@ import { causeOf, orderTodo, todoCounts } from "./todo-order";
 function card(title: string, rung: Record<string, unknown>, extra: Partial<QueueCard> = {}): QueueCard {
   return {
     title, secondaryLine: "", kind: "show", ids: null, poster: null,
-    ladder: [{ rung: "arrived", when: "", ...rung }] as QueueCard["ladder"],
+    ladder: [{ rung: "arrived", at: null, ...rung }] as QueueCard["ladder"],
     ...extra,
   } as QueueCard;
 }

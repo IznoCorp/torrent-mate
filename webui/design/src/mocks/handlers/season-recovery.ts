@@ -12,8 +12,10 @@ import { mockState } from "../state";
 import { acquisitionKey } from "../../lib/arrival-slots";
 import { forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, type Position } from "./ladder";
 import type { components } from "../../contract/types";
+import type { HeldCard } from "../held-card";
 
-type QueueCard = components["schemas"]["QueueCard"];
+/** A card as the layer holds it, before the wire (K4b-G1, G2). */
+type QueueCard = HeldCard;
 
 // The lists an acquisition card lives in, one pair per world, and where an
 // episode it covers can wait: in flight, or takeable.

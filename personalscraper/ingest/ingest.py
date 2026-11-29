@@ -313,6 +313,9 @@ class IngestContext:
         seed_checker: Optional seed-obligation checker for the copy-vs-move decision.
         provenance: Optional advisory provenance writer.
         tally: The report and accumulators the outcome is recorded in.
+        min_ratio: The ratio floor the torrent is deferred under; ``None`` reads
+            ``config.ingest.min_ratio``, the batch's. A tunnel passes its tracker's
+            own floor (K4b ruling O-15 A).
     """
 
     config: Config
@@ -326,6 +329,7 @@ class IngestContext:
     seed_checker: SeedObligationChecker | None = None
     provenance: StagingProvenanceWriter | None = None
     tally: IngestTally = field(default_factory=IngestTally)
+    min_ratio: float | None = None
 
 
 def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
@@ -402,12 +406,13 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
             name=name,
         )
         torrent_ratio = 0.0
-    if config.ingest.min_ratio > 0.0 and torrent_ratio < config.ingest.min_ratio:
+    min_ratio = ctx.min_ratio if ctx.min_ratio is not None else config.ingest.min_ratio
+    if min_ratio > 0.0 and torrent_ratio < min_ratio:
         log.info(
             "ingest.ratio_below_threshold",
             name=name,
             ratio=torrent_ratio,
-            min_ratio=config.ingest.min_ratio,
+            min_ratio=min_ratio,
         )
         report.skip_count += 1
         event_bus.emit(
@@ -421,7 +426,7 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
         return IngestOutcome(
             OutcomeKind.DEFERRED,
             reason=DeferralReason.RATIO_BELOW_THRESHOLD,
-            details={"ratio": torrent_ratio, "min_ratio": config.ingest.min_ratio},
+            details={"ratio": torrent_ratio, "min_ratio": min_ratio},
         )
 
     # Skip the torrents the triage leaves alone — unscoped, those

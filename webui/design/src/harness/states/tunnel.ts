@@ -23,7 +23,8 @@ const OPEN_AFTER = 300;
  */
 function correctFromJourney(subject: string): void {
   window.__mocks?.placeAtPlexCheck(subject);
-  applyState({ page: "acq", phase: "ready" });
+  // THE WORLD WHOSE STAGING SERVES ITS FOLDER: the journey is read by the key its card serves (K4b-G1).
+  applyState({ page: "acq", scen: "loaded", phase: "ready" });
   window.__panel.produce("journey", subject);
   // STOPPED WHEN THE NEXT STATE IS DRIVEN: a tap that fires after it lands on
   // the next state's own « Corriger », which is an act on a decision it never asked for.

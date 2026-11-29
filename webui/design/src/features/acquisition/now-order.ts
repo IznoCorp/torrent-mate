@@ -31,15 +31,14 @@ function kept(card: QueueCard, filter: NowFilter): boolean {
 
 /**
  * How far a card has gone: the rungs of its ladder it has passed — the list the
- * queue serves and the card draws — or, for a card with no ladder, the
- * pipeline positions its strip has passed.
+ * queue serves and the card draws. A card with no ladder has passed none: the
+ * card carries no strip (K4b-G2).
  *
  * @param card The card.
- * @returns The count of rungs (or positions) done.
+ * @returns The count of rungs done.
  */
 function progressOf(card: QueueCard): number {
-  if (card.ladder !== undefined) return card.ladder.filter((rung) => rung.state === "done").length;
-  return (card.strip ?? []).filter((position) => position === 1).length;
+  return (card.ladder ?? []).filter((rung) => rung.state === "done").length;
 }
 
 const byTitle = (left: QueueCard, right: QueueCard) => left.title.localeCompare(right.title, "fr");
