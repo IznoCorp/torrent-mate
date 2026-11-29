@@ -212,7 +212,8 @@ def dispatch_one(
 
     What :func:`run_dispatch` does for each verified item, on this one alone: the index opened
     (rebuilt when empty), the item's ``started`` and terminal events, the outbox drained and the
-    disk it filed onto enriched after. No orphan sweep: that is the batch's, over every root.
+    disk it filed onto enriched after — fail-soft, logged: the filing stands whatever they raise.
+    No orphan sweep: that is the batch's, over every root.
 
     Args:
         verified: The medium's verify result (its path, media type and category).
@@ -249,8 +250,16 @@ def dispatch_one(
         else:
             result = dispatcher.dispatch_tvshow(verified.media_path, verified.category, disk_lock=disk_lock)
         _record_dispatch_terminal(StepReport(name="dispatch"), event_bus, result)
-        _drain_dispatch_outbox(config)
-        _enrich_after_dispatch(config, [result], event_bus=event_bus)
+        # The medium is filed now: what runs after it never undoes that. A tunnel whose dispatch
+        # raised past its filing would block on a medium no longer in the staging, for good.
+        try:
+            _drain_dispatch_outbox(config)
+        except Exception:  # the next dispatch's drain catches up
+            log.warning("dispatch.after_step_failed", step="outbox_drain", item=result.source.name, exc_info=True)
+        try:
+            _enrich_after_dispatch(config, [result], event_bus=event_bus)
+        except Exception:  # the next scan of that disk catches up
+            log.warning("dispatch.after_step_failed", step="enrich", item=result.source.name, exc_info=True)
     return result
 
 

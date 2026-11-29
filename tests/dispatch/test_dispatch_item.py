@@ -33,6 +33,7 @@ Coverage:
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -1355,3 +1356,32 @@ def test_dispatch_one_skips_a_medium_with_no_category(
     assert result.action == "skipped"
     assert result.reason == "No category assigned"
     assert source.is_dir()
+
+
+@pytest.mark.parametrize("after_step", ["_drain_dispatch_outbox", "_enrich_after_dispatch"])
+def test_dispatch_one_keeps_its_filing_when_a_step_after_it_raises(
+    after_step: str,
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """The medium is filed: the outbox drain or the enrich raising after it is logged, the filing returned."""
+    _patch_disk_usage(
+        monkeypatch,
+        {str(char_disks[0]): 100 * _GB, str(char_disks[1]): 500 * _GB, str(char_disks[2]): 200 * _GB},
+    )
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    monkeypatch.setattr(Dispatcher, "_move_new", lambda self, src, dst, capability=None: True)
+
+    def _raises(*args: object, **kwargs: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(f"personalscraper.dispatch.run.{after_step}", _raises)
+    verified = VerifyResult(media_path=source, media_type="movie", category=CID.MOVIES, status="valid")
+
+    result = dispatch_one(verified, Settings(), char_config, event_bus=EventBus(), disk_lock=True)
+
+    assert result.action == "moved"

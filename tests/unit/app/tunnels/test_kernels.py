@@ -433,6 +433,22 @@ def test_a_skipped_dispatch_is_refused_with_its_reason(config: Config, monkeypat
     assert seen.maintained == []
 
 
+def test_a_filed_medium_passes_the_dispatch_when_its_maintenance_raises(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Filed, then the maintenance after raises: the rung still passes, so no resume re-dispatches it."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    seen = _dispatching(monkeypatch, medium)
+
+    def _maintain(cfg: Config, results: list[DispatchResult], **kwargs: object) -> None:
+        raise OSError("the library index is unreachable")
+
+    monkeypatch.setattr("personalscraper.dispatch.post_maintenance.maybe_run_post_dispatch_maintenance", _maintain)
+
+    assert _kernels(config).dispatch(_tunnel(), medium) is None
+    assert seen.disk_lock == [True]
+
+
 # ---------------------------------------------------------------------------
 # open_engine_kernels
 # ---------------------------------------------------------------------------

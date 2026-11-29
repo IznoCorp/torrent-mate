@@ -312,7 +312,8 @@ class EngineKernels:
         The medium is verified again, without fixes, for its category: a dispatch files only what
         verifies at the moment it files, and a tunnel resumed at this rung has no earlier result.
         After the filing: the post-dispatch maintenance and the reconcile of the acquisition it
-        closes, as the batch's dispatch step runs them.
+        closes, as the batch's dispatch step runs them — fail-soft, logged with the tunnel: the
+        medium is filed, so the rung has passed whatever they raise.
 
         Args:
             tunnel: The tunnel.
@@ -347,9 +348,14 @@ class EngineKernels:
             )
             if result.action not in _FILED:
                 raise RungRefused(f"dispatch {result.action}: {result.reason}")
-            maybe_run_post_dispatch_maintenance(self.config, [result], dry_run=False, event_bus=self.event_bus)
-            if reconcile is not None:
-                reconcile.settle()
+            # Filed: the rung has passed. What runs after is logged when it raises, never a block —
+            # a resume at this rung would verify a medium no longer in the staging, for good.
+            try:
+                maybe_run_post_dispatch_maintenance(self.config, [result], dry_run=False, event_bus=self.event_bus)
+                if reconcile is not None:
+                    reconcile.settle()
+            except Exception:  # the batch's next maintenance and reconcile catch up
+                log.warning("tunnel.after_dispatch_failed", tunnel_id=tunnel.id, exc_info=True)
         finally:
             if reconcile is not None:
                 reconcile.close()
