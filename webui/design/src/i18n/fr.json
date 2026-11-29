@@ -2532,6 +2532,12 @@
       "not_restorable": "Rien de retiré sous ce titre : il n'y a rien à remettre.",
       "ambiguous": "Un même identifiant désigne plusieurs suivis : réglez le doublon avant de le modifier."
     },
+    "staging": {
+      "not_in_tunnel": "Aucun traitement ne porte ce dossier : il n'y a rien à reprendre.",
+      "not_reclassified": "Ce dossier n'a jamais été reclassé à la main : il n'y a nulle part où le remettre.",
+      "place_taken": "Un dossier du même nom occupe déjà cette place : rien n'a été déplacé.",
+      "not_enqueueable": "Ce dossier n'attend pas d'identification : il ne s'envoie pas à l'arbitrage."
+    },
     "session": {
       "unknown": "Cette session n'existe plus ou n'est pas la vôtre.",
       "current": "Cette session est celle que vous utilisez : déconnectez-vous pour la fermer."

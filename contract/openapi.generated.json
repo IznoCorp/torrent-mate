@@ -2203,7 +2203,11 @@
           "acquisition.season_unknown",
           "follow.not_restorable",
           "follow.ambiguous",
-          "suggestion.not_found"
+          "suggestion.not_found",
+          "staging.not_in_tunnel",
+          "staging.not_reclassified",
+          "staging.place_taken",
+          "staging.not_enqueueable"
         ],
         "title": "RefusalCode",
         "type": "string"

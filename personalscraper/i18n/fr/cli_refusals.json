@@ -54,6 +54,12 @@
   "suggestion": {
     "not_found": "Aucune suggestion ne répond à cet identifiant : rien n'a été changé."
   },
+  "staging": {
+    "not_in_tunnel": "Aucun traitement ne porte ce dossier : il n'y a rien à reprendre.",
+    "not_reclassified": "Ce dossier n'a jamais été reclassé à la main : il n'y a nulle part où le remettre.",
+    "place_taken": "Un dossier du même nom occupe déjà cette place : rien n'a été déplacé.",
+    "not_enqueueable": "Ce dossier n'attend pas d'identification : il ne s'envoie pas à l'arbitrage."
+  },
   "provider": {
     "unavailable": "Un fournisseur de métadonnées n'a pas répondu ; réessayez plus tard."
   },

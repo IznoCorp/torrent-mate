@@ -2532,6 +2532,12 @@
       "not_restorable": "Nothing was removed under this title: there is nothing to put back.",
       "ambiguous": "One identifier designates several follows: settle the duplicate before changing it."
     },
+    "staging": {
+      "not_in_tunnel": "No run carries this folder: there is nothing to resume.",
+      "not_reclassified": "This folder was never reclassified by hand: there is nowhere to put it back.",
+      "place_taken": "A folder of the same name already holds that place: nothing was moved.",
+      "not_enqueueable": "This folder is not waiting to be identified: it cannot be sent to arbitration."
+    },
     "session": {
       "unknown": "This session no longer exists or is not yours.",
       "current": "This is the session you are using: sign out to close it."
