@@ -1,4 +1,4 @@
-"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2, ``014_tunnels.sql``, ``015_filed_release_history.sql``).
+"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2; migrations 014, 015 and 016).
 
 Rows ↔ :class:`~personalscraper.app.tunnels.model.Tunnel`,
 :class:`~personalscraper.app.tunnels.model.FiledRelease`,
@@ -43,7 +43,7 @@ __all__ = ["TunnelRepository"]
 _COLUMNS = (
     "id, info_hash, wanted_id, followed_id, media_key, kind, season, episode, release_name, chosen_at,"
     " staging_path, rung, state, block_reason, resumes, blocked_since, block_details_json, failed_step,"
-    " closure_reason, closed_at, closure_winner, created_at, updated_at"
+    " closure_reason, closed_at, closure_winner, folder_left_at, created_at, updated_at"
 )
 _SELECT = f"SELECT {_COLUMNS} FROM tunnel"  # noqa: S608 — fixed names
 
@@ -95,6 +95,7 @@ def _values(tunnel: Tunnel) -> tuple[object, ...]:
         tunnel.closure_reason,
         tunnel.closed_at,
         tunnel.closure_winner,
+        tunnel.folder_left_at,
         tunnel.created_at,
         tunnel.updated_at,
     )
@@ -195,6 +196,7 @@ class TunnelRepository:
             closure_reason,
             closed_at,
             closure_winner,
+            folder_left_at,
             created_at,
             updated_at,
         ) = row
@@ -238,6 +240,7 @@ class TunnelRepository:
             closure_reason=_optional(ClosureReason, closure_reason),
             closed_at=closed_at,
             closure_winner=closure_winner,
+            folder_left_at=folder_left_at,
             rungs=rungs,
             blocks=blocks,
         )
@@ -500,6 +503,15 @@ class TunnelRepository:
                     reclassification.at,
                 ),
             )
+
+    @serialised
+    def reclassified_from(self) -> list[str]:
+        """Read the folder each recorded reclassification moved a medium out of: it can be put back there.
+
+        Returns:
+            Their paths, one per record.
+        """
+        return [str(row[0]) for row in self._conn.execute("SELECT from_path FROM reclassification")]
 
     @serialised
     def reclassification_to(self, to_path: str) -> Reclassification | None:

@@ -8,6 +8,9 @@ hand), never twice, never on a client-wide quiescence.
 
 from __future__ import annotations
 
+import errno
+import os
+import shutil
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
@@ -23,12 +26,17 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import Lane, RunTrigger, Settlement, TunnelAction
+from personalscraper.app.tunnels import arrivals
 from personalscraper.app.tunnels.arrivals import ArrivalWatch, Footprint, StagingTree, footprint
-from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
-from personalscraper.app.tunnels.read_model import StagedFolder
+from personalscraper.app.tunnels.model import ClosureReason, Rung, Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.read_model import StagedFolder, staging_media_id
 from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.app.tunnels.staging import StagedMedia
+from personalscraper.app.tunnels.steps import RungSuperseded, TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.staging import ensure_staging_tree
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.sqlite import _fs_probe
 from personalscraper.core.tags import SEED_PURE
 from personalscraper.lock import (
     acquire_lock,
@@ -373,6 +381,76 @@ def test_a_folder_its_tunnel_carries_under_another_spelling_gets_none(store: App
     assert _asked(store) == []
 
 
+def test_a_superseded_tunnel_s_folder_gets_no_second_tunnel(store: AppStore, world: _World, tmp_path: Path) -> None:
+    """A dispatch outranked by a later choice leaves the folder staged: it is not tunnelled again (BK4).
+
+    A second tunnel would carry no medium key and no choice date, so it would file without
+    precedence and the older release could replace the newer one.
+    """
+    world.folders.held.append(StagedFolder("/staging/001-MOVIES/Old Film (2000)", kind=TunnelKind.MOVIE))
+    world.watch.tick(None, 2000)
+    (first,) = world.watch.tick(None, 2000 + _SETTLE_S)
+
+    def outranked(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """The dispatch finds a later choice in place.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Its folder.
+
+        Raises:
+            RungSuperseded: Always.
+        """
+        raise RungSuperseded("Newer.Release")
+
+    kernels = {rung: lambda tunnel, medium: None for rung in Rung if rung is not Rung.PLEX}
+    kernels[Rung.DISPATCH] = outranked
+    outcome = run_tunnel(first, TunnelRunContext(store.tunnels, kernels, tmp_path, EventBus()))
+    assert outcome is TunnelRunOutcome.CLOSED
+
+    later = [world.watch.tick(None, 2000 + tick * _SETTLE_S) for tick in range(2, 6)]
+
+    assert later == [(), (), (), ()]
+    assert [(tunnel.id, tunnel.closure_reason) for tunnel in store.tunnels.listed()] == [
+        (first, ClosureReason.SUPERSEDED)
+    ]
+
+
+@pytest.mark.parametrize(
+    "ended",
+    [
+        pytest.param([(TunnelState.DONE, None)], id="filed-or-abandoned"),
+        pytest.param([(TunnelState.CLOSED, ClosureReason.TORRENT_REMOVED)], id="torrent-removed"),
+        pytest.param([(TunnelState.CLOSED, ClosureReason.FILES_ABSENT)], id="files-absent"),
+        pytest.param(
+            [(TunnelState.CLOSED, ClosureReason.SUPERSEDED), (TunnelState.DONE, None)], id="superseded-then-done"
+        ),
+    ],
+)
+def test_a_folder_whose_latest_tunnel_ended_otherwise_gets_a_new_one(
+    store: AppStore, world: _World, ended: list[tuple[TunnelState, ClosureReason | None]]
+) -> None:
+    """Only the latest tunnel's ``superseded`` holds a folder: a medium of that name staged otherwise is new."""
+    path = "/staging/001-MOVIES/Back Again (2020)"
+    for opened_at, (state, reason) in enumerate(ended, start=1):
+        store.tunnels.save(
+            Tunnel(
+                id=TunnelId(f"ended-{opened_at}"),
+                created_at=opened_at,
+                updated_at=opened_at,
+                staging_path=path,
+                state=state,
+                closure_reason=reason,
+            )
+        )
+    world.folders.held.append(StagedFolder(path, kind=TunnelKind.MOVIE))
+
+    world.watch.tick(None, 2000)
+    opened = world.watch.tick(None, 2000 + _SETTLE_S)
+
+    assert opened == ("tunnel-1",)
+
+
 def test_no_folder_is_asked_while_a_worker_may_be_moving_one(store: AppStore, world: _World) -> None:
     """A tunnel or a step at work may hold a folder its row does not name yet: the folders wait; the torrents do not."""
     world.folders.held.append(StagedFolder("/staging/001-MOVIES/Dropped (2020)"))
@@ -711,3 +789,296 @@ def test_the_environment_s_watch_reads_no_folder_while_anything_may_move_one(
 
     dropped = [tunnel.release_name for tunnel in store.tunnels.listed() if tunnel.info_hash is None]
     assert dropped == ["Dropped (2020)"]
+
+
+# ---------------------------------------------------------------------------
+# a superseded folder's hold ends with the folder (real staging, real folders)
+# ---------------------------------------------------------------------------
+
+
+def _environment_watch(config: Config, store: AppStore) -> ArrivalWatch:
+    """The environment's own watch, as the supervisor builds it.
+
+    Args:
+        config: The config.
+        store: The store.
+
+    Returns:
+        A new watch, holding nothing from an earlier one.
+    """
+    return ArrivalWatch.for_environment(
+        config, store=store, service=TunnelService(store=store, event_bus=EventBus()), actor=lambda: _ADMIN
+    )
+
+
+def _superseded_in_place(store: AppStore, config: Config, watch: ArrivalWatch) -> tuple[TunnelId, Path]:
+    """Stage a folder, tunnel it and close it ``superseded``: it stays staged, held.
+
+    Args:
+        store: The store.
+        config: The config.
+        watch: The watch.
+
+    Returns:
+        The closed tunnel and its folder.
+    """
+    folder = _stage(config, "001-MOVIES", "Old Film (2000)")
+    watch.tick(None, 2000)
+    (first,) = watch.tick(None, 3000)
+
+    def outranked(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """The dispatch finds a later choice in place.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Its folder.
+
+        Raises:
+            RungSuperseded: Always.
+        """
+        raise RungSuperseded("Newer.Release")
+
+    kernels = {rung: lambda tunnel, medium: None for rung in Rung if rung is not Rung.PLEX}
+    kernels[Rung.DISPATCH] = outranked
+    context = TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus())
+    assert run_tunnel(first, context) is TunnelRunOutcome.CLOSED
+    assert watch.tick(None, 4000) == ()
+    return first, folder
+
+
+@pytest.mark.parametrize(
+    "leave",
+    [
+        pytest.param(lambda folder, away: shutil.rmtree(folder), id="deleted"),
+        pytest.param(lambda folder, away: folder.rename(away), id="moved-away"),
+    ],
+)
+def test_a_superseded_folder_gone_from_the_staging_holds_its_name_no_longer(
+    store: AppStore, config: Config, tmp_path: Path, leave: Callable[[Path, Path], object]
+) -> None:
+    """The folder deleted or moved out: one of that name dropped later by hand gets its tunnel, even after a restart."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+
+    leave(folder, tmp_path / "away")
+    assert watch.tick(None, 5000) == ()
+    _stage(config, "001-MOVIES", folder.name)
+    restarted = _environment_watch(config, store)
+    restarted.tick(None, 6000)
+    opened = restarted.tick(None, 7000)
+
+    assert len(opened) == 1
+    assert opened[0] != first
+    closed = store.tunnels.get(first)
+    assert closed is not None
+    assert (closed.state, closed.closure_reason, closed.staging_path) == (
+        TunnelState.CLOSED,
+        ClosureReason.SUPERSEDED,
+        str(folder),
+    )
+
+
+@pytest.mark.parametrize("unproven", ["category-missing", "engine-at-work"])
+def test_an_absence_that_proves_nothing_keeps_a_superseded_folder_held(
+    store: AppStore, config: Config, tmp_path: Path, unproven: str
+) -> None:
+    """Its whole directory missing, or the engine maybe moving it: the folder is back, still held."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    away = tmp_path / "away"
+    gone = folder.parent if unproven == "category-missing" else folder
+    release = _hold_pipeline_lock(store, config) if unproven == "engine-at-work" else None
+
+    gone.rename(away)
+    watch.tick(None, 5000)
+    away.rename(gone)
+    if release is not None:
+        release()
+    later = [watch.tick(None, at) for at in (6000, 7000, 8000)]
+
+    assert later == [(), (), ()]
+    assert [tunnel.id for tunnel in store.tunnels.listed()] == [first]
+
+
+def _staged_media(config: Config, store: AppStore) -> StagedMedia:
+    """The app's own verbs over the staging, as far as reclassify and restore read them.
+
+    Args:
+        config: The config.
+        store: The store.
+
+    Returns:
+        The service.
+    """
+    return StagedMedia(
+        config=config,
+        store=store,
+        tunnels=TunnelService(store=store, event_bus=EventBus()),
+        journal=None,  # type: ignore[arg-type]  # neither verb journals
+        search=lambda kind, title, year: [],
+        client=None,
+        tracker_path=config.paths.data_dir / "ingested_torrents.json",
+        clock=lambda: 4500.0,
+    )
+
+
+def _media_id_of(config: Config, folder: Path) -> str:
+    """A staged folder's ``mediaId``.
+
+    Args:
+        config: The config.
+        folder: The folder.
+
+    Returns:
+        Its id.
+    """
+    return staging_media_id(str(folder), PurePosixPath(config.paths.staging_dir))
+
+
+@pytest.mark.parametrize("destination", ["ebooks", "autres"])
+def test_a_superseded_folder_reclassified_and_restored_stays_held(
+    store: AppStore, config: Config, destination: str
+) -> None:
+    """The app's own move there and back is no departure: the folder is back on its path, still held (BK4)."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    media = _staged_media(config, store)
+
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), destination)
+    assert not folder.exists()
+    assert watch.tick(None, 5000) == ()
+    media.restore(_ADMIN, moved.media_id)
+    assert folder.is_dir()
+    later = [watch.tick(None, at) for at in (6000, 7000, 8000)]
+
+    assert later == [(), (), ()]
+    assert [(tunnel.id, tunnel.folder_left_at) for tunnel in store.tunnels.listed()] == [(first, None)]
+
+
+def test_a_restore_landing_while_a_tick_reads_releases_nothing(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The web's restore between the folder read missing and its record read forgotten: the folder is back, held."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    media = _staged_media(config, store)
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
+    recorded = store.tunnels.reclassified_from
+
+    def restored_first() -> list[str]:
+        """Let the restore land before the records are read.
+
+        Returns:
+            The records as the restore leaves them.
+        """
+        if not folder.exists():
+            media.restore(_ADMIN, moved.media_id)
+        return recorded()
+
+    monkeypatch.setattr(store.tunnels, "reclassified_from", restored_first)
+
+    watch.tick(None, 5000)
+    held = store.tunnels.get(first)
+
+    assert folder.is_dir()
+    assert held is not None
+    assert held.folder_left_at is None
+
+
+@pytest.mark.parametrize(
+    "error",
+    [PermissionError(errno.EACCES, "refused"), OSError(errno.EIO, "failing disk")],
+    ids=["permission-refused", "disk-error"],
+)
+def test_a_held_folder_whose_read_is_refused_stays_held(
+    store: AppStore, config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: OSError
+) -> None:
+    """Not listed and its own read failing, its directory there: nothing says it is gone."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    folder.rename(tmp_path / "away")
+    real_stat = Path.stat
+
+    def stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        """Fail on the held folder alone.
+
+        Args:
+            path: What is read.
+            follow_symlinks: As ``Path.stat``.
+
+        Returns:
+            The real stat of any other path.
+
+        Raises:
+            OSError: The path is the held folder.
+        """
+        if path == folder:
+            raise error
+        return real_stat(path, follow_symlinks=follow_symlinks)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "stat", stat)
+        assert watch.tick(None, 5000) == ()
+    held = store.tunnels.get(first)
+
+    assert held is not None
+    assert held.folder_left_at is None
+
+
+@pytest.fixture
+def volume(config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, bool]:
+    """The staging as on an external volume (``tmp_path`` standing for ``/Volumes/<name>``).
+
+    Args:
+        config: The config.
+        tmp_path: The test's directory, the staging's parent.
+        monkeypatch: Stands in for the mount table.
+
+    Returns:
+        ``{"mounted": True}``: set it to ``False`` to unmount the volume.
+    """
+    state = {"mounted": True}
+    monkeypatch.setattr(arrivals, "volume_of", lambda path: str(tmp_path))
+    monkeypatch.setattr(_fs_probe, "_is_mount_root", lambda path: state["mounted"] and path == str(tmp_path))
+    return state
+
+
+def test_a_staging_recreated_empty_off_its_volume_releases_nothing(
+    store: AppStore, config: Config, volume: dict[str, bool]
+) -> None:
+    """The volume gone and the engine creating the tree again on the system disk: the folder is not gone."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    volume["mounted"] = False
+    shutil.rmtree(config.paths.staging_dir)
+    ensure_staging_tree(config)
+    # An ingest writing on the system disk meanwhile: the tree listing a medium proves nothing.
+    _stage(config, "001-MOVIES", "Written Off The Volume (2001)")
+
+    watch.tick(None, 5000)
+    held = store.tunnels.get(first)
+    assert held is not None
+    assert held.folder_left_at is None
+
+    volume["mounted"] = True
+    shutil.rmtree(config.paths.staging_dir)
+    _stage(config, "001-MOVIES", folder.name)
+    later = [watch.tick(None, at) for at in (6000, 7000, 8000)]
+
+    assert later == [(), (), ()]
+    assert [tunnel.id for tunnel in store.tunnels.listed()] == [first]
+
+
+def test_a_folder_gone_from_a_mounted_volume_is_released(
+    store: AppStore, config: Config, volume: dict[str, bool]
+) -> None:
+    """The volume mounted, the folder deleted: the hold ends as on the system disk."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    shutil.rmtree(folder)
+
+    watch.tick(None, 5000)
+    released = store.tunnels.get(first)
+
+    assert released is not None
+    assert released.folder_left_at == 5000

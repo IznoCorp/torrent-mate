@@ -222,6 +222,31 @@ class TestLegalMoves:
         assert tunnel.updated_at == 200
         assert all(entry.left_at is not None for entry in tunnel.rungs)
 
+    def test_a_closed_tunnel_records_its_folder_gone(self) -> None:
+        """``folder_left`` on a closed tunnel: the time kept, the closure untouched."""
+        tunnel = _closed()
+        tunnel.folder_left(200)
+        assert (tunnel.folder_left_at, tunnel.updated_at) == (200, 200)
+        assert (tunnel.state, tunnel.closure_reason, tunnel.closed_at) == (
+            TunnelState.CLOSED,
+            ClosureReason.TORRENT_REMOVED,
+            120,
+        )
+
+    @pytest.mark.parametrize(
+        "build", [_queued, _running, _blocked, _done], ids=["queued", "running", "blocked", "done"]
+    )
+    def test_only_a_closed_tunnel_records_its_folder_gone(self, build: object) -> None:
+        """Any other state holds no folder past its end: the move is illegal.
+
+        Args:
+            build: Builds the tunnel in the state under test.
+        """
+        assert callable(build)
+        tunnel: Tunnel = build()
+        with pytest.raises(IllegalMove, match="folder_left"):
+            tunnel.folder_left(200)
+
     def test_a_running_tunnel_is_done(self) -> None:
         """``done`` from running: the last stay left done."""
         tunnel = _running(Rung.PLEX, 110)
