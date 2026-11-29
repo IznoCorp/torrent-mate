@@ -151,16 +151,20 @@ def test_event_registry_has_all_v1_events() -> None:
     The ``k4a-queue-model`` feature adds ``RunQueued``, ``RunAdmitted`` and ``RunSettled`` —
     the supervisor's queue of asked runs (→ 55). The ``plex-session-notice`` feature adds
     ``PlexSessionOpened`` — a Plex sign-in opened a new session (→ 56).
+    The ``k4b-events`` feature adds the seven tunnel events (``TunnelQueued``, ``TunnelAdmitted``,
+    ``TunnelProgressed``, ``TunnelBlocked``, ``TunnelResumed``, ``TunnelClosed``, ``TunnelDone``) and
+    ``PipelineStateChanged`` — E4 (→ 64).
     The literal count guards against silent
     additions that bypass the documented event catalog in
     ``docs/production/event-bus.md``.
     """
     import personalscraper.app.accounts.events  # registers E8 (the catalog does not import app)
     import personalscraper.app.supervisor.events  # registers RunQueued, RunAdmitted, RunSettled
+    import personalscraper.app.tunnels.events  # registers the tunnel events and PipelineStateChanged
     import personalscraper.events  # noqa: F401 — eager-import side effect
 
-    assert len(_EVENT_CLASS_REGISTRY) == 56, (
-        f"Expected 56 events (52 existing + the three run-queue events + PlexSessionOpened), "
+    assert len(_EVENT_CLASS_REGISTRY) == 64, (
+        f"Expected 64 events (56 existing + the seven tunnel events + PipelineStateChanged), "
         f"found {len(_EVENT_CLASS_REGISTRY)}: {sorted(_EVENT_CLASS_REGISTRY)}"
     )
 
@@ -186,6 +190,7 @@ def test_the_catalogue_doc_states_the_registry_count_and_documents_the_run_event
 
     import personalscraper.app.accounts.events  # registers E8
     import personalscraper.app.supervisor.events  # registers the run events
+    import personalscraper.app.tunnels.events  # registers the tunnel events
     import personalscraper.events  # noqa: F401 — eager-import side effect
 
     doc = (Path(__file__).resolve().parents[2] / "docs" / "production" / "event-bus.md").read_text(encoding="utf-8")
