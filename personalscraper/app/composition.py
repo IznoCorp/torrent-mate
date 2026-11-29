@@ -516,7 +516,7 @@ def build_app_services(
         ),
         acquisition=acquisition,
         tunnels=TunnelServices(
-            tunnels=TunnelService(store=app_store, requesters=AcquireRequesters(acquire_db)),
+            tunnels=TunnelService(store=app_store, event_bus=event_bus, requesters=AcquireRequesters(acquire_db)),
         ),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,

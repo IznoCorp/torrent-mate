@@ -9,6 +9,10 @@ is never lost in a join. A move the tunnel's state does not allow raises
 :class:`~personalscraper.app.tunnels.model.IllegalMove`; an unknown tunnel :class:`TunnelNotFound` —
 their wire answers are the route phases'.
 
+Each move is announced once its transaction commits, never for a refused one (E4): ``TunnelQueued``
+when a tunnel is opened, ``TunnelResumed`` when a block is lifted, ``TunnelDone`` when it is
+abandoned; a join moves nothing and announces nothing.
+
 Nothing here asks a tunnel on its own: the arrivals (P8) start them, the lift watch (P9) resumes
 them, and with ``pipeline.tunnels.enabled`` false the supervisor admits none.
 """
@@ -33,7 +37,9 @@ from personalscraper.app.supervisor.model import (
     TunnelJob,
 )
 from personalscraper.app.supervisor.service import ANSWERS, RequesterLookup, RunAsked
-from personalscraper.app.tunnels.model import IllegalMove, Resumes, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.events import TunnelDone, TunnelQueued, TunnelResumed, identity_of
+from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Resumes, Tunnel, TunnelId, TunnelState
+from personalscraper.core.event_bus import EventBus
 from personalscraper.logger import get_logger
 
 __all__ = ["TunnelNotFound", "TunnelService"]
@@ -55,6 +61,7 @@ class TunnelService:
         self,
         *,
         store: AppStore,
+        event_bus: EventBus,
         clock: Callable[[], float] = time.time,
         requesters: RequesterLookup | None = None,
     ) -> None:
@@ -62,11 +69,13 @@ class TunnelService:
 
         Args:
             store: The environment's ``app.db`` (the tunnels and the queue).
+            event_bus: Where the tunnels' moves are announced.
             clock: The epoch clock.
             requesters: Who asked for a follow, to judge whether a tunnel is the actor's own; ``None``
                 knows nobody, so only ``acquisition.pilot.any`` relaunches a tunnel by hand.
         """
         self._store = store
+        self._bus = event_bus
         self._clock = clock
         self._requesters = requesters
 
@@ -88,12 +97,16 @@ class TunnelService:
         """
         with self._store.immediate():
             stored = self._store.tunnels.get(tunnel.id)
+            opened = stored is None
             if stored is None:
                 self._store.tunnels.save(tunnel)
                 stored = tunnel
             if stored.state not in _ON_ITS_WAY:
                 raise IllegalMove(f"start of tunnel {tunnel.id} refused: it is {stored.state}")
-            return self._ask(actor, stored.id, TunnelAction.START, trigger)
+            answer = self._ask(actor, stored.id, TunnelAction.START, trigger)
+        if opened:
+            self._bus.emit(TunnelQueued(**identity_of(stored)))
+        return answer
 
     @requires("runPipeline")
     def resume(self, actor: Actor, tunnel_id: TunnelId, *, trigger: RunTrigger = RunTrigger.SYSTEM) -> RunAsked:
@@ -152,9 +165,13 @@ class TunnelService:
                     state=tunnel.state,
                 )
                 return None
+            lifted = tunnel.block_reason
             tunnel.resume(int(self._clock()))
             self._store.tunnels.save(tunnel)
-            return self._ask(actor, seen.id, TunnelAction.RESUME, RunTrigger.SYSTEM)
+            answer = self._ask(actor, seen.id, TunnelAction.RESUME, RunTrigger.SYSTEM)
+        assert lifted is not None  # the block compared equal to the one seen, a cause of its own
+        self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=lifted))
+        return answer
 
     @requires("requeueJourney")
     def requeue(self, actor: Actor, tunnel_id: TunnelId) -> RunAsked:
@@ -228,6 +245,7 @@ class TunnelService:
             tunnel.done(int(now))
             self._store.tunnels.save(tunnel)
         log.info("app.tunnels.abandoned", tunnel_id=tunnel_id, account_id=actor.account_id)
+        self._bus.emit(TunnelDone(**identity_of(tunnel)))
         return tunnel
 
     def _relaunch(self, actor: Actor, tunnel_id: TunnelId, action: TunnelAction, trigger: RunTrigger) -> RunAsked:
@@ -246,12 +264,17 @@ class TunnelService:
             TunnelNotFound: No such tunnel.
             IllegalMove: The tunnel has ended.
         """
+        lifted: BlockReason | None = None
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
             if tunnel.state not in _ON_ITS_WAY:
+                lifted = tunnel.block_reason
                 tunnel.resume(int(self._clock()))
                 self._store.tunnels.save(tunnel)
-            return self._ask(actor, tunnel_id, action, trigger)
+            answer = self._ask(actor, tunnel_id, action, trigger)
+        if lifted is not None:
+            self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=lifted))
+        return answer
 
     def _ask(self, actor: Actor, tunnel_id: TunnelId, action: TunnelAction, trigger: RunTrigger) -> RunAsked:
         """Queue the tunnel's request, or answer with the one of that tunnel queued or running.

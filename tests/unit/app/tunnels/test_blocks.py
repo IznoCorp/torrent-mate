@@ -26,6 +26,7 @@ from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.api.torrent.transmission import TransmissionClient
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.blocks import RungBlocked, ratio_threshold, volume_of
+from personalscraper.app.tunnels.events import TunnelBlocked
 from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
@@ -577,7 +578,10 @@ def test_the_runner_persists_a_classified_block_resuming_on_its_own(tmp_path: Pa
         def _ingest(tunnel: Tunnel, medium: Path | None) -> Path | None:
             raise RungBlocked(BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"}, "client down")
 
-        ctx = TunnelRunContext(tunnels=store.tunnels, kernels={Rung.INGEST: _ingest}, data_dir=data_dir)
+        bus = EventBus()
+        announced: list[TunnelBlocked] = []
+        bus.subscribe(TunnelBlocked, announced.append)
+        ctx = TunnelRunContext(tunnels=store.tunnels, kernels={Rung.INGEST: _ingest}, data_dir=data_dir, event_bus=bus)
         assert run_tunnel(TunnelId("tunnel-1"), ctx) is TunnelRunOutcome.BLOCKED
 
         tunnel = store.tunnels.get(TunnelId("tunnel-1"))
@@ -588,5 +592,6 @@ def test_the_runner_persists_a_classified_block_resuming_on_its_own(tmp_path: Pa
         assert tunnel.resumes is Resumes.AUTO
         assert tunnel.block_details == {"client": "qbittorrent"}
         assert tunnel.failed_step is None
+        assert [(e.reason, e.resumes) for e in announced] == [(BlockReason.CLIENT_UNREACHABLE, Resumes.AUTO)]
     finally:
         store.close()

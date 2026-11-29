@@ -242,7 +242,7 @@ def test_probes_raising_every_cycle_never_wedge_the_supervisor(store: AppStore, 
         tunnel.advance(Rung.INGEST, 900)
         tunnel.block(reason, details, 900)
         store.tunnels.save(tunnel)
-    service = TunnelService(store=store, clock=lambda: _NOW)
+    service = TunnelService(store=store, event_bus=EventBus(), clock=lambda: _NOW)
     lifts = LiftWatch(store.tunnels, resume=lambda tunnel: service.lift(_ADMIN, tunnel))
     probes = _BrokenProbes()
     # Each read of the clock a watcher period later, so every turn of the loop is a lift cycle.

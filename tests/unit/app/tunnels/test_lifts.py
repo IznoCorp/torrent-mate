@@ -19,6 +19,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import RequestState, TunnelAction
+from personalscraper.app.tunnels.events import TunnelResumed
 from personalscraper.app.tunnels.lifts import LiftWatch, SpaceReading
 from personalscraper.app.tunnels.model import (
     BlockDetails,
@@ -30,6 +31,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.core.event_bus import EventBus
 
 _ADMIN = Actor.system(
     InstanceCeiling(forbidden=frozenset(), read_only=False), account_id=AccountId("account-admin"), name="admin"
@@ -162,7 +164,7 @@ def watch(store: AppStore) -> LiftWatch:
     Returns:
         The watch.
     """
-    service = TunnelService(store=store, clock=lambda: float(_NOW))
+    service = TunnelService(store=store, event_bus=EventBus(), clock=lambda: float(_NOW))
     return LiftWatch(store.tunnels, resume=lambda tunnel: service.lift(_ADMIN, tunnel))
 
 
@@ -383,7 +385,7 @@ def test_the_room_is_shared_by_block_time_whatever_order_the_tunnels_are_read_in
     details: BlockDetails = {"size_bytes": 10 * _GIB, "min_free_gb": 5}
     newer = _blocked(store, "space-1", BlockReason.INSUFFICIENT_SPACE, details, blocked_at=_BLOCKED_AT + 100)
     older = _blocked(store, "space-2", BlockReason.INSUFFICIENT_SPACE, details, blocked_at=_BLOCKED_AT)
-    service = TunnelService(store=store, clock=lambda: float(_NOW))
+    service = TunnelService(store=store, event_bus=EventBus(), clock=lambda: float(_NOW))
     watch = LiftWatch(_Unordered([newer, older]), resume=lambda tunnel: service.lift(_ADMIN, tunnel))
     probes = _Probes()
     probes.reading = SpaceReading(staging_free_bytes=20 * _GIB, disk_free_gb={}, category_disks={})
@@ -501,7 +503,7 @@ def test_a_resume_refused_for_one_tunnel_resumes_the_others(store: AppStore) -> 
     """One resume raising (the tunnel ended meanwhile) is logged; the others of its cause resume."""
     for n in range(3):
         _blocked(store, f"client-{n}", BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
-    service = TunnelService(store=store, clock=lambda: float(_NOW))
+    service = TunnelService(store=store, event_bus=EventBus(), clock=lambda: float(_NOW))
 
     def _resume(tunnel: Tunnel) -> object:
         if tunnel.id == "client-1":
@@ -576,3 +578,19 @@ def test_a_block_posed_again_on_the_same_cause_is_not_the_one_probed(store: AppS
     assert tunnel is not None
     assert tunnel.blocked_since == _BLOCKED_AT + 500
     assert _resume_asks(store, "client-1") == []
+
+
+def test_a_lift_announces_the_block_it_lifted(store: AppStore) -> None:
+    """The client back: the tunnel's ``TunnelResumed`` names the cause lifted; a stale one announces nothing."""
+    _blocked(store, "client-1", BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
+    _blocked(store, "client-2", BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
+    bus = EventBus()
+    resumed: list[TunnelResumed] = []
+    bus.subscribe(TunnelResumed, resumed.append)
+    service = TunnelService(store=store, event_bus=bus, clock=lambda: float(_NOW))
+    probes = _Reblocking(store, "client-2", BlockReason.STEP_ERROR, _BLOCKED_AT + 500)
+
+    assert LiftWatch(store.tunnels, resume=lambda tunnel: service.lift(_ADMIN, tunnel)).tick(probes, _NOW) == [
+        "client-1"
+    ]
+    assert [(event.tunnel_id, event.reason) for event in resumed] == [("client-1", BlockReason.CLIENT_UNREACHABLE)]

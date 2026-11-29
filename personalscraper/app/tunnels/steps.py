@@ -14,6 +14,10 @@ exception is ``step_error``, its rung the failed step, lifted by hand.
 The kernels are a port (:data:`RungKernels`): the engine's live in
 :mod:`personalscraper.app.tunnels.kernels`, a test hands fakes. A rung with no kernel is passed by
 (the Plex rung, until P14). Times on the tunnel are epoch seconds, read from the context's clock.
+
+Each move is announced on the context's bus once it is saved (E4): ``TunnelAdmitted`` when a queued
+tunnel enters its first rung, ``TunnelProgressed`` at each rung entered, ``TunnelBlocked``,
+``TunnelResumed`` when a rescrape lifts a block, ``TunnelDone``.
 """
 
 from __future__ import annotations
@@ -27,7 +31,16 @@ from typing import Final, Protocol
 
 from personalscraper.app.supervisor.model import TunnelAction
 from personalscraper.app.tunnels.blocks import RungBlocked
+from personalscraper.app.tunnels.events import (
+    TunnelAdmitted,
+    TunnelBlocked,
+    TunnelDone,
+    TunnelProgressed,
+    TunnelResumed,
+    identity_of,
+)
 from personalscraper.app.tunnels.model import BlockReason, Rung, RungState, Tunnel, TunnelId, TunnelState
+from personalscraper.core.event_bus import EventBus
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
 
@@ -124,12 +137,14 @@ class TunnelRunContext:
         tunnels: Where the tunnel is read and persisted.
         kernels: The kernel of each rung.
         data_dir: The pipeline data directory (``pipeline.lock`` and the tunnel locks under it).
+        event_bus: Where the tunnel's moves are announced.
         clock: The epoch clock.
     """
 
     tunnels: TunnelStore
     kernels: RungKernels
     data_dir: Path
+    event_bus: EventBus
     clock: Callable[[], float] = field(default=time.time)
 
     def now(self) -> int:
@@ -156,6 +171,32 @@ def tunnel_lock_key(tunnel_id: TunnelId) -> Path:
         The key handed to :func:`~personalscraper.lock.acquire_tunnel_lock`.
     """
     return Path(tunnel_id)
+
+
+def _announce_entry(tunnel: Tunnel, rung: Rung, admitted: bool, ctx: TunnelRunContext) -> None:
+    """Announce a rung the tunnel was just saved on: its admission first when it left the queue.
+
+    Args:
+        tunnel: The tunnel, on the rung.
+        rung: The rung entered.
+        admitted: Whether it was queued before it entered the rung.
+        ctx: The run's context.
+    """
+    if admitted:
+        ctx.event_bus.emit(TunnelAdmitted(**identity_of(tunnel)))
+    ctx.event_bus.emit(TunnelProgressed(**identity_of(tunnel), rung=rung))
+
+
+def _announce_block(tunnel: Tunnel, ctx: TunnelRunContext) -> None:
+    """Announce the block a tunnel was just saved under.
+
+    Args:
+        tunnel: The tunnel, blocked.
+        ctx: The run's context.
+    """
+    # Just blocked: ``Tunnel.block`` set its reason and how it resumes.
+    assert tunnel.block_reason is not None and tunnel.resumes is not None
+    ctx.event_bus.emit(TunnelBlocked(**identity_of(tunnel), reason=tunnel.block_reason, resumes=tunnel.resumes))
 
 
 def _start_rung(tunnel: Tunnel, action: TunnelAction) -> Rung:
@@ -232,21 +273,25 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         if medium is not None and _LADDER.index(rung) > _AFTER_SORT and not _hold_medium(medium, held, ctx):
             log.warning("tunnel.medium_lock_refused", tunnel_id=tunnel.id, rung=rung, medium=str(medium))
             return TunnelRunOutcome.LOCKED
+        admitted = tunnel.state is TunnelState.QUEUED
         tunnel.advance(rung, ctx.now())
         ctx.tunnels.save(tunnel)
         log.info("tunnel.rung_entered", tunnel_id=tunnel.id, rung=rung)
+        _announce_entry(tunnel, rung, admitted, ctx)
         try:
             moved = kernel(tunnel, medium)
         except RungBlocked as blocked:  # an external cause: the lift watch resumes it once it lifts
             log.info("tunnel.blocked", tunnel_id=tunnel.id, rung=rung, reason=blocked.reason)
             tunnel.block(blocked.reason, blocked.details, ctx.now())
             ctx.tunnels.save(tunnel)
+            _announce_block(tunnel, ctx)
             return TunnelRunOutcome.BLOCKED
         except Exception as exc:  # a step's failure blocks its tunnel, never the worker
             log.warning("tunnel.step_error", tunnel_id=tunnel.id, rung=rung, exc_info=True)
             error = (str(exc) or type(exc).__name__)[:_ERROR_CHARS]
             tunnel.block(BlockReason.STEP_ERROR, {"error": error}, ctx.now())
             ctx.tunnels.save(tunnel)
+            _announce_block(tunnel, ctx)
             return TunnelRunOutcome.BLOCKED
         if moved is not None:
             medium = moved
@@ -256,6 +301,7 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
     tunnel.done(ctx.now())
     ctx.tunnels.save(tunnel)
     log.info("tunnel.done", tunnel_id=tunnel.id)
+    ctx.event_bus.emit(TunnelDone(**identity_of(tunnel)))
     return TunnelRunOutcome.DONE
 
 
@@ -284,8 +330,11 @@ def run_tunnel(
         tunnel = ctx.tunnels.get(tunnel_id)
         if tunnel is not None and tunnel.state is TunnelState.BLOCKED and action is TunnelAction.RESCRAPE:
             # A rescrape asked while another request ran, and that run blocked: the rescrape lifts it.
+            lifted = tunnel.block_reason
             tunnel.resume(ctx.now())
             ctx.tunnels.save(tunnel)
+            if lifted is not None:
+                ctx.event_bus.emit(TunnelResumed(**identity_of(tunnel), reason=lifted))
         if tunnel is None or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
             log.info("tunnel.nothing_to_run", tunnel_id=tunnel_id, state=None if tunnel is None else tunnel.state)
             return TunnelRunOutcome.IDLE
@@ -331,12 +380,20 @@ def block_failed_execution(
         now = ctx.now()
         rung = _start_rung(tunnel, action)
         last = tunnel.rungs[-1] if tunnel.rungs else None
-        if tunnel.state is not TunnelState.RUNNING or last is None or last.left_at is not None or last.rung is not rung:
+        admitted = tunnel.state is TunnelState.QUEUED
+        entered = (
+            tunnel.state is not TunnelState.RUNNING or last is None or last.left_at is not None or last.rung is not rung
+        )
+        if entered:
             # Not inside that rung's stay (the failure came before it): enter it, to block it there.
             tunnel.leave_unfinished(now)
             tunnel.advance(rung, now)
         tunnel.block(BlockReason.STEP_ERROR, {"error": (str(error) or type(error).__name__)[:_ERROR_CHARS]}, now)
         ctx.tunnels.save(tunnel)
+        if entered:
+            # Announced as the climb announces it: the block is read on the rung last announced.
+            _announce_entry(tunnel, rung, admitted, ctx)
+        _announce_block(tunnel, ctx)
         log.warning("tunnel.execution_failed", tunnel_id=tunnel_id, rung=tunnel.rung)
         return True
     finally:
