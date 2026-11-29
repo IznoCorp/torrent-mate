@@ -471,3 +471,66 @@ def test_each_rung_is_saved_done_before_the_next_is_entered(store: AppStore, ker
         assert any(len(stays) == _ENGINE_RUNGS.index(rung) + 1 and stays[-1][0] is rung for stays in exits), (
             f"no save left {rung} done before the next rung was entered"
         )
+
+
+class TestTwoTunnelsOnOneMedium:
+    """Two tunnels whose media share one folder (two episodes of one show) never work on it at once (§ 2.3)."""
+
+    def test_a_second_tunnel_waits_while_the_first_works_on_their_folder(
+        self, store: AppStore, data_dir: Path, tmp_path: Path
+    ) -> None:
+        """B's sort lands in the folder A is cleaning: B stops LOCKED after its sort, no later rung of it runs."""
+        show = tmp_path / "staging" / "002-TVSHOWS" / "Show"
+        show.mkdir(parents=True)
+        ran: list[tuple[str, Rung]] = []
+        inner: list[TunnelRunOutcome] = []
+
+        def kernel_of(rung: Rung) -> RungKernel:
+            def run(tunnel: Tunnel, medium: Path | None) -> Path | None:
+                ran.append((tunnel.id, rung))
+                if tunnel.id == "tunnel-a" and rung is Rung.CLEAN:
+                    # While A works on the show's folder, B climbs: its sort files its episode there too.
+                    inner.append(run_tunnel(TunnelId("tunnel-b"), context))
+                return show if rung is Rung.SORT else None
+
+            return run
+
+        context = TunnelRunContext(
+            tunnels=store.tunnels,
+            kernels={rung: kernel_of(rung) for rung in _ENGINE_RUNGS},
+            data_dir=data_dir,
+            clock=_Clock(),
+        )
+        _queued(store, "tunnel-a")
+        store.tunnels.save(Tunnel(id=TunnelId("tunnel-b"), created_at=900, updated_at=900, info_hash="b" * 40))
+
+        assert run_tunnel(TunnelId("tunnel-a"), context) is TunnelRunOutcome.DONE
+
+        assert inner == [TunnelRunOutcome.LOCKED]
+        assert [rung for tunnel_id, rung in ran if tunnel_id == "tunnel-b"] == [Rung.INGEST, Rung.SORT]
+        b = _read(store, "tunnel-b")
+        assert (b.state, b.rung, b.rungs[-1].state) == (TunnelState.RUNNING, Rung.SORT, RungState.DONE)
+        assert b.staging_path == str(show)
+
+    def test_the_waiting_tunnel_climbs_on_once_the_folder_is_free(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path, tmp_path: Path
+    ) -> None:
+        """Its folder held: nothing runs; released: the next run starts at the rung after its sort."""
+        show = tmp_path / "staging" / "002-TVSHOWS" / "Show"
+        show.mkdir(parents=True)
+        tunnel = _queued(store)
+        tunnel.advance(Rung.SORT, 1000)
+        tunnel.staging_path = str(show)
+        tunnel.pass_rung(1001)
+        store.tunnels.save(tunnel)
+        held = acquire_tunnel_lock(show, data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+        assert held is not None
+        try:
+            assert run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir)) is TunnelRunOutcome.LOCKED
+            assert kernels.calls == []
+        finally:
+            release_tunnel_lock(held)
+
+        assert run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir)) is TunnelRunOutcome.DONE
+        assert kernels.calls[0] == (Rung.CLEAN, show)
+        assert not any_tunnel_active(tunnel_locks_dir_for(data_dir)), "a medium lock was left behind"

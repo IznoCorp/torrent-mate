@@ -3,10 +3,12 @@
 :func:`run_tunnel` takes the tunnel's own lock (the scrape-resolve family, which ``pipeline.lock``
 backs off from), reads the tunnel back, and runs the kernel of each rung from the one it was left
 on: the rung persisted on entry (``advance``) and on exit (``pass_rung``), the medium's path carried
-from each kernel to the next. A block ENDS the execution (§ 20-2): the reason is persisted and the
-runner returns, the worker exits 0 and its request settles ``success``; a resume is a new request of
-the same tunnel. Here a kernel that raises is the one block: ``step_error``, its rung the failed step
-(the classified causes are P9's).
+from each kernel to the next. Every rung after the sort also runs under the per-item lock of the
+medium's folder, so two tunnels on one folder (two episodes of one show) never work on it at once.
+A block ENDS the execution (§ 20-2): the reason is persisted and the runner returns, the worker
+exits 0 and its request settles ``success``; a resume is a new request of the same tunnel. Here a
+kernel that raises is the one block: ``step_error``, its rung the failed step (the classified causes
+are P9's).
 
 The kernels are a port (:data:`RungKernels`): the engine's live in
 :mod:`personalscraper.app.tunnels.kernels`, a test hands fakes. A rung with no kernel is passed by
@@ -41,6 +43,9 @@ log = get_logger("app.tunnels.steps")
 
 #: The rungs in the order a tunnel climbs them.
 _LADDER: Final = tuple(Rung)
+
+#: The sort's place on the ladder: past it, the medium is in its category's folder, which tunnels share.
+_AFTER_SORT: Final = _LADDER.index(Rung.SORT)
 
 #: The most characters of a kernel's error kept in the block's details.
 _ERROR_CHARS: Final = 500
@@ -100,7 +105,8 @@ class TunnelRunOutcome(StrEnum):
     DONE = "done"
     #: A rung did not pass: the tunnel is blocked, its reason persisted.
     BLOCKED = "blocked"
-    #: Its lock is held (the same tunnel runs elsewhere, or ``pipeline.lock`` is held): nothing ran.
+    #: A lock it needs is held (the same tunnel runs elsewhere, another tunnel works on its medium's
+    #: folder, or ``pipeline.lock`` is held): it stopped before the next rung, nothing of it lost.
     LOCKED = "locked"
     #: Nothing to run: no such tunnel, or one blocked, closed or done.
     IDLE = "idle"
@@ -132,11 +138,12 @@ class TunnelRunContext:
 
 
 def tunnel_lock_key(tunnel_id: TunnelId) -> Path:
-    """The key a tunnel's lock is registered under.
+    """The key a tunnel's own lock is registered under: one request of a tunnel runs at a time.
 
-    The lock is the tunnel's, not its folder's: the medium moves between rungs (the ingest brings it
-    in, the sort files it under its category, the scrape renames it), so a key derived from its
-    path would change under the running tunnel. Its id never does.
+    The medium moves between rungs (the ingest brings it in, the sort files it under its category,
+    the scrape renames it), so a key derived from its path would change under the running tunnel;
+    its id never does. Two tunnels are kept off one medium folder by the medium's locks
+    (:func:`_hold_medium`), taken beside this one.
 
     Args:
         tunnel_id: The tunnel.
@@ -170,16 +177,46 @@ def _start_rung(tunnel: Tunnel, action: TunnelAction) -> Rung:
     return tunnel.rung
 
 
-def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext) -> TunnelRunOutcome:
+def _hold_medium(medium: Path, held: dict[Path, Path], ctx: TunnelRunContext) -> bool:
+    """Hold the per-item lock of the medium's folder, unless this execution holds it already.
+
+    Two tunnels can share one media folder: the sort files two episodes of one show into the same
+    ``<category>/<show>/``, and the rungs after it clean, scrape, verify and dispatch that folder
+    whole. Its lock is the P6 tunnel lock keyed by the folder's path (DESIGN § 2.3), held from the
+    first rung after the sort to the end of the execution, every path the medium takes added.
+
+    Args:
+        medium: Where the medium is, under its category.
+        held: The medium locks this execution holds, by path; the new one is added.
+        ctx: The run's context.
+
+    Returns:
+        ``True`` when the lock is held; ``False`` when another tunnel (or ``pipeline.lock``) holds it.
+    """
+    if medium in held:
+        return True
+    lock = acquire_tunnel_lock(medium, ctx.data_dir / "pipeline.lock", tunnel_locks_dir_for(ctx.data_dir))
+    if lock is None:
+        return False
+    held[medium] = lock
+    return True
+
+
+def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
+
+    A rung after the sort runs only under its medium folder's lock (:func:`_hold_medium`); a folder
+    held by another tunnel stops the execution before the rung, which the next execution runs.
 
     Args:
         tunnel: The tunnel, under its lock.
         start: The first rung to run.
         ctx: The run's context.
+        held: The medium locks this execution holds; the caller releases them.
 
     Returns:
-        ``done`` once every rung passed, ``blocked`` at the first that did not.
+        ``done`` once every rung passed, ``blocked`` at the first that did not, ``locked`` at a
+        rung whose medium folder another tunnel works on.
     """
     medium = Path(tunnel.staging_path) if tunnel.staging_path is not None else None
     # A stay still open was left by a worker that stopped inside it: it ends unfinished, not done.
@@ -188,6 +225,9 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext) -> TunnelRunOutco
         kernel = ctx.kernels.get(rung)
         if kernel is None:
             continue
+        if medium is not None and _LADDER.index(rung) > _AFTER_SORT and not _hold_medium(medium, held, ctx):
+            log.warning("tunnel.medium_lock_refused", tunnel_id=tunnel.id, rung=rung, medium=str(medium))
+            return TunnelRunOutcome.LOCKED
         tunnel.advance(rung, ctx.now())
         ctx.tunnels.save(tunnel)
         log.info("tunnel.rung_entered", tunnel_id=tunnel.id, rung=rung)
@@ -230,6 +270,7 @@ def run_tunnel(
     if lock is None:
         log.warning("tunnel.lock_refused", tunnel_id=tunnel_id)
         return TunnelRunOutcome.LOCKED
+    held: dict[Path, Path] = {}
     try:
         tunnel = ctx.tunnels.get(tunnel_id)
         if tunnel is not None and tunnel.state is TunnelState.BLOCKED and action is TunnelAction.RESCRAPE:
@@ -241,6 +282,8 @@ def run_tunnel(
             return TunnelRunOutcome.IDLE
         start = _start_rung(tunnel, action)
         log.info("tunnel.started", tunnel_id=tunnel_id, action=action, rung=start)
-        return _climb(tunnel, start, ctx)
+        return _climb(tunnel, start, ctx, held)
     finally:
+        for medium_lock in held.values():
+            release_tunnel_lock(medium_lock)
         release_tunnel_lock(lock)
