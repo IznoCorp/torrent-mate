@@ -28,6 +28,7 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.service import TunnelNotFound, TunnelService
+from personalscraper.core.event_bus import EventBus
 
 _SYSTEM = Actor.system(
     InstanceCeiling(forbidden=frozenset(), read_only=False), account_id=AccountId("account-admin"), name="admin"
@@ -104,7 +105,9 @@ def service(store: AppStore) -> TunnelService:
     Returns:
         The service, its clock fixed at epoch 2000.
     """
-    return TunnelService(store=store, clock=lambda: 2000.0, requesters=_Requesters({7: ["account-own"]}))
+    return TunnelService(
+        store=store, event_bus=EventBus(), clock=lambda: 2000.0, requesters=_Requesters({7: ["account-own"]})
+    )
 
 
 def _tunnel(tunnel_id: str = "tunnel-1", *, followed_id: int | None = 7) -> Tunnel:

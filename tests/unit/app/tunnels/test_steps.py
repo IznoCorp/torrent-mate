@@ -25,6 +25,7 @@ from personalscraper.app.tunnels.model import (
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.app.tunnels.steps import RungKernel, TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.core.event_bus import EventBus
 from personalscraper.lock import acquire_tunnel_lock, any_tunnel_active, release_tunnel_lock, tunnel_locks_dir_for
 
 #: The rungs a P7 tunnel climbs: every one but Plex, which has no kernel before P14.
@@ -180,7 +181,9 @@ def _context(store: AppStore, kernels: _Kernels, data_dir: Path) -> TunnelRunCon
     Returns:
         The context.
     """
-    return TunnelRunContext(tunnels=store.tunnels, kernels=kernels.all(), data_dir=data_dir, clock=_Clock())
+    return TunnelRunContext(
+        tunnels=store.tunnels, kernels=kernels.all(), data_dir=data_dir, event_bus=EventBus(), clock=_Clock()
+    )
 
 
 def _read(store: AppStore, tunnel_id: str = "tunnel-1") -> Tunnel:
@@ -462,7 +465,9 @@ def test_each_rung_is_saved_done_before_the_next_is_entered(store: AppStore, ker
     """A save of every rung's exit of its own: a worker killed before the next entry does not run it again."""
     _queued(store)
     recording = _RecordingStore(store.tunnels)
-    context = TunnelRunContext(tunnels=recording, kernels=kernels.all(), data_dir=data_dir, clock=_Clock())
+    context = TunnelRunContext(
+        tunnels=recording, kernels=kernels.all(), data_dir=data_dir, event_bus=EventBus(), clock=_Clock()
+    )
 
     run_tunnel(TunnelId("tunnel-1"), context)
 
@@ -499,6 +504,7 @@ class TestTwoTunnelsOnOneMedium:
             tunnels=store.tunnels,
             kernels={rung: kernel_of(rung) for rung in _ENGINE_RUNGS},
             data_dir=data_dir,
+            event_bus=EventBus(),
             clock=_Clock(),
         )
         _queued(store, "tunnel-a")

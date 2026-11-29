@@ -1367,7 +1367,7 @@ class GrabOrchestrator:
             A :class:`GrabOutcome` with ``disposition="retryable"``.
         """
         source_tracker = chosen.provider if chosen is not None else None
-        self._event_bus.emit(GrabFailed(media_ref=media_ref, source_tracker=source_tracker, reason=reason))
+        self._event_bus.emit(GrabFailed(media_ref=media_ref, source_tracker=source_tracker, reason=reason, code=reason))
         log.warning("acquire.grab.retryable", reason=reason, source_tracker=source_tracker)
         return GrabOutcome(disposition="retryable", reason=reason, chosen=chosen, found=None)
 
@@ -1392,7 +1392,7 @@ class GrabOrchestrator:
         Returns:
             A :class:`GrabOutcome` with ``disposition="not_found"``.
         """
-        self._event_bus.emit(GrabFailed(media_ref=media_ref, source_tracker=None, reason=reason))
+        self._event_bus.emit(GrabFailed(media_ref=media_ref, source_tracker=None, reason=reason, code=reason))
         log.info("acquire.grab.not_found", reason=reason)
         return GrabOutcome(disposition="not_found", reason=reason, found=0)
 
