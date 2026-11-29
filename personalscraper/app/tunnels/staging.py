@@ -12,6 +12,7 @@ folders the staging holds now, so no client path ever reaches the disk. A verb t
 removes a folder a tunnel carries ends that tunnel first, through
 :meth:`TunnelService.abandon` — refused while it runs — so no worker ever finds its folder gone;
 ``reclassify`` and ``restore`` end none: they are refused while a tunnel on its way carries the folder.
+``discard`` and ``delete`` record gone the folder a ``superseded`` tunnel holds, once they removed it.
 Every refusal is a domain error of this module; their wire answers are the route phase's (P20).
 """
 
@@ -23,6 +24,7 @@ import os
 import re
 import shutil
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -36,7 +38,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import RunTrigger
 from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.model import IllegalMove, Reclassification, Tunnel, TunnelState
-from personalscraper.app.tunnels.read_model import media_id_for
+from personalscraper.app.tunnels.read_model import media_id_for, staging_media_id, superseded_holds
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.staging import StagingDirConfig
@@ -461,6 +463,8 @@ class StagedMedia:
         self._end_tunnel(actor, staged.folder)
         self._move(staged.folder, quarantine, media_id)
         journaled = self._journal.record(staged.folder, f"Discard staged medium: {staged.folder.name} -> {quarantine}")
+        # Before the record is dropped: it leads back to the name the folder is held under.
+        self._release_hold(staged.folder)
         self._store.tunnels.drop_reclassification(str(staged.folder))
         self._log_destroyed("app.tunnels.staging.discarded", media_id, journaled, actor)
         return Discarded(quarantine_path=quarantine, journaled=journaled)
@@ -498,6 +502,8 @@ class StagedMedia:
             log.error("app.tunnels.staging.delete_failed", media_id=media_id, path=str(staged.folder), error=str(exc))
             raise StagingMoveFailed(f"deletion of staged medium {media_id} failed: {exc.__class__.__name__}") from exc
         journaled = self._journal.record(staged.folder, f"Delete staged medium: {staged.folder.name} at {self._now()}")
+        # Before the record is dropped: it leads back to the name the folder is held under.
+        self._release_hold(staged.folder)
         self._store.tunnels.drop_reclassification(str(staged.folder))
         self._log_destroyed("app.tunnels.staging.deleted", media_id, journaled, actor)
         return Deleted(journaled=journaled)
@@ -913,6 +919,33 @@ class StagedMedia:
         tunnel = self._carrying(folder)
         if tunnel is not None:
             self._tunnels.abandon(actor, tunnel.id)
+
+    def _release_hold(self, folder: Path) -> None:
+        """Record gone a removed folder on the ``superseded`` tunnel holding it: its name is held no longer.
+
+        The name held is the one the folder had when that tunnel closed: *folder*'s own, or the one
+        the reclassification records lead back to. The way back is followed only while no other move
+        left a name on it: else another folder had that name too, the records do not say which one
+        was removed, and the hold stays.
+
+        Args:
+            folder: The folder removed, where it was.
+        """
+        root = self._config.paths.staging_dir
+        holds = superseded_holds(self._store.tunnels.listed(), root)
+        moves_out = Counter(staging_media_id(path, root) for path in self._store.tunnels.reclassified_from())
+        path, followed = str(folder), 0  # followed: the moves out of this name the way back came by
+        while moves_out[media_id := staging_media_id(path, root)] == followed:
+            tunnel = holds.get(media_id)
+            if tunnel is not None:
+                tunnel.folder_left(self._now())
+                self._store.tunnels.save(tunnel)
+                log.info("app.tunnels.staging.folder_left", tunnel_id=tunnel.id, staging_path=tunnel.staging_path)
+                return
+            record = self._store.tunnels.reclassification_to(path)
+            if record is None:
+                return
+            path, followed = record.from_path, 1
 
     def _guard(self, *paths: Path) -> None:
         """Refuse, in a sandbox, a write or a purge outside its marked, mounted roots (a no-op in prod).
