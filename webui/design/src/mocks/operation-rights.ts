@@ -21,9 +21,9 @@
 // filter, never a 403), and an account with no acquisition right reads an empty
 // one.
 import type { Right } from "../lib/rights";
-import { mediumOfKey } from "./follow-key";
-import { closedAcquisition, keyOfJourney } from "./held-card";
-import { keyTitle } from "../lib/arrival-slots";
+import { mediumOfKey } from "./follow-key.ts";
+import { closedAcquisition, keyOfJourney } from "./held-card.ts";
+import { keyTitle } from "../lib/arrival-slots.ts";
 
 /** What one operation asks for: a right, any of several, or nothing. */
 export type Asked = Right | readonly Right[] | null;

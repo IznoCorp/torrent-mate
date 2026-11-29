@@ -6,9 +6,9 @@
 // one list of eight rungs, held per medium in the layer's state, so the queue's
 // card and `readJourney` answer the SAME array — and a verb that moves the
 // journey moves the card with it.
-import JOURNEY_STAGES from "../seeds/journey-stages.json";
-import JOURNEY_ENRICHMENT from "../seeds/journey-enrichment.json";
-import { mockState } from "../state";
+import JOURNEY_STAGES from "../seeds/journey-stages.json" with { type: "json" };
+import JOURNEY_ENRICHMENT from "../seeds/journey-enrichment.json" with { type: "json" };
+import { mockState } from "../state.ts";
 import type { components } from "../../contract/types";
 
 type Rung = components["schemas"]["JourneyStage"];
