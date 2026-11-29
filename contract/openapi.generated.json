@@ -3003,7 +3003,8 @@
           "staging.not_in_tunnel",
           "staging.not_reclassified",
           "staging.place_taken",
-          "staging.not_enqueueable"
+          "staging.not_enqueueable",
+          "staging.in_tunnel"
         ],
         "title": "RefusalCode",
         "type": "string"
@@ -10863,7 +10864,7 @@
         "summary": "Restore Reclassified Media"
       },
       "post": {
-        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, or ``library.locked`` while a tunnel carries it.",
+        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a queued or blocked tunnel\n        carries it, or ``library.locked`` while that tunnel runs.",
         "operationId": "reclassifyStagedMedia",
         "parameters": [
           {

@@ -362,6 +362,34 @@ class TestReclassify:
 
         assert _problem(response) == (409, "staging.place_taken")
 
+    def test_reclassify_under_a_blocked_tunnel_is_in_tunnel(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """A tunnel carries the folder but does not run: 409 ``staging.in_tunnel``, never ``library.locked``."""
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Book")
+        _tunnel_on(client, folder, TunnelState.BLOCKED)
+        ebooks = next(one for one in test_config.staging_dirs if one.file_type == "ebook")
+
+        response = client.post(f"/staging/media/{media_id}/reclassify", json={"destination": ebooks.name})
+
+        assert _problem(response) == (409, "staging.in_tunnel")
+        assert (folder / "video.mkv").is_file()
+
+    def test_reclassify_under_a_running_tunnel_is_locked(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """A worker carries the folder: 409 ``library.locked``; nothing moves."""
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Book")
+        _tunnel_on(client, folder, TunnelState.RUNNING)
+        ebooks = next(one for one in test_config.staging_dirs if one.file_type == "ebook")
+
+        response = client.post(f"/staging/media/{media_id}/reclassify", json={"destination": ebooks.name})
+
+        assert _problem(response) == (409, "library.locked")
+        assert (folder / "video.mkv").is_file()
+
     def test_restore_of_a_medium_never_reclassified_is_refused(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:

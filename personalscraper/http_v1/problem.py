@@ -92,6 +92,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.STAGING_NOT_RECLASSIFIED: "This staged medium was never reclassified.",
     RefusalCode.STAGING_PLACE_TAKEN: "A folder of that name already holds the place.",
     RefusalCode.STAGING_NOT_ENQUEUEABLE: "This staged medium is not one a decision resolves.",
+    RefusalCode.STAGING_IN_TUNNEL: "A tunnel that does not run carries this staged medium.",
 }
 
 _INTERNAL_DETAIL: Final[str] = "An unexpected error occurred."

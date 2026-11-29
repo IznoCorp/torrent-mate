@@ -58,7 +58,8 @@
     "not_in_tunnel": "No run carries this folder: there is nothing to resume.",
     "not_reclassified": "This folder was never reclassified by hand: there is nowhere to put it back.",
     "place_taken": "A folder of the same name already holds that place: nothing was moved.",
-    "not_enqueueable": "This folder is not waiting to be identified: it cannot be sent to arbitration."
+    "not_enqueueable": "This folder is not waiting to be identified: it cannot be sent to arbitration.",
+    "in_tunnel": "A run waiting or blocked carries this folder: resume or abandon it before reclassifying it."
   },
   "provider": {
     "unavailable": "A metadata provider did not answer; try again later."

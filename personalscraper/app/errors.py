@@ -89,6 +89,7 @@ class RefusalCode(StrEnum):
     STAGING_NOT_RECLASSIFIED = "staging.not_reclassified"
     STAGING_PLACE_TAKEN = "staging.place_taken"
     STAGING_NOT_ENQUEUEABLE = "staging.not_enqueueable"
+    STAGING_IN_TUNNEL = "staging.in_tunnel"
 
 
 class AppRefusal(Exception):

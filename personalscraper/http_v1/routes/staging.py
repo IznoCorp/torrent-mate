@@ -30,6 +30,7 @@ from personalscraper.app.errors import (
 from personalscraper.app.services import AppServices
 from personalscraper.app.tunnels.model import IllegalMove
 from personalscraper.app.tunnels.staging import (
+    InTunnel,
     KindRequired,
     LibraryUnavailable,
     NotEnqueueable,
@@ -72,7 +73,7 @@ MediaIdParam = Annotated[str, Path(alias="mediaId", description="the staged item
 
 
 #: Each domain refusal of the staged verbs, in the order they are matched (a subclass before its base),
-#: and the refusal answering it: ``NotEnqueueable`` is a ``StagedMediumNotFound``.
+#: and the refusal answering it: ``NotEnqueueable`` is a ``StagedMediumNotFound``, ``InTunnel`` an ``IllegalMove``.
 _REFUSALS: Final[tuple[tuple[type[Exception], Callable[[], AppRefusal]], ...]] = (
     (
         NotEnqueueable,
@@ -90,6 +91,12 @@ _REFUSALS: Final[tuple[tuple[type[Exception], Callable[[], AppRefusal]], ...]] =
         lambda: AppConflict("The staged medium was never reclassified.", code=RefusalCode.STAGING_NOT_RECLASSIFIED),
     ),
     (PlaceTaken, lambda: AppConflict("A folder of that name holds the place.", code=RefusalCode.STAGING_PLACE_TAKEN)),
+    (
+        InTunnel,
+        lambda: AppConflict(
+            "A tunnel that does not run carries the staged medium.", code=RefusalCode.STAGING_IN_TUNNEL
+        ),
+    ),
     (
         IllegalMove,
         lambda: AppConflict("The tunnel carrying the staged medium runs.", code=RefusalCode.LIBRARY_LOCKED),
@@ -133,8 +140,8 @@ def _answered() -> Iterator[None]:
     Raises:
         AppNotFound: ``media.not_found``, no staged folder has the ``mediaId``.
         AppConflict: ``staging.not_enqueueable``, ``staging.not_in_tunnel``,
-            ``staging.not_reclassified``, ``staging.place_taken``, or ``library.locked`` while the
-            tunnel carrying the folder runs.
+            ``staging.not_reclassified``, ``staging.place_taken``, ``staging.in_tunnel`` under a
+            tunnel that does not run, or ``library.locked`` while the tunnel carrying the folder runs.
         AppBadRequest: ``request.invalid`` naming ``destination`` or ``mediaKind``.
         AppForbidden: ``instance.forbidden_write``, a sandbox path outside its roots.
         AppUnavailable: ``library.unavailable``, the library or its deletion journal does not answer.
@@ -351,7 +358,8 @@ def reclassify_staged_media(
     Raises:
         AppNotFound: ``media.not_found``.
         AppBadRequest: ``request.invalid`` naming ``destination``.
-        AppConflict: ``staging.place_taken``, or ``library.locked`` while a tunnel carries it.
+        AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a queued or blocked tunnel
+            carries it, or ``library.locked`` while that tunnel runs.
     """
     with _answered():
         reclassified = app_services.tunnels.staged.reclassify(signed_in, media_id, ask.destination)
