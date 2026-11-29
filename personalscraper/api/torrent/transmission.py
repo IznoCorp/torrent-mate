@@ -514,7 +514,9 @@ def _raise_neutral_torrent_error(op: str, exc: BaseException) -> NoReturn:
         raise TorrentAuthError(
             provider=provider,
             http_status=401,
-            message=f"Transmission {op} login failed: {exc}. Fix: check TRANSMISSION_USERNAME/TRANSMISSION_PASSWORD in .env",
+            message=(
+                f"Transmission {op} login failed: {exc}. Fix: check TRANSMISSION_USERNAME/TRANSMISSION_PASSWORD in .env"
+            ),
         ) from exc
     raise TorrentUnreachableError(
         provider=provider, http_status=0, message=f"Transmission {op} unreachable: {exc}"
