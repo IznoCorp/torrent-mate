@@ -34,6 +34,7 @@ from personalscraper.app.tunnels.steps import RungKernel
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.web import WebConfig
 from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.indexer.scanner._shutdown import install_sigterm_handler, is_shutdown_requested, reset_shutdown
 from personalscraper.lock import (
     acquire_tunnel_lock,
     any_tunnel_active,
@@ -576,7 +577,7 @@ def test_a_sigterm_held_for_a_pipeline_run_dies_of_it_before_the_body(
 def test_a_kill_a_kernel_s_own_handler_swallowed_stops_at_the_next_boundary(
     store: AppStore, test_config: Config
 ) -> None:
-    """A kernel that installs its own SIGTERM handler (the disk scan) takes the signal: the mark still stops the climb.
+    """A kernel with a rung after it installs its own SIGTERM handler and takes the signal: the mark stops the climb.
 
     The tunnel is blocked « killed » on the next rung, never carried on to its end.
     """
@@ -718,3 +719,79 @@ def test_the_worker_clears_its_kill_mark_when_it_ends(store: AppStore, test_conf
 
     assert code == KILLED_EXIT
     assert not kill_mark(test_config.paths.data_dir, request.uid).exists()
+
+
+@pytest.mark.usefixtures("sigterm_net")
+def test_a_system_sigterm_landing_before_the_body_ends_it_terminated(store: AppStore, test_config: Config) -> None:
+    """A SIGTERM no kill asked lands while the worker starts (the machine's shutdown): held, then delivered.
+
+    The body unwinds with :class:`~worker.WorkerTerminated` before any kernel runs, the tunnel left on its
+    way for the request to be run again; never dropped, the worker climbing on through a shutdown.
+    """
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    ran: list[Rung] = []
+
+    def recording(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        ran.append(Rung.INGEST)
+        return None
+
+    worker.hold_sigterm()  # what ``main`` does first
+    os.kill(os.getpid(), signal.SIGTERM)
+
+    with pytest.raises(worker.WorkerTerminated):
+        worker.tunnel_body(_opener({Rung.INGEST: recording}))(test_config, None, request, store)  # type: ignore[arg-type]
+
+    assert ran == []
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None and (tunnel.state, tunnel.rung) == (TunnelState.QUEUED, None)
+
+
+@pytest.mark.usefixtures("sigterm_net")
+def test_main_holds_a_sigterm_from_its_first_act(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A SIGTERM landing while ``main`` starts its request is held, never handled by the handler before it."""
+    landed: list[bool] = []
+
+    def starting() -> int:
+        os.kill(os.getpid(), signal.SIGTERM)  # the test's net raises, unless ``main`` holds the signal
+        landed.append(True)
+        return 0
+
+    monkeypatch.setattr(worker, "_main", starting)
+
+    assert worker.main() == 0
+    assert landed == [True]
+
+
+@pytest.mark.usefixtures("sigterm_net")
+def test_a_kill_the_post_dispatch_scan_takes_ends_the_tunnel_done(store: AppStore, test_config: Config) -> None:
+    """The engine's layout: dispatch is the last kernel, and its post-dispatch scan installs the scanner's handler.
+
+    A kill landing in that scan is taken by the scanner, which cuts the scan short; the medium is filed, no
+    boundary follows, and the tunnel ends ``done``, the worker exiting 0 (ruled, review-969 r2).
+    """
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    cut_short: list[bool] = []
+
+    def dispatching(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        restore = install_sigterm_handler()  # as scanner.scan installs it
+        try:
+            _kill_asked(test_config, request)
+            os.kill(os.getpid(), signal.SIGTERM)
+            cut_short.append(is_shutdown_requested())
+        finally:
+            restore()
+            reset_shutdown()
+        return None
+
+    # As Kernels.by_rung serves them: every rung but Plex's, dispatch the last.
+    kernels: dict[Rung, RungKernel] = {rung: _passing for rung in Rung if rung not in (Rung.DISPATCH, Rung.PLEX)}
+    kernels[Rung.DISPATCH] = dispatching
+
+    code = worker.tunnel_body(_opener(kernels))(test_config, None, request, store)  # type: ignore[arg-type]
+
+    assert code == 0
+    assert cut_short == [True]
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None and tunnel.state is TunnelState.DONE

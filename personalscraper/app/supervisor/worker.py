@@ -193,6 +193,11 @@ class _HeldSigterm:
         signal.signal(signal.SIGTERM, self._previous)
         return True
 
+    def let_go(self) -> None:
+        """End the hold as the worker ends: the handler before it back, a signal still held forgotten."""
+        self.restore()
+        self._pending = False
+
     def release(self) -> None:
         """For a request that is no tunnel's: SIGTERM's own handling back, a held one delivered now."""
         if self.restore() and self.take():
@@ -585,8 +590,8 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
                 # The climb is over: from here a kill is read from its mark, never raised out of the body.
                 switch.hold()
                 if outcome is TunnelRunOutcome.KILLED or (outcome in left_on_its_way and killed()):
-                    # Its signal taken by a kernel's own handler (the disk scan's), or landed as the climb
-                    # stopped: the mark stopped the climb.
+                    # Its signal taken by a handler a kernel installed for itself, or landed as the climb
+                    # stopped: the mark stopped the climb. (A kill the post-dispatch scan takes ends done.)
                     return _block_killed(request, blank, WorkerKilled(KILLED_ERROR))
             except WorkerKilled as stop:
                 switch.hold()
@@ -905,7 +910,7 @@ def main() -> int:
         _die_of_sigterm()
         return FAILED_EXIT  # never reached by a real worker: the signal's default action ends it
     finally:
-        _HELD.restore()
+        _HELD.let_go()
 
 
 def _main() -> int:
