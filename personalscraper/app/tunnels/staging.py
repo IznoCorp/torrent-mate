@@ -16,10 +16,11 @@ Every refusal is a domain error of this module; their wire answers are the route
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import re
 import shutil
-import sqlite3
 import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
@@ -38,10 +39,11 @@ from personalscraper.app.tunnels.read_model import media_id_for
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.staging import StagingDirConfig
-from personalscraper.conf.staging import folder_name, staging_path
+from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
+from personalscraper.conf.staging import find_by_file_type, folder_name, staging_path
 from personalscraper.core import ApiError
 from personalscraper.core.media_types import FileType
-from personalscraper.indexer.destructive_journal import OP_DELETE, list_recent, record_destruction
+from personalscraper.indexer.destructive_journal import OP_DELETE, journal_reachable, list_recent, record_destruction
 from personalscraper.ingest.tracker import IngestTracker
 from personalscraper.logger import get_logger
 from personalscraper.scraper.decision_candidate import DecisionCandidate
@@ -61,6 +63,7 @@ __all__ = [
     "NotEnqueueable",
     "NotInTunnel",
     "NotReclassified",
+    "OutsideSandbox",
     "PlaceTaken",
     "Reclassified",
     "Restored",
@@ -140,6 +143,10 @@ class JournalUnavailable(LibraryUnavailable):
 
 class StagingMoveFailed(OSError):
     """The move or the removal of a medium's folder failed on the disk."""
+
+
+class OutsideSandbox(PermissionError):
+    """In a sandbox (preprod, dev), a path the verb would write or purge is outside its marked, mounted roots."""
 
 
 class Copies(StrEnum):
@@ -292,22 +299,12 @@ class LibraryJournal:
         self._db_path = db_path
 
     def reachable(self) -> bool:
-        """Probe the journal's table, read-only: a missing or broken database refuses the destruction.
+        """Probe the journal through the indexer: a missing or broken database refuses the destruction.
 
         Returns:
             True when ``destructive_op`` answers.
         """
-        try:
-            conn = sqlite3.connect(f"file:{self._db_path}?mode=ro", uri=True)
-        except sqlite3.Error:
-            return False
-        try:
-            conn.execute("SELECT 1 FROM destructive_op LIMIT 1")
-        except sqlite3.Error:
-            return False
-        finally:
-            conn.close()
-        return True
+        return journal_reachable(self._db_path)
 
     def record(self, path: Path, detail: str) -> bool:
         """Trace one deletion and look for it among the latest rows (the write is fail-soft).
@@ -441,19 +438,21 @@ class StagedMedia:
 
         Raises:
             StagedMediumNotFound: No staged folder has that id.
+            OutsideSandbox: In a sandbox, the folder or the quarantine is outside its roots: nothing moved.
             JournalUnavailable: The journal does not answer: nothing moved.
             IllegalMove: The tunnel carrying it runs: nothing moved.
             StagingMoveFailed: The move failed; its tunnel, if any, has ended.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         staged = self._find(media_id)
+        quarantine = self._quarantine_path(media_id)
+        self._guard(staged.folder, quarantine)
         self._require_journal()
         self._end_tunnel(actor, staged.folder)
-        quarantine = self._quarantine_path(media_id)
         self._move(staged.folder, quarantine, media_id)
         journaled = self._journal.record(staged.folder, f"Discard staged medium: {staged.folder.name} -> {quarantine}")
         self._store.tunnels.drop_reclassification(str(staged.folder))
-        log.info("app.tunnels.staging.discarded", media_id=media_id, journaled=journaled, account_id=actor.account_id)
+        self._log_destroyed("app.tunnels.staging.discarded", media_id, journaled, actor)
         return Discarded(quarantine_path=quarantine, journaled=journaled)
 
     @requires("deleteStagedMedia")
@@ -471,6 +470,7 @@ class StagedMedia:
 
         Raises:
             StagedMediumNotFound: No staged folder has that id.
+            OutsideSandbox: In a sandbox (preprod), the folder is outside its roots: nothing removed.
             JournalUnavailable: The journal does not answer: nothing removed.
             IllegalMove: The tunnel carrying it runs: nothing removed.
             StagingMoveFailed: The removal failed part way, journaled.
@@ -478,16 +478,18 @@ class StagedMedia:
                 ceiling) or ``instance.read_only``.
         """
         staged = self._find(media_id)
+        self._guard(staged.folder)
         self._require_journal()
         self._end_tunnel(actor, staged.folder)
         try:
             shutil.rmtree(staged.folder)
         except OSError as exc:
             self._journal.record(staged.folder, f"Delete staged medium, failed part way: {staged.folder.name}")
+            log.error("app.tunnels.staging.delete_failed", media_id=media_id, path=str(staged.folder), error=str(exc))
             raise StagingMoveFailed(f"deletion of staged medium {media_id} failed: {exc.__class__.__name__}") from exc
         journaled = self._journal.record(staged.folder, f"Delete staged medium: {staged.folder.name} at {self._now()}")
         self._store.tunnels.drop_reclassification(str(staged.folder))
-        log.info("app.tunnels.staging.deleted", media_id=media_id, journaled=journaled, account_id=actor.account_id)
+        self._log_destroyed("app.tunnels.staging.deleted", media_id, journaled, actor)
         return Deleted(journaled=journaled)
 
     @requires("reclassifyStagedMedia")
@@ -507,7 +509,8 @@ class StagedMedia:
             UnknownDestination: No listed directory has that label.
             PlaceTaken: The directory holds a folder of that name, or the medium is already there.
             IllegalMove: A tunnel on its way carries it.
-            StagingMoveFailed: The move failed.
+            OutsideSandbox: In a sandbox, the folder or the destination is outside its roots.
+            StagingMoveFailed: The move failed: its record is dropped unless the whole copy reached the target.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         staged = self._find(media_id)
@@ -519,11 +522,19 @@ class StagedMedia:
         target = staging_path(self._config, entry) / staged.folder.name
         if target.exists():
             raise PlaceTaken(f"{folder_name(entry)} already holds a folder of that name")
-        self._move(staged.folder, target, media_id)
+        self._guard(staged.folder, target)
         new_id = media_id_for(f"{folder_name(entry)}/{target.name}")
+        # The row first: a medium moved with no record of where it came from could never be put back.
         self._store.tunnels.record_reclassification(
             Reclassification(media_id=new_id, from_path=str(staged.folder), to_path=str(target), at=self._now())
         )
+        try:
+            self._move(staged.folder, target, media_id)
+        except StagingMoveFailed:
+            # A failed removal of the source leaves the whole copy at the target: its record stays.
+            if not target.exists():
+                self._store.tunnels.drop_reclassification(str(target))
+            raise
         log.info("app.tunnels.staging.reclassified", media_id=media_id, destination=destination)
         return Reclassified(destination=destination, media_id=new_id)
 
@@ -542,6 +553,7 @@ class StagedMedia:
             StagedMediumNotFound: No staged folder has that id.
             NotReclassified: It was never moved by hand.
             PlaceTaken: A folder now holds its old place: nothing moves, the record stays.
+            OutsideSandbox: In a sandbox, the folder or its origin is outside its roots.
             StagingMoveFailed: The move failed.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
@@ -552,6 +564,7 @@ class StagedMedia:
         origin = Path(record.from_path)
         if origin.exists():
             raise PlaceTaken(f"the place staged medium {media_id} came from is taken")
+        self._guard(staged.folder, origin)
         self._move(staged.folder, origin, media_id)
         self._store.tunnels.drop_reclassification(str(staged.folder))
         log.info("app.tunnels.staging.restored", media_id=media_id, account_id=actor.account_id)
@@ -632,8 +645,11 @@ class StagedMedia:
             NotEnqueueable: It is in the ingest's directory or a filed kind's.
             KindRequired: An ``other`` item with no kind named.
             ValueError: A kind that is neither ``movie`` nor ``tvshow``.
-            LibraryUnavailable: No ``library.db`` is configured: nothing moved.
+            LibraryUnavailable: No ``library.db`` is configured or it does not answer (nothing moved),
+                or the decision could not be written (a reclassed item is moved back first).
             PlaceTaken: The reclassed item's place is taken: nothing moved.
+            IllegalMove: The tunnel carrying an ``other`` item runs: nothing moved.
+            OutsideSandbox: In a sandbox, the item or its new place is outside its roots: nothing moved.
             StagingMoveFailed: The reclass move failed.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
@@ -642,25 +658,7 @@ class StagedMedia:
         if db_path is None:
             raise LibraryUnavailable("no library database is configured")
         staged = self._find(media_id)
-        file_type = staged.entry.file_type
-        folder = staged.folder
-        title, year = _title_from_folder(folder.name), _year_from_folder(folder.name)
-        if staged.entry.role is None and file_type in _MEDIA_FILE_TYPES:
-            kind = file_type
-        elif staged.entry.role is None and file_type not in _TERMINAL_FILE_TYPES:
-            if media_kind is None:
-                raise KindRequired(f"staged medium {media_id} is unsorted: name its kind")
-            if media_kind not in _ENQUEUE_KINDS:
-                raise ValueError(f"kind {media_kind!r} is neither movie nor tvshow")
-            kind = media_kind
-            folder = self._reclass(folder, _ENQUEUE_KINDS[media_kind])
-            # The sorter named the folder from its CLEANED title: the raw release name finds nothing.
-            cleaned_title, cleaned_year = _title_from_folder(folder.name), _year_from_folder(folder.name)
-            if cleaned_title != folder.name or cleaned_year is not None:
-                title = cleaned_title
-                year = cleaned_year if cleaned_year is not None else year
-        else:
-            raise NotEnqueueable(f"staged medium {media_id} is not one a decision resolves")
+        kind, folder, title, year = self._enqueue_target(actor, staged, media_id, media_kind, db_path)
         seeded = True
         try:
             candidates = list(self._search(kind, title, year))
@@ -668,6 +666,10 @@ class StagedMedia:
             log.warning("app.tunnels.staging.seed_failed", media_id=media_id, error=str(exc))
             candidates, seeded = [], False
         decision_id = self._upsert(db_path, folder, kind, title, year, candidates)
+        if decision_id is None:
+            if folder != staged.folder:
+                self._move_back(folder, staged.folder, media_id)
+            raise LibraryUnavailable(f"the decision of staged medium {media_id} could not be written")
         log.info(
             "app.tunnels.staging.enqueued",
             media_id=media_id,
@@ -678,10 +680,52 @@ class StagedMedia:
         return Enqueued(
             media_kind=kind,
             title=title,
-            decision_id=None if decision_id is None else str(decision_id),
+            decision_id=str(decision_id),
             candidates_count=len(candidates),
             candidates_seeded=seeded,
         )
+
+    def _enqueue_target(
+        self, actor: Actor, staged: _Staged, media_id: str, media_kind: str | None, db_path: Path
+    ) -> tuple[str, Path, str, int | None]:
+        """Say what an enqueue searches and where its decision is filed; an ``other`` item reclassed first.
+
+        Args:
+            actor: Who asks.
+            staged: The medium.
+            media_id: Its id, for the errors.
+            media_kind: The kind the operator names, for an ``other`` item.
+            db_path: ``library.db``, probed before a reclass.
+
+        Returns:
+            The kind, the folder, the title and the year.
+
+        Raises:
+            NotEnqueueable: It is in the ingest's directory or a filed kind's.
+            KindRequired: An ``other`` item with no kind named.
+            ValueError: A kind that is neither ``movie`` nor ``tvshow``.
+            LibraryUnavailable: The library does not answer: nothing moved.
+        """
+        file_type = staged.entry.file_type
+        folder = staged.folder
+        title, year = _title_from_folder(folder.name), _year_from_folder(folder.name)
+        if staged.entry.role is not None or file_type in _TERMINAL_FILE_TYPES:
+            raise NotEnqueueable(f"staged medium {media_id} is not one a decision resolves")
+        if file_type in _MEDIA_FILE_TYPES:
+            return file_type, folder, title, year
+        if media_kind is None:
+            raise KindRequired(f"staged medium {media_id} is unsorted: name its kind")
+        if media_kind not in _ENQUEUE_KINDS:
+            raise ValueError(f"kind {media_kind!r} is neither movie nor tvshow")
+        if not journal_reachable(db_path):
+            raise LibraryUnavailable("the library database does not answer")
+        folder = self._reclass(actor, folder, _ENQUEUE_KINDS[media_kind])
+        # The sorter named the folder from its CLEANED title: the raw release name finds nothing.
+        cleaned_title, cleaned_year = _title_from_folder(folder.name), _year_from_folder(folder.name)
+        if cleaned_title != folder.name or cleaned_year is not None:
+            title = cleaned_title
+            year = cleaned_year if cleaned_year is not None else year
+        return media_kind, folder, title, year
 
     def _upsert(
         self, db_path: Path, folder: Path, kind: str, title: str, year: int | None, candidates: list[DecisionCandidate]
@@ -697,7 +741,7 @@ class StagedMedia:
             candidates: What the providers found.
 
         Returns:
-            The decision's id.
+            The decision's id; ``None`` when the write failed (the writer is fail-soft).
         """
         from personalscraper.scraper.decision_writer import DecisionWriter  # noqa: PLC0415 — the scraper's writer
 
@@ -712,10 +756,14 @@ class StagedMedia:
             reopen=True,
         )
 
-    def _reclass(self, folder: Path, file_type: FileType) -> Path:
-        """Place an unsorted item as a sort would place it under the kind named.
+    def _reclass(self, actor: Actor, folder: Path, file_type: FileType) -> Path:
+        """Place an unsorted item as a sort would place it under the kind named, the tunnel carrying it ended.
+
+        The sorter's place is read first by a dry run: a folder already there refuses the reclass,
+        where the sort itself would replace a film's folder with no trace.
 
         Args:
+            actor: Who asks.
             folder: The item.
             file_type: The kind.
 
@@ -724,16 +772,45 @@ class StagedMedia:
 
         Raises:
             PlaceTaken: A folder of that name is in the kind's directory.
+            OutsideSandbox: In a sandbox, the item or its place is outside its roots.
+            IllegalMove: The tunnel carrying it runs.
             StagingMoveFailed: The move failed.
         """
         from personalscraper.sorter.sorter import Sorter  # noqa: PLC0415 — the sorter loads its strategies
 
-        result = Sorter(self._config, dry_run=False).reclass_item(folder, self._config.paths.staging_dir, file_type)
+        root = self._config.paths.staging_dir
+        planned = Sorter(self._config, dry_run=True).reclass_item(folder, root, file_type)
+        if planned.status == "skipped" or (planned.status == "dry-run" and planned.destination.exists()):
+            raise PlaceTaken(f"a {planned.destination.name!r} folder is already in the {file_type.value} directory")
+        if planned.status != "dry-run":
+            raise StagingMoveFailed(f"reclass of {folder.name!r} failed: {planned.message}")
+        self._guard(folder, planned.destination, staging_path(self._config, find_by_file_type(self._config, file_type)))
+        self._end_tunnel(actor, folder)
+        result = Sorter(self._config, dry_run=False).reclass_item(folder, root, file_type)
         if result.status == "moved":
             return result.destination
         if result.status == "skipped":
             raise PlaceTaken(f"a {result.destination.name!r} folder is already in the {file_type.value} directory")
         raise StagingMoveFailed(f"reclass of {folder.name!r} failed: {result.message}")
+
+    def _move_back(self, folder: Path, origin: Path, media_id: str) -> None:
+        """Put a reclassed item back where it was, its decision not written; a failure is logged with both paths.
+
+        Args:
+            folder: Where the reclass put it.
+            origin: Where it was.
+            media_id: The medium, for the log.
+        """
+        try:
+            self._move(folder, origin, media_id)
+        except StagingMoveFailed as exc:
+            log.error(
+                "app.tunnels.staging.enqueue_stranded",
+                media_id=media_id,
+                folder=str(folder),
+                origin=str(origin),
+                error=str(exc),
+            )
 
     def _find(self, media_id: str) -> _Staged:
         """Find a staged medium's folder by its id, among the folders the staging holds now.
@@ -806,6 +883,35 @@ class StagedMedia:
         if tunnel is not None:
             self._tunnels.abandon(actor, tunnel.id)
 
+    def _guard(self, *paths: Path) -> None:
+        """Refuse, in a sandbox, a write or a purge outside its marked, mounted roots (a no-op in prod).
+
+        Args:
+            *paths: What the verb is about to write to or purge.
+
+        Raises:
+            OutsideSandbox: One of them is outside the roots, or its root is unmounted or unmarked.
+        """
+        try:
+            assert_all_within_sandbox(self._config, *paths)
+        except SandboxGuardError as exc:
+            raise OutsideSandbox(str(exc)) from exc
+
+    @staticmethod
+    def _log_destroyed(event: str, media_id: str, journaled: bool, actor: Actor) -> None:
+        """Log a destruction; one the journal does not hold is a warning, its trace lost.
+
+        Args:
+            event: The log event.
+            media_id: The medium.
+            journaled: Whether the journal holds it.
+            actor: Who asked.
+        """
+        if journaled:
+            log.info(event, media_id=media_id, journaled=True, account_id=actor.account_id)
+        else:
+            log.warning(event, media_id=media_id, journaled=False, account_id=actor.account_id)
+
     def _require_journal(self) -> None:
         """Refuse before destroying when the journal does not answer.
 
@@ -832,9 +938,13 @@ class StagedMedia:
             suffix += 1
         return path
 
-    @staticmethod
-    def _move(source: Path, target: Path, media_id: str) -> None:
-        """Move a medium's folder; on failure, a half-written target is removed while the source is whole.
+    def _move(self, source: Path, target: Path, media_id: str) -> None:
+        """Move a medium's folder to a free place; a failure never destroys its only whole copy.
+
+        A rename first: on one filesystem nothing is copied, a failure leaves the source whole.
+        Across filesystems the folder is copied, then its source removed. A copy that fails is
+        removed, the source being whole; a removal of the source that fails keeps both, the target
+        being the whole copy. Either destruction is journaled.
 
         Args:
             source: Where it is.
@@ -842,15 +952,48 @@ class StagedMedia:
             media_id: The medium, for the error.
 
         Raises:
-            StagingMoveFailed: The move failed.
+            StagingMoveFailed: The move failed; the error names where the whole copy is.
         """
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
-            shutil.move(str(source), str(target))
+            os.rename(source, target)
+            return
         except OSError as exc:
-            if source.exists():
-                shutil.rmtree(target, ignore_errors=True)
-            raise StagingMoveFailed(f"move of staged medium {media_id} failed: {exc.__class__.__name__}") from exc
+            if exc.errno != errno.EXDEV:
+                raise StagingMoveFailed(
+                    f"move of staged medium {media_id} failed: {exc.__class__.__name__}, nothing moved"
+                ) from exc
+        try:
+            shutil.copytree(source, target, symlinks=True)
+        except OSError as exc:
+            self._journal.record(target, f"Remove partial copy of staged medium: {source} -> {target}")
+            shutil.rmtree(target, ignore_errors=True)
+            log.error(
+                "app.tunnels.staging.copy_failed",
+                media_id=media_id,
+                source=str(source),
+                target=str(target),
+                target_left=target.exists(),
+                error=str(exc),
+            )
+            raise StagingMoveFailed(
+                f"move of staged medium {media_id} failed while copying: {exc.__class__.__name__}, source whole"
+            ) from exc
+        try:
+            shutil.rmtree(source)
+        except OSError as exc:
+            self._journal.record(source, f"Move of staged medium failed part way: whole copy at {target}")
+            log.error(
+                "app.tunnels.staging.source_removal_failed",
+                media_id=media_id,
+                source=str(source),
+                target=str(target),
+                error=str(exc),
+            )
+            raise StagingMoveFailed(
+                f"move of staged medium {media_id} failed removing its source: {exc.__class__.__name__}, "
+                "whole copy at its target"
+            ) from exc
 
     def _now(self) -> int:
         """The clock, in whole seconds.

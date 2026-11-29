@@ -7,7 +7,9 @@ client and an ingest tracker file of the test's own.
 
 from __future__ import annotations
 
+import errno
 import json
+import shutil
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -15,6 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import personalscraper.app.tunnels.staging as staging_module
 import personalscraper.indexer.migrations as _migrations_pkg
 from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.app.accounts.actor import Actor, RoleKind
@@ -34,14 +37,18 @@ from personalscraper.app.tunnels.staging import (
     JournalUnavailable,
     KindRequired,
     LibraryJournal,
+    LibraryUnavailable,
     NotEnqueueable,
     NotInTunnel,
     NotReclassified,
+    OutsideSandbox,
     PlaceTaken,
     StagedMedia,
     StagedMediumNotFound,
+    StagingMoveFailed,
     UnknownDestination,
 )
+from personalscraper.conf import sandbox_guard
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.staging import StagingDirConfig
 from personalscraper.indexer.db import apply_migrations
@@ -206,12 +213,16 @@ def tracker(tmp_path: Path) -> Path:
     return path
 
 
+#: The ``_media`` default: a client holding the test hash (``None`` is a client not configured).
+_DEFAULT: object = object()
+
+
 def _media(
     config: Config,
     store: AppStore,
     tracker: Path,
     *,
-    client: _Client | None = None,
+    client: _Client | None | object = _DEFAULT,
     search: _Search | None = None,
     journal: object | None = None,
 ) -> StagedMedia:
@@ -221,7 +232,7 @@ def _media(
         config: The config.
         store: The store.
         tracker: The ingest tracker's file.
-        client: The torrent client; one holding the test hash by default.
+        client: The torrent client; one holding the test hash by default, ``None`` for none configured.
         search: The provider search; one finding nothing by default.
         journal: The deletion journal; the library's by default.
 
@@ -235,7 +246,7 @@ def _media(
         tunnels=TunnelService(store=store, clock=lambda: 2000.0),
         journal=journal if journal is not None else LibraryJournal(config.indexer.db_path),
         search=search if search is not None else _Search([]),
-        client=client if client is not None else _Client({_HASH}),
+        client=_Client({_HASH}) if client is _DEFAULT else client,  # type: ignore[arg-type]
         tracker_path=tracker,
         clock=lambda: 3000.0,
     )
@@ -258,20 +269,33 @@ def _folder(config: Config, category: str, name: str) -> tuple[Path, str]:
     return folder, media_id_for(f"{category}/{name}")
 
 
-def _tunnel_on(store: AppStore, folder: Path, *, state: TunnelState, info_hash: str | None = _HASH) -> Tunnel:
+def _tunnel_on(
+    store: AppStore,
+    folder: Path,
+    *,
+    state: TunnelState,
+    info_hash: str | None = _HASH,
+    wanted_id: int | None = None,
+) -> Tunnel:
     """Store a tunnel carrying a folder.
 
     Args:
         store: The store.
         folder: Its staging folder.
         state: Blocked, running or queued.
-        info_hash: Its torrent; ``None`` for a folder dropped by hand.
+        info_hash: Its torrent; ``None`` with no ``wanted_id`` for a folder dropped by hand.
+        wanted_id: The acquisition it carries, if any.
 
     Returns:
         The tunnel.
     """
     tunnel = Tunnel(
-        id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, info_hash=info_hash, staging_path=str(folder)
+        id=TunnelId("tunnel-1"),
+        created_at=1000,
+        updated_at=1000,
+        info_hash=info_hash,
+        wanted_id=wanted_id,
+        staging_path=str(folder),
     )
     if state is not TunnelState.QUEUED:
         tunnel.advance(Rung.SCRAPE, 1100)
@@ -333,7 +357,8 @@ class TestDiscard:
         assert not folder.exists()
         assert (quarantine / "video.mkv").read_bytes() == b"x"
         rows = _journal_rows(config)
-        assert [(row["op"], row["path"]) for row in rows] == [(OP_DELETE, str(folder))]
+        assert [(row["op"], row["path"], row["actor"]) for row in rows] == [(OP_DELETE, str(folder), "web")]
+        assert str(quarantine) in str(rows[0]["detail"])
 
     def test_a_second_discard_of_the_same_id_takes_a_suffix(
         self, config: Config, store: AppStore, tracker: Path
@@ -699,3 +724,436 @@ class TestEnqueue:
 
         with pytest.raises(NotEnqueueable):
             _media(config, store, tracker).enqueue(_OPERATOR, media_id)
+
+
+class _SilentJournal:
+    """A deletion journal that answers, but whose writes never land (``record_destruction`` is fail-soft)."""
+
+    def reachable(self) -> bool:
+        """Say it answers.
+
+        Returns:
+            True.
+        """
+        return True
+
+    def record(self, path: Path, detail: str) -> bool:
+        """Lose the write.
+
+        Args:
+            path: The path.
+            detail: The detail.
+
+        Returns:
+            False: the row was not read back.
+        """
+        return False
+
+
+def _preprod(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run as the preprod, every volume mounted (the staging root's marker is the test's to lay).
+
+    Args:
+        monkeypatch: The test's patcher.
+    """
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+    monkeypatch.setattr(sandbox_guard, "is_mounted", lambda path: True)
+
+
+def _mark_preprod_root(config: Config) -> None:
+    """Lay the preprod's marker in the staging root: a root an operator declared as the preprod's.
+
+    Args:
+        config: The config.
+    """
+    (config.paths.staging_dir / sandbox_guard.ROOT_MARKERS[sandbox_guard.Environment.STAGING]).write_text("")
+
+
+class TestSandboxGuard:
+    """Finding 1: on the preprod every destructive verb stays inside its marked, mounted roots."""
+
+    def test_delete_on_an_unmarked_preprod_root_is_refused(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The staging root holds no preprod marker: nothing removed, nothing journaled."""
+        _preprod(monkeypatch)
+        folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
+
+        with pytest.raises(OutsideSandbox):
+            _media(config, store, tracker).delete(_OPERATOR, media_id)
+
+        assert folder.is_dir()
+        assert _journal_rows(config) == []
+
+    def test_discard_reclassify_restore_on_an_unmarked_preprod_root_are_refused(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No move either: the folder stays where it is for each."""
+        folder, media_id = _folder(config, "001-MOVIES", "Book")
+        media = _media(config, store, tracker)
+        moved = media.reclassify(_OPERATOR, media_id, "ebooks")
+        target = config.paths.staging_dir / "004-EBOOKS" / "Book"
+        _preprod(monkeypatch)
+
+        with pytest.raises(OutsideSandbox):
+            media.restore(_OPERATOR, moved.media_id)
+        with pytest.raises(OutsideSandbox):
+            media.reclassify(_OPERATOR, moved.media_id, "audio")
+        with pytest.raises(OutsideSandbox):
+            media.discard(_OPERATOR, moved.media_id)
+
+        assert target.is_dir() and not folder.exists()
+        assert _journal_rows(config) == []
+
+    def test_enqueue_reclass_on_an_unmarked_preprod_root_is_refused(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The AUTRES item is never moved into the film directory."""
+        _preprod(monkeypatch)
+        folder, media_id = _folder(config, "098-AUTRES", "The.Wild.Robot.2024.1080p-GRP")
+
+        with pytest.raises(OutsideSandbox):
+            _media(config, store, tracker).enqueue(_OPERATOR, media_id, media_kind="movie")
+
+        assert folder.is_dir()
+
+    def test_delete_on_a_marked_preprod_root_goes_through(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Inside the preprod's own root, the deletion is done and journaled."""
+        _preprod(monkeypatch)
+        _mark_preprod_root(config)
+        folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
+
+        assert _media(config, store, tracker).delete(_OPERATOR, media_id).journaled
+        assert not folder.exists()
+
+
+class TestEnqueueGuards:
+    """Findings 2, 3 and 11: enqueue never moves an item it cannot file a decision for."""
+
+    def test_enqueue_is_refused_while_the_other_item_s_tunnel_runs(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """A worker is on the AUTRES folder: it is not moved under it."""
+        folder, media_id = _folder(config, "098-AUTRES", "The.Wild.Robot.2024.1080p-GRP")
+        _tunnel_on(store, folder, state=TunnelState.RUNNING)
+
+        with pytest.raises(IllegalMove):
+            _media(config, store, tracker).enqueue(_OPERATOR, media_id, media_kind="movie")
+
+        assert folder.is_dir()
+        tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.state is TunnelState.RUNNING
+
+    def test_enqueue_ends_the_blocked_tunnel_of_the_other_item(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """Its tunnel would point at a folder gone: it is ended before the move."""
+        folder, media_id = _folder(config, "098-AUTRES", "The.Wild.Robot.2024.1080p-GRP")
+        _tunnel_on(store, folder, state=TunnelState.BLOCKED)
+
+        _media(config, store, tracker).enqueue(_OPERATOR, media_id, media_kind="movie")
+
+        tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.state is TunnelState.DONE
+
+    def test_no_library_configured_refuses_before_the_reclass(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """Without a library there is no decision to show: the AUTRES item stays, nothing in the film directory."""
+        folder, media_id = _folder(config, "098-AUTRES", "The.Wild.Robot.2024.1080p-GRP")
+        media = _media(config, store, tracker)
+        bare = config.model_copy(update={"indexer": config.indexer.model_copy(update={"db_path": None})})
+        media._config = bare
+
+        with pytest.raises(LibraryUnavailable):
+            media.enqueue(_OPERATOR, media_id, media_kind="movie")
+
+        assert folder.is_dir()
+        assert list((config.paths.staging_dir / "001-MOVIES").iterdir()) == []
+
+    def test_a_library_that_does_not_answer_refuses_before_the_reclass(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A configured library that is absent: nothing moves."""
+        folder, media_id = _folder(config, "098-AUTRES", "The.Wild.Robot.2024.1080p-GRP")
+        media = _media(config, store, tracker)
+        absent = config.indexer.model_copy(update={"db_path": config.paths.staging_dir.parent / "absent.db"})
+        media._config = config.model_copy(update={"indexer": absent})
+
+        def never(*args: object) -> Path:
+            raise AssertionError("reclassed before the library was known to answer")
+
+        monkeypatch.setattr(StagedMedia, "_reclass", never)
+
+        with pytest.raises(LibraryUnavailable):
+            media.enqueue(_OPERATOR, media_id, media_kind="movie")
+
+        assert folder.is_dir()
+
+    def test_no_library_configured_refuses_a_film_before_the_search(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """Nothing is asked of the providers for a decision that has nowhere to go."""
+        _, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        search = _Search([])
+        media = _media(config, store, tracker, search=search)
+        media._config = config.model_copy(update={"indexer": config.indexer.model_copy(update={"db_path": None})})
+
+        with pytest.raises(LibraryUnavailable):
+            media.enqueue(_OPERATOR, media_id)
+
+        assert search.asked == []
+
+    def test_a_reclass_onto_a_taken_place_is_refused(self, config: Config, store: AppStore, tracker: Path) -> None:
+        """A film folder of the cleaned name is there: neither replaced nor joined, the AUTRES item untouched."""
+        folder, media_id = _folder(config, "098-AUTRES", "The.Wild.Robot.2024.1080p-GRP")
+        taken, _ = _folder(config, "001-MOVIES", "The Wild Robot (2024)")
+        (taken / "keep.txt").write_text("mine")
+
+        with pytest.raises(PlaceTaken):
+            _media(config, store, tracker).enqueue(_OPERATOR, media_id, media_kind="movie")
+
+        assert folder.is_dir()
+        assert (taken / "keep.txt").read_text() == "mine"
+
+    def test_a_decision_not_written_is_a_failure_and_the_item_goes_back(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The writer is fail-soft: its ``None`` is answered as a refusal, the reclassed item moved back."""
+        folder, media_id = _folder(config, "098-AUTRES", "The.Wild.Robot.2024.1080p-GRP")
+        monkeypatch.setattr(StagedMedia, "_upsert", lambda *args: None)
+
+        with pytest.raises(LibraryUnavailable):
+            _media(config, store, tracker).enqueue(_OPERATOR, media_id, media_kind="movie")
+
+        assert folder.is_dir()
+        assert list((config.paths.staging_dir / "001-MOVIES").iterdir()) == []
+
+    def test_a_film_whose_decision_is_not_written_is_a_failure(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No move to undo: the refusal alone."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        monkeypatch.setattr(StagedMedia, "_upsert", lambda *args: None)
+
+        with pytest.raises(LibraryUnavailable):
+            _media(config, store, tracker).enqueue(_OPERATOR, media_id)
+
+        assert folder.is_dir()
+
+    def test_a_second_enqueue_answers_the_same_decision(self, config: Config, store: AppStore, tracker: Path) -> None:
+        """Idempotent: the pending decision is refreshed, not doubled."""
+        _, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        media = _media(config, store, tracker)
+
+        first = media.enqueue(_OPERATOR, media_id)
+        second = media.enqueue(_OPERATOR, media_id)
+
+        assert first.decision_id is not None and second.decision_id == first.decision_id
+
+
+class TestSafeMove:
+    """Finding 4: a move across filesystems never destroys the only whole copy, and journals what it removes."""
+
+    @staticmethod
+    def _across_filesystems(monkeypatch: pytest.MonkeyPatch) -> None:
+        """Make every rename cross a filesystem boundary.
+
+        Args:
+            monkeypatch: The test's patcher.
+        """
+
+        def rename(source: object, target: object) -> None:
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+        monkeypatch.setattr(staging_module.os, "rename", rename)
+
+    def test_a_failed_source_removal_keeps_both_trees(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The target is the whole copy: it stays, the partly removed source too, both journaled and named."""
+        folder, media_id = _folder(config, "001-MOVIES", "Book")
+        (folder / "second.bin").write_bytes(b"y")
+        self._across_filesystems(monkeypatch)
+        real_rmtree = shutil.rmtree
+
+        def rmtree(path: object, *args: object, **kwargs: object) -> None:
+            if Path(str(path)) == folder:
+                (folder / "video.mkv").unlink()
+                raise OSError(errno.EBUSY, "busy")
+            real_rmtree(path, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(staging_module.shutil, "rmtree", rmtree)
+
+        with pytest.raises(StagingMoveFailed):
+            _media(config, store, tracker).reclassify(_OPERATOR, media_id, "ebooks")
+
+        target = config.paths.staging_dir / "004-EBOOKS" / "Book"
+        assert (target / "video.mkv").read_bytes() == b"x" and (target / "second.bin").read_bytes() == b"y"
+        assert folder.is_dir()
+        rows = _journal_rows(config)
+        assert [row["path"] for row in rows] == [str(folder)]
+        assert str(target) in str(rows[0]["detail"])
+        assert store.tunnels.reclassification_to(str(target)) is not None
+
+    def test_a_failed_copy_removes_only_the_partial_copy(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The source is whole: the partial target goes, journaled, and no record is left."""
+        folder, media_id = _folder(config, "001-MOVIES", "Book")
+        self._across_filesystems(monkeypatch)
+
+        def copytree(source: object, target: object, **kwargs: object) -> None:
+            Path(str(target)).mkdir(parents=True)
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        monkeypatch.setattr(staging_module.shutil, "copytree", copytree)
+
+        with pytest.raises(StagingMoveFailed):
+            _media(config, store, tracker).reclassify(_OPERATOR, media_id, "ebooks")
+
+        target = config.paths.staging_dir / "004-EBOOKS" / "Book"
+        assert (folder / "video.mkv").read_bytes() == b"x"
+        assert not target.exists()
+        assert [row["path"] for row in _journal_rows(config)] == [str(target)]
+        assert store.tunnels.reclassification_to(str(target)) is None
+
+    def test_a_move_across_filesystems_completes(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Copied, then the source removed: the medium is whole at its target."""
+        folder, media_id = _folder(config, "001-MOVIES", "Book")
+        self._across_filesystems(monkeypatch)
+
+        _media(config, store, tracker).reclassify(_OPERATOR, media_id, "ebooks")
+
+        assert not folder.exists()
+        assert (config.paths.staging_dir / "004-EBOOKS" / "Book" / "video.mkv").read_bytes() == b"x"
+
+
+class TestReclassifyRecordFirst:
+    """Finding 5: the row is written before the move."""
+
+    def test_a_failed_record_moves_nothing(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``app.db`` refuses the write: the medium stays where it can be found."""
+        folder, media_id = _folder(config, "001-MOVIES", "Book")
+
+        def refuse(reclassification: object) -> None:
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(store.tunnels, "record_reclassification", refuse)
+
+        with pytest.raises(sqlite3.OperationalError):
+            _media(config, store, tracker).reclassify(_OPERATOR, media_id, "ebooks")
+
+        assert folder.is_dir()
+        assert not (config.paths.staging_dir / "004-EBOOKS" / "Book").exists()
+
+
+class TestRealJournal:
+    """Finding 7: the library's journal itself refuses a destruction it could not trace."""
+
+    def test_an_absent_library_refuses_discard_and_delete(self, config: Config, store: AppStore, tracker: Path) -> None:
+        """No library.db: nothing moved, nothing removed."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        journal = LibraryJournal(config.paths.staging_dir.parent / "absent.db")
+        media = _media(config, store, tracker, journal=journal)
+
+        assert not journal.reachable()
+        with pytest.raises(JournalUnavailable):
+            media.discard(_OPERATOR, media_id)
+        with pytest.raises(JournalUnavailable):
+            media.delete(_OPERATOR, media_id)
+
+        assert folder.is_dir()
+
+    def test_a_library_without_the_journal_table_refuses_delete(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """A database with no ``destructive_op``: the folder stays."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        other = config.paths.staging_dir.parent / "other.db"
+        conn = sqlite3.connect(str(other))
+        conn.execute("CREATE TABLE unrelated (x INTEGER)")
+        conn.commit()
+        conn.close()
+
+        with pytest.raises(JournalUnavailable):
+            _media(config, store, tracker, journal=LibraryJournal(other)).delete(_OPERATOR, media_id)
+
+        assert folder.is_dir()
+
+    def test_the_library_journal_answers(self, config: Config) -> None:
+        """The migrated library holds the table."""
+        assert config.indexer.db_path is not None
+        assert LibraryJournal(config.indexer.db_path).reachable()
+
+
+class TestDeleteSafety:
+    """Findings 8, 9 and 10: delete under a worker, part way, and an unread trace."""
+
+    def test_delete_is_refused_while_its_tunnel_runs(self, config: Config, store: AppStore, tracker: Path) -> None:
+        """A worker is on it: nothing removed, nothing journaled, the tunnel still running."""
+        folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
+        _tunnel_on(store, folder, state=TunnelState.RUNNING)
+
+        with pytest.raises(IllegalMove):
+            _media(config, store, tracker).delete(_OPERATOR, media_id)
+
+        assert folder.is_dir()
+        assert _journal_rows(config) == []
+        tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.state is TunnelState.RUNNING
+
+    def test_a_removal_failed_part_way_is_journaled(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Some of the folder is gone: one row says so, and the verb fails."""
+        folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
+
+        def rmtree(path: object, *args: object, **kwargs: object) -> None:
+            (folder / "video.mkv").unlink()
+            raise OSError(errno.EACCES, "denied")
+
+        monkeypatch.setattr(staging_module.shutil, "rmtree", rmtree)
+
+        with pytest.raises(StagingMoveFailed):
+            _media(config, store, tracker).delete(_OPERATOR, media_id)
+
+        rows = _journal_rows(config)
+        assert [row["path"] for row in rows] == [str(folder)]
+        assert "failed part way" in str(rows[0]["detail"])
+
+    def test_a_trace_lost_is_said(self, config: Config, store: AppStore, tracker: Path) -> None:
+        """The journal answered but the write did not land: ``journaled`` is false, for discard and delete."""
+        _, first = _folder(config, "001-MOVIES", "Dune (2021)")
+        second_folder, second = _folder(config, "002-TVSHOWS", "Dark (2017)")
+        media = _media(config, store, tracker, journal=_SilentJournal())
+
+        discarded = media.discard(_OPERATOR, first)
+        deleted = media.delete(_OPERATOR, second)
+
+        assert discarded.journaled is False and discarded.quarantine_path.is_dir()
+        assert deleted.journaled is False and not second_folder.exists()
+
+
+class TestCopiesUnknown:
+    """Finding 12: what nobody can tell is never the only copy."""
+
+    def test_no_client_configured_is_unknown(self, config: Config, store: AppStore, tracker: Path) -> None:
+        """Copied, but no client to ask whether it still holds the torrent."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        _tunnel_on(store, folder, state=TunnelState.BLOCKED)
+
+        assert _media(config, store, tracker, client=None).copies(_OPERATOR, media_id) is Copies.UNKNOWN
+
+    def test_an_acquisition_with_no_hash_is_unknown(self, config: Config, store: AppStore, tracker: Path) -> None:
+        """A tunnel of an acquisition whose torrent is not named: not a folder dropped by hand."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        _tunnel_on(store, folder, state=TunnelState.BLOCKED, info_hash=None, wanted_id=42)
+
+        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.UNKNOWN
