@@ -1127,3 +1127,39 @@ def test_a_direct_add_s_card_names_no_wanted_row(reads: CardReads, repository: T
     repository.save(_tunnel("t-direct", wanted_id=None, info_hash="d" * 40))
 
     assert _only(reads.queue(_actor(OWNER)).arrivals).wanted_id is None
+
+
+def test_a_staged_folder_s_kind_comes_from_its_directory(
+    reads: CardReads, repository: TunnelRepository, folders: FakeFolders
+) -> None:
+    """A show's directory says « series » to the folder's card and to the tunnel carrying such a folder."""
+    folders.held.append(StagedFolder(f"{STAGING_ROOT}/001-TV Shows/Dropped", series=True))
+    folders.held.append(StagedFolder(f"{STAGING_ROOT}/001-TV Shows/Carried", series=True))
+    folders.held.append(StagedFolder(f"{STAGING_ROOT}/001-MOVIES/Film", kind=TunnelKind.MOVIE))
+    repository.save(
+        _tunnel(
+            "t-carried",
+            wanted_id=None,
+            kind=None,
+            rung=Rung.SORT,
+            state=TunnelState.RUNNING,
+            staging_path=f"{STAGING_ROOT}/001-TV Shows/Carried",
+        )
+    )
+    repository.save(
+        _tunnel(
+            "t-film",
+            info_hash="f" * 40,
+            wanted_id=None,
+            kind=None,
+            rung=Rung.SORT,
+            state=TunnelState.RUNNING,
+            staging_path=f"{STAGING_ROOT}/001-MOVIES/Film",
+        )
+    )
+
+    moving = reads.staging(_actor(OWNER, Right.ACQUISITION_SEE_OTHERS)).moving
+    by_title = {card.journey_id or card.title: card for card in moving}
+
+    assert by_title["Dropped"].series and by_title["t-carried"].series
+    assert by_title["t-film"].kind is TunnelKind.MOVIE and not by_title["t-film"].series

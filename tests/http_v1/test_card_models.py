@@ -26,6 +26,7 @@ from personalscraper.app.tunnels.read_model import (
 )
 from personalscraper.http_v1.models.cards import QueueCardModel
 from personalscraper.http_v1.models.staging import StagingBucketsModel
+from tests.conftest import LoggedEvents
 
 
 def _card(**overrides: object) -> Card:
@@ -161,3 +162,36 @@ def test_a_card_names_its_acquisition_by_its_wanted_row() -> None:
     body = QueueCardModel.from_card(_card(wanted_id=7)).model_dump(by_alias=True)
 
     assert body["acquisitionId"] == "7"
+
+
+def test_a_series_card_is_a_show() -> None:
+    """A card the read model knows for a series (its show's directory) is a ``show``."""
+    body = QueueCardModel.from_card(_card(series=True)).model_dump(by_alias=True)
+
+    assert body["kind"] == "show"
+
+
+def test_an_episode_is_a_show() -> None:
+    """An episode's or a season's card is a ``show``."""
+    body = QueueCardModel.from_card(_card(kind=TunnelKind.EPISODE)).model_dump(by_alias=True)
+
+    assert body["kind"] == "show"
+
+
+def test_a_card_of_unknown_kind_is_logged(logged_events: LoggedEvents) -> None:
+    """The contract has no « unknown » kind (row 106): the card is served ``show``, never silently."""
+    with logged_events() as logs:
+        QueueCardModel.from_card(_card(media_id="m-1"))
+
+    assert [(one["event"], one["media_id"]) for one in logs if one["log_level"] == "warning"] == [
+        ("http_v1.cards.kind_unknown", "m-1")
+    ]
+
+
+def test_a_known_kind_logs_nothing(logged_events: LoggedEvents) -> None:
+    """A film, a series: no warning."""
+    with logged_events() as logs:
+        QueueCardModel.from_card(_card(kind=TunnelKind.MOVIE))
+        QueueCardModel.from_card(_card(series=True))
+
+    assert [one for one in logs if one["log_level"] == "warning"] == []

@@ -7,9 +7,10 @@ mapping is deliberate:
 
 * ``acquisitionId`` is the card's wanted row, ``null`` for a direct add, a folder dropped by hand,
   and a staged folder no tunnel links to its torrent yet (the folders carry no wanted row, row 100);
-* ``kind`` is required, ``movie`` or ``show``: a card whose kind the read model does not know (a
-  folder of a show's or of the ingest's directory) is a ``show``, the kind of every staged folder
-  but a film's;
+* ``kind`` is required, ``movie`` or ``show``: a film is a ``movie``; an episode, a season and a
+  folder of a show's directory a ``show``. A card whose kind nothing says (a folder of the ingest's
+  or of the « other » directory, no acquisition behind it) has no member of its own in the contract
+  (row 106): it is served ``show`` and logged ``http_v1.cards.kind_unknown``, never silently;
 * ``poster`` is ``null`` and ``withoutPoster`` true: the read model knows no poster.
 
 A block's details are named as the engine writes them (``tracker``, ``threshold``, ``provider``,
@@ -29,6 +30,9 @@ from personalscraper.app.tunnels.read_model import Card, CardRequester, Closure,
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 from personalscraper.http_v1.models.media import ProviderIdValue
+from personalscraper.logger import get_logger
+
+log = get_logger("http_v1.models.cards")
 
 #: The contract's ``BlockReason``: the engine's eleven, and ``queued`` (a rung waiting behind a bound).
 _BlockReason = Literal[
@@ -316,7 +320,7 @@ class QueueCardModel(ContractModel):
             "journey_id": card.journey_id,
             "acquisition_id": None if card.wanted_id is None else str(card.wanted_id),
             "title": card.title,
-            "kind": "movie" if card.kind is TunnelKind.MOVIE else "show",
+            "kind": _kind_of(card),
             "without_poster": True,
             "ids": _ids_of_key(card.media_key),
             "poster": None,
@@ -339,6 +343,23 @@ class QueueCardModel(ContractModel):
         if card.closure is not None:
             values["closure"] = ClosureModel.from_closure(card.closure)
         return cls(**values)
+
+
+def _kind_of(card: Card) -> Literal["movie", "show"]:
+    """Say a card's kind as the contract does.
+
+    Args:
+        card: The card.
+
+    Returns:
+        ``movie`` for a film; ``show`` for an episode, a season or a show's folder, and for a card
+        whose kind nothing says, which the contract cannot carry (row 106): that one is logged.
+    """
+    if card.kind is TunnelKind.MOVIE:
+        return "movie"
+    if card.kind is None and not card.series:
+        log.warning("http_v1.cards.kind_unknown", journey_id=card.journey_id, media_id=card.media_id)
+    return "show"
 
 
 def _details(details: BlockDetails) -> dict[str, Any]:
