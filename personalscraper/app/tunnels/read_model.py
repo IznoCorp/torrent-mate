@@ -16,7 +16,9 @@ closed and not yet seen by the reader; ``takeable``, ``blocked`` and ``inFlight`
 acquisitions before any tunnel carries them, bucketed as K3 derives their state. A tunnel at its end
 has no card; its journey answers. The staging's buckets hold the open staged tunnels, every staged
 folder no tunnel carries yet, and every staged folder a ``superseded`` tunnel still holds
-(:func:`superseded_holds`), carded from that closed tunnel until the reader saw its closure.
+(:func:`superseded_holds`), carded from that closed tunnel until the reader saw its closure. A
+folder listed at a name a reclassification moved a medium out of is not the held one: it has its own
+card.
 
 **Membership** as K3: a reader holding ``acquisition.see.others`` reads every card, any other the
 cards it asked for; a card nobody asked for (a folder dropped by hand) is read as the owner's.
@@ -465,7 +467,8 @@ def superseded_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[
     """The staging folders a closed tunnel still holds: those whose latest tunnel closed ``superseded``.
 
     The one rule the arrivals (no new tunnel on such a folder) and the staging read (its card is
-    the closed tunnel's) share. A hold ends once the folder was seen gone (``folder_left_at``).
+    the closed tunnel's) share. A hold ends once the folder is recorded gone (``folder_left_at``): by
+    the arrivals' tick that saw it missing, or by the app's verb that removed it.
 
     Args:
         tunnels: Every tunnel, the oldest opened first.
@@ -778,7 +781,8 @@ class CardReads:
             ``superseded`` tunnel holds (stopped before its filing, its torrent left seeding), its
             closure named, with no card once the actor saw that closure; ``moving`` the rest and every
             folder no tunnel carries or holds yet (it waits at « arrivé » for the sweep that opens its
-            tunnel, O-7 A); each card keyed by its ``mediaId``.
+            tunnel, O-7 A), one listed at a name a reclassification moved a medium out of among them
+            (the held folder is elsewhere); each card keyed by its ``mediaId``.
         """
         stuck: list[Card] = []
         moving: list[Card] = []
@@ -802,11 +806,13 @@ class CardReads:
         # (NFD on macOS) or in being relative to the staging root.
         carried = {self._media_id(tunnel.staging_path) for tunnel in tunnels if tunnel.state in _OPEN}
         held = superseded_holds(tunnels, self._staging_root)
+        # The folder moved out of a name is not at it: one listed there is another, whatever holds the name.
+        moved_out = {self._media_id(path) for path in self._tunnels.reclassified_from()}
         for folder in staged:
             media_id = staging_media_id(folder.path, self._staging_root)
             if media_id in carried:
                 continue
-            closed = held.get(media_id)
+            closed = None if media_id in moved_out else held.get(media_id)
             if closed is None:
                 card, bucket = self._folder_card(folder), moving
             else:

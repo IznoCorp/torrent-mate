@@ -23,7 +23,8 @@ from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
-from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.ids import AccountId, RoleId
+from personalscraper.app.accounts.model import Account
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import Lane, RunTrigger, Settlement, TunnelAction
@@ -39,7 +40,14 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
     TunnelState,
 )
-from personalscraper.app.tunnels.read_model import StagedFolder, staging_media_id
+from personalscraper.app.tunnels.read_model import (
+    Card,
+    CardReads,
+    CardRequester,
+    RequesterVia,
+    StagedFolder,
+    staging_media_id,
+)
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.staging import InTunnel, StagedMedia
 from personalscraper.app.tunnels.steps import RungSuperseded, TunnelRunContext, TunnelRunOutcome, run_tunnel
@@ -912,7 +920,7 @@ def test_an_absence_that_proves_nothing_keeps_a_superseded_folder_held(
 
 
 def _staged_media(config: Config, store: AppStore) -> StagedMedia:
-    """The app's own verbs over the staging, as far as reclassify and restore read them.
+    """The app's own verbs over the staging, its deletion journal a mock.
 
     Args:
         config: The config.
@@ -925,7 +933,7 @@ def _staged_media(config: Config, store: AppStore) -> StagedMedia:
         config=config,
         store=store,
         tunnels=TunnelService(store=store, event_bus=EventBus()),
-        journal=None,  # type: ignore[arg-type]  # neither verb journals
+        journal=MagicMock(),
         search=lambda kind, title, year: [],
         client=None,
         tracker_path=config.paths.data_dir / "ingested_torrents.json",
@@ -1161,3 +1169,176 @@ def test_a_reclassified_superseded_folder_is_not_restored_under_its_new_tunnel(s
     assert store.tunnels.reclassification_to(str(target)) is not None
     carrying = store.tunnels.get(second)
     assert carrying is not None and carrying.state is TunnelState.QUEUED
+
+
+def _staging_cards(config: Config, store: AppStore, media_id: str) -> list[Card]:
+    """The staging read's cards under one ``mediaId``, over the real staging tree.
+
+    Args:
+        config: The config.
+        store: The store.
+        media_id: The ``mediaId``.
+
+    Returns:
+        Them, whatever their bucket.
+    """
+    reads = CardReads(
+        store.tunnels,
+        MagicMock(),
+        MagicMock(),
+        StagingTree(config),
+        owner=CardRequester(AccountId("account-owner"), "Owner", RequesterVia.QBITTORRENT),
+        staging_root=PurePosixPath(config.paths.staging_dir),
+    )
+    staging = reads.staging(_ADMIN)
+    return [card for card in (*staging.stuck, *staging.moving, *staging.settled) if card.media_id == media_id]
+
+
+def _assert_a_card_of_its_own(config: Config, store: AppStore, first: TunnelId, folder: Path) -> None:
+    """The folder at that name has its own card, even for the account that saw the old closure.
+
+    Args:
+        config: The config.
+        store: The store.
+        first: The tunnel closed ``superseded``.
+        folder: The other folder, at the name that tunnel's folder had.
+    """
+    media_id = _media_id_of(config, folder)
+    unseen = _staging_cards(config, store, media_id)
+    # A closure is marked seen only for an account the store holds.
+    store.accounts.insert_account(
+        Account(
+            id=_ADMIN.account_id,
+            name=_ADMIN.name,
+            email="admin@example.org",
+            avatar="",
+            role_id=RoleId("household"),
+            password_hash=None,
+            created_at=1.0,
+            updated_at=1.0,
+        )
+    )
+    store.tunnels.mark_seen(first, _ADMIN.account_id, now=4600)
+    seen = _staging_cards(config, store, media_id)
+
+    for cards in (seen, unseen):
+        assert [(card.journey_id, card.closure, card.dropped_by_hand) for card in cards] == [(None, None, True)]
+
+
+def test_another_folder_at_the_name_a_reclassified_superseded_folder_left_is_its_own_card(
+    store: AppStore, config: Config
+) -> None:
+    """The held folder is in ``ebooks``: the one staged at its old name takes neither its closure nor its card."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    media = _staged_media(config, store)
+    media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
+    assert watch.tick(None, 5000) == ()
+    _stage(config, "001-MOVIES", folder.name)
+
+    _assert_a_card_of_its_own(config, store, first, folder)
+
+
+@pytest.mark.parametrize("verb", ["delete", "discard"])
+def test_a_superseded_folder_removed_by_the_app_holds_its_name_no_longer(
+    store: AppStore, config: Config, verb: str
+) -> None:
+    """Removed, then one of that name staged before any tick: its own card, and its own tunnel."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    getattr(_staged_media(config, store), verb)(_ADMIN, _media_id_of(config, folder))
+    _stage(config, "001-MOVIES", folder.name)
+
+    _assert_a_card_of_its_own(config, store, first, folder)
+
+    released = store.tunnels.get(first)
+    assert released is not None
+    assert released.folder_left_at == 4500
+    watch.tick(None, 5000)
+    assert len(watch.tick(None, 6000)) == 1
+
+
+@pytest.mark.parametrize("moves", [("ebooks",), ("ebooks", "audio")], ids=["moved-once", "moved-twice"])
+@pytest.mark.parametrize("verb", ["delete", "discard"])
+def test_a_superseded_folder_removed_where_it_was_reclassified_holds_its_old_name_no_longer(
+    store: AppStore, config: Config, verb: str, moves: tuple[str, ...]
+) -> None:
+    """Removed from its new place, its record dropped: the folder already at the old name stays its own."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    media = _staged_media(config, store)
+    media_id = _media_id_of(config, folder)
+    for destination in moves:
+        media_id = media.reclassify(_ADMIN, media_id, destination).media_id
+    _stage(config, "001-MOVIES", folder.name)
+
+    getattr(media, verb)(_ADMIN, media_id)
+
+    _assert_a_card_of_its_own(config, store, first, folder)
+    released = store.tunnels.get(first)
+    assert released is not None
+    assert released.folder_left_at == 4500
+
+
+def _other_removed_at_the_old_name(config: Config, media: StagedMedia, folder: Path, verb: str) -> None:
+    """Another folder staged at the old name, removed there.
+
+    Args:
+        config: The config.
+        media: The verbs.
+        folder: The held folder's old place.
+        verb: ``delete`` or ``discard``.
+    """
+    _stage(config, "001-MOVIES", folder.name)
+    getattr(media, verb)(_ADMIN, _media_id_of(config, folder))
+
+
+def _other_reclassified_then_removed(config: Config, media: StagedMedia, folder: Path, verb: str) -> None:
+    """Another folder staged at the old name, reclassified elsewhere, removed there.
+
+    Args:
+        config: The config.
+        media: The verbs.
+        folder: The held folder's old place.
+        verb: ``delete`` or ``discard``.
+    """
+    _stage(config, "001-MOVIES", folder.name)
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "audio")
+    getattr(media, verb)(_ADMIN, moved.media_id)
+
+
+def _other_removed_where_the_held_one_passed(config: Config, media: StagedMedia, folder: Path, verb: str) -> None:
+    """The held folder moved on from ``ebooks``; another put there by hand, removed there.
+
+    Args:
+        config: The config.
+        media: The verbs.
+        folder: The held folder's old place.
+        verb: ``delete`` or ``discard``.
+    """
+    passed = _media_id_of(config, config.paths.staging_dir / "003-EBOOKS" / folder.name)
+    media.reclassify(_ADMIN, passed, "audio")
+    _stage(config, "003-EBOOKS", folder.name)
+    getattr(media, verb)(_ADMIN, passed)
+
+
+@pytest.mark.parametrize(
+    "removal",
+    [_other_removed_at_the_old_name, _other_reclassified_then_removed, _other_removed_where_the_held_one_passed],
+    ids=["at-the-old-name", "reclassified-then-removed", "where-the-held-one-passed"],
+)
+@pytest.mark.parametrize("verb", ["delete", "discard"])
+def test_removing_another_folder_of_a_held_name_keeps_the_hold(
+    store: AppStore, config: Config, verb: str, removal: Callable[[Config, StagedMedia, Path, str], None]
+) -> None:
+    """The held folder is still staged elsewhere and can be put back: its tunnel holds its name (BK4)."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    media = _staged_media(config, store)
+    media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
+
+    removal(config, media, folder, verb)
+
+    held = store.tunnels.get(first)
+    assert held is not None
+    assert held.folder_left_at is None
