@@ -48,7 +48,7 @@ from personalscraper.app.supervisor.acquisition_execution import (
 )
 from personalscraper.app.supervisor.execution import execute_run, rescrape_item
 from personalscraper.app.supervisor.ids import RunUid
-from personalscraper.app.supervisor.launcher import LOST_LOCK_EXIT, RUN_UID_ENV
+from personalscraper.app.supervisor.launcher import LOST_LOCK_EXIT, NOT_RUN_EXIT, RUN_UID_ENV
 from personalscraper.app.supervisor.model import (
     HEARTBEAT_INTERVAL_S,
     AcquisitionJob,
@@ -325,7 +325,8 @@ def tunnel_body(opener: KernelOpener = _open_engine_kernels) -> TunnelBody:
 
         Returns:
             0 when the tunnel ran (done or blocked: a block settles its request ``success``) or had
-            nothing to run; :data:`LOST_LOCK_EXIT` when a lock it needs is held, so it is queued again.
+            nothing to run; :data:`LOST_LOCK_EXIT` when a lock it needs is held, so it is queued again;
+            :data:`NOT_RUN_EXIT` for a rescrape of a tunnel that ended before it ran.
 
         Raises:
             Exception: What failed outside the kernels (the boundary, a save), after the tunnel was
@@ -360,7 +361,9 @@ def tunnel_body(opener: KernelOpener = _open_engine_kernels) -> TunnelBody:
                 log.exception("worker.tunnel_block_failed", uid=request.uid, tunnel_id=job.tunnel_id)
             raise
         log.info("worker.tunnel_ran", uid=request.uid, tunnel_id=job.tunnel_id, outcome=outcome)
-        return LOST_LOCK_EXIT if outcome is TunnelRunOutcome.LOCKED else 0
+        if outcome is TunnelRunOutcome.LOCKED:
+            return LOST_LOCK_EXIT
+        return NOT_RUN_EXIT if outcome is TunnelRunOutcome.NOT_RUN else 0
 
     return run_tunnel_request
 

@@ -15,7 +15,7 @@ runner (:mod:`personalscraper.app.tunnels.steps`) sees the kernels as a port.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -64,6 +64,43 @@ class _TrailerCandidate:
 
 
 @dataclass(frozen=True)
+class _PlacedKernel:
+    """A rung's kernel with the placement it can tell before it moves anything (a ``PlacedKernel``).
+
+    Attributes:
+        run: The kernel.
+        place: Says, moving nothing, which media folder the kernel will put the medium in.
+    """
+
+    run: RungKernel
+    place: Callable[[Tunnel, Path | None], Path | None]
+
+    def __call__(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Run the kernel.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            What the kernel returns.
+        """
+        return self.run(tunnel, medium)
+
+    def placement(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Say where the kernel will put the medium.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            The media folder, or ``None`` when it cannot say.
+        """
+        return self.place(tunnel, medium)
+
+
+@dataclass(frozen=True)
 class EngineKernels:
     """The engine's services a tunnel's rungs run over, and one kernel per rung.
 
@@ -96,7 +133,7 @@ class EngineKernels:
         """
         return {
             Rung.INGEST: self.ingest,
-            Rung.SORT: self.sort,
+            Rung.SORT: _PlacedKernel(self.sort, self.sort_placement),
             Rung.CLEAN: self.clean,
             Rung.SCRAPE: self.scrape,
             Rung.CLEANUP: self.cleanup,
@@ -181,6 +218,30 @@ class EngineKernels:
         if result.status != "moved":
             raise RungRefused(f"sort {result.status}: {result.message or result.source.name}")
         return media_root_for(result.destination, self.config.paths.staging_dir)
+
+    def sort_placement(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Say which media folder the sort will file the medium into, moving nothing (the sorter's dry run).
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            Its media folder under its category; ``None`` for a medium the sort will not move (none,
+            or not in the ingest directory) or one it would skip or fail.
+        """
+        from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
+        from personalscraper.sorter.cleaner import NameCleaner  # noqa: PLC0415
+        from personalscraper.sorter.run import media_root_for  # noqa: PLC0415
+        from personalscraper.sorter.sorter import Sorter  # noqa: PLC0415
+
+        if medium is None or medium.parent != staging_path(self.config, find_ingest_dir(self.config)):
+            return None
+        staging_dir = self.config.paths.staging_dir
+        planned = Sorter(config=self.config, cleaner=NameCleaner(), dry_run=True).sort_item(medium, staging_dir)
+        if planned.status != "dry-run":
+            return None
+        return media_root_for(planned.destination, staging_dir)
 
     def clean(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Clean the medium's folder: its archives extracted, its samples stripped, its name re-cleaned.

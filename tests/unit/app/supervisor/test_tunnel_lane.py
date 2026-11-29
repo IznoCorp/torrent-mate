@@ -21,6 +21,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.launcher import NOT_RUN_EXIT
 from personalscraper.app.supervisor.model import (
     LEASE_TTL_S,
     Lane,
@@ -37,9 +38,11 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
 from personalscraper.core.event_bus import EventBus
+from personalscraper.lock import acquire_tunnel_lock, record_tunnel_wait, release_tunnel_lock, tunnel_locks_dir_for
 from tests.conftest import LoggedEvents
 from tests.unit.app.supervisor.fakes import FakeWatcherHalf, FakeWorkerLauncher
 
@@ -623,3 +626,85 @@ class TestTwoRequestsOfOneTunnel:
         supervisor.tick_admission()
 
         assert launcher.started == [started, other, rescrape.uid]
+
+
+class TestARescrapeBehindARunThatFiled:
+    """A rescrape asked while its tunnel's start runs, the start ending ``done``: never ``success`` (P7 review, 3)."""
+
+    def test_the_rescrape_settles_abandoned_not_success(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """Answered ``queued`` behind the running start; the start files the medium; the rescrape ran nothing."""
+        store.tunnels.save(Tunnel(id=TunnelId("tunnel-0"), created_at=900, updated_at=900, info_hash="a" * 40))
+        started = _ask_tunnel(store, clock, "tunnel-0")
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        supervisor.tick_admission()
+        clock.now += 1
+        asked = TunnelService(store=store, clock=clock).rescrape(_ADMIN, TunnelId("tunnel-0"))
+        assert (asked.state, asked.joined) == ("queued", False)
+
+        _tunnel_on(store, "tunnel-0", TunnelState.DONE)
+        launcher.exit(started, 0)
+        supervisor.tick_admission()
+        assert launcher.started == [started, asked.uid]
+        launcher.exit(asked.uid, NOT_RUN_EXIT)
+        supervisor.tick_admission()
+
+        assert _state(store, started)[:2] == (RequestState.SETTLED, Settlement.SUCCESS)
+        assert _state(store, asked.uid)[:2] == (RequestState.SETTLED, Settlement.ABANDONED)
+
+
+class TestATunnelWaitingOnAHeldFolder:
+    """A tunnel refused at a folder another tunnel holds is not started again while it is held (P7 review, 2)."""
+
+    def test_several_ticks_start_no_worker_while_the_folder_is_held(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock, tmp_path: Path
+    ) -> None:
+        """B's worker lost its folder to A: it waits ``behind_run``, no worker spawned, until A releases the folder."""
+        data_dir = tunnels_on.paths.data_dir
+        locks = tunnel_locks_dir_for(data_dir)
+        show = tmp_path / "staging" / "002-TVSHOWS" / "Show"
+        b = _ask_tunnel(store, clock, "tunnel-b")
+        supervisor = _supervisor(store, tunnels_on, launcher, clock)
+        supervisor.tick_admission()
+        data_dir.mkdir(parents=True, exist_ok=True)
+        held = acquire_tunnel_lock(show, data_dir / "pipeline.lock", locks)
+        assert held is not None
+        try:
+            # B's worker found the show's folder held, recorded it and exited LOST_LOCK.
+            record_tunnel_wait("tunnel-b", show, locks)
+            launcher.exit(b, 3)
+            for _ in range(5):
+                clock.now += 2
+                supervisor.tick_admission()
+
+            assert launcher.started == [b], "a worker was spawned for a tunnel whose folder is held"
+            assert _state(store, b) == (RequestState.QUEUED, None, WaitReason.BEHIND_RUN)
+        finally:
+            release_tunnel_lock(held)
+
+        supervisor.tick_admission()
+
+        assert launcher.started == [b, b]
+
+    def test_a_tunnel_waiting_on_a_held_folder_lets_the_next_one_in(
+        self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock, tmp_path: Path
+    ) -> None:
+        """The waiting tunnel does not take a place in the lane: the tunnel behind it starts."""
+        data_dir = tunnels_on.paths.data_dir
+        data_dir.mkdir(parents=True, exist_ok=True)
+        locks = tunnel_locks_dir_for(data_dir)
+        show = tmp_path / "Show"
+        held = acquire_tunnel_lock(show, data_dir / "pipeline.lock", locks)
+        assert held is not None
+        try:
+            record_tunnel_wait("tunnel-b", show, locks)
+            waiting = _ask_tunnel(store, clock, "tunnel-b")
+            other = _ask_tunnel(store, clock, "tunnel-c")
+
+            _supervisor(store, tunnels_on, launcher, clock).tick_admission()
+
+            assert launcher.started == [other]
+            assert _state(store, waiting) == (RequestState.QUEUED, None, WaitReason.BEHIND_RUN)
+        finally:
+            release_tunnel_lock(held)

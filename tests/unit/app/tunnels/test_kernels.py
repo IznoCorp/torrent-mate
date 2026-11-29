@@ -19,6 +19,7 @@ import pytest
 
 from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused, open_engine_kernels
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId
+from personalscraper.app.tunnels.steps import PlacedKernel
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
@@ -198,6 +199,30 @@ def test_the_sort_files_the_ingested_medium_under_its_category(config: Config) -
     assert sorted_to.parent == config.paths.staging_dir / "001-MOVIES"
     assert sorted_to.is_dir()
     assert not medium.exists()
+
+
+def test_the_sort_says_where_it_files_the_medium_before_it_moves_it(config: Config) -> None:
+    """The placement is the folder the sort then files into, and it moves nothing (P7 review, 1)."""
+    medium = _folder(config, "097-TEMP", "Inception.2010.1080p.BluRay.x264")
+    kernels = _kernels(config)
+    sort = kernels.by_rung()[Rung.SORT]
+    assert isinstance(sort, PlacedKernel)
+
+    placed = sort.placement(_tunnel(), medium)
+
+    assert medium.is_dir(), "the placement moved the medium"
+    assert placed is not None
+    assert sort(_tunnel(), medium) == placed
+
+
+def test_a_medium_the_sort_does_not_move_has_no_placement(config: Config) -> None:
+    """Already in its category, or none: the sort will not move it, so there is no folder to lock first."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    sort = _kernels(config).by_rung()[Rung.SORT]
+    assert isinstance(sort, PlacedKernel)
+
+    assert sort.placement(_tunnel(), medium) is None
+    assert sort.placement(_tunnel(), None) is None
 
 
 def test_a_medium_already_in_its_category_passes_the_sort(config: Config) -> None:

@@ -26,7 +26,12 @@ One loop, two cadences (:meth:`Supervisor.run`):
   the run service instead of a spawned ``run``, and the input's « pipeline lock held » becomes « a
   request is queued or running », so a requeue keeps its meaning. An ask that is not taken (refused,
   or raising) restores the state the decision started from, so the trigger fires again. The lease is
-  renewed from a thread while the tick runs (a poll or a cross-seed child can outlast its TTL).
+  renewed from a thread while the tick runs (a poll or a cross-seed child can outlast its TTL). With
+  ``pipeline.tunnels.enabled`` the tick is the arrival watch's instead (:class:`Arrivals`, K4b
+  DESIGN § 2.4): a tunnel per release on its own completion, under the same ``watch.enabled`` and
+  ``watcher.paused``; and a pipeline run asked (``runPipeline``, CLI ``run``) is answered at the next
+  admission tick by one arrival sweep, settled at once, never a batch run (O-7 A) — a dry run stays
+  the batch's preview, which moves nothing.
 
 Only the lease's holder admits or watches: a second supervisor idles until the lease lapses, or
 until its holder is gone from this machine. Workers are detached and outlive the supervisor; a
@@ -49,7 +54,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherService, WatcherState
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.events import RunAdmitted, RunQueued, RunSettled
-from personalscraper.app.supervisor.launcher import LOST_LOCK_EXIT, WorkerLauncher
+from personalscraper.app.supervisor.launcher import LOST_LOCK_EXIT, NOT_RUN_EXIT, WorkerLauncher
 from personalscraper.app.supervisor.model import (
     LEASE_TTL_S,
     Lane,
@@ -62,11 +67,18 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.tunnels.model import TunnelId, TunnelState
 from personalscraper.indexer.library_view import IndexUnavailable
-from personalscraper.lock import any_scrape_resolve_active, is_lock_held, scrape_locks_dir_for
+from personalscraper.lock import (
+    any_scrape_resolve_active,
+    is_lock_held,
+    scrape_locks_dir_for,
+    tunnel_locks_dir_for,
+    tunnel_waits_on_held,
+)
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
 
 if TYPE_CHECKING:
+    from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.services import AppServices
     from personalscraper.app.store.store import AppStore
@@ -210,6 +222,22 @@ class WatcherHalf(Protocol):
         ...
 
 
+class Arrivals(Protocol):
+    """The arrival watch (``app.tunnels.arrivals.ArrivalWatch``): a tunnel per release arrived."""
+
+    def tick(self, client: TorrentLister | None, now: float) -> tuple[TunnelId, ...]:
+        """Open a tunnel for each release arrived, and ask its start.
+
+        Args:
+            client: The torrent client; ``None`` when there is none.
+            now: The tick's epoch.
+
+        Returns:
+            The tunnels opened.
+        """
+        ...
+
+
 class DecisionEngine(Protocol):
     """The watcher's decision engine (:class:`WatcherService`)."""
 
@@ -275,6 +303,8 @@ class Supervisor:
         launcher: WorkerLauncher,
         watcher: WatcherHalf | None = None,
         watcher_service: DecisionEngine | None = None,
+        arrivals: Arrivals | None = None,
+        torrent_client: TorrentLister | None = None,
         clock: Callable[[], float] = time.time,
         pid: int | None = None,
         host: str | None = None,
@@ -291,6 +321,9 @@ class Supervisor:
             launcher: Starts the workers.
             watcher: The watcher half; ``None`` when there is no torrent client (admission alone).
             watcher_service: The decision engine; :class:`WatcherService` over ``config.watch`` when ``None``.
+            arrivals: The arrival watch, ticked instead of the watcher when the tunnels are on; ``None``
+                keeps the batch path whatever the configuration.
+            torrent_client: The client the arrival watch reads; ``None`` when there is none.
             clock: The epoch clock.
             pid: This process's id, the lease's holder; ``os.getpid()`` when ``None``.
             host: This machine; ``socket.gethostname()`` when ``None``.
@@ -303,6 +336,8 @@ class Supervisor:
         self._config = config
         self._launcher = launcher
         self._watcher = watcher
+        self._arrivals = arrivals
+        self._torrent_client = torrent_client
         self._engine: DecisionEngine = (
             watcher_service
             if watcher_service is not None
@@ -323,19 +358,34 @@ class Supervisor:
 
     @classmethod
     def from_services(
-        cls, services: AppServices, config: Config, launcher: WorkerLauncher, *, watcher: WatcherHalf | None
+        cls,
+        services: AppServices,
+        config: Config,
+        launcher: WorkerLauncher,
+        *,
+        watcher: WatcherHalf | None,
+        torrent_client: TorrentLister | None = None,
     ) -> Supervisor:
-        """Build the supervisor over a process's application services.
+        """Build the supervisor over a process's application services, its arrival watch with it.
 
         Args:
-            services: The process's services (its ``app.db``, run service, credentials and bus).
+            services: The process's services (its ``app.db``, run, tunnel services, credentials and bus).
             config: Loaded configuration.
             launcher: Starts the workers.
             watcher: The watcher half, or ``None``.
+            torrent_client: The torrent client the arrival watch reads, or ``None``.
 
         Returns:
             The supervisor.
         """
+        from personalscraper.app.tunnels.arrivals import ArrivalWatch  # noqa: PLC0415 — the tunnels load here only
+
+        arrivals = ArrivalWatch.for_environment(
+            config,
+            store=services.app_store,
+            service=services.tunnels.tunnels,
+            actor=services.credentials.system_actor,
+        )
         return cls(
             store=services.app_store,
             runs=services.runs,
@@ -344,6 +394,8 @@ class Supervisor:
             config=config,
             launcher=launcher,
             watcher=watcher,
+            arrivals=arrivals,
+            torrent_client=torrent_client,
         )
 
     @property
@@ -392,11 +444,21 @@ class Supervisor:
             return
         self._settle_ended(now)
         self._announce()
+        self._sweep_asked(now)
         self._admit(now)
 
+    def _arrivals_on(self) -> Arrivals | None:
+        """The arrival watch, when the tunnels are on and one was given.
+
+        Returns:
+            The watch; ``None`` keeps the batch path.
+        """
+        return self._arrivals if self._config.pipeline.tunnels.enabled else None
+
     def tick_watcher(self) -> None:
-        """Run one watcher cycle: poll, decide, publish, and act on the decision — the lease kept meanwhile."""
-        if not self._holding or self._watcher is None or not self._config.watch.enabled:
+        """Run one watcher cycle — or, tunnels on, one arrival tick — the lease kept meanwhile."""
+        arrivals = self._arrivals_on()
+        if not self._holding or (self._watcher is None and arrivals is None) or not self._config.watch.enabled:
             return
         if (self._config.paths.data_dir / "watcher.paused").exists():
             log.debug("supervisor.watcher_paused")
@@ -407,7 +469,44 @@ class Supervisor:
             lambda: self._store.lease.renew(self._pid, self._host, self._clock(), LEASE_TTL_S), LEASE_KEEP_INTERVAL_S
         )
         with keeper.running():
-            self._watch_cycle(self._watcher)
+            if arrivals is not None:
+                # A tunnel per release on its own completion: the batch's quiescence gate is not read.
+                arrivals.tick(self._torrent_client, self._clock())
+            elif self._watcher is not None:
+                self._watch_cycle(self._watcher)
+
+    def _sweep_asked(self, now: float) -> None:
+        """Answer the pipeline runs asked while the tunnels are on with one arrival sweep, now (O-7 A).
+
+        Every non-preview run queued is settled by the one sweep: ``success`` once it ran, ``error``
+        when it raised (the client unreachable). No worker starts, no batch runs beside the tunnels.
+
+        Args:
+            now: The tick's epoch.
+        """
+        arrivals = self._arrivals_on()
+        if arrivals is None:
+            return
+        asked = [
+            request
+            for request in self._store.runs.queued(Lane.PIPELINE)
+            if request.kind is RunKind.PIPELINE and not request.options.dry_run
+        ]
+        if not asked:
+            return
+        try:
+            opened = arrivals.tick(self._torrent_client, now)
+        except Exception:  # the asks are answered either way; the next ask sweeps again
+            log.exception("supervisor.sweep_failed", uids=[request.uid for request in asked])
+            settlement = Settlement.ERROR
+        else:
+            log.info("supervisor.swept", uids=[request.uid for request in asked], opened=list(opened))
+            settlement = Settlement.SUCCESS
+        for request in asked:
+            request.admit(None, now)
+            request.settle(settlement, now)
+            if self._store.runs.save(request):
+                self._bus.emit(RunSettled(uid=request.uid, kind=request.kind, settlement=settlement))
 
     def _watch_cycle(self, watcher: WatcherHalf) -> None:
         """Poll, decide, publish, and act on the decision; a FIRE_RUN not taken leaves the state as it was.
@@ -522,6 +621,9 @@ class Supervisor:
             code = None if pid is None else self._launcher.exit_code(pid)
             if code == LOST_LOCK_EXIT:
                 self._requeue_lost_lock(request)
+            elif code == NOT_RUN_EXIT and request.kind is RunKind.TUNNEL:
+                # A rescrape whose tunnel ended before it ran: nothing ran, so never ``success``.
+                self._settle(request, Settlement.ABANDONED, now, exit_code=code)
             elif code is not None and code < 0 and self._tunnel_left_on_its_way(request):
                 self._requeue_interrupted_tunnel(request)
             elif code is not None:
@@ -733,7 +835,8 @@ class Supervisor:
             now: The tick's epoch.
         """
         runs = self._store.runs
-        head = self._head(lane)
+        held = self._medium_held(lane)
+        head = self._head(lane, held)
         reason = WaitReason.BEHIND_RUN
         while head is not None and len(runs.running(lane)) < self._room(lane):
             blocker = self._blocker(lane)
@@ -742,29 +845,61 @@ class Supervisor:
                 break
             if not self._start(head, now):
                 return
-            head = self._head(lane)
+            head = self._head(lane, held)
         if lane is Lane.TUNNEL:
             for waiting in runs.queued(lane):
-                self._wait(waiting, reason)
+                # One waiting on a held folder waits behind the run that holds it, whatever stops the lane.
+                self._wait(waiting, WaitReason.BEHIND_RUN if waiting.uid in held else reason)
         elif head is not None:
             self._wait(head, reason)
 
-    def _head(self, lane: Lane) -> RunRequest | None:
-        """The request *lane* starts next.
+    def _medium_held(self, lane: Lane) -> frozenset[str]:
+        """The queued tunnel requests whose tunnel was refused at a media folder still held.
+
+        Starting one would spawn a worker that opens the engine only to find the folder held again,
+        at every admission tick for as long as the holder works (P7 review, finding 2): it waits
+        ``behind_run`` (the run that holds its folder) instead, and starts once the folder is released.
 
         Args:
             lane: The lane.
 
         Returns:
+            Their uids; none outside the tunnel lane.
+        """
+        if lane is not Lane.TUNNEL:
+            return frozenset()
+        locks = tunnel_locks_dir_for(self._config.paths.data_dir)
+        return frozenset(
+            request.uid
+            for request in self._store.runs.queued(lane)
+            if tunnel_waits_on_held(request.tunnel_job.tunnel_id, locks)
+        )
+
+    def _head(self, lane: Lane, held: frozenset[str] = frozenset()) -> RunRequest | None:
+        """The request *lane* starts next.
+
+        Args:
+            lane: The lane.
+            held: The tunnel requests waiting on a held media folder, passed over.
+
+        Returns:
             The oldest queued request — in the tunnel lane, the oldest whose tunnel has no request
             running (a rescrape queued behind its tunnel's run waits for it: its worker would only
-            find the tunnel's lock held); ``None`` when there is none.
+            find the tunnel's lock held) and that does not wait on a held folder; ``None`` when there
+            is none.
         """
         runs = self._store.runs
         if lane is not Lane.TUNNEL:
             return runs.first_queued(lane)
         running = {request.tunnel_job.tunnel_id for request in runs.running(lane)}
-        return next((request for request in runs.queued(lane) if request.tunnel_job.tunnel_id not in running), None)
+        return next(
+            (
+                request
+                for request in runs.queued(lane)
+                if request.tunnel_job.tunnel_id not in running and request.uid not in held
+            ),
+            None,
+        )
 
     def _blocker(self, lane: Lane) -> WaitReason | None:
         """Why the head of *lane* may not start now, if anything stops it.

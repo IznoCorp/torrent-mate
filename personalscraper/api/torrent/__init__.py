@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent._base import scoped as scoped
+    from personalscraper.api.torrent._base import triage_skip_reason as triage_skip_reason
     from personalscraper.api.torrent._contracts import TorrentAdder as TorrentAdder
     from personalscraper.api.torrent._factory import build_active_torrent_client as build_active_torrent_client
 
@@ -19,12 +20,14 @@ _LAZY: dict[str, str] = {
     "TorrentAdder": "personalscraper.api.torrent._contracts",
     "build_active_torrent_client": "personalscraper.api.torrent._factory",
     "scoped": "personalscraper.api.torrent._base",
+    "triage_skip_reason": "personalscraper.api.torrent._base",
 }
 
 __all__ = [
     "TorrentAdder",
     "build_active_torrent_client",
     "scoped",
+    "triage_skip_reason",
 ]
 
 

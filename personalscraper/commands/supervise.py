@@ -151,8 +151,11 @@ def supervise(ctx: typer.Context) -> None:
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
 
-    # The torrent client serves only the watcher: a disabled watcher never contacts it.
-    app_context = build_app_context(config, settings, build_torrent_client=config.watch.enabled)
+    # The torrent client serves only the watcher, and with the tunnels on the arrivals (the watch's
+    # ticks and the sweep a run asked is): tunnels off, a disabled watcher never contacts it.
+    app_context = build_app_context(
+        config, settings, build_torrent_client=config.watch.enabled or config.pipeline.tunnels.enabled
+    )
     services = build_app_services(config, settings, event_bus=app_context.event_bus)
     # The supervisor's events reach the stream like the watcher's did (fail-soft: Redis down never
     # blocks the boot). The workers' runs wire their own publisher.
@@ -174,7 +177,10 @@ def supervise(ctx: typer.Context) -> None:
         else:
             watcher = WatchHelpers(config, app_context.torrent_client, acquire.store if acquire is not None else None)
 
-    supervisor = Supervisor.from_services(services, config, ProcessWorkerLauncher(), watcher=watcher)
+    # The arrival watch (tunnels on) reads the same client the watcher half polls.
+    supervisor = Supervisor.from_services(
+        services, config, ProcessWorkerLauncher(), watcher=watcher, torrent_client=app_context.torrent_client
+    )
     typer.echo(t("cli_core.supervise.started", pid=os.getpid()))
     try:
         supervisor.run(lambda: _stop_requested)

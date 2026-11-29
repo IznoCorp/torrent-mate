@@ -1,0 +1,387 @@
+"""``ArrivalWatch``: a tunnel starts on its own release's completion (K4b DESIGN § 2.4, row 29).
+
+Each tick, for every completed torrent of the environment's scope — the ingest's own triage
+(``scoped(client.get_completed(), scope)`` and ``triage_skip_reason``) — with no tunnel yet and not
+ingested, whose own ``completion_on`` is older than the settle (``watch.debounce_s``), one tunnel is
+opened and its start asked (``TunnelJob(start)``). It reads NO client-wide count: the quiescence gate
+of the batch watcher (``acquire/watcher.py``) does not apply, a per-hash settle replaces it. **A v1
+tunnel starts per release on its own completion, never on a client-wide quiescence.**
+
+A folder in the staging that no open tunnel carries (dropped there by hand, or left by the batch) is
+a release of its own: one tunnel too, with no torrent (``droppedByHand``). The folders are matched to
+the tunnels by ``mediaId`` (their paths may differ in Unicode form or in being relative), and are
+read only while nothing may be moving one (no tunnel worker, no ``pipeline.lock``): a folder a worker
+has just moved is not on its tunnel's row yet, and must not be taken for a dropped one.
+
+The supervisor ticks it every ``watch.poll_interval_s`` under ``watch.enabled`` and
+``watcher.paused`` when ``pipeline.tunnels.enabled`` (instead of the batch watcher's cycle), and once
+at once for a run asked while the tunnels are on (O-7 A: the run is the sweep).
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable, Sequence
+from pathlib import Path, PurePath, PurePosixPath
+from typing import TYPE_CHECKING, Final, Protocol
+
+from personalscraper.api.torrent import scoped, triage_skip_reason
+from personalscraper.app.errors import AppForbidden
+from personalscraper.app.supervisor.model import Lane, RunTrigger
+from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.read_model import StagedFolder, StagedFolderFacts, staging_media_id
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.api.torrent._base import TorrentItem
+    from personalscraper.app.accounts.actor import Actor
+    from personalscraper.app.store.store import AppStore
+    from personalscraper.app.tunnels.service import TunnelService
+    from personalscraper.conf.models.api_config import TorrentScope
+    from personalscraper.conf.models.config import Config
+
+__all__ = ["ArrivalWatch", "CompletedTorrents", "IngestRecord", "StagingTree", "TunnelLookup"]
+
+log = get_logger("app.tunnels.arrivals")
+
+#: The states of a tunnel still carrying its folder: on its way, or blocked on it.
+_OPEN: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
+
+#: The staging categories whose folders are parked for good (filing there IS the resolution).
+_PARKED_FILE_TYPES: Final = frozenset({"ebook", "audio", "app"})
+
+
+class CompletedTorrents(Protocol):
+    """The one read of the torrent client an arrival makes."""
+
+    def get_completed(self) -> list[TorrentItem]:
+        """The torrents whose download is complete.
+
+        Returns:
+            Them, whatever instance they belong to.
+        """
+        ...
+
+
+class IngestRecord(Protocol):
+    """The ingest tracker's record (``IngestTracker``)."""
+
+    def is_ingested(self, torrent_hash: str) -> bool:
+        """Whether a torrent was ingested already.
+
+        Args:
+            torrent_hash: Its hash.
+
+        Returns:
+            True when it was.
+        """
+        ...
+
+
+class TunnelLookup(Protocol):
+    """Where the arrivals read the tunnels (``TunnelRepository``)."""
+
+    def by_hash(self, info_hash: str) -> Tunnel | None:
+        """Read a torrent's tunnel.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            Its tunnel, or ``None``.
+        """
+        ...
+
+    def listed(self) -> list[Tunnel]:
+        """Read every tunnel.
+
+        Returns:
+            Them.
+        """
+        ...
+
+
+def _new_tunnel_id() -> TunnelId:
+    """A fresh opaque tunnel id.
+
+    Returns:
+        A random hex id.
+    """
+    return TunnelId(uuid.uuid4().hex)
+
+
+class ArrivalWatch:
+    """Opens one tunnel per release as it arrives, and asks its start."""
+
+    def __init__(
+        self,
+        *,
+        tunnels: TunnelLookup,
+        service: TunnelService,
+        actor: Callable[[], Actor],
+        folders: StagedFolderFacts,
+        ingested: Callable[[], IngestRecord],
+        scope: TorrentScope | None,
+        settle_s: float,
+        staging_root: PurePath,
+        quiet: Callable[[], bool],
+        new_id: Callable[[], TunnelId] = _new_tunnel_id,
+    ) -> None:
+        """Hold what a tick reads; nothing is read until the first.
+
+        Args:
+            tunnels: The tunnels already opened.
+            service: Opens a tunnel and asks its start.
+            actor: The actor the asks are made as (the system).
+            folders: The staging's folders.
+            ingested: Reads the ingest tracker's record afresh, once per tick.
+            scope: The environment's scope in a shared client; ``None`` for the whole client.
+            settle_s: How old a torrent's own completion must be before its tunnel is asked.
+            staging_root: The staging root a ``mediaId`` is relative to.
+            quiet: Whether nothing may be moving a staged folder now (no tunnel worker, no
+                ``pipeline.lock``); the folders are read only then.
+            new_id: Makes a tunnel's id.
+        """
+        self._tunnels = tunnels
+        self._service = service
+        self._actor = actor
+        self._folders = folders
+        self._ingested = ingested
+        self._scope = scope
+        self._settle_s = settle_s
+        self._staging_root = staging_root
+        self._quiet = quiet
+        self._new_id = new_id
+
+    @classmethod
+    def for_environment(
+        cls, config: Config, *, store: AppStore, service: TunnelService, actor: Callable[[], Actor]
+    ) -> ArrivalWatch:
+        """Build the watch over an environment's staging, ingest tracker and ``app.db``.
+
+        Args:
+            config: Loaded configuration (scope, settle, staging, data directory).
+            store: The environment's ``app.db`` (the tunnels, the running tunnel requests).
+            service: Opens the tunnels.
+            actor: The system actor.
+
+        Returns:
+            The watch.
+        """
+        from personalscraper.ingest.tracker import IngestTracker  # noqa: PLC0415 — the engine loads only here
+        from personalscraper.lock import any_tunnel_active, is_lock_held, tunnel_locks_dir_for  # noqa: PLC0415
+
+        data_dir = config.paths.data_dir
+
+        def quiet() -> bool:
+            """Whether no tunnel worker and no ``pipeline.lock`` holder may be moving a staged folder.
+
+            Returns:
+                True when none is.
+            """
+            return (
+                not store.runs.running(Lane.TUNNEL)
+                and not is_lock_held(data_dir / "pipeline.lock")
+                and not any_tunnel_active(tunnel_locks_dir_for(data_dir))
+            )
+
+        return cls(
+            tunnels=store.tunnels,
+            service=service,
+            actor=actor,
+            folders=StagingTree(config),
+            ingested=lambda: IngestTracker(data_dir / "ingested_torrents.json"),
+            scope=config.torrent.active_scope(),
+            settle_s=config.watch.debounce_s,
+            staging_root=PurePosixPath(config.paths.staging_dir),
+            quiet=quiet,
+        )
+
+    def tick(self, client: CompletedTorrents | None, now: float) -> tuple[TunnelId, ...]:
+        """Open a tunnel for each release arrived since the last tick, and ask its start.
+
+        Args:
+            client: The torrent client; ``None`` when there is none (the staged folders alone).
+            now: The tick's epoch.
+
+        Returns:
+            The tunnels opened, in the order asked; none once the instance refuses an ask.
+        """
+        opened: list[TunnelId] = []
+        try:
+            if client is not None:
+                for torrent in self._arrived(client, now):
+                    opened.append(self._open(self._torrent_tunnel(torrent, now), RunTrigger.COMPLETION))
+            for folder in self._dropped():
+                opened.append(self._open(self._folder_tunnel(folder, now), RunTrigger.SYSTEM))
+        except AppForbidden as exc:
+            # Every ask of this tick would be refused alike (a read-only instance, a right withdrawn).
+            log.warning("tunnel.arrivals_refused", code=exc.code, opened=len(opened))
+        return tuple(opened)
+
+    def _arrived(self, client: CompletedTorrents, now: float) -> list[TorrentItem]:
+        """The completed torrents of the scope that are this environment's, settled, and in no tunnel.
+
+        Args:
+            client: The torrent client.
+            now: The tick's epoch.
+
+        Returns:
+            Them, in the client's order.
+        """
+        record = self._ingested()
+        arrived = []
+        for torrent in scoped(client.get_completed(), self._scope):
+            if triage_skip_reason(torrent, self._scope) is not None:
+                continue
+            # A completion the client does not date is old enough: it never will be dated.
+            if torrent.completion_on is not None and now - torrent.completion_on < self._settle_s:
+                continue
+            if record.is_ingested(torrent.hash) or self._tunnels.by_hash(torrent.hash) is not None:
+                continue
+            arrived.append(torrent)
+        return arrived
+
+    def _dropped(self) -> list[StagedFolder]:
+        """The staged folders no open tunnel carries, while nothing may be moving one.
+
+        The folders are read before the tunnels and the quiet after them: a folder a worker moved
+        while they were read is then either on its tunnel's row, or the worker still runs.
+
+        Returns:
+            Them; none while a worker or a ``pipeline.lock`` holder may be moving a folder.
+        """
+        folders = self._folders.staged_folders()
+        carried = {
+            staging_media_id(tunnel.staging_path, self._staging_root)
+            for tunnel in self._tunnels.listed()
+            if tunnel.staging_path is not None and tunnel.state in _OPEN
+        }
+        if not folders or not self._quiet():
+            return []
+        return [folder for folder in folders if staging_media_id(folder.path, self._staging_root) not in carried]
+
+    def _torrent_tunnel(self, torrent: TorrentItem, now: float) -> Tunnel:
+        """The tunnel of a torrent just arrived.
+
+        Args:
+            torrent: The torrent.
+            now: The tick's epoch.
+
+        Returns:
+            A queued tunnel on its hash; its choice date the client's add date (a direct add's,
+            until the grab's is read — DESIGN § 2.8).
+        """
+        at = int(now)
+        return Tunnel(
+            id=self._new_id(),
+            created_at=at,
+            updated_at=at,
+            info_hash=torrent.hash,
+            release_name=torrent.name,
+            chosen_at=None if torrent.added_on is None else int(torrent.added_on.timestamp()),
+        )
+
+    def _folder_tunnel(self, folder: StagedFolder, now: float) -> Tunnel:
+        """The tunnel of a folder dropped in the staging by hand.
+
+        Args:
+            folder: The folder.
+            now: The tick's epoch.
+
+        Returns:
+            A queued tunnel on the folder, with no torrent.
+        """
+        at = int(now)
+        return Tunnel(
+            id=self._new_id(),
+            created_at=at,
+            updated_at=at,
+            info_hash=folder.info_hash,
+            wanted_id=folder.wanted_id,
+            kind=folder.kind,
+            release_name=PurePath(folder.path).name,
+            staging_path=folder.path,
+        )
+
+    def _open(self, tunnel: Tunnel, trigger: RunTrigger) -> TunnelId:
+        """Store the tunnel and ask its start, in one transaction.
+
+        Args:
+            tunnel: The new tunnel.
+            trigger: What the ask comes from.
+
+        Returns:
+            Its id.
+
+        Raises:
+            AppForbidden: The instance refuses the ask.
+        """
+        asked = self._service.start(self._actor(), tunnel, trigger=trigger)
+        log.info(
+            "tunnel.arrived",
+            tunnel_id=tunnel.id,
+            uid=asked.uid,
+            info_hash=tunnel.info_hash,
+            staging_path=tunnel.staging_path,
+        )
+        return tunnel.id
+
+
+class StagingTree:
+    """The staging's media folders, read from the configured staging directories (a ``StagedFolderFacts``).
+
+    Each first-level folder of a media category and of the ingest directory is a medium: loose
+    files, hidden folders, folders holding nothing but junk and the parked categories' folders
+    (e-books, audio, apps) are not.
+    """
+
+    def __init__(self, config: Config) -> None:
+        """Hold the configuration; the staging is read at each call.
+
+        Args:
+            config: Loaded configuration.
+        """
+        self._config = config
+
+    def staged_folders(self) -> Sequence[StagedFolder]:
+        """Read every medium's folder in the staging.
+
+        Returns:
+            Them, category by category, by name; none when the staging is unreadable.
+        """
+        from personalscraper.conf.staging import staging_path  # noqa: PLC0415
+        from personalscraper.text_utils import JUNK_FILE_NAMES  # noqa: PLC0415
+
+        folders: list[StagedFolder] = []
+        for entry in self._config.staging_dirs:
+            if entry.file_type in _PARKED_FILE_TYPES:
+                continue
+            category = staging_path(self._config, entry)
+            try:
+                children = sorted(child for child in category.iterdir() if child.is_dir())
+            except OSError:
+                continue
+            kind = TunnelKind.MOVIE if entry.file_type == "movie" else None
+            for child in children:
+                if child.name.startswith(".") or not _holds_content(child, JUNK_FILE_NAMES):
+                    continue
+                folders.append(StagedFolder(str(child), kind=kind))
+        return folders
+
+
+def _holds_content(folder: Path, junk: frozenset[str]) -> bool:
+    """Whether a folder holds a file other than junk, anywhere in its tree.
+
+    Args:
+        folder: The folder.
+        junk: The file names that are not content (``.DS_Store``…).
+
+    Returns:
+        True at the first real file; True too when the tree cannot be read (a folder never vanishes
+        on an I/O error).
+    """
+    try:
+        return any(path.is_file() and path.name not in junk for path in folder.rglob("*"))
+    except OSError:
+        return True
