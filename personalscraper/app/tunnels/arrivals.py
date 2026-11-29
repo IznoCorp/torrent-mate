@@ -180,11 +180,11 @@ class TunnelLookup(Protocol):
         """
         ...
 
-    def reclassified_to(self) -> list[str]:
-        """Read the folder each standing reclassification moved a medium into.
+    def reclassification_moves(self) -> list[tuple[str, str]]:
+        """Read every standing reclassification as a move, in the order they were made.
 
         Returns:
-            Their paths.
+            ``(from_path, to_path)`` per record, the oldest first.
         """
         ...
 
@@ -511,7 +511,8 @@ class ArrivalWatch:
         media_ids = [staging_media_id(folder.path, self._staging_root) for folder in folders]
         self._release_gone(held, set(media_ids), now)
         # Read after the folders: a reclassification records before it moves.
-        skipped = open_on | held.keys() | reclassified_places(self._tunnels.reclassified_to(), self._staging_root)
+        moves = self._tunnels.reclassification_moves()
+        skipped = open_on | held.keys() | reclassified_places(moves, self._staging_root)
         seen: dict[str, tuple[Footprint, float]] = {}
         still: list[StagedFolder] = []
         for folder, media_id in zip(folders, media_ids, strict=True):

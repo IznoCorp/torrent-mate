@@ -1609,3 +1609,38 @@ def test_removing_another_folder_of_a_held_name_keeps_the_hold(
     held = store.tunnels.get(first)
     assert held is not None
     assert held.folder_left_at is None
+
+
+def test_a_folder_put_where_a_reclassified_medium_only_passed_is_a_release(store: AppStore, config: Config) -> None:
+    """Moved on from ``autres`` to ``ebooks``: ``autres`` is no longer its place; another folder there is its own."""
+    watch = _environment_watch(config, store)
+    folder = _stage(config, "001-MOVIES", "Old Film (2000)")
+    media = _staged_media(config, store)
+    first_move = media.reclassify(_ADMIN, _media_id_of(config, folder), "autres")
+    media.reclassify(_ADMIN, first_move.media_id, "ebooks")
+    other = _stage(config, "098-AUTRES", folder.name)
+
+    cards = _staging_cards(config, store, _media_id_of(config, other))
+    watch.tick(None, 5000)
+    (opened,) = watch.tick(None, 6000)
+
+    assert [card.dropped_by_hand for card in cards] == [True]
+    tunnel = store.tunnels.get(opened)
+    assert tunnel is not None
+    assert tunnel.staging_path == str(other)
+
+
+def test_a_medium_restored_to_where_it_passed_is_reclassified_there_again(store: AppStore, config: Config) -> None:
+    """The last move undone, ``autres`` is the medium's place again: no tunnel, and it can be put back further."""
+    watch = _environment_watch(config, store)
+    folder = _stage(config, "001-MOVIES", "Old Film (2000)")
+    media = _staged_media(config, store)
+    first_move = media.reclassify(_ADMIN, _media_id_of(config, folder), "autres")
+    second_move = media.reclassify(_ADMIN, first_move.media_id, "ebooks")
+    media.restore(_ADMIN, second_move.media_id)
+
+    ticks = [watch.tick(None, at) for at in (5000, 6000, 7000)]
+    media.restore(_ADMIN, first_move.media_id)
+
+    assert ticks == [(), (), ()]
+    assert folder.is_dir()

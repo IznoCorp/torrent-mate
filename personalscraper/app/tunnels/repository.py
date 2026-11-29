@@ -514,13 +514,14 @@ class TunnelRepository:
         return [str(row[0]) for row in self._conn.execute("SELECT from_path FROM reclassification")]
 
     @serialised
-    def reclassified_to(self) -> list[str]:
-        """Read the folder each standing reclassification moved a medium into: no new medium is there.
+    def reclassification_moves(self) -> list[tuple[str, str]]:
+        """Read every standing reclassification as a move, in the order they were made.
 
         Returns:
-            Their paths, one per record.
+            ``(from_path, to_path)`` per record, the oldest first.
         """
-        return [str(row[0]) for row in self._conn.execute("SELECT to_path FROM reclassification")]
+        rows = self._conn.execute("SELECT from_path, to_path FROM reclassification ORDER BY rowid")
+        return [(str(row[0]), str(row[1])) for row in rows]
 
     @serialised
     def reclassification_to(self, to_path: str) -> Reclassification | None:
