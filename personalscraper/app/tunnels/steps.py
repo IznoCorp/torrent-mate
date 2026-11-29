@@ -348,6 +348,38 @@ def _refused(tunnel: Tunnel, rung: Rung, folder: Path, ctx: TunnelRunContext) ->
     return TunnelRunOutcome.LOCKED
 
 
+def _at_boundary(
+    tunnel: Tunnel, rung: Rung, kernel: RungKernel, medium: Path | None, ctx: TunnelRunContext, held: dict[Path, Path]
+) -> tuple[TunnelRunOutcome | None, Path | None]:
+    """Whether the climb stops before *rung*, and else where its kernel puts the medium.
+
+    Before a rung is entered: the pause (``pipeline.pause``) stops it ``paused``; a rung after the
+    sort needs its medium folder's lock, and a placed kernel the lock of the folder it files into,
+    a folder held stopping it ``locked``.
+
+    Args:
+        tunnel: The tunnel, under its lock.
+        rung: The rung about to be entered.
+        kernel: Its kernel.
+        medium: Where the medium is now.
+        ctx: The run's context.
+        held: The medium locks this execution holds; a lock taken here joins them.
+
+    Returns:
+        The outcome the climb stops with, or ``None`` to enter the rung; and the folder a placed
+        kernel files into, ``None`` for any other.
+    """
+    if (ctx.data_dir / "pipeline.pause").exists():
+        log.info("tunnel.paused", tunnel_id=tunnel.id, rung=rung)
+        return TunnelRunOutcome.PAUSED, None
+    if medium is not None and _LADDER.index(rung) > _AFTER_SORT and not _hold_medium(medium, held, ctx):
+        return _refused(tunnel, rung, medium, ctx), None
+    destination = kernel.placement(tunnel, medium) if isinstance(kernel, PlacedKernel) else None
+    if destination is not None and not _hold_medium(destination, held, ctx):
+        return _refused(tunnel, rung, destination, ctx), None
+    return None, destination
+
+
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
 
@@ -364,7 +396,7 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
 
     Returns:
         ``done`` once every rung passed, ``blocked`` at the first that did not, ``locked`` at a
-        rung whose medium folder another tunnel works on.
+        rung whose medium folder another tunnel works on, ``paused`` at a boundary the pause stood at.
     """
     medium = Path(tunnel.staging_path) if tunnel.staging_path is not None else None
     # A stay still open was left by a worker that stopped inside it: it ends unfinished, not done.
@@ -373,14 +405,9 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         kernel = ctx.kernels.get(rung)
         if kernel is None:
             continue
-        if (ctx.data_dir / "pipeline.pause").exists():
-            log.info("tunnel.paused", tunnel_id=tunnel.id, rung=rung)
-            return TunnelRunOutcome.PAUSED
-        if medium is not None and _LADDER.index(rung) > _AFTER_SORT and not _hold_medium(medium, held, ctx):
-            return _refused(tunnel, rung, medium, ctx)
-        destination = kernel.placement(tunnel, medium) if isinstance(kernel, PlacedKernel) else None
-        if destination is not None and not _hold_medium(destination, held, ctx):
-            return _refused(tunnel, rung, destination, ctx)
+        stopped, destination = _at_boundary(tunnel, rung, kernel, medium, ctx, held)
+        if stopped is not None:
+            return stopped
         admitted = tunnel.state is TunnelState.QUEUED
         tunnel.advance(rung, ctx.now())
         ctx.tunnels.save(tunnel)
