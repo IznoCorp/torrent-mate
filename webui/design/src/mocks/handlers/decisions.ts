@@ -112,7 +112,9 @@ function settle(
     ...held.settledDecisions,
   ];
   // A RESOLVE CAN BE UNDONE (K4b-G5): the pending decision it settled is kept, to be put back whole.
+  // Any other settle of that folder closes an earlier resolve's window.
   if (state === RESOLVED) held.undoableResolves[found.folder] = found;
+  else delete held.undoableResolves[found.folder];
   return { state };
 }
 
@@ -182,6 +184,8 @@ function enqueue(mediaId: string): unknown {
   if (waiting === undefined && identified === undefined) {
     return refused(NOT_FOUND, "no staged medium the engine identified is filed under that folder");
   }
+  // THE DECISION MOVED ON: a resolve it carried is past its window (the contract's 409).
+  delete held.undoableResolves[mediaId];
   const decision = waiting ?? {
     folder: identified!.folder,
     kind: identified!.kind,
@@ -223,6 +227,8 @@ function reopen(decisionId: string): unknown {
   const settled = held.settledDecisions.find((decision) => decision.id === decisionId);
   if (settled === undefined) return refused(NOT_FOUND, "no settled decision carries that id");
   const candidates = settled.candidates;
+  // THE DECISION MOVED ON: a resolve it carried is past its window (the contract's 409).
+  delete held.undoableResolves[settled.folder];
   held.settledDecisions = held.settledDecisions.filter((decision) => decision !== settled);
   held.pendingDecisions = [
     {

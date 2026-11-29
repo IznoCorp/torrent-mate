@@ -183,6 +183,24 @@ describe("the resolve has its inverse (K4b-G5)", () => {
 
     expect(call("POST", `/decisions/${encodeURIComponent(pending.folder)}/unresolve`).status).toBe(409);
   });
+
+  // REGRESSION (review of torrent-mate#963, finding 6): a resolve's window closes once the
+  // decision moved on — reopened by « Corriger », or settled again — as the contract says.
+  it("refuses to undo a resolve once the decision was reopened, or settled again", () => {
+    const before = call("GET", "/decisions/").payload.pending[0];
+    const id = encodeURIComponent(before.folder);
+    const pick = { provider: before.candidates[0].provider, providerId: before.candidates[0].id };
+    call("POST", `/decisions/${id}/resolve`, {}, pick);
+    expect(call("POST", `/decisions/${id}/reopen`).status).toBe(200);
+
+    expect(call("POST", `/decisions/${id}/unresolve`).status).toBe(409);
+
+    call("POST", `/decisions/${id}/resolve`, {}, pick);
+    call("POST", `/decisions/${id}/reopen`);
+    call("POST", `/decisions/${id}/dismiss`);
+
+    expect(call("POST", `/decisions/${id}/unresolve`).status).toBe(409);
+  });
 });
 
 describe("the closed sets are enums of the contract (K4b-G7, K4b-G8)", () => {
