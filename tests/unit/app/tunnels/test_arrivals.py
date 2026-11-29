@@ -13,12 +13,14 @@ import os
 import shutil
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from unittest.mock import MagicMock
 
 import pytest
 
+from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.app.accounts.actor import Actor
@@ -33,6 +35,8 @@ from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
+    FiledRelease,
+    FilingUnit,
     Rung,
     Tunnel,
     TunnelId,
@@ -43,12 +47,16 @@ from personalscraper.app.tunnels.read_model import StagedFolder, staging_media_i
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.staging import InTunnel, StagedMedia
 from personalscraper.app.tunnels.steps import RungSuperseded, TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.staging import ensure_staging_tree
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import _fs_probe
 from personalscraper.core.tags import SEED_PURE
+from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.lock import (
     acquire_lock,
     acquire_scrape_resolve_lock,
@@ -59,6 +67,8 @@ from personalscraper.lock import (
     scrape_locks_dir_for,
     tunnel_locks_dir_for,
 )
+from personalscraper.scraper.scraper import ScrapeResult
+from personalscraper.verify.verifier import VerifyResult
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _ADMIN = Actor.system(
@@ -155,6 +165,32 @@ class _Folders:
         return list(self.held)
 
 
+class _NoGrabs:
+    """No grab on record: every torrent is a direct add, every folder undated."""
+
+    def of_torrent(self, info_hash: str) -> int | None:
+        """Read a torrent's grab date.
+
+        Args:
+            info_hash: Its hash.
+
+        Returns:
+            ``None``.
+        """
+        return None
+
+    def of_folder(self, folder: str) -> int | None:
+        """Read a folder's grab date.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            ``None``.
+        """
+        return None
+
+
 class _Ids:
     """Tunnel ids in sequence: ``tunnel-1``, ``tunnel-2`` and on."""
 
@@ -244,6 +280,7 @@ class _World:
             actor=lambda: _ADMIN,
             folders=self.folders,
             ingested=lambda: self.ingested,
+            grabs=_NoGrabs(),
             scope=None,
             settle_s=_SETTLE_S,
             staging_root=_STAGING_ROOT,
@@ -485,6 +522,7 @@ def test_a_refused_ask_stops_the_tick(store: AppStore) -> None:
         actor=lambda: read_only,
         folders=_Folders(),
         ingested=_Ingested,
+        grabs=_NoGrabs(),
         scope=None,
         settle_s=_SETTLE_S,
         staging_root=_STAGING_ROOT,
@@ -1161,3 +1199,175 @@ def test_a_reclassified_superseded_folder_is_not_restored_under_its_new_tunnel(s
     assert store.tunnels.reclassification_to(str(target)) is not None
     carrying = store.tunnels.get(second)
     assert carrying is not None and carrying.state is TunnelState.QUEUED
+
+
+# ---------------------------------------------------------------------------
+# the choice date and the medium of a release (DESIGN § 2.8): real acquire.db, real runner
+# ---------------------------------------------------------------------------
+
+_FILM_NFO = '<movie><uniqueid type="tmdb" default="true">438631</uniqueid></movie>'
+
+
+def _record_grab(config: Config, info_hash: str, grabbed_at: int, *, staged: Path | None = None) -> None:
+    """Record an engine grab in ``acquire.db``, as the grab pass does.
+
+    Args:
+        config: The config.
+        info_hash: The grabbed torrent's hash.
+        grabbed_at: When it was grabbed.
+        staged: The staging folder the ingest then put it in, if it did.
+    """
+    with closing(build_acquire_store(config.acquire)) as acquire:
+        acquire.provenance.upsert_grab(
+            info_hash, followed_id=None, media_ref=MediaRef(tmdb_id=438631), kind="movie", grabbed_at=grabbed_at
+        )
+        if staged is not None:
+            acquire.provenance.set_ingest(info_hash, ingest_path=str(staged), ingested_at=grabbed_at + 1)
+
+
+def test_an_engine_grab_s_tunnel_is_chosen_when_it_was_grabbed(store: AppStore, config: Config) -> None:
+    """The torrent's hash has a grab record: its date is the choice date, not the client's add date (500)."""
+    _record_grab(config, "a" * 40, 100)
+
+    (opened,) = _environment_watch(config, store).tick(_Client(_torrent("a", completed_at=1000)), 2000)
+
+    tunnel = store.tunnels.get(opened)
+    assert tunnel is not None
+    assert tunnel.chosen_at == 100
+
+
+def test_a_direct_add_s_tunnel_is_chosen_when_the_client_added_it(store: AppStore, config: Config) -> None:
+    """No grab record for its hash (another release's alone): the client's add date."""
+    _record_grab(config, "b" * 40, 100)
+
+    (opened,) = _environment_watch(config, store).tick(_Client(_torrent("a", completed_at=1000)), 2000)
+
+    tunnel = store.tunnels.get(opened)
+    assert tunnel is not None
+    assert tunnel.chosen_at == 500
+
+
+@pytest.mark.parametrize(
+    ("grabs", "expected"),
+    [([], None), ([("a", 300)], 300), ([("a", 300), ("b", 200)], 200)],
+    ids=["no-record", "one-record", "the-oldest-of-two"],
+)
+def test_a_staged_folder_s_tunnel_takes_its_choice_date_from_its_grab_records(
+    store: AppStore, config: Config, grabs: list[tuple[str, int]], expected: int | None
+) -> None:
+    """A folder the batch left holds its grabs' records: the oldest dates it, none leaves it undated.
+
+    Args:
+        store: The store.
+        config: The config.
+        grabs: The folder's grabs, ``(hash letter, grabbed_at)``.
+        expected: The tunnel's choice date.
+    """
+    folder = _stage(config, "002-TVSHOWS", "Silo (2023)")
+    for letter, grabbed_at in grabs:
+        _record_grab(config, letter * 40, grabbed_at, staged=folder / f"release-{letter}")
+    watch = _environment_watch(config, store)
+
+    watch.tick(None, 2000)
+    (opened,) = watch.tick(None, 3000)
+
+    tunnel = store.tunnels.get(opened)
+    assert tunnel is not None
+    assert (tunnel.info_hash, tunnel.chosen_at) == (None, expected)
+
+
+@pytest.mark.parametrize("identified", [True, False], ids=["identified", "never-identified"])
+def test_an_engine_grab_climbing_to_its_dispatch_files_by_the_last_chosen(
+    store: AppStore, config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, identified: bool
+) -> None:
+    """Grabbed (100) before the release in place was chosen (300), though added to the client after it (500).
+
+    The real watch dates the tunnel, the real scrape kernel names its medium from the NFO the scrape
+    left, and the real dispatch asks the precedence: ``superseded``, nothing moved. A medium the
+    scrape never identified has no key and is filed as the batch files it.
+
+    Args:
+        store: The store.
+        config: The config.
+        tmp_path: The test's directory.
+        monkeypatch: Stands in for the scrape's providers and the verification.
+        identified: Whether the scrape leaves an NFO naming the medium.
+    """
+    if shutil.which("rsync") is None:
+        pytest.skip("rsync not available on this system")
+    disk = tmp_path / "disk_a"
+    config = config.model_copy(
+        update={
+            "disks": [DiskConfig(id="disk_a", path=disk, categories=[CID.MOVIES])],
+            "thresholds": config.thresholds.model_copy(
+                update={"min_free_space_staging_gb": 0, "min_free_space_disk_gb": 0.0}
+            ),
+        }
+    )
+    config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    name = "Dune (2021)"
+    in_place = disk / config.category(CID.MOVIES).folder_name / name
+    in_place.mkdir(parents=True)
+    (in_place / f"{name}.mkv").write_bytes(b"in-place")
+    assert config.indexer.db_path is not None
+    with closing(MediaIndex(config.indexer.db_path, event_bus=EventBus())) as index:
+        index.add(IndexEntry(name=name, disk="disk_a", category=CID.MOVIES, path=str(in_place), media_type="movie"))
+    holder = TunnelId("t-in-place")
+    store.tunnels.save(Tunnel(id=holder, created_at=1, updated_at=1, state=TunnelState.DONE))
+    store.tunnels.record_filed(
+        FiledRelease(FilingUnit("tmdb:438631"), holder, "c" * 40, "Dune.2021.2160p.WEB", chosen_at=300, filed_at=310)
+    )
+    _record_grab(config, "a" * 40, 100)
+    (opened,) = _environment_watch(config, store).tick(_Client(_torrent("a", completed_at=1000)), 2000)
+
+    def scrape_item(path: Path, ctx: object) -> ScrapeResult:
+        """Stand in for the providers: the scrape leaves the film's NFO, when it identifies it.
+
+        Args:
+            path: The staged film.
+            ctx: The scrape context.
+
+        Returns:
+            The scraped result.
+        """
+        if identified:
+            (path / f"{name}.nfo").write_text(_FILM_NFO)
+        return ScrapeResult(media_path=path, media_type="movie", action="scraped")
+
+    monkeypatch.setattr("personalscraper.scraper.run.open_scrape_context", lambda *a, **k: nullcontext(MagicMock()))
+    monkeypatch.setattr("personalscraper.scraper.run.scrape_item", scrape_item)
+    monkeypatch.setattr(
+        "personalscraper.verify.run.verify_one",
+        lambda path, *a, **k: VerifyResult(media_path=path, media_type="movie", category=CID.MOVIES, status="valid"),
+    )
+    engine = EngineKernels(
+        config=config,
+        settings=Settings(),
+        event_bus=EventBus(),
+        registry=MagicMock(),
+        torrent_client=None,
+        acquire=None,
+        filings=store.tunnels,
+    )
+    kernels = {
+        Rung.INGEST: lambda tunnel, medium: _stage(config, "001-MOVIES", name),
+        Rung.SCRAPE: engine.scrape,
+        Rung.DISPATCH: engine.dispatch,
+    }
+
+    outcome = run_tunnel(opened, TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus()))
+
+    tunnel = store.tunnels.get(opened)
+    assert tunnel is not None
+    if identified:
+        assert outcome is TunnelRunOutcome.CLOSED
+        assert (tunnel.media_key, tunnel.closure_reason, tunnel.closure_winner) == (
+            "tmdb:438631",
+            ClosureReason.SUPERSEDED,
+            "Dune.2021.2160p.WEB",
+        )
+        assert (in_place / f"{name}.mkv").read_bytes() == b"in-place"
+    else:
+        assert outcome is TunnelRunOutcome.DONE
+        assert tunnel.media_key is None
+        assert (in_place / f"{name}.mkv").read_bytes() != b"in-place"

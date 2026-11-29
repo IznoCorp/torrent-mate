@@ -27,6 +27,11 @@ that footprint, however many ticks read it meanwhile (a sweep asked right after 
 second proof), so a copy still coming in from outside the engine (Finder, SMB, rsync) or stalled for
 an instant is not taken half-written.
 
+A tunnel's choice date (DESIGN § 2.8) is when its release was grabbed, for an engine grab: the grab
+pass records it by hash in ``staging_provenance``. A torrent with no such record is a direct add,
+dated by the client's add date. A dropped folder takes the grab date of the records still in it,
+the oldest of several (a batch's show folder), and has none otherwise.
+
 A torrent client that cannot be reached skips the torrents of that tick (logged), never the tick:
 the staged folders are still read, and the watcher's own cycle still runs after it.
 
@@ -66,7 +71,16 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.api_config import TorrentScope
     from personalscraper.conf.models.config import Config
 
-__all__ = ["ArrivalWatch", "CompletedTorrents", "Footprint", "IngestRecord", "StagingTree", "TunnelLookup", "footprint"]
+__all__ = [
+    "ArrivalWatch",
+    "CompletedTorrents",
+    "Footprint",
+    "GrabDates",
+    "IngestRecord",
+    "StagingTree",
+    "TunnelLookup",
+    "footprint",
+]
 
 log = get_logger("app.tunnels.arrivals")
 
@@ -100,6 +114,32 @@ class IngestRecord(Protocol):
 
         Returns:
             True when it was.
+        """
+        ...
+
+
+class GrabDates(Protocol):
+    """When the engine grabbed a release (``ProvenanceGrabDates``)."""
+
+    def of_torrent(self, info_hash: str) -> int | None:
+        """Read when a torrent was grabbed.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            The grab's epoch; ``None`` for a torrent the engine did not grab.
+        """
+        ...
+
+    def of_folder(self, folder: str) -> int | None:
+        """Read when the releases still tracked in a staged folder were grabbed.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            The oldest of their grab epochs; ``None`` when no grab is tracked in it.
         """
         ...
 
@@ -227,6 +267,7 @@ class ArrivalWatch:
         actor: Callable[[], Actor],
         folders: StagedFolderFacts,
         ingested: Callable[[], IngestRecord],
+        grabs: GrabDates,
         scope: TorrentScope | None,
         settle_s: float,
         staging_root: PurePath,
@@ -242,6 +283,7 @@ class ArrivalWatch:
             actor: The actor the asks are made as (the system).
             folders: The staging's folders.
             ingested: Reads the ingest tracker's record afresh, once per tick.
+            grabs: When the engine grabbed a release.
             scope: The environment's scope in a shared client; ``None`` for the whole client.
             settle_s: How old a torrent's own completion must be before its tunnel is asked, and how
                 long a dropped folder's footprint must hold unchanged before its tunnel is.
@@ -256,6 +298,7 @@ class ArrivalWatch:
         self._actor = actor
         self._folders = folders
         self._ingested = ingested
+        self._grabs = grabs
         self._scope = scope
         self._settle_s = settle_s
         self._staging_root = staging_root
@@ -281,6 +324,8 @@ class ArrivalWatch:
         Returns:
             The watch.
         """
+        from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415
+        from personalscraper.app.tunnels.facts import ProvenanceGrabDates  # noqa: PLC0415 — facts imports the client
         from personalscraper.ingest.tracker import IngestTracker  # noqa: PLC0415 — the engine loads only here
         from personalscraper.lock import (  # noqa: PLC0415
             any_scrape_resolve_active,
@@ -314,6 +359,7 @@ class ArrivalWatch:
             actor=actor,
             folders=StagingTree(config),
             ingested=lambda: IngestTracker(data_dir / "ingested_torrents.json"),
+            grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
             scope=config.torrent.active_scope(),
             settle_s=config.watch.debounce_s,
             staging_root=PurePosixPath(config.paths.staging_dir),
@@ -474,17 +520,20 @@ class ArrivalWatch:
             now: The tick's epoch.
 
         Returns:
-            A queued tunnel on its hash; its choice date the client's add date (a direct add's,
-            until the grab's is read — DESIGN § 2.8).
+            A queued tunnel on its hash; its choice date the grab's for an engine grab, the client's
+            add date for a direct add (DESIGN § 2.8).
         """
         at = int(now)
+        chosen_at = self._grabs.of_torrent(torrent.hash)
+        if chosen_at is None and torrent.added_on is not None:
+            chosen_at = int(torrent.added_on.timestamp())
         return Tunnel(
             id=self._new_id(),
             created_at=at,
             updated_at=at,
             info_hash=torrent.hash,
             release_name=torrent.name,
-            chosen_at=None if torrent.added_on is None else int(torrent.added_on.timestamp()),
+            chosen_at=chosen_at,
         )
 
     def _folder_tunnel(self, folder: StagedFolder, now: float) -> Tunnel:
@@ -495,7 +544,7 @@ class ArrivalWatch:
             now: The tick's epoch.
 
         Returns:
-            A queued tunnel on the folder, with no torrent.
+            A queued tunnel on the folder, with no torrent; dated only by a grab tracked in it.
         """
         at = int(now)
         return Tunnel(
@@ -507,6 +556,7 @@ class ArrivalWatch:
             kind=folder.kind,
             release_name=PurePath(folder.path).name,
             staging_path=folder.path,
+            chosen_at=self._grabs.of_folder(folder.path),
         )
 
     def _open(self, tunnel: Tunnel, trigger: RunTrigger) -> TunnelId:

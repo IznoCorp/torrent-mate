@@ -434,6 +434,67 @@ def test_a_scrape_awaiting_a_decision_is_refused(config: Config, monkeypatch: py
         _kernels(config).scrape(_tunnel(), medium)
 
 
+@pytest.mark.parametrize(
+    ("category", "media_type", "nfo_name", "ids", "expected"),
+    [
+        ("001-MOVIES", "movie", "Dune (2021).nfo", {"tvdb": "290", "tmdb": "438631"}, "tmdb:438631"),
+        ("002-TVSHOWS", "tvshow", "tvshow.nfo", {"tmdb": "125988", "tvdb": "403245"}, "tvdb:403245"),
+        ("001-MOVIES", "movie", "Dune (2021).nfo", {"imdb": "tt1160419"}, "imdb:tt1160419"),
+        ("001-MOVIES", "movie", "Dune (2021).nfo", {"imdb": "not-an-id"}, None),
+        ("001-MOVIES", "movie", None, {}, None),
+    ],
+    ids=["film-by-tmdb", "show-by-tvdb", "imdb-alone", "no-key-from-a-malformed-id", "no-nfo"],
+)
+def test_the_scrape_names_the_tunnel_s_medium_from_the_nfo_it_left(
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    category: str,
+    media_type: str,
+    nfo_name: str | None,
+    ids: dict[str, str],
+    expected: str | None,
+) -> None:
+    """The tunnel's key is the wire form of the NFO's ids, a film's and a show's read by their own rule.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+        category: The medium's category folder.
+        media_type: The scrape's media type.
+        nfo_name: The NFO the scrape leaves, if any.
+        ids: Its ids by provider.
+        expected: The tunnel's key.
+    """
+    medium = _folder(config, category, "Dune (2021)")
+    if nfo_name is not None:
+        rows = "".join(f'<uniqueid type="{provider}">{value}</uniqueid>' for provider, value in ids.items())
+        (medium / nfo_name).write_text(f"<nfo>{rows}</nfo>")
+    _scraped(monkeypatch, ScrapeResult(media_path=medium, media_type=media_type, action="skipped_already_done"))
+    tunnel = _tunnel()
+
+    _kernels(config).scrape(tunnel, medium)
+
+    assert tunnel.media_key == expected
+
+
+def test_a_scrape_awaiting_a_decision_leaves_the_tunnel_unidentified(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An identity a decision has yet to settle is no identity: whatever NFO is there names nothing."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    (medium / "Dune (2021).nfo").write_text('<movie><uniqueid type="tmdb">438631</uniqueid></movie>')
+    awaiting = ScrapeResult(
+        media_path=medium, media_type="movie", action="queued_for_decision", decision_trigger="ambiguous"
+    )
+    _scraped(monkeypatch, awaiting)
+    tunnel = _tunnel()
+
+    with pytest.raises(RungRefused):
+        _kernels(config).scrape(tunnel, medium)
+
+    assert tunnel.media_key is None
+
+
 # ---------------------------------------------------------------------------
 # enforce, verify, trailers
 # ---------------------------------------------------------------------------

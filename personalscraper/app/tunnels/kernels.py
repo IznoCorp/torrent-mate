@@ -31,6 +31,8 @@ from functools import cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, cast
 
+from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, deferral_block, ratio_threshold
 from personalscraper.app.tunnels.model import (
     BlockReason,
@@ -415,7 +417,11 @@ class EngineKernels:
         return cleaned.folder
 
     def scrape(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
-        """Scrape the medium, its decision written when it needs one.
+        """Scrape the medium, its decision written when it needs one, and name the tunnel's medium.
+
+        A scrape that passes sets ``tunnel.media_key`` from the NFO it left (:func:`_media_key`),
+        the same for a decision settled before this run; the runner saves it with the rung. A
+        scrape that does not pass leaves the tunnel as it was.
 
         Args:
             tunnel: The tunnel.
@@ -457,6 +463,7 @@ class EngineKernels:
             raise RungRefused(f"scrape failed: {result.error}")
         if is_enqueued(result):
             raise RungRefused(f"scrape awaits a decision: {result.decision_trigger}")
+        tunnel.media_key = _media_key(result.media_type, result.media_path)
         return result.media_path
 
     def cleanup(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
@@ -663,6 +670,34 @@ class EngineKernels:
                 FiledRelease(unit, tunnel.id, tunnel.info_hash, release_name, precedence.chosen_at, filed_at)
             )
         log.info("tunnel.filed_recorded", tunnel_id=tunnel.id, units=len(units), kept_newer=list(result.kept_newer))
+
+
+def _media_key(media_type: str, folder: Path) -> str | None:
+    """Name a scraped medium as K3 keys it (``AcquisitionKey``), from the ids of its NFO.
+
+    The NFO, not the search match: it holds every id, so a show keys by TVDB whichever provider
+    matched it, and a medium scraped before (or settled by a decision) keys the same.
+
+    Args:
+        media_type: ``"movie"`` or ``"tvshow"``, as the scrape read it.
+        folder: The medium's folder, after the scrape.
+
+    Returns:
+        The key's wire form; ``None`` for a medium whose NFO names no id a key can hold.
+    """
+    from personalscraper.dispatch._identity import media_ref_from_nfo  # noqa: PLC0415
+
+    ref = media_ref_from_nfo(media_type, folder)
+    if ref is None:
+        return None
+    wire = AcquisitionKey.of(ref, "movie" if media_type == "movie" else "show").wire
+    try:
+        # What the card reads parse back: a hand-written id no provider can hold names nothing.
+        AcquisitionKey.parse(wire)
+    except AppBadRequest:
+        log.warning("tunnel.media_key_unreadable", key=wire, folder=str(folder))
+        return None
+    return wire
 
 
 def _raise_lack_of_room(result: DispatchResult, category: str | None) -> None:
