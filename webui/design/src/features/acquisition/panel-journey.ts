@@ -16,7 +16,7 @@
 //
 // A PER-SUBJECT READ, so its need is a FUNCTION of the subject: a journey is
 // read per medium and a boot cannot know which one will be asked for.
-import { momentOf, stampOf } from "../../lib/clock";
+import { dayOf, momentOf, runningSince, stampOf } from "../../lib/clock";
 import { currentRung } from "../../lib/current-rung";
 import { heldAcquisition, offeredActs } from "./act-rights";
 import { reassignAction } from "./reassign";
@@ -51,6 +51,9 @@ const STAGE_PIP: Record<Stage["state"], string> = {
 // Between the tab and the acquisition a landing names, in a dial.
 const DIAL_SEPARATOR = ":";
 
+// The rungs whose line says a day alone: the wish is dated by its follow's day.
+const DAY_ONLY: ReadonlySet<Stage["rung"]> = new Set(["requested"]);
+
 // The mark of a time nobody recorded — never a reconstructed one.
 const NO_TIME = "—";
 
@@ -66,8 +69,9 @@ const WITHOUT_TIME: Partial<Record<Stage["state"], string>> = {
 /**
  * What a rung's line says of its time, from the epoch it carries (K4b-G3).
  *
- * A rung passed says when; the one in motion, since when; one not reached, that it is to come — and
- * one its acquisition never lived, before the rung it stands on, keeps the mark of no time.
+ * A rung passed says when; the one in motion, for how long — relative, from its epoch and now; one
+ * not reached, that it is to come — and one its acquisition never lived, before the rung it stands
+ * on, keeps the mark of no time.
  *
  * @param stage The rung or the step.
  * @param lived Whether its acquisition lived it — false for a rung before the one it stands on.
@@ -75,8 +79,11 @@ const WITHOUT_TIME: Partial<Record<Stage["state"], string>> = {
  */
 function timeWords(stage: Stage, lived: boolean): string {
   if (stage.at != null) {
+    // A DAY, NEVER AN HOUR, where the line only ever said the day: a follow's « demandé » is dated
+    // by the day it was added, and a folder set aside by the day he did it.
+    if (DAY_ONLY.has(stage.rung) || stage.state === "aside") return dayOf(stage.at);
     return stage.state === "now"
-      ? i18next.t("surfaces.ladder.nowSince", { moment: momentOf(stage.at) })
+      ? runningSince(stage.at)
       : stampOf(stage.at);
   }
   if (stage.state === "pending") return lived ? i18next.t("surfaces.ladder.upcoming") : NO_TIME;

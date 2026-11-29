@@ -1735,7 +1735,10 @@
       "subStep": "· · {{name}}",
       "doneUntimed": "done",
       "nowUntimed": "in progress",
-      "nowSince": "in progress since {{moment}}",
+      "nowSince_one": "running for {{count}} min",
+      "nowSince_other": "running for {{count}} min",
+      "nowJustNow": "running for less than a minute",
+      "nowSinceHours": "running for {{hours}} h {{minutes}}",
       "upcoming": "upcoming",
       "toConfirm": "{{rung}} — to confirm",
       "closed": "closed",
@@ -1781,7 +1784,9 @@
     "clock": {
       "timeOfDay": "{{hour}}:{{minute}}",
       "dayAndTime": "on {{day}} at {{time}}",
-      "stamp": "{{day}}, {{time}}"
+      "stamp": "{{day}}, {{time}}",
+      "today": "today, {{time}}",
+      "yesterday": "yesterday, {{time}}"
     },
     "season": {
       "offCatalogue": "off-catalogue ({{count}})"

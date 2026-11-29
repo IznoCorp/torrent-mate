@@ -60,6 +60,37 @@ const BLOCKED = "blocked";
 const PENDING = "pending";
 const SKIPPED = "skipped";
 
+// THE MOMENT EACH SEED WAS WRITTEN AT, epoch seconds — what its running rungs' times are counted
+// from: the journey's « identifié » had been going 4 min, the enrichment's « rangé » 3 min.
+const SEED_MOMENT = 1786327800;
+const ENRICHMENT_MOMENT = 1786329240;
+
+/**
+ * A running rung's start, moved onto the reader's clock.
+ *
+ * A RUNG IN MOTION SAYS HOW LONG IT HAS BEEN GOING (K4b-G3), from its epoch and the reader's now:
+ * a seed's fixed instant would read months old. So the layer serves it as long ago as the seed
+ * had it going — the run list's running passage is moved the same way (B-538).
+ *
+ * @param at When the seed has it start, epoch seconds.
+ * @param moment The moment the seed was written at.
+ * @returns The start, as long before the reader's now.
+ */
+function onReaderClock(at: number, moment: number): number {
+  return Math.floor(Date.now() / 1000) - Math.max(0, moment - at);
+}
+
+/**
+ * Moves every running rung and step of a ladder onto the reader's clock, in place.
+ *
+ * @param rung The rung, with its steps.
+ * @param moment The moment its seed was written at.
+ */
+function runningOnReaderClock(rung: Rung, moment: number): void {
+  if (rung.state === RUNNING_NOW && rung.at != null) rung.at = onReaderClock(rung.at, moment);
+  for (const step of rung.steps ?? []) runningOnReaderClock(step, moment);
+}
+
 // The card strip's five positions stand on the ladder's third to seventh rungs:
 // the wish and the search come before anything is taken.
 const STRIP_OFFSET = TEMPLATE.findIndex((rung) => rung.rung === "grabbed");
@@ -92,7 +123,8 @@ function timeOf(seeded: Rung, state: RungState): number | null {
  * @returns The rung.
  */
 function laid(seeded: Rung, state: RungState): Rung {
-  const rung: Rung = { rung: seeded.rung, state, at: timeOf(seeded, state) };
+  const at = timeOf(seeded, state);
+  const rung: Rung = { rung: seeded.rung, state, at: state === RUNNING_NOW && at !== null ? onReaderClock(at, SEED_MOMENT) : at };
   if (seeded.steps !== undefined) {
     // AND THE STEPS' OWN STEPS, laid the same way: « enrichi » carries what the
     // enrichment fetched (L24 OPEN 5 = B).
@@ -116,7 +148,9 @@ function laid(seeded: Rung, state: RungState): Rung {
 export function placeInEnrichment(subject: string): void {
   delete mockState().journeyStages[subject];
   const ladder = ladderOf(subject, { current: rungIndex("shelved"), state: RUNNING_NOW });
-  ladder[rungIndex("shelved")] = structuredClone(JOURNEY_ENRICHMENT as Rung);
+  const enrichment = structuredClone(JOURNEY_ENRICHMENT as Rung);
+  runningOnReaderClock(enrichment, ENRICHMENT_MOMENT);
+  ladder[rungIndex("shelved")] = enrichment;
 }
 
 /**

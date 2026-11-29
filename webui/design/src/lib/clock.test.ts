@@ -7,7 +7,7 @@
 // ignored the real date, fails one of the two.
 import { describe, expect, it } from "vitest";
 import "./unit-words";
-import { freezeClock, momentOf, timeOfDay, today } from "./clock";
+import { dayStampOf, freezeClock, momentOf, runningSince, timeOfDay, today } from "./clock";
 
 describe("today", () => {
   it("answers the real date until the boot freezes it, then the frozen day", () => {
@@ -30,5 +30,31 @@ describe("momentOf", () => {
   it("says the day, then the time, before it — never a bare hour a past day shares (M4)", () => {
     // french-ok: the rendered moment the test asserts, from fr.json's words
     expect(momentOf(WEEKS_AGO, NOW)).toBe("le 12 septembre à 02 h 00");
+  });
+});
+
+describe("dayStampOf", () => {
+  // The day the mock layer freezes; one instant that morning, one the evening before, one weeks before.
+  const MORNING = new Date(2026, 7, 10, 6, 16).getTime() / 1000;
+  const EVENING_BEFORE = new Date(2026, 7, 9, 22, 51).getTime() / 1000;
+  const WEEKS_BEFORE = new Date(2026, 6, 15, 14, 52).getTime() / 1000;
+
+  it("names today and yesterday, and dates an older day — the words the decisions showed (K4b-G3)", () => {
+    freezeClock("2026-08-10");
+    // french-ok: the rendered moments the test asserts, from fr.json's words
+    expect([dayStampOf(MORNING), dayStampOf(EVENING_BEFORE), dayStampOf(WEEKS_BEFORE)])
+      .toEqual(["aujourd'hui, 06 h 16", "hier, 22 h 51", "15 juillet, 14 h 52"]); // french-ok: rendered copy
+  });
+});
+
+describe("runningSince", () => {
+  const STARTED = 1_786_327_560;
+  const MINUTE_MS = 60_000;
+  const at = (minutes: number) => (STARTED * 1000) + minutes * MINUTE_MS;
+
+  it("counts the minutes since the rung began, relative to now, never a dated stamp", () => {
+    // french-ok: the rendered durations the test asserts, from fr.json's words
+    expect([runningSince(STARTED, at(0.5)), runningSince(STARTED, at(4)), runningSince(STARTED, at(175))])
+      .toEqual(["en cours depuis moins d'une minute", "en cours depuis 4 min", "en cours depuis 2 h 55"]); // french-ok: rendered copy
   });
 });

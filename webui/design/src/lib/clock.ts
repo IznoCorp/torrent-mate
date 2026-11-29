@@ -124,6 +124,63 @@ export function stampOf(epochSeconds: number): string {
   });
 }
 
+/**
+ * A moment as a decision says it: today or yesterday by name, an older day by its date — « aujourd'hui,
+ * 06 h 16 », « hier, 22 h 51 », « 15 juillet, 14 h 52 ».
+ *
+ * THE WORDS THE MAQUETTE SHOWS, read off the epoch the server serves (K4b-G3): the day is named
+ * against the interface's today, frozen with the mock layer, so the same seed reads the same page.
+ *
+ * @param epochSeconds The moment, Unix-epoch seconds.
+ * @returns The day and the time in the interface's language.
+ */
+export function dayStampOf(epochSeconds: number): string {
+  const instant = new Date(epochSeconds * 1000);
+  const day = localDay(instant);
+  const time = timeOfDay(epochSeconds);
+  if (day === today()) return i18next.t("surfaces.clock.today", { time });
+  const yesterday = new Date(epochOfDay(today()) * 1000);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (day === localDay(yesterday)) return i18next.t("surfaces.clock.yesterday", { time });
+  return stampOf(epochSeconds);
+}
+
+/**
+ * The local day an instant falls on, in the form `today()` answers.
+ *
+ * @param instant The instant.
+ * @returns Its day, `YYYY-MM-DD`, in the reader's zone.
+ */
+function localDay(instant: Date): string {
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${instant.getFullYear()}-${two(instant.getMonth() + 1)}-${two(instant.getDate())}`;
+}
+
+// A minute and an hour, in seconds.
+const MINUTE_S = 60;
+const HOUR_MINUTES = 60;
+
+/**
+ * How long a rung in motion has been going, as its line says it — « en cours depuis 4 min ».
+ *
+ * RELATIVE, computed from the epoch it started at and the reader's now (K4b-G3), in whole
+ * minutes, the words the run list uses for a passage under way; under the first minute in
+ * words, as « 0 min » would read as not begun; past the hour, in hours and minutes.
+ *
+ * @param epochSeconds When it started, Unix-epoch seconds.
+ * @param now The instant it is read at, epoch milliseconds.
+ * @returns The elapsed time in words.
+ */
+export function runningSince(epochSeconds: number, now: number = Date.now()): string {
+  const minutes = Math.floor(Math.max(0, now / 1000 - epochSeconds) / MINUTE_S);
+  if (minutes === 0) return i18next.t("surfaces.ladder.nowJustNow");
+  if (minutes < HOUR_MINUTES) return i18next.t("surfaces.ladder.nowSince", { count: minutes });
+  return i18next.t("surfaces.ladder.nowSinceHours", {
+    hours: Math.floor(minutes / HOUR_MINUTES),
+    minutes: String(minutes % HOUR_MINUTES).padStart(2, "0"),
+  });
+}
+
 // Noon, in hours: a bare day read at noon UTC is the same day in every zone the interface runs in.
 const NOON_UTC = 12;
 
