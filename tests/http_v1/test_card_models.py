@@ -1,0 +1,197 @@
+"""The card bodies (K4b P20): a read-model card spelt as the contract's ``QueueCard``."""
+
+from __future__ import annotations
+
+import pytest
+
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    ClosureReason,
+    FilingUnit,
+    Resumes,
+    Rung,
+    TunnelId,
+    TunnelKind,
+)
+from personalscraper.app.tunnels.read_model import (
+    Card,
+    CardRequester,
+    Closure,
+    LadderRung,
+    RequesterVia,
+    Stage,
+    StageState,
+    StagingBuckets,
+)
+from personalscraper.http_v1.models.cards import QueueCardModel
+from personalscraper.http_v1.models.staging import StagingBucketsModel
+from tests.conftest import LoggedEvents
+
+
+def _card(**overrides: object) -> Card:
+    """A card with one ladder rung, overridden as asked.
+
+    Args:
+        **overrides: The fields to set.
+
+    Returns:
+        The card.
+    """
+    values: dict[str, object] = {
+        "journey_id": TunnelId("tunnel-1"),
+        "title": "Dark",
+        "kind": None,
+        "media_key": None,
+        "info_hash": None,
+        "ladder": (Stage(LadderRung.ARRIVED, StageState.WAITING),),
+        "requesters": (),
+        "trigger": None,
+        "season": None,
+        "episode": None,
+    }
+    values.update(overrides)
+    return Card(**values)  # type: ignore[arg-type]
+
+
+def test_a_card_of_unknown_kind_is_a_show_with_no_ids_and_no_poster() -> None:
+    """The read model knows no kind for a show's folder: ``show``; no key, no ids; no poster known."""
+    body = QueueCardModel.from_card(_card()).model_dump(by_alias=True, exclude_unset=True)
+
+    assert (body["kind"], body["ids"], body["poster"], body["withoutPoster"], body["acquisitionId"]) == (
+        "show",
+        None,
+        None,
+        True,
+        None,
+    )
+    assert "requester" not in body and "closure" not in body and "secondaryLine" not in body
+
+
+def test_a_film_keyed_by_its_provider_carries_its_ids() -> None:
+    """``tmdb:603`` is the contract's ``{"tmdb": 603}``; a film is a ``movie``."""
+    body = QueueCardModel.from_card(_card(kind=TunnelKind.MOVIE, media_key="tmdb:603")).model_dump(by_alias=True)
+
+    assert (body["kind"], body["ids"]) == ("movie", {"tmdb": 603})
+
+
+def test_a_blocked_rung_names_its_details_under_the_contract_s_names() -> None:
+    """``threshold`` is ``minimumRatio``, ``size_bytes`` is ``size``; a pack's kept episodes are labelled."""
+    stage = Stage(
+        LadderRung.SHELVED,
+        StageState.BLOCKED,
+        at=5,
+        reason=BlockReason.RATIO_BELOW_THRESHOLD,
+        resumes=Resumes.AUTO,
+        blocked_since=4,
+        details={"tracker": "c411", "threshold": 2, "size_bytes": 4_000_000_000, "ratio": 1.0},
+        kept_newer=(FilingUnit(media_key="tvdb:1", season=3, episode=7),),
+    )
+
+    body = QueueCardModel.from_card(_card(ladder=(stage,))).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body["ladder"] == [
+        {
+            "rung": "shelved",
+            "state": "blocked",
+            "at": 5.0,
+            "reason": "ratio_below_threshold",
+            "blockedSince": 4.0,
+            "resumes": "auto",
+            "tracker": "c411",
+            "minimumRatio": 2.0,
+            "size": 4_000_000_000.0,
+            "keptNewer": ["S03E07"],
+        }
+    ]
+
+
+def test_a_direct_add_names_its_requester_and_a_closure_is_carried() -> None:
+    """The first requester is the card's ``requester``; the closure is served until seen."""
+    owner = CardRequester(AccountId("account-owner"), "Owner", RequesterVia.QBITTORRENT)
+    card = _card(requesters=(owner,), closure=Closure(ClosureReason.SUPERSEDED, 9, "Dark.S01.2160p"))
+
+    body = QueueCardModel.from_card(card).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body["requester"] == {"name": "Owner", "via": "qbittorrent"}
+    assert body["requesters"] == [{"id": "account-owner", "name": "Owner"}]
+    assert body["closure"] == {"reason": "superseded", "at": 9.0, "winner": "Dark.S01.2160p"}
+
+
+def test_a_step_error_at_the_plex_rung_names_no_failed_step() -> None:
+    """``plex`` is no step the contract's ``failedStep`` names: the field is left out, the card served."""
+    body = QueueCardModel.from_card(_card(failed_step=Rung.PLEX)).model_dump(by_alias=True, exclude_unset=True)
+
+    assert "failedStep" not in body
+
+
+def test_a_pipeline_step_error_is_named() -> None:
+    """A step error at a pipeline step is the card's ``failedStep``."""
+    body = QueueCardModel.from_card(_card(failed_step=Rung.SCRAPE)).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body["failedStep"] == "scrape"
+
+
+def test_a_card_the_contract_cannot_spell_leaves_the_others_served(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One card failing its mapping is left out of its bucket; the staging still answers the rest."""
+    mapped = QueueCardModel.from_card
+
+    def from_card(card: Card) -> QueueCardModel:
+        """Fail on the card titled ``Bad``, map the rest.
+
+        Args:
+            card: The card.
+
+        Returns:
+            Its body.
+        """
+        if card.title == "Bad":
+            QueueCardModel.model_validate({})
+        return mapped(card)
+
+    monkeypatch.setattr(QueueCardModel, "from_card", staticmethod(from_card))
+    buckets = StagingBuckets(stuck=(_card(title="Bad"), _card(title="Dark")), moving=(), settled=())
+
+    body = StagingBucketsModel.from_buckets(buckets)
+
+    assert [card.title for card in body.stuck] == ["Dark"]
+
+
+def test_a_card_names_its_acquisition_by_its_wanted_row() -> None:
+    """The wanted row is the card's ``acquisitionId``, opaque on the wire."""
+    body = QueueCardModel.from_card(_card(wanted_id=7)).model_dump(by_alias=True)
+
+    assert body["acquisitionId"] == "7"
+
+
+def test_a_series_card_is_a_show() -> None:
+    """A card the read model knows for a series (its show's directory) is a ``show``."""
+    body = QueueCardModel.from_card(_card(series=True)).model_dump(by_alias=True)
+
+    assert body["kind"] == "show"
+
+
+def test_an_episode_is_a_show() -> None:
+    """An episode's or a season's card is a ``show``."""
+    body = QueueCardModel.from_card(_card(kind=TunnelKind.EPISODE)).model_dump(by_alias=True)
+
+    assert body["kind"] == "show"
+
+
+def test_a_card_of_unknown_kind_is_logged(logged_events: LoggedEvents) -> None:
+    """The contract has no « unknown » kind (row 106): the card is served ``show``, never silently."""
+    with logged_events() as logs:
+        QueueCardModel.from_card(_card(media_id="m-1"))
+
+    assert [(one["event"], one["media_id"]) for one in logs if one["log_level"] == "warning"] == [
+        ("http_v1.cards.kind_unknown", "m-1")
+    ]
+
+
+def test_a_known_kind_logs_nothing(logged_events: LoggedEvents) -> None:
+    """A film, a series: no warning."""
+    with logged_events() as logs:
+        QueueCardModel.from_card(_card(kind=TunnelKind.MOVIE))
+        QueueCardModel.from_card(_card(series=True))
+
+    assert [one for one in logs if one["log_level"] == "warning"] == []

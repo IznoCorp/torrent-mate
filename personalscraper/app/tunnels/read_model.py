@@ -235,12 +235,14 @@ class StagedFolder:
         info_hash: The torrent it came from, when one matches.
         wanted_id: The acquisition that torrent belongs to, if any.
         kind: Film, episode or season, when its category says.
+        series: It sits in a show's directory: a series, whether an episode or a season unknown.
     """
 
     path: str
     info_hash: str | None = None
     wanted_id: int | None = None
     kind: TunnelKind | None = None
+    series: bool = False
 
 
 class StagedFolderFacts(Protocol):
@@ -334,6 +336,9 @@ class Card:
         dropped_by_hand: The folder was put in the staging by hand.
         closure: The tunnel's closure, until the reader saw it.
         media_id: Its staging id, while it has a staging folder.
+        wanted_id: The acquisition it stands for (its wanted row); ``None`` for a direct add or a
+            folder dropped by hand, and for a staged folder no tunnel links to its torrent yet.
+        series: Its folder sits in a show's directory: a series even where ``kind`` is unknown.
     """
 
     journey_id: TunnelId | None
@@ -353,6 +358,8 @@ class Card:
     dropped_by_hand: bool = False
     closure: Closure | None = None
     media_id: str | None = None
+    wanted_id: int | None = None
+    series: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -748,10 +755,12 @@ class CardReads:
         moving: list[Card] = []
         settled: list[Card] = []
         tunnels = self._tunnels.listed()
+        staged = self._folders.staged_folders()
+        folder_of = {self._media_id(folder.path): folder for folder in staged}
         for tunnel in tunnels:
             if tunnel.staging_path is None or tunnel.state not in _OPEN:
                 continue
-            card = self._tunnel_card(tunnel)
+            card = self._tunnel_card(tunnel, folder_of.get(self._media_id(tunnel.staging_path)))
             if not self._readable(actor, card):
                 continue
             if tunnel.rung in _SETTLED_RUNGS:
@@ -763,7 +772,7 @@ class CardReads:
         # By mediaId on both sides: a tunnel's path and the folder's may differ in their Unicode form
         # (NFD on macOS) or in being relative to the staging root.
         carried = {self._media_id(tunnel.staging_path) for tunnel in tunnels if tunnel.state in _OPEN}
-        for folder in self._folders.staged_folders():
+        for folder in staged:
             if self._media_id(folder.path) in carried:
                 continue
             card = self._folder_card(folder)
@@ -798,11 +807,13 @@ class CardReads:
         """
         return None if staging_path is None else staging_media_id(staging_path, self._staging_root)
 
-    def _tunnel_card(self, tunnel: Tunnel) -> Card:
+    def _tunnel_card(self, tunnel: Tunnel, folder: StagedFolder | None = None) -> Card:
         """Build one tunnel's card.
 
         Args:
             tunnel: The tunnel.
+            folder: Its staging folder, when the staging is read: its directory says the kind the
+                tunnel and its acquisition do not.
 
         Returns:
             Its card.
@@ -828,7 +839,9 @@ class CardReads:
         return Card(
             journey_id=tunnel.id,
             title=title,
-            kind=tunnel.kind or (acquisition.kind if acquisition is not None else None),
+            kind=tunnel.kind
+            or (acquisition.kind if acquisition is not None else None)
+            or (folder.kind if folder is not None else None),
             media_key=tunnel.media_key,
             info_hash=tunnel.info_hash,
             ladder=self._tunnel_ladder(tunnel, acquisition),
@@ -842,6 +855,8 @@ class CardReads:
             dropped_by_hand=dropped,
             closure=closure,
             media_id=self._media_id(tunnel.staging_path),
+            wanted_id=tunnel.wanted_id,
+            series=folder is not None and folder.series,
         )
 
     def _folder_card(self, folder: StagedFolder) -> Card:
@@ -887,6 +902,8 @@ class CardReads:
             release=acquisition.release_name if acquisition is not None else None,
             dropped_by_hand=folder.info_hash is None and acquisition is None,
             media_id=self._media_id(folder.path),
+            wanted_id=folder.wanted_id,
+            series=folder.series,
         )
 
     @staticmethod
@@ -1024,6 +1041,7 @@ class CardReads:
             episode=acquisition.episode,
             absorbed_by=absorbed_by,
             release=acquisition.release_name,
+            wanted_id=acquisition.wanted_id,
         )
 
     @staticmethod

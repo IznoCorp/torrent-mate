@@ -1,0 +1,777 @@
+"""The ``staging`` routes (K4b P20): each verb's answer, its refusals and its right, over a real staging tree.
+
+The services are the process's own (``build_app_services``) over the synthetic config, its staging tree,
+its ``library.db`` (migrated: the deletion journal, the decisions) and its ``app.db`` (the tunnels) on
+``tmp_path``; the provider search is the v1 binding, its clients faked at their build.
+"""
+
+from __future__ import annotations
+
+import errno
+import os
+import sqlite3
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager
+from pathlib import Path
+from typing import Any, Final
+
+import pytest
+from fastapi.testclient import TestClient
+
+import personalscraper.indexer.migrations as _migrations_pkg
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
+from personalscraper.app.decisions import search as search_module
+from personalscraper.app.services import AppServices
+from personalscraper.app.supervisor.model import RunKind, TunnelAction, TunnelJob
+from personalscraper.app.tunnels import facts as facts_module
+from personalscraper.app.tunnels import staging as staging_module
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.read_model import media_id_for
+from personalscraper.conf.models.config import Config
+from personalscraper.conf.sandbox_guard import SandboxGuardError
+from personalscraper.conf.staging import folder_name
+from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.destructive_journal import list_recent
+from personalscraper.ingest.tracker import IngestTracker, tracker_file
+from tests.conftest import LoggedEvents
+
+_CONTROL = frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_SEE_OTHERS})
+_READER = frozenset({Right.ACQUISITION_SEE_OTHERS})
+_HASH = "c" * 40
+
+
+@pytest.fixture
+def test_config(test_config: Config) -> Config:
+    """The synthetic config, its staging directories created and its ``library.db`` migrated.
+
+    Args:
+        test_config: The synthetic config.
+
+    Returns:
+        The same config.
+    """
+    for entry in test_config.staging_dirs:
+        (test_config.paths.staging_dir / folder_name(entry)).mkdir(parents=True, exist_ok=True)
+    library = test_config.indexer.db_path
+    assert library is not None
+    library.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(library))
+    try:
+        apply_migrations(conn, Path(_migrations_pkg.__file__).parent)
+    finally:
+        conn.close()
+    return test_config
+
+
+def _dir(config: Config, file_type: str | None, *, role: str | None = None) -> str:
+    """The folder name of the staging directory of a file type (or of a role).
+
+    Args:
+        config: The config.
+        file_type: The directory's file type.
+        role: Its role, for the ingest's.
+
+    Returns:
+        Its folder name.
+    """
+    entry = next(one for one in config.staging_dirs if one.file_type == file_type and one.role == role)
+    return folder_name(entry)
+
+
+def _folder(config: Config, category: str, name: str) -> tuple[Path, str]:
+    """Drop a medium's folder into the staging, one file in it.
+
+    Args:
+        config: The config.
+        category: Its staging directory's folder name.
+        name: Its folder name.
+
+    Returns:
+        The folder and its ``mediaId``.
+    """
+    folder = config.paths.staging_dir / category / name
+    folder.mkdir(parents=True)
+    (folder / "video.mkv").write_bytes(b"x")
+    return folder, media_id_for(f"{category}/{name}")
+
+
+def _services(client: TestClient) -> AppServices:
+    """The services behind a client.
+
+    Args:
+        client: The client.
+
+    Returns:
+        Its application's services.
+    """
+    return client.app.state.services  # type: ignore[attr-defined,no-any-return]
+
+
+def _tunnel_on(client: TestClient, folder: Path, state: TunnelState) -> Tunnel:
+    """Store a tunnel carrying a folder: blocked on a step error, or running.
+
+    Args:
+        client: The client whose ``app.db`` holds it.
+        folder: Its staging folder.
+        state: ``BLOCKED`` or ``RUNNING``.
+
+    Returns:
+        The tunnel.
+    """
+    tunnel = Tunnel(
+        id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, info_hash=_HASH, staging_path=str(folder)
+    )
+    tunnel.advance(Rung.SCRAPE, 1100)
+    if state is TunnelState.BLOCKED:
+        tunnel.block(BlockReason.STEP_ERROR, {"error": "boom"}, 1200)
+    _services(client).app_store.tunnels.save(tunnel)
+    return tunnel
+
+
+def _client_holding(hashes: set[str]) -> Callable[[Any], AbstractContextManager[Any]]:
+    """A stand-in for the process's shared torrent client: it holds the torrents of *hashes*.
+
+    Args:
+        hashes: The hashes it holds.
+
+    Returns:
+        ``shared_torrent_client``'s shape: the ``torrent`` section in, the client borrowed.
+    """
+
+    class _Client:
+        """The client: it answers the torrents it holds."""
+
+        def get_by_hashes(self, asked: set[str]) -> list[str]:
+            """Answer the torrents asked that it holds.
+
+            Args:
+                asked: The hashes asked.
+
+            Returns:
+                One entry per hash held.
+            """
+            return sorted(asked & hashes)
+
+    @contextmanager
+    def borrow(torrent: Any) -> Iterator[_Client]:
+        """Lend the client.
+
+        Args:
+            torrent: The ``torrent`` section.
+
+        Yields:
+            The client.
+        """
+        yield _Client()
+
+    return borrow
+
+
+def _problem(response: Any) -> tuple[int, str]:
+    """A refusal's status and code.
+
+    Args:
+        response: The answer.
+
+    Returns:
+        ``(status, code)``.
+    """
+    return response.status_code, response.json()["code"]
+
+
+class TestReadStaging:
+    """``readStaging``: the three buckets, each card the contract's ``QueueCard``."""
+
+    def test_a_folder_dropped_by_hand_moves_waiting_at_arrived(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """A folder no tunnel carries is a ``moving`` card with no journey yet, its rungs before « arrivé » skipped."""
+        _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+
+        response = v1_client(rights=_READER).get("/staging/media")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert (body["stuck"], body["settled"]) == ([], [])
+        [card] = body["moving"]
+        assert (card["title"], card["kind"], card["journeyId"], card["droppedByHand"]) == (
+            "Dune (2021)",
+            "movie",
+            None,
+            True,
+        )
+        assert [(stage["rung"], stage["state"]) for stage in card["ladder"]][:5] == [
+            ("requested", "skipped"),
+            ("searched", "skipped"),
+            ("grabbed", "skipped"),
+            ("downloading", "skipped"),
+            ("arrived", "waiting"),
+        ]
+
+    def test_a_blocked_tunnel_is_stuck_with_its_journey(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """A tunnel blocked before its filing is a ``stuck`` card keyed by its journey, its step error named."""
+        client = v1_client(rights=_READER)
+        folder, _ = _folder(test_config, _dir(test_config, "tvshow"), "Dark (2017)")
+        _tunnel_on(client, folder, TunnelState.BLOCKED)
+
+        body = client.get("/staging/media").json()
+
+        [card] = body["stuck"]
+        assert (card["journeyId"], card["kind"], body["moving"]) == ("tunnel-1", "show", [])
+        assert card["requester"]["via"] == "qbittorrent"
+
+    def test_a_step_error_at_the_plex_rung_is_listed(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """A tunnel blocked by a step error at its Plex check is a ``settled`` card, with no ``failedStep``.
+
+        The contract's ``failedStep`` names the pipeline's steps, and ``plex`` is none of them: the
+        card's ladder says the block, and the staging answers (never a 500 for one card).
+        """
+        client = v1_client(rights=_READER)
+        folder, _ = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        tunnel = Tunnel(
+            id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, info_hash=_HASH, staging_path=str(folder)
+        )
+        for at, rung in enumerate((Rung.SCRAPE, Rung.DISPATCH, Rung.PLEX), start=1100):
+            tunnel.advance(rung, at)
+        tunnel.block(BlockReason.STEP_ERROR, {"error": "boom"}, 1200)
+        _services(client).app_store.tunnels.save(tunnel)
+
+        response = client.get("/staging/media")
+
+        assert response.status_code == 200
+        [card] = response.json()["settled"]
+        assert card["journeyId"] == "tunnel-1" and "failedStep" not in card
+
+    def test_a_tunnel_of_an_acquisition_names_it(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """The tunnel's wanted row is the card's ``acquisitionId``; a folder no tunnel links to one names none."""
+        client = v1_client(rights=_READER)
+        folder, _ = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        _folder(test_config, _dir(test_config, "movie"), "Alien (1979)")
+        tunnel = Tunnel(
+            id=TunnelId("tunnel-1"),
+            created_at=1000,
+            updated_at=1000,
+            info_hash=_HASH,
+            wanted_id=7,
+            staging_path=str(folder),
+        )
+        tunnel.advance(Rung.SCRAPE, 1100)
+        _services(client).app_store.tunnels.save(tunnel)
+
+        moving = client.get("/staging/media").json()["moving"]
+
+        assert sorted((card["title"], card["acquisitionId"]) for card in moving) == [
+            ("Alien (1979)", None),
+            ("Dune (2021)", "7"),
+        ]
+
+    def test_without_an_acquisition_right_it_is_forbidden(self, v1_client: Callable[..., TestClient]) -> None:
+        """A role holding neither ``acquisition.request`` nor ``acquisition.see.others``: 403 ``right.missing``."""
+        response = v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/staging/media")
+
+        assert _problem(response) == (403, "right.missing")
+
+
+class TestDestinationsAndCopies:
+    """``readStagingDestinations`` and ``readStagedMediaCopies``."""
+
+    def test_the_destinations_are_the_non_media_directories(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Neither a film's, a show's nor the ingest's directory: the rest, in the configuration's order."""
+        body = v1_client(rights=_READER).get("/staging/destinations").json()
+
+        expected = [
+            {"id": one.id, "name": one.name, "fileType": one.file_type}
+            for one in test_config.staging_dirs
+            if one.role is None and one.file_type not in ("movie", "tvshow")
+        ]
+        assert body == expected and expected
+
+    def test_a_folder_no_tunnel_carries_is_unknown(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """No tunnel names its torrent: ``unknown``, treated as the only copy."""
+        _, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+
+        response = v1_client(rights=_READER).get(f"/staging/media/{media_id}/copies")
+
+        assert (response.status_code, response.json()) == (200, {"case": "unknown"})
+
+    @pytest.mark.parametrize(
+        ("action", "held", "case"),
+        [("copied", True, "keeps_files"), ("moved", True, "only_copy"), ("copied", False, "only_copy")],
+        ids=["copied-held", "moved", "copied-gone"],
+    )
+    def test_the_tracker_and_the_client_say_the_copies(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+        action: str,
+        held: bool,
+        case: str,
+    ) -> None:
+        """Through the process's wiring: ingest's tracker under the data directory, the shared torrent client.
+
+        Copied while the client holds the torrent: ``keeps_files``; moved, or the torrent gone: ``only_copy``.
+        """
+        monkeypatch.setattr(test_config.torrent, "active", "qbittorrent")
+        monkeypatch.setattr(facts_module, "shared_torrent_client", _client_holding({_HASH} if held else set()))
+        IngestTracker(tracker_file(test_config.paths.data_dir)).mark_ingested(_HASH, "Dune", action)
+        client = v1_client(rights=_READER)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        _tunnel_on(client, folder, TunnelState.BLOCKED)
+
+        response = client.get(f"/staging/media/{media_id}/copies")
+
+        assert (response.status_code, response.json()) == (200, {"case": case})
+
+    def test_copies_of_an_unknown_id_is_not_found(self, v1_client: Callable[..., TestClient]) -> None:
+        """No staged folder has the id: 404 ``media.not_found``."""
+        assert _problem(v1_client(rights=_READER).get("/staging/media/0123456789abcdef/copies")) == (
+            404,
+            "media.not_found",
+        )
+
+
+class TestContinue:
+    """``continueStagedMedia``: the tunnel resumed."""
+
+    def test_continue_resumes_the_blocked_tunnel(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """200 ``ok``; the tunnel's block lifted, its start asked."""
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        _tunnel_on(client, folder, TunnelState.BLOCKED)
+
+        response = client.post(f"/staging/media/{media_id}/continue", json={"outcome": "left"})
+
+        assert (response.status_code, response.json()) == (200, {"ok": True})
+        resumed = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
+        assert resumed is not None and resumed.state is not TunnelState.BLOCKED
+
+    @pytest.mark.parametrize(
+        ("ask", "choice_logged"),
+        [(None, False), ({"outcome": "left"}, False), ({"outcome": "resolved", "choice": "Dune: Part One"}, True)],
+        ids=["no-body", "left", "resolved-with-choice"],
+    )
+    def test_every_outcome_resumes_from_the_stopped_rung(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        logged_events: LoggedEvents,
+        ask: dict[str, str] | None,
+        choice_logged: bool,
+    ) -> None:
+        """No body, ``left``, ``resolved``: each resumes the tunnel, never a re-scrape; a picked title is logged.
+
+        No verb applies a title to a staged medium yet: the ``choice`` is logged
+        ``http_v1.staging.choice_not_applied``, never silently dropped.
+        """
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        _tunnel_on(client, folder, TunnelState.BLOCKED)
+
+        with logged_events() as logs:
+            response = client.post(f"/staging/media/{media_id}/continue", json=ask)
+
+        assert (response.status_code, response.json()) == (200, {"ok": True})
+        runs = _services(client).app_store.runs
+        jobs = [request.tunnel_job for request in [*runs.queued(), *runs.running()] if request.kind is RunKind.TUNNEL]
+        assert jobs == [TunnelJob(TunnelAction.RESUME, "tunnel-1")]
+        noted = [one for one in logs if one["event"] == "http_v1.staging.choice_not_applied"]
+        assert [(one["media_id"], one["outcome"]) for one in noted] == (
+            [(media_id, "resolved")] if choice_logged else []
+        )
+
+    def test_continue_of_a_folder_no_tunnel_carries_is_refused(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Nothing to resume: 409 ``staging.not_in_tunnel``."""
+        _, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+
+        response = v1_client(rights=_CONTROL).post(f"/staging/media/{media_id}/continue")
+
+        assert _problem(response) == (409, "staging.not_in_tunnel")
+
+    def test_continue_of_an_unknown_id_is_not_found(self, v1_client: Callable[..., TestClient]) -> None:
+        """No staged folder has the id: 404 ``media.not_found``."""
+        response = v1_client(rights=_CONTROL).post("/staging/media/0123456789abcdef/continue")
+
+        assert _problem(response) == (404, "media.not_found")
+
+    def test_continue_without_pipeline_control_is_forbidden(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """A reader: 403 ``right.missing`` naming ``pipeline.control``."""
+        _, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+
+        response = v1_client(rights=_READER).post(f"/staging/media/{media_id}/continue")
+
+        assert _problem(response) == (403, "right.missing")
+        assert response.json()["params"] == {"rights": ["pipeline.control"]}
+
+
+class TestDiscardAndDelete:
+    """``discardStagedMedia`` (the quarantine) and ``deleteStagedMedia`` (the real deletion), journaled."""
+
+    def test_discard_moves_to_the_quarantine_and_journals(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """200 with ``quarantine_path`` spelt as the contract spells it; the folder is there, the move journaled."""
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+
+        response = v1_client(rights=_CONTROL).post(f"/staging/media/{media_id}/discard")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert (body["ok"], body["journaled"]) == (True, True)
+        assert not folder.exists() and (Path(body["quarantine_path"]) / "video.mkv").is_file()
+
+    def test_discard_while_its_tunnel_runs_is_refused(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """409 ``library.locked``: a worker carries the folder, nothing moves."""
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        _tunnel_on(client, folder, TunnelState.RUNNING)
+
+        response = client.post(f"/staging/media/{media_id}/discard")
+
+        assert _problem(response) == (409, "library.locked")
+        assert folder.is_dir()
+
+    def test_delete_journals_and_removes(self, v1_client: Callable[..., TestClient], test_config: Config) -> None:
+        """200 ``journaled``; the folder is gone, the deletion in the journal."""
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+
+        response = v1_client(rights=_CONTROL).delete(f"/staging/media/{media_id}")
+
+        assert (response.status_code, response.json()) == (200, {"ok": True, "journaled": True})
+        assert not folder.exists()
+        assert test_config.indexer.db_path is not None
+        assert [row["path"] for row in list_recent(test_config.indexer.db_path)] == [str(folder)]
+
+    def test_delete_is_refused_on_the_staging_role(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """The read-only instance (the staging clone): 403 ``instance.forbidden_write``, even to an Admin."""
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        ceiling = InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True)
+
+        response = v1_client(role="admin", ceiling=ceiling).delete(f"/staging/media/{media_id}")
+
+        assert _problem(response) == (403, "instance.forbidden_write")
+        assert (folder / "video.mkv").is_file()
+
+    def test_delete_of_an_unknown_id_is_not_found(self, v1_client: Callable[..., TestClient]) -> None:
+        """No staged folder has the id: 404 ``media.not_found``."""
+        assert _problem(v1_client(rights=_CONTROL).delete("/staging/media/0123456789abcdef")) == (
+            404,
+            "media.not_found",
+        )
+
+
+class TestReclassify:
+    """``reclassifyStagedMedia`` and its inverse ``restoreReclassifiedMedia``."""
+
+    def test_reclassify_then_restore_round_trip(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Filed into the e-books, then put back where it came from."""
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Book")
+        ebooks = next(one for one in test_config.staging_dirs if one.file_type == "ebook")
+
+        filed = client.post(f"/staging/media/{media_id}/reclassify", json={"destination": ebooks.name})
+
+        assert (filed.status_code, filed.json()) == (200, {"ok": True, "destination": ebooks.name})
+        assert not folder.exists()
+        restored = client.delete(f"/staging/media/{media_id_for(f'{folder_name(ebooks)}/Book')}/reclassify")
+        assert (restored.status_code, restored.json()) == (200, {"ok": True})
+        assert (folder / "video.mkv").is_file()
+
+    def test_an_unknown_destination_is_invalid(self, v1_client: Callable[..., TestClient], test_config: Config) -> None:
+        """400 ``request.invalid`` naming ``destination``; nothing moved."""
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Book")
+
+        response = v1_client(rights=_CONTROL).post(f"/staging/media/{media_id}/reclassify", json={"destination": "x"})
+
+        assert _problem(response) == (400, "request.invalid")
+        assert response.json()["params"] == {"fields": ["destination"]}
+        assert folder.is_dir()
+
+    def test_a_taken_place_is_refused(self, v1_client: Callable[..., TestClient], test_config: Config) -> None:
+        """A folder of that name already in the destination: 409 ``staging.place_taken``."""
+        ebooks = next(one for one in test_config.staging_dirs if one.file_type == "ebook")
+        _folder(test_config, folder_name(ebooks), "Book")
+        _, media_id = _folder(test_config, _dir(test_config, "movie"), "Book")
+
+        response = v1_client(rights=_CONTROL).post(
+            f"/staging/media/{media_id}/reclassify", json={"destination": ebooks.name}
+        )
+
+        assert _problem(response) == (409, "staging.place_taken")
+
+    def test_reclassify_under_a_blocked_tunnel_is_in_tunnel(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """A tunnel carries the folder but does not run: 409 ``staging.in_tunnel``, never ``library.locked``."""
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Book")
+        _tunnel_on(client, folder, TunnelState.BLOCKED)
+        ebooks = next(one for one in test_config.staging_dirs if one.file_type == "ebook")
+
+        response = client.post(f"/staging/media/{media_id}/reclassify", json={"destination": ebooks.name})
+
+        assert _problem(response) == (409, "staging.in_tunnel")
+        assert (folder / "video.mkv").is_file()
+
+    def test_reclassify_under_a_running_tunnel_is_locked(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """A worker carries the folder: 409 ``library.locked``; nothing moves."""
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Book")
+        _tunnel_on(client, folder, TunnelState.RUNNING)
+        ebooks = next(one for one in test_config.staging_dirs if one.file_type == "ebook")
+
+        response = client.post(f"/staging/media/{media_id}/reclassify", json={"destination": ebooks.name})
+
+        assert _problem(response) == (409, "library.locked")
+        assert (folder / "video.mkv").is_file()
+
+    def test_restore_of_a_medium_never_reclassified_is_refused(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Nowhere to put it back: 409 ``staging.not_reclassified``."""
+        _, media_id = _folder(test_config, _dir(test_config, "movie"), "Book")
+
+        response = v1_client(rights=_CONTROL).delete(f"/staging/media/{media_id}/reclassify")
+
+        assert _problem(response) == (409, "staging.not_reclassified")
+
+
+#: The six writes, each ``(method, path under the medium, body)``.
+_WRITES: Final = (
+    ("POST", "/continue", None),
+    ("POST", "/discard", None),
+    ("POST", "/enqueue", None),
+    ("DELETE", "", None),
+    ("POST", "/reclassify", {"destination": "ebooks"}),
+    ("DELETE", "/reclassify", None),
+)
+
+#: The three reads, each ``(path, whether it names a medium)``.
+_READS: Final = (("/staging/media", False), ("/staging/destinations", False), ("/copies", True))
+
+
+class TestRights:
+    """Each verb's right, checked before it reaches the disk: a write needs ``pipeline.control``."""
+
+    @pytest.mark.parametrize(("method", "suffix", "body"), _WRITES)
+    def test_a_write_without_pipeline_control_is_forbidden(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        method: str,
+        suffix: str,
+        body: dict[str, str] | None,
+    ) -> None:
+        """A reader: 403 ``right.missing`` naming ``pipeline.control``; the folder intact."""
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+
+        response = v1_client(rights=_READER).request(method, f"/staging/media/{media_id}{suffix}", json=body)
+
+        assert _problem(response) == (403, "right.missing")
+        assert response.json()["params"] == {"rights": ["pipeline.control"]}
+        assert (folder / "video.mkv").is_file()
+
+    @pytest.mark.parametrize(("method", "suffix", "body"), _WRITES)
+    def test_a_write_on_the_staging_instance_is_forbidden(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        method: str,
+        suffix: str,
+        body: dict[str, str] | None,
+    ) -> None:
+        """The read-only instance (the staging clone): 403 ``instance.forbidden_write`` even to an Admin."""
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        ceiling = InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True)
+
+        response = v1_client(role="admin", ceiling=ceiling).request(
+            method, f"/staging/media/{media_id}{suffix}", json=body
+        )
+
+        assert _problem(response) == (403, "instance.forbidden_write")
+        assert (folder / "video.mkv").is_file()
+
+    @pytest.mark.parametrize(("path", "of_a_medium"), _READS)
+    def test_a_read_without_an_acquisition_right_is_forbidden(
+        self, v1_client: Callable[..., TestClient], test_config: Config, path: str, of_a_medium: bool
+    ) -> None:
+        """Neither ``acquisition.request`` nor ``acquisition.see.others``: 403 ``right.missing``."""
+        _, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        address = f"/staging/media/{media_id}{path}" if of_a_medium else path
+
+        response = v1_client(rights=frozenset({Right.LIBRARY_READ})).get(address)
+
+        assert _problem(response) == (403, "right.missing")
+
+
+class TestRefusalsOfTheDisk:
+    """The refusals a verb meets on the disk and the journal, each under its own code; nothing destroyed."""
+
+    def test_a_write_outside_the_sandbox_is_forbidden(
+        self, v1_client: Callable[..., TestClient], test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The sandbox's guard refuses the quarantine: 403 ``instance.forbidden_write``, the folder intact."""
+
+        def outside(config: Config, *paths: Path) -> None:
+            """Refuse every path, as a sandbox whose roots hold none of them does.
+
+            Args:
+                config: The config.
+                *paths: The paths the verb would write.
+
+            Raises:
+                SandboxGuardError: Always.
+            """
+            raise SandboxGuardError("outside the sandbox's roots")
+
+        monkeypatch.setattr(staging_module, "assert_all_within_sandbox", outside)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+
+        response = v1_client(rights=_CONTROL).post(f"/staging/media/{media_id}/discard")
+
+        assert _problem(response) == (403, "instance.forbidden_write")
+        assert (folder / "video.mkv").is_file()
+
+    def test_a_deletion_with_no_journal_is_unavailable(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """``library.db`` gone: 503 ``library.unavailable``; nothing is destroyed without its trace."""
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        assert test_config.indexer.db_path is not None
+        test_config.indexer.db_path.unlink()
+
+        response = v1_client(rights=_CONTROL).delete(f"/staging/media/{media_id}")
+
+        assert _problem(response) == (503, "library.unavailable")
+        assert (folder / "video.mkv").is_file()
+
+    def test_a_move_the_disk_refuses_is_internal(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+        logged_events: LoggedEvents,
+    ) -> None:
+        """The rename refused (not across filesystems): 500 ``internal``, logged, the folder intact where it was."""
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        rename = os.rename
+
+        def refused(source: Any, target: Any) -> None:
+            """Refuse the folder's rename; let every other one through.
+
+            Args:
+                source: What is renamed.
+                target: Its new name.
+
+            Raises:
+                PermissionError: For the staged folder.
+            """
+            if Path(source) == folder:
+                raise PermissionError(errno.EACCES, "denied")
+            rename(source, target)
+
+        monkeypatch.setattr(staging_module.os, "rename", refused)
+        client = v1_client(rights=_CONTROL)
+
+        with logged_events() as logs:
+            response = client.post(f"/staging/media/{media_id}/discard")
+
+        assert _problem(response) == (500, "internal")
+        assert "http_v1.staging.move_failed" in [one["event"] for one in logs]
+        assert (folder / "video.mkv").is_file()
+
+
+class _Down:
+    """Both TV providers' client, every search failing (and the film's, unused)."""
+
+    def search_series(self, query: str, year: int | None) -> Sequence[Any]:
+        """Fail.
+
+        Args:
+            query: The title.
+            year: The year.
+
+        Raises:
+            ConnectionError: Always.
+        """
+        raise ConnectionError("tvdb down")
+
+    def search_tv(self, query: str, year: int | None) -> Sequence[Any]:
+        """Fail.
+
+        Args:
+            query: The title.
+            year: The year.
+
+        Raises:
+            ConnectionError: Always.
+        """
+        raise ConnectionError("tmdb down")
+
+
+class TestEnqueue:
+    """``enqueueForResolution``: a pending decision filed, seeded by the v1 search binding."""
+
+    def test_a_show_with_both_providers_down_is_filed_unseeded(
+        self, v1_client: Callable[..., TestClient], test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Row 99: both TV providers failing is « nobody answered », never a seeded empty deck."""
+        monkeypatch.setattr(search_module, "build_provider_clients", lambda config, settings: (_Down(), _Down()))
+        _, media_id = _folder(test_config, _dir(test_config, "tvshow"), "Dark (2017)")
+
+        response = v1_client(rights=_CONTROL).post(f"/staging/media/{media_id}/enqueue")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert (body["mediaKind"], body["title"], body["candidatesCount"]) == ("tvshow", "Dark", 0)
+        assert body["candidatesSeeded"] is False and body["decisionId"] is not None
+
+    def test_a_terminal_item_is_not_enqueueable(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """An ingest folder: 409 ``staging.not_enqueueable``."""
+        _, media_id = _folder(test_config, _dir(test_config, None, role="ingest"), "Release.2021")
+
+        response = v1_client(rights=_CONTROL).post(f"/staging/media/{media_id}/enqueue")
+
+        assert _problem(response) == (409, "staging.not_enqueueable")
+
+    def test_an_unsorted_item_needs_its_kind(self, v1_client: Callable[..., TestClient], test_config: Config) -> None:
+        """An ``other`` item with no kind named: 400 ``request.invalid`` naming ``mediaKind``."""
+        _, media_id = _folder(test_config, _dir(test_config, "other"), "Something")
+
+        response = v1_client(rights=_CONTROL).post(f"/staging/media/{media_id}/enqueue", json={})
+
+        assert _problem(response) == (400, "request.invalid")
+        assert response.json()["params"] == {"fields": ["mediaKind"]}
+
+    def test_enqueue_of_an_unknown_id_is_not_found(self, v1_client: Callable[..., TestClient]) -> None:
+        """No staged folder has the id: 404 ``media.not_found``."""
+        response = v1_client(rights=_CONTROL).post("/staging/media/0123456789abcdef/enqueue")
+
+        assert _problem(response) == (404, "media.not_found")

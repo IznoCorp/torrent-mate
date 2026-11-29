@@ -463,6 +463,17 @@ def test_the_staging_tree_lists_each_media_folder(config: Config) -> None:
     assert folders == {str(movie): TunnelKind.MOVIE, str(show): None, str(unsorted): None}
 
 
+def test_the_staging_tree_says_a_show_s_folder_is_a_series(config: Config) -> None:
+    """A folder of a show's directory is a series (episode or season unknown); a film's and the ingest's are not."""
+    movie = _stage(config, "001-MOVIES", "Inception (2010)")
+    show = _stage(config, "002-TVSHOWS", "Silo")
+    unsorted = _stage(config, "097-TEMP", "Some.Release.1080p")
+
+    series = {folder.path: folder.series for folder in StagingTree(config).staged_folders()}
+
+    assert series == {str(movie): False, str(show): True, str(unsorted): False}
+
+
 def test_the_staging_tree_leaves_out_what_is_not_a_medium(config: Config) -> None:
     """A loose file, an empty folder, a hidden one, a parked category's folder: none is a medium on its way."""
     (config.paths.staging_dir / "001-MOVIES").mkdir(parents=True)

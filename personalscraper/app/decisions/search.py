@@ -17,12 +17,14 @@ failure. Each caller decides what that means:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING
 
 from personalscraper.logger import get_logger
 from personalscraper.scraper.decision_candidate import DecisionCandidate
-from personalscraper.scraper.search_ranking import gather_tv_candidates, rank_search_results
+from personalscraper.scraper.search_ranking import TvProvidersFailed, gather_tv_candidates, rank_search_results
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
@@ -113,6 +115,8 @@ def search_candidates(
     media_kind: str,
     title: str,
     year: int | None,
+    *,
+    raise_when_all_fail: bool = False,
 ) -> list[DecisionCandidate]:
     """Return scored provider candidates for a title/year, by media kind.
 
@@ -129,13 +133,17 @@ def search_candidates(
         title: Search title (the operator-editable guess, not necessarily the
             folder-derived one).
         year: Optional release/first-air year to disambiguate.
+        raise_when_all_fail: When ``True``, a show search both TV providers fail is a
+            :class:`ProviderSearchError` instead of an empty list (v1's binding,
+            :func:`v1_candidate_search`); ``False`` keeps v0's degrade-to-empty.
 
     Returns:
         A list of scored :class:`DecisionCandidate` objects (possibly empty when
         the providers genuinely return no match).
 
     Raises:
-        ProviderSearchError: On client-build failure or a provider search error.
+        ProviderSearchError: On client-build failure or a provider search error,
+            or both TV providers failing under ``raise_when_all_fail``.
     """
     tmdb_client, tvdb_client = build_provider_clients(config, settings)
     now_year = datetime.now(tz=UTC).year
@@ -152,10 +160,36 @@ def search_candidates(
         ranked = rank_search_results(title, rows, kind="movie", now_year=now_year, query_year=year)
     else:
         try:
-            rows = gather_tv_candidates(tvdb_client, tmdb_client, title, year=year)
+            rows = gather_tv_candidates(
+                tvdb_client, tmdb_client, title, year=year, raise_when_all_fail=raise_when_all_fail
+            )
+        except TvProvidersFailed as exc:
+            logger.error("decisions_search_tvshow_unreachable", title=title)
+            raise ProviderSearchError("No TV provider answered") from exc
         except Exception as exc:
             logger.error("decisions_search_tvshow_failed", error=str(exc))
             raise ProviderSearchError(f"Provider search failed: {exc}") from exc
         ranked = rank_search_results(title, rows, kind="tv", now_year=now_year, query_year=year)
 
     return [_to_candidate(item) for item in ranked[:_DECK_CANDIDATE_LIMIT]]
+
+
+#: A candidate search bound to its configuration: ``(media_kind, title, year)`` → the scored candidates.
+type BoundSearch = Callable[[str, str, int | None], list[DecisionCandidate]]
+
+
+def v1_candidate_search(config: Config, settings: Settings) -> BoundSearch:
+    """Bind the candidate search for v1's ``enqueueForResolution``: an unreachable provider is never « no match ».
+
+    Both TV providers failing raises, as v1's acquisition search does
+    (``app/acquisition/search.py``), so the enqueue files its decision with
+    ``candidatesSeeded`` false instead of a seeded decision with no candidate.
+
+    Args:
+        config: The typed JSON5 configuration.
+        settings: The Pydantic env-var settings.
+
+    Returns:
+        ``(media_kind, title, year)`` → the scored candidates; raises :class:`ProviderSearchError`.
+    """
+    return partial(search_candidates, config, settings, raise_when_all_fail=True)

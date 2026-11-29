@@ -56,6 +56,7 @@ __all__ = [
     "DestructionJournal",
     "Discarded",
     "Enqueued",
+    "InTunnel",
     "JournalUnavailable",
     "KindRequired",
     "LibraryJournal",
@@ -115,6 +116,14 @@ class NotEnqueueable(StagedMediumNotFound):
 
 class NotInTunnel(LookupError):
     """No tunnel on its way carries the medium: there is nothing to resume."""
+
+
+class InTunnel(IllegalMove):
+    """A tunnel that does not run carries the medium (queued or blocked): it is not filed by hand under it.
+
+    An ``IllegalMove`` that is not a lock: the route answers it ``staging.in_tunnel``, and a running
+    tunnel's ``IllegalMove`` ``library.locked``.
+    """
 
 
 class NotReclassified(LookupError):
@@ -508,7 +517,8 @@ class StagedMedia:
             StagedMediumNotFound: No staged folder has that id.
             UnknownDestination: No listed directory has that label.
             PlaceTaken: The directory holds a folder of that name, or the medium is already there.
-            IllegalMove: A tunnel on its way carries it.
+            IllegalMove: The tunnel carrying it runs.
+            InTunnel: A tunnel queued or blocked carries it.
             OutsideSandbox: In a sandbox, the folder or the destination is outside its roots.
             StagingMoveFailed: The move failed: its record is dropped unless the whole copy reached the target.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
@@ -517,8 +527,13 @@ class StagedMedia:
         entry = next((one for one in self._destination_entries() if one.name == destination), None)
         if entry is None:
             raise UnknownDestination(f"no staging destination {destination!r}")
-        if self._carrying(staged.folder) is not None:
-            raise IllegalMove(f"reclassification of staged medium {media_id} refused: a tunnel carries it")
+        carrying = self._carrying(staged.folder)
+        if carrying is not None and carrying.state is TunnelState.RUNNING:
+            raise IllegalMove(f"reclassification of staged medium {media_id} refused: its tunnel runs")
+        if carrying is not None:
+            raise InTunnel(
+                f"reclassification of staged medium {media_id} refused: a {carrying.state} tunnel carries it"
+            )
         target = staging_path(self._config, entry) / staged.folder.name
         if target.exists():
             raise PlaceTaken(f"{folder_name(entry)} already holds a folder of that name")

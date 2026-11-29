@@ -39,6 +39,7 @@ from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.model import Lane, RunTrigger
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
 from personalscraper.app.tunnels.read_model import StagedFolder, StagedFolderFacts, staging_media_id
+from personalscraper.core.media_types import FileType
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -432,7 +433,8 @@ class StagingTree:
         """Read every medium's folder in the staging.
 
         Returns:
-            Them, category by category, by name; none when the staging is unreadable.
+            Them, category by category, by name, a film's kind and a show's « series » said by its
+            directory; none when the staging is unreadable.
         """
         from personalscraper.conf.staging import staging_path  # noqa: PLC0415
         from personalscraper.text_utils import JUNK_FILE_NAMES  # noqa: PLC0415
@@ -446,11 +448,12 @@ class StagingTree:
                 children = sorted(child for child in category.iterdir() if child.is_dir())
             except OSError:
                 continue
-            kind = TunnelKind.MOVIE if entry.file_type == "movie" else None
+            kind = TunnelKind.MOVIE if entry.file_type == FileType.MOVIE.value else None
+            series = entry.file_type == FileType.TVSHOW.value
             for child in children:
                 if child.name.startswith(".") or not _holds_content(child, JUNK_FILE_NAMES):
                     continue
-                folders.append(StagedFolder(str(child), kind=kind))
+                folders.append(StagedFolder(str(child), kind=kind, series=series))
         return folders
 
 

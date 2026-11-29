@@ -8,7 +8,7 @@ interface REQUIRES — against `contract/openapi.generated.json`, which
 the two cannot separate. Edit the contract or v1, not this file.
 
 **ITS ROW COUNT IS THE MEASURE OF THE BACKEND'S END**: v1 is done when sections 1, 2,
-2b, 2c and 4 read « None. » (section 3 is a demand on the contract's fields, which v1
+2b, 2c, 4 and 5 read « None. » (section 3 is a demand on the contract's fields, which v1
 answers as declared). The v0 register, `docs/reference/frontend-backend-demands.md`,
 compares the same contract against today's backend; this one does not replace it.
 
@@ -26,13 +26,14 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | | |
 | --- | ---: |
 | operations the interface requires | 112 |
-| operations v1 serves | 57 |
-| required and not served | 55 |
+| operations v1 serves | 66 |
+| required and not served | 46 |
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
 | fields carried pre-formatted | 15 |
 | v1 serves and the interface does not declare | 0 |
+| served, a value v1 cannot give yet | 4 |
 
 ---
 
@@ -41,8 +42,6 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | operation | operationId | what it is for |
 | --- | --- | --- |
 | `DELETE /api/v1/acquisition/downloads/{infoHash}` | `removeDownload` | Remove one entry from the download client, its files deleted or kept |
-| `DELETE /api/v1/staging/media/{mediaId}` | `deleteStagedMedia` | Delete a staged folder from the disk |
-| `DELETE /api/v1/staging/media/{mediaId}/reclassify` | `restoreReclassifiedMedia` | Put a reclassified folder back in the staging area |
 | `DELETE /api/v1/torrents/{infoHash}/cross-seed/exclusions` | `undoCrossSeedExclusion` | Lift an exclusion, of one pair or of a whole title |
 | `GET /api/v1/acquisition/downloads` | `readDownloads` | Every entry the download client holds, one per tracker it is active on |
 | `GET /api/v1/acquisition/journeys/{journeyId}` | `readJourney` | One medium's ladder, rung by rung |
@@ -64,9 +63,6 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `GET /api/v1/notifications/preferences` | `readNotificationPreferences` | The signed-in account's notification switches, one per type it may receive |
 | `GET /api/v1/pipeline/history` | `readPipelineHistory` | The recent runs, a page at a time, and whether the list can be trusted |
 | `GET /api/v1/pipeline/history/{runUid}` | `readRun` | One passage: what triggered it, how it ended, its steps with their counts and their reasons, and its raw output |
-| `GET /api/v1/staging/destinations` | `readStagingDestinations` | Where the sort files what is not a medium |
-| `GET /api/v1/staging/media` | `readStaging` | What is in the staging area, by bucket |
-| `GET /api/v1/staging/media/{mediaId}/copies` | `readStagedMediaCopies` | Whether a staged folder is the only copy of its files — POSED in the maquette (RULINGS 22); the backend reads the torrent's presence in qBittorrent at the gesture |
 | `GET /api/v1/system/dependencies` | `readDependencies` | The external dependencies, and whether each answers |
 | `GET /api/v1/system/errors` | `readErrors` | How many errors, out of how many runs, and the latest |
 | `GET /api/v1/system/services` | `readServices` | The services, and whether each answers |
@@ -83,10 +79,6 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `POST /api/v1/decisions/{decisionId}/unresolve` | `unresolveDecision` | Undo a resolve: the decision waits again, with the candidates it offered |
 | `POST /api/v1/maintenance/actions/{actionId}/run` | `runMaintenanceAction` | Run one maintenance action |
 | `POST /api/v1/notifications/devices` | `registerPushDevice` | Register this device's push token for the signed-in account (K5) |
-| `POST /api/v1/staging/media/{mediaId}/continue` | `continueStagedMedia` | Send a staged item back through the pipeline |
-| `POST /api/v1/staging/media/{mediaId}/discard` | `discardStagedMedia` | Quarantine a staged folder |
-| `POST /api/v1/staging/media/{mediaId}/enqueue` | `enqueueForResolution` | Send a staged medium to arbitration: a pending decision, with the candidates a provider search found |
-| `POST /api/v1/staging/media/{mediaId}/reclassify` | `reclassifyStagedMedia` | File a folder that is not a medium where the sort files its kind |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/search` | `searchCrossSeed` | Search a cross-seed for one torrent, on one tracker or on every eligible one |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/cut` | `cutCrossSeed` | Cut one torrent's cross-seed on one tracker |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload` | `uploadCrossSeed` | Create a torrent from one origin's files and publish it on one tracker |
@@ -137,3 +129,15 @@ v1 is written from the contract, so a row here is a defect: the contract declare
 v1 drops it.
 
 None.
+
+## 5. Operations v1 serves with a value it cannot give yet
+
+WRITTEN BY HAND in `scripts/compare-contracts.py` (`V1_VALUE_GAPS`), emitted verbatim: both
+documents declare these fields, so no diff sees them; only the value differs.
+
+| operation | field | what v1 serves | why |
+| --- | --- | --- | --- |
+| `GET /api/v1/staging/media` (`readStaging`) | `QueueCard.acquisitionId` | `null` for a staged folder no tunnel carries yet, even when an acquisition asked for it | the staging's folders carry no wanted row: the link from a torrent to its acquisition is row 100 |
+| `GET /api/v1/staging/media` (`readStaging`) | `QueueCard.kind` | `show` for a card whose kind nothing says (a folder of the ingest's or the `other` directory with no acquisition behind it), logged `http_v1.cards.kind_unknown` | `kind` is required and is `movie` or `show`: the contract has no member for an unknown kind (row 106) |
+| `GET /api/v1/staging/media` (`readStaging`) | `QueueCard.poster`, `QueueCard.withoutPoster` | `null` and `true` on every card | the card read model knows no poster |
+| `POST /api/v1/staging/media/{mediaId}/continue` (`continueStagedMedia`) | request `choice` | every outcome resumes the tunnel; a picked title is logged `http_v1.staging.choice_not_applied`, not applied | no verb applies a picked title to a staged medium yet |
