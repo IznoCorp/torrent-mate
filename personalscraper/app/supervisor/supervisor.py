@@ -323,8 +323,8 @@ class Supervisor:
             launcher: Starts the workers.
             watcher: The watcher half; ``None`` when there is no torrent client (admission alone).
             watcher_service: The decision engine; :class:`WatcherService` over ``config.watch`` when ``None``.
-            arrivals: The arrival watch, ticked instead of the watcher when the tunnels are on; ``None``
-                keeps the batch path whatever the configuration.
+            arrivals: The arrival watch, ticked in place of the watcher's batch trigger when the tunnels
+                are on; ``None`` keeps the batch path whatever the configuration.
             torrent_client: The client the arrival watch reads; ``None`` when there is none.
             clock: The epoch clock.
             pid: This process's id, the lease's holder; ``os.getpid()`` when ``None``.

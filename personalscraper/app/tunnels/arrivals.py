@@ -14,8 +14,9 @@ read only while nothing may be moving one (no tunnel worker, no ``pipeline.lock`
 has just moved is not on its tunnel's row yet, and must not be taken for a dropped one.
 
 The supervisor ticks it every ``watch.poll_interval_s`` under ``watch.enabled`` and
-``watcher.paused`` when ``pipeline.tunnels.enabled`` (instead of the batch watcher's cycle), and once
-at once for a run asked while the tunnels are on (O-7 A: the run is the sweep).
+``watcher.paused`` when ``pipeline.tunnels.enabled``, in place of the batch watcher's trigger only (its
+cycle still cross-seeds and publishes), and once at once for a run asked while the tunnels are on
+(O-7 A: the run is the sweep).
 """
 
 from __future__ import annotations
