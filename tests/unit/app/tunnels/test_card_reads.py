@@ -1102,3 +1102,28 @@ def test_a_staged_folder_its_tunnel_carries_under_another_spelling_is_one_card(
     moving = reads.staging(_actor(OWNER, Right.ACQUISITION_SEE_OTHERS)).moving
 
     assert sorted(card.journey_id or "folder" for card in moving) == ["t-nfc", "t-relative"]
+
+
+def test_every_card_its_acquisition_names_carries_its_wanted_row(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
+) -> None:
+    """A tunnel's card, an acquisition's before its tunnel, a staged folder's: each carries its wanted row."""
+    acquisitions.add(_acquisition(1, ALICE))
+    acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="b" * 40))
+    acquisitions.add(_acquisition(3, ALICE, episode=7, grabbed_hash="e" * 40))
+    repository.save(_tunnel("t-1"))
+    folders.held.append(StagedFolder(f"{STAGING_ROOT}/001-TV Shows/Silo E7", info_hash="e" * 40, wanted_id=3))
+
+    queue = reads.queue(_actor(ALICE))
+    staged = _only([card for card in reads.staging(_actor(ALICE)).moving if card.journey_id is None])
+
+    assert _only(queue.arrivals).wanted_id == 1
+    assert _only([card for card in queue.in_flight if card.episode == 6]).wanted_id == 2
+    assert staged.wanted_id == 3
+
+
+def test_a_direct_add_s_card_names_no_wanted_row(reads: CardReads, repository: TunnelRepository) -> None:
+    """No acquisition asked for a direct add: its card carries no wanted row."""
+    repository.save(_tunnel("t-direct", wanted_id=None, info_hash="d" * 40))
+
+    assert _only(reads.queue(_actor(OWNER)).arrivals).wanted_id is None

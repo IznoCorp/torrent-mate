@@ -5,7 +5,8 @@ Written from the contract's ``QueueCard``, ``JourneyStage``, ``LiftedBlock``, ``
 model holds facts the contract shapes; three places say more than the read model holds, and the
 mapping is deliberate:
 
-* ``acquisitionId`` is ``null``: the read model's card does not carry its wanted row (row 100);
+* ``acquisitionId`` is the card's wanted row, ``null`` for a direct add, a folder dropped by hand,
+  and a staged folder no tunnel links to its torrent yet (the folders carry no wanted row, row 100);
 * ``kind`` is required, ``movie`` or ``show``: a card whose kind the read model does not know (a
   folder of a show's or of the ingest's directory) is a ``show``, the kind of every staged folder
   but a film's;
@@ -258,7 +259,7 @@ class QueueCardModel(ContractModel):
 
     Attributes:
         journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.
-        acquisition_id: The wanted row's opaque id; ``None`` (the read model's card does not carry it).
+        acquisition_id: The wanted row's opaque id; ``None`` where the card names none.
         title: The medium's title, else the release's name.
         secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim
             (D-L08-5), and a server sends facts.
@@ -313,7 +314,7 @@ class QueueCardModel(ContractModel):
         """
         values: dict[str, Any] = {
             "journey_id": card.journey_id,
-            "acquisition_id": None,
+            "acquisition_id": None if card.wanted_id is None else str(card.wanted_id),
             "title": card.title,
             "kind": "movie" if card.kind is TunnelKind.MOVIE else "show",
             "without_poster": True,

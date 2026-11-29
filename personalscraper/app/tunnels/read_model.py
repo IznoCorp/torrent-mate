@@ -333,6 +333,8 @@ class Card:
         dropped_by_hand: The folder was put in the staging by hand.
         closure: The tunnel's closure, until the reader saw it.
         media_id: Its staging id, while it has a staging folder.
+        wanted_id: The acquisition it stands for (its wanted row); ``None`` for a direct add or a
+            folder dropped by hand, and for a staged folder no tunnel links to its torrent yet.
     """
 
     journey_id: TunnelId | None
@@ -352,6 +354,7 @@ class Card:
     dropped_by_hand: bool = False
     closure: Closure | None = None
     media_id: str | None = None
+    wanted_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -841,6 +844,7 @@ class CardReads:
             dropped_by_hand=dropped,
             closure=closure,
             media_id=self._media_id(tunnel.staging_path),
+            wanted_id=tunnel.wanted_id,
         )
 
     def _folder_card(self, folder: StagedFolder) -> Card:
@@ -886,6 +890,7 @@ class CardReads:
             release=acquisition.release_name if acquisition is not None else None,
             dropped_by_hand=folder.info_hash is None and acquisition is None,
             media_id=self._media_id(folder.path),
+            wanted_id=folder.wanted_id,
         )
 
     @staticmethod
@@ -1014,6 +1019,7 @@ class CardReads:
             episode=acquisition.episode,
             absorbed_by=absorbed_by,
             release=acquisition.release_name,
+            wanted_id=acquisition.wanted_id,
         )
 
     @staticmethod

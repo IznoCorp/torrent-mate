@@ -199,6 +199,31 @@ class TestReadStaging:
         [card] = response.json()["settled"]
         assert card["journeyId"] == "tunnel-1" and "failedStep" not in card
 
+    def test_a_tunnel_of_an_acquisition_names_it(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """The tunnel's wanted row is the card's ``acquisitionId``; a folder no tunnel links to one names none."""
+        client = v1_client(rights=_READER)
+        folder, _ = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        _folder(test_config, _dir(test_config, "movie"), "Alien (1979)")
+        tunnel = Tunnel(
+            id=TunnelId("tunnel-1"),
+            created_at=1000,
+            updated_at=1000,
+            info_hash=_HASH,
+            wanted_id=7,
+            staging_path=str(folder),
+        )
+        tunnel.advance(Rung.SCRAPE, 1100)
+        _services(client).app_store.tunnels.save(tunnel)
+
+        moving = client.get("/staging/media").json()["moving"]
+
+        assert sorted((card["title"], card["acquisitionId"]) for card in moving) == [
+            ("Alien (1979)", None),
+            ("Dune (2021)", "7"),
+        ]
+
     def test_without_an_acquisition_right_it_is_forbidden(self, v1_client: Callable[..., TestClient]) -> None:
         """A role holding neither ``acquisition.request`` nor ``acquisition.see.others``: 403 ``right.missing``."""
         response = v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/staging/media")

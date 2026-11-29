@@ -154,3 +154,10 @@ def test_a_card_the_contract_cannot_spell_leaves_the_others_served(monkeypatch: 
     body = StagingBucketsModel.from_buckets(buckets)
 
     assert [card.title for card in body.stuck] == ["Dark"]
+
+
+def test_a_card_names_its_acquisition_by_its_wanted_row() -> None:
+    """The wanted row is the card's ``acquisitionId``, opaque on the wire."""
+    body = QueueCardModel.from_card(_card(wanted_id=7)).model_dump(by_alias=True)
+
+    assert body["acquisitionId"] == "7"
