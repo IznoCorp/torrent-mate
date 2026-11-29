@@ -47,8 +47,13 @@ from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, scoped, triage_s
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.model import Lane, RunTrigger
 from personalscraper.app.tunnels.blocks import volume_of
-from personalscraper.app.tunnels.model import ClosureReason, Tunnel, TunnelId, TunnelKind, TunnelState
-from personalscraper.app.tunnels.read_model import StagedFolder, StagedFolderFacts, staging_media_id
+from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.read_model import (
+    StagedFolder,
+    StagedFolderFacts,
+    staging_media_id,
+    superseded_holds,
+)
 from personalscraper.core.media_types import FileType
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.logger import get_logger
@@ -375,21 +380,13 @@ class ArrivalWatch:
             The ``mediaId`` an open tunnel carries; and, by ``mediaId``, the latest tunnel of each
             folder it closed ``superseded`` and still holds (not seen gone since).
         """
-        open_on: set[str] = set()
-        latest: dict[str, Tunnel] = {}
-        for tunnel in self._tunnels.listed():  # the oldest opened first: the last read of a folder is its latest
-            if tunnel.staging_path is None:
-                continue
-            media_id = staging_media_id(tunnel.staging_path, self._staging_root)
-            latest[media_id] = tunnel
-            if tunnel.state in _OPEN:
-                open_on.add(media_id)
-        held = {
-            media_id: tunnel
-            for media_id, tunnel in latest.items()
-            if tunnel.closure_reason is ClosureReason.SUPERSEDED and tunnel.folder_left_at is None
+        tunnels = self._tunnels.listed()
+        open_on = {
+            staging_media_id(tunnel.staging_path, self._staging_root)
+            for tunnel in tunnels
+            if tunnel.staging_path is not None and tunnel.state in _OPEN
         }
-        return open_on, held
+        return open_on, superseded_holds(tunnels, self._staging_root)
 
     def _release_gone(self, held: dict[str, Tunnel], listed: set[str], now: float) -> None:
         """Record each held folder now gone from the staging: its tunnel holds that name no longer.

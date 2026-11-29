@@ -41,6 +41,7 @@ from personalscraper.app.tunnels.read_model import (
     Card,
     CardReads,
     CardRequester,
+    Closure,
     Download,
     LadderRung,
     PlexMatch,
@@ -1219,3 +1220,132 @@ def test_a_staged_folder_s_kind_comes_from_its_directory(
 
     assert by_title["Dropped"].series and by_title["t-carried"].series
     assert by_title["t-film"].kind is TunnelKind.MOVIE and not by_title["t-film"].series
+
+
+def _superseded(tunnel_id: str, **fields: object) -> Tunnel:
+    """Build a direct add's tunnel closed ``superseded`` at its filing, its folder still staged.
+
+    Args:
+        tunnel_id: Its id.
+        **fields: The fields that differ.
+
+    Returns:
+        The tunnel.
+    """
+    values: dict[str, object] = {
+        "wanted_id": None,
+        "kind": None,
+        "staging_path": f"{STAGING_ROOT}/001-MOVIES/Old Film (2000)",
+    }
+    values.update(fields)
+    tunnel = _tunnel(tunnel_id, **values)
+    tunnel.advance(Rung.SCRAPE, 110)
+    tunnel.advance(Rung.DISPATCH, 120)
+    tunnel.close(ClosureReason.SUPERSEDED, "Newer.Release.2160p", 130)
+    return tunnel
+
+
+def _held_folder(folders: FakeFolders) -> None:
+    """Stage the folder a superseded tunnel leaves where it is.
+
+    Args:
+        folders: The staging's folders.
+    """
+    folders.held.append(StagedFolder(f"{STAGING_ROOT}/001-MOVIES/Old Film (2000)", kind=TunnelKind.MOVIE))
+
+
+def test_a_superseded_folder_still_staged_is_its_closed_tunnels_card(
+    reads: CardReads, repository: TunnelRepository, folders: FakeFolders
+) -> None:
+    """One card, stopped before its filing: the closed tunnel's, its closure and winner named, never « moving »."""
+    _held_folder(folders)
+    repository.save(_superseded("t-old"))
+
+    staging = reads.staging(_actor(OWNER))
+
+    assert (staging.moving, staging.settled) == ((), ())
+    card = _only(staging.stuck)
+    assert (card.journey_id, card.dropped_by_hand) == (TunnelId("t-old"), False)
+    assert card.closure == Closure(ClosureReason.SUPERSEDED, 130, "Newer.Release.2160p")
+    assert card.kind is TunnelKind.MOVIE
+    assert card.ladder == reads.journey(_actor(OWNER), TunnelId("t-old"))
+
+
+def test_a_superseded_closure_the_account_saw_leaves_no_staging_card_for_it(
+    reads: CardReads, repository: TunnelRepository, folders: FakeFolders
+) -> None:
+    """Seen, the closure is gone for that account, and the folder is no hand-dropped medium; another still reads it."""
+    _held_folder(folders)
+    closed = _superseded("t-old")
+    repository.save(closed)
+    repository.mark_seen(closed.id, ALICE, now=140)
+
+    seen = reads.staging(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS))
+    unseen = reads.staging(_actor(BOB, Right.ACQUISITION_SEE_OTHERS))
+
+    assert (seen.stuck, seen.moving, seen.settled) == ((), (), ())
+    assert [card.journey_id for card in unseen.stuck] == ["t-old"]
+
+
+def test_a_superseded_folder_s_card_is_read_as_its_tunnel_s_requesters_read_it(
+    reads: CardReads, repository: TunnelRepository, folders: FakeFolders
+) -> None:
+    """A direct add's closed card is the owner's: another account without ``see.others`` reads none."""
+    _held_folder(folders)
+    repository.save(_superseded("t-old"))
+
+    other = reads.staging(_actor(ALICE))
+
+    assert (other.stuck, other.moving, other.settled) == ((), (), ())
+
+
+@pytest.mark.parametrize("ended", ["left", "later-closed", "later-done"])
+def test_a_superseded_tunnel_that_holds_the_folder_no_longer_leaves_it_to_the_sweep(
+    reads: CardReads, repository: TunnelRepository, folders: FakeFolders, ended: str
+) -> None:
+    """Its folder seen gone since, or a later tunnel ended otherwise: the folder waits for the sweep again."""
+    _held_folder(folders)
+    first = _superseded("t-old")
+    if ended == "left":
+        first.folder_left(150)
+    repository.save(first)
+    if ended != "left":
+        later = _tunnel("t-later", created_at=200, info_hash="b" * 40, wanted_id=None, staging_path=first.staging_path)
+        later.advance(Rung.SCRAPE, 210)
+        if ended == "later-done":
+            later.done(220)
+        else:
+            later.close(ClosureReason.FILES_ABSENT, None, 220)
+        repository.save(later)
+
+    staging = reads.staging(_actor(OWNER, Right.ACQUISITION_SEE_OTHERS))
+
+    assert staging.stuck == ()
+    assert [(card.journey_id, card.closure) for card in staging.moving] == [(None, None)]
+
+
+def test_an_open_tunnel_on_a_superseded_folder_is_its_one_card(
+    reads: CardReads, repository: TunnelRepository, folders: FakeFolders
+) -> None:
+    """A torrent's tunnel carrying the held folder: its card alone, not the closed one beside it."""
+    _held_folder(folders)
+    first = _superseded("t-old")
+    repository.save(first)
+    open_one = _tunnel("t-open", created_at=200, info_hash="b" * 40, wanted_id=None, staging_path=first.staging_path)
+    open_one.advance(Rung.SCRAPE, 210)
+    repository.save(open_one)
+
+    staging = reads.staging(_actor(OWNER, Right.ACQUISITION_SEE_OTHERS))
+
+    assert [card.journey_id for card in (*staging.stuck, *staging.moving, *staging.settled)] == ["t-open"]
+
+
+def test_a_superseded_folder_gone_from_the_staging_has_no_staging_card(
+    reads: CardReads, repository: TunnelRepository
+) -> None:
+    """No folder listed, nothing to card, even before a tick records the folder gone."""
+    repository.save(_superseded("t-old"))
+
+    staging = reads.staging(_actor(OWNER))
+
+    assert (staging.stuck, staging.moving, staging.settled) == ((), (), ())
