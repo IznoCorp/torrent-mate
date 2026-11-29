@@ -10,8 +10,14 @@ tunnel starts per release on its own completion, never on a client-wide quiescen
 A folder in the staging that no open tunnel carries (dropped there by hand, or left by the batch) is
 a release of its own: one tunnel too, with no torrent (``droppedByHand``). The folders are matched to
 the tunnels by ``mediaId`` (their paths may differ in Unicode form or in being relative), and are
-read only while nothing may be moving one (no tunnel worker, no ``pipeline.lock``): a folder a worker
-has just moved is not on its tunnel's row yet, and must not be taken for a dropped one.
+read only while nothing of the engine may be moving one (no tunnel worker, no ``pipeline.lock``, no
+scrape resolve): a folder a worker has just moved or renamed is not on its tunnel's row yet, and must
+not be taken for a dropped one. A folder is tunnelled only once it is still: the same size and the
+same newest modification on two ticks in a row, so a copy still coming in from outside the engine
+(Finder, SMB, rsync) is not taken half-written.
+
+A torrent client that cannot be reached skips the torrents of that tick (logged), never the tick:
+the staged folders are still read, and the watcher's own cycle still runs after it.
 
 The supervisor ticks it every ``watch.poll_interval_s`` under ``watch.enabled`` and
 ``watcher.paused`` when ``pipeline.tunnels.enabled``, in place of the batch watcher's trigger only (its
@@ -26,7 +32,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path, PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Final, Protocol
 
-from personalscraper.api.torrent import scoped, triage_skip_reason
+from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, scoped, triage_skip_reason
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.model import Lane, RunTrigger
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
@@ -41,7 +47,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.api_config import TorrentScope
     from personalscraper.conf.models.config import Config
 
-__all__ = ["ArrivalWatch", "CompletedTorrents", "IngestRecord", "StagingTree", "TunnelLookup"]
+__all__ = ["ArrivalWatch", "CompletedTorrents", "Footprint", "IngestRecord", "StagingTree", "TunnelLookup", "footprint"]
 
 log = get_logger("app.tunnels.arrivals")
 
@@ -102,6 +108,35 @@ class TunnelLookup(Protocol):
         ...
 
 
+#: What a staged folder looks like at one tick: its total size and its newest modification; ``None``
+#: when it cannot be read whole.
+type Footprint = tuple[int, int] | None
+
+
+def footprint(path: str) -> Footprint:
+    """Read a staged folder's footprint: the bytes of its files and its newest modification.
+
+    Args:
+        path: The folder.
+
+    Returns:
+        ``(total size, newest mtime in nanoseconds)`` over the folder and every file and folder in it;
+        ``None`` when any part of it cannot be read (it is then never taken for still).
+    """
+    root = Path(path)
+    try:
+        newest = root.stat().st_mtime_ns
+        size = 0
+        for entry in root.rglob("*"):
+            stat = entry.stat()
+            newest = max(newest, stat.st_mtime_ns)
+            if entry.is_file():
+                size += stat.st_size
+    except OSError:
+        return None
+    return size, newest
+
+
 def _new_tunnel_id() -> TunnelId:
     """A fresh opaque tunnel id.
 
@@ -127,6 +162,7 @@ class ArrivalWatch:
         staging_root: PurePath,
         quiet: Callable[[], bool],
         new_id: Callable[[], TunnelId] = _new_tunnel_id,
+        footprint_of: Callable[[str], Footprint] = footprint,
     ) -> None:
         """Hold what a tick reads; nothing is read until the first.
 
@@ -139,9 +175,10 @@ class ArrivalWatch:
             scope: The environment's scope in a shared client; ``None`` for the whole client.
             settle_s: How old a torrent's own completion must be before its tunnel is asked.
             staging_root: The staging root a ``mediaId`` is relative to.
-            quiet: Whether nothing may be moving a staged folder now (no tunnel worker, no
-                ``pipeline.lock``); the folders are read only then.
+            quiet: Whether nothing of the engine may be moving a staged folder now (no tunnel worker,
+                no ``pipeline.lock``, no scrape resolve); the folders are read only then.
             new_id: Makes a tunnel's id.
+            footprint_of: Reads a staged folder's footprint, compared from one tick to the next.
         """
         self._tunnels = tunnels
         self._service = service
@@ -153,6 +190,9 @@ class ArrivalWatch:
         self._staging_root = staging_root
         self._quiet = quiet
         self._new_id = new_id
+        self._footprint_of = footprint_of
+        # The footprint each folder in no tunnel had at the last tick it was read, by its mediaId.
+        self._footprints: dict[str, Footprint] = {}
 
     @classmethod
     def for_environment(
@@ -170,12 +210,21 @@ class ArrivalWatch:
             The watch.
         """
         from personalscraper.ingest.tracker import IngestTracker  # noqa: PLC0415 — the engine loads only here
-        from personalscraper.lock import any_tunnel_active, is_lock_held, tunnel_locks_dir_for  # noqa: PLC0415
+        from personalscraper.lock import (  # noqa: PLC0415
+            any_scrape_resolve_active,
+            any_tunnel_active,
+            is_lock_held,
+            scrape_locks_dir_for,
+            tunnel_locks_dir_for,
+        )
 
         data_dir = config.paths.data_dir
 
         def quiet() -> bool:
-            """Whether no tunnel worker and no ``pipeline.lock`` holder may be moving a staged folder.
+            """Whether no tunnel worker, ``pipeline.lock`` holder or scrape resolve may be moving a staged folder.
+
+            A resolve (``scrape-resolve``, ``spine``, the v1 decision runner) holds only its scrape
+            lock, and its scrape renames the folder it resolves: the holders ``_blocker`` counts.
 
             Returns:
                 True when none is.
@@ -184,6 +233,7 @@ class ArrivalWatch:
                 not store.runs.running(Lane.TUNNEL)
                 and not is_lock_held(data_dir / "pipeline.lock")
                 and not any_tunnel_active(tunnel_locks_dir_for(data_dir))
+                and not any_scrape_resolve_active(scrape_locks_dir_for(data_dir))
             )
 
         return cls(
@@ -210,9 +260,8 @@ class ArrivalWatch:
         """
         opened: list[TunnelId] = []
         try:
-            if client is not None:
-                for torrent in self._arrived(client, now):
-                    opened.append(self._open(self._torrent_tunnel(torrent, now), RunTrigger.COMPLETION))
+            for torrent in self._arrived(client, now):
+                opened.append(self._open(self._torrent_tunnel(torrent, now), RunTrigger.COMPLETION))
             for folder in self._dropped():
                 opened.append(self._open(self._folder_tunnel(folder, now), RunTrigger.SYSTEM))
         except AppForbidden as exc:
@@ -220,19 +269,28 @@ class ArrivalWatch:
             log.warning("tunnel.arrivals_refused", code=exc.code, opened=len(opened))
         return tuple(opened)
 
-    def _arrived(self, client: CompletedTorrents, now: float) -> list[TorrentItem]:
+    def _arrived(self, client: CompletedTorrents | None, now: float) -> list[TorrentItem]:
         """The completed torrents of the scope that are this environment's, settled, and in no tunnel.
 
         Args:
-            client: The torrent client.
+            client: The torrent client; ``None`` when there is none.
             now: The tick's epoch.
 
         Returns:
-            Them, in the client's order.
+            Them, in the client's order; none when there is no client, or it cannot be read now (the
+            next tick reads it again).
         """
+        if client is None:
+            return []
+        try:
+            completed = client.get_completed()
+        except TORRENT_LISTING_ERRORS as exc:
+            # The client down or refusing: this tick's torrents wait, its staged folders do not.
+            log.warning("tunnel.arrivals_client_unreadable", error=str(exc) or type(exc).__name__)
+            return []
         record = self._ingested()
         arrived = []
-        for torrent in scoped(client.get_completed(), self._scope):
+        for torrent in scoped(completed, self._scope):
             if triage_skip_reason(torrent, self._scope) is not None:
                 continue
             # A completion the client does not date is old enough: it never will be dated.
@@ -244,13 +302,15 @@ class ArrivalWatch:
         return arrived
 
     def _dropped(self) -> list[StagedFolder]:
-        """The staged folders no open tunnel carries, while nothing may be moving one.
+        """The staged folders no open tunnel carries and that are still, while nothing may be moving one.
 
         The folders are read before the tunnels and the quiet after them: a folder a worker moved
-        while they were read is then either on its tunnel's row, or the worker still runs.
+        while they were read is then either on its tunnel's row, or the worker still runs. A folder
+        is still when its footprint is the one it had at the last tick it was read: the first tick
+        that sees it only notes it.
 
         Returns:
-            Them; none while a worker or a ``pipeline.lock`` holder may be moving a folder.
+            Them; none while a worker, a ``pipeline.lock`` holder or a resolve may be moving a folder.
         """
         folders = self._folders.staged_folders()
         carried = {
@@ -260,7 +320,19 @@ class ArrivalWatch:
         }
         if not folders or not self._quiet():
             return []
-        return [folder for folder in folders if staging_media_id(folder.path, self._staging_root) not in carried]
+        seen: dict[str, Footprint] = {}
+        still: list[StagedFolder] = []
+        for folder in folders:
+            media_id = staging_media_id(folder.path, self._staging_root)
+            if media_id in carried:
+                continue
+            current = self._footprint_of(folder.path)
+            seen[media_id] = current
+            if current is not None and self._footprints.get(media_id) == current:
+                still.append(folder)
+        # Only the folders read this tick are kept: one that went and came back is new again.
+        self._footprints = seen
+        return still
 
     def _torrent_tunnel(self, torrent: TorrentItem, now: float) -> Tunnel:
         """The tunnel of a torrent just arrived.

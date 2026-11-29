@@ -9,25 +9,36 @@ hand), never twice, never on a client-wide quiescence.
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
 import pytest
 
 from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor.model import Lane, RunTrigger, TunnelAction
-from personalscraper.app.tunnels.arrivals import ArrivalWatch, StagingTree
+from personalscraper.app.supervisor.model import Lane, RunTrigger, Settlement, TunnelAction
+from personalscraper.app.tunnels.arrivals import ArrivalWatch, Footprint, StagingTree, footprint
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
 from personalscraper.app.tunnels.read_model import StagedFolder
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
 from personalscraper.core.tags import SEED_PURE
+from personalscraper.lock import (
+    acquire_lock,
+    acquire_scrape_resolve_lock,
+    acquire_tunnel_lock,
+    release_lock,
+    release_scrape_resolve_lock,
+    release_tunnel_lock,
+    scrape_locks_dir_for,
+    tunnel_locks_dir_for,
+)
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _ADMIN = Actor.system(
@@ -194,6 +205,7 @@ class _World:
         ingested: The ingest record.
         folders: The staging's folders.
         quiet: Whether no worker moves a staged folder now.
+        footprints: Each staged folder's footprint by path; one not named reads ``(1, 1)``, still.
     """
 
     def __init__(self, store: AppStore) -> None:
@@ -205,6 +217,7 @@ class _World:
         self.ingested = _Ingested()
         self.folders = _Folders()
         self.quiet = True
+        self.footprints: dict[str, Footprint] = {}
         self.watch = ArrivalWatch(
             tunnels=store.tunnels,
             service=TunnelService(store=store),
@@ -216,6 +229,7 @@ class _World:
             staging_root=_STAGING_ROOT,
             quiet=lambda: self.quiet,
             new_id=_Ids(),
+            footprint_of=lambda path: self.footprints.get(path, (1, 1)),
         )
 
 
@@ -347,11 +361,11 @@ def test_a_folder_its_tunnel_carries_under_another_spelling_gets_none(store: App
             created_at=1,
             updated_at=1,
             info_hash="c" * 40,
-            staging_path=unicodedata.normalize("NFC", "002-TVSHOWS/Amélie"),
+            staging_path=unicodedata.normalize("NFC", "002-TVSHOWS/Am\u00e9lie"),
             state=TunnelState.BLOCKED,
         )
     )
-    world.folders.held.append(StagedFolder(unicodedata.normalize("NFD", "/staging/002-TVSHOWS/Amélie")))
+    world.folders.held.append(StagedFolder(unicodedata.normalize("NFD", "/staging/002-TVSHOWS/Am\u00e9lie")))
 
     world.watch.tick(None, 2000)
 
@@ -462,3 +476,191 @@ def test_the_staging_tree_leaves_out_what_is_not_a_medium(config: Config) -> Non
 def test_the_staging_tree_of_a_missing_staging_is_empty(config: Config) -> None:
     """No staging directory yet: no folder, no error."""
     assert StagingTree(config).staged_folders() == []
+
+
+# ---------------------------------------------------------------------------
+# a client that cannot be reached, a folder still coming in (review torrent-mate#964, 1 and 7)
+# ---------------------------------------------------------------------------
+
+
+class _DownClient:
+    """A torrent client that cannot be reached: every listing raises, as qBittorrent down does.
+
+    Attributes:
+        reads: How many times it was read.
+    """
+
+    def __init__(self) -> None:
+        """Never read yet."""
+        self.reads = 0
+
+    def get_completed(self) -> list[TorrentItem]:
+        """Fail as an unreachable client fails.
+
+        Raises:
+            TorrentUnreachableError: Always.
+        """
+        self.reads += 1
+        raise TorrentUnreachableError(provider="qbittorrent", http_status=0, message="connection refused")
+
+
+def test_an_unreachable_client_skips_the_torrents_never_the_tick(store: AppStore, world: _World) -> None:
+    """The client down: the tick raises nothing, asks no torrent's tunnel, and still tunnels a dropped folder."""
+    world.folders.held.append(StagedFolder("/staging/001-MOVIES/Dropped (2020)", kind=TunnelKind.MOVIE))
+    client = _DownClient()
+
+    world.watch.tick(client, 2000)
+    world.watch.tick(client, 2100)
+
+    assert client.reads == 2
+    assert _asked(store) == [(None, TunnelAction.START)]
+
+
+def test_a_folder_still_coming_in_waits_until_it_is_still(store: AppStore, world: _World) -> None:
+    """A folder is tunnelled only once its size and newest modification held across two ticks."""
+    path = "/staging/001-MOVIES/Copying (2020)"
+    world.folders.held.append(StagedFolder(path, kind=TunnelKind.MOVIE))
+
+    world.footprints[path] = (100, 1)
+    world.watch.tick(None, 2000)
+    assert _asked(store) == [], "a folder seen once is only noted"
+
+    world.footprints[path] = (200, 2)
+    world.watch.tick(None, 2060)
+    assert _asked(store) == [], "a folder that grew since the last tick is still coming in"
+
+    world.watch.tick(None, 2120)
+    assert _asked(store) == [(None, TunnelAction.START)]
+
+
+def test_a_folder_whose_footprint_cannot_be_read_waits(store: AppStore, world: _World) -> None:
+    """An unreadable folder is never taken for still."""
+    path = "/staging/001-MOVIES/Unreadable (2020)"
+    world.folders.held.append(StagedFolder(path))
+    world.footprints[path] = None
+
+    for tick in range(3):
+        world.watch.tick(None, 2000 + tick * 60)
+
+    assert _asked(store) == []
+
+
+def test_the_footprint_follows_size_and_modification(tmp_path: Path) -> None:
+    """The real footprint changes when a file grows or a file is added, and is ``None`` for a missing folder."""
+    folder = tmp_path / "Copying"
+    folder.mkdir()
+    (folder / "part1.mkv").write_bytes(b"\x00" * 10)
+    first = footprint(str(folder))
+    assert first is not None and first[0] == 10
+    assert footprint(str(folder)) == first
+
+    (folder / "part2.mkv").write_bytes(b"\x00" * 5)
+
+    second = footprint(str(folder))
+    assert second is not None and second[0] == 15
+    assert second != first
+    assert footprint(str(tmp_path / "missing")) is None
+
+
+# ---------------------------------------------------------------------------
+# the environment's own quiet: every holder that may move a staged folder (review torrent-mate#964, 2)
+# ---------------------------------------------------------------------------
+
+
+def _hold_running_tunnel(store: AppStore, config: Config) -> Callable[[], None]:
+    """A tunnel request running, as a worker on it.
+
+    Args:
+        store: The store.
+        config: The config.
+
+    Returns:
+        What ends it.
+    """
+    TunnelService(store=store).start(
+        _ADMIN, Tunnel(id=TunnelId("busy"), created_at=1, updated_at=1, info_hash="b" * 40)
+    )
+    request = store.runs.queued(Lane.TUNNEL)[0]
+    request.admit(4242, 10.0)
+    assert store.runs.save(request)
+
+    def release() -> None:
+        running = store.runs.get(request.uid)
+        assert running is not None
+        running.settle(Settlement.SUCCESS, 20.0)
+        assert store.runs.save(running)
+
+    return release
+
+
+def _hold_pipeline_lock(store: AppStore, config: Config) -> Callable[[], None]:
+    """``pipeline.lock`` held by this live process.
+
+    Args:
+        store: The store.
+        config: The config.
+
+    Returns:
+        What releases it.
+    """
+    lock = config.paths.data_dir / "pipeline.lock"
+    assert acquire_lock(lock)
+    return lambda: release_lock(lock)
+
+
+def _hold_tunnel_lock(store: AppStore, config: Config) -> Callable[[], None]:
+    """A tunnel's item lock held.
+
+    Args:
+        store: The store.
+        config: The config.
+
+    Returns:
+        What releases it.
+    """
+    data_dir = config.paths.data_dir
+    lock = acquire_tunnel_lock(Path("/elsewhere"), data_dir / "pipeline.lock", tunnel_locks_dir_for(data_dir))
+    assert lock is not None
+    return lambda: release_tunnel_lock(lock)
+
+
+def _hold_scrape_resolve(store: AppStore, config: Config) -> Callable[[], None]:
+    """A scrape resolve's lock held (``scrape-resolve``, ``spine``, the decision runner).
+
+    Args:
+        store: The store.
+        config: The config.
+
+    Returns:
+        What releases it.
+    """
+    data_dir = config.paths.data_dir
+    lock = acquire_scrape_resolve_lock(Path("/elsewhere"), data_dir / "pipeline.lock", scrape_locks_dir_for(data_dir))
+    assert lock is not None
+    return lambda: release_scrape_resolve_lock(lock)
+
+
+@pytest.mark.parametrize(
+    "hold",
+    [_hold_running_tunnel, _hold_pipeline_lock, _hold_tunnel_lock, _hold_scrape_resolve],
+    ids=lambda f: f.__name__,
+)
+def test_the_environment_s_watch_reads_no_folder_while_anything_may_move_one(
+    store: AppStore, config: Config, hold: Callable[[AppStore, Config], Callable[[], None]]
+) -> None:
+    """``for_environment``'s quiet: each holder in turn defers a dropped folder; none left, it is tunnelled."""
+    _stage(config, "001-MOVIES", "Dropped (2020)")
+    watch = ArrivalWatch.for_environment(config, store=store, service=TunnelService(store=store), actor=lambda: _ADMIN)
+    release = hold(store, config)
+    try:
+        for tick in range(3):
+            watch.tick(None, 2000 + tick * 60)
+        assert [tunnel.release_name for tunnel in store.tunnels.listed() if tunnel.info_hash is None] == []
+    finally:
+        release()
+
+    watch.tick(None, 3000)
+    watch.tick(None, 3060)
+
+    dropped = [tunnel.release_name for tunnel in store.tunnels.listed() if tunnel.info_hash is None]
+    assert dropped == ["Dropped (2020)"]
