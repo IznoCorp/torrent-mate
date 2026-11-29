@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.tunnels.lifts import SpaceReading
 from personalscraper.app.tunnels.model import BlockReason
-from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.core.sqlite import is_mounted
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -73,7 +73,7 @@ class EngineLiftProbes:
         Returns:
             Whether it answers; ``False`` for a service with no probe yet (a tracker, Plex).
         """
-        from personalscraper.api.torrent._errors import TorrentClientError  # noqa: PLC0415
+        from personalscraper.api.torrent import TorrentClientError  # noqa: PLC0415
 
         if reason is BlockReason.CLIENT_UNREACHABLE:
             if self._client is None:
@@ -100,14 +100,14 @@ class EngineLiftProbes:
         """
         import requests  # noqa: PLC0415
 
-        from personalscraper.api.metadata.registry._errors import RegistryError  # noqa: PLC0415
-        from personalscraper.core._contracts import ApiError, CircuitOpenError  # noqa: PLC0415
+        from personalscraper.api.metadata.registry import UnknownProviderError  # noqa: PLC0415
+        from personalscraper.core import ApiError, CircuitOpenError  # noqa: PLC0415
 
         if self._registry is None:
             return False
         try:
             provider = self._registry.get(name)
-        except RegistryError:
+        except UnknownProviderError:
             return False
         search = getattr(provider, "search", None)
         if search is None:

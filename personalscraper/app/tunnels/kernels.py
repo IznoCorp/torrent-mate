@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, deferral_block, ratio_threshold
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel
-from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.core.sqlite import is_mounted
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -137,7 +137,7 @@ class EngineKernels:
         """
         from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415
         from personalscraper.api.torrent import scoped  # noqa: PLC0415
-        from personalscraper.api.torrent._errors import TorrentUnreachableError  # noqa: PLC0415
+        from personalscraper.api.torrent import TorrentUnreachableError  # noqa: PLC0415
         from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
         from personalscraper.ingest.ingest import IngestContext, ingest_one  # noqa: PLC0415
         from personalscraper.ingest.outcome import OutcomeKind  # noqa: PLC0415
@@ -274,7 +274,7 @@ class EngineKernels:
                 (``provider_unreachable``, the first of them named).
             RungRefused: No medium, its scrape failed otherwise, or it awaits a decision.
         """
-        from personalscraper.api.metadata.registry._events import ProviderExhaustedEvent  # noqa: PLC0415
+        from personalscraper.api.metadata.registry import ProviderExhaustedEvent  # noqa: PLC0415
         from personalscraper.scraper.run import is_enqueued, open_scrape_context, scrape_item  # noqa: PLC0415
 
         # The scraper turns an exhausted chain into a failed result: the registry's event, on the
