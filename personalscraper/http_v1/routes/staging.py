@@ -390,7 +390,9 @@ def restore_reclassified_media(
 
     Raises:
         AppNotFound: ``media.not_found``.
-        AppConflict: ``staging.not_reclassified`` or ``staging.place_taken``.
+        AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, ``staging.in_tunnel``
+            while a queued or blocked tunnel carries it where it is, or ``library.locked`` while
+            that tunnel runs.
     """
     with _answered():
         app_services.tunnels.staged.restore(signed_in, media_id)

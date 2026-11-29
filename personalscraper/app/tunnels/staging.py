@@ -10,7 +10,8 @@ non-medium file type) and ``copies`` (whether the client still holds the medium'
 A medium is named by its ``mediaId``, v0's ``media_id_for``: it is matched against the ids of the
 folders the staging holds now, so no client path ever reaches the disk. A verb that moves or
 removes a folder a tunnel carries ends that tunnel first, through
-:meth:`TunnelService.abandon` — refused while it runs — so no worker ever finds its folder gone.
+:meth:`TunnelService.abandon` — refused while it runs — so no worker ever finds its folder gone;
+``reclassify`` and ``restore`` end none: they are refused while a tunnel on its way carries the folder.
 Every refusal is a domain error of this module; their wire answers are the route phase's (P20).
 """
 
@@ -119,7 +120,7 @@ class NotInTunnel(LookupError):
 
 
 class InTunnel(IllegalMove):
-    """A tunnel that does not run carries the medium (queued or blocked): it is not filed by hand under it.
+    """A tunnel that does not run carries the medium (queued or blocked): it is not moved by hand under it.
 
     An ``IllegalMove`` that is not a lock: the route answers it ``staging.in_tunnel``, and a running
     tunnel's ``IllegalMove`` ``library.locked``.
@@ -527,13 +528,7 @@ class StagedMedia:
         entry = next((one for one in self._destination_entries() if one.name == destination), None)
         if entry is None:
             raise UnknownDestination(f"no staging destination {destination!r}")
-        carrying = self._carrying(staged.folder)
-        if carrying is not None and carrying.state is TunnelState.RUNNING:
-            raise IllegalMove(f"reclassification of staged medium {media_id} refused: its tunnel runs")
-        if carrying is not None:
-            raise InTunnel(
-                f"reclassification of staged medium {media_id} refused: a {carrying.state} tunnel carries it"
-            )
+        self._refuse_if_carried(staged.folder, f"reclassification of staged medium {media_id}")
         target = staging_path(self._config, entry) / staged.folder.name
         if target.exists():
             raise PlaceTaken(f"{folder_name(entry)} already holds a folder of that name")
@@ -567,6 +562,8 @@ class StagedMedia:
         Raises:
             StagedMediumNotFound: No staged folder has that id.
             NotReclassified: It was never moved by hand.
+            IllegalMove: The tunnel carrying it where it is now runs.
+            InTunnel: A tunnel queued or blocked carries it where it is now.
             PlaceTaken: A folder now holds its old place: nothing moves, the record stays.
             OutsideSandbox: In a sandbox, the folder or its origin is outside its roots.
             StagingMoveFailed: The move failed.
@@ -576,6 +573,7 @@ class StagedMedia:
         record = self._store.tunnels.reclassification_to(str(staged.folder))
         if record is None:
             raise NotReclassified(f"staged medium {media_id} was never reclassified")
+        self._refuse_if_carried(staged.folder, f"restore of staged medium {media_id}")
         origin = Path(record.from_path)
         if origin.exists():
             raise PlaceTaken(f"the place staged medium {media_id} came from is taken")
@@ -883,6 +881,24 @@ class StagedMedia:
         """
         tunnel = self._store.tunnels.by_staging_path(str(folder))
         return tunnel if tunnel is not None and tunnel.state in _OPEN else None
+
+    def _refuse_if_carried(self, folder: Path, act: str) -> None:
+        """Refuse a move by hand of a folder a tunnel on its way carries.
+
+        Args:
+            folder: The folder.
+            act: What is refused, for the error.
+
+        Raises:
+            IllegalMove: The tunnel runs.
+            InTunnel: The tunnel is queued or blocked.
+        """
+        tunnel = self._carrying(folder)
+        if tunnel is None:
+            return
+        if tunnel.state is TunnelState.RUNNING:
+            raise IllegalMove(f"{act} refused: its tunnel runs")
+        raise InTunnel(f"{act} refused: a {tunnel.state} tunnel carries it")
 
     def _end_tunnel(self, actor: Actor, folder: Path) -> None:
         """End the tunnel carrying a folder about to leave the staging.

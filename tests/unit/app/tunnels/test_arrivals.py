@@ -15,6 +15,7 @@ import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -28,13 +29,23 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import Lane, RunTrigger, Settlement, TunnelAction
 from personalscraper.app.tunnels import arrivals
 from personalscraper.app.tunnels.arrivals import ArrivalWatch, Footprint, StagingTree, footprint
-from personalscraper.app.tunnels.model import ClosureReason, Rung, Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.kernels import EngineKernels
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    ClosureReason,
+    Rung,
+    Tunnel,
+    TunnelId,
+    TunnelKind,
+    TunnelState,
+)
 from personalscraper.app.tunnels.read_model import StagedFolder, staging_media_id
 from personalscraper.app.tunnels.service import TunnelService
-from personalscraper.app.tunnels.staging import StagedMedia
+from personalscraper.app.tunnels.staging import InTunnel, StagedMedia
 from personalscraper.app.tunnels.steps import RungSuperseded, TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import ensure_staging_tree
+from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import _fs_probe
 from personalscraper.core.tags import SEED_PURE
@@ -1082,3 +1093,71 @@ def test_a_folder_gone_from_a_mounted_volume_is_released(
 
     assert released is not None
     assert released.folder_left_at == 5000
+
+
+def _tunnelled_where_reclassified(store: AppStore, config: Config) -> tuple[StagedMedia, TunnelId, Path, str]:
+    """A superseded folder reclassified into ``autres`` and left there past the settle: the watch tunnels it.
+
+    Args:
+        store: The store.
+        config: The config.
+
+    Returns:
+        The verbs, the new place's tunnel, the folder there and its ``mediaId``.
+    """
+    watch = _environment_watch(config, store)
+    _, folder = _superseded_in_place(store, config, watch)
+    media = _staged_media(config, store)
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "autres")
+    watch.tick(None, 5000)
+    (second,) = watch.tick(None, 6000)
+    return media, second, config.paths.staging_dir / "098-AUTRES" / folder.name, moved.media_id
+
+
+def test_the_tunnel_of_a_reclassified_superseded_folder_cannot_file_it(store: AppStore, config: Config) -> None:
+    """The new place's tunnel knows no medium nor choice date, and the engine files nothing from there.
+
+    With neither, the dispatch is handed no precedence; the folder being under no film's nor show's
+    directory is what refuses it: the scrape does, and so does the dispatch's own verification.
+    """
+    _, second, target, _ = _tunnelled_where_reclassified(store, config)
+    tunnel = store.tunnels.get(second)
+    assert tunnel is not None
+    assert (tunnel.info_hash, tunnel.media_key, tunnel.chosen_at, tunnel.staging_path) == (
+        None,
+        None,
+        None,
+        str(target),
+    )
+    kernels = EngineKernels(
+        config=config,
+        settings=Settings(),
+        event_bus=EventBus(),
+        registry=MagicMock(),
+        torrent_client=None,
+        acquire=None,
+        filings=store.tunnels,
+    )
+    context = TunnelRunContext(store.tunnels, kernels.by_rung(), config.paths.data_dir, EventBus())
+
+    assert run_tunnel(second, context) is TunnelRunOutcome.BLOCKED
+    blocked = store.tunnels.get(second)
+    assert blocked is not None
+    assert (blocked.rung, blocked.block_reason) == (Rung.SCRAPE, BlockReason.STEP_ERROR)
+    assert "not a staged movie or TV medium" in str(blocked.block_details["error"])
+    with pytest.raises(ValueError, match="not a staged movie or TV medium"):
+        kernels.dispatch(blocked, target)
+    assert (blocked.staging_path, target.is_dir()) == (str(target), True)
+
+
+def test_a_reclassified_superseded_folder_is_not_restored_under_its_new_tunnel(store: AppStore, config: Config) -> None:
+    """The new place's tunnel is on its way: restoring would take the folder from under it."""
+    media, second, target, moved_id = _tunnelled_where_reclassified(store, config)
+
+    with pytest.raises(InTunnel):
+        media.restore(_ADMIN, moved_id)
+
+    assert target.is_dir()
+    assert store.tunnels.reclassification_to(str(target)) is not None
+    carrying = store.tunnels.get(second)
+    assert carrying is not None and carrying.state is TunnelState.QUEUED

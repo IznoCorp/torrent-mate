@@ -28,12 +28,21 @@ from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.errors import AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import RunKind, TunnelAction
-from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    ClosureReason,
+    IllegalMove,
+    Rung,
+    Tunnel,
+    TunnelId,
+    TunnelState,
+)
 from personalscraper.app.tunnels.read_model import media_id_for
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.staging import (
     Copies,
     Destination,
+    InTunnel,
     JournalUnavailable,
     KindRequired,
     LibraryJournal,
@@ -526,6 +535,42 @@ class TestReclassify:
             _media(config, store, tracker).reclassify(_OPERATOR, media_id, "autres")
 
         assert folder.is_dir()
+
+    @pytest.mark.parametrize("state", [TunnelState.QUEUED, TunnelState.BLOCKED, TunnelState.RUNNING])
+    def test_restore_is_refused_while_a_tunnel_carries_the_new_place(
+        self, config: Config, store: AppStore, tracker: Path, state: TunnelState
+    ) -> None:
+        """A tunnel on its way where it was filed holds it there: refused as reclassify is, nothing moved."""
+        origin, media_id = _folder(config, "001-MOVIES", "Book")
+        media = _media(config, store, tracker)
+        moved = media.reclassify(_OPERATOR, media_id, "autres")
+        target = config.paths.staging_dir / "098-AUTRES" / "Book"
+        _tunnel_on(store, target, state=state, info_hash=None)
+
+        with pytest.raises(IllegalMove) as refused:
+            media.restore(_OPERATOR, moved.media_id)
+
+        assert isinstance(refused.value, InTunnel) is (state is not TunnelState.RUNNING)
+        assert target.is_dir() and not origin.exists()
+        assert store.tunnels.reclassification_to(str(target)) is not None
+        carrying = store.tunnels.get(TunnelId("tunnel-1"))
+        assert carrying is not None and carrying.state is state
+
+    def test_restore_goes_through_once_the_tunnel_on_the_new_place_closed(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """A tunnel at its end carries nothing: the medium is put back."""
+        origin, media_id = _folder(config, "001-MOVIES", "Book")
+        media = _media(config, store, tracker)
+        moved = media.reclassify(_OPERATOR, media_id, "autres")
+        target = config.paths.staging_dir / "098-AUTRES" / "Book"
+        tunnel = _tunnel_on(store, target, state=TunnelState.BLOCKED, info_hash=None)
+        tunnel.close(ClosureReason.FILES_ABSENT, None, 1300)
+        store.tunnels.save(tunnel)
+
+        media.restore(_OPERATOR, moved.media_id)
+
+        assert origin.is_dir() and not target.exists()
 
     def test_a_reclassified_medium_discarded_leaves_no_record(
         self, config: Config, store: AppStore, tracker: Path

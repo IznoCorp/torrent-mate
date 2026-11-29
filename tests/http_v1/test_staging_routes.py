@@ -570,6 +570,27 @@ class TestReclassify:
         assert _problem(response) == (409, "library.locked")
         assert (folder / "video.mkv").is_file()
 
+    @pytest.mark.parametrize(
+        ("state", "code"),
+        [(TunnelState.BLOCKED, "staging.in_tunnel"), (TunnelState.RUNNING, "library.locked")],
+        ids=["blocked", "running"],
+    )
+    def test_restore_under_a_tunnel_on_the_new_place_is_refused(
+        self, v1_client: Callable[..., TestClient], test_config: Config, state: TunnelState, code: str
+    ) -> None:
+        """A tunnel carries the folder where it was filed: refused under reclassify's codes; nothing moves."""
+        client = v1_client(rights=_CONTROL)
+        origin, media_id = _folder(test_config, _dir(test_config, "movie"), "Book")
+        ebooks = next(one for one in test_config.staging_dirs if one.file_type == "ebook")
+        client.post(f"/staging/media/{media_id}/reclassify", json={"destination": ebooks.name})
+        target = test_config.paths.staging_dir / folder_name(ebooks) / "Book"
+        _tunnel_on(client, target, state)
+
+        response = client.delete(f"/staging/media/{media_id_for(f'{folder_name(ebooks)}/Book')}/reclassify")
+
+        assert _problem(response) == (409, code)
+        assert (target / "video.mkv").is_file() and not origin.exists()
+
     def test_restore_of_a_medium_never_reclassified_is_refused(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:
