@@ -1,0 +1,105 @@
+"""The card bodies (K4b P20): a read-model card spelt as the contract's ``QueueCard``."""
+
+from __future__ import annotations
+
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.tunnels.model import BlockReason, ClosureReason, FilingUnit, Resumes, TunnelId, TunnelKind
+from personalscraper.app.tunnels.read_model import (
+    Card,
+    CardRequester,
+    Closure,
+    LadderRung,
+    RequesterVia,
+    Stage,
+    StageState,
+)
+from personalscraper.http_v1.models.cards import QueueCardModel
+
+
+def _card(**overrides: object) -> Card:
+    """A card with one ladder rung, overridden as asked.
+
+    Args:
+        **overrides: The fields to set.
+
+    Returns:
+        The card.
+    """
+    values: dict[str, object] = {
+        "journey_id": TunnelId("tunnel-1"),
+        "title": "Dark",
+        "kind": None,
+        "media_key": None,
+        "info_hash": None,
+        "ladder": (Stage(LadderRung.ARRIVED, StageState.WAITING),),
+        "requesters": (),
+        "trigger": None,
+        "season": None,
+        "episode": None,
+    }
+    values.update(overrides)
+    return Card(**values)  # type: ignore[arg-type]
+
+
+def test_a_card_of_unknown_kind_is_a_show_with_no_ids_and_no_poster() -> None:
+    """The read model knows no kind for a show's folder: ``show``; no key, no ids; no poster known."""
+    body = QueueCardModel.from_card(_card()).model_dump(by_alias=True, exclude_unset=True)
+
+    assert (body["kind"], body["ids"], body["poster"], body["withoutPoster"], body["acquisitionId"]) == (
+        "show",
+        None,
+        None,
+        True,
+        None,
+    )
+    assert "requester" not in body and "closure" not in body and "secondaryLine" not in body
+
+
+def test_a_film_keyed_by_its_provider_carries_its_ids() -> None:
+    """``tmdb:603`` is the contract's ``{"tmdb": 603}``; a film is a ``movie``."""
+    body = QueueCardModel.from_card(_card(kind=TunnelKind.MOVIE, media_key="tmdb:603")).model_dump(by_alias=True)
+
+    assert (body["kind"], body["ids"]) == ("movie", {"tmdb": 603})
+
+
+def test_a_blocked_rung_names_its_details_under_the_contract_s_names() -> None:
+    """``threshold`` is ``minimumRatio``, ``size_bytes`` is ``size``; a pack's kept episodes are labelled."""
+    stage = Stage(
+        LadderRung.SHELVED,
+        StageState.BLOCKED,
+        at=5,
+        reason=BlockReason.RATIO_BELOW_THRESHOLD,
+        resumes=Resumes.AUTO,
+        blocked_since=4,
+        details={"tracker": "c411", "threshold": 2, "size_bytes": 4_000_000_000, "ratio": 1.0},
+        kept_newer=(FilingUnit(media_key="tvdb:1", season=3, episode=7),),
+    )
+
+    body = QueueCardModel.from_card(_card(ladder=(stage,))).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body["ladder"] == [
+        {
+            "rung": "shelved",
+            "state": "blocked",
+            "at": 5.0,
+            "reason": "ratio_below_threshold",
+            "blockedSince": 4.0,
+            "resumes": "auto",
+            "tracker": "c411",
+            "minimumRatio": 2.0,
+            "size": 4_000_000_000.0,
+            "keptNewer": ["S03E07"],
+        }
+    ]
+
+
+def test_a_direct_add_names_its_requester_and_a_closure_is_carried() -> None:
+    """The first requester is the card's ``requester``; the closure is served until seen."""
+    owner = CardRequester(AccountId("account-owner"), "Owner", RequesterVia.QBITTORRENT)
+    card = _card(requesters=(owner,), closure=Closure(ClosureReason.SUPERSEDED, 9, "Dark.S01.2160p"))
+
+    body = QueueCardModel.from_card(card).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body["requester"] == {"name": "Owner", "via": "qbittorrent"}
+    assert body["requesters"] == [{"id": "account-owner", "name": "Owner"}]
+    assert body["closure"] == {"reason": "superseded", "at": 9.0, "winner": "Dark.S01.2160p"}
