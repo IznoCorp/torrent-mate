@@ -666,6 +666,77 @@ class TestCopies:
         assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.UNKNOWN
 
 
+def _ended_on(store: AppStore, folder: Path, *, closure: ClosureReason | None) -> Tunnel:
+    """Store a tunnel of the test torrent, ended on a folder.
+
+    Args:
+        store: The store.
+        folder: Its staging folder.
+        closure: Why it closed; ``None`` for a tunnel done.
+
+    Returns:
+        The tunnel.
+    """
+    tunnel = _tunnel_on(store, folder, state=TunnelState.RUNNING)
+    if closure is None:
+        tunnel.done(1200)
+    else:
+        tunnel.close(closure, "Newer.Release" if closure is ClosureReason.SUPERSEDED else None, 1200)
+    store.tunnels.save(tunnel)
+    return tunnel
+
+
+class TestCopiesAfterATunnelEnded:
+    """A tunnel ended answers only for the folder it still holds: never for another at that path."""
+
+    def test_the_folder_a_superseded_tunnel_holds_keeps_its_answer(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """Still where its closure left it: its own torrent says its copies."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        _ended_on(store, folder, closure=ClosureReason.SUPERSEDED)
+
+        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.KEEPS_FILES
+
+    def test_another_folder_at_a_reserved_name_is_not_answered_from_the_held_one(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """The held folder is in ``ebooks``; the only copy staged at its old name is not said kept."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        _ended_on(store, folder, closure=ClosureReason.SUPERSEDED)
+        media = _media(config, store, tracker)
+        media.reclassify(_OPERATOR, media_id, "ebooks")
+        _folder(config, "001-MOVIES", "Dune (2021)")
+
+        assert media.copies(_OPERATOR, media_id) is Copies.UNKNOWN
+
+    def test_another_folder_at_a_released_name_is_not_answered_from_the_removed_one(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """The app removed the held folder: one staged at its name later is another."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        _ended_on(store, folder, closure=ClosureReason.SUPERSEDED)
+        media = _media(config, store, tracker)
+        media.delete(_OPERATOR, media_id)
+        _folder(config, "001-MOVIES", "Dune (2021)")
+
+        assert media.copies(_OPERATOR, media_id) is Copies.UNKNOWN
+
+    @pytest.mark.parametrize(
+        "closure",
+        [None, ClosureReason.FILES_ABSENT, ClosureReason.TORRENT_REMOVED],
+        ids=["done", "files-absent", "torrent-removed"],
+    )
+    def test_a_folder_at_the_path_of_a_tunnel_ended_otherwise_is_unknown(
+        self, config: Config, store: AppStore, tracker: Path, closure: ClosureReason | None
+    ) -> None:
+        """Such a tunnel holds no folder: whatever is at its path is not said to be its torrent's."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        _ended_on(store, folder, closure=closure)
+
+        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.UNKNOWN
+
+
 class TestContinue:
     """« Continuer » is the tunnel's resume."""
 

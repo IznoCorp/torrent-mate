@@ -611,7 +611,8 @@ class StagedMedia:
         ``keeps_files`` while the client holds the torrent ingest copied from; ``only_copy`` when
         ingest moved its files, when the torrent left the client, or for a folder dropped by hand;
         ``unknown`` when the client does not answer, when no tunnel names its torrent, or when the
-        tracker does not say how ingest took it.
+        tracker does not say how ingest took it. A tunnel ended speaks only for the folder it still
+        holds (:meth:`_speaking_for`).
 
         Args:
             actor: Who reads.
@@ -624,7 +625,7 @@ class StagedMedia:
             StagedMediumNotFound: No staged folder has that id.
         """
         staged = self._find(media_id)
-        tunnel = self._store.tunnels.by_staging_path(str(staged.folder))
+        tunnel = self._speaking_for(staged.folder)
         if tunnel is None:
             return Copies.UNKNOWN
         if tunnel.info_hash is None:
@@ -875,6 +876,30 @@ class StagedMedia:
             for entry in self._config.staging_dirs
             if entry.role is None and entry.file_type not in _MEDIA_FILE_TYPES
         ]
+
+    def _speaking_for(self, folder: Path) -> Tunnel | None:
+        """The tunnel that can say what a listed folder is: the latest on its path, carrying or holding it.
+
+        An ended tunnel still on a path says nothing of another folder put there: only the one that
+        holds the folder (``superseded``, :func:`~personalscraper.app.tunnels.read_model.superseded_holds`)
+        does, and not at a name a reclassification moved a medium out of, the held folder being
+        elsewhere (the staging read's own rule).
+
+        Args:
+            folder: The folder, as the staging lists it.
+
+        Returns:
+            That tunnel; ``None`` when the latest one on the path neither carries nor holds the folder.
+        """
+        tunnel = self._store.tunnels.by_staging_path(str(folder))
+        if tunnel is None or tunnel.state in _OPEN:
+            return tunnel
+        root = self._config.paths.staging_dir
+        media_id = staging_media_id(str(folder), root)
+        if any(staging_media_id(path, root) == media_id for path in self._store.tunnels.reclassified_from()):
+            return None
+        held = superseded_holds(self._store.tunnels.listed(), root).get(media_id)
+        return tunnel if held is not None and held.id == tunnel.id else None
 
     def _carrying(self, folder: Path) -> Tunnel | None:
         """The tunnel on its way that carries a folder.
