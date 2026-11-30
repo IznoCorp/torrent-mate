@@ -210,35 +210,75 @@ export function journeyAddress(journeyId: string, verb?: string): string {
 }
 
 /**
- * The staged medium a card the cache holds stands for — what the staging verbs are addressed by
- * (row 106).
+ * The name of the attribute a card's act carries its card's staged medium in, beside the verb's own
+ * (row 106) — `data-staged-medium` on a foot, `staged-medium` in a panel action's target.
+ */
+export const STAGED_MEDIUM = "staged-medium";
+
+/**
+ * What a card's act carries of its staged medium: the card's own `mediaId`, an empty value where it
+ * serves none.
  *
- * READ OFF THE CARD, NEVER COMPOSED: a server's id is the folder's own, opaque, and no title names
- * it. Read synchronously, BEFORE an optimistic write takes the card out of the cache.
+ * THE TAPPED CARD'S, NEVER RE-FOUND: two cards share a title — two episodes of one show, a closed
+ * tunnel beside a fresh one — and a title looked up again lands on the first, whose folder the verb
+ * would then move or destroy.
+ *
+ * @param mediaId The card's `mediaId`.
+ * @returns The attribute's value.
+ */
+export function carriedMedium(mediaId: string | null | undefined): string {
+  return mediaId ?? "";
+}
+
+/**
+ * The staged medium a tapped element carries, read off the card it was drawn from (row 106).
+ *
+ * @param element The element tapped.
+ * @returns The card's `mediaId`; null where the card serves none; undefined where the element was
+ *   not drawn from a card and carries no word of it.
+ */
+export function stagedMediumOf(element: HTMLElement | undefined): string | null | undefined {
+  const carried = element?.dataset.stagedMedium;
+  return carried === undefined ? undefined : carried === "" ? null : carried;
+}
+
+/**
+ * The staged medium a subject names when no card carried it — a door opened from no card (a
+ * decision's folder, row 126; a cold address).
+ *
+ * ONLY WHEN IT NAMES ONE: every held card answering to the subject must serve the same id. Two
+ * cards of that title naming two folders, or one naming none, answer null — a refusal the verb says
+ * — never the first card's folder.
  *
  * @param queryClient The cache.
  * @param scenario Which world.
  * @param subject The acquisition's key, or a title.
- * @returns The card's `mediaId`, or null when no held card of it is backed by a staged folder.
+ * @returns The one `mediaId` its cards serve, or null.
  */
 export function heldMediaIdOf(
   queryClient: QueryClient,
   scenario: string,
   subject: string,
 ): string | null {
-  const queue = queryClient.getQueryData<AcquisitionQueue>(queueKey(scenario));
-  const staging = queryClient.getQueryData<Staging>(stagingKey(scenario));
-  return cardOfSubject(everyCard(queue, staging), subject)?.mediaId ?? null;
+  const served = new Set(heldCardsOf(queryClient, scenario, subject).map((card) => card.mediaId ?? null));
+  const [only] = served;
+  return served.size === 1 ? only ?? null : null;
 }
 
 /**
- * The staged medium an acquisition's card serves, the reads asked when the cache holds none yet.
+ * Every held card a subject answers to: by its acquisition's key, else by its title.
  *
+ * @param queryClient The cache.
+ * @param scenario Which world.
  * @param subject The acquisition's key, or a title.
- * @returns The card's `mediaId`, or null when no card of it is served or none is backed by a staged folder.
+ * @returns The cards, none when no held card answers to it.
  */
-export async function stagedMediaIdOf(subject: string): Promise<string | null> {
-  return (await servedCard(subject))?.mediaId ?? null;
+function heldCardsOf(queryClient: QueryClient, scenario: string, subject: string): QueueCard[] {
+  const queue = queryClient.getQueryData<AcquisitionQueue>(queueKey(scenario));
+  const staging = queryClient.getQueryData<Staging>(stagingKey(scenario));
+  const cards = everyCard(queue, staging);
+  const keyed = cards.filter((card) => acquisitionKey(card) === subject);
+  return keyed.length > 0 ? keyed : cards.filter((card) => card.title === subject);
 }
 
 /**
@@ -534,9 +574,22 @@ export function installQueueActions(queryClient: QueryClient): void {
     void queryClient.invalidateQueries({ queryKey: queueKey(scenario) });
   };
 
-  const settle = async (title: string, outcome: string, choice?: string) => {
+  // THE CARD'S OWN MEDIUM when the act carried it; else the one the subject alone names, read
+  // synchronously, BEFORE an optimistic write takes the card out of the cache. A SUBJECT NO CARD
+  // ANSWERS TO is a decision's folder (« Corriger », the arbitration opened from a decision): a
+  // decision names no staged medium yet (row 126), so its folder stays the address — a server
+  // answers it `media.not_found` and touches nothing, where re-finding a card could reach another
+  // card's folder.
+  const mediumOf = (scenario: string, title: string, carried: string | null | undefined) =>
+    carried !== undefined
+      ? carried
+      : heldCardsOf(queryClient, scenario, title).length === 0
+        ? title
+        : heldMediaIdOf(queryClient, scenario, title);
+
+  const settle = async (title: string, outcome: string, choice?: string, carried?: string | null) => {
     const scenario = scenarioNow();
-    const mediaId = heldMediaIdOf(queryClient, scenario, title);
+    const mediaId = mediumOf(scenario, title, carried);
     const held = takeOutOfQueue(queryClient, scenario, title);
     await deliver(
       scenario,
@@ -568,14 +621,14 @@ export function installQueueActions(queryClient: QueryClient): void {
   });
 
   queueActions = {
-    resolve: (title, choice) => void settle(title, "resolved", choice),
+    resolve: (title, choice, carried) => void settle(title, "resolved", choice, carried),
     // A PICK ON THE CANDIDATE CARD, whose send WAITS: a gesture can be wrong and
     // the contract cannot put a resolve back, so the folder leaves both lists at
     // once and its send leaves when the undo window closes. Its undo puts back
     // THIS card, never the snapshot, which would bring back a later pick too.
-    pick: (title, choice) => {
+    pick: (title, choice, carried) => {
       const scenario = scenarioNow();
-      const mediaId = heldMediaIdOf(queryClient, scenario, title);
+      const mediaId = mediumOf(scenario, title, carried);
       const held = takeOutOfQueue(queryClient, scenario, title);
       const restore = () => putOneBack(queryClient, scenario, held, title);
       return heldActions.hold({
@@ -594,7 +647,7 @@ export function installQueueActions(queryClient: QueryClient): void {
     // optimistic write is what makes that answerable without waiting: the
     // folder is either in a queue the cache holds, or it is not. LEAVING IT
     // MEANS LATER (ruling 6): the card is set aside, never taken out.
-    leave: (title) => {
+    leave: (title, carried) => {
       const scenario = scenarioNow();
       const staging = queryClient.getQueryData<Staging>(stagingKey(scenario));
       const queue = queryClient.getQueryData<AcquisitionQueue>(
@@ -605,7 +658,7 @@ export function installQueueActions(queryClient: QueryClient): void {
         ...(queue?.blocked ?? []),
       ].some((card) => card.title === title);
       if (!queued) return false;
-      const mediaId = heldMediaIdOf(queryClient, scenario, title);
+      const mediaId = mediumOf(scenario, title, carried);
       const held: Parameters<typeof putBack>[2] = {
         queue: setAsideInQueue(queryClient, queueKey(scenario), title),
       };
@@ -683,11 +736,15 @@ declare global {
     /** The queue's lists, read synchronously by the dying engine. */
     __queue?: () => Record<string, QueueCard[]>;
     /** The queue's four verbs, called by the dying engine's delegation. */
+    /*
+     * `carried` is the staged medium the tapped card named (row 106): a string, null where it
+     * names none, undefined where the door was opened from no card.
+     */
     __queueActions?: {
-      resolve: (title: string, choice?: string) => void;
+      resolve: (title: string, choice?: string, carried?: string | null) => void;
       /** Picks a candidate at once and sends it when the undo window closes. */
-      pick: (title: string, choice?: string) => () => void;
-      leave: (title: string) => boolean;
+      pick: (title: string, choice?: string, carried?: string | null) => () => void;
+      leave: (title: string, carried?: string | null) => boolean;
       take: (title: string, releaseId?: string) => void;
     };
   }

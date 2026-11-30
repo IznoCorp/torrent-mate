@@ -10,6 +10,18 @@ import { openAbandonConfirm } from "../../features/acquisition/abandon-verb";
 import { openNotMediaChoice } from "../../features/acquisition/not-media-verb";
 import { openDeleteConfirm } from "../../features/acquisition/delete-set-aside-verb";
 import { forgetOwed, owed } from "../owed";
+import { servedCard } from "../../lib/queue";
+
+/**
+ * Opens a confirmation the way a tap on a card's act does: with the staged medium that card serves
+ * (row 106), read off the served card — the act carries its card's `mediaId`, never a title.
+ *
+ * @param title The card's title.
+ * @param open The confirmation, given the card's `mediaId`.
+ */
+function confirmOnCard(title: string, open: (title: string, mediaId: string | null) => void): void {
+  void servedCard(title).then((card) => open(title, card?.mediaId ?? null));
+}
 
 // How long after « À traiter » is asked for its fold is opened: the read has to
 // answer and the tab draw before there is a fold to open.
@@ -194,7 +206,7 @@ export function tunnelStates(): NamedState[] {
       "À traiter — confirmation avant d'abandonner",
       () => {
         applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" });
-        openAbandonConfirm("Top Chef Le Concours Parallèle (2026)");
+        confirmOnCard("Top Chef Le Concours Parallèle (2026)", openAbandonConfirm);
       },
     ],
     [
@@ -261,7 +273,7 @@ export function tunnelStates(): NamedState[] {
         window.__mocks?.poseKeepsItsFiles("Lucky");
         window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
         applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" });
-        openDeleteConfirm("Lucky");
+        confirmOnCard("Lucky", openDeleteConfirm);
       },
     ],
     [
@@ -271,7 +283,7 @@ export function tunnelStates(): NamedState[] {
         window.__mocks?.setAside("Top Chef Le Concours Parallèle (2026)");
         window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
         applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" });
-        openDeleteConfirm("Top Chef Le Concours Parallèle (2026)");
+        confirmOnCard("Top Chef Le Concours Parallèle (2026)", openDeleteConfirm);
       },
     ],
     [
@@ -281,7 +293,7 @@ export function tunnelStates(): NamedState[] {
         window.__mocks?.setAside("Lucky");
         window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
         applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" });
-        openDeleteConfirm("Lucky");
+        confirmOnCard("Lucky", openDeleteConfirm);
       },
     ],
   ];

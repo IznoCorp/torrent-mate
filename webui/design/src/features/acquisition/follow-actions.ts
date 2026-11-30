@@ -11,6 +11,7 @@ import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import type { Action } from "../../ui/panel/contract";
 import type { FollowFacts } from "./follow-facts";
+import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
 
 const say = (key: string) => i18next.t(`panels.follow.${key}`);
 
@@ -57,7 +58,7 @@ export function primaryAction(facts: FollowFacts): Action {
   if (facts.toResolve)
     return {
       text: say("resolve"), icone: icons.play, ton: "primary",
-      target: { resolution: follow.title },
+      target: { resolution: follow.title, [STAGED_MEDIUM]: carriedMedium(facts.resolveMedium) },
     };
   if (facts.toTake)
     return {
@@ -125,11 +126,11 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
       ? { text: say("plexCorrect"), icone: icons.search, target: { "plex-correct": follow.title } }
       : null,
     facts.tunnelError
-      ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "journey-abandon": follow.title } }
+      ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "journey-abandon": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.errorMedium) } }
       : null,
     // The second foot « Mis de côté » offers.
     facts.setAside
-      ? { text: say("deleteStaged"), icone: icons.trash, ton: "danger", target: { "staging-delete": follow.title } }
+      ? { text: say("deleteStaged"), icone: icons.trash, ton: "danger", target: { "staging-delete": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.setAsideMedium) } }
       : null,
     // « Voir la fiche » is reachable whenever a sheet exists. It is omitted only
     // when it is ALREADY the primary action, which happens for a medium that is

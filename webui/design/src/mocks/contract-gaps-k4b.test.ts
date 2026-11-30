@@ -275,7 +275,7 @@ describe("the pipeline carries no label map (K4b-G9)", () => {
 describe("a card names its staged medium, its kind when known (row 106)", () => {
   // THE STAGING VERBS ARE ADDRESSED BY THE CARD'S OWN ID: a server's is the folder's, opaque, and a
   // title names nothing it knows. Null exactly where no staged folder backs the card.
-  it("serves a mediaId on the cards a tunnel carries, null on the others, and every verb takes it", () => {
+  it("serves a mediaId on the cards a tunnel carries, null on the others", () => {
     const staged: string[] = [];
     for (const world of WORLDS) {
       for (const card of everyCard(world)) {
@@ -287,13 +287,39 @@ describe("a card names its staged medium, its kind when known (row 106)", () => 
         expect(typeof card.mediaId, card.title).toBe("string");
         staged.push(card.mediaId);
       }
-      const { stuck } = call("GET", "/staging/media", world).payload;
-      for (const card of stuck as Card[]) {
-        const copies = call("GET", `/staging/media/${encodeURIComponent(card.mediaId)}/copies`, world);
-        expect(copies.status, card.title).toBe(200);
-      }
     }
     expect(staged.length).toBeGreaterThan(0);
+  });
+
+  // NON-VACUOUS: the copies read answers any id, so the served id is held against verbs that find the
+  // folder by it — the deletion takes the card out, the same verb on another id takes nothing.
+  it("addresses the card's own folder by its served mediaId, and no folder by another id", () => {
+    for (const world of WORLDS) {
+      const { stuck } = call("GET", "/staging/media", world).payload;
+      expect((stuck as Card[]).length, JSON.stringify(world)).toBeGreaterThan(0);
+      for (const card of stuck as Card[]) {
+        resetMockState();
+        const elsewhere = call("DELETE", `/staging/media/${encodeURIComponent(`${card.mediaId}-elsewhere`)}`, world);
+        expect(elsewhere.payload.ok, card.title).toBe(false);
+        const deleted = call("DELETE", `/staging/media/${encodeURIComponent(card.mediaId)}`, world);
+        expect(deleted.payload.ok, card.title).toBe(true);
+        const left = call("GET", "/staging/media", world).payload.stuck as Card[];
+        expect(left.map((one) => one.mediaId), card.title).not.toContain(card.mediaId);
+      }
+    }
+  });
+
+  it("answers a reclassification with the id its restore is addressed by, not the folder's old one", () => {
+    const [card] = call("GET", "/staging/media").payload.stuck as Card[];
+    const [{ name: destination }] = call("GET", "/staging/destinations").payload;
+    const filed = call("POST", `/staging/media/${encodeURIComponent(card.mediaId)}/reclassify`, {}, { destination });
+    expect(filed.payload).toMatchObject({ ok: true, destination });
+    expect(typeof filed.payload.mediaId).toBe("string");
+    expect(filed.payload.mediaId).not.toBe(card.mediaId);
+    expect(call("DELETE", `/staging/media/${encodeURIComponent(card.mediaId)}/reclassify`).payload.ok).toBe(false);
+    expect(call("DELETE", `/staging/media/${encodeURIComponent(filed.payload.mediaId)}/reclassify`).payload.ok).toBe(true);
+    const back = call("GET", "/staging/media").payload.stuck as Card[];
+    expect(back.map((one) => one.mediaId)).toContain(card.mediaId);
   });
 
   it("declares mediaId required and nullable, and a kind nothing says as null", () => {

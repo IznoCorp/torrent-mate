@@ -36,19 +36,38 @@ vi.mock("../../lib/shell-doors", () => ({
   dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
   toast: { show: ({ message }: { message: string }) => said.push(message) },
 }));
-vi.mock("../../lib/verbs", () => ({ registerVerb: () => undefined }));
-// THE STAGED MEDIUM ITS CARD SERVES (row 106): the verb is addressed by it, read off the card.
-vi.mock("../../lib/queue", () => ({
-  stagedMediaIdOf: async (title: string) => `staged-${title}`,
-  stagedMediaAddress: (mediaId: string, verb?: string) =>
-    `/api/v1/staging/media/${mediaId}${verb === undefined ? "" : `/${verb}`}`,
+// THE TAP, AS `lib/verbs` HANDS IT: the verb's value and the element it was read on.
+const verbs = new Map<string, (value: string, element: HTMLElement) => void>();
+vi.mock("../../lib/verbs", () => ({
+  registerVerb: (name: string, act: (value: string, element: HTMLElement) => void) => void verbs.set(name, act),
 }));
+// THE REAL ADDRESSING: the staged medium is read off the tapped act and the address built from it.
+vi.mock("../../lib/queue", async (original) => {
+  const real = await original<typeof import("../../lib/queue")>();
+  return { stagedMediaAddress: real.stagedMediaAddress, stagedMediumOf: real.stagedMediumOf };
+});
 
-const { openAbandonConfirm } = await import("./abandon-verb");
+/**
+ * Taps the act on a card, as the card's foot or its panel draws it.
+ *
+ * @param title The card's title, the verb's value.
+ * @param carried The card's staged medium as the act carries it; absent when no card drew the act.
+ */
+function tap(title: string, carried?: string): void {
+  const dataset: Record<string, string> = carried === undefined ? {} : { stagedMedium: carried };
+  verbs.get("journey-abandon")?.(title, { dataset } as unknown as HTMLElement);
+}
 
-/** Opens the confirmation and runs the action that confirms it, as the dialog's button does. */
-async function confirm(title: string): Promise<void> {
-  openAbandonConfirm(title);
+await import("./abandon-verb");
+
+/**
+ * Taps « Abandonner » on a card and runs the action that confirms it, as the dialog's button does.
+ *
+ * @param title The card's title.
+ * @param carried The card's staged medium as its act carries it; by default its served id.
+ */
+async function confirm(title: string, carried: string | undefined = `staged-${title}`): Promise<void> {
+  tap(title, carried);
   opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
   await new Promise((settle) => setTimeout(settle, 20));
 }
@@ -101,6 +120,26 @@ describe("abandoning a tunnel error", () => {
     refusal = new TypeError("network down");
     await confirm("Lucky");
     expect(escaped).toEqual([]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
+  });
+
+  it("quarantines the tapped card's folder, whatever folder another card of its title names", async () => {
+    await confirm("Severance", "bbbbbbbbbbbbbbbb");
+    expect(addressed).toEqual(["POST /api/v1/staging/media/bbbbbbbbbbbbbbbb/discard"]);
+  });
+
+  it("sends nothing and says it failed for a card that served no staged medium", async () => {
+    await confirm("Lucky", "");
+    expect(addressed).toEqual([]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
+    expect(invalidated).toEqual([]);
+  });
+
+  it("sends nothing and says it failed for an act no card drew", async () => {
+    tap("Lucky");
+    opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
+    await new Promise((settle) => setTimeout(settle, 20));
+    expect(addressed).toEqual([]);
     expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
   });
 });

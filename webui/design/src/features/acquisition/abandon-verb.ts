@@ -14,7 +14,7 @@ import { dialog, toast } from "../../lib/shell-doors";
 import { sharedQueryClient } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import { sendVerb } from "./verb-outcome";
-import { stagedMediaAddress, stagedMediaIdOf } from "../../lib/queue";
+import { stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
 
 /** The reads a quarantined folder moves: the queue, the staging area and a follow's releases. */
@@ -41,12 +41,12 @@ function askedByFollow(title: string): boolean {
  * Quarantines one folder, then says where it went — or says it is held, refused, or failed.
  *
  * @param title The folder.
+ * @param mediaId The staged medium the tapped card named.
  */
-async function quarantine(title: string): Promise<void> {
+async function quarantine(title: string, mediaId: string | null): Promise<void> {
   const say = (key: string) => i18next.t(`verbs.acquisition.abandon.${key}`, { title });
-  // ADDRESSED BY THE STAGED MEDIUM its card serves (row 106); a card no staged folder backs has
-  // nothing to quarantine, and says so as a failure.
-  const mediaId = await stagedMediaIdOf(title);
+  // ADDRESSED BY THE STAGED MEDIUM the tapped card named (row 106), never re-found by its title; a
+  // card no staged folder backs has nothing to quarantine, and says so as a failure.
   if (mediaId === null) return void toast?.show({ message: say("failed") });
   const outcome = await sendVerb<{ quarantine_path?: string }>("POST", stagedMediaAddress(mediaId, "discard"), {});
   // HELD: the outbox keeps the quarantine, the folder has not moved, and the reads are not asked again.
@@ -65,8 +65,9 @@ async function quarantine(title: string): Promise<void> {
  * Opens the confirmation that names the medium; nothing is sent before it is confirmed.
  *
  * @param title The medium.
+ * @param mediaId The staged medium the tapped card named; null where it named none.
  */
-export function openAbandonConfirm(title: string): void {
+export function openAbandonConfirm(title: string, mediaId: string | null): void {
   const say = (key: string) => i18next.t(`verbs.acquisition.abandon.${key}`, { title });
   dialog?.open({
     heading: say("heading"),
@@ -80,10 +81,12 @@ export function openAbandonConfirm(title: string): void {
       ],
     }],
     actions: [
-      { text: say("confirm"), tone: "danger", run: () => void quarantine(title) },
+      { text: say("confirm"), tone: "danger", run: () => void quarantine(title, mediaId) },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });
 }
 
-registerVerb("journey-abandon", (title) => openAbandonConfirm(title));
+// THE CARD'S OWN MEDIUM rides on the tapped act (`data-staged-medium`); an act drawn from no card
+// names none, and the quarantine says it failed rather than guess a folder.
+registerVerb("journey-abandon", (title, element) => openAbandonConfirm(title, stagedMediumOf(element) ?? null));

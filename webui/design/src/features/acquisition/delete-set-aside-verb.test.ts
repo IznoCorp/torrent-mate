@@ -20,11 +20,14 @@ const invalidated: unknown[] = [];
 let refusal: unknown = null;
 let answer: unknown;
 const addressed: string[] = [];
+// How the copies read ends: its answer, or a refusal it throws.
+let copies: unknown = { case: "only_copy" };
 
 vi.mock("../../lib/query-client", () => ({
   read: async (address: string) => {
     addressed.push(`GET ${address}`);
-    return { case: "only_copy" };
+    if (copies instanceof Error) throw copies;
+    return copies;
   },
   HELD: Symbol.for("test-held"),
   send: async (method: string, address: string) => {
@@ -39,19 +42,38 @@ vi.mock("../../lib/shell-doors", () => ({
   dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
   toast: { show: ({ message }: { message: string }) => said.push(message) },
 }));
-vi.mock("../../lib/verbs", () => ({ registerVerb: () => undefined }));
-// THE STAGED MEDIUM ITS CARD SERVES (row 106): the verb is addressed by it, read off the card.
-vi.mock("../../lib/queue", () => ({
-  stagedMediaIdOf: async (title: string) => `staged-${title}`,
-  stagedMediaAddress: (mediaId: string, verb?: string) =>
-    `/api/v1/staging/media/${mediaId}${verb === undefined ? "" : `/${verb}`}`,
+// THE TAP, AS `lib/verbs` HANDS IT: the verb's value and the element it was read on.
+const verbs = new Map<string, (value: string, element: HTMLElement) => void>();
+vi.mock("../../lib/verbs", () => ({
+  registerVerb: (name: string, act: (value: string, element: HTMLElement) => void) => void verbs.set(name, act),
 }));
+// THE REAL ADDRESSING: the staged medium is read off the tapped act and the address built from it.
+vi.mock("../../lib/queue", async (original) => {
+  const real = await original<typeof import("../../lib/queue")>();
+  return { stagedMediaAddress: real.stagedMediaAddress, stagedMediumOf: real.stagedMediumOf };
+});
 
-const { openDeleteConfirm } = await import("./delete-set-aside-verb");
+/**
+ * Taps the act on a card, as the card's foot or its panel draws it.
+ *
+ * @param title The card's title, the verb's value.
+ * @param carried The card's staged medium as the act carries it; absent when no card drew the act.
+ */
+function tap(title: string, carried?: string): void {
+  const dataset: Record<string, string> = carried === undefined ? {} : { stagedMedium: carried };
+  verbs.get("staging-delete")?.(title, { dataset } as unknown as HTMLElement);
+}
 
-/** Opens the confirmation and runs the action that confirms it, as the dialog's button does. */
-async function confirm(title: string): Promise<void> {
-  openDeleteConfirm(title);
+await import("./delete-set-aside-verb");
+
+/**
+ * Taps « Supprimer » on a card and runs the action that confirms it, as the dialog's button does.
+ *
+ * @param title The card's title.
+ * @param carried The card's staged medium as its act carries it; by default its served id.
+ */
+async function confirm(title: string, carried: string | undefined = `staged-${title}`): Promise<void> {
+  tap(title, carried);
   await vi.waitFor(() => expect(opened).toHaveLength(1));
   opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
   // The act is a promise nothing awaits: let it settle, and any rejection it leaves reach the runner.
@@ -70,6 +92,7 @@ describe("deleting a folder set aside", () => {
     escaped.length = 0;
     refusal = null;
     answer = undefined;
+    copies = { case: "only_copy" };
     runner.on("unhandledRejection", catchEscaped);
   });
   afterEach(() => {
@@ -121,5 +144,47 @@ describe("deleting a folder set aside", () => {
     refusal = { status: 403, title: "a right this account does not hold", code: "right.missing", params: {} };
     await confirm("Lucky");
     expect(said).toEqual([i18next.t("refusals.right.missing")]);
+  });
+
+  /**
+   * The sentence the confirmation says the folder's case in.
+   *
+   * @returns Its text.
+   */
+  const caseSaid = () => {
+    const [paragraph] = opened[0]?.body ?? [];
+    const runs = (paragraph as { runs?: { text: string }[] } | undefined)?.runs ?? [];
+    return runs[runs.length - 1]?.text;
+  };
+
+  it("reads the case of and deletes the tapped card's folder, whatever folder another card of its title names", async () => {
+    answer = { ok: true };
+    await confirm("Severance", "bbbbbbbbbbbbbbbb");
+    expect(addressed).toEqual([
+      "GET /api/v1/staging/media/bbbbbbbbbbbbbbbb/copies",
+      "DELETE /api/v1/staging/media/bbbbbbbbbbbbbbbb",
+    ]);
+  });
+
+  it("opens with the unknown case, reads nothing, and deletes nothing for a card that served no staged medium", async () => {
+    await confirm("Lucky", "");
+    expect(caseSaid()).toBe(i18next.t("verbs.acquisition.deleteStaged.caseUnknown", { title: "Lucky" }));
+    expect(addressed).toEqual([]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.deleteStaged.failed", { title: "Lucky" })]);
+    expect(invalidated).toEqual([]);
+  });
+
+  it("still opens, with the unknown case, when the copies read fails", async () => {
+    copies = new TypeError("network down");
+    tap("Lucky", "staged-Lucky");
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    expect(caseSaid()).toBe(i18next.t("verbs.acquisition.deleteStaged.caseUnknown", { title: "Lucky" }));
+    expect(escaped).toEqual([]);
+  });
+
+  it("says its case when the copies read answers one", async () => {
+    tap("Lucky", "staged-Lucky");
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    expect(caseSaid()).toBe(i18next.t("verbs.acquisition.deleteStaged.caseOnlyCopy", { title: "Lucky" }));
   });
 });

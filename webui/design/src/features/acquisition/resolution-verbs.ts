@@ -22,7 +22,7 @@
 // name, and a name two features claimed could never have had one.
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
-import { queueNow, queueActions } from "../../lib/queue";
+import { queueNow, queueActions, stagedMediumOf } from "../../lib/queue";
 import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { baseTitle } from "../../lib/titles";
@@ -60,7 +60,18 @@ registerVerb("take", (value) => {
 /**
  * Opens the arbitration: a folder's, or the first stuck one when none is named.
  */
-registerVerb("resolution", (folder) => screens.resolution(folder || undefined));
+// The card's own staged medium rides on its act (`data-staged-medium`, row 106).
+registerVerb("resolution", (folder, element) =>
+  screens.resolution(folder || undefined, undefined, stagedMediumOf(element)));
+
+/**
+ * The staged medium the arbitration was opened on: the tapped card's, if a card opened it.
+ *
+ * @returns The `mediaId`; null where the card named none; undefined where no card opened it.
+ */
+export function resolveMedium(): string | null | undefined {
+  return store.read().state.resolveMedium as string | null | undefined;
+}
 
 // A candidate picked: the folder becomes it, and the pick waits out its undo.
 // ON A PLEX MATCH, the pick IS the correction: it is sent now, carrying the
@@ -73,7 +84,7 @@ registerVerb("resolve", (choice) => {
     void answerMatch("correct", target, held.title === choice ? held : { title: choice });
     return;
   }
-  const undo = queueActions?.pick(target, choice);
+  const undo = queueActions?.pick(target, choice, resolveMedium());
   store.touch();
   const message = i18next.t("verbs.acquisition.resolved", { choice: choice || target });
   toast?.show(typeof undo === "function" ? { message, undo } : { message });
@@ -89,7 +100,7 @@ registerVerb("leave", () => {
     void answerMatch("confirm", target);
     return;
   }
-  if (!queueActions?.leave(target)) return;
+  if (!queueActions?.leave(target, resolveMedium())) return;
   store.touch();
   toast?.show({ message: i18next.t("verbs.acquisition.left", { title: target }) });
 });

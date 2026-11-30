@@ -67,6 +67,15 @@ export type FollowFacts = {
   plexMatch: boolean;
   /** In « À traiter », a step that cannot finish: relaunched or abandoned, never resolved. */
   tunnelError: boolean;
+  /**
+   * The staged medium of each card the panel acts on (row 106) — the card in error « Abandonner »
+   * quarantines, the card set aside « Supprimer » deletes, the card « Résoudre » continues: the
+   * card's own `mediaId`, carried by the act, never re-found by title at the tap. Null where the
+   * card serves none.
+   */
+  errorMedium: string | null;
+  setAsideMedium: string | null;
+  resolveMedium: string | null;
   /** In « À traiter », a tunnel closed and not yet seen (Q8, Q9): its acquisition's key, else null. */
   closure: string | null;
   /** In the folded « Mis de côté »: kept on the disk until he deletes it or handles it. */
@@ -175,9 +184,11 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
   // WHAT MAY BE OFFERED « Suivre »: an arrival, or a season asked once — a
   // one-off acquisition of a series nobody follows (round 10 Q2).
   const offered = arrival ?? (acquisition?.requester?.via === ASKED_ONCE ? acquisition : undefined);
-  const toResolve = queue.blocked
+  const resolving = queue.blocked
     .concat(queue.stuck ?? [])
-    .some((one) => one.title === title);
+    .find((one) => one.title === title);
+  const toResolve = resolving !== undefined;
+  const setAsideCard = answer ? setAsideCards(answer).find((one) => one.title === title) : undefined;
   const held = seasons.reduce((total, season) => total + season[2], 0);
   const aired = seasons.reduce((total, season) => total + (season[1] ?? 0), 0);
   return {
@@ -201,8 +212,11 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     // foot, its panel offers too (R43, one card, one behaviour).
     plexMatch: todo?.plexMatch !== undefined,
     tunnelError: todo?.failedStep !== undefined,
+    errorMedium: todo?.mediaId ?? null,
+    setAsideMedium: setAsideCard?.mediaId ?? null,
+    resolveMedium: resolving?.mediaId ?? null,
     closure: closed === undefined ? null : acquisitionKey(closed),
-    setAside: answer ? setAsideCards(answer).some((one) => one.title === title) : false,
+    setAside: setAsideCard !== undefined,
     hasSheet: (follow.ids ?? heldIdentity(title)?.ids) != null,
     // THE SAME OFFER THE CARD'S FOOT MAKES, from the same derivation (R43).
     followOffer: offered !== undefined && followOffered(offered, followed) ? offered.ids ?? null : null,
