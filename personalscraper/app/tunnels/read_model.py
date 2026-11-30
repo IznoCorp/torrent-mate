@@ -18,7 +18,7 @@ has no card; its journey answers. The staging's buckets hold the open staged tun
 folder no tunnel carries yet, and every staged folder a ``superseded`` tunnel still holds
 (:func:`superseded_holds`), carded from that closed tunnel until the reader saw its closure. A
 folder listed at a name a reclassification moved a medium out of is not the held one: it has its own
-card.
+card. A folder a medium was reclassified into (:func:`reclassified_places`) has no card.
 
 **Membership** as K3: a reader holding ``acquisition.see.others`` reads every card, any other the
 cards it asked for; a card nobody asked for (a folder dropped by hand) is read as the owner's.
@@ -50,6 +50,7 @@ from personalscraper.app.tunnels.model import (
     FiledRelease,
     FilingUnit,
     LiftedBlock,
+    Reclassification,
     Resumes,
     Rung,
     RungState,
@@ -79,6 +80,7 @@ __all__ = [
     "StagedFolderFacts",
     "StagingBuckets",
     "media_id_for",
+    "reclassified_places",
     "staging_media_id",
     "superseded_holds",
 ]
@@ -468,12 +470,33 @@ def staging_media_id(staging_path: str, staging_root: PurePath) -> str:
     return media_id_for(relative.as_posix())
 
 
+def reclassified_places(records: Sequence[Reclassification], staging_root: PurePath) -> set[str]:
+    """The staging folders a reclassified medium is in now, while its record stands (DESIGN § 2.12).
+
+    Such a folder is the medium moved aside as no medium, which a restore puts back: the arrivals
+    open no tunnel on it, and the staging read has no card for it. A medium moved on keeps the
+    record of each move, so only where its latest one left it counts: a folder it only passed
+    through is a place like any other, until that move is undone. Another medium leaving a folder
+    frees nothing of the one the records put there.
+
+    Args:
+        records: Every standing reclassification, the oldest first.
+        staging_root: The staging root a ``mediaId`` is relative to.
+
+    Returns:
+        Their ``mediaId``.
+    """
+    latest = {record.medium: record.to_path for record in records}
+    return {staging_media_id(path, staging_root) for path in latest.values()}
+
+
 def superseded_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, Tunnel]:
     """The staging folders a closed tunnel still holds: those whose latest tunnel closed ``superseded``.
 
     The one rule the arrivals (no new tunnel on such a folder) and the staging read (its card is
     the closed tunnel's) share. A hold ends once the folder is recorded gone (``folder_left_at``): by
-    the arrivals' tick that saw it missing, or by the app's verb that removed it at that name.
+    the arrivals' tick that saw it missing, or by the app's verb that removed it, at that name or
+    where a reclassification had put it.
 
     Args:
         tunnels: Every tunnel, the oldest opened first.
@@ -827,7 +850,8 @@ class CardReads:
             closure named, with no card once the actor saw that closure; ``moving`` the rest and every
             folder no tunnel carries or holds yet (it waits at « arrivé » for the sweep that opens its
             tunnel, O-7 A), one listed at a name a reclassification moved a medium out of among them
-            (the held folder is elsewhere); each card keyed by its ``mediaId``.
+            (the held folder is elsewhere), save one a medium was reclassified into, which has no
+            card; each card keyed by its ``mediaId``.
         """
         stuck: list[Card] = []
         moving: list[Card] = []
@@ -851,11 +875,13 @@ class CardReads:
         # (NFD on macOS) or in being relative to the staging root.
         carried = {self._media_id(tunnel.staging_path) for tunnel in tunnels if tunnel.state in _OPEN}
         held = superseded_holds(tunnels, self._staging_root)
+        # A medium moved aside as no medium has left the staging read, as it leaves the acquisitions.
+        reclassified = reclassified_places(self._tunnels.reclassifications(), self._staging_root)
         # The folder moved out of a name is not at it: one listed there is another, whatever holds the name.
         moved_out = {self._media_id(path) for path in self._tunnels.reclassified_from()}
         for folder in staged:
             media_id = staging_media_id(folder.path, self._staging_root)
-            if media_id in carried:
+            if media_id in carried or media_id in reclassified:
                 continue
             closed = None if media_id in moved_out else held.get(media_id)
             if closed is None:

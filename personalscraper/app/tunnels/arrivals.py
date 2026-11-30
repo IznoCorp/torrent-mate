@@ -12,12 +12,12 @@ release of its own: one tunnel too, with no torrent (``droppedByHand``). A tunne
 while open, and the latest tunnel of a folder still carries it once closed ``superseded``: a later
 choice holds the place and nothing was moved (DESIGN § 2.8), so a new tunnel, with no medium key nor
 choice date, would file the older release over the newer one. That hold ends with the folder: once
-the app's delete or discard removed it at that name, or a tick sees it gone from the staging, the
-closed tunnel records it (``folder_left_at``) and a folder of that name staged later is a new
-release. To a tick, gone means missing
-from a directory that is still there, on a staging that is on its volume: a staging that cannot be
-read releases nothing, nor one created again on the system disk while its ``/Volumes/<name>`` is
-unmounted. A folder a reclassification moved, which can be put back, is not gone either. The folders
+the app's delete or discard removed it, at that name or where a reclassification had put it, or a
+tick sees it gone from the staging, the closed tunnel records it (``folder_left_at``) and a folder of
+that name staged later is a new release. To a tick, gone means missing from a directory that is
+still there, on a staging that is on its volume: a staging that cannot be read releases nothing, nor
+one created again on the system disk while its ``/Volumes/<name>`` is unmounted. A folder a
+reclassification moved, which can be put back, is not gone either. The folders
 are matched to the tunnels by ``mediaId`` (their paths may differ in Unicode form or in being
 relative). They are tunnelled, and a gone one released, only while nothing of the engine may be
 moving one (no tunnel worker, no ``pipeline.lock``, no scrape resolve): a folder a worker has just
@@ -27,6 +27,15 @@ settle (``watch.debounce_s``, the torrents' own), measured in time from the tick
 that footprint, however many ticks read it meanwhile (a sweep asked right after a watcher tick is no
 second proof), so a copy still coming in from outside the engine (Finder, SMB, rsync) or stalled for
 an instant is not taken half-written.
+
+A folder a reclassification moved a medium into is no release either, while its record stands: a
+tunnel there could not pass its scrape, and would refuse the restore that puts the folder back.
+Once restored, the record is gone and the folder is read in its old place like any other.
+
+A tunnel's choice date (DESIGN § 2.8) is when its release was grabbed, for an engine grab: the grab
+pass records it by hash in ``staging_provenance``. A torrent with no such record is a direct add,
+dated by the client's add date. A dropped folder takes the grab date of the records still in it,
+the oldest of several (a batch's show folder), and has none otherwise.
 
 A torrent client that cannot be reached skips the torrents of that tick (logged), never the tick:
 the staged folders are still read, and the watcher's own cycle still runs after it.
@@ -48,10 +57,11 @@ from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, scoped, triage_s
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.model import Lane, RunTrigger
 from personalscraper.app.tunnels.blocks import volume_of
-from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
+from personalscraper.app.tunnels.model import Reclassification, Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.read_model import (
     StagedFolder,
     StagedFolderFacts,
+    reclassified_places,
     staging_media_id,
     superseded_holds,
 )
@@ -67,7 +77,16 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.api_config import TorrentScope
     from personalscraper.conf.models.config import Config
 
-__all__ = ["ArrivalWatch", "CompletedTorrents", "Footprint", "IngestRecord", "StagingTree", "TunnelLookup", "footprint"]
+__all__ = [
+    "ArrivalWatch",
+    "CompletedTorrents",
+    "Footprint",
+    "GrabDates",
+    "IngestRecord",
+    "StagingTree",
+    "TunnelLookup",
+    "footprint",
+]
 
 log = get_logger("app.tunnels.arrivals")
 
@@ -102,6 +121,32 @@ class IngestRecord(Protocol):
         ...
 
 
+class GrabDates(Protocol):
+    """When the engine grabbed a release (``ProvenanceGrabDates``)."""
+
+    def of_torrent(self, info_hash: str) -> int | None:
+        """Read when a torrent was grabbed.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            The grab's epoch; ``None`` for a torrent the engine did not grab.
+        """
+        ...
+
+    def of_folder(self, folder: str) -> int | None:
+        """Read when the releases still tracked in a staged folder were grabbed.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            The oldest of their grab epochs; ``None`` when no grab is tracked in it.
+        """
+        ...
+
+
 class TunnelLookup(Protocol):
     """Where the arrivals read the tunnels, and record a held folder gone (``TunnelRepository``)."""
 
@@ -129,6 +174,14 @@ class TunnelLookup(Protocol):
 
         Returns:
             Their paths.
+        """
+        ...
+
+    def reclassifications(self) -> list[Reclassification]:
+        """Read every standing reclassification, in the order the moves were recorded.
+
+        Returns:
+            Them, the oldest first.
         """
         ...
 
@@ -225,6 +278,7 @@ class ArrivalWatch:
         actor: Callable[[], Actor],
         folders: StagedFolderFacts,
         ingested: Callable[[], IngestRecord],
+        grabs: GrabDates,
         scope: TorrentScope | None,
         settle_s: float,
         staging_root: PurePath,
@@ -240,6 +294,7 @@ class ArrivalWatch:
             actor: The actor the asks are made as (the system).
             folders: The staging's folders.
             ingested: Reads the ingest tracker's record afresh, once per tick.
+            grabs: When the engine grabbed a release.
             scope: The environment's scope in a shared client; ``None`` for the whole client.
             settle_s: How old a torrent's own completion must be before its tunnel is asked, and how
                 long a dropped folder's footprint must hold unchanged before its tunnel is.
@@ -254,6 +309,7 @@ class ArrivalWatch:
         self._actor = actor
         self._folders = folders
         self._ingested = ingested
+        self._grabs = grabs
         self._scope = scope
         self._settle_s = settle_s
         self._staging_root = staging_root
@@ -279,6 +335,8 @@ class ArrivalWatch:
         Returns:
             The watch.
         """
+        from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415
+        from personalscraper.app.tunnels.facts import ProvenanceGrabDates  # noqa: PLC0415 — facts imports the client
         from personalscraper.ingest.tracker import IngestTracker  # noqa: PLC0415 — the engine loads only here
         from personalscraper.lock import (  # noqa: PLC0415
             any_scrape_resolve_active,
@@ -312,6 +370,7 @@ class ArrivalWatch:
             actor=actor,
             folders=StagingTree(config),
             ingested=lambda: IngestTracker(data_dir / "ingested_torrents.json"),
+            grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
             scope=config.torrent.active_scope(),
             settle_s=config.watch.debounce_s,
             staging_root=PurePosixPath(config.paths.staging_dir),
@@ -431,6 +490,8 @@ class ArrivalWatch:
     def _dropped(self, now: float) -> list[StagedFolder]:
         """The staged folders no tunnel carries and that are still, while nothing may be moving one.
 
+        A folder a medium was reclassified into is never one of them.
+
         A folder a ``superseded`` tunnel holds, now gone, is released first. The folders are read
         before the tunnels and the quiet after them: a folder a worker moved while they were read is
         then either on its tunnel's row, or the worker still runs. A folder is still when its
@@ -449,11 +510,13 @@ class ArrivalWatch:
             return []
         media_ids = [staging_media_id(folder.path, self._staging_root) for folder in folders]
         self._release_gone(held, set(media_ids), now)
-        carried = open_on | held.keys()
+        # Read after the folders: a reclassification records before it moves.
+        records = self._tunnels.reclassifications()
+        skipped = open_on | held.keys() | reclassified_places(records, self._staging_root)
         seen: dict[str, tuple[Footprint, float]] = {}
         still: list[StagedFolder] = []
         for folder, media_id in zip(folders, media_ids, strict=True):
-            if media_id in carried:
+            if media_id in skipped:
                 continue
             current = self._footprint_of(folder.path)
             last = self._footprints.get(media_id)
@@ -475,17 +538,20 @@ class ArrivalWatch:
             now: The tick's epoch.
 
         Returns:
-            A queued tunnel on its hash; its choice date the client's add date (a direct add's,
-            until the grab's is read — DESIGN § 2.8).
+            A queued tunnel on its hash; its choice date the grab's for an engine grab, the client's
+            add date for a direct add (DESIGN § 2.8).
         """
         at = int(now)
+        chosen_at = self._grabs.of_torrent(torrent.hash)
+        if chosen_at is None and torrent.added_on is not None:
+            chosen_at = int(torrent.added_on.timestamp())
         return Tunnel(
             id=self._new_id(),
             created_at=at,
             updated_at=at,
             info_hash=torrent.hash,
             release_name=torrent.name,
-            chosen_at=None if torrent.added_on is None else int(torrent.added_on.timestamp()),
+            chosen_at=chosen_at,
         )
 
     def _folder_tunnel(self, folder: StagedFolder, now: float) -> Tunnel:
@@ -496,7 +562,7 @@ class ArrivalWatch:
             now: The tick's epoch.
 
         Returns:
-            A queued tunnel on the folder, with no torrent.
+            A queued tunnel on the folder, with no torrent; dated only by a grab tracked in it.
         """
         at = int(now)
         return Tunnel(
@@ -508,6 +574,7 @@ class ArrivalWatch:
             kind=folder.kind,
             release_name=PurePath(folder.path).name,
             staging_path=folder.path,
+            chosen_at=self._grabs.of_folder(folder.path),
         )
 
     def _open(self, tunnel: Tunnel, trigger: RunTrigger) -> TunnelId:

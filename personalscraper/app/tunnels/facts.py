@@ -1,4 +1,4 @@
-"""The facts the card read-model and the staged verbs read, over the engine's stores (K4b P20).
+"""The facts the tunnels read over the engine's stores: the card read-model's, the staged verbs', the arrivals' (K4b).
 
 :class:`~personalscraper.app.tunnels.read_model.CardReads` and
 :class:`~personalscraper.app.tunnels.staging.StagedMedia` read through ports; this module is
@@ -8,7 +8,9 @@ journeys after it):
 - :class:`AcquireFacts` — K3's acquisitions (``AcquisitionFacts``): a wanted row of ``acquire.db``,
   its follow's title and key, its requesters named from ``app.db``;
 - :class:`SharedTorrentClient` — the download client (``DownloadFacts`` and the verbs'
-  ``TorrentHolder``), borrowed from the process's one session at each call.
+  ``TorrentHolder``), borrowed from the process's one session at each call;
+- :class:`ProvenanceGrabDates` — the arrivals' grab dates (``GrabDates``), read from
+  ``acquire.db``'s ``staging_provenance``.
 
 The staging's folders are :class:`~personalscraper.app.tunnels.arrivals.StagingTree`'s.
 """
@@ -33,7 +35,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import FollowedSeries
     from personalscraper.conf.models.api_config import TorrentConfig
 
-__all__ = ["AcquireFacts", "SharedTorrentClient"]
+__all__ = ["AcquireFacts", "ProvenanceGrabDates", "SharedTorrentClient"]
 
 #: The provider a refusal of the download client names when none is configured.
 _NO_CLIENT: Final = "torrent"
@@ -143,6 +145,51 @@ class AcquireFacts:
         owner = self._owner()
         via = RequesterVia(follow.scope) if follow is not None else RequesterVia.REQUEST
         return (CardRequester(owner, self._name_of(owner), via),)
+
+
+class ProvenanceGrabDates:
+    """When the engine grabbed a release, as ``staging_provenance`` tracks it (a ``GrabDates``).
+
+    Only a grab the engine made has a record, keyed by its torrent's hash; a direct add has none.
+    The reads are the provenance store's own, which answers a miss when it cannot read.
+    """
+
+    def __init__(self, open_store: Callable[[], AcquireStore]) -> None:
+        """Hold how ``acquire.db`` is opened.
+
+        Args:
+            open_store: Opens ``acquire.db`` for one call; the store is closed after it.
+        """
+        self._open_store = open_store
+
+    def of_torrent(self, info_hash: str) -> int | None:
+        """Read when a torrent was grabbed.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            The grab's epoch; ``None`` for a torrent with no grab record.
+        """
+        with closing(self._open_store()) as store:
+            row = store.provenance.by_hash(info_hash)
+        return None if row is None else row.grabbed_at
+
+    def of_folder(self, folder: str) -> int | None:
+        """Read when the releases still tracked in a staged folder were grabbed.
+
+        A journey at its end (dispatched, reconciled) is no longer in the folder.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            The oldest of their grab epochs, so the folder never claims a later choice than any
+            release in it; ``None`` when no grab is tracked in it.
+        """
+        with closing(self._open_store()) as store:
+            rows = [store.provenance.by_hash(info_hash) for info_hash in store.provenance.hashes_under(folder)]
+        return min((row.grabbed_at for row in rows if row is not None and row.grabbed_at is not None), default=None)
 
 
 class SharedTorrentClient:

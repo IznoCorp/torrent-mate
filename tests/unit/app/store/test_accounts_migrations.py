@@ -106,7 +106,7 @@ def fresh(tmp_path: Path) -> Iterator[sqlite3.Connection]:
 class TestFreshFile:
     """A file created today holds the whole schema and the five seeded roles."""
 
-    def test_reaches_version_seventeen(self, fresh: sqlite3.Connection) -> None:
+    def test_reaches_version_eighteen(self, fresh: sqlite3.Connection) -> None:
         """Every migration applied."""
         assert fresh.execute("PRAGMA user_version").fetchone()[0] == 19
 
