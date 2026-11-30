@@ -3209,7 +3209,13 @@
           "staging.not_reclassified",
           "staging.place_taken",
           "staging.not_enqueueable",
-          "staging.in_tunnel"
+          "staging.in_tunnel",
+          "plex_correction.no_match",
+          "plex_correction.plex_unreachable",
+          "plex_correction.identity_not_held",
+          "plex_correction.ambiguous",
+          "plex_correction.no_candidate",
+          "plex_correction.match_refused"
         ],
         "title": "RefusalCode",
         "type": "string"

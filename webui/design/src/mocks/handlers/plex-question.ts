@@ -6,6 +6,7 @@
 // nothing to confirm).
 import { acquisitionKey } from "../../lib/arrival-slots";
 import { mockState } from "../state";
+import type { components } from "../../contract/types";
 import { forgetLadder } from "./ladder";
 import type { HeldCard } from "../held-card";
 
@@ -16,6 +17,41 @@ type QueueCard = HeldCard;
 const SETTLED_REAL = "settled";
 const SETTLED_DENSE = "settledLoaded";
 export const SETTLED_LISTS = [SETTLED_REAL, SETTLED_DENSE] as const;
+
+/** Why a correction is refused, in the contract's own codes. */
+export type CorrectionRefusal = Extract<components["schemas"]["RefusalCode"], `plex_correction.${string}`>;
+
+// A POSED CAUSE is held against the state it was posed on: a reset forgets it with everything else.
+const posedRefusals = new WeakMap<ReturnType<typeof mockState>, CorrectionRefusal>();
+
+/**
+ * Poses what Plex answers the next corrections with, until the layer is next reset — a derivation,
+ * shown as one: the layer holds no Plex to be unreachable, ambiguous or refusing.
+ *
+ * @param code The cause the server would answer.
+ */
+export function poseCorrectionRefusal(code: CorrectionRefusal): void {
+  posedRefusals.set(mockState(), code);
+}
+
+/**
+ * Why a correction of one settled folder's match is refused, in the server's own order: another
+ * identity than the one held (before Plex is asked), then what Plex answers, then the folder it
+ * still shows no item for.
+ *
+ * @param card The settled folder, its match waiting.
+ * @param identity The identity the correction carries; one naming no provider id is not judged.
+ * @returns The cause, or null when the correction is taken.
+ */
+export function correctionRefusal(card: QueueCard, identity: { ids?: unknown }): CorrectionRefusal | null {
+  const held = (card.ids ?? {}) as Record<string, unknown>;
+  const named = Object.entries((identity.ids ?? {}) as Record<string, unknown>).filter(([, id]) => id != null);
+  if (named.length > 0 && !named.some(([provider, id]) => String(held[provider]) === String(id))) {
+    return "plex_correction.identity_not_held";
+  }
+  return posedRefusals.get(mockState())
+    ?? (card.plexMatch?.found === false ? "plex_correction.no_match" : null);
+}
 
 /**
  * Whether Plex's match is a question for the operator: it disagrees with the
