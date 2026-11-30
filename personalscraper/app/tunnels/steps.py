@@ -11,6 +11,10 @@ the strategy would send elsewhere (its fuzzy match found another show's folder s
 (:class:`PlacementChanged`) and the execution stops ``locked``, nothing moved. A tunnel refused at a
 folder's lock records the folder (:func:`~personalscraper.lock.record_tunnel_wait`), so the
 supervisor does not start it again while that folder is held.
+Once the dispatch's filing is complete (:mod:`personalscraper.dispatch.filing_signal`), the folder
+filed into is saved on the tunnel at once, before the long work that follows. From then on the
+dispatch is never run again: an execution that finds it unfinished there (its worker stopped by the
+machine, or a block since lifted) leaves it done and climbs on, the staging no longer being read.
 A block ENDS the execution (§ 20-2): the reason is persisted and the runner returns, the worker
 exits 0 and its request settles ``success``; a resume is a new request of the same tunnel. A kernel
 that raises :class:`~personalscraper.app.tunnels.blocks.RungBlocked` blocks its tunnel on that
@@ -42,6 +46,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import Final, Protocol, runtime_checkable
 
@@ -66,6 +71,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.core.event_bus import EventBus
+from personalscraper.dispatch.filing_signal import listening_for_complete_filing
 from personalscraper.lock import (
     acquire_tunnel_lock,
     clear_tunnel_wait,
@@ -270,6 +276,10 @@ def _never() -> bool:
     return False
 
 
+def _nothing_held() -> None:
+    """No stop was held: the default of a run whose worker holds none."""
+
+
 @dataclass(frozen=True)
 class TunnelRunContext:
     """What :func:`run_tunnel` runs in.
@@ -281,6 +291,8 @@ class TunnelRunContext:
         event_bus: Where the tunnel's moves are announced.
         clock: The epoch clock.
         killed: Whether ``killPipeline`` asked this execution's kill, read at each rung boundary.
+        filing_settled: Called once the filed folder is saved, and after each rung passed: the worker
+            then raises a machine's SIGTERM it held since the move (a ``BaseException``).
     """
 
     tunnels: TunnelStore
@@ -289,6 +301,7 @@ class TunnelRunContext:
     event_bus: EventBus
     clock: Callable[[], float] = field(default=time.time)
     killed: Callable[[], bool] = field(default=_never)
+    filing_settled: Callable[[], None] = field(default=_nothing_held)
 
     def now(self) -> int:
         """Read the clock in whole seconds, the tunnel's unit.
@@ -511,6 +524,42 @@ def _enter(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
         _announce_entry(tunnel, rung, admitted, ctx)
 
 
+def _keep_filed_folder(tunnel: Tunnel, ctx: TunnelRunContext, folder: Path) -> None:
+    """Save on the tunnel the folder its medium's filing is complete in, as soon as it is.
+
+    A save that fails is logged, never raised, the medium being filed: each announcement saves (the
+    save is a full write), so the next one tries again, and so does the rung's exit. Once saved, a stop
+    the worker held since the move is let through.
+
+    Args:
+        tunnel: The tunnel, inside its dispatch.
+        ctx: The run's context.
+        folder: The folder filed into.
+
+    Raises:
+        BaseException: The stop the worker held, once the folder is saved.
+    """
+    try:
+        tunnel.filing_complete(str(folder), ctx.now())
+        ctx.tunnels.save(tunnel)
+    except Exception:
+        log.error("tunnel.filed_folder_unsaved", tunnel_id=tunnel.id, folder=str(folder), exc_info=True)
+        return
+    ctx.filing_settled()
+
+
+def _pass_filed_dispatch(tunnel: Tunnel, ctx: TunnelRunContext) -> None:
+    """Leave behind, done, the dispatch of a tunnel whose filing is complete, saved when it was unfinished.
+
+    Args:
+        tunnel: The tunnel, under its lock, queued or running.
+        ctx: The run's context.
+    """
+    if tunnel.pass_filed_dispatch(ctx.now()):
+        ctx.tunnels.save(tunnel)
+        log.info("tunnel.dispatch_already_filed", tunnel_id=tunnel.id, folder=tunnel.filed_path)
+
+
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
 
@@ -543,7 +592,8 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             return stopped
         _enter(tunnel, rung, ctx)
         try:
-            moved = _run_kernel(kernel, tunnel, medium, destination)
+            with listening_for_complete_filing(partial(_keep_filed_folder, tunnel, ctx)):
+                moved = _run_kernel(kernel, tunnel, medium, destination)
         except RungSuperseded as superseded:
             tunnel.close(ClosureReason.SUPERSEDED, superseded.winner, ctx.now())
             ctx.tunnels.save(tunnel)
@@ -576,6 +626,7 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             tunnel.staging_path = str(moved)
         tunnel.pass_rung(ctx.now())
         ctx.tunnels.save(tunnel)
+        ctx.filing_settled()
     tunnel.done(ctx.now())
     ctx.tunnels.save(tunnel)
     log.info("tunnel.done", tunnel_id=tunnel.id)
@@ -622,6 +673,7 @@ def run_tunnel(
         if tunnel is None or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
             log.info("tunnel.nothing_to_run", tunnel_id=tunnel_id, state=None if tunnel is None else tunnel.state)
             return TunnelRunOutcome.IDLE
+        _pass_filed_dispatch(tunnel, ctx)
         start = _start_rung(tunnel, action)
         log.info("tunnel.started", tunnel_id=tunnel_id, action=action, rung=start)
         return _climb(tunnel, start, ctx, held)
@@ -661,6 +713,7 @@ def block_failed_execution(
         tunnel = ctx.tunnels.get(tunnel_id)
         if tunnel is None or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
             return False
+        _pass_filed_dispatch(tunnel, ctx)
         now = ctx.now()
         rung = _start_rung(tunnel, action)
         last = tunnel.rungs[-1] if tunnel.rungs else None

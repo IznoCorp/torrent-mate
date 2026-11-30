@@ -753,6 +753,41 @@ def test_the_staging_buckets_hold_the_staged_tunnels_by_media_id(
     assert reads.staging(_actor(BOB)).stuck == ()
 
 
+@pytest.mark.parametrize(
+    ("fields", "bucket"),
+    [
+        ({"rung": Rung.PLEX, "state": TunnelState.QUEUED}, "settled"),
+        ({"rung": Rung.PLEX, "state": TunnelState.RUNNING}, "settled"),
+        ({"rung": Rung.PLEX, "state": TunnelState.BLOCKED, "block_reason": BlockReason.PLEX_MATCH}, "settled"),
+        ({"rung": Rung.DISPATCH, "state": TunnelState.RUNNING, "filed_path": "/disk1/tv shows/Silo"}, "moving"),
+    ],
+    ids=["plex_waiting", "plex_running", "plex_blocked", "filed_on_dispatch"],
+)
+def test_a_new_folder_at_a_filed_tunnels_path_has_its_own_card(
+    reads: CardReads,
+    repository: TunnelRepository,
+    folders: FakeFolders,
+    fields: dict[str, object],
+    bucket: str,
+) -> None:
+    """A filed tunnel carries no staged folder: one staged at its old name is another medium, with its own card."""
+    repository.save(_tunnel("t-filed", wanted_id=None, kind=None, **fields))
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
+    owner = _actor(OWNER, Right.ACQUISITION_SEE_OTHERS)
+
+    staging = reads.staging(owner)
+
+    cards = [*staging.stuck, *staging.moving, *staging.settled]
+    new = _only([card for card in cards if card.journey_id is None])
+    assert new in staging.moving
+    assert (new.media_id, new.series) == (media_id_for("001-TV Shows/Silo"), True)
+    filed = _only([card for card in cards if card.journey_id == "t-filed"])
+    assert filed in getattr(staging, bucket)
+    # Its medium left the staging: no staging id, and nothing of the folder now at its old name.
+    assert (filed.media_id, filed.series) == (None, False)
+    assert _only(reads.queue(owner).arrivals).media_id is None
+
+
 def test_the_shelving_step_is_done_only_once_the_dispatch_filed(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:

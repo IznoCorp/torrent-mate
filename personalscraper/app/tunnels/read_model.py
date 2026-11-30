@@ -839,16 +839,17 @@ class CardReads:
 
     @requires("readStaging")
     def staging(self, actor: Actor) -> StagingBuckets:
-        """Read the staging's three buckets: the open staged tunnels, then the folders no open tunnel carries.
+        """Read the staging's three buckets: the open staged tunnels, then the folders no tunnel carries.
 
         Args:
             actor: The reader.
 
         Returns:
-            ``settled`` a tunnel at its Plex check; ``stuck`` a blocked one before it, and a folder a
-            ``superseded`` tunnel holds (stopped before its filing, its torrent left seeding), its
-            closure named, with no card once the actor saw that closure; ``moving`` the rest and every
-            folder no tunnel carries or holds yet (it waits at « arrivé » for the sweep that opens its
+            ``settled`` a tunnel at its Plex check, which carries no folder once filed (one staged at
+            its old name is another medium, with its own card); ``stuck`` a blocked one before it, and
+            a folder a ``superseded`` tunnel holds (stopped before its filing, its torrent left
+            seeding), its closure named, with no card once the actor saw that closure; ``moving`` the
+            rest and every folder no tunnel carries or holds yet (it waits at « arrivé » for the sweep that opens its
             tunnel, O-7 A), one listed at a name a reclassification moved a medium out of among them
             (the held folder is elsewhere), save one a medium was reclassified into, which has no
             card; each card keyed by its ``mediaId``.
@@ -862,7 +863,9 @@ class CardReads:
         for tunnel in tunnels:
             if tunnel.staging_path is None or tunnel.state not in _OPEN:
                 continue
-            card = self._tunnel_card(tunnel, folder_of.get(self._media_id(tunnel.staging_path)))
+            # A filed tunnel's medium left the staging: a folder at its old name is not its own.
+            lent = folder_of.get(self._media_id(tunnel.staging_path)) if tunnel.carries_staged_folder else None
+            card = self._tunnel_card(tunnel, lent)
             if not self._readable(actor, card):
                 continue
             if tunnel.rung in _SETTLED_RUNGS:
@@ -873,7 +876,7 @@ class CardReads:
                 moving.append(card)
         # By mediaId on both sides: a tunnel's path and the folder's may differ in their Unicode form
         # (NFD on macOS) or in being relative to the staging root.
-        carried = {self._media_id(tunnel.staging_path) for tunnel in tunnels if tunnel.state in _OPEN}
+        carried = {self._media_id(tunnel.staging_path) for tunnel in tunnels if tunnel.carries_staged_folder}
         held = superseded_holds(tunnels, self._staging_root)
         # A medium moved aside as no medium has left the staging read, as it leaves the acquisitions.
         reclassified = reclassified_places(self._tunnels.reclassifications(), self._staging_root)
@@ -982,7 +985,7 @@ class CardReads:
             failed_step=tunnel.failed_step,
             dropped_by_hand=dropped,
             closure=closure,
-            media_id=self._media_id(tunnel.staging_path),
+            media_id=None if tunnel.filed else self._media_id(tunnel.staging_path),
             wanted_id=tunnel.wanted_id,
             series=folder is not None and folder.series,
         )

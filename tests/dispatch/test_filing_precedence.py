@@ -31,6 +31,7 @@ from personalscraper.dispatch import _item, _transfer
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.dispatch.filing_signal import listening_for_complete_filing
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 
 _FILM = "movie:tmdb:438631"
@@ -748,3 +749,76 @@ def test_a_range_pack_names_every_episode_it_covers_as_filed(config: Config, tmp
 
     assert result.action == "moved"
     assert result.episodes_filed == ((1, 1), (1, 2), (1, 3), (1, 4), (1, 5))
+
+
+# ---------------------------------------------------------------------------
+# The complete filing's signal
+# ---------------------------------------------------------------------------
+
+
+class _RecordingPrecedence:
+    """A precedence holding nothing that notes when the filing is recorded."""
+
+    def __init__(self, seen: list[str]) -> None:
+        """Note into *seen*.
+
+        Args:
+            seen: Where the steps are noted, in order.
+        """
+        self._seen = seen
+
+    def held_by(self, season: int | None, episode: int | None) -> str | None:
+        """Hold nothing.
+
+        Args:
+            season: Unused.
+            episode: Unused.
+
+        Returns:
+            ``None``.
+        """
+        return None
+
+    def filed(self, result: object) -> None:
+        """Note the record.
+
+        Args:
+            result: Unused.
+        """
+        self._seen.append("recorded")
+
+
+def test_a_filing_is_announced_complete_once_moved_and_recorded(config: Config, disk: Path, tmp_path: Path) -> None:
+    """The signal comes after the staged folder is gone and the record is made, naming the folder filed into."""
+    name = "Dune (2021)"
+    in_place = _on_disk(config, disk, CID.MOVIES, name, {"Dune (2021).mkv": b"in-place"})
+    source = _folder(tmp_path / "staging", name, {"Dune (2021).mkv": b"incoming"})
+    seen: list[str] = []
+
+    def completed(folder: Path) -> None:
+        seen.append(f"complete {folder} staged={source.exists()}")
+
+    with listening_for_complete_filing(completed):
+        _dispatch(config, source, CID.MOVIES, _RecordingPrecedence(seen))
+
+    assert seen == ["recorded", f"complete {in_place} staged=False"]
+
+
+@pytest.mark.parametrize("case", ["superseded", "dry_run", "failed_move"])
+def test_a_medium_not_filed_is_never_announced_complete(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Outranked, previewed or its move failed: the staging may still be filed, so nothing is announced."""
+    name = "Dune (2021)"
+    _on_disk(config, disk, CID.MOVIES, name, {"Dune (2021).mkv": b"in-place"})
+    source = _folder(tmp_path / "staging", name, {"Dune (2021).mkv": b"incoming"})
+    held = [_in_place(FilingUnit(_FILM), "Dune.2021.2160p.WEB", chosen_at=200)] if case == "superseded" else []
+    if case == "failed_move":
+        monkeypatch.setattr("personalscraper.dispatch._transfer.rsync", lambda *args, **kwargs: False)
+    announced: list[Path] = []
+
+    with listening_for_complete_filing(announced.append):
+        result = _dispatch(config, source, CID.MOVIES, _precedence(_FILM, 100, *held), dry_run=case == "dry_run")
+
+    assert result.action == {"superseded": "superseded", "dry_run": "replaced", "failed_move": "error"}[case]
+    assert announced == []
