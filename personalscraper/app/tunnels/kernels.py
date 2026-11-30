@@ -2,7 +2,9 @@
 
 :func:`open_engine_kernels` opens the per-step boundary the CLI steps run in (the boot-wired torrent
 client, the provider registry, the acquire lobe, the event bus streamed to the web UI's live feed)
-and yields the kernel of every rung but Plex's (P14) over it, closing the boundary after. Each kernel
+and yields the kernel of every rung over it, closing the boundary after. The Plex rung's
+(:class:`~personalscraper.app.tunnels.plex.PlexMatchRung`) is there only with a ``PLEX_TOKEN``: without
+one there is no server to check, and the tunnel is done at its filing. Each other kernel
 is the one-medium cut of its batch step — ``ingest_one``, ``sort_one``, ``clean_item``,
 ``scrape_item``, ``cleanup_item``, ``run_enforce(item=)``, ``verify_one``, the trailers step on the
 one medium, ``dispatch_one`` under the destination disk's lock — and returns where the medium is
@@ -187,9 +189,10 @@ class EngineKernels:
         """The kernel of each rung the engine runs.
 
         Returns:
-            Every rung's kernel but Plex's (P14): the runner passes that rung by.
+            Every rung's kernel; the Plex rung's only with a ``PLEX_TOKEN``, else the runner passes
+            that rung by.
         """
-        return {
+        kernels: dict[Rung, RungKernel] = {
             Rung.INGEST: self.ingest,
             Rung.SORT: _PlacedKernel(self.sort, self.sort_placement, self.sort_into),
             Rung.CLEAN: self.clean,
@@ -200,6 +203,12 @@ class EngineKernels:
             Rung.TRAILERS: self.trailers,
             Rung.DISPATCH: self.dispatch,
         }
+        if self.settings.plex_token:
+            from personalscraper.api.plex import PlexClient  # noqa: PLC0415
+            from personalscraper.app.tunnels.plex import PlexMatchRung  # noqa: PLC0415
+
+            kernels[Rung.PLEX] = PlexMatchRung(PlexClient(self.settings.plex_url, self.settings.plex_token))
+        return kernels
 
     def ingest(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Ingest the tunnel's own torrent into the staging.
@@ -554,6 +563,9 @@ class EngineKernels:
         reconcile of the acquisition it closes, as the batch's dispatch step runs them — fail-soft,
         logged with the tunnel: the medium is filed, so the rung has passed whatever they raise.
 
+        The media folder it filed into is kept on the tunnel (``filed_path``), which the Plex check
+        reads.
+
         With the records of what is in place, and a tunnel that knows its medium and its choice
         date, the last chosen wins (DESIGN § 2.8): the dispatch is handed the rule bound to the
         tunnel's release, and each unit it filed — the film, or each episode — is recorded.
@@ -599,6 +611,8 @@ class EngineKernels:
             if result.action not in _FILED:
                 _raise_lack_of_room(result, verified.category)
                 raise RungRefused(f"dispatch {result.action}: {result.reason}")
+            if result.destination is not None:
+                tunnel.filed_path = str(result.destination)  # saved with the rung's exit
             # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
             # when it raises, never a block — a resume at this rung would verify a medium no longer in
             # the staging, for good. For the same reason no kill interrupts it: the moves announce it at

@@ -30,6 +30,7 @@ class NfoMetadata:
     Attributes:
         title: ``<title>`` text, or ``None`` when absent/empty.
         year: ``<year>`` parsed to ``int``, or ``None``.
+        original_title: ``<originaltitle>`` text, or ``None`` when absent/empty.
         overview: ``<plot>`` text, or ``None``.
         provider_ids: ``<uniqueid type=...>`` rows keyed by lowercased family
             (e.g. ``{"tvdb": "475278", "tmdb": "315820"}``) — empty values are
@@ -45,6 +46,7 @@ class NfoMetadata:
     overview: str | None = None
     provider_ids: dict[str, str] = field(default_factory=dict)
     category_id: str | None = None
+    original_title: str | None = None
 
 
 def nfo_path_for(media_dir: Path, media_kind: str) -> Path | None:
@@ -120,4 +122,5 @@ def read_nfo_metadata(nfo_path: Path) -> NfoMetadata:
         overview=_clean_text(root.findtext("plot")),
         provider_ids=provider_ids,
         category_id=_clean_text(root.findtext("category")),
+        original_title=_clean_text(root.findtext("originaltitle")),
     )
