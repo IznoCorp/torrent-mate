@@ -570,7 +570,11 @@ def _build_tunnel_services(
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.facts import AcquireFacts, SharedTorrentClient  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
+        AcquireFacts,
+        ProvenanceGrabDates,
+        SharedTorrentClient,
+    )
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
     from personalscraper.ingest.tracker import tracker_file  # noqa: PLC0415 — idem
@@ -628,6 +632,7 @@ def _build_tunnel_services(
             search=v1_candidate_search(config, settings),
             client=client,
             tracker_path=tracker_file(config.paths.data_dir),
+            grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
         ),
         cards=open_cards,
         levers=_build_levers(config, app_store),

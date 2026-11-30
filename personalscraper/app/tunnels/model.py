@@ -5,9 +5,10 @@ completion to its Plex match. Its id is opaque: the wire key of its journey and 
 O-1 A). The closed sets here are the ones ``014_tunnels.sql`` CHECKs. Times are epoch seconds.
 
 The rules live on :class:`Tunnel` (``advance``, ``leave_unfinished``, ``pass_rung``, ``block``,
-``wait``, ``resume``, ``close``, ``done``, ``folder_left``); a move its state does not allow raises
-:class:`IllegalMove`, a programming error. :class:`FilingPrecedence` says whether a release files
-over the one in place: the last chosen wins (BK4). Bound to one incoming release
+``wait``, ``resume``, ``close``, ``done``, ``folder_left``, ``folder_taken``, ``folder_returned``); a move
+its state does not allow raises :class:`IllegalMove`, a programming error.
+:class:`FilingPrecedence` says whether a release files over the one in place: the last chosen wins
+(BK4). Bound to one incoming release
 (:meth:`FilingPrecedence.for_release`), it is the port the dispatch is handed
 (``dispatch._types.FilingPrecedencePort``).
 """
@@ -211,6 +212,8 @@ class Tunnel:
         closed_at: When it closed.
         closure_winner: The release line in place when it closed ``superseded``.
         folder_left_at: When its folder was seen gone from the staging, once closed.
+        folder_taken_by: The medium a reclassification took its held folder away with, once closed;
+            ``None`` while the folder is at its name.
         rungs: Every stay on a rung, oldest first.
         blocks: Every block it was resumed from, oldest first.
     """
@@ -240,6 +243,7 @@ class Tunnel:
     closed_at: int | None = None
     closure_winner: str | None = None
     folder_left_at: int | None = None
+    folder_taken_by: str | None = None
     rungs: list[RungEntry] = field(default_factory=list)
     blocks: list[LiftedBlock] = field(default_factory=list)
 
@@ -464,6 +468,33 @@ class Tunnel:
         """
         self._require("folder_left", TunnelState.CLOSED)
         self.folder_left_at = now
+        self.updated_at = now
+
+    def folder_taken(self, medium: str, now: int) -> None:
+        """Record that a reclassification took the folder a closed tunnel holds away from its name.
+
+        Args:
+            medium: The medium moved out of the name: the held folder's.
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is not closed.
+        """
+        self._require("folder_taken", TunnelState.CLOSED)
+        self.folder_taken_by = medium
+        self.updated_at = now
+
+    def folder_returned(self, now: int) -> None:
+        """Record that no reclassification keeps the held folder away from its name any more.
+
+        Args:
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is not closed.
+        """
+        self._require("folder_returned", TunnelState.CLOSED)
+        self.folder_taken_by = None
         self.updated_at = now
 
     def done(self, now: int) -> None:

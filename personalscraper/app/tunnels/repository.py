@@ -1,4 +1,4 @@
-"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2; migrations 014 to 019).
+"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2; migrations 014 to 020).
 
 Rows ↔ :class:`~personalscraper.app.tunnels.model.Tunnel`,
 :class:`~personalscraper.app.tunnels.model.FiledRelease`,
@@ -43,7 +43,7 @@ __all__ = ["TunnelRepository"]
 _COLUMNS = (
     "id, info_hash, wanted_id, followed_id, media_key, kind, season, episode, release_name, chosen_at,"
     " staging_path, rung, state, block_reason, resumes, blocked_since, block_details_json, failed_step,"
-    " closure_reason, closed_at, closure_winner, folder_left_at, created_at, updated_at, filed_path"
+    " closure_reason, closed_at, closure_winner, folder_left_at, folder_taken_by, created_at, updated_at, filed_path"
 )
 _SELECT = f"SELECT {_COLUMNS} FROM tunnel"  # noqa: S608 — fixed names
 
@@ -96,6 +96,7 @@ def _values(tunnel: Tunnel) -> tuple[object, ...]:
         tunnel.closed_at,
         tunnel.closure_winner,
         tunnel.folder_left_at,
+        tunnel.folder_taken_by,
         tunnel.created_at,
         tunnel.updated_at,
         tunnel.filed_path,
@@ -198,6 +199,7 @@ class TunnelRepository:
             closed_at,
             closure_winner,
             folder_left_at,
+            folder_taken_by,
             created_at,
             updated_at,
             filed_path,
@@ -244,6 +246,7 @@ class TunnelRepository:
             closed_at=closed_at,
             closure_winner=closure_winner,
             folder_left_at=folder_left_at,
+            folder_taken_by=folder_taken_by,
             rungs=rungs,
             blocks=blocks,
         )
