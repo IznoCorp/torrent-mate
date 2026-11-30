@@ -10,8 +10,8 @@ journeys after it):
 - :class:`SharedTorrentClient` — the download client (``DownloadFacts`` and the verbs'
   ``TorrentHolder``), borrowed from the process's one session at each call;
 - :class:`ProvenanceGrabDates` — the arrivals' grab dates (``GrabDates``), read from
-  ``acquire.db``'s ``staging_provenance``, and the staged verbs' repointing of those records
-  (``GrabRecords``).
+  ``acquire.db``'s ``staging_provenance``, and the staged verbs' repointing and closing of those
+  records (``GrabRecords``).
 
 The staging's folders are :class:`~personalscraper.app.tunnels.arrivals.StagingTree`'s.
 """
@@ -156,7 +156,8 @@ class ProvenanceGrabDates:
 
     Only a grab the engine made has a record, keyed by its torrent's hash; a direct add has none.
     The reads are the provenance store's own, which answers a miss when it cannot read. A folder
-    moved by hand takes its records with it (a ``GrabRecords``), so it stays dated.
+    moved by hand takes its records with it (a ``GrabRecords``), so it stays dated; a removed one's
+    are closed, so they date no other folder of its name.
     """
 
     def __init__(self, open_store: Callable[[], AcquireStore]) -> None:
@@ -182,6 +183,21 @@ class ProvenanceGrabDates:
                 store.provenance.move_path(old_path, new_path)
         except Exception as exc:  # noqa: BLE001 — advisory: the move is done, whatever acquire.db says
             log.warning("app.tunnels.facts.grab_move_failed", old_path=old_path, new_path=new_path, error=str(exc))
+
+    def close_path(self, path: str) -> None:
+        """Take the open records of a removed folder out of every folder.
+
+        The store's own ``close_path``: each record at *path* or under it keeps its journey, in no
+        folder. Advisory: the folder is gone already, so a failure is logged, never raised.
+
+        Args:
+            path: Where the folder was.
+        """
+        try:
+            with closing(self._open_store()) as store:
+                store.provenance.close_path(path)
+        except Exception as exc:  # noqa: BLE001 — advisory: the removal is done, whatever acquire.db says
+            log.warning("app.tunnels.facts.grab_close_failed", path=path, error=str(exc))
 
     def of_torrent(self, info_hash: str) -> int | None:
         """Read when a torrent was grabbed.

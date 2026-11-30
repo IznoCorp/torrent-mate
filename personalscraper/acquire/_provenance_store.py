@@ -451,6 +451,22 @@ class _ProvenanceSubStore:
         """
         self._write_by_hashes("current_path = ?", (new_path,), self.hashes_under(old_path))
 
+    def close_path(self, path: str) -> None:
+        """Take the tracked SUBTREE at a removed folder out of every folder.
+
+        Every open row whose ``current_path`` is *path* or lives under it keeps its journey (its
+        stages, dates and status) with no ``current_path``: no later folder of that name is taken
+        for it. The status stays: the closed statuses both say « reached the library », which a
+        removed item did not. :meth:`prune_stale` leaves such a row in place.
+
+        Resolves by path, writes by ``info_hash``. UPDATE-only — a no-op when the folder holds no
+        tracked item.
+
+        Args:
+            path: Where the removed folder was.
+        """
+        self._write_by_hashes("current_path = NULL", (), self.hashes_under(path))
+
     def record_dispatch_by_path(
         self, staging_path: str, *, dispatch_path: str, dispatched_at: int, run_uid: str | None = None
     ) -> None:

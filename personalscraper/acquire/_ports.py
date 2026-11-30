@@ -722,6 +722,10 @@ class ProvenanceSubStore(Protocol):
         """Re-point the tracked SUBTREE at old_path onto new_path (a directory move)."""
         ...
 
+    def close_path(self, path: str) -> None:
+        """Take the open rows of a removed folder out of every folder, their journeys kept."""
+        ...
+
     def set_scrape_run(self, staging_path: str, *, run_uid: str | None, scraped_at: int) -> None:
         """Stamp the scrape stage + run on everything *staging_path* holds, and re-point it (F3)."""
         ...

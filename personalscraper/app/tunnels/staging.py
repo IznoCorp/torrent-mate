@@ -9,7 +9,8 @@ non-medium file type) and ``copies`` (whether the client still holds the medium'
 row names the medium it moves, and a medium is where its latest move left it: a verb forgets the
 moves of the medium in the folder it acts on, never those another medium left behind there.
 ``reclassify``, ``restore`` and ``enqueue`` take the folder's grab records with it, as the engine's
-moves do, so it stays dated by its grab.
+moves do, so it stays dated by its grab. ``discard`` and ``delete`` close them: a removed release's
+records are in no folder, so one of that name staged later never takes its grab date.
 
 A medium is named by its ``mediaId``, v0's ``media_id_for``: it is matched against the ids of the
 folders the staging holds now, so no client path ever reaches the disk. A verb that moves or
@@ -291,6 +292,14 @@ class GrabRecords(Protocol):
         """
         ...
 
+    def close_path(self, path: str) -> None:
+        """Take the records of a removed folder out of every folder; advisory, it never raises.
+
+        Args:
+            path: Where the folder was.
+        """
+        ...
+
 
 class DestructionJournal(Protocol):
     """Where a destruction is traced before anyone may doubt it (``destructive_op`` of ``library.db``)."""
@@ -422,7 +431,7 @@ class StagedMedia:
             search: The provider search that seeds an enqueued decision.
             client: The download client, by hash; ``None`` when none is configured.
             tracker_path: The ingest tracker's file (``ingested_torrents.json``).
-            grabs: The grab records, repointed with each folder a verb moves.
+            grabs: The grab records, repointed with each folder a verb moves, closed with each it removes.
             clock: The epoch clock.
         """
         self._config = config
@@ -481,7 +490,14 @@ class StagedMedia:
         self._guard(staged.folder, quarantine)
         self._require_journal()
         self._end_tunnel(actor, staged.folder)
-        self._move(staged.folder, quarantine, media_id)
+        try:
+            self._move(staged.folder, quarantine, media_id)
+        except StagingMoveFailed:
+            # A failed removal of the source leaves the whole copy in the quarantine: it left.
+            if quarantine.exists():
+                self._grabs.close_path(str(staged.folder))
+            raise
+        self._grabs.close_path(str(staged.folder))
         journaled = self._journal.record(staged.folder, f"Discard staged medium: {staged.folder.name} -> {quarantine}")
         self._release_hold(staged.folder)
         # Before the records go: only they say the medium removed is the one a tunnel holds.
@@ -522,6 +538,7 @@ class StagedMedia:
             self._journal.record(staged.folder, f"Delete staged medium, failed part way: {staged.folder.name}")
             log.error("app.tunnels.staging.delete_failed", media_id=media_id, path=str(staged.folder), error=str(exc))
             raise StagingMoveFailed(f"deletion of staged medium {media_id} failed: {exc.__class__.__name__}") from exc
+        self._grabs.close_path(str(staged.folder))
         journaled = self._journal.record(staged.folder, f"Delete staged medium: {staged.folder.name} at {self._now()}")
         self._release_hold(staged.folder)
         # Before the records go: only they say the medium removed is the one a tunnel holds.
@@ -939,8 +956,8 @@ class StagedMedia:
 
         An ended or filed tunnel still on a path says nothing of another folder put there: only the one that
         holds the folder (``superseded``, :func:`~personalscraper.app.tunnels.read_model.superseded_holds`)
-        does, and not at a name a reclassification moved a medium out of, the held folder being
-        elsewhere (the staging read's own rule).
+        does, and not while a reclassification keeps the held folder away from that name
+        (``folder_taken_by``; the staging read's own rule).
 
         Args:
             folder: The folder, as the staging lists it.
@@ -951,12 +968,8 @@ class StagedMedia:
         tunnel = self._store.tunnels.by_staging_path(str(folder))
         if tunnel is None or tunnel.carries_staged_folder:
             return tunnel
-        root = self._config.paths.staging_dir
-        media_id = staging_media_id(str(folder), root)
-        if any(staging_media_id(path, root) == media_id for path in self._store.tunnels.reclassified_from()):
-            return None
-        held = superseded_holds(self._store.tunnels.listed(), root).get(media_id)
-        return tunnel if held is not None and held.id == tunnel.id else None
+        held = self._held_at(folder)
+        return tunnel if held is not None and held.id == tunnel.id and held.folder_taken_by is None else None
 
     def _carrying(self, folder: Path) -> Tunnel | None:
         """The tunnel on its way that carries a folder.
@@ -1025,19 +1038,15 @@ class StagedMedia:
     def _release_hold(self, folder: Path) -> None:
         """Record gone a held folder removed at the name it is held under: that name is held no longer.
 
-        At that name, the folder removed is taken for the held one only while no reclassification
-        records a move out of it: with one, the held folder is elsewhere and this is another. A held
-        folder removed where it was moved is :meth:`_release_hold_moved_away`'s.
+        At that name, the folder removed is the held one unless a reclassification keeps the held one
+        away (``folder_taken_by``): then this is another. A held folder removed where it was moved is
+        :meth:`_release_hold_moved_away`'s.
 
         Args:
             folder: The folder removed, where it was.
         """
-        root = self._config.paths.staging_dir
-        media_id = staging_media_id(str(folder), root)
-        if any(staging_media_id(path, root) == media_id for path in self._store.tunnels.reclassified_from()):
-            return
-        tunnel = superseded_holds(self._store.tunnels.listed(), root).get(media_id)
-        if tunnel is not None:
+        tunnel = self._held_at(folder)
+        if tunnel is not None and tunnel.folder_taken_by is None:
             self._record_folder_left(tunnel)
 
     def _release_hold_moved_away(self, folder: Path) -> None:
