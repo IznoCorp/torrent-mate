@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import errno
 import os
+import shutil
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -306,6 +307,26 @@ class TestReadStaging:
         assert card["mediaId"] == media_id
         assert (response.status_code, response.json()) == (200, {"ok": True})
 
+    @pytest.mark.parametrize("gone", [False, True], ids=["folder-staged", "folder-gone"])
+    def test_a_tunnel_card_names_a_staged_medium_only_while_its_folder_is_there(
+        self, v1_client: Callable[..., TestClient], test_config: Config, gone: bool
+    ) -> None:
+        """A tunnel whose folder left the staging (filed, or removed by hand) serves ``mediaId`` ``null``.
+
+        Row 106: « nullable where no staged medium backs the card ». The tunnel's ``staging_path`` stays its
+        last once the folder is gone; an id derived from it would answer ``media.not_found``, or a later
+        folder of the same name.
+        """
+        client = v1_client(rights=_READER)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        _tunnel_on(client, folder, TunnelState.BLOCKED)
+        if gone:
+            shutil.rmtree(folder)
+
+        stuck = client.get("/staging/media").json()["stuck"]
+
+        assert [card["mediaId"] for card in stuck] == [None if gone else media_id]
+
     def test_a_folder_whose_kind_nothing_says_has_no_kind(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:
@@ -542,11 +563,28 @@ class TestReclassify:
 
         filed = client.post(f"/staging/media/{media_id}/reclassify", json={"destination": ebooks.name})
 
-        assert (filed.status_code, filed.json()) == (200, {"ok": True, "destination": ebooks.name})
+        assert filed.status_code == 200
+        assert (filed.json()["ok"], filed.json()["destination"]) == (True, ebooks.name)
         assert not folder.exists()
-        restored = client.delete(f"/staging/media/{media_id_for(f'{folder_name(ebooks)}/Book')}/reclassify")
+        restored = client.delete(f"/staging/media/{filed.json()['mediaId']}/reclassify")
         assert (restored.status_code, restored.json()) == (200, {"ok": True})
         assert (folder / "video.mkv").is_file()
+
+    def test_reclassify_answers_the_address_its_restore_takes(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """The answer names the medium's ``mediaId`` where it was filed: an opaque id the client cannot compose."""
+        client = v1_client(rights=_CONTROL)
+        _, media_id = _folder(test_config, _dir(test_config, "movie"), "Book")
+        ebooks = next(one for one in test_config.staging_dirs if one.file_type == "ebook")
+
+        filed = client.post(f"/staging/media/{media_id}/reclassify", json={"destination": ebooks.name})
+
+        assert filed.json() == {
+            "ok": True,
+            "destination": ebooks.name,
+            "mediaId": media_id_for(f"{folder_name(ebooks)}/Book"),
+        }
 
     def test_an_unknown_destination_is_invalid(self, v1_client: Callable[..., TestClient], test_config: Config) -> None:
         """400 ``request.invalid`` naming ``destination``; nothing moved."""

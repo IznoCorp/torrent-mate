@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from os import PathLike
@@ -726,13 +726,15 @@ class CardReads:
             closure the reader saw), the acquisitions no open tunnel carries in K3's three.
         """
         tunnels = self._tunnels.listed()
+        # A tunnel names its staged medium only while the staging still lists its folder (row 106).
+        staged = {self._media_id(folder.path) for folder in self._folders.staged_folders()}
         arrivals = []
         for tunnel in tunnels:
             if tunnel.state is TunnelState.DONE:
                 continue
             if tunnel.state is TunnelState.CLOSED and self._tunnels.has_seen(tunnel.id, actor.account_id):
                 continue
-            card = self._tunnel_card(tunnel)
+            card = self._tunnel_card(tunnel, staged=staged)
             if self._readable(actor, card):
                 arrivals.append(card)
         carried = {tunnel.wanted_id for tunnel in tunnels if tunnel.state in _OPEN and tunnel.wanted_id is not None}
@@ -793,7 +795,7 @@ class CardReads:
         for tunnel in tunnels:
             if tunnel.staging_path is None or tunnel.state not in _OPEN:
                 continue
-            card = self._tunnel_card(tunnel, folder_of.get(self._media_id(tunnel.staging_path)))
+            card = self._tunnel_card(tunnel, folder_of.get(self._media_id(tunnel.staging_path)), staged=folder_of)
             if not self._readable(actor, card):
                 continue
             if tunnel.rung in _SETTLED_RUNGS:
@@ -816,7 +818,7 @@ class CardReads:
             if closed is None:
                 card, bucket = self._folder_card(folder), moving
             else:
-                card, bucket = self._tunnel_card(closed, folder), stuck
+                card, bucket = self._tunnel_card(closed, folder, staged=folder_of), stuck
             if self._readable(actor, card) and not self._seen(actor, card):
                 bucket.append(card)
         return StagingBuckets(tuple(stuck), tuple(moving), tuple(settled))
@@ -864,13 +866,19 @@ class CardReads:
         """
         return None if staging_path is None else staging_media_id(staging_path, self._staging_root)
 
-    def _tunnel_card(self, tunnel: Tunnel, folder: StagedFolder | None = None) -> Card:
+    def _tunnel_card(
+        self, tunnel: Tunnel, folder: StagedFolder | None = None, *, staged: Container[str | None] = ()
+    ) -> Card:
         """Build one tunnel's card.
 
         Args:
             tunnel: The tunnel.
             folder: Its staging folder, when the staging is read: its directory says the kind the
                 tunnel and its acquisition do not.
+            staged: The ``mediaId`` of every folder the staging lists. The tunnel's ``staging_path``
+                stays its last once its folder left (filed, removed by hand): the card names a staged
+                medium only while its folder is among them, else ``media_id`` is ``None`` — never an id
+                a verb answers ``media.not_found`` to, or a later folder of the same name.
 
         Returns:
             Its card.
@@ -893,6 +901,7 @@ class CardReads:
         closure = None
         if tunnel.state is TunnelState.CLOSED and tunnel.closure_reason is not None and tunnel.closed_at is not None:
             closure = Closure(tunnel.closure_reason, tunnel.closed_at, tunnel.closure_winner)
+        media_id = self._media_id(tunnel.staging_path)
         return Card(
             journey_id=tunnel.id,
             title=title,
@@ -911,7 +920,7 @@ class CardReads:
             failed_step=tunnel.failed_step,
             dropped_by_hand=dropped,
             closure=closure,
-            media_id=self._media_id(tunnel.staging_path),
+            media_id=media_id if media_id in staged else None,
             wanted_id=tunnel.wanted_id,
             series=folder is not None and folder.series,
         )

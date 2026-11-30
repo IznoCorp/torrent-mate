@@ -3152,10 +3152,14 @@
       },
       "ReclassifiedModel": {
         "additionalProperties": false,
-        "description": "``reclassifyStagedMedia``'s answer.\n\nAttributes:\n    ok: True.\n    destination: Where it was filed.",
+        "description": "``reclassifyStagedMedia``'s answer.\n\nAttributes:\n    ok: True.\n    destination: Where it was filed.\n    media_id: The medium's ``mediaId`` where it was filed: the address ``restoreReclassifiedMedia``\n        takes, which the client cannot compose (the id hashes the folder's path).",
         "properties": {
           "destination": {
             "title": "Destination",
+            "type": "string"
+          },
+          "mediaId": {
+            "title": "Mediaid",
             "type": "string"
           },
           "ok": {
@@ -3165,7 +3169,8 @@
         },
         "required": [
           "ok",
-          "destination"
+          "destination",
+          "mediaId"
         ],
         "title": "ReclassifiedModel",
         "type": "object"
@@ -11640,7 +11645,7 @@
         "summary": "Restore Reclassified Media"
       },
       "post": {
-        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a queued or blocked tunnel\n        carries it, or ``library.locked`` while that tunnel runs.",
+        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed, and the medium's ``mediaId`` there: its restore's address.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a queued or blocked tunnel\n        carries it, or ``library.locked`` while that tunnel runs.",
         "operationId": "reclassifyStagedMedia",
         "parameters": [
           {

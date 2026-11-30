@@ -1358,7 +1358,7 @@ export interface paths {
         put?: never;
         /**
          * File a folder that is not a medium where the sort files its kind
-         * @description « Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. Undone by the DELETE on the same address.
+         * @description « Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. Undone by the DELETE addressed by the `mediaId` it answers, the medium's id where it was filed.
          */
         post: operations["reclassifyStagedMedia"];
         /**
@@ -6120,6 +6120,8 @@ export interface operations {
                         ok: boolean;
                         /** @description where it was filed */
                         destination: string;
+                        /** @description the medium's id where it was filed: the address its restore takes (row 106), opaque, never composed by the client */
+                        mediaId: string;
                     };
                 };
             };

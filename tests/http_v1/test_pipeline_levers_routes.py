@@ -10,7 +10,9 @@ queued ones queued. The signal is a stand-in: no process is ever killed here.
 
 from __future__ import annotations
 
+import json
 import signal
+import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
@@ -44,6 +46,9 @@ from personalscraper.pipeline_history import PipelineRunWriter
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
 
 _CONTROL = frozenset({Right.PIPELINE_CONTROL})
+# A run's start and how long it ran, apart enough that its start and its end cannot be mistaken.
+_STARTED_AT = 1_700_000_000.0
+_RAN_FOR = 754.0
 _VIEW = frozenset({Right.SYSTEM_VIEW})
 _LEVERS = [
     ("/pipeline/pause", None),
@@ -268,6 +273,82 @@ class TestReadPipeline:
         ]
         assert isinstance(last["when"], float) and last["when"] > 0
         assert isinstance(last["duration"], float) and last["duration"] >= 0
+
+    def test_the_last_run_s_start_duration_and_counts_are_its_own(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """``when`` is the run's start, ``duration`` its end less its start, each count its own (finding 10).
+
+        The start and the end are written apart, and the four counts differ: a ``when`` read off the end, a
+        duration of zero or two counts swapped each fails.
+        """
+        assert test_config.indexer.db_path is not None
+        index = Path(test_config.indexer.db_path)
+        writer = PipelineRunWriter(index)
+        writer.insert("run-1", trigger="cli", dry_run=False, pid=1)
+        writer.update_step(
+            "run-1",
+            "ingest",
+            1.0,
+            2.0,
+            "success",
+            success_count=3,
+            skip_count=79,
+            error_count=5,
+            unmatched_count=2,
+        )
+        writer.finalize("run-1", "success")
+        with sqlite3.connect(index) as conn:
+            conn.execute(
+                "UPDATE pipeline_run SET started_at = ?, ended_at = ? WHERE run_uid = ?",
+                (_STARTED_AT, _STARTED_AT + _RAN_FOR, "run-1"),
+            )
+
+        last = v1_client(rights=_VIEW).get("/pipeline/status").json()["last"]
+
+        assert (last["when"], last["duration"]) == (_STARTED_AT, _RAN_FOR)
+        [fact] = last["facts"]
+        assert (fact["successCount"], fact["skipCount"], fact["errorCount"], fact["unmatchedCount"]) == (3, 79, 5, 2)
+
+    def test_a_malformed_step_record_reads_as_absent_facts(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """A ``steps_json`` entry whose values are malformed serves nulls, never a 500 (finding 9).
+
+        A count spelled as a string or a boolean, a status that is no string, ``counts`` a list or holding
+        non-integers: each is no fact, and the read still answers.
+        """
+        assert test_config.indexer.db_path is not None
+        index = Path(test_config.indexer.db_path)
+        writer = PipelineRunWriter(index)
+        writer.insert("run-1", trigger="cli", dry_run=False, pid=1)
+        writer.finalize("run-1", "success")
+        steps = [
+            {
+                "name": "ingest",
+                "status": 7,
+                "success_count": "3",
+                "skip_count": True,
+                "error_count": 1.5,
+                "unmatched_count": None,
+                "counts": ["copied", 3],
+            },
+            {"name": "sort", "status": "success", "counts": {"moved": 2, "kept": "x", "late": False}},
+            {"name": "clean", "status": "success", "counts": {"kept": "x"}},
+            {"status": "success"},
+        ]
+        with sqlite3.connect(index) as conn:
+            conn.execute("UPDATE pipeline_run SET steps_json = ? WHERE run_uid = ?", (json.dumps(steps), "run-1"))
+
+        response = v1_client(rights=_VIEW).get("/pipeline/status")
+
+        assert response.status_code == 200
+        absent = {"successCount": None, "skipCount": None, "errorCount": None, "unmatchedCount": None}
+        assert response.json()["last"]["facts"] == [
+            {"name": "ingest", "status": None, **absent, "counts": None},
+            {"name": "sort", "status": "success", **absent, "counts": {"moved": 2}},
+            {"name": "clean", "status": "success", **absent, "counts": None},
+        ]
 
     def test_without_system_view_it_is_forbidden(self, v1_client: Callable[..., TestClient]) -> None:
         """``pipeline.control`` alone does not read the pipeline: 403 ``right.missing`` naming ``system.view``."""

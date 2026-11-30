@@ -158,10 +158,13 @@ class ReclassifiedModel(ContractModel):
     Attributes:
         ok: True.
         destination: Where it was filed.
+        media_id: The medium's ``mediaId`` where it was filed: the address ``restoreReclassifiedMedia``
+            takes, which the client cannot compose (the id hashes the folder's path).
     """
 
     ok: bool
     destination: str
+    media_id: str
 
 
 class EnqueueAsk(ContractModel):
