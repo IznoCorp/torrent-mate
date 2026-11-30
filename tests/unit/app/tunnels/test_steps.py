@@ -37,7 +37,7 @@ from personalscraper.app.tunnels.steps import (
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.lock import acquire_tunnel_lock, any_tunnel_active, release_tunnel_lock, tunnel_locks_dir_for
 
-#: The rungs a P7 tunnel climbs: every one but Plex, which has no kernel before P14.
+#: The rungs these tunnels climb: every one but Plex, whose kernel is only there with a Plex token.
 _ENGINE_RUNGS = [rung for rung in Rung if rung is not Rung.PLEX]
 
 

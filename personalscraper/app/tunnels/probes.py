@@ -6,12 +6,13 @@ supervisor's own torrent client and provider registry, the mount table and the d
 - the client answers when it lists its hashes; the ratios are one ``get_by_hashes`` call;
 - a metadata provider answers when one search of it returns — a provider whose circuit is open in
   this process refuses at once, so a dead provider costs one timeout per circuit cooldown;
+- Plex answers when a fresh client lists its sections — a client kept would answer from its cache;
 - a volume is mounted per ``is_mounted`` (``core/sqlite/_fs_probe.py``);
 - the room is the ingest directory's free bytes and each library disk's free GB, an unmounted disk
   at ``0``, with the disks each category may be filed on.
 
-No rung blocks on a tracker or on Plex yet (the Plex rung is P14): those probes answer « not
-lifted », so such a block waits for its own probe rather than resuming blind.
+No rung blocks on a tracker yet, and Plex has no probe without a ``PLEX_TOKEN``: those probes answer
+« not lifted », so such a block waits for its own probe rather than resuming blind.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.api.plex import PlexClient
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.conf.models.config import Config
@@ -48,6 +50,7 @@ class EngineLiftProbes:
         *,
         torrent_client: QBitClient | TransmissionClient | None,
         registry: ProviderRegistry | None,
+        plex: Callable[[], PlexClient] | None = None,
         mounted: Callable[[str], bool] = is_mounted,
     ) -> None:
         """Hold what the probes read.
@@ -56,11 +59,13 @@ class EngineLiftProbes:
             config: Loaded configuration (the staging, the disks).
             torrent_client: The supervisor's torrent client; ``None`` when none was built.
             registry: The supervisor's provider registry; ``None`` when none was built.
+            plex: Builds a fresh Plex client; ``None`` without a ``PLEX_TOKEN``.
             mounted: Whether a volume is mounted.
         """
         self._config = config
         self._client = torrent_client
         self._registry = registry
+        self._plex = plex
         self._mounted = mounted
 
     def answering(self, reason: BlockReason, subject: str | None) -> bool:
@@ -71,7 +76,8 @@ class EngineLiftProbes:
             subject: Which provider, for ``provider_unreachable``.
 
         Returns:
-            Whether it answers; ``False`` for a service with no probe yet (a tracker, Plex).
+            Whether it answers; ``False`` for a service with no probe (a tracker; Plex without a
+            token).
         """
         from personalscraper.api.torrent import TorrentClientError  # noqa: PLC0415
 
@@ -83,6 +89,8 @@ class EngineLiftProbes:
             except TorrentClientError:
                 return False
             return True
+        if reason is BlockReason.PLEX_UNREACHABLE and self._plex is not None:
+            return bool(self._plex().sections())
         if reason is BlockReason.PROVIDER_UNREACHABLE and subject is not None:
             return self._provider_answers(subject)
         log.debug("tunnel.lift_probe_absent", reason=reason, subject=subject)

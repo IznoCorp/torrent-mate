@@ -47,7 +47,7 @@ from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, scoped, triage_s
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.model import Lane, RunTrigger
 from personalscraper.app.tunnels.blocks import volume_of
-from personalscraper.app.tunnels.model import ClosureReason, Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.model import ClosureReason, Rung, Tunnel, TunnelId, TunnelKind, TunnelState
 from personalscraper.app.tunnels.read_model import StagedFolder, StagedFolderFacts, staging_media_id
 from personalscraper.core.media_types import FileType
 from personalscraper.core.sqlite import is_mounted
@@ -369,7 +369,10 @@ class ArrivalWatch:
         return arrived
 
     def _holders(self) -> tuple[set[str], dict[str, Tunnel]]:
-        """The tunnels that carry a folder: the open ones, and a folder's latest left ``superseded``.
+        """The tunnels that carry a folder: the open ones not yet filed, and a folder's latest left ``superseded``.
+
+        A tunnel open on its Plex check has filed its medium: its folder left the staging, so a folder
+        of that name staged meanwhile is a new release.
 
         Returns:
             The ``mediaId`` an open tunnel carries; and, by ``mediaId``, the latest tunnel of each
@@ -382,7 +385,7 @@ class ArrivalWatch:
                 continue
             media_id = staging_media_id(tunnel.staging_path, self._staging_root)
             latest[media_id] = tunnel
-            if tunnel.state in _OPEN:
+            if tunnel.state in _OPEN and tunnel.rung is not Rung.PLEX:
                 open_on.add(media_id)
         held = {
             media_id: tunnel

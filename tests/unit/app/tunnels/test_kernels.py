@@ -23,6 +23,7 @@ import pytest
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused, open_engine_kernels
 from personalscraper.app.tunnels.model import FiledRelease, FilingUnit, ReleasePrecedence, Rung, Tunnel, TunnelId
+from personalscraper.app.tunnels.plex import PlexMatchRung
 from personalscraper.app.tunnels.steps import PlacedKernel, RungSuperseded
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
@@ -145,7 +146,7 @@ def _client(*hashes: str) -> MagicMock:
 
 
 def test_every_rung_but_plex_has_a_kernel(config: Config) -> None:
-    """The engine runs every rung but Plex's, which P14 brings."""
+    """Without a Plex token there is no server to check: every rung but Plex's has a kernel."""
     assert set(_kernels(config).by_rung()) == set(Rung) - {Rung.PLEX}
 
 
@@ -823,3 +824,23 @@ def test_the_kernels_open_over_the_step_boundary_and_close_with_it(
 
     assert opened == [{"build_torrent_client": True, "stream_events": True}]
     assert closed == [True]
+
+
+def test_with_a_plex_token_the_plex_rung_has_a_kernel(config: Config) -> None:
+    """With a server to check, every rung has a kernel, the last one Plex's."""
+    kernels = replace(_kernels(config), settings=Settings(plex_token="token"))
+
+    assert set(kernels.by_rung()) == set(Rung)
+    assert isinstance(kernels.by_rung()[Rung.PLEX], PlexMatchRung)
+
+
+def test_the_dispatch_keeps_the_folder_it_filed_into(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Plex check reads the filed folder: the dispatch keeps it on the tunnel."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    filed = config.paths.staging_dir.parent / "disk_a" / "movies" / "Dune (2021)"
+    _filing(monkeypatch, DispatchResult(source=medium, destination=filed, action="moved", disk="disk_a"))
+    tunnel = _chosen()
+
+    _kernels(config).dispatch(tunnel, medium)
+
+    assert tunnel.filed_path == str(filed)

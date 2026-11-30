@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import os
 import signal
+from functools import partial
 from typing import TYPE_CHECKING
 
 import typer
 
 from personalscraper import cli_helpers
+from personalscraper.api.plex import PlexClient
 from personalscraper.app.composition import build_app_context, build_app_services
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
@@ -181,13 +183,18 @@ def supervise(ctx: typer.Context) -> None:
 
     # The arrival watch (tunnels on) reads the same client the watcher half polls.
     if tunnels_on:
-        # The lift watch resumes, as the system, the tunnels whose external cause lifted (K4b P9).
+        # The lift watch resumes, as the system, the tunnels whose external cause lifted (K4b P9), and
+        # asks again those waiting inside their Plex check (P14).
         lifts = LiftWatch(
             services.app_store.tunnels,
             resume=lambda tunnel: services.tunnels.tunnels.lift(services.credentials.system_actor(), tunnel),
+            recheck=lambda tunnel: services.tunnels.tunnels.recheck(services.credentials.system_actor(), tunnel),
         )
         probes = EngineLiftProbes(
-            config, torrent_client=app_context.torrent_client, registry=app_context.provider_registry
+            config,
+            torrent_client=app_context.torrent_client,
+            registry=app_context.provider_registry,
+            plex=partial(PlexClient, settings.plex_url, settings.plex_token) if settings.plex_token else None,
         )
         supervisor = Supervisor.from_services(
             services,

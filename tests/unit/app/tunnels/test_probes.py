@@ -127,7 +127,7 @@ def test_a_provider_the_registry_does_not_hold_does_not_answer(config: Config) -
 
 
 def test_a_service_with_no_probe_yet_reads_not_lifted(config: Config) -> None:
-    """No rung blocks on a tracker or on Plex yet: their probes never resume blind."""
+    """No rung blocks on a tracker yet, and Plex has no probe without a token: neither resumes blind."""
     probes = _probes(config, client=MagicMock(), registry=MagicMock())
 
     assert probes.answering(BlockReason.TRACKER_UNREACHABLE, "c411") is False
@@ -173,3 +173,33 @@ def test_the_ratios_cannot_be_read_without_a_client(config: Config) -> None:
     """No client: the ratio probe fails, so the lift watch keeps the blocks."""
     with pytest.raises(RuntimeError):
         _probes(config).ratios(frozenset({"h1"}))
+
+
+@pytest.mark.parametrize(("sections", "answers"), [([MagicMock()], True), ([], False)])
+def test_plex_answers_when_a_fresh_client_lists_its_sections(
+    config: Config, sections: list[object], answers: bool
+) -> None:
+    """Each probe builds its own client: one kept would answer from its section cache.
+
+    Args:
+        config: The test's config.
+        sections: What the server lists.
+        answers: Whether it reads as answering.
+    """
+    built: list[MagicMock] = []
+
+    def plex() -> MagicMock:
+        """Build a client.
+
+        Returns:
+            It.
+        """
+        client = MagicMock()
+        client.sections.return_value = sections
+        built.append(client)
+        return client
+
+    probes = EngineLiftProbes(config, torrent_client=None, registry=None, plex=plex)
+
+    assert [probes.answering(BlockReason.PLEX_UNREACHABLE, None) for _ in range(2)] == [answers, answers]
+    assert len(built) == 2

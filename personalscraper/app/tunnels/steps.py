@@ -17,11 +17,14 @@ that raises :class:`~personalscraper.app.tunnels.blocks.RungBlocked` blocks its 
 external cause, ``resumes`` auto, its details kept (P9: the lift watch resumes it); any other
 exception is ``step_error``, its rung the failed step, lifted by hand. A dispatch a later choice
 outranks raises :class:`RungSuperseded`: the tunnel closes ``superseded``, its winner named (DESIGN
-§ 2.8), and nothing touches the client.
+§ 2.8), and nothing touches the client. A kernel that waits for what is not here yet raises
+:class:`RungWaiting` (the Plex rung, DESIGN § 2.11): the execution ends with the tunnel queued inside
+its stay, which the lift watch asks to run again; going back into it announces nothing.
 
 The kernels are a port (:data:`RungKernels`): the engine's live in
-:mod:`personalscraper.app.tunnels.kernels`, a test hands fakes. A rung with no kernel is passed by
-(the Plex rung, until P14). Times on the tunnel are epoch seconds, read from the context's clock.
+:mod:`personalscraper.app.tunnels.kernels` and :mod:`personalscraper.app.tunnels.plex`,
+a test hands fakes. A rung with no kernel is passed by (the Plex rung, without a Plex token). Times
+on the tunnel are epoch seconds, read from the context's clock.
 
 Each move is announced on the context's bus once it is saved (E4): ``TunnelAdmitted`` when a queued
 tunnel enters its first rung, ``TunnelProgressed`` at each rung entered, ``TunnelBlocked``,
@@ -75,6 +78,7 @@ __all__ = [
     "block_failed_execution",
     "RungKernels",
     "RungSuperseded",
+    "RungWaiting",
     "TunnelRunContext",
     "TunnelRunOutcome",
     "TunnelStore",
@@ -113,6 +117,7 @@ class RungKernel(Protocol):
 
         Raises:
             RungBlocked: The rung did not pass for an external cause; the tunnel is blocked on it.
+            RungWaiting: What the rung waits for is not here yet; the tunnel waits inside it.
             Exception: The rung did not pass otherwise; the tunnel is blocked ``step_error`` on it.
         """
         ...
@@ -133,6 +138,10 @@ class RungSuperseded(Exception):
         """
         super().__init__(f"superseded by {winner}")
         self.winner = winner
+
+
+class RungWaiting(Exception):
+    """What the rung waits for is not here yet: the execution ends, the tunnel waits inside the rung."""
 
 
 class PlacementChanged(Exception):
@@ -224,6 +233,8 @@ class TunnelRunOutcome(StrEnum):
     DONE = "done"
     #: A rung did not pass: the tunnel is blocked, its reason persisted.
     BLOCKED = "blocked"
+    #: A rung waits for what is not here yet: the tunnel is queued inside it, to be asked again.
+    WAITING = "waiting"
     #: A lock it needs is held (the same tunnel runs elsewhere, another tunnel works on its medium's
     #: folder, or ``pipeline.lock`` is held): it stopped before the next rung, nothing of it lost.
     LOCKED = "locked"
@@ -391,10 +402,90 @@ def _run_kernel(kernel: RungKernel, tunnel: Tunnel, medium: Path | None, destina
     return kernel(tunnel, medium)
 
 
+def _waits_in(tunnel: Tunnel, rung: Rung) -> bool:
+    """Say whether the tunnel waits inside a rung, whose stay an execution goes back into.
+
+    Args:
+        tunnel: The tunnel.
+        rung: The rung.
+
+    Returns:
+        Whether it does.
+    """
+    return tunnel.waiting and tunnel.rungs[-1].rung is rung
+
+
+def _close_stay_left(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext) -> None:
+    """Close the stay an earlier execution left open, unfinished, unless this one goes back into it.
+
+    One a worker stopped inside, or a wait this execution does not start on, ends unfinished, never
+    done; the wait it starts on goes on in the same stay.
+
+    Args:
+        tunnel: The tunnel.
+        start: The first rung this execution runs.
+        ctx: The run's context.
+    """
+    if not _waits_in(tunnel, start):
+        tunnel.leave_unfinished(ctx.now())
+
+
+def _enter(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
+    """Enter a rung, persisted and announced; going back into a wait announces nothing, it was already.
+
+    Args:
+        tunnel: The tunnel, under its lock.
+        rung: The rung.
+        ctx: The run's context.
+    """
+    admitted = tunnel.state is TunnelState.QUEUED
+    back_to_wait = _waits_in(tunnel, rung)
+    tunnel.advance(rung, ctx.now())
+    ctx.tunnels.save(tunnel)
+    log.info("tunnel.rung_entered", tunnel_id=tunnel.id, rung=rung)
+    if not back_to_wait:
+        _announce_entry(tunnel, rung, admitted, ctx)
+
+
+def _hold_for(
+    tunnel: Tunnel,
+    rung: Rung,
+    kernel: RungKernel,
+    medium: Path | None,
+    held: dict[Path, Path],
+    ctx: TunnelRunContext,
+) -> tuple[Path | None, Path | None]:
+    """Hold the folder locks a rung runs under: its medium's, and the one it is about to move it into.
+
+    A rung after the sort and before the Plex check works on its medium's folder; the Plex check reads
+    the filed folder, no longer in the staging, and holds none.
+
+    Args:
+        tunnel: The tunnel, before it enters the rung.
+        rung: The rung.
+        kernel: Its kernel.
+        medium: Where the medium is now.
+        held: The medium locks this execution holds; a new one is added.
+        ctx: The run's context.
+
+    Returns:
+        ``(destination, refused)``: the folder the kernel will move the medium into, if it says one,
+        and the folder whose lock another tunnel holds, ``None`` when every lock is held.
+    """
+    staged = rung is not Rung.PLEX and _LADDER.index(rung) > _AFTER_SORT
+    if medium is not None and staged and not _hold_medium(medium, held, ctx):
+        return None, medium
+    destination = kernel.placement(tunnel, medium) if isinstance(kernel, PlacedKernel) else None
+    if destination is not None and not _hold_medium(destination, held, ctx):
+        return destination, destination
+    return destination, None
+
+
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
 
-    A rung after the sort runs only under its medium folder's lock (:func:`_hold_medium`), and a rung
+    A rung after the sort and before the Plex check runs only under its medium folder's lock
+    (:func:`_hold_medium`) — the Plex check reads the filed folder, no longer in the staging — and a rung
     whose kernel says where it puts the medium (the sort) under the lock of that folder, taken before
     it moves anything; a folder held by another tunnel stops the execution before the rung, which
     the next execution runs.
@@ -406,27 +497,20 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         held: The medium locks this execution holds; the caller releases them.
 
     Returns:
-        ``done`` once every rung passed, ``blocked`` at the first that did not, ``closed`` at one
-        that found its medium outranked, ``locked`` at a rung whose medium folder another tunnel
-        works on.
+        ``done`` once every rung passed, ``blocked`` at the first that did not, ``waiting`` at one
+        that waits, ``closed`` at one that found its medium outranked, ``locked`` at a rung whose
+        medium folder another tunnel works on.
     """
     medium = Path(tunnel.staging_path) if tunnel.staging_path is not None else None
-    # A stay still open was left by a worker that stopped inside it: it ends unfinished, not done.
-    tunnel.leave_unfinished(ctx.now())
+    _close_stay_left(tunnel, start, ctx)
     for rung in _LADDER[_LADDER.index(start) :]:
         kernel = ctx.kernels.get(rung)
         if kernel is None:
             continue
-        if medium is not None and _LADDER.index(rung) > _AFTER_SORT and not _hold_medium(medium, held, ctx):
-            return _refused(tunnel, rung, medium, ctx)
-        destination = kernel.placement(tunnel, medium) if isinstance(kernel, PlacedKernel) else None
-        if destination is not None and not _hold_medium(destination, held, ctx):
-            return _refused(tunnel, rung, destination, ctx)
-        admitted = tunnel.state is TunnelState.QUEUED
-        tunnel.advance(rung, ctx.now())
-        ctx.tunnels.save(tunnel)
-        log.info("tunnel.rung_entered", tunnel_id=tunnel.id, rung=rung)
-        _announce_entry(tunnel, rung, admitted, ctx)
+        destination, refused = _hold_for(tunnel, rung, kernel, medium, held, ctx)
+        if refused is not None:
+            return _refused(tunnel, rung, refused, ctx)
+        _enter(tunnel, rung, ctx)
         try:
             moved = _run_kernel(kernel, tunnel, medium, destination)
         except RungSuperseded as superseded:
@@ -435,6 +519,11 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             log.info("tunnel.superseded", tunnel_id=tunnel.id, rung=rung, winner=superseded.winner)
             ctx.event_bus.emit(TunnelClosed(**identity_of(tunnel), reason=ClosureReason.SUPERSEDED))
             return TunnelRunOutcome.CLOSED
+        except RungWaiting as waiting:
+            tunnel.wait(ctx.now())
+            ctx.tunnels.save(tunnel)
+            log.info("tunnel.waiting", tunnel_id=tunnel.id, rung=rung, why=str(waiting))
+            return TunnelRunOutcome.WAITING
         except PlacementChanged as exc:
             # Nothing moved: the next execution places the medium again, under the folder it now names.
             return _refused(tunnel, rung, exc.folder, ctx)

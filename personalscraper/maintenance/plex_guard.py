@@ -24,8 +24,8 @@ Plex has not scanned yet must never break anything — the guard is an
 operator-upkeep layer (maintenance family), not a dispatch gate. Every Plex
 failure degrades to a reported per-item state; nothing raises.
 
-Import direction: maintenance leaf — may import api/ and indexer/, nothing
-imports this.
+Import direction: maintenance leaf — may import api/ and indexer/; the CLI and
+:func:`check_folder`'s caller, a tunnel's Plex check, import it.
 """
 
 from __future__ import annotations
@@ -261,6 +261,43 @@ def run_plex_guard(
         dry_run=result.dry_run,
     )
     return result
+
+
+def check_folder(
+    client: PlexClient,
+    *,
+    folder: Path,
+    kind: str,
+    title: str,
+    original_title: str | None,
+    external_ids: ExternalIds,
+) -> PlexGuardFinding:
+    """Compare Plex's match on one dispatched folder with the identity given, writing nothing.
+
+    The guard's own comparison, for a caller that holds the folder and its identity without the
+    indexer (a tunnel's Plex check). A misaligned item is resolved as a dry run resolves it.
+
+    Args:
+        client: Plex client.
+        folder: The media folder, as Plex would index it.
+        kind: ``"movie"`` or ``"show"``.
+        title: The title held, which a right guid's displayed title is compared with.
+        original_title: Its original title, when known.
+        external_ids: The provider ids held; the family's canonical one is compared.
+
+    Returns:
+        The finding, its ``item_id`` ``0`` (no indexer item). Never raises: a Plex failure is
+        ``plex_error``.
+    """
+    target = _Target(
+        item_id=0,
+        title=title,
+        kind=kind,
+        dispatch_path=folder,
+        external_ids_json=external_ids.model_dump_json(),
+        original_title=original_title,
+    )
+    return _check_target(client, target, {}, set(), set(), repair=False)
 
 
 def _collect_targets(connection: sqlite3.Connection | None, item_ids: list[int] | None) -> list[_Target]:

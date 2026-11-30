@@ -1,4 +1,4 @@
-"""``TunnelService``: start, resume, requeue, rescrape and abandon a tunnel (K4b DESIGN § 2.1, § 2.3).
+"""``TunnelService``: start, resume, requeue, rescrape, abandon and check a tunnel (K4b DESIGN § 2.1, § 2.3).
 
 Each act moves the tunnel by its own rules (:class:`~personalscraper.app.tunnels.model.Tunnel`) and
 asks its run in the supervisor's queue, in ONE ``BEGIN IMMEDIATE`` transaction: the tunnel and its
@@ -11,7 +11,13 @@ their wire answers are the route phases'.
 
 Each move is announced once its transaction commits, never for a refused one (E4): ``TunnelQueued``
 when a tunnel is opened, ``TunnelResumed`` when a block is lifted, ``TunnelDone`` when it is
-abandoned; a join moves nothing and announces nothing.
+abandoned or its Plex match confirmed; a join moves nothing and announces nothing.
+
+The Plex match a tunnel waits on (DESIGN § 2.11) is answered by :meth:`TunnelService.resolve_plex`:
+confirmed, the tunnel is done; corrected, Plex is re-matched with the identity's one candidate — over
+the network, outside any transaction — and the check asked again. A correction Plex cannot take
+raises :class:`PlexCorrectionRefused`, the block kept. A tunnel waiting inside that check is asked
+again by the lift watch (:meth:`TunnelService.recheck`).
 
 Nothing here asks a tunnel on its own: the arrivals (P8) start them, the lift watch (P9) resumes
 them, and with ``pipeline.tunnels.enabled`` false the supervisor admits none.
@@ -21,11 +27,12 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from typing import Final
+from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import (
@@ -38,11 +45,15 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.supervisor.service import ANSWERS, RequesterLookup, RunAsked
 from personalscraper.app.tunnels.events import TunnelDone, TunnelQueued, TunnelResumed, identity_of
-from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Resumes, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Resumes, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.plex import DETAIL_RATING_KEY
 from personalscraper.core.event_bus import EventBus
 from personalscraper.logger import get_logger
 
-__all__ = ["TunnelNotFound", "TunnelService"]
+if TYPE_CHECKING:
+    from personalscraper.api.plex import PlexMatchCandidate
+
+__all__ = ["PlexCorrectionRefused", "PlexCorrector", "TunnelNotFound", "TunnelService"]
 
 log = get_logger("app.tunnels.service")
 
@@ -52,6 +63,52 @@ _ON_ITS_WAY: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING})
 
 class TunnelNotFound(LookupError):
     """No tunnel has the id asked."""
+
+
+class PlexCorrectionRefused(Exception):
+    """Plex cannot take a correction: nothing was applied, the tunnel stays blocked on its match.
+
+    Attributes:
+        reason: ``no_match`` (Plex holds no item to correct), ``plex_unreachable``, ``no_candidate``,
+            ``ambiguous`` (the identity resolves to several) or ``match_refused``.
+    """
+
+    def __init__(self, reason: str) -> None:
+        """Hold why.
+
+        Args:
+            reason: Why.
+        """
+        super().__init__(f"Plex correction refused: {reason}")
+        self.reason = reason
+
+
+class PlexCorrector(Protocol):
+    """The two Plex calls a correction makes (``PlexClient``)."""
+
+    def matches(self, rating_key: str, hint: str) -> tuple[bool, list[PlexMatchCandidate]]:
+        """Ask Plex which entries a provider-id hint resolves to for an item.
+
+        Args:
+            rating_key: The item.
+            hint: ``<provider>-<id>``.
+
+        Returns:
+            Whether Plex answered, and the candidates.
+        """
+        ...
+
+    def match(self, rating_key: str, candidate: PlexMatchCandidate) -> bool:
+        """Apply a candidate as the item's match.
+
+        Args:
+            rating_key: The item.
+            candidate: The match.
+
+        Returns:
+            Whether Plex took it.
+        """
+        ...
 
 
 class TunnelService:
@@ -64,6 +121,7 @@ class TunnelService:
         event_bus: EventBus,
         clock: Callable[[], float] = time.time,
         requesters: RequesterLookup | None = None,
+        plex: PlexCorrector | None = None,
     ) -> None:
         """Build the service; nothing is opened until the first call.
 
@@ -73,11 +131,14 @@ class TunnelService:
             clock: The epoch clock.
             requesters: Who asked for a follow, to judge whether a tunnel is the actor's own; ``None``
                 knows nobody, so only ``acquisition.pilot.any`` relaunches a tunnel by hand.
+            plex: The Plex server a correction is sent to; ``None`` without a ``PLEX_TOKEN``, where
+                every correction is refused.
         """
         self._store = store
         self._bus = event_bus
         self._clock = clock
         self._requesters = requesters
+        self._plex = plex
 
     @requires("runPipeline")
     def start(self, actor: Actor, tunnel: Tunnel, *, trigger: RunTrigger = RunTrigger.SYSTEM) -> RunAsked:
@@ -246,6 +307,127 @@ class TunnelService:
             self._store.tunnels.save(tunnel)
         log.info("app.tunnels.abandoned", tunnel_id=tunnel_id, account_id=actor.account_id)
         self._bus.emit(TunnelDone(**identity_of(tunnel)))
+        return tunnel
+
+    @requires("runPipeline")
+    def recheck(self, actor: Actor, seen: Tunnel) -> RunAsked | None:
+        """Ask the run of a tunnel waiting inside its Plex check (the lift watch's act).
+
+        Args:
+            actor: Who asks: the lift watch, as the system.
+            seen: The tunnel as the watch read it.
+
+        Returns:
+            The new request; ``None`` when the tunnel waits no longer, or a request of it is open
+            (the worker that left it waiting may not have settled yet: the next cycle asks).
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        with self._store.immediate():
+            tunnel = self._read(seen.id)
+            if not tunnel.waiting or self._store.runs.open_for_tunnel(seen.id):
+                return None
+            return self._ask(actor, seen.id, TunnelAction.RESUME, RunTrigger.SYSTEM)
+
+    @requires("resolvePlexMatch")
+    def resolve_plex(
+        self, actor: Actor, tunnel_id: TunnelId, *, correction: AcquisitionKey | None = None
+    ) -> RunAsked | None:
+        """Answer the Plex match a tunnel is blocked on: confirm it, or correct it (DESIGN § 2.11).
+
+        Args:
+            actor: Who answers.
+            tunnel_id: The tunnel, blocked ``plex_match``.
+            correction: The identity held, which Plex is re-matched with; ``None`` confirms Plex's
+                match as the medium.
+
+        Returns:
+            ``None`` for a confirmation (the tunnel is done, nothing to run); the request of the
+            check run again for a correction.
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+            IllegalMove: The tunnel is not blocked on a Plex match.
+            PlexCorrectionRefused: Plex cannot take the correction; the block is kept.
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        if correction is None:
+            self._confirm_plex(actor, tunnel_id)
+            return None
+        self._send_match(self._plex_blocked(tunnel_id), correction)
+        with self._store.immediate():
+            tunnel = self._plex_blocked(tunnel_id)
+            tunnel.resume(int(self._clock()))
+            self._store.tunnels.save(tunnel)
+            answer = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
+        self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=BlockReason.PLEX_MATCH))
+        return answer
+
+    def _confirm_plex(self, actor: Actor, tunnel_id: TunnelId) -> None:
+        """End a tunnel whose Plex match is the medium: its check passed by the operator's word.
+
+        Args:
+            actor: Who confirms.
+            tunnel_id: The tunnel.
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+            IllegalMove: The tunnel is not blocked on a Plex match.
+        """
+        now = int(self._clock())
+        with self._store.immediate():
+            tunnel = self._plex_blocked(tunnel_id)
+            tunnel.resume(now)
+            tunnel.advance(Rung.PLEX, now)
+            tunnel.done(now)
+            self._store.tunnels.save(tunnel)
+        log.info("app.tunnels.plex_confirmed", tunnel_id=tunnel_id, account_id=actor.account_id)
+        self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=BlockReason.PLEX_MATCH))
+        self._bus.emit(TunnelDone(**identity_of(tunnel)))
+
+    def _send_match(self, tunnel: Tunnel, correction: AcquisitionKey) -> None:
+        """Re-match the blocked tunnel's Plex item with the one candidate of an identity.
+
+        Args:
+            tunnel: The tunnel, blocked ``plex_match``.
+            correction: The identity.
+
+        Raises:
+            PlexCorrectionRefused: No item to correct, Plex unreachable, not exactly one candidate
+                (``candidates[0]`` is never taken on faith), or the match refused.
+        """
+        rating_key = tunnel.block_details.get(DETAIL_RATING_KEY)
+        if not isinstance(rating_key, str):
+            raise PlexCorrectionRefused("no_match")
+        if self._plex is None:
+            raise PlexCorrectionRefused("plex_unreachable")
+        answered, candidates = self._plex.matches(rating_key, f"{correction.provider.value}-{correction.provider_id}")
+        if not answered:
+            raise PlexCorrectionRefused("plex_unreachable")
+        if len(candidates) != 1:
+            raise PlexCorrectionRefused("ambiguous" if candidates else "no_candidate")
+        if not self._plex.match(rating_key, candidates[0]):
+            raise PlexCorrectionRefused("match_refused")
+        log.info("app.tunnels.plex_corrected", tunnel_id=tunnel.id, rating_key=rating_key, identity=correction.wire)
+
+    def _plex_blocked(self, tunnel_id: TunnelId) -> Tunnel:
+        """Read a tunnel that must be blocked on its Plex match.
+
+        Args:
+            tunnel_id: The tunnel.
+
+        Returns:
+            The tunnel.
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+            IllegalMove: It is not blocked on a Plex match.
+        """
+        tunnel = self._read(tunnel_id)
+        if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.PLEX_MATCH:
+            raise IllegalMove(f"Plex answer to tunnel {tunnel_id} refused: it waits on no Plex match")
         return tunnel
 
     def _relaunch(self, actor: Actor, tunnel_id: TunnelId, action: TunnelAction, trigger: RunTrigger) -> RunAsked:
