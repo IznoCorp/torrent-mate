@@ -272,6 +272,77 @@ describe("the pipeline carries no label map (K4b-G9)", () => {
   });
 });
 
+describe("a card names its staged medium, its kind when known (row 106)", () => {
+  // THE STAGING VERBS ARE ADDRESSED BY THE CARD'S OWN ID: a server's is the folder's, opaque, and a
+  // title names nothing it knows. Null exactly where no staged folder backs the card.
+  it("serves a mediaId on the cards a tunnel carries, null on the others, and every verb takes it", () => {
+    const staged: string[] = [];
+    for (const world of WORLDS) {
+      for (const card of everyCard(world)) {
+        expect(card, card.title).toHaveProperty("mediaId");
+        if (card.journeyId === null) {
+          expect(card.mediaId, card.title).toBeNull();
+          continue;
+        }
+        expect(typeof card.mediaId, card.title).toBe("string");
+        staged.push(card.mediaId);
+      }
+      const { stuck } = call("GET", "/staging/media", world).payload;
+      for (const card of stuck as Card[]) {
+        const copies = call("GET", `/staging/media/${encodeURIComponent(card.mediaId)}/copies`, world);
+        expect(copies.status, card.title).toBe(200);
+      }
+    }
+    expect(staged.length).toBeGreaterThan(0);
+  });
+
+  it("declares mediaId required and nullable, and a kind nothing says as null", () => {
+    expect(SCHEMAS.QueueCard.required).toContain("mediaId");
+    expect(SCHEMAS.QueueCard.properties.mediaId.type).toEqual(["string", "null"]);
+    expect(SCHEMAS.QueueCard.properties.kind.type).toEqual(["string", "null"]);
+    expect(SCHEMAS.QueueCard.properties.kind.enum).toEqual(["movie", "show", null]);
+  });
+});
+
+describe("the pipeline serves facts, not copy (row 106, D-L08-5)", () => {
+  it("names each step by its code alone, and declares no words for it", () => {
+    const { steps } = call("GET", "/pipeline/status").payload;
+    expect(steps.length).toBeGreaterThan(0);
+    for (const step of steps) expect(Object.keys(step)).toEqual(["name"]);
+    expect(Object.keys(SCHEMAS.PipelineStep.properties)).toEqual(["name"]);
+  });
+
+  it("answers the last run's start and duration in seconds, each step's outcome and counts", () => {
+    const { last } = call("GET", "/pipeline/status").payload;
+    expect(typeof last.when).toBe("number");
+    expect(typeof last.duration).toBe("number");
+    for (const fact of last.facts) {
+      expect(fact).not.toHaveProperty("result");
+      expect(fact).not.toHaveProperty("secondaryLine");
+    }
+    expect(last.facts.some((fact: Record<string, unknown>) => typeof fact.status === "string")).toBe(true);
+  });
+
+  it("answers last null on a fresh install, where the history holds no run", async () => {
+    const { mockDials } = await import("./state");
+    mockDials.setHistoryEmpty(true);
+    expect(call("GET", "/pipeline/status").payload.last).toBeNull();
+    mockDials.setHistoryEmpty(false);
+    expect(call("GET", "/pipeline/status").payload.last).not.toBeNull();
+  });
+
+  it("declares last nullable — no run yet is null, never an empty placeholder", () => {
+    expect(SCHEMAS.Pipeline.properties.last.oneOf).toEqual([
+      { $ref: "#/components/schemas/PipelineRunSummary" },
+      { type: "null" },
+    ]);
+    expect(SCHEMAS.PipelineRunSummary.properties.when.type).toBe("number");
+    expect(SCHEMAS.PipelineRunSummary.properties.duration.type).toBe("number");
+    expect(SCHEMAS.PipelineFact.properties).not.toHaveProperty("result");
+    expect(SCHEMAS.PipelineFact.properties).not.toHaveProperty("secondaryLine");
+  });
+});
+
 describe("« Marquer comme vu » is the account's own write (K4b-G11)", () => {
   /**
    * An account holding exactly the rights named.

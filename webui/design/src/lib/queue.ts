@@ -209,6 +209,50 @@ export function journeyAddress(journeyId: string, verb?: string): string {
   return verb === undefined ? base : `${base}/${verb}`;
 }
 
+/**
+ * The staged medium a card the cache holds stands for — what the staging verbs are addressed by
+ * (row 106).
+ *
+ * READ OFF THE CARD, NEVER COMPOSED: a server's id is the folder's own, opaque, and no title names
+ * it. Read synchronously, BEFORE an optimistic write takes the card out of the cache.
+ *
+ * @param queryClient The cache.
+ * @param scenario Which world.
+ * @param subject The acquisition's key, or a title.
+ * @returns The card's `mediaId`, or null when no held card of it is backed by a staged folder.
+ */
+export function heldMediaIdOf(
+  queryClient: QueryClient,
+  scenario: string,
+  subject: string,
+): string | null {
+  const queue = queryClient.getQueryData<AcquisitionQueue>(queueKey(scenario));
+  const staging = queryClient.getQueryData<Staging>(stagingKey(scenario));
+  return cardOfSubject(everyCard(queue, staging), subject)?.mediaId ?? null;
+}
+
+/**
+ * The staged medium an acquisition's card serves, the reads asked when the cache holds none yet.
+ *
+ * @param subject The acquisition's key, or a title.
+ * @returns The card's `mediaId`, or null when no card of it is served or none is backed by a staged folder.
+ */
+export async function stagedMediaIdOf(subject: string): Promise<string | null> {
+  return (await servedCard(subject))?.mediaId ?? null;
+}
+
+/**
+ * The address of one staged medium's operation, by the id its card served (row 106).
+ *
+ * @param mediaId The staged medium's id.
+ * @param verb The operation's segment after the medium, if any (« continue », « discard », « copies »).
+ * @returns The address.
+ */
+export function stagedMediaAddress(mediaId: string, verb?: string): string {
+  const base = `/api/v1/staging/media/${encodeURIComponent(mediaId)}`;
+  return verb === undefined ? base : `${base}/${verb}`;
+}
+
 /** The key the staging read is cached under, scenario included. */
 export const stagingKey = (scenario: string) => [
   "/api/v1/staging/media",
@@ -459,16 +503,19 @@ export function installQueueActions(queryClient: QueryClient): void {
   // when its window closes, and a refusal puts back what each took, its own way.
   const deliver = async (
     scenario: string,
-    title: string,
+    mediaId: string | null,
     outcome: string,
     restore: () => void,
     choice?: string,
   ) => {
     let answer: unknown;
     try {
+      // ADDRESSED BY THE STAGED MEDIUM its card served (row 106): a card no staged folder backs
+      // has nothing to continue, and is put back as a refusal is.
+      if (mediaId === null) throw new Error("no staged medium answers to that card");
       answer = await send(
         "POST",
-        `/api/v1/staging/media/${encodeURIComponent(title)}/continue`,
+        stagedMediaAddress(mediaId, "continue"),
         { outcome, ...(choice === undefined ? {} : { choice }) },
       );
     } catch (refusal) {
@@ -489,10 +536,11 @@ export function installQueueActions(queryClient: QueryClient): void {
 
   const settle = async (title: string, outcome: string, choice?: string) => {
     const scenario = scenarioNow();
+    const mediaId = heldMediaIdOf(queryClient, scenario, title);
     const held = takeOutOfQueue(queryClient, scenario, title);
     await deliver(
       scenario,
-      title,
+      mediaId,
       outcome,
       () => putBack(queryClient, scenario, held),
       choice,
@@ -527,12 +575,13 @@ export function installQueueActions(queryClient: QueryClient): void {
     // THIS card, never the snapshot, which would bring back a later pick too.
     pick: (title, choice) => {
       const scenario = scenarioNow();
+      const mediaId = heldMediaIdOf(queryClient, scenario, title);
       const held = takeOutOfQueue(queryClient, scenario, title);
       const restore = () => putOneBack(queryClient, scenario, held, title);
       return heldActions.hold({
         key: title,
         scope: scenario,
-        send: () => void deliver(scenario, title, "resolved", restore, choice),
+        send: () => void deliver(scenario, mediaId, "resolved", restore, choice),
         putBack: () => {
           restore();
           store.touch();
@@ -556,10 +605,11 @@ export function installQueueActions(queryClient: QueryClient): void {
         ...(queue?.blocked ?? []),
       ].some((card) => card.title === title);
       if (!queued) return false;
+      const mediaId = heldMediaIdOf(queryClient, scenario, title);
       const held: Parameters<typeof putBack>[2] = {
         queue: setAsideInQueue(queryClient, queueKey(scenario), title),
       };
-      void deliver(scenario, title, "left", () =>
+      void deliver(scenario, mediaId, "left", () =>
         putBack(queryClient, scenario, held),
       );
       return true;

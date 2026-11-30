@@ -292,6 +292,34 @@ class TestReadStaging:
             ("Dune (2021)", "7"),
         ]
 
+    def test_a_card_s_media_id_addresses_the_staging_verbs(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """The card names its staged medium (row 106): its ``mediaId`` is the key ``continueStagedMedia`` takes."""
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        _tunnel_on(client, folder, TunnelState.BLOCKED)
+
+        [card] = client.get("/staging/media").json()["stuck"]
+        response = client.post(f"/staging/media/{card['mediaId']}/continue", json={"outcome": "left"})
+
+        assert card["mediaId"] == media_id
+        assert (response.status_code, response.json()) == (200, {"ok": True})
+
+    def test_a_folder_whose_kind_nothing_says_has_no_kind(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """A folder of the ingest's or of the « other » directory, no acquisition behind it: ``kind`` ``null``."""
+        _folder(test_config, _dir(test_config, None, role="ingest"), "Release.2021")
+        _folder(test_config, _dir(test_config, "other"), "Something")
+
+        moving = v1_client(rights=_READER).get("/staging/media").json()["moving"]
+
+        assert sorted((card["title"], card["kind"]) for card in moving) == [
+            ("Release.2021", None),
+            ("Something", None),
+        ]
+
     def test_without_an_acquisition_right_it_is_forbidden(self, v1_client: Callable[..., TestClient]) -> None:
         """A role holding neither ``acquisition.request`` nor ``acquisition.see.others``: 403 ``right.missing``."""
         response = v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/staging/media")

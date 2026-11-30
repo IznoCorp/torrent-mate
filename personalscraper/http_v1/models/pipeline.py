@@ -24,56 +24,54 @@ PipelineStateWire = Literal["idle", "running", "queued", "paused", "stopping"]
 
 
 class PipelineStep(ContractModel):
-    """One step of the pipeline (the contract's ``PipelineStep``).
+    """One step of the pipeline (the contract's ``PipelineStep``): its code, which the interface words.
 
     Attributes:
-        name: The step's identifier.
-        label: Its name, from the backend's ``pipeline`` catalogue (the contract still asks for words here).
-        description: What it does, from the same catalogue.
+        name: The step's code.
     """
 
     name: str
-    label: str
-    description: str
 
 
 class PipelineFact(ContractModel):
-    """What one step of the last run reports (the contract's ``PipelineFact``): its name alone.
+    """What one step of the last run recorded (the contract's ``PipelineFact``): its outcome and counts.
 
-    The contract's pre-formatted ``result`` and ``secondaryLine`` are not sent (D-L08-5), nor
-    ``blockedCount``, which ``pipeline_run`` does not hold.
+    Facts, not copy (D-L08-5): the interface composes the step's line from them.
 
     Attributes:
-        name: The step this fact reports on.
-        result: Never sent.
-        secondary_line: Never sent.
-        blocked_count: Never sent.
+        name: The step's code.
+        status: How it ended, as the run recorded it (``success``, ``error``…).
+        success_count: What it did.
+        skip_count: What it skipped.
+        error_count: What failed.
+        unmatched_count: What the scraper could not match.
+        counts: Its own tally, keyed by what it counted.
     """
 
     name: str
-    result: str | None = None
-    secondary_line: str | None = None
-    blocked_count: int | None = None
+    status: str | None = None
+    success_count: int | None = None
+    skip_count: int | None = None
+    error_count: int | None = None
+    unmatched_count: int | None = None
+    counts: dict[str, int] | None = None
 
 
 class PipelineRunSummary(ContractModel):
-    """The newest settled pipeline run (the contract's ``PipelineRunSummary``).
-
-    Its slots are facts, not copy: ``when`` the start as ISO-8601 UTC, ``duration`` its seconds. Before
-    any run every slot is empty (the contract makes ``last`` required; row 106 makes it nullable).
+    """The newest settled pipeline run (the contract's ``PipelineRunSummary``), as facts (D-L08-5).
 
     Attributes:
         uid: The run's uid.
-        when: When it started, ISO-8601.
+        when: When it started, epoch seconds.
         duration: How long it lasted, in seconds.
-        trigger: What started it.
-        outcome: How it ended.
+        trigger: What started it, as a token.
+        outcome: How it ended, as a code.
         facts: One per step it recorded.
     """
 
     uid: str
-    when: str
-    duration: str
+    when: float
+    duration: float
     trigger: str
     outcome: str
     facts: list[PipelineFact]
@@ -84,14 +82,14 @@ class Pipeline(ContractModel):
 
     Attributes:
         steps: The nine engine steps.
-        last: The newest settled run.
+        last: The newest settled run; ``None`` before any.
         watcher_enabled: Whether the automatic trigger is on.
         watcher_down: Whether it is on while no supervisor holds a live lease.
         state: What the pipeline does right now, over every lane.
     """
 
     steps: list[PipelineStep]
-    last: PipelineRunSummary
+    last: PipelineRunSummary | None
     watcher_enabled: bool | None = None
     watcher_down: bool | None = None
     state: PipelineStateWire | None = None

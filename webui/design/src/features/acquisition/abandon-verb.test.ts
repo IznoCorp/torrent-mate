@@ -17,10 +17,12 @@ const said: string[] = [];
 const invalidated: unknown[] = [];
 let refusal: unknown = null;
 let answer: unknown;
+const addressed: string[] = [];
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
-  send: async () => {
+  send: async (method: string, address: string) => {
+    addressed.push(`${method} ${address}`);
     if (refusal !== null) throw refusal;
     return answer;
   },
@@ -35,6 +37,12 @@ vi.mock("../../lib/shell-doors", () => ({
   toast: { show: ({ message }: { message: string }) => said.push(message) },
 }));
 vi.mock("../../lib/verbs", () => ({ registerVerb: () => undefined }));
+// THE STAGED MEDIUM ITS CARD SERVES (row 106): the verb is addressed by it, read off the card.
+vi.mock("../../lib/queue", () => ({
+  stagedMediaIdOf: async (title: string) => `staged-${title}`,
+  stagedMediaAddress: (mediaId: string, verb?: string) =>
+    `/api/v1/staging/media/${mediaId}${verb === undefined ? "" : `/${verb}`}`,
+}));
 
 const { openAbandonConfirm } = await import("./abandon-verb");
 
@@ -50,6 +58,7 @@ describe("abandoning a tunnel error", () => {
   const catchEscaped = (reason: unknown) => void escaped.push(reason);
 
   beforeEach(() => {
+    addressed.length = 0;
     opened.length = 0;
     said.length = 0;
     invalidated.length = 0;
@@ -60,6 +69,11 @@ describe("abandoning a tunnel error", () => {
   });
   afterEach(() => {
     runner.off("unhandledRejection", catchEscaped);
+  });
+
+  it("quarantines by the staged medium its card serves, never by its title", async () => {
+    await confirm("Lucky");
+    expect(addressed).toEqual(["POST /api/v1/staging/media/staged-Lucky/discard"]);
   });
 
   it("says where the folder went when the layer accepts", async () => {

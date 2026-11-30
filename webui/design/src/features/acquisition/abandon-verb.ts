@@ -14,6 +14,7 @@ import { dialog, toast } from "../../lib/shell-doors";
 import { sharedQueryClient } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import { sendVerb } from "./verb-outcome";
+import { stagedMediaAddress, stagedMediaIdOf } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
 
 /** The reads a quarantined folder moves: the queue, the staging area and a follow's releases. */
@@ -42,8 +43,12 @@ function askedByFollow(title: string): boolean {
  * @param title The folder.
  */
 async function quarantine(title: string): Promise<void> {
-  const outcome = await sendVerb<{ quarantine_path?: string }>("POST", `/api/v1/staging/media/${encodeURIComponent(title)}/discard`, {});
   const say = (key: string) => i18next.t(`verbs.acquisition.abandon.${key}`, { title });
+  // ADDRESSED BY THE STAGED MEDIUM its card serves (row 106); a card no staged folder backs has
+  // nothing to quarantine, and says so as a failure.
+  const mediaId = await stagedMediaIdOf(title);
+  if (mediaId === null) return void toast?.show({ message: say("failed") });
+  const outcome = await sendVerb<{ quarantine_path?: string }>("POST", stagedMediaAddress(mediaId, "discard"), {});
   // HELD: the outbox keeps the quarantine, the folder has not moved, and the reads are not asked again.
   if (outcome.kind === "held") return void toast?.show({ message: say("held") });
   if (outcome.kind === "refused") {

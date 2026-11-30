@@ -7,10 +7,11 @@ mapping is deliberate:
 
 * ``acquisitionId`` is the card's wanted row, ``null`` for a direct add, a folder dropped by hand,
   and a staged folder no tunnel links to its torrent yet (the folders carry no wanted row, row 100);
-* ``kind`` is required, ``movie`` or ``show``: a film is a ``movie``; an episode, a season and a
-  folder of a show's directory a ``show``. A card whose kind nothing says (a folder of the ingest's
-  or of the « other » directory, no acquisition behind it) has no member of its own in the contract
-  (row 106): it is served ``show`` and logged ``http_v1.cards.kind_unknown``, never silently;
+* ``kind`` is required, ``movie``, ``show`` or ``null``: a film is a ``movie``; an episode, a season
+  and a folder of a show's directory a ``show``; a card whose kind nothing says (a folder of the
+  ingest's or of the « other » directory, no acquisition behind it) ``null`` (row 106);
+* ``mediaId`` is the staged medium's staging id, the key the staging verbs are addressed by;
+  ``null`` where no staging folder backs the card (row 106);
 * ``poster`` is ``null`` and ``withoutPoster`` true: the read model knows no poster.
 
 A block's details are named as the engine writes them (``tracker``, ``threshold``, ``provider``,
@@ -30,9 +31,6 @@ from personalscraper.app.tunnels.read_model import Card, CardRequester, Closure,
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 from personalscraper.http_v1.models.media import ProviderIdValue
-from personalscraper.logger import get_logger
-
-log = get_logger("http_v1.models.cards")
 
 #: The contract's ``BlockReason``: the engine's eleven, and ``queued`` (a rung waiting behind a bound).
 _BlockReason = Literal[
@@ -54,6 +52,12 @@ _BlockReason = Literal[
 _Resumes = Annotated[
     Literal["auto", "hand"] | None,
     WithJsonSchema({"type": ["string", "null"], "enum": ["auto", "hand", None]}),
+]
+
+#: ``QueueCard.kind``, with the ``null`` the contract lists among its members: a kind nothing says.
+_Kind = Annotated[
+    Literal["movie", "show"] | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": ["movie", "show", None]}),
 ]
 
 #: ``QueueCard.trigger``, with the ``null`` the contract lists among its members.
@@ -264,10 +268,11 @@ class QueueCardModel(ContractModel):
     Attributes:
         journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.
         acquisition_id: The wanted row's opaque id; ``None`` where the card names none.
+        media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.
         title: The medium's title, else the release's name.
         secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim
             (D-L08-5), and a server sends facts.
-        kind: ``movie`` or ``show``.
+        kind: ``movie`` or ``show``; ``None`` when nothing says it.
         without_poster: True: no poster is known.
         ids: The medium's provider identity, ``None`` before it is identified.
         poster: The poster's address; ``None``.
@@ -287,9 +292,10 @@ class QueueCardModel(ContractModel):
 
     journey_id: str | None
     acquisition_id: str | None
+    media_id: str | None
     title: str
     secondary_line: str | None = None
-    kind: Literal["movie", "show"]
+    kind: _Kind
     without_poster: bool | None = None
     ids: ProviderIdsOrNull
     poster: str | None
@@ -319,6 +325,7 @@ class QueueCardModel(ContractModel):
         values: dict[str, Any] = {
             "journey_id": card.journey_id,
             "acquisition_id": None if card.wanted_id is None else str(card.wanted_id),
+            "media_id": card.media_id,
             "title": card.title,
             "kind": _kind_of(card),
             "without_poster": True,
@@ -345,20 +352,20 @@ class QueueCardModel(ContractModel):
         return cls(**values)
 
 
-def _kind_of(card: Card) -> Literal["movie", "show"]:
+def _kind_of(card: Card) -> Literal["movie", "show"] | None:
     """Say a card's kind as the contract does.
 
     Args:
         card: The card.
 
     Returns:
-        ``movie`` for a film; ``show`` for an episode, a season or a show's folder, and for a card
-        whose kind nothing says, which the contract cannot carry (row 106): that one is logged.
+        ``movie`` for a film; ``show`` for an episode, a season or a show's folder; ``None`` for a
+        card whose kind nothing says (row 106).
     """
     if card.kind is TunnelKind.MOVIE:
         return "movie"
     if card.kind is None and not card.series:
-        log.warning("http_v1.cards.kind_unknown", journey_id=card.journey_id, media_id=card.media_id)
+        return None
     return "show"
 
 

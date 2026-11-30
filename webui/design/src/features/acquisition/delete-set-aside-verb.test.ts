@@ -19,11 +19,16 @@ const said: string[] = [];
 const invalidated: unknown[] = [];
 let refusal: unknown = null;
 let answer: unknown;
+const addressed: string[] = [];
 
 vi.mock("../../lib/query-client", () => ({
-  read: async () => ({ case: "only_copy" }),
+  read: async (address: string) => {
+    addressed.push(`GET ${address}`);
+    return { case: "only_copy" };
+  },
   HELD: Symbol.for("test-held"),
-  send: async () => {
+  send: async (method: string, address: string) => {
+    addressed.push(`${method} ${address}`);
     if (refusal !== null) throw refusal;
     return answer;
   },
@@ -35,6 +40,12 @@ vi.mock("../../lib/shell-doors", () => ({
   toast: { show: ({ message }: { message: string }) => said.push(message) },
 }));
 vi.mock("../../lib/verbs", () => ({ registerVerb: () => undefined }));
+// THE STAGED MEDIUM ITS CARD SERVES (row 106): the verb is addressed by it, read off the card.
+vi.mock("../../lib/queue", () => ({
+  stagedMediaIdOf: async (title: string) => `staged-${title}`,
+  stagedMediaAddress: (mediaId: string, verb?: string) =>
+    `/api/v1/staging/media/${mediaId}${verb === undefined ? "" : `/${verb}`}`,
+}));
 
 const { openDeleteConfirm } = await import("./delete-set-aside-verb");
 
@@ -52,6 +63,7 @@ describe("deleting a folder set aside", () => {
   const catchEscaped = (reason: unknown) => void escaped.push(reason);
 
   beforeEach(() => {
+    addressed.length = 0;
     opened.length = 0;
     said.length = 0;
     invalidated.length = 0;
@@ -62,6 +74,15 @@ describe("deleting a folder set aside", () => {
   });
   afterEach(() => {
     runner.off("unhandledRejection", catchEscaped);
+  });
+
+  it("reads the copies and deletes by the staged medium its card serves, never by its title", async () => {
+    answer = { ok: true };
+    await confirm("Lucky");
+    expect(addressed).toEqual([
+      "GET /api/v1/staging/media/staged-Lucky/copies",
+      "DELETE /api/v1/staging/media/staged-Lucky",
+    ]);
   });
 
   it("says the folder is deleted when the layer accepts", async () => {

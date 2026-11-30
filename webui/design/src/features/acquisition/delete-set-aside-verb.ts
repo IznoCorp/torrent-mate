@@ -16,6 +16,7 @@ import { dialog, toast } from "../../lib/shell-doors";
 import { read, sharedQueryClient } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import { sendVerb } from "./verb-outcome";
+import { stagedMediaAddress, stagedMediaIdOf } from "../../lib/queue";
 
 /** The words each case the read answers is said in; any other answer is unknown. */
 const CASE_WORDS: Record<string, string> = { keeps_files: "caseKeepsFiles", only_copy: "caseOnlyCopy" };
@@ -35,8 +36,12 @@ const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"]];
  * @param title The folder.
  */
 async function deleteFolder(title: string): Promise<void> {
-  const outcome = await sendVerb("DELETE", `/api/v1/staging/media/${encodeURIComponent(title)}`);
   const say = (key: string) => i18next.t(`verbs.acquisition.deleteStaged.${key}`, { title });
+  // ADDRESSED BY THE STAGED MEDIUM its card serves (row 106); a card no staged folder backs has
+  // nothing to delete, and says so as a failure.
+  const mediaId = await stagedMediaIdOf(title);
+  if (mediaId === null) return void toast?.show({ message: say("failed") });
+  const outcome = await sendVerb("DELETE", stagedMediaAddress(mediaId));
   // HELD: the outbox keeps the deletion, the folder is still on the disk, and nothing is read again.
   if (outcome.kind === "held") return void toast?.show({ message: say("held") });
   if (outcome.kind === "refused") {
@@ -55,9 +60,12 @@ async function deleteFolder(title: string): Promise<void> {
  * @param title The folder.
  */
 export function openDeleteConfirm(title: string): void {
-  void read<{ case: string }>(`/api/v1/staging/media/${encodeURIComponent(title)}/copies`)
-    .then((answer) => CASE_WORDS[answer.case] ?? UNKNOWN_WORDS, () => UNKNOWN_WORDS)
-    .then((words) => openConfirm(title, words));
+  void stagedMediaIdOf(title)
+    .then((mediaId) => mediaId === null
+      ? UNKNOWN_WORDS
+      : read<{ case: string }>(stagedMediaAddress(mediaId, "copies"))
+        .then((answer) => CASE_WORDS[answer.case] ?? UNKNOWN_WORDS, () => UNKNOWN_WORDS))
+    .then((words) => openConfirm(title, words), () => openConfirm(title, UNKNOWN_WORDS));
 }
 
 /**
