@@ -1,4 +1,4 @@
-"""The Plex rung, a tunnel's last (K4b P14, DESIGN § 2.11, ruling O-4 A).
+"""The Plex rung, a tunnel's last (K4b, DESIGN § 2.11, ruling O-4 A).
 
 Over a fake Plex server and a filed folder whose NFO names the identity held: an agreeing match closes
 the tunnel done alone; a disagreement, a suspect title or a folder Plex still does not know after the

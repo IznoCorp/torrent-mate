@@ -184,7 +184,7 @@ def supervise(ctx: typer.Context) -> None:
     # The arrival watch (tunnels on) reads the same client the watcher half polls.
     if tunnels_on:
         # The lift watch resumes, as the system, the tunnels whose external cause lifted (K4b P9), and
-        # asks again those waiting inside their Plex check (P14).
+        # asks again those waiting inside their Plex check.
         lifts = LiftWatch(
             services.app_store.tunnels,
             resume=lambda tunnel: services.tunnels.tunnels.lift(services.credentials.system_actor(), tunnel),
