@@ -57,7 +57,7 @@ export function PlexNotFoundBlock({ folder, held, card }: {
         }}
       />
       {acts.length === 0 ? null : (
-        <div className={sheetActions()} data-part="sheet/actions">
+        <div className={sheetActions({ flush: true })} data-part="sheet/actions">
           {acts.map((act) => (
             <button
               key={act.verb}

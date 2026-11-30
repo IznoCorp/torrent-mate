@@ -2133,6 +2133,7 @@
       "plexConfirmed": "Plex match confirmed: {{title}}",
       "reclassified": "“{{title}}” shelved in “{{destination}}” — it leaves the acquisitions.",
       "plexCorrected": "Plex match corrected: {{title}} is “{{choice}}”",
+      "plexCorrectionRefused": "The correction was not made: the server refused it without saying why.",
       "abandon": {
         "heading": "Abandon “{{title}}”?",
         "bodyBefore": "The folder ",

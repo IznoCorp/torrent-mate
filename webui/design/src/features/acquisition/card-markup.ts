@@ -106,6 +106,9 @@ const RUNG_TONE: Record<StripState, string> = {
   pending: "neutral",
 };
 
+/** The tone of a Plex check waiting on an answer, on a card and in its panel alike. */
+export const AWAITING_ANSWER_TONE = RUNG_TONE.waiting;
+
 // The reason a rung waits for the operator's answer rather than for his hand — the contract's token (K4b-G8).
 const TO_CONFIRM = "plex_match";
 // The engine's token for a ratio deferral.
@@ -263,7 +266,7 @@ function ladderMarkup(ladder: Rung[], nothingFound: boolean) {
     reason: reason === undefined ? undefined : causeSentence(ladder[current]),
     fraction: i18next.t("surfaces.ladder.figure", { position: current + 1, count: ladder.length }),
     chip: {
-      tone: reason === TO_CONFIRM ? RUNG_TONE.waiting : RUNG_TONE[ladder[current].state],
+      tone: reason === TO_CONFIRM ? AWAITING_ANSWER_TONE : RUNG_TONE[ladder[current].state],
       label: chipLabel(name, reason, nothingFound),
     },
   };

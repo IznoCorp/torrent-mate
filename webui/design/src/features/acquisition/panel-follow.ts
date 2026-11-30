@@ -36,6 +36,7 @@ import { isOwn } from "../../lib/rights";
 import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type AcquisitionStatus } from "./queries";
 import { STATUS_TONE, followStatusLabel, nextSearchClock } from "./follow-vocabulary";
 import { CLOSED_TONE } from "./closure-markup";
+import { AWAITING_ANSWER_TONE } from "./card-markup";
 
 /* The one wait for an identity in progress, stopped by the next one. */
 let cancelWaiting: (() => void) | null = null;
@@ -172,7 +173,9 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
       `${fraction ? " · " + fraction + translate("panels.follow.episodesSuffix") : ""}`,
     // A MEDIUM IN FLIGHT that nobody follows says the rung it stands on.
     // A CLOSED TUNNEL'S « CLOS » in the neutral tone its card's chip wears.
-    puce: [facts.closure !== null ? CLOSED_TONE : STATUS_TONE[follow.status as string],
+    // AND « INTROUVABLE » in the tone its card's chip wears: one chip, one variant.
+    puce: [facts.closure !== null ? CLOSED_TONE
+      : facts.plexNotFound && facts.stage !== null ? AWAITING_ANSWER_TONE : STATUS_TONE[follow.status as string],
       facts.stage ?? followStatusLabel(follow)],
     blocs: [
       primary.length ? { type: "actions", actions: primary } : null,

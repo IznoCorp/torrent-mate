@@ -13,10 +13,14 @@ import { sendVerb } from "./verb-outcome";
 import { registerVerb } from "../../lib/verbs";
 import { journeyAddress, journeyIdOf, queueNow } from "../../lib/queue";
 import { toast } from "../../lib/shell-doors";
+import { plexFoundNothing } from "./card-markup";
 import type { Schemas } from "../../lib/contract-schemas";
 
 /** The queue the card is drawn from, asked again once the match is answered. */
 const QUEUE = ["/api/v1/acquisition/to-handle"];
+
+/** The status the contract answers a correction it will not make with. */
+const REFUSED_CORRECTION = 409;
 
 /** An identity a match is answered with. */
 type Identity = Schemas["PlexMatch"];
@@ -45,6 +49,8 @@ export function heldMatch(title: string): Identity | null {
  * @param identity The identity picked, which a correction carries.
  */
 export async function answerMatch(outcome: "confirm" | "correct", title: string, identity?: Identity): Promise<void> {
+  // READ BEFORE THE SEND: what the refusal is worded against is the match the operator tapped on.
+  const nothingFound = plexFoundNothing(heldMatch(title));
   // ADDRESSED BY THE JOURNEY'S KEY its card serves (K4b-G1); a medium no card carries is not sent.
   const journeyId = await journeyIdOf(title);
   if (journeyId === null) return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
@@ -53,7 +59,11 @@ export async function answerMatch(outcome: "confirm" | "correct", title: string,
   // HELD: the outbox keeps the answer, the match is not answered yet, and the queue is not read over it.
   if (sent.kind === "held") return void toast?.show({ message: i18next.t("verbs.acquisition.held") });
   if (sent.kind === "refused") {
-    return void toast?.show({ message: refusalWords(sent.failure, "verbs.acquisition.refused") });
+    // A FOLDER PLEX SHOWS NO ITEM FOR is refused for causes no code names (still nothing, Plex
+    // unreachable, …): its words say the refusal and assert none of them. A code keeps its own.
+    const unexplained = nothingFound && sent.failure.status === REFUSED_CORRECTION;
+    return void toast?.show({ message: refusalWords(sent.failure,
+      unexplained ? "verbs.acquisition.plexCorrectionRefused" : "verbs.acquisition.refused") });
   }
   if (sent.kind === "failed") return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
   await heldClient?.invalidateQueries({ queryKey: QUEUE });
