@@ -626,6 +626,8 @@ class StagedMedia:
             raise PlaceTaken(f"the place staged medium {media_id} came from is taken")
         self._guard(staged.folder, origin)
         self._move(staged.folder, origin, media_id)
+        # Before the store's write: the folder is back whether or not the store records it.
+        self._grabs.move_path(str(staged.folder), str(origin))
         with self._store.immediate():
             self._store.tunnels.undo_reclassification(record.medium)
             held = self._held_at(origin)
@@ -633,7 +635,6 @@ class StagedMedia:
             if held is not None and held.folder_taken_by == record.medium:
                 held.folder_returned(self._now())
                 self._store.tunnels.save(held)
-        self._grabs.move_path(str(staged.folder), str(origin))
         log.info("app.tunnels.staging.restored", media_id=media_id, account_id=actor.account_id)
         return Restored(media_id=media_id_for(origin.relative_to(self._config.paths.staging_dir).as_posix()))
 
