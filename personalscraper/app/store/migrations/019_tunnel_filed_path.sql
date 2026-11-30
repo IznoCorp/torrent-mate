@@ -11,6 +11,6 @@ BEGIN TRANSACTION;
 
 ALTER TABLE tunnel ADD COLUMN filed_path TEXT;
 
-PRAGMA user_version = 18;
+PRAGMA user_version = 19;
 
 COMMIT;
