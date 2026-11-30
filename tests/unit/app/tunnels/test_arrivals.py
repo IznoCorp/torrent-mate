@@ -900,7 +900,8 @@ def _superseded_in_place(store: AppStore, config: Config, watch: ArrivalWatch) -
 
     kernels = {rung: lambda tunnel, medium: None for rung in Rung if rung is not Rung.PLEX}
     kernels[Rung.DISPATCH] = outranked
-    context = TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus())
+    # Closed between the ticks and the verbs: a move recorded at 4500 comes after the closure.
+    context = TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus(), clock=lambda: 3500.0)
     assert run_tunnel(first, context) is TunnelRunOutcome.CLOSED
     assert watch.tick(None, 4000) == ()
     return first, folder
@@ -960,12 +961,13 @@ def test_an_absence_that_proves_nothing_keeps_a_superseded_folder_held(
     assert [tunnel.id for tunnel in store.tunnels.listed()] == [first]
 
 
-def _staged_media(config: Config, store: AppStore) -> StagedMedia:
+def _staged_media(config: Config, store: AppStore, *, at: float = 4500.0) -> StagedMedia:
     """The app's own verbs over the staging, its deletion journal a mock.
 
     Args:
         config: The config.
         store: The store.
+        at: The time the verbs read.
 
     Returns:
         The service.
@@ -978,7 +980,7 @@ def _staged_media(config: Config, store: AppStore) -> StagedMedia:
         search=lambda kind, title, year: [],
         client=None,
         tracker_path=config.paths.data_dir / "ingested_torrents.json",
-        clock=lambda: 4500.0,
+        clock=lambda: at,
     )
 
 
@@ -1530,10 +1532,10 @@ def test_a_superseded_folder_removed_by_the_app_holds_its_name_no_longer(
 
 @pytest.mark.parametrize("moves", [("ebooks",), ("ebooks", "audio")], ids=["moved-once", "moved-twice"])
 @pytest.mark.parametrize("verb", ["delete", "discard"])
-def test_a_superseded_folder_removed_where_it_was_reclassified_keeps_its_old_name_held(
+def test_a_superseded_folder_removed_where_it_was_reclassified_releases_its_old_name(
     store: AppStore, config: Config, verb: str, moves: tuple[str, ...]
 ) -> None:
-    """A removal away from the held name releases nothing; a folder staged at that name keeps every tick from it."""
+    """The folder removed is the held one, wherever it was put: the one staged at its old name is its own release."""
     watch = _environment_watch(config, store)
     first, folder = _superseded_in_place(store, config, watch)
     media = _staged_media(config, store)
@@ -1543,12 +1545,13 @@ def test_a_superseded_folder_removed_where_it_was_reclassified_keeps_its_old_nam
     _stage(config, "001-MOVIES", folder.name)
 
     getattr(media, verb)(_ADMIN, media_id)
-    later = [watch.tick(None, at) for at in (5000, 6000, 7000)]
 
+    _assert_a_card_of_its_own(config, store, first, folder)
+    later = [watch.tick(None, at) for at in (5000, 6000, 7000)]
     held = store.tunnels.get(first)
     assert held is not None
-    assert held.folder_left_at is None
-    assert later == [(), (), ()]
+    assert held.folder_left_at == 4500
+    assert [len(opened) for opened in later] == [0, 1, 0]
 
 
 def _other_removed_at_the_old_name(config: Config, media: StagedMedia, folder: Path, verb: str) -> None:
@@ -1679,10 +1682,11 @@ def test_removing_a_folder_that_passed_the_held_one_s_destination_keeps_the_hold
     """B left ``ebooks`` before A came there: no record of A's is a step of B's way."""
     watch = _environment_watch(config, store)
     media = _staged_media(config, store)
+    earlier = _staged_media(config, store, at=1000.0)
     other = _stage(config, "001-MOVIES", "Old Film (2000)")
     other_id = _media_id_of(config, other)
     for destination in ("ebooks", "audio"):
-        other_id = media.reclassify(_ADMIN, other_id, destination).media_id
+        other_id = earlier.reclassify(_ADMIN, other_id, destination).media_id
     first, folder = _superseded_in_place(store, config, watch)
     moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
 

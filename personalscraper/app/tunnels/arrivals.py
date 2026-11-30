@@ -12,8 +12,8 @@ release of its own: one tunnel too, with no torrent (``droppedByHand``). A tunne
 while open, and the latest tunnel of a folder still carries it once closed ``superseded``: a later
 choice holds the place and nothing was moved (DESIGN § 2.8), so a new tunnel, with no medium key nor
 choice date, would file the older release over the newer one. That hold ends with the folder: once
-the app's delete or discard removed it at that name, or a tick sees it gone from the staging, the
-closed tunnel records it (``folder_left_at``) and a folder of that name staged later is a new
+the app's delete or discard removed it, at that name or where a reclassification had put it, or a
+tick sees it gone from the staging, the closed tunnel records it (``folder_left_at``) and a folder of that name staged later is a new
 release. To a tick, gone means missing
 from a directory that is still there, on a staging that is on its volume: a staging that cannot be
 read releases nothing, nor one created again on the system disk while its ``/Volumes/<name>`` is
