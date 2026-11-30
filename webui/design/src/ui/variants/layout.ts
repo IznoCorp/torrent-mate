@@ -357,9 +357,13 @@ export const comingSoon = cva(
 );
 
 /** The sheet's actions. `secondary` separates what is not the main path. */
-export const sheetActions = cva("sheetacts flex flex-col gap-3 mt-2 mx-0 mb-7", {
-  variants: { secondary: { true: "secondary mt-8 pt-7 border-t border-border", false: "" } },
-  defaultVariants: { secondary: false },
+export const sheetActions = cva("sheetacts flex flex-col gap-3 mt-2 mx-0", {
+  variants: {
+    secondary: { true: "secondary mt-8 pt-7 border-t border-border", false: "" },
+    // FLUSH where a section with its own space above follows: the two margins would stack.
+    flush: { true: "mb-0", false: "mb-7" },
+  },
+  defaultVariants: { secondary: false, flush: false },
 });
 
 /**

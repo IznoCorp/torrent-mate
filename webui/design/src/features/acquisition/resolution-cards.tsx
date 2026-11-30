@@ -59,6 +59,8 @@ export function ReleaseCard({
     kept?: boolean;
     /** The provider that names the candidate, announced with the pick. */
     provider?: string;
+    /** A card nothing is picked from — the title Plex was searched for and did not find. */
+    noPick?: boolean;
   };
 }) {
   const reference = useEngineDrawing();
@@ -131,17 +133,19 @@ export function ReleaseCard({
             ""
           )}
         </CardBody>
-        <span className={pickPlace()}>
-          <button
-            type="button"
-            className={actionButton({ kind: "panelAction", tone: "primary" })}
-            data-part="card/pick"
-            data-resolve={title || undefined}
-            aria-label={t("screens.resolution.chooseOf", { name: pickName })}
-          >
-            {t("screens.resolution.choose")}
-          </button>
-        </span>
+        {opts.noPick ? null : (
+          <span className={pickPlace()}>
+            <button
+              type="button"
+              className={actionButton({ kind: "panelAction", tone: "primary" })}
+              data-part="card/pick"
+              data-resolve={title || undefined}
+              aria-label={t("screens.resolution.chooseOf", { name: pickName })}
+            >
+              {t("screens.resolution.choose")}
+            </button>
+          </span>
+        )}
       </CardTop>
     </Card>
   );

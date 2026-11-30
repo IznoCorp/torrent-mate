@@ -47,6 +47,8 @@ import { useDecisions } from "./decision-queries";
 import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { Candidates, DecisionCard, ReleaseCard } from "./resolution-cards";
+import { PlexNotFoundBlock } from "./plex-not-found-block";
+import { plexFoundNothing } from "./card-markup";
 import { REASON_TONE, reasonDetail, reasonLabel } from "./decision-vocabulary";
 import { actionButton, backAction, body, emptyNote, qualityHint, ruleNote, screen, screenBar, scrollport, sectionHeading, sheetActions, type ChipTone } from "../../ui/variants";
 import { Chip } from "../../ui/chip";
@@ -86,6 +88,9 @@ export function ResolutionScreen() {
   // not borrow one. Showing another folder's candidates would be the worst
   // possible lie on the one screen whose job is to name what is on disk.
   const decision = decisionPending(folder);
+  // WHEN PLEX SHOWS NO ITEM FOR IT, no way out below applies: « Laisser tel quel » would confirm a
+  // match that does not exist, a search would name another identity, and the folder is filed.
+  const nothingFound = !decision && plexFoundNothing(held);
   // The legacy screen picked its own subject between `decision.folder` and
   // `state.resolveTarget`; here the ROUTE PARAM is the identity, and
   // `decisionPending` matches on that very `folder` — so the two legacy branches
@@ -120,24 +125,31 @@ export function ResolutionScreen() {
           <p className={qualityHint()}>
             {decision
               ? reasonDetail(decision.reason)
+              : nothingFound
+              ? t("screens.resolution.plexNotFound")
               : held
               ? t("screens.resolution.plexHeld", { title: held.title })
               : t("screens.resolution.noMediaIdentified")}
           </p>
-          <CardMeta as="div" className="mb-6">
-            {decision ? (
-              <Chip
-                tone={(REASON_TONE[decision.reason] ?? "neutral") as ChipTone}
-                label={reasonLabel(decision.reason)}
-              />
-            ) : (
-              ""
-            )}
-          </CardMeta>
+          {/* NOTHING FOUND DRAWS NO ROW OF CHIPS: an empty one left a hole under the sentence. */}
+          {nothingFound ? null : (
+            <CardMeta as="div" className="mb-6">
+              {decision ? (
+                <Chip
+                  tone={(REASON_TONE[decision.reason] ?? "neutral") as ChipTone}
+                  label={reasonLabel(decision.reason)}
+                />
+              ) : (
+                ""
+              )}
+            </CardMeta>
+          )}
           {/* A DECISION WITH NO CANDIDATE says so too: the providers offered
               nothing, and the manual search below is the way on (§ 3). */}
           {decision && decision.candidates.length > 0 ? (
             <Candidates decision={decision} />
+          ) : held && nothingFound ? (
+            <PlexNotFoundBlock folder={folder} held={held} card={heldCard} />
           ) : held && !decision ? (
             <ReleaseCard
               title={held.title}
@@ -150,31 +162,35 @@ export function ResolutionScreen() {
           ) : (
             <p className={ruleNote()}>{t("screens.resolution.noCandidates")}</p>
           )}
-          <div className={emptyNote()} data-part="empty-state">
-            <b>{t("screens.resolution.emptyTitle")}</b>
-            {t("screens.resolution.emptyBody")}
-            <button
-              className={`${actionButton({ kind: "cardFoot" })} mt-5`}
-              data-part="card/foot"
-              data-manual={folder || undefined}
-            >
-              {t("screens.resolution.searchManually")}
-            </button>
-          </div>
-          <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
-            <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-leave={folder || undefined}>
-              <Icon paths={icons.check} />
-              {t("screens.resolution.leaveAsIs")}
-            </button>
-            <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-not-media={folder || undefined}>
-              <Icon paths={icons.folder} />
-              {t("screens.resolution.notMedia")}
-            </button>
-          </div>
-          <div className={guidance()} data-part="guidance">
-            <b>{t("screens.resolution.note2Title")}</b>{" "}
-            {t("screens.resolution.note2Body")}
-          </div>
+          {nothingFound ? null : (
+            <>
+              <div className={emptyNote()} data-part="empty-state">
+                <b>{t("screens.resolution.emptyTitle")}</b>
+                {t("screens.resolution.emptyBody")}
+                <button
+                  className={`${actionButton({ kind: "cardFoot" })} mt-5`}
+                  data-part="card/foot"
+                  data-manual={folder || undefined}
+                >
+                  {t("screens.resolution.searchManually")}
+                </button>
+              </div>
+              <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
+                <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-leave={folder || undefined}>
+                  <Icon paths={icons.check} />
+                  {t("screens.resolution.leaveAsIs")}
+                </button>
+                <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-not-media={folder || undefined}>
+                  <Icon paths={icons.folder} />
+                  {t("screens.resolution.notMedia")}
+                </button>
+              </div>
+              <div className={guidance()} data-part="guidance">
+                <b>{t("screens.resolution.note2Title")}</b>{" "}
+                {t("screens.resolution.note2Body")}
+              </div>
+            </>
+          )}
           {settledDecisions.length > 0 ? (
             <>
               <h2 className={`${sectionHeading()} mt-8`} data-part="heading">

@@ -694,6 +694,8 @@
       "noteRest": "the list being read: on a phone, you never saw it.",
       "noMediaIdentified": "No title identified. Here is what the providers suggest for this name.",
       "plexHeld": "Plex recognised it as “{{title}}”. If it is the right one, choose it; otherwise, look for the right identity.",
+      "plexNotFound": "Plex shows no item for this folder: there is nothing to confirm.",
+      "plexSearched": "Title searched",
       "noCandidates": "The providers returned no candidate for this name. There is nothing to choose: manual search is the only way.",
       "emptyTitle": "None of these?",
       "emptyBody": "Manual search opens pre-filled with the folder name.",
@@ -1122,6 +1124,7 @@
       "todoPlexMatch": "Plex match to confirm",
       "plexConfirmFoot": "Confirm",
       "plexCorrectFoot": "Correct",
+      "plexRecheckFoot": "Check again",
       "abandonFoot": "Abandon",
       "deleteFoot": "Delete",
       "headerSeries_one": "{{count}} series",
@@ -1696,6 +1699,7 @@
         "unknown": "unknown origin"
       },
       "plexMatch": "Plex recognised it as “{{title}}”, not as this title.",
+      "plexNotFound": "Plex shows no item for this folder. Title searched: “{{title}}”.",
       "failedStep": "The “{{step}}” step failed.",
       "closure": {
         "torrent_removed": "The torrent was removed from qBittorrent: this journey is closed.",
@@ -1741,6 +1745,7 @@
       "nowSinceHours": "running for {{hours}} h {{minutes}}",
       "upcoming": "upcoming",
       "toConfirm": "{{rung}} — to confirm",
+      "notFound": "{{rung}} — not found",
       "closed": "closed",
       "ratioWithoutThreshold": "Deferred: the ratio on {{tracker}} is too low, and this tracker has no threshold set.",
       "reasons": {
@@ -2028,6 +2033,7 @@
       "deleteFromLibrary": "Delete from the library",
       "plexConfirm": "Confirm the Plex match",
       "plexCorrect": "Correct the Plex match",
+      "plexRecheck": "Check again in Plex",
       "requeue": "Rerun the step",
       "abandon": "Abandon",
       "deleteStaged": "Delete from disk",
@@ -2127,6 +2133,7 @@
       "plexConfirmed": "Plex match confirmed: {{title}}",
       "reclassified": "“{{title}}” shelved in “{{destination}}” — it leaves the acquisitions.",
       "plexCorrected": "Plex match corrected: {{title}} is “{{choice}}”",
+      "plexCorrectionRefused": "The correction was not made: the server refused it without saying why.",
       "abandon": {
         "heading": "Abandon “{{title}}”?",
         "bodyBefore": "The folder ",
