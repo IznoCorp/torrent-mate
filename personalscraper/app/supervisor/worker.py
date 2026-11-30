@@ -17,7 +17,8 @@ it cannot take exits :data:`LOST_LOCK_EXIT` too, and a block exits 0; a pause at
 exits :data:`PAUSED_EXIT`, and ``killPipeline``'s SIGTERM blocks the tunnel ``step_error`` on its rung
 and exits :data:`KILLED_EXIT`. The lever writes the request's kill mark (:func:`kill_mark`) before it
 signals: a SIGTERM with no mark is the machine's (the weekly reboot, PM2), and the worker dies of it as it
-always did, its tunnel left on its way and its request queued again. A SIGTERM that lands while the
+always did, its tunnel left on its way and its request queued again (one landing while a filed medium
+leaves the staging waits until the filed folder is saved). A SIGTERM that lands while the
 worker starts is held until its request's kind says what it means. The tunnel's moves go out on a
 bus of their own, streamed to Redis (E4), opened before the kernels so a failure to open them still
 announces the block it leaves. A heartbeat thread
@@ -218,7 +219,9 @@ class _KillSwitch:
     Once, the previous handler restored after. Once the body writes a block (:meth:`hold`), a SIGTERM
     is ignored, so the block is never cut short: a second ``killPipeline`` re-signals the worker. Once
     the medium is filed (:meth:`filed`), the lever's SIGTERM no longer raises: its tunnel blocked on the
-    dispatch would verify, on resume, a medium no longer in the staging. The machine's still does.
+    dispatch would verify, on resume, a medium no longer in the staging. The machine's is held from there
+    until the filed folder is saved on the tunnel (:meth:`filing_settled`), then raised: delivered at
+    once, the staged folder would be gone or partly removed with nothing saying the medium is filed.
     """
 
     def __init__(self, marked: Callable[[], bool]) -> None:
@@ -231,6 +234,8 @@ class _KillSwitch:
         self._fired = False
         self._holding = False
         self._filed = False
+        self._deferring = False
+        self._deferred = False
         self._previous: _SignalHandler = None
 
     def __enter__(self) -> _KillSwitch:
@@ -269,11 +274,33 @@ class _KillSwitch:
         self._holding = True
 
     def filed(self) -> None:
-        """From here the lever's kill interrupts nothing: the medium is filed. Its mark stands."""
-        self._filed = True
+        """From here the lever's kill interrupts nothing: the medium is filed. Its mark stands.
+
+        The first time, the machine's SIGTERM is held too, until :meth:`filing_settled`.
+        """
+        if not self._filed:
+            self._filed = True
+            self._deferring = True
+
+    def filing_settled(self) -> None:
+        """Raise a machine's SIGTERM held since the filing, and hold none after.
+
+        Called once the filed folder is saved on the tunnel, and once the dispatch's outcome is (its
+        pass, or its block), whatever was saved of the folder: the signal is never lost.
+
+        Raises:
+            WorkerTerminated: One was held.
+        """
+        self._deferring = False
+        if self._deferred:
+            self._deferred = False
+            self._fired = True
+            raise WorkerTerminated
 
     def _on_sigterm(self, signum: int, frame: object) -> None:
-        """Raise the first time, unless the body writes a block, or the lever's comes after the filing.
+        """Raise the first time, unless the body writes a block, or the signal comes after the filing.
+
+        The lever's is then dropped; the machine's is held while the filed folder is unsaved.
 
         Args:
             signum: The signal.
@@ -287,6 +314,9 @@ class _KillSwitch:
             return
         marked = self._marked()
         if marked and self._filed:
+            return
+        if not marked and self._deferring:
+            self._deferred = True
             return
         self._fired = True
         if marked:
@@ -565,7 +595,8 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
 
         Raises:
             WorkerTerminated: A SIGTERM no kill asked: the tunnel is left on its way, and :func:`main`
-                dies of the signal.
+                dies of the signal. One landing while a filing is not yet saved on the tunnel is raised
+                once it is, or once the dispatch's outcome is.
             Exception: What failed outside the kernels (the boundary, a save), after the tunnel was
                 blocked ``step_error`` on the rung it was due to run; the worker exits
                 :data:`FAILED_EXIT`.
@@ -597,9 +628,16 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
                 switch.deliver_held()
                 with open_kernels(config, settings) as kernels:
                     context = TunnelRunContext(
-                        tunnels=store.tunnels, kernels=kernels, data_dir=data_dir, event_bus=bus, killed=killed
+                        tunnels=store.tunnels,
+                        kernels=kernels,
+                        data_dir=data_dir,
+                        event_bus=bus,
+                        killed=killed,
+                        filing_settled=switch.filing_settled,
                     )
                     outcome = run_tunnel(tunnel_id, context, action=job.action)
+                # A climb that ended inside its dispatch (blocked there) still holds the machine's SIGTERM.
+                switch.filing_settled()
                 # The climb is over: from here a kill is read from its mark, never raised out of the body.
                 switch.hold()
                 if outcome is TunnelRunOutcome.KILLED or (outcome in left_on_its_way and killed()):
@@ -617,6 +655,7 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
                     block_failed_execution(tunnel_id, blank, action=job.action, error=exc)
                 except Exception:
                     log.exception("worker.tunnel_block_failed", uid=request.uid, tunnel_id=job.tunnel_id)
+                switch.filing_settled()
                 raise
         log.info("worker.tunnel_ran", uid=request.uid, tunnel_id=job.tunnel_id, outcome=outcome)
         if outcome is TunnelRunOutcome.LOCKED:

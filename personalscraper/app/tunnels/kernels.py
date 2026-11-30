@@ -613,7 +613,8 @@ class EngineKernels:
                 _raise_lack_of_room(result, verified.category)
                 raise RungRefused(f"dispatch {result.action}: {result.reason}")
             if result.destination is not None:
-                # The dispatch's template announced it already; said again for whatever filed without it.
+                # The dispatch's template announced it already; said again for whatever filed without it, and
+                # so that a folder the runner could not save then is saved before what follows.
                 announce_filing_complete(result.destination)
                 tunnel.filed_path = str(result.destination)  # without a runner to save it at the signal
             # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged

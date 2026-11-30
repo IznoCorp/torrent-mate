@@ -9,9 +9,11 @@ The announcement goes through the context rather than a parameter of every move:
 under a strategy table and two entry points that have nothing else to say about it.
 
 The filing is complete later: the move returned, the staged folder removed, and, under a precedence,
-what it filed recorded. A medium interrupted before that may still be filed again from the staging;
-after it, never: the tunnel runner listens to that second signal, to keep the filed folder on the
-tunnel before the long work that follows (the outbox drain, the enrich, the maintenance).
+what it filed recorded. From then on the medium is never filed again from the staging: the tunnel
+runner listens to that second signal, to keep the filed folder on the tunnel before the long work that
+follows (the outbox drain, the enrich, the maintenance). Between the two signals the staged folder is
+being removed, so the medium may no longer be filed again and nothing says it is filed yet: a tunnel
+worker holds the machine's SIGTERM from the first until the folder is saved.
 """
 
 from __future__ import annotations
@@ -58,7 +60,8 @@ def listening_for_complete_filing(listener: Callable[[Path], None]) -> Iterator[
 
     Args:
         listener: Called with the folder filed into; it may be called more than once for one medium,
-            and must not raise, the medium being filed whatever it does.
+            and must raise no ``Exception``, the medium being filed whatever it does (a stop the
+            worker held, a ``BaseException``, may leave it).
 
     Yields:
         Once, the listener in place.

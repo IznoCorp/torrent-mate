@@ -276,6 +276,10 @@ def _never() -> bool:
     return False
 
 
+def _nothing_held() -> None:
+    """No stop was held: the default of a run whose worker holds none."""
+
+
 @dataclass(frozen=True)
 class TunnelRunContext:
     """What :func:`run_tunnel` runs in.
@@ -287,6 +291,8 @@ class TunnelRunContext:
         event_bus: Where the tunnel's moves are announced.
         clock: The epoch clock.
         killed: Whether ``killPipeline`` asked this execution's kill, read at each rung boundary.
+        filing_settled: Called once the filed folder is saved, and after each rung passed: the worker
+            then raises a machine's SIGTERM it held since the move (a ``BaseException``).
     """
 
     tunnels: TunnelStore
@@ -295,6 +301,7 @@ class TunnelRunContext:
     event_bus: EventBus
     clock: Callable[[], float] = field(default=time.time)
     killed: Callable[[], bool] = field(default=_never)
+    filing_settled: Callable[[], None] = field(default=_nothing_held)
 
     def now(self) -> int:
         """Read the clock in whole seconds, the tunnel's unit.
@@ -520,20 +527,25 @@ def _enter(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
 def _keep_filed_folder(tunnel: Tunnel, ctx: TunnelRunContext, folder: Path) -> None:
     """Save on the tunnel the folder its medium's filing is complete in, as soon as it is.
 
-    Never raises, the medium being filed: unsaved, it is saved again with the rung's exit.
+    A save that fails is logged, never raised, the medium being filed: each announcement saves (the
+    save is a full write), so the next one tries again, and so does the rung's exit. Once saved, a stop
+    the worker held since the move is let through.
 
     Args:
         tunnel: The tunnel, inside its dispatch.
         ctx: The run's context.
         folder: The folder filed into.
+
+    Raises:
+        BaseException: The stop the worker held, once the folder is saved.
     """
-    if tunnel.filed_path == str(folder):
-        return
     try:
         tunnel.filing_complete(str(folder), ctx.now())
         ctx.tunnels.save(tunnel)
     except Exception:
         log.error("tunnel.filed_folder_unsaved", tunnel_id=tunnel.id, folder=str(folder), exc_info=True)
+        return
+    ctx.filing_settled()
 
 
 def _pass_filed_dispatch(tunnel: Tunnel, ctx: TunnelRunContext) -> None:
@@ -614,6 +626,7 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             tunnel.staging_path = str(moved)
         tunnel.pass_rung(ctx.now())
         ctx.tunnels.save(tunnel)
+        ctx.filing_settled()
     tunnel.done(ctx.now())
     ctx.tunnels.save(tunnel)
     log.info("tunnel.done", tunnel_id=tunnel.id)
