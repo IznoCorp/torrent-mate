@@ -31,6 +31,9 @@ WHAT IT REFUSES, hold by hold:
     describing the stylesheet the day the stylesheet moves;
   * the frame not coming back: the same three properties and the same width,
     after a second press;
+  * a named state read before it has arrived — an act it still owes, or a view
+    transition crossing — because the walk's readings of what covers what would
+    then be about another screen, or about the crossing itself;
   * the control surviving `window.__measure(true)`, which would put harness
     chrome into a capture the oracle takes as the reference.
 
@@ -62,9 +65,9 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from playwright.async_api import async_playwright
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from common import PHONE, Journal, open_page, browser_channel, chrome_launch_args
+from common import PHONE, Journal, open_page, ready, browser_channel, chrome_launch_args
 from desktop_frame_page import (  # the path line above must run first
-    COVERS, CROSSED, DEVICE_BOX, GEOMETRY, LABELLED, NOTHING_IS_MOVING, OUTSIDE, OUT_OF_THE_FRAME, PRESENCE, READ_FORCED, UNFRAMED, UNFRAMED_DEVICE, VISIBLE_WORDS, WHAT_COVERS_IT, WHAT_THE_DECLARATIONS_MEAN)
+    COVERS, CROSSED, DEVICE_BOX, GEOMETRY, LABELLED, NOTHING_IS_MOVING, OUTSIDE, OUT_OF_THE_FRAME, PRESENCE, READ_FORCED, STILL_ARRIVING, UNFRAMED, UNFRAMED_DEVICE, VISIBLE_WORDS, WHAT_COVERS_IT, WHAT_THE_DECLARATIONS_MEAN)
 
 # Both sides of the frame's own breakpoint, which is where « desktop » stops
 # being a word and becomes a width: the harness stylesheet turns the device into
@@ -1000,6 +1003,7 @@ async def measure_every_state(browser, journal):
     not_out = {}
     covered = {}
     still_moving = []
+    unarrived = {}
     for state in states:
         await page.evaluate("(one)=>window.__go(one)", state)
         # THE FLOOR FIRST, THEN THE QUESTION, and the order is the whole of
@@ -1009,11 +1013,22 @@ async def measure_every_state(browser, journal):
         # down. The floor lets the transition begin; the question then waits
         # out whatever its real duration is, which no constant here can know.
         await page.wait_for_timeout(SETTLE_FLOOR)
+        # AND NOTHING MOVING IS NOT ARRIVED. A state that taps a control on a
+        # timer of its own sits still until the tap: read then, the walk saw
+        # the screen BEFORE the one the state names, and a tap landing between
+        # that answer and the reading put its view transition over every point
+        # — `HTML` over the way back on `acq-resolution-enqueued`, now and then
+        # on a CI runner. `ready` waits for what the page says is still coming,
+        # and the wait below still waits out what never ends.
+        await ready(page)
         try:
             await page.wait_for_function(NOTHING_IS_MOVING,
                                          timeout=SETTLE_CEILING)
         except PlaywrightTimeoutError:
             still_moving.append(state)
+        arriving = await page.evaluate(STILL_ARRIVING)
+        if arriving:
+            unarrived[state] = arriving
         where = await page.evaluate(OUT_OF_THE_FRAME, [CHECKBOX, DEVICE])
         if not (where["checked"] and where["fillsTheWindow"]):
             not_out[state] = where
@@ -1033,6 +1048,15 @@ async def measure_every_state(browser, journal):
         f"were read out of the frame; the rest were not and their crossings "
         f"mean nothing: {dict(list(not_out.items())[:4])}")
 
+    journal.check(
+        "and each state is read once it has arrived — no act it still owes, no "
+        "view transition crossing",
+        not unarrived,
+        f"at {width}px — {len(unarrived)} of {len(states)} state(s) were read "
+        f"before that: {dict(list(unarrived.items())[:6])}"
+        f"{' …' if len(unarrived) > 6 else ''}. An act still owed redraws the "
+        f"page under the reading, so what is read is not the state named and "
+        f"the crossing it opens answers `HTML` at every point")
     journal.check(
         "and nothing of the app's covers the way BACK — the control answers "
         "the finger at its centre and its four corners, in every state but "
