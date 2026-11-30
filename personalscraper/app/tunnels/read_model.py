@@ -312,12 +312,14 @@ class PlexMatch:
     """The medium Plex matched a filed folder to, while it waits for the operator.
 
     Attributes:
-        title: The matched medium's title.
+        title: The matched medium's title; when nothing was found, the title held, the one looked for.
         media_key: Its key, when the match names one.
+        found: ``False`` when Plex showed no item for the filed folder: nothing was matched.
     """
 
     title: str
     media_key: str | None = None
+    found: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -425,6 +427,9 @@ _SETTLED_RUNGS: Final = frozenset({Rung.PLEX})
 #: The block details a Plex match names (P14 writes them).
 _MATCH_TITLE: Final = "match_title"
 _MATCH_KEY: Final = "match_key"
+_HELD_TITLE: Final = "held_title"
+_CAUSE: Final = "cause"
+_CAUSE_NOT_FOUND: Final = "not_found"
 
 #: The wanted statuses with no card: the row is at its end, or its season's episodes carry it.
 _ENDED_STATUSES: Final = frozenset({"done", "abandoned", "fallback_episodes"})
@@ -587,6 +592,46 @@ def _laid(
     if passed is not None:
         return Stage(token, StageState.DONE, at=passed, blocks=lifted)
     return Stage(token, StageState.PENDING, blocks=lifted)
+
+
+def _match_under_check(tunnel: Tunnel) -> LiftedBlock | None:
+    """The Plex match whose corrected (or relaunched) check is not passed yet.
+
+    Until Plex's match is checked, the card stays in « À traiter », its last rung not done.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        The lifted ``plex_match`` block while the tunnel waits or runs on its Plex check, else ``None``.
+    """
+    if tunnel.rung is not Rung.PLEX or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
+        return None
+    return tunnel.lifted_match
+
+
+def _verified(tunnel: Tunnel) -> Stage:
+    """Lay « vérifié »: the Plex check, kept blocked on a match whose check is not passed yet.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        The rung.
+    """
+    laid = _laid(LadderRung.VERIFIED, tunnel, _VERIFIED)
+    pending = _match_under_check(tunnel)
+    if pending is None:
+        return laid
+    return Stage(
+        LadderRung.VERIFIED,
+        StageState.BLOCKED,
+        reason=pending.reason,
+        resumes=pending.reason.resumes,
+        blocked_since=pending.blocked_at,
+        details=dict(pending.details),
+        blocks=laid.blocks,
+    )
 
 
 def _carrying(token: LadderRung, steps: tuple[Stage, ...], kept_newer: tuple[FilingUnit, ...] = ()) -> Stage:
@@ -991,20 +1036,29 @@ class CardReads:
 
     @staticmethod
     def _plex_match(tunnel: Tunnel) -> PlexMatch | None:
-        """Plex's match, while the tunnel is blocked on it.
+        """Plex's match, while the tunnel is blocked on it or its check of it is not passed yet.
 
         Args:
             tunnel: The tunnel.
 
         Returns:
-            The match its block names, or ``None``.
+            The match its block names — not found, under the title held, when Plex showed no item —
+            or ``None``.
         """
-        if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.PLEX_MATCH:
-            return None
-        title = tunnel.block_details.get(_MATCH_TITLE)
+        if tunnel.state is TunnelState.BLOCKED and tunnel.block_reason is BlockReason.PLEX_MATCH:
+            details = tunnel.block_details
+        else:
+            pending = _match_under_check(tunnel)
+            if pending is None:
+                return None
+            details = pending.details
+        if details.get(_CAUSE) == _CAUSE_NOT_FOUND:
+            held = details.get(_HELD_TITLE)
+            return PlexMatch(held, found=False) if isinstance(held, str) else None
+        title = details.get(_MATCH_TITLE)
         if not isinstance(title, str):
             return None
-        key = tunnel.block_details.get(_MATCH_KEY)
+        key = details.get(_MATCH_KEY)
         return PlexMatch(title, key if isinstance(key, str) else None)
 
     def _tunnel_ladder(self, tunnel: Tunnel, acquisition: Acquisition | None) -> tuple[Stage, ...]:
@@ -1052,7 +1106,7 @@ class CardReads:
             _arrived(tunnel),
             _laid(LadderRung.IDENTIFIED, tunnel, _IDENTIFIED),
             _carrying(LadderRung.SHELVED, steps, self._kept_newer(tunnel)),
-            _laid(LadderRung.VERIFIED, tunnel, _VERIFIED),
+            _verified(tunnel),
         )
 
     def _kept_newer(self, tunnel: Tunnel) -> tuple[FilingUnit, ...]:

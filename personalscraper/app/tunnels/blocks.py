@@ -5,7 +5,8 @@ A kernel that ran and did not pass raises :class:`RungRefused`, which the rung r
 its own is a :class:`RungBlocked`: it carries its :class:`~personalscraper.app.tunnels.model.BlockReason`
 (``resumes`` auto) and the details BK1 asks the block to name, which the lift watch
 (:mod:`personalscraper.app.tunnels.lifts`) probes. Being a refusal still, it reads as one wherever a
-refusal is expected.
+refusal is expected. The Plex rung raises one too for its ``plex_match``, a judgement lifted by hand: the
+reason says how its block ends.
 
 The helpers here map what the engine's steps report onto those blocks: an ingest deferral
 (:func:`deferral_block`), the ratio floor a torrent is deferred under (:func:`ratio_threshold`,
@@ -36,10 +37,11 @@ class RungRefused(Exception):
 
 
 class RungBlocked(RungRefused):
-    """A rung refused for an external cause that can lift on its own: the tunnel blocks on that cause.
+    """A rung refused for a classified cause: the tunnel blocks on that cause.
 
     Attributes:
-        reason: The cause, an external one (``resumes`` auto).
+        reason: The cause: an external one that can lift on its own (``resumes`` auto), or the Plex
+            rung's ``plex_match`` (by hand).
         details: What the block names beside it (BK1): the tracker and its threshold, the provider,
             the volume, the size.
     """

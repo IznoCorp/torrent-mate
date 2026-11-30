@@ -1,4 +1,4 @@
-"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2; migrations 014, 015, 016 and 020).
+"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2; migrations 014 to 020).
 
 Rows ↔ :class:`~personalscraper.app.tunnels.model.Tunnel`,
 :class:`~personalscraper.app.tunnels.model.FiledRelease`,
@@ -43,7 +43,7 @@ __all__ = ["TunnelRepository"]
 _COLUMNS = (
     "id, info_hash, wanted_id, followed_id, media_key, kind, season, episode, release_name, chosen_at,"
     " staging_path, rung, state, block_reason, resumes, blocked_since, block_details_json, failed_step,"
-    " closure_reason, closed_at, closure_winner, folder_left_at, folder_taken_by, created_at, updated_at"
+    " closure_reason, closed_at, closure_winner, folder_left_at, folder_taken_by, created_at, updated_at, filed_path"
 )
 _SELECT = f"SELECT {_COLUMNS} FROM tunnel"  # noqa: S608 — fixed names
 
@@ -99,6 +99,7 @@ def _values(tunnel: Tunnel) -> tuple[object, ...]:
         tunnel.folder_taken_by,
         tunnel.created_at,
         tunnel.updated_at,
+        tunnel.filed_path,
     )
 
 
@@ -201,6 +202,7 @@ class TunnelRepository:
             folder_taken_by,
             created_at,
             updated_at,
+            filed_path,
         ) = row
         rungs = [
             RungEntry(Rung(rung_name), RungState(rung_state), entered_at, left_at)
@@ -232,6 +234,7 @@ class TunnelRepository:
             release_name=release_name,
             chosen_at=chosen_at,
             staging_path=staging_path,
+            filed_path=filed_path,
             rung=_optional(Rung, rung),
             state=TunnelState(state),
             block_reason=_optional(BlockReason, block_reason),
@@ -313,6 +316,21 @@ class TunnelRepository:
         rows = self._conn.execute(
             f"{_SELECT} WHERE state = ? AND resumes = ? ORDER BY blocked_since, rowid",
             (TunnelState.BLOCKED, Resumes.AUTO),
+        ).fetchall()
+        return [tunnel for tunnel in (self._tunnel(row) for row in rows) if tunnel is not None]
+
+    @serialised
+    def waiting_on_plex(self) -> list[Tunnel]:
+        """Read the tunnels waiting inside their Plex check: queued, their stay on it still open.
+
+        Returns:
+            Them, the longest waiting first.
+        """
+        rows = self._conn.execute(
+            f"{_SELECT} WHERE state = ? AND rung = ? AND EXISTS (SELECT 1 FROM tunnel_rung"  # noqa: S608 — fixed names
+            " WHERE tunnel_rung.tunnel_id = tunnel.id AND tunnel_rung.rung = tunnel.rung AND left_at IS NULL)"
+            " ORDER BY updated_at, rowid",
+            (TunnelState.QUEUED, Rung.PLEX),
         ).fetchall()
         return [tunnel for tunnel in (self._tunnel(row) for row in rows) if tunnel is not None]
 

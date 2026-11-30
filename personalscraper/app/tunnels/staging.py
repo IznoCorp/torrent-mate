@@ -105,9 +105,6 @@ _TERMINAL_FILE_TYPES: Final = frozenset({FileType.EBOOK.value, FileType.AUDIO.va
 #: The kinds an operator names for an unsorted item: the two a decision resolves.
 _ENQUEUE_KINDS: Final = {"movie": FileType.MOVIE, "tvshow": FileType.TVSHOW}
 
-#: The tunnel states still on their way (a tunnel at its end carries nothing).
-_OPEN: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
-
 #: ``Title (Year)`` at the end of a folder name: v0's ``_FOLDER_YEAR_RE``.
 _FOLDER_YEAR_RE: Final = re.compile(r"^(?P<title>.*?)\s*\((?P<year>\d{4})\)\s*$")
 
@@ -662,7 +659,7 @@ class StagedMedia:
         ``keeps_files`` while the client holds the torrent ingest copied from; ``only_copy`` when
         ingest moved its files, when the torrent left the client, or for a folder dropped by hand;
         ``unknown`` when the client does not answer, when no tunnel names its torrent, or when the
-        tracker does not say how ingest took it. A tunnel ended speaks only for the folder it still
+        tracker does not say how ingest took it. A tunnel ended or filed speaks only for the folder it still
         holds (:meth:`_speaking_for`).
 
         Args:
@@ -939,7 +936,7 @@ class StagedMedia:
     def _speaking_for(self, folder: Path) -> Tunnel | None:
         """The tunnel that can say what a listed folder is: the latest on its path, carrying or holding it.
 
-        An ended tunnel still on a path says nothing of another folder put there: only the one that
+        An ended or filed tunnel still on a path says nothing of another folder put there: only the one that
         holds the folder (``superseded``, :func:`~personalscraper.app.tunnels.read_model.superseded_holds`)
         does, and not at a name a reclassification moved a medium out of, the held folder being
         elsewhere (the staging read's own rule).
@@ -951,7 +948,7 @@ class StagedMedia:
             That tunnel; ``None`` when the latest one on the path neither carries nor holds the folder.
         """
         tunnel = self._store.tunnels.by_staging_path(str(folder))
-        if tunnel is None or tunnel.state in _OPEN:
+        if tunnel is None or tunnel.carries_staged_folder:
             return tunnel
         root = self._config.paths.staging_dir
         media_id = staging_media_id(str(folder), root)
@@ -967,10 +964,11 @@ class StagedMedia:
             folder: The folder.
 
         Returns:
-            The latest tunnel opened on it, when it is neither closed nor done; else ``None``.
+            The latest tunnel opened on it, when it still carries a staged folder
+            (:attr:`~personalscraper.app.tunnels.model.Tunnel.carries_staged_folder`); else ``None``.
         """
         tunnel = self._store.tunnels.by_staging_path(str(folder))
-        return tunnel if tunnel is not None and tunnel.state in _OPEN else None
+        return tunnel if tunnel is not None and tunnel.carries_staged_folder else None
 
     def _refuse_if_carried(self, folder: Path, act: str) -> None:
         """Refuse a move by hand of a folder a tunnel on its way carries.

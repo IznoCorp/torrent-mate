@@ -554,14 +554,14 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
             store: The environment's ``app.db``, where the tunnel is read and persisted.
 
         Returns:
-            0 when the tunnel ran (done or blocked: a block settles its request ``success``) or had
+            0 when the tunnel ran (done, blocked or waiting: each settles its request ``success``) or had
             nothing to run; :data:`LOST_LOCK_EXIT` when a lock it needs is held, so it is queued again;
-            :data:`NOT_RUN_EXIT` for a rescrape of a tunnel that ended before it ran;
+            :data:`NOT_RUN_EXIT` for a rescrape of a tunnel that ended or filed its medium before it ran;
             :data:`PAUSED_EXIT` when ``pipeline.pause`` stopped it at a rung boundary;
             :data:`KILLED_EXIT` when ``killPipeline`` stopped it (its SIGTERM, or its mark at a rung
             boundary), its tunnel blocked ``step_error`` « killed » on the rung it was on. A kill landing
-            once the medium is filed interrupts nothing: with no rung after the dispatch, the tunnel ends
-            done, 0.
+            once the medium is filed interrupts nothing of the dispatch: the Plex check's boundary reads
+            it, the tunnel blocked « killed » on that rung; with no Plex kernel it ends done, 0.
 
         Raises:
             WorkerTerminated: A SIGTERM no kill asked: the tunnel is left on its way, and :func:`main`
@@ -604,7 +604,8 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
                 switch.hold()
                 if outcome is TunnelRunOutcome.KILLED or (outcome in left_on_its_way and killed()):
                     # Its signal taken by a handler a kernel installed for itself, or landed as the climb
-                    # stopped: the mark stopped the climb. (A kill after the filing ends done.)
+                    # stopped: the mark stopped the climb. (After the filing, only the Plex check's boundary
+                    # follows; with none the tunnel ends done.)
                     return _block_killed(request, blank, WorkerKilled(KILLED_ERROR))
             except WorkerKilled as stop:
                 switch.hold()

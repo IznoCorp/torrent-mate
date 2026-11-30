@@ -64,7 +64,13 @@ from personalscraper.app.tunnels.staging import (
     StagedMedia,
     StagingMoveFailed,
 )
-from personalscraper.app.tunnels.steps import RungSuperseded, TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.app.tunnels.steps import (
+    RungSuperseded,
+    RungWaiting,
+    TunnelRunContext,
+    TunnelRunOutcome,
+    run_tunnel,
+)
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
@@ -483,6 +489,40 @@ def test_a_superseded_tunnel_s_folder_gets_no_second_tunnel(store: AppStore, wor
     assert [(tunnel.id, tunnel.closure_reason) for tunnel in store.tunnels.listed()] == [
         (first, ClosureReason.SUPERSEDED)
     ]
+
+
+def test_a_filed_tunnel_waiting_on_plex_holds_its_folder_s_name_no_longer(
+    store: AppStore, world: _World, tmp_path: Path
+) -> None:
+    """Past its dispatch, a tunnel is open on its Plex check but its folder left the staging.
+
+    A folder of that name staged meanwhile is a new release, as it was when the tunnel ended at its
+    filing: it gets its own tunnel.
+    """
+    world.folders.held.append(StagedFolder("/staging/001-MOVIES/Old Film (2000)", kind=TunnelKind.MOVIE))
+    world.watch.tick(None, 2000)
+    (first,) = world.watch.tick(None, 2000 + _SETTLE_S)
+
+    def unscanned(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Plex does not know the folder yet.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Its folder.
+
+        Raises:
+            RungWaiting: Always.
+        """
+        raise RungWaiting("not scanned")
+
+    kernels = {rung: lambda tunnel, medium: None for rung in Rung}
+    kernels[Rung.PLEX] = unscanned
+    outcome = run_tunnel(first, TunnelRunContext(store.tunnels, kernels, tmp_path, EventBus()))
+    assert outcome is TunnelRunOutcome.WAITING
+
+    later = [asked for tick in range(2, 4) for asked in world.watch.tick(None, 2000 + tick * _SETTLE_S)]
+
+    assert len(later) == 1 and later[0] != first
 
 
 @pytest.mark.parametrize(
@@ -1977,6 +2017,7 @@ def _as_recorded_before_017(app_db: Path) -> None:
             "DROP TABLE reclassification;"
             "ALTER TABLE reclassification_016 RENAME TO reclassification;"
             "ALTER TABLE tunnel DROP COLUMN folder_taken_by;"
+            "ALTER TABLE tunnel DROP COLUMN filed_path;"
             "PRAGMA user_version = 16;"
             "COMMIT;"
         )

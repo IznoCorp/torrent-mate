@@ -5,7 +5,7 @@ completion to its Plex match. Its id is opaque: the wire key of its journey and 
 O-1 A). The closed sets here are the ones ``014_tunnels.sql`` CHECKs. Times are epoch seconds.
 
 The rules live on :class:`Tunnel` (``advance``, ``leave_unfinished``, ``pass_rung``, ``block``,
-``resume``, ``close``, ``done``, ``folder_left``, ``folder_taken``, ``folder_returned``); a move
+``wait``, ``resume``, ``close``, ``done``, ``folder_left``, ``folder_taken``, ``folder_returned``); a move
 its state does not allow raises :class:`IllegalMove`, a programming error.
 :class:`FilingPrecedence` says whether a release files over the one in place: the last chosen wins
 (BK4). Bound to one incoming release
@@ -130,6 +130,10 @@ class ClosureReason(StrEnum):
     SUPERSEDED = "superseded"
 
 
+#: The states of a tunnel still on its rungs: neither closed nor done.
+_ON_ITS_RUNGS = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
+
+
 class RungState(StrEnum):
     """How a tunnel's stay on one rung went."""
 
@@ -196,6 +200,7 @@ class Tunnel:
         release_name: The release's name.
         chosen_at: The release's choice date (DESIGN § 2.8).
         staging_path: Its folder in the staging.
+        filed_path: The media folder the dispatch filed it into, which its Plex check reads.
         rung: The rung it is on; ``None`` before the first.
         state: Where it stands.
         block_reason: Why it is blocked, while it is.
@@ -226,6 +231,7 @@ class Tunnel:
     release_name: str | None = None
     chosen_at: int | None = None
     staging_path: str | None = None
+    filed_path: str | None = None
     rung: Rung | None = None
     state: TunnelState = TunnelState.QUEUED
     block_reason: BlockReason | None = None
@@ -240,6 +246,55 @@ class Tunnel:
     folder_taken_by: str | None = None
     rungs: list[RungEntry] = field(default_factory=list)
     blocks: list[LiftedBlock] = field(default_factory=list)
+
+    @property
+    def waiting(self) -> bool:
+        """Whether it waits inside a rung: queued with its stay still open (the Plex check's wait).
+
+        Returns:
+            Whether it does.
+        """
+        return self.state is TunnelState.QUEUED and bool(self.rungs) and self.rungs[-1].left_at is None
+
+    @property
+    def filed(self) -> bool:
+        """Whether its dispatch filed the medium, which left the staging: only the Plex check is left.
+
+        Returns:
+            Whether it did.
+        """
+        return self.filed_path is not None or self.rung is Rung.PLEX
+
+    @property
+    def carries_staged_folder(self) -> bool:
+        """Whether it carries the folder at ``staging_path``: on its way, its medium not filed yet.
+
+        A filed tunnel keeps the path its medium left, which a new release may take.
+
+        Returns:
+            Whether it does.
+        """
+        return self.state in _ON_ITS_RUNGS and not self.filed
+
+    @property
+    def lifted_match(self) -> LiftedBlock | None:
+        """The Plex match it was last lifted from, whose corrected or relaunched check this is.
+
+        A ``plex_unreachable`` block lifted since changes nothing of it.
+
+        Returns:
+            The lifted ``plex_match`` block; ``None`` when the latest Plex-rung block lifted, Plex
+            unreachable aside, is another or none.
+        """
+        lifted = next(
+            (
+                block
+                for block in reversed(self.blocks)
+                if block.rung is Rung.PLEX and block.reason is not BlockReason.PLEX_UNREACHABLE
+            ),
+            None,
+        )
+        return lifted if lifted is not None and lifted.reason is BlockReason.PLEX_MATCH else None
 
     def _require(self, move: str, *allowed: TunnelState) -> None:
         """Refuse a move the tunnel's state does not allow.
@@ -268,6 +323,9 @@ class Tunnel:
     def advance(self, rung: Rung, now: int) -> None:
         """Enter a rung: the stay on the previous one left done, the tunnel running.
 
+        A tunnel waiting inside the rung it enters goes back into that same stay, so the stay's
+        entry dates the wait.
+
         Args:
             rung: The rung entered (the same one again after a resume).
             now: When.
@@ -276,8 +334,9 @@ class Tunnel:
             IllegalMove: The tunnel is neither queued nor running.
         """
         self._require("advance", TunnelState.QUEUED, TunnelState.RUNNING)
-        self._leave(RungState.DONE, now)
-        self.rungs.append(RungEntry(rung, RungState.RUNNING, now))
+        if not (self.waiting and self.rungs[-1].rung is rung):
+            self._leave(RungState.DONE, now)
+            self.rungs.append(RungEntry(rung, RungState.RUNNING, now))
         self.rung = rung
         self.state = TunnelState.RUNNING
         self.updated_at = now
@@ -314,6 +373,23 @@ class Tunnel:
         if not self.rungs or self.rungs[-1].left_at is not None:
             raise IllegalMove(f"pass of tunnel {self.id} refused: it is on no rung")
         self._leave(RungState.DONE, now)
+        self.updated_at = now
+
+    def wait(self, now: int) -> None:
+        """Leave the execution inside the rung: queued, the stay open until it is entered again.
+
+        What the rung waits for is not here yet (Plex has not scanned the filed folder).
+
+        Args:
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is not running, or is on no open stay.
+        """
+        self._require("wait", TunnelState.RUNNING)
+        if not self.rungs or self.rungs[-1].left_at is not None:
+            raise IllegalMove(f"wait of tunnel {self.id} refused: it is on no rung")
+        self.state = TunnelState.QUEUED
         self.updated_at = now
 
     def block(self, reason: BlockReason, details: BlockDetails, now: int) -> None:
@@ -424,8 +500,8 @@ class Tunnel:
     def done(self, now: int) -> None:
         """End the tunnel: its last rung passed, or its medium found filed by hand (DESIGN § 2.6).
 
-        A running tunnel leaves its stay done. A queued or blocked one has no stay open: like
-        ``close``, a block it was under stays named on it.
+        A running tunnel leaves its stay done. A queued or blocked one passes nothing: a block it
+        was under stays named on it, and the stay it waits in is left as it stood.
 
         Args:
             now: When.
@@ -434,7 +510,7 @@ class Tunnel:
             IllegalMove: The tunnel is already closed or done.
         """
         self._require("done", TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED)
-        self._leave(RungState.DONE, now)
+        self._leave(RungState.DONE if self.state is TunnelState.RUNNING else None, now)
         self.state = TunnelState.DONE
         self.updated_at = now
 

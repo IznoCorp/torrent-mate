@@ -57,7 +57,7 @@ from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, scoped, triage_s
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.model import Lane, RunTrigger
 from personalscraper.app.tunnels.blocks import volume_of
-from personalscraper.app.tunnels.model import Reclassification, Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.model import Reclassification, Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.read_model import (
     StagedFolder,
     StagedFolderFacts,
@@ -89,9 +89,6 @@ __all__ = [
 ]
 
 log = get_logger("app.tunnels.arrivals")
-
-#: The states of a tunnel still carrying its folder: on its way, or blocked on it.
-_OPEN: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
 
 #: The staging categories whose folders are parked for good (filing there IS the resolution).
 _PARKED_FILE_TYPES: Final = frozenset({"ebook", "audio", "app"})
@@ -434,7 +431,10 @@ class ArrivalWatch:
         return arrived
 
     def _holders(self) -> tuple[set[str], dict[str, Tunnel]]:
-        """The tunnels that carry a folder: the open ones, and a folder's latest left ``superseded``.
+        """The tunnels that carry a folder: the open ones not yet filed, and a folder's latest left ``superseded``.
+
+        A tunnel open on its Plex check has filed its medium: its folder left the staging, so a folder
+        of that name staged meanwhile is a new release.
 
         Returns:
             The ``mediaId`` an open tunnel carries; and, by ``mediaId``, the latest tunnel of each
@@ -444,7 +444,7 @@ class ArrivalWatch:
         open_on = {
             staging_media_id(tunnel.staging_path, self._staging_root)
             for tunnel in tunnels
-            if tunnel.staging_path is not None and tunnel.state in _OPEN
+            if tunnel.staging_path is not None and tunnel.carries_staged_folder
         }
         return open_on, superseded_holds(tunnels, self._staging_root)
 

@@ -18,6 +18,9 @@ moves the block among the tunnel's lifted ones (``tunnel_block``) with its ``res
 when the tunnel still holds the very block that was probed (``TunnelService.lift``). A probe
 that fails keeps its blocks; a block whose details name nothing to probe is kept, never resumed
 blind. A block waiting on a judgement (``resumes`` hand) is never probed.
+
+Each cycle also asks the run of the tunnels waiting inside their Plex check (DESIGN § 2.11), through
+``TunnelService.recheck``, which asks nothing while a request of the tunnel is open.
 """
 
 from __future__ import annotations
@@ -121,20 +124,37 @@ class BlockedTunnels(Protocol):
         """
         ...
 
+    def waiting_on_plex(self) -> list[Tunnel]:
+        """Read the tunnels waiting inside their Plex check.
+
+        Returns:
+            The tunnels, the longest waiting first.
+        """
+        ...
+
 
 class LiftWatch:
     """Probes each external cause once per cycle and resumes the tunnels the lifted ones held."""
 
-    def __init__(self, tunnels: BlockedTunnels, *, resume: Callable[[Tunnel], object | None]) -> None:
+    def __init__(
+        self,
+        tunnels: BlockedTunnels,
+        *,
+        resume: Callable[[Tunnel], object | None],
+        recheck: Callable[[Tunnel], object | None] | None = None,
+    ) -> None:
         """Hold where the blocked tunnels are read and how one is resumed.
 
         Args:
             tunnels: The blocked tunnels.
             resume: Resumes one tunnel on the block it was read with, ``None`` when it no longer
                 holds that block: ``TunnelService.lift`` as the system.
+            recheck: Asks one waiting tunnel's run: ``TunnelService.recheck`` as the system;
+                ``None`` asks none.
         """
         self._tunnels = tunnels
         self._resume = resume
+        self._recheck = recheck
 
     def tick(self, probes: LiftProbes, now: int) -> list[TunnelId]:
         """Probe each cause once and resume every tunnel a lifted cause held.
@@ -164,7 +184,18 @@ class LiftWatch:
         for tunnel in lifted:
             if self._resumed(tunnel, now):
                 resumed.append(tunnel.id)
+        self._recheck_waiting()
         return resumed
+
+    def _recheck_waiting(self) -> None:
+        """Ask the run of each tunnel waiting inside its Plex check; a refusal is logged, the others go on."""
+        if self._recheck is None:
+            return
+        for tunnel in self._tunnels.waiting_on_plex():
+            try:
+                self._recheck(tunnel)
+            except Exception:  # one tunnel moved or refused meanwhile: the others are asked
+                log.warning("tunnel.recheck_failed", tunnel_id=tunnel.id, exc_info=True)
 
     def _resumed(self, tunnel: Tunnel, now: int) -> bool:
         """Resume one tunnel whose cause lifted; a refusal is logged and the others go on.
