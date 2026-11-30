@@ -1652,6 +1652,26 @@ def test_a_medium_restored_to_where_it_passed_is_reclassified_there_again(store:
     assert folder.is_dir()
 
 
+def test_a_medium_restored_where_another_folder_has_since_left_has_its_place_there(
+    store: AppStore, config: Config
+) -> None:
+    """B left ``autres`` after the medium passed it: B's move frees nothing of the place the restore puts it back in."""
+    watch = _environment_watch(config, store)
+    folder = _stage(config, "001-MOVIES", "Old Film (2000)")
+    media = _staged_media(config, store)
+    first_move = media.reclassify(_ADMIN, _media_id_of(config, folder), "autres")
+    second_move = media.reclassify(_ADMIN, first_move.media_id, "ebooks")
+    _stage(config, "098-AUTRES", folder.name)
+    media.reclassify(_ADMIN, first_move.media_id, "audio")
+    media.restore(_ADMIN, second_move.media_id)
+
+    cards = _staging_cards(config, store, first_move.media_id)
+    ticks = [watch.tick(None, at) for at in (5000, 6000, 7000)]
+
+    assert cards == []
+    assert ticks == [(), (), ()]
+
+
 @pytest.mark.parametrize("verb", ["delete", "discard"])
 def test_removing_a_folder_that_passed_the_held_one_s_destination_keeps_the_hold(
     store: AppStore, config: Config, verb: str

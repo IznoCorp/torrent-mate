@@ -57,7 +57,7 @@ from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, scoped, triage_s
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.model import Lane, RunTrigger
 from personalscraper.app.tunnels.blocks import volume_of
-from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.model import Reclassification, Tunnel, TunnelId, TunnelKind, TunnelState
 from personalscraper.app.tunnels.read_model import (
     StagedFolder,
     StagedFolderFacts,
@@ -180,11 +180,11 @@ class TunnelLookup(Protocol):
         """
         ...
 
-    def reclassification_moves(self) -> list[tuple[str, str]]:
-        """Read every standing reclassification as a move, in the order they were made.
+    def reclassifications(self) -> list[Reclassification]:
+        """Read every standing reclassification, in the order the moves were recorded.
 
         Returns:
-            ``(from_path, to_path)`` per record, the oldest first.
+            Them, the oldest first.
         """
         ...
 
@@ -511,8 +511,8 @@ class ArrivalWatch:
         media_ids = [staging_media_id(folder.path, self._staging_root) for folder in folders]
         self._release_gone(held, set(media_ids), now)
         # Read after the folders: a reclassification records before it moves.
-        moves = self._tunnels.reclassification_moves()
-        skipped = open_on | held.keys() | reclassified_places(moves, self._staging_root)
+        records = self._tunnels.reclassifications()
+        skipped = open_on | held.keys() | reclassified_places(records, self._staging_root)
         seen: dict[str, tuple[Footprint, float]] = {}
         still: list[StagedFolder] = []
         for folder, media_id in zip(folders, media_ids, strict=True):

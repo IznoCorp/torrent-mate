@@ -50,6 +50,7 @@ from personalscraper.app.tunnels.model import (
     FiledRelease,
     FilingUnit,
     LiftedBlock,
+    Reclassification,
     Resumes,
     Rung,
     RungState,
@@ -464,26 +465,24 @@ def staging_media_id(staging_path: str, staging_root: PurePath) -> str:
     return media_id_for(relative.as_posix())
 
 
-def reclassified_places(moves: Sequence[tuple[str, str]], staging_root: PurePath) -> set[str]:
+def reclassified_places(records: Sequence[Reclassification], staging_root: PurePath) -> set[str]:
     """The staging folders a reclassified medium is in now, while its record stands (DESIGN § 2.12).
 
     Such a folder is the medium moved aside as no medium, which a restore puts back: the arrivals
     open no tunnel on it, and the staging read has no card for it. A medium moved on keeps the
-    record of each move, so only where its last one left it counts: a folder another move took it
-    out of is a place like any other, until that move is undone.
+    record of each move, so only where its latest one left it counts: a folder it only passed
+    through is a place like any other, until that move is undone. Another medium leaving a folder
+    frees nothing of the one the records put there.
 
     Args:
-        moves: ``(from_path, to_path)`` of each standing reclassification, the oldest first.
+        records: Every standing reclassification, the oldest first.
         staging_root: The staging root a ``mediaId`` is relative to.
 
     Returns:
         Their ``mediaId``.
     """
-    places: set[str] = set()
-    for from_path, to_path in moves:
-        places.discard(staging_media_id(from_path, staging_root))
-        places.add(staging_media_id(to_path, staging_root))
-    return places
+    latest = {record.medium: record.to_path for record in records}
+    return {staging_media_id(path, staging_root) for path in latest.values()}
 
 
 def superseded_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, Tunnel]:
@@ -831,7 +830,7 @@ class CardReads:
         carried = {self._media_id(tunnel.staging_path) for tunnel in tunnels if tunnel.state in _OPEN}
         held = superseded_holds(tunnels, self._staging_root)
         # A medium moved aside as no medium has left the staging read, as it leaves the acquisitions.
-        reclassified = reclassified_places(self._tunnels.reclassification_moves(), self._staging_root)
+        reclassified = reclassified_places(self._tunnels.reclassifications(), self._staging_root)
         # The folder moved out of a name is not at it: one listed there is another, whatever holds the name.
         moved_out = {self._media_id(path) for path in self._tunnels.reclassified_from()}
         for folder in staged:
