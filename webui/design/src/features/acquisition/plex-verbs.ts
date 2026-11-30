@@ -59,9 +59,9 @@ export async function answerMatch(outcome: "confirm" | "correct", title: string,
   // HELD: the outbox keeps the answer, the match is not answered yet, and the queue is not read over it.
   if (sent.kind === "held") return void toast?.show({ message: i18next.t("verbs.acquisition.held") });
   if (sent.kind === "refused") {
-    // A FOLDER PLEX SHOWS NO ITEM FOR is refused for causes no code names (still nothing, Plex
-    // unreachable, …): its words say the refusal and assert none of them. A code keeps its own.
-    const unexplained = nothingFound && sent.failure.status === REFUSED_CORRECTION;
+    // A CODE KEEPS ITS OWN WORDS. Without one, a correction refused on a folder Plex shows no item
+    // for says the refusal and asserts no cause; a confirmation is no correction, and is not said as one.
+    const unexplained = outcome === "correct" && nothingFound && sent.failure.status === REFUSED_CORRECTION;
     return void toast?.show({ message: refusalWords(sent.failure,
       unexplained ? "verbs.acquisition.plexCorrectionRefused" : "verbs.acquisition.refused") });
   }

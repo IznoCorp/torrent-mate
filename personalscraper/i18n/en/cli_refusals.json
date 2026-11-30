@@ -98,5 +98,13 @@
   "session": {
     "unknown": "No session of this account holds that id.",
     "current": "The current session is ended by signing out, not from this list."
+  },
+  "plex_correction": {
+    "no_match": "Plex shows no item to correct.",
+    "plex_unreachable": "Plex did not answer the correction.",
+    "identity_not_held": "The correction names another identity than the one held.",
+    "ambiguous": "Plex offers several matches for the identity held.",
+    "no_candidate": "Plex offers no match for the identity held.",
+    "match_refused": "Plex refused the new match."
   }
 }

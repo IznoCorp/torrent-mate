@@ -5660,7 +5660,7 @@
         "tags": [
           "acquisition"
         ],
-        "description": "Demand E (OPEN 9, ruled B), the Plex match's correction verb: only a match that DISAGREES with the identity held waits in « À traiter ». « Confirmer » says the match is the medium: the card leaves « À traiter » and « vérifié dans Plex » is done. « Corriger » sends the correction carrying the identity HELD — no candidates screen — and the card stays in « À traiter », its last rung not done, until Plex's corrected match is checked. Another identity than the one held is refused: its check could never pass. When Plex shows no item for the folder after the wait, the match is served with `found` false: there is nothing to confirm; « Corriger » looks the item up again, and `requeueJourney` checks it again. IN THE MAQUETTE THE DISAGREEMENT IS POSED, NOT READ (RULINGS 24): the backend compares Plex's real match with the identity held.",
+        "description": "Demand E (OPEN 9, ruled B), the Plex match's correction verb: only a match that DISAGREES with the identity held waits in « À traiter ». « Confirmer » says the match is the medium: the card leaves « À traiter » and « vérifié dans Plex » is done. « Corriger » sends the correction carrying the identity HELD — no candidates screen — and the card stays in « À traiter », its last rung not done, until Plex's corrected match is checked. Another identity than the one held is refused: its check could never pass. A correction Plex cannot take is refused 409, the match left to answer, with one code per cause: `plex_correction.no_match` (no item to correct), `plex_correction.plex_unreachable`, `plex_correction.identity_not_held`, `plex_correction.ambiguous` (several candidates for the identity held), `plex_correction.no_candidate` or `plex_correction.match_refused`. When Plex shows no item for the folder after the wait, the match is served with `found` false: there is nothing to confirm; « Corriger » looks the item up again, and `requeueJourney` checks it again. IN THE MAQUETTE THE DISAGREEMENT IS POSED, NOT READ (RULINGS 24): the backend compares Plex's real match with the identity held.",
         "parameters": [
           {
             "name": "journeyId",
@@ -12316,7 +12316,13 @@
           "staging.not_reclassified",
           "staging.place_taken",
           "staging.not_enqueueable",
-          "staging.in_tunnel"
+          "staging.in_tunnel",
+          "plex_correction.no_match",
+          "plex_correction.plex_unreachable",
+          "plex_correction.identity_not_held",
+          "plex_correction.ambiguous",
+          "plex_correction.no_candidate",
+          "plex_correction.match_refused"
         ],
         "description": "WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them."
       },

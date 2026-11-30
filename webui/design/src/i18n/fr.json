@@ -2549,6 +2549,14 @@
     "session": {
       "unknown": "Cette session n'existe plus ou n'est pas la vôtre.",
       "current": "Cette session est celle que vous utilisez : déconnectez-vous pour la fermer."
+    },
+    "plex_correction": {
+      "no_match": "La correction n'a pas été faite : Plex ne montre aucun élément pour ce dossier.",
+      "plex_unreachable": "La correction n'a pas été faite : Plex ne répond pas. Réessayez plus tard.",
+      "identity_not_held": "La correction n'a pas été faite : le choix envoyé n'est pas l'identité retenue pour ce média.",
+      "ambiguous": "La correction n'a pas été faite : Plex propose plusieurs matchs pour cette identité, aucun n'est choisi à votre place.",
+      "no_candidate": "La correction n'a pas été faite : Plex ne propose aucun match pour cette identité.",
+      "match_refused": "La correction n'a pas été faite : Plex a refusé le nouveau match."
     }
   },
   "push": {

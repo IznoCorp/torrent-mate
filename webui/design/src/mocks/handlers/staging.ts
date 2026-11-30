@@ -7,7 +7,7 @@ import { FROM_BLOCKED, SOURCE_LISTS, arrivedOnly, copiesOf, takeOutOfStaging } f
 import { scenario } from "../scenario";
 import { refused, type MockRequest, type MockRoute } from "../router";
 import { confirmInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, withCause, type Origin, type Position } from "./ladder";
-import { SETTLED_LISTS, disagrees, served } from "./plex-question";
+import { SETTLED_LISTS, correctionRefusal, disagrees, served } from "./plex-question";
 import { accountName } from "../account";
 import { backToSearch } from "./follow-errors";
 import { continueMedia } from "./continued";
@@ -62,9 +62,10 @@ const PATH_SEPARATOR = "/";
 // A correction of a Plex match, and why one naming no identity is refused.
 const CORRECT = "correct";
 const WITHOUT_IDENTITY = "a correction carries the identity picked";
-// Why a folder Plex shows no item for takes neither answer: nothing to confirm, nothing to re-match.
+// A correction Plex cannot take, and why a folder it shows no item for has nothing to confirm.
+const CORRECTION_REFUSED = "Plex correction refused";
 const NOTHING_FOUND = "Plex shows no item for the folder";
-const NOTHING_FOUND_STATUS = 409;
+const MATCH_CONFLICT = 409;
 
 // Why a reclassification is refused, in the problem body's own words.
 const UNKNOWN_DESTINATION = "not a destination the sort files a non-media folder into";
@@ -300,16 +301,21 @@ export function stagingRoutes(): MockRoute[] {
         if (asked === null) return refused(400, NO_JOURNEY, "request.invalid");
         const outcome = text(request.body, "outcome");
         // A CORRECTION NAMES THE RIGHT IDENTITY, or it corrects nothing.
-        const identity = (request.body as { identity?: { title?: unknown } } | undefined)?.identity;
+        const identity = (request.body as { identity?: { title?: unknown; ids?: unknown } } | undefined)?.identity;
         if (outcome === CORRECT && (typeof identity?.title !== "string" || identity.title === "")) {
           return refused(400, WITHOUT_IDENTITY);
         }
         for (const list of SETTLED_LISTS) {
           const found = state[list].find((card) => acquisitionKey(card) === asked && card.plexMatch !== undefined);
           if (found === undefined) continue;
-          // NOTHING FOUND, NOTHING TO ANSWER: a confirmation has no match to say yes
-          // to, and a correction looks the item up again — still none, refused.
-          if (found.plexMatch?.found === false) return refused(NOTHING_FOUND_STATUS, NOTHING_FOUND);
+          // A CORRECTION PLEX CANNOT TAKE SAYS WHY, by its cause's code, the match left to answer.
+          if (outcome === CORRECT) {
+            const cause = correctionRefusal(found, identity ?? {});
+            if (cause !== null) return refused(MATCH_CONFLICT, CORRECTION_REFUSED, cause);
+          }
+          // NOTHING FOUND, NOTHING TO CONFIRM: there is no match to say yes to. No correction's
+          // code: this is no correction.
+          if (found.plexMatch?.found === false) return refused(MATCH_CONFLICT, NOTHING_FOUND);
           // « CORRIGER » ASKS PLEX TO MATCH IT TO WHAT WE HOLD: the card
           // waits in « À traiter » until the corrected match is checked, its
           // last rung not done. « CONFIRMER » answers the question: the

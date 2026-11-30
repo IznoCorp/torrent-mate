@@ -90,6 +90,12 @@ class RefusalCode(StrEnum):
     STAGING_PLACE_TAKEN = "staging.place_taken"
     STAGING_NOT_ENQUEUEABLE = "staging.not_enqueueable"
     STAGING_IN_TUNNEL = "staging.in_tunnel"
+    PLEX_CORRECTION_NO_MATCH = "plex_correction.no_match"
+    PLEX_CORRECTION_PLEX_UNREACHABLE = "plex_correction.plex_unreachable"
+    PLEX_CORRECTION_IDENTITY_NOT_HELD = "plex_correction.identity_not_held"
+    PLEX_CORRECTION_AMBIGUOUS = "plex_correction.ambiguous"
+    PLEX_CORRECTION_NO_CANDIDATE = "plex_correction.no_candidate"
+    PLEX_CORRECTION_MATCH_REFUSED = "plex_correction.match_refused"
 
 
 class AppRefusal(Exception):

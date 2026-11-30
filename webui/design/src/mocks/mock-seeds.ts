@@ -23,7 +23,7 @@ import INCOMPLETE_SHOWS from "./seeds/incomplete-shows.json";
 import { seasonsHeld, type SeasonsAnswer } from "../lib/season-rows";
 import { renameAccount } from "./account";
 import { mockState } from "./state";
-import { poseDisagreement, posePlexNotFound } from "./handlers/plex-question";
+import { poseCorrectionRefusal, poseDisagreement, posePlexNotFound } from "./handlers/plex-question";
 import { poseStuckFolders, setAside } from "./handlers/staging";
 import { poseTunnelError } from "./handlers/follow-errors";
 import { poseUnknownIdentity } from "./handlers/posed-identity";
@@ -69,6 +69,8 @@ export type MockSeeds = {
   poseDisagreement: (title: string, match: { title: string; ids: Record<string, string | number> }) => void;
   /** Poses a folder Plex shows no item for after the wait — a DERIVATION, never read: the server serves `found` false. */
   posePlexNotFound: typeof posePlexNotFound;
+  /** Poses the cause Plex refuses the next corrections with — a DERIVATION, never read: the server answers 409 with its code. */
+  poseCorrectionRefusal: typeof poseCorrectionRefusal;
   /** Poses a tunnel error on a follow's folder in flight — a DERIVATION, never read (RULINGS 26). */
   poseTunnelError: typeof poseTunnelError;
   /** Poses an arrival in flight whose identity is not known yet — a DERIVATION, never read: the backend reads the « identifié » rung in progress. */
@@ -179,6 +181,7 @@ export const mockSeeds: MockSeeds = {
   poseKeepsItsFiles,
   poseDisagreement,
   posePlexNotFound,
+  poseCorrectionRefusal,
   poseTunnelError,
   poseUnknownIdentity,
   poseBlock,

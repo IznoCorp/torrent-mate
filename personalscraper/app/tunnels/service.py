@@ -38,7 +38,7 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.model import AcquisitionKey
-from personalscraper.app.errors import AppForbidden, RefusalCode
+from personalscraper.app.errors import AppConflict, AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import (
     RequestState,
@@ -77,8 +77,10 @@ class TunnelNotFound(LookupError):
     """No tunnel has the id asked."""
 
 
-class PlexCorrectionRefused(Exception):
+class PlexCorrectionRefused(AppConflict):
     """Plex cannot take a correction: nothing was applied, the tunnel stays blocked on its match.
+
+    A 409 whose code is the cause's own: ``plex_correction.<reason>``.
 
     Attributes:
         reason: ``identity_not_held`` (another identity than the one held), ``no_match`` (Plex holds
@@ -92,7 +94,7 @@ class PlexCorrectionRefused(Exception):
         Args:
             reason: Why.
         """
-        super().__init__(f"Plex correction refused: {reason}")
+        super().__init__(f"Plex correction refused: {reason}", code=RefusalCode(f"plex_correction.{reason}"))
         self.reason = reason
 
 

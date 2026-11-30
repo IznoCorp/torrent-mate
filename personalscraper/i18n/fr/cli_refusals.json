@@ -98,5 +98,13 @@
   "session": {
     "unknown": "Aucune session de ce compte ne porte cet identifiant.",
     "current": "La session en cours se termine en se déconnectant, pas depuis cette liste."
+  },
+  "plex_correction": {
+    "no_match": "Plex ne montre aucun élément à corriger.",
+    "plex_unreachable": "Plex n'a pas répondu à la correction.",
+    "identity_not_held": "La correction nomme une autre identité que celle tenue.",
+    "ambiguous": "Plex propose plusieurs correspondances pour l'identité tenue.",
+    "no_candidate": "Plex ne propose aucune correspondance pour l'identité tenue.",
+    "match_refused": "Plex a refusé la nouvelle correspondance."
   }
 }
