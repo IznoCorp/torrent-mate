@@ -30,7 +30,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.accounts.rights import Right
-from personalscraper.app.store.store import AppStore
+from personalscraper.app.store.store import _MIGRATIONS_DIR, AppStore
 from personalscraper.app.supervisor.model import Lane, RunTrigger, Settlement, TunnelAction
 from personalscraper.app.tunnels import arrivals
 from personalscraper.app.tunnels.arrivals import ArrivalWatch, Footprint, StagingTree, footprint
@@ -64,7 +64,8 @@ from personalscraper.conf.staging import ensure_staging_tree
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
-from personalscraper.core.sqlite import _fs_probe
+from personalscraper.core.sqlite import _fs_probe, open_db
+from personalscraper.core.sqlite import apply_migrations as apply_app_migrations
 from personalscraper.core.tags import SEED_PURE
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer.db import apply_migrations
@@ -1895,6 +1896,56 @@ def test_a_superseded_folder_moved_twice_then_enqueued_back_is_carded_with_its_c
     assert [(card.journey_id, card.closure and card.closure.reason) for card in cards] == [
         (first, ClosureReason.SUPERSEDED)
     ]
+
+
+def _as_recorded_before_017(app_db: Path) -> None:
+    """Put the records back in 016's shape, which named no medium, and run the shipped migrations over them.
+
+    Args:
+        app_db: The store's file.
+    """
+    conn = open_db(app_db)
+    try:
+        conn.executescript(
+            "BEGIN;"
+            "CREATE TABLE reclassification_016 (media_id INTEGER NOT NULL, from_path TEXT NOT NULL,"
+            " to_path TEXT NOT NULL, at INTEGER NOT NULL);"
+            "INSERT INTO reclassification_016 SELECT media_id, from_path, to_path, at FROM reclassification ORDER BY id;"
+            "DROP TABLE reclassification;"
+            "ALTER TABLE reclassification_016 RENAME TO reclassification;"
+            "PRAGMA user_version = 16;"
+            "COMMIT;"
+        )
+        apply_app_migrations(conn, _MIGRATIONS_DIR)
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("act", ["delete", "discard", "enqueue", "restore-then-delete"])
+def test_a_chain_recorded_before_017_keeps_the_hold(
+    store: AppStore, config: Config, tmp_path: Path, act: str
+) -> None:
+    """Read as one medium's, it claims ``ebooks`` alone: another folder put in ``autres`` answers to none of it."""
+    config = _with_library(config, tmp_path)
+    watch = _environment_watch(config, store)
+    first, folder, media, held_id = _held_moved_twice(store, config, watch)
+    _as_recorded_before_017(tmp_path / "app.db")
+    other = _stage(config, "098-AUTRES", folder.name)
+    other_id = _media_id_of(config, other)
+
+    if act == "enqueue":
+        media.enqueue(_ADMIN, other_id, media_kind="tvshow")
+    elif act == "restore-then-delete":
+        with pytest.raises(NotReclassified):
+            media.restore(_ADMIN, other_id)
+        media.delete(_ADMIN, other_id)
+    else:
+        getattr(media, act)(_ADMIN, other_id)
+
+    _assert_held_after_three_ticks(store, watch, first)
+    back = media.restore(_ADMIN, held_id)
+    media.restore(_ADMIN, back.media_id)
+    assert folder.is_dir()
 
 
 class _WithoutReclassifiedPlaces:
