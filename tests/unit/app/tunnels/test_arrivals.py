@@ -1508,6 +1508,19 @@ def test_removing_a_folder_put_where_the_held_one_passed_through_keeps_the_hold(
     _assert_held_after_three_ticks(store, watch, first)
 
 
+def test_reclassifying_another_folder_where_the_held_one_passed_through_keeps_the_hold(
+    store: AppStore, config: Config
+) -> None:
+    """Another folder filed into ``autres`` after the held one left it: its record replaces none."""
+    watch = _environment_watch(config, store)
+    first, folder, media, _ = _held_moved_twice(store, config, watch)
+    other = _stage(config, "097-TEMP", folder.name)
+
+    media.reclassify(_ADMIN, _media_id_of(config, other), "autres")
+
+    _assert_held_after_three_ticks(store, watch, first)
+
+
 def test_two_media_through_one_place_each_go_back_where_they_came_from(store: AppStore, config: Config) -> None:
     """Another folder reclassified into ``autres`` after the held one left it: neither move replaces the other."""
     watch = _environment_watch(config, store)
