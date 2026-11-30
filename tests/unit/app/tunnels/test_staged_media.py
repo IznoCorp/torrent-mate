@@ -1370,6 +1370,27 @@ class TestFiledTunnel:
         tunnel = store.tunnels.get(TunnelId("tunnel-1"))
         assert tunnel is not None and tunnel.state is TunnelState.BLOCKED
 
+    @pytest.mark.parametrize("state", [TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED])
+    def test_a_new_folder_at_its_path_is_not_the_copy_of_the_filed_torrent(
+        self, config: Config, store: AppStore, tracker: Path, state: TunnelState
+    ) -> None:
+        """The client holds the torrent the filed medium came from, copied by ingest: the new folder is unknown."""
+        folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
+        store.tunnels.save(
+            Tunnel(
+                id=TunnelId("tunnel-1"),
+                created_at=1000,
+                updated_at=1000,
+                info_hash=_HASH,
+                staging_path=str(folder),
+                filed_path="/Volumes/Disk1/medias/tv shows/Dark (2017)",
+                state=state,
+                rung=Rung.PLEX,
+            )
+        )
+
+        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.UNKNOWN
+
     def test_a_new_folder_of_its_name_is_reclassified(self, config: Config, store: AppStore, tracker: Path) -> None:
         """No tunnel carries the new folder: « Ce n'est pas un média » moves it."""
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
