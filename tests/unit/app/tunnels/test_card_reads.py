@@ -1361,6 +1361,7 @@ def test_a_reclassified_folder_has_no_staging_card(
     folders.held.append(StagedFolder(f"{STAGING_ROOT}/098-AUTRES/Dropped (2020)"))
     repository.record_reclassification(
         Reclassification(
+            medium="medium-1",
             media_id=media_id_for("098-AUTRES/Old Film (2000)"),
             from_path=f"{STAGING_ROOT}/001-MOVIES/Old Film (2000)",
             to_path=moved_to,

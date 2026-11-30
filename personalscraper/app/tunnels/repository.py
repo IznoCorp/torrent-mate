@@ -487,16 +487,16 @@ class TunnelRepository:
 
     @serialised
     def record_reclassification(self, reclassification: Reclassification) -> None:
-        """Record where a staged medium was moved from, in place of any record for the folder it was moved to.
+        """Record one move of a medium, beside every move already recorded.
 
         Args:
             reclassification: The move.
         """
         with self._writer():
-            self._conn.execute("DELETE FROM reclassification WHERE to_path = ?", (reclassification.to_path,))
             self._conn.execute(
-                "INSERT INTO reclassification (media_id, from_path, to_path, at) VALUES (?, ?, ?, ?)",
+                "INSERT INTO reclassification (medium, media_id, from_path, to_path, at) VALUES (?, ?, ?, ?, ?)",
                 (
+                    reclassification.medium,
                     reclassification.media_id,
                     reclassification.from_path,
                     reclassification.to_path,
@@ -525,32 +525,47 @@ class TunnelRepository:
 
     @serialised
     def reclassification_to(self, to_path: str) -> Reclassification | None:
-        """Read the move that put a staged medium in its folder.
+        """Read the last move of the medium the records put in a folder.
 
-        Looked up by the folder, never by ``media_id``: the column is declared ``INTEGER`` and a
-        ``mediaId`` of digits alone would read back as a number.
+        A medium is where its latest move left it: a folder it only passed through has none of its
+        moves to answer for whatever is staged there now.
 
         Args:
-            to_path: The folder the medium was moved to.
+            to_path: The folder.
 
         Returns:
-            The latest move into that folder, or ``None`` when it was never reclassified.
+            That move, the latest one when the records put two media there; ``None`` when they put
+            none there.
         """
         row = self._conn.execute(
-            "SELECT media_id, from_path, to_path, at FROM reclassification WHERE to_path = ?"
-            " ORDER BY at DESC, rowid DESC LIMIT 1",
+            "SELECT medium, media_id, from_path, to_path, at FROM reclassification AS move WHERE to_path = ?"
+            " AND id = (SELECT MAX(id) FROM reclassification WHERE medium = move.medium)"
+            " ORDER BY id DESC LIMIT 1",
             (to_path,),
         ).fetchone()
         if row is None:
             return None
-        return Reclassification(media_id=str(row[0]), from_path=row[1], to_path=row[2], at=row[3])
+        return Reclassification(medium=row[0], media_id=row[1], from_path=row[2], to_path=row[3], at=row[4])
 
     @serialised
-    def drop_reclassification(self, to_path: str) -> None:
-        """Forget the moves into a folder: the medium was put back.
+    def undo_reclassification(self, medium: str) -> None:
+        """Forget a medium's latest move, undone: the medium was put back, or never left.
 
         Args:
-            to_path: The folder the medium had been moved to.
+            medium: The medium.
         """
         with self._writer():
-            self._conn.execute("DELETE FROM reclassification WHERE to_path = ?", (to_path,))
+            self._conn.execute(
+                "DELETE FROM reclassification WHERE id = (SELECT MAX(id) FROM reclassification WHERE medium = ?)",
+                (medium,),
+            )
+
+    @serialised
+    def forget_reclassifications(self, medium: str) -> None:
+        """Forget every move of a medium, gone for good from where they put it: none can be undone.
+
+        Args:
+            medium: The medium.
+        """
+        with self._writer():
+            self._conn.execute("DELETE FROM reclassification WHERE medium = ?", (medium,))
