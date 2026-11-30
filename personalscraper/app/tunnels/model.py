@@ -525,12 +525,14 @@ class Reclassification:
     """A staged medium moved into another staging directory by hand, so it can be put back (DESIGN § 2.12).
 
     Attributes:
+        medium: The medium moved, the same on each of its moves: its ``mediaId`` changes with its path.
         media_id: The medium's ``mediaId`` where it was moved to.
         from_path: The folder it was moved from, absolute.
         to_path: The folder it was moved to, absolute.
         at: When it was moved.
     """
 
+    medium: str
     media_id: str
     from_path: str
     to_path: str

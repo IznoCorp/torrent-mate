@@ -15,6 +15,7 @@ from personalscraper.dispatch._item import (
     replace_transfer,
 )
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort
+from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
@@ -218,6 +219,7 @@ def replace(
             log.warning("replace_tmp_new_cleanup_failed", path=str(tmp_new), error=str(e), exc_info=True)
         return False
 
+    announce_filed()
     # Phase 3: Cleanup (non-critical — replace already succeeded)
     try:
         if tmp_old.exists():

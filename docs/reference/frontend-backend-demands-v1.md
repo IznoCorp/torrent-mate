@@ -26,8 +26,8 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | | |
 | --- | ---: |
 | operations the interface requires | 112 |
-| operations v1 serves | 61 |
-| required and not served | 51 |
+| operations v1 serves | 66 |
+| required and not served | 46 |
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
@@ -63,7 +63,6 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `GET /api/v1/notifications/preferences` | `readNotificationPreferences` | The signed-in account's notification switches, one per type it may receive |
 | `GET /api/v1/pipeline/history` | `readPipelineHistory` | The recent runs, a page at a time, and whether the list can be trusted |
 | `GET /api/v1/pipeline/history/{runUid}` | `readRun` | One passage: what triggered it, how it ended, its steps with their counts and their reasons, and its raw output |
-| `GET /api/v1/pipeline/status` | `readPipeline` | The pipeline, its nine steps, and its last run |
 | `GET /api/v1/system/dependencies` | `readDependencies` | The external dependencies, and whether each answers |
 | `GET /api/v1/system/errors` | `readErrors` | How many errors, out of how many runs, and the latest |
 | `GET /api/v1/system/services` | `readServices` | The services, and whether each answers |
@@ -80,10 +79,6 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `POST /api/v1/decisions/{decisionId}/unresolve` | `unresolveDecision` | Undo a resolve: the decision waits again, with the candidates it offered |
 | `POST /api/v1/maintenance/actions/{actionId}/run` | `runMaintenanceAction` | Run one maintenance action |
 | `POST /api/v1/notifications/devices` | `registerPushDevice` | Register this device's push token for the signed-in account (K5) |
-| `POST /api/v1/pipeline/kill` | `killPipeline` | Stop every running tunnel and pipeline worker |
-| `POST /api/v1/pipeline/pause` | `pausePipeline` | Pause the pipeline: no tunnel admitted, the running ones stop at their next rung |
-| `POST /api/v1/pipeline/resume` | `resumePipeline` | Resume the pipeline: tunnels admitted again, the paused ones continue |
-| `POST /api/v1/pipeline/watcher` | `setWatcher` | Turn the automatic trigger on or off, and say which it now is |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/search` | `searchCrossSeed` | Search a cross-seed for one torrent, on one tracker or on every eligible one |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/cut` | `cutCrossSeed` | Cut one torrent's cross-seed on one tracker |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload` | `uploadCrossSeed` | Create a torrent from one origin's files and publish it on one tracker |

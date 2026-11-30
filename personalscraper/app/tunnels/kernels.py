@@ -575,6 +575,7 @@ class EngineKernels:
             RungRefused: No medium, it no longer verifies, or the dispatch skipped or failed it.
             RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
         """
+        from personalscraper.dispatch.filing_signal import announce_filed  # noqa: PLC0415
         from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance  # noqa: PLC0415
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
         from personalscraper.pipeline_steps import resolve_dispatch_authority  # noqa: PLC0415
@@ -607,7 +608,9 @@ class EngineKernels:
                 tunnel.filed_path = str(result.destination)  # saved with the rung's exit
             # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
             # when it raises, never a block — a resume at this rung would verify a medium no longer in
-            # the staging, for good.
+            # the staging, for good. For the same reason no kill interrupts it: the moves announce it at
+            # their commit, and this says it again for whatever filed without one of them.
+            announce_filed()
             try:
                 maybe_run_post_dispatch_maintenance(self.config, [result], dry_run=False, event_bus=self.event_bus)
                 if reconcile is not None:

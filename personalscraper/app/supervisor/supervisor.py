@@ -9,7 +9,9 @@ One loop, two cadences (:meth:`Supervisor.run`):
   for a gone worker that never beat and left no row (it lost ``pipeline.lock``). A tunnel request
   writes no row: a gone or signal-killed tunnel worker is settled from its tunnel in ``app.db``,
   ``success`` once the tunnel is done, blocked or closed, back to the queue while it is still on its
-  way (it resumes from its persisted rung); announce the
+  way (it resumes from its persisted rung); a tunnel worker the pause stopped at a rung boundary goes
+  back to the queue ``paused``, one ``killPipeline`` stopped settles ``killed`` once its tunnel is blocked
+  (still on its way, the block refused, it goes back to the queue, never lost); announce the
   requests seen for the first time; then, in each lane (``Lane``), while the lane has room, start its
   head — the pipeline lane's unless ``pipeline.pause`` is present or ``pipeline.lock`` (or a
   scrape-resolve lock) is held, the head then recording why it waits. The acquisition lane takes
@@ -59,7 +61,13 @@ from typing import TYPE_CHECKING, Final, Protocol
 from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherService, WatcherState
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.events import RunAdmitted, RunQueued, RunSettled
-from personalscraper.app.supervisor.launcher import LOST_LOCK_EXIT, NOT_RUN_EXIT, WorkerLauncher
+from personalscraper.app.supervisor.launcher import (
+    KILLED_EXIT,
+    LOST_LOCK_EXIT,
+    NOT_RUN_EXIT,
+    PAUSED_EXIT,
+    WorkerLauncher,
+)
 from personalscraper.app.supervisor.model import (
     LEASE_TTL_S,
     Lane,
@@ -676,7 +684,13 @@ class Supervisor:
             elif code == NOT_RUN_EXIT and request.kind is RunKind.TUNNEL:
                 # A rescrape whose tunnel ended before it ran: nothing ran, so never ``success``.
                 self._settle(request, Settlement.ABANDONED, now, exit_code=code)
-            elif code is not None and code < 0 and self._tunnel_left_on_its_way(request):
+            elif code == PAUSED_EXIT and request.kind is RunKind.TUNNEL:
+                self._requeue_paused_tunnel(request)
+            elif code == KILLED_EXIT and request.kind is RunKind.TUNNEL and not self._tunnel_left_on_its_way(request):
+                # killPipeline: the worker blocked its tunnel; it waits for a hand, never run again from here.
+                self._settle(request, Settlement.KILLED, now, exit_code=code)
+            elif code is not None and (code < 0 or code == KILLED_EXIT) and self._tunnel_left_on_its_way(request):
+                # Signalled mid-climb, or killed with its block refused: the tunnel resumes from its rung.
                 self._requeue_interrupted_tunnel(request)
             elif code is not None:
                 self._settle(request, _settlement_of(code), now, exit_code=code)
@@ -701,6 +715,19 @@ class Supervisor:
         request.back_to_queue(WaitReason.PIPELINE_LOCK_HELD)
         if self._store.runs.save(request):
             log.info("supervisor.worker_lost_lock", uid=request.uid, kind=request.kind)
+
+    def _requeue_paused_tunnel(self, request: RunRequest) -> None:
+        """Put back in the queue a tunnel request whose worker stopped at a rung boundary under the pause.
+
+        It waits ``paused`` (admission does not start it while ``pipeline.pause`` stands) and climbs on
+        from the rung after its boundary once the pause is lifted.
+
+        Args:
+            request: The running request.
+        """
+        request.back_to_queue(WaitReason.PAUSED)
+        if self._store.runs.save(request):
+            log.info("supervisor.tunnel_paused_requeued", uid=request.uid, tunnel_id=request.tunnel_job.tunnel_id)
 
     def _tunnel_left_on_its_way(self, request: RunRequest) -> bool:
         """Whether *request* is a tunnel's whose worker stopped with the tunnel still queued or running.

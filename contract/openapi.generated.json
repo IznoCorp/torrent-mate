@@ -2232,6 +2232,206 @@
         "title": "PasswordSet",
         "type": "object"
       },
+      "Pipeline": {
+        "additionalProperties": false,
+        "description": "``readPipeline``'s answer (the contract's ``Pipeline``).\n\nAttributes:\n    steps: The nine engine steps.\n    last: The newest settled run.\n    watcher_enabled: Whether the automatic trigger is on.\n    watcher_down: Whether it is on while no supervisor holds a live lease.\n    state: What the pipeline does right now, over every lane.",
+        "properties": {
+          "last": {
+            "$ref": "#/components/schemas/PipelineRunSummary"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "idle",
+                  "running",
+                  "queued",
+                  "paused",
+                  "stopping"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "watcherDown": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watcherdown"
+          },
+          "watcherEnabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watcherenabled"
+          }
+        },
+        "required": [
+          "steps",
+          "last"
+        ],
+        "title": "Pipeline",
+        "type": "object"
+      },
+      "PipelineFact": {
+        "additionalProperties": false,
+        "description": "What one step of the last run reports (the contract's ``PipelineFact``): its name alone.\n\nThe contract's pre-formatted ``result`` and ``secondaryLine`` are not sent (D-L08-5), nor\n``blockedCount``, which ``pipeline_run`` does not hold.\n\nAttributes:\n    name: The step this fact reports on.\n    result: Never sent.\n    secondary_line: Never sent.\n    blocked_count: Never sent.",
+        "properties": {
+          "blockedCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blockedcount"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "secondaryLine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secondaryline"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PipelineFact",
+        "type": "object"
+      },
+      "PipelineRunSummary": {
+        "additionalProperties": false,
+        "description": "The newest settled pipeline run (the contract's ``PipelineRunSummary``).\n\nIts slots are facts, not copy: ``when`` the start as ISO-8601 UTC, ``duration`` its seconds. Before\nany run every slot is empty (the contract makes ``last`` required; row 106 makes it nullable).\n\nAttributes:\n    uid: The run's uid.\n    when: When it started, ISO-8601.\n    duration: How long it lasted, in seconds.\n    trigger: What started it.\n    outcome: How it ended.\n    facts: One per step it recorded.",
+        "properties": {
+          "duration": {
+            "title": "Duration",
+            "type": "string"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineFact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          },
+          "uid": {
+            "title": "Uid",
+            "type": "string"
+          },
+          "when": {
+            "title": "When",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uid",
+          "when",
+          "duration",
+          "trigger",
+          "outcome",
+          "facts"
+        ],
+        "title": "PipelineRunSummary",
+        "type": "object"
+      },
+      "PipelineStateAnswer": {
+        "additionalProperties": false,
+        "description": "A lever's answer: the state it leaves the pipeline in.\n\nAttributes:\n    state: The contract's ``PipelineState``.",
+        "properties": {
+          "state": {
+            "enum": [
+              "idle",
+              "running",
+              "queued",
+              "paused",
+              "stopping"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "PipelineStateAnswer",
+        "type": "object"
+      },
+      "PipelineStep": {
+        "additionalProperties": false,
+        "description": "One step of the pipeline (the contract's ``PipelineStep``).\n\nAttributes:\n    name: The step's identifier.\n    label: Its name, from the backend's ``pipeline`` catalogue (the contract still asks for words here).\n    description: What it does, from the same catalogue.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "description"
+        ],
+        "title": "PipelineStep",
+        "type": "object"
+      },
       "PlexMatchModel": {
         "additionalProperties": false,
         "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title; the title held when nothing was found.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.\n    found: ``False`` when Plex showed no item for the filed folder; left out otherwise.",
@@ -4129,6 +4329,36 @@
           "commit"
         ],
         "title": "Version",
+        "type": "object"
+      },
+      "WatcherAnswer": {
+        "additionalProperties": false,
+        "description": "``setWatcher``'s answer.\n\nAttributes:\n    watcher_enabled: Whether the automatic trigger is now on.",
+        "properties": {
+          "watcherEnabled": {
+            "title": "Watcherenabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "watcherEnabled"
+        ],
+        "title": "WatcherAnswer",
+        "type": "object"
+      },
+      "WatcherBody": {
+        "additionalProperties": false,
+        "description": "``setWatcher``'s body.\n\nAttributes:\n    enabled: Whether the automatic trigger is to be on.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "WatcherBody",
         "type": "object"
       }
     }
@@ -9474,6 +9704,312 @@
         "summary": "Mark Notices Read"
       }
     },
+    "/pipeline/kill": {
+      "post": {
+        "description": "Stop every running tunnel and pipeline-lane worker; the queued ones stay queued.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``stopping`` when a worker was signalled, else the state the pipeline stands in.\n\nRaises:\n    AppForbidden: ``right.missing``, ``instance.forbidden_write`` before any signal.",
+        "operationId": "killPipeline",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineStateAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Kill Pipeline"
+      }
+    },
+    "/pipeline/pause": {
+      "post": {
+        "description": "Pause: no tunnel admitted, the running ones stopped at their next rung boundary.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The state it leaves the pipeline in.\n\nRaises:\n    AppForbidden: ``right.missing``, ``instance.forbidden_write`` before the sentinel is written.",
+        "operationId": "pausePipeline",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineStateAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Pause Pipeline"
+      }
+    },
+    "/pipeline/resume": {
+      "post": {
+        "description": "Resume: tunnels admitted again, the paused ones climbing on.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The state it leaves the pipeline in.\n\nRaises:\n    AppForbidden: ``right.missing``, ``instance.forbidden_write`` before the sentinel is lifted.",
+        "operationId": "resumePipeline",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineStateAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Resume Pipeline"
+      }
+    },
     "/pipeline/run": {
       "post": {
         "description": "Ask a pipeline run: queued visibly, or joined to the equal one already waiting.\n\nThe process starts nothing: the supervisor's lease is the only authority that admits\na queued request, so the answer is ``queued`` (or ``running`` for a request already\nadmitted), never ``idle``.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The state of the request answering the ask, and its uid.\n\nRaises:\n    AppForbidden: ``right.missing``, ``instance.forbidden_write`` before anything is queued.",
@@ -9574,6 +10110,197 @@
           }
         },
         "summary": "Run Pipeline"
+      }
+    },
+    "/pipeline/status": {
+      "get": {
+        "description": "The pipeline: its state over every lane, its automatic trigger, its steps and its last run.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The pipeline; the steps' words come from the backend's ``pipeline`` catalogue.\n\nRaises:\n    AppForbidden: ``right.missing`` (``system.view``).\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "operationId": "readPipeline",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pipeline"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Pipeline"
+      }
+    },
+    "/pipeline/watcher": {
+      "post": {
+        "description": "Turn the automatic trigger on or off, and say which it now is.\n\nArgs:\n    body: Whether it is to be on.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether it is now on.\n\nRaises:\n    AppForbidden: ``right.missing``, ``instance.forbidden_write`` before the sentinel moves.",
+        "operationId": "setWatcher",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatcherBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatcherAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Set Watcher"
       }
     },
     "/roles": {
@@ -10748,7 +11475,7 @@
     },
     "/staging/media/{mediaId}/reclassify": {
       "delete": {
-        "description": "Put a reclassified medium back where it came from.\n\nArgs:\n    media_id: The medium, where it was reclassified to.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_reclassified`` or ``staging.place_taken``.",
+        "description": "Put a reclassified medium back where it came from.\n\nArgs:\n    media_id: The medium, where it was reclassified to.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, ``staging.in_tunnel``\n        while a queued or blocked tunnel carries it where it is, or ``library.locked`` while\n        that tunnel runs.",
         "operationId": "restoreReclassifiedMedia",
         "parameters": [
           {

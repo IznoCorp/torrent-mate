@@ -282,6 +282,36 @@ class TestMain:
         assert code == 0
         assert seen == [request.uid]
 
+    def test_a_system_sigterm_dies_of_the_signal_once_the_store_is_closed(
+        self, store: AppStore, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A body unwound by a SIGTERM no kill asked: ``main`` closes the store, then dies of the signal (``-15``)."""
+        request = _running(store)
+        monkeypatch.setenv(RUN_UID_ENV, request.uid)
+        order: list[str] = []
+        closing = store.close
+
+        def close() -> None:
+            order.append("closed")
+            closing()
+
+        def run_request(uid: RunUid, **_: object) -> int:
+            raise worker.WorkerTerminated
+
+        monkeypatch.setattr(store, "close", close)
+        monkeypatch.setattr(worker, "_die_of_sigterm", lambda: order.append("died"))
+        with (
+            patch("personalscraper.app.supervisor.worker.hold_sigterm"),
+            patch("personalscraper.app.supervisor.worker.load_config", return_value=test_config),
+            patch("personalscraper.app.supervisor.worker.get_settings"),
+            patch("personalscraper.app.supervisor.worker.configure_logging"),
+            patch("personalscraper.app.supervisor.worker.build_app_store", return_value=store),
+            patch("personalscraper.app.supervisor.worker.run_request", side_effect=run_request),
+        ):
+            worker.main()
+
+        assert order == ["closed", "died"]
+
     def test_no_uid_in_the_environment_exits_1(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A worker started without its uid runs nothing."""
         monkeypatch.delenv(RUN_UID_ENV, raising=False)

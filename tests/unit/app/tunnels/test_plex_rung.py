@@ -985,3 +985,33 @@ def test_a_wait_left_for_an_earlier_rung_is_not_recorded_done(world: _World) -> 
     assert run_tunnel(_ID, world.context(kernels), action=TunnelAction.RESCRAPE) is TunnelRunOutcome.DONE
 
     assert [e.state for e in world.tunnel().rungs if e.rung is Rung.VERIFY] == [RungState.RUNNING, RungState.DONE]
+
+
+def test_a_kill_after_the_filing_blocks_the_check_which_a_relaunch_runs(world: _World) -> None:
+    """A kill asked once the medium is filed stops before the check, blocked on it; a relaunch checks Plex."""
+    filed: list[bool] = []
+
+    def dispatch(tunnel: Tunnel, medium: Path | None) -> None:
+        """File, the kill asked meanwhile.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Unused.
+        """
+        tunnel.filed_path = str(world.folder)
+        filed.append(True)
+
+    kernels: dict[Rung, Callable[..., None]] = {rung: lambda tunnel, medium: None for rung in Rung}
+    kernels[Rung.DISPATCH] = dispatch
+    context = TunnelRunContext(
+        world.store.tunnels, kernels, world.data_dir, world.bus, world.clock, killed=lambda: bool(filed)
+    )
+
+    assert run_tunnel(_ID, context) is TunnelRunOutcome.KILLED
+    assert block_failed_execution(_ID, context, action=TunnelAction.START, error=OSError("killed"))
+    assert (world.tunnel().rung, world.tunnel().block_reason) == (Rung.PLEX, BlockReason.STEP_ERROR)
+
+    world.clock.now += 60
+    world.service.requeue(_ADMIN, _ID)
+    world.plex.scan(world.folder, _HELD)
+    assert world.run() is TunnelRunOutcome.DONE

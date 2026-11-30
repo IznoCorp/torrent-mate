@@ -20,6 +20,10 @@ outranks raises :class:`RungSuperseded`: the tunnel closes ``superseded``, its w
 § 2.8), and nothing touches the client. A kernel that waits for what is not here yet raises
 :class:`RungWaiting` (the Plex rung, DESIGN § 2.11): the execution ends with the tunnel queued inside
 its stay, which the lift watch asks to run again; going back into it announces nothing.
+The pause (``pausePipeline``, the ``pipeline.pause`` sentinel) is read at each rung boundary, before a
+rung is entered: standing, the execution stops ``paused``, the rungs it passed persisted and the next
+one not entered, never mid-rung; the next execution starts at that rung (K4b P21, DESIGN § 2.13). A kill
+asked (``killPipeline``'s mark, read there too) stops it ``killed``, for its worker to block it.
 
 The kernels are a port (:data:`RungKernels`): the engine's live in
 :mod:`personalscraper.app.tunnels.kernels` and :mod:`personalscraper.app.tunnels.plex`,
@@ -245,6 +249,25 @@ class TunnelRunOutcome(StrEnum):
     #: A rescrape of a tunnel that ended or filed its medium before it ran (by the run it was queued
     #: behind): nothing ran, and its request must not settle as if it had.
     NOT_RUN = "not_run"
+    #: ``pipeline.pause`` stood at a rung boundary: it stopped before the next rung, nothing of it lost,
+    #: and it climbs on from that rung once the pause is lifted.
+    PAUSED = "paused"
+    #: ``killPipeline``'s kill was asked at a rung boundary (its signal taken by a handler a kernel installed
+    #: for itself): it stopped before the next rung, for its worker to block it « killed ». A kill landing
+    #: once the dispatch has filed the medium interrupts neither the dispatch nor what it runs after: the
+    #: next boundary, the Plex check's, reads it. With no Plex kernel none follows and the tunnel ends
+    #: ``done``. The one thing it still cuts short is the post-dispatch scan, whose own handler takes the
+    #: signal.
+    KILLED = "killed"
+
+
+def _never() -> bool:
+    """No kill asked: the default of a run no lever can kill.
+
+    Returns:
+        ``False``.
+    """
+    return False
 
 
 @dataclass(frozen=True)
@@ -257,6 +280,7 @@ class TunnelRunContext:
         data_dir: The pipeline data directory (``pipeline.lock`` and the tunnel locks under it).
         event_bus: Where the tunnel's moves are announced.
         clock: The epoch clock.
+        killed: Whether ``killPipeline`` asked this execution's kill, read at each rung boundary.
     """
 
     tunnels: TunnelStore
@@ -264,6 +288,7 @@ class TunnelRunContext:
     data_dir: Path
     event_bus: EventBus
     clock: Callable[[], float] = field(default=time.time)
+    killed: Callable[[], bool] = field(default=_never)
 
     def now(self) -> int:
         """Read the clock in whole seconds, the tunnel's unit.
@@ -386,6 +411,44 @@ def _refused(tunnel: Tunnel, rung: Rung, folder: Path, ctx: TunnelRunContext) ->
     return TunnelRunOutcome.LOCKED
 
 
+def _at_boundary(
+    tunnel: Tunnel, rung: Rung, kernel: RungKernel, medium: Path | None, ctx: TunnelRunContext, held: dict[Path, Path]
+) -> tuple[TunnelRunOutcome | None, Path | None]:
+    """Whether the climb stops before *rung*, and else where its kernel puts the medium.
+
+    Before a rung is entered: a kill asked stops it ``killed``, even when a kernel's own SIGTERM
+    handler took its signal; the pause (``pipeline.pause``) stops it ``paused``; a rung after the
+    sort and before the Plex check needs its medium folder's lock — the Plex check reads the filed
+    folder, no longer in the staging, and holds none — and a placed kernel the lock of the folder it
+    files into, a folder held stopping it ``locked``.
+
+    Args:
+        tunnel: The tunnel, under its lock.
+        rung: The rung about to be entered.
+        kernel: Its kernel.
+        medium: Where the medium is now.
+        ctx: The run's context.
+        held: The medium locks this execution holds; a lock taken here joins them.
+
+    Returns:
+        The outcome the climb stops with, or ``None`` to enter the rung; and the folder a placed
+        kernel files into, ``None`` for any other.
+    """
+    if ctx.killed():
+        log.info("tunnel.killed", tunnel_id=tunnel.id, rung=rung)
+        return TunnelRunOutcome.KILLED, None
+    if (ctx.data_dir / "pipeline.pause").exists():
+        log.info("tunnel.paused", tunnel_id=tunnel.id, rung=rung)
+        return TunnelRunOutcome.PAUSED, None
+    staged = rung is not Rung.PLEX and _LADDER.index(rung) > _AFTER_SORT
+    if medium is not None and staged and not _hold_medium(medium, held, ctx):
+        return _refused(tunnel, rung, medium, ctx), None
+    destination = kernel.placement(tunnel, medium) if isinstance(kernel, PlacedKernel) else None
+    if destination is not None and not _hold_medium(destination, held, ctx):
+        return _refused(tunnel, rung, destination, ctx), None
+    return None, destination
+
+
 def _run_kernel(kernel: RungKernel, tunnel: Tunnel, medium: Path | None, destination: Path | None) -> Path | None:
     """Run a rung's kernel: into the folder held when it placed the medium, as it chooses otherwise.
 
@@ -448,40 +511,6 @@ def _enter(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
         _announce_entry(tunnel, rung, admitted, ctx)
 
 
-def _hold_for(
-    tunnel: Tunnel,
-    rung: Rung,
-    kernel: RungKernel,
-    medium: Path | None,
-    held: dict[Path, Path],
-    ctx: TunnelRunContext,
-) -> tuple[Path | None, Path | None]:
-    """Hold the folder locks a rung runs under: its medium's, and the one it is about to move it into.
-
-    A rung after the sort and before the Plex check works on its medium's folder; the Plex check reads
-    the filed folder, no longer in the staging, and holds none.
-
-    Args:
-        tunnel: The tunnel, before it enters the rung.
-        rung: The rung.
-        kernel: Its kernel.
-        medium: Where the medium is now.
-        held: The medium locks this execution holds; a new one is added.
-        ctx: The run's context.
-
-    Returns:
-        ``(destination, refused)``: the folder the kernel will move the medium into, if it says one,
-        and the folder whose lock another tunnel holds, ``None`` when every lock is held.
-    """
-    staged = rung is not Rung.PLEX and _LADDER.index(rung) > _AFTER_SORT
-    if medium is not None and staged and not _hold_medium(medium, held, ctx):
-        return None, medium
-    destination = kernel.placement(tunnel, medium) if isinstance(kernel, PlacedKernel) else None
-    if destination is not None and not _hold_medium(destination, held, ctx):
-        return destination, destination
-    return destination, None
-
-
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
 
@@ -500,7 +529,8 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
     Returns:
         ``done`` once every rung passed, ``blocked`` at the first that did not, ``waiting`` at one
         that waits, ``closed`` at one that found its medium outranked, ``locked`` at a rung whose
-        medium folder another tunnel works on.
+        medium folder another tunnel works on, ``paused`` at a boundary the pause stood at,
+        ``killed`` at one a kill was asked by.
     """
     medium = Path(tunnel.staging_path) if tunnel.staging_path is not None else None
     _close_stay_left(tunnel, start, ctx)
@@ -508,9 +538,9 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         kernel = ctx.kernels.get(rung)
         if kernel is None:
             continue
-        destination, refused = _hold_for(tunnel, rung, kernel, medium, held, ctx)
-        if refused is not None:
-            return _refused(tunnel, rung, refused, ctx)
+        stopped, destination = _at_boundary(tunnel, rung, kernel, medium, ctx, held)
+        if stopped is not None:
+            return stopped
         _enter(tunnel, rung, ctx)
         try:
             moved = _run_kernel(kernel, tunnel, medium, destination)

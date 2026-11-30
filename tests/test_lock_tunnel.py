@@ -24,6 +24,7 @@ from personalscraper.lock import (
     any_tunnel_active,
     dispatch_disk_lock,
     release_tunnel_lock,
+    release_tunnel_locks_of,
     scrape_locks_dir_for,
     tunnel_locks_dir_for,
 )
@@ -160,6 +161,20 @@ class _Holder(threading.Thread):
         with dispatch_disk_lock(self._disk_id, self._data_dir):
             self.inside.set()
             self.leave.wait(_REACH_S)
+
+
+def test_a_holder_releases_its_own_tunnel_locks_only(tmp_path: Path) -> None:
+    """``release_tunnel_locks_of``: the caller's locks go, another process's stays (K4b P21, a kill's leftovers)."""
+    locks_dir = tunnel_locks_dir_for(tmp_path)
+    own = acquire_tunnel_lock(Path("tunnel-1"), tmp_path / "pipeline.lock", locks_dir)
+    assert own is not None
+    foreign = locks_dir / "foreign.lock"
+    foreign.write_text(_DEAD_PID)
+
+    assert release_tunnel_locks_of(os.getpid(), locks_dir) == 1
+
+    assert not own.exists()
+    assert foreign.exists()
 
 
 def test_the_disk_lock_lives_under_the_data_dir(tmp_path: Path) -> None:
