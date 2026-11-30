@@ -31,6 +31,7 @@ from personalscraper.dispatch import _movie, _transfer, _tv
 from personalscraper.dispatch._types import DispatchError, DispatchResult, FilingPrecedencePort
 from personalscraper.dispatch.crash_recovery import DISPATCH_TMP_PREFIX
 from personalscraper.dispatch.disk_scanner import get_disk_configs
+from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability, resolve_capability
 from personalscraper.logger import get_logger
@@ -440,6 +441,7 @@ class Dispatcher:
 
             # Verify and clean source
             if self._verify_transfer(source, dest):
+                announce_filed()
                 _transfer.force_rmtree(source)
                 return True
 

@@ -8,10 +8,13 @@ whose lock is taken exits :data:`LOST_LOCK_EXIT`, so the supervisor queues it ag
 from __future__ import annotations
 
 import os
+import shutil
 import signal
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -29,11 +32,18 @@ from personalscraper.app.supervisor.launcher import (
 )
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction, TunnelJob
 from personalscraper.app.tunnels.events import TunnelAdmitted, TunnelBlocked, TunnelDone, TunnelProgressed
+from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.steps import RungKernel
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.web import WebConfig
+from personalscraper.config import Settings
 from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.dispatch import _transfer
+from personalscraper.dispatch._movie import replace as replace_folder
+from personalscraper.dispatch._tv import merge as merge_folder
+from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.indexer.scanner._shutdown import install_sigterm_handler, is_shutdown_requested, reset_shutdown
 from personalscraper.lock import (
     acquire_tunnel_lock,
@@ -42,6 +52,7 @@ from personalscraper.lock import (
     release_tunnel_lock,
     tunnel_locks_dir_for,
 )
+from personalscraper.verify.verifier import VerifyResult
 
 
 class _Publisher:
@@ -795,3 +806,260 @@ def test_a_kill_the_post_dispatch_scan_takes_ends_the_tunnel_done(store: AppStor
     assert cut_short == [True]
     tunnel = store.tunnels.get(TunnelId("tunnel-1"))
     assert tunnel is not None and tunnel.state is TunnelState.DONE
+
+
+def _engine_dispatching(config: Config) -> dict[Rung, RungKernel]:
+    """The engine's layout with its own dispatch kernel, as ``by_rung`` serves it; the rungs before pass.
+
+    Args:
+        config: The configuration.
+
+    Returns:
+        Every rung's kernel but Plex's, the sort bringing the medium under its category.
+    """
+    engine = EngineKernels(
+        config=config,
+        settings=Settings(),
+        event_bus=EventBus(),
+        registry=MagicMock(),
+        torrent_client=None,
+        acquire=None,
+    )
+    kernels: dict[Rung, RungKernel] = {rung: _passing for rung in Rung if rung not in (Rung.DISPATCH, Rung.PLEX)}
+    kernels[Rung.SORT] = lambda tunnel, medium: _staged_medium(config)
+    kernels[Rung.DISPATCH] = engine.by_rung()[Rung.DISPATCH]
+    return kernels
+
+
+def _staged_medium(config: Config) -> Path:
+    """A film in the staging, one file in its folder.
+
+    Args:
+        config: The configuration (its staging).
+
+    Returns:
+        Its folder.
+    """
+    medium = config.paths.staging_dir / "001-MOVIES" / "Inception (2010)"
+    medium.mkdir(parents=True, exist_ok=True)
+    (medium / "movie.mkv").write_bytes(b"\x00" * 16)
+    return medium
+
+
+def _verifying(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand in the verify the dispatch kernel runs again: the film is valid.
+
+    Args:
+        monkeypatch: Pytest's patcher.
+    """
+
+    def verify_one(path: Path, settings: Settings, config: Config, *, fix: bool, event_bus: EventBus) -> VerifyResult:
+        return VerifyResult(media_path=path, media_type="movie", category="movies", status="valid")
+
+    monkeypatch.setattr("personalscraper.verify.run.verify_one", verify_one)
+
+
+#: The post-dispatch maintenance's steps; the scan stood in whole, so its kill lands outside ``scanner.scan_with``.
+_AFTER_FILING_STEPS = (
+    "_invalidate_dispatched_subtrees",
+    "_scan_disk_incremental",
+    "_run_relink",
+    "_run_fix_season_counts",
+    "_run_repair_drain",
+)
+
+
+@pytest.mark.usefixtures("sigterm_net")
+@pytest.mark.parametrize("where", [*_AFTER_FILING_STEPS, "reconcile"])
+def test_a_kill_in_the_work_after_filing_ends_the_tunnel_done(
+    store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    """The medium is filed: a kill in what runs after it interrupts nothing, and the tunnel ends ``done``.
+
+    Blocked « killed » on its dispatch, it would verify on resume a medium no longer in the staging, for good
+    (ruled, review-969 r3). The dispatch kernel and the maintenance are the engine's; the verify, the move and
+    the maintenance's steps are stood in, the kill sent from one of them at a time.
+    """
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    reached: list[str] = []
+
+    def step(name: str) -> None:
+        reached.append(name)
+        if name == where:
+            _kill_asked(test_config, request)
+            os.kill(os.getpid(), signal.SIGTERM)
+
+    def dispatch_one(verified: VerifyResult, *args: object, **kwargs: object) -> DispatchResult:
+        shutil.rmtree(verified.media_path)  # the move: the medium leaves the staging
+        return DispatchResult(
+            source=verified.media_path, action="moved", disk="disk_a", destination=tmp_path / "disk_a" / "film"
+        )
+
+    def maintenance_step(name: str) -> Callable[..., object]:
+        def run(*args: object, **kwargs: object) -> object:
+            step(name)
+            return {"linked": 0, "unmatched": 0, "errors": 0} if name == "_run_relink" else 0
+
+        return run
+
+    reconcile = SimpleNamespace(settle=lambda: step("reconcile"), close=lambda: None)
+    for name in _AFTER_FILING_STEPS:
+        monkeypatch.setattr(f"personalscraper.dispatch.post_maintenance.{name}", maintenance_step(name))
+    monkeypatch.setattr(
+        "personalscraper.subscribers.dispatch_reconcile.build_post_dispatch_reconcile_subscriber",
+        lambda bus, acquire: reconcile,
+    )
+    _verifying(monkeypatch)
+    monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", dispatch_one)
+
+    code = worker.tunnel_body(_opener(_engine_dispatching(test_config)))(test_config, None, request, store)  # type: ignore[arg-type]
+
+    assert code == 0
+    assert reached == [*_AFTER_FILING_STEPS, "reconcile"], "the work after the filing was cut short"
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None and (tunnel.state, tunnel.block_reason) == (TunnelState.DONE, None)
+
+
+def _copying(source: Path, dest: Path, *args: object, **kwargs: object) -> bool:
+    """Stand in rsync: copy the tree.
+
+    Args:
+        source: The folder copied.
+        dest: Where to.
+        *args: What rsync also takes.
+        **kwargs: Likewise.
+
+    Returns:
+        ``True``.
+    """
+    shutil.copytree(source, dest, dirs_exist_ok=True)
+    return True
+
+
+def _moving(move: str, source: Path, dest: Path) -> bool:
+    """Run one of the dispatch's three moves, its own code over the stand-in rsync.
+
+    Args:
+        move: ``new`` (a media no disk holds), ``replace`` (a film in place) or ``merge`` (a show in place).
+        source: The staged folder.
+        dest: Where it is filed.
+
+    Returns:
+        What the move returns.
+    """
+    if move == "new":
+        return Dispatcher._move_new(Dispatcher.__new__(Dispatcher), source, dest)
+    dest.mkdir(parents=True)
+    return replace_folder(source, dest) if move == "replace" else merge_folder(source, dest)
+
+
+def _dispatching_by(monkeypatch: pytest.MonkeyPatch, move: str, dest: Path) -> list[bool]:
+    """Stand in ``dispatch_one`` by one that files the medium through the dispatch's own *move*.
+
+    Args:
+        monkeypatch: Pytest's patcher.
+        move: Which move.
+        dest: Where it files.
+
+    Returns:
+        What the move returned, once it returns.
+    """
+    returned: list[bool] = []
+
+    def dispatch_one(verified: VerifyResult, *args: object, **kwargs: object) -> DispatchResult:
+        returned.append(_moving(move, verified.media_path, dest))
+        return DispatchResult(source=verified.media_path, action="moved", disk="disk_a")
+
+    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync", _copying)
+    monkeypatch.setattr(
+        "personalscraper.dispatch._transfer.rsync_merge", lambda source, dest, backup, **k: _copying(source, dest)
+    )
+    monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", dispatch_one)
+    return returned
+
+
+@pytest.mark.usefixtures("sigterm_net")
+@pytest.mark.parametrize("move", ["new", "replace", "merge"])
+def test_a_kill_while_a_filed_medium_leaves_the_staging_ends_the_tunnel_done(
+    store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, move: str
+) -> None:
+    """Each move has committed before it removes the staged folder: a kill there cuts nothing of the removal."""
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    medium = _staged_medium(test_config)
+    dest = tmp_path / "disk_a" / "movies" / medium.name
+    real_rmtree = _transfer.force_rmtree
+    killed_at: list[Path] = []
+
+    def removing(path: Path) -> None:
+        if path == medium:
+            killed_at.append(path)
+            _kill_asked(test_config, request)
+            os.kill(os.getpid(), signal.SIGTERM)
+        real_rmtree(path)
+
+    _verifying(monkeypatch)
+    returned = _dispatching_by(monkeypatch, move, dest)
+    monkeypatch.setattr("personalscraper.dispatch._transfer.force_rmtree", removing)
+
+    code = worker.tunnel_body(_opener(_engine_dispatching(test_config)))(test_config, None, request, store)  # type: ignore[arg-type]
+
+    assert code == 0
+    assert (killed_at, returned) == ([medium], [True])
+    assert not medium.exists() and (dest / "movie.mkv").exists()
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None and tunnel.state is TunnelState.DONE
+
+
+@pytest.mark.usefixtures("sigterm_net")
+@pytest.mark.parametrize("move", ["new", "replace", "merge"])
+def test_a_kill_while_the_medium_is_still_being_copied_interrupts_the_move(
+    store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, move: str
+) -> None:
+    """Nothing is filed yet: the kill stops the copy, the tunnel blocked « killed », its medium in the staging."""
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    medium = _staged_medium(test_config)
+    copied: list[bool] = []
+
+    def killed_copy(*args: object, **kwargs: object) -> bool:
+        _kill_asked(test_config, request)
+        os.kill(os.getpid(), signal.SIGTERM)
+        copied.append(True)  # pragma: no cover — the handler raises before this line
+        return True
+
+    _verifying(monkeypatch)
+    _dispatching_by(monkeypatch, move, tmp_path / "disk_a" / "movies" / medium.name)
+    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync", killed_copy)
+    monkeypatch.setattr("personalscraper.dispatch._transfer.rsync_merge", killed_copy)
+
+    code = worker.tunnel_body(_opener(_engine_dispatching(test_config)))(test_config, None, request, store)  # type: ignore[arg-type]
+
+    assert code == KILLED_EXIT
+    assert copied == []
+    assert (medium / "movie.mkv").exists()
+    assert _blocked_killed_on(store) is Rung.DISPATCH
+
+
+@pytest.mark.usefixtures("sigterm_net")
+def test_a_system_sigterm_after_filing_still_ends_the_worker_terminated(
+    store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the lever's kill is let pass once the medium is filed: the machine's SIGTERM ends the worker as before."""
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+
+    def maintain(*args: object, **kwargs: object) -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    def dispatch_one(verified: VerifyResult, *args: object, **kwargs: object) -> DispatchResult:
+        return DispatchResult(source=verified.media_path, action="moved", disk="disk_a")
+
+    _verifying(monkeypatch)
+    monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", dispatch_one)
+    monkeypatch.setattr("personalscraper.dispatch.post_maintenance.maybe_run_post_dispatch_maintenance", maintain)
+    body = worker.tunnel_body(_opener(_engine_dispatching(test_config)))
+
+    with pytest.raises(worker.WorkerTerminated):
+        body(test_config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings

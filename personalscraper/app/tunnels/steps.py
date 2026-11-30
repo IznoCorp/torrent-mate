@@ -242,9 +242,10 @@ class TunnelRunOutcome(StrEnum):
     #: and it climbs on from that rung once the pause is lifted.
     PAUSED = "paused"
     #: ``killPipeline``'s kill was asked at a rung boundary (its signal taken by a handler a kernel installed
-    #: for itself): it stopped before the next rung, for its worker to block it « killed ». A kill taken by
-    #: the post-dispatch scan, inside the last kernel, has no boundary after it: the medium is filed, the
-    #: scan cut short, and the tunnel ends ``done``.
+    #: for itself): it stopped before the next rung, for its worker to block it « killed ». A kill landing
+    #: once the dispatch has filed the medium interrupts nothing, and no boundary follows the last kernel:
+    #: the tunnel ends ``done``. The one thing it still cuts short is the post-dispatch scan, whose own
+    #: handler takes the signal.
     KILLED = "killed"
 
 

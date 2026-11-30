@@ -216,7 +216,9 @@ class _KillSwitch:
     """SIGTERM in a tunnel worker: :class:`WorkerKilled` under the request's kill mark, else :class:`WorkerTerminated`.
 
     Once, the previous handler restored after. Once the body writes a block (:meth:`hold`), a SIGTERM
-    is ignored, so the block is never cut short: a second ``killPipeline`` re-signals the worker.
+    is ignored, so the block is never cut short: a second ``killPipeline`` re-signals the worker. Once
+    the medium is filed (:meth:`filed`), the lever's SIGTERM no longer raises: its tunnel blocked on the
+    dispatch would verify, on resume, a medium no longer in the staging. The machine's still does.
     """
 
     def __init__(self, marked: Callable[[], bool]) -> None:
@@ -228,6 +230,7 @@ class _KillSwitch:
         self._marked = marked
         self._fired = False
         self._holding = False
+        self._filed = False
         self._previous: _SignalHandler = None
 
     def __enter__(self) -> _KillSwitch:
@@ -265,8 +268,12 @@ class _KillSwitch:
         """From here a SIGTERM is ignored: the body writes its tunnel's block."""
         self._holding = True
 
+    def filed(self) -> None:
+        """From here the lever's kill interrupts nothing: the medium is filed. Its mark stands."""
+        self._filed = True
+
     def _on_sigterm(self, signum: int, frame: object) -> None:
-        """Raise the first time, unless the body writes a block.
+        """Raise the first time, unless the body writes a block, or the lever's comes after the filing.
 
         Args:
             signum: The signal.
@@ -278,8 +285,11 @@ class _KillSwitch:
         """
         if self._fired or self._holding:
             return
+        marked = self._marked()
+        if marked and self._filed:
+            return
         self._fired = True
-        if self._marked():
+        if marked:
             raise WorkerKilled(KILLED_ERROR)
         raise WorkerTerminated
 
@@ -549,7 +559,9 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
             :data:`NOT_RUN_EXIT` for a rescrape of a tunnel that ended before it ran;
             :data:`PAUSED_EXIT` when ``pipeline.pause`` stopped it at a rung boundary;
             :data:`KILLED_EXIT` when ``killPipeline`` stopped it (its SIGTERM, or its mark at a rung
-            boundary), its tunnel blocked ``step_error`` « killed » on the rung it was on.
+            boundary), its tunnel blocked ``step_error`` « killed » on the rung it was on. A kill landing
+            once the medium is filed interrupts nothing: with no rung after the dispatch, the tunnel ends
+            done, 0.
 
         Raises:
             WorkerTerminated: A SIGTERM no kill asked: the tunnel is left on its way, and :func:`main`
@@ -567,6 +579,7 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
             block_failed_execution,
             run_tunnel,
         )
+        from personalscraper.dispatch.filing_signal import listening_for_filed  # noqa: PLC0415
 
         left_on_its_way = (TunnelRunOutcome.PAUSED, TunnelRunOutcome.LOCKED)
         job = request.tunnel_job
@@ -578,7 +591,7 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
         def killed() -> bool:
             return mark.exists()
 
-        with events(config) as bus, _KillSwitch(killed) as switch:
+        with events(config) as bus, _KillSwitch(killed) as switch, listening_for_filed(switch.filed):
             blank = TunnelRunContext(tunnels=store.tunnels, kernels={}, data_dir=data_dir, event_bus=bus)
             try:
                 switch.deliver_held()
@@ -591,7 +604,7 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
                 switch.hold()
                 if outcome is TunnelRunOutcome.KILLED or (outcome in left_on_its_way and killed()):
                     # Its signal taken by a handler a kernel installed for itself, or landed as the climb
-                    # stopped: the mark stopped the climb. (A kill the post-dispatch scan takes ends done.)
+                    # stopped: the mark stopped the climb. (A kill after the filing ends done.)
                     return _block_killed(request, blank, WorkerKilled(KILLED_ERROR))
             except WorkerKilled as stop:
                 switch.hold()
