@@ -14,6 +14,7 @@ from personalscraper.dispatch._item import (
     merge_transfer,
 )
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort
+from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
@@ -161,6 +162,7 @@ def merge(
 
         # Verify transfer
         if _transfer.verify_transfer(source, dest):
+            announce_filed()
             # Success — clean backup and source
             if backup_dir.exists():
                 _transfer.force_rmtree(backup_dir)

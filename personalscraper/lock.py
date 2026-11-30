@@ -456,6 +456,31 @@ def release_tunnel_lock(item_lock: Path) -> None:
     release_lock(item_lock)
 
 
+def release_tunnel_locks_of(pid: int, tunnel_locks_dir: Path) -> int:
+    """Release every tunnel lock *pid* holds: what an execution unwound before its ``finally`` left behind.
+
+    A lock names a live pid, so no one can take it while that process lives, its own later calls
+    included; only the holder may release it this way, never another process's lock.
+
+    Args:
+        pid: The holder, the calling process.
+        tunnel_locks_dir: The directory holding the tunnel locks (``<data_dir>/locks/tunnel/``).
+
+    Returns:
+        How many locks were released.
+    """
+    released = 0
+    for item_lock in tunnel_locks_dir.glob("*.lock"):
+        try:
+            holder = int(item_lock.read_text().strip())
+        except (OSError, ValueError):
+            continue
+        if holder == pid:
+            release_lock(item_lock)
+            released += 1
+    return released
+
+
 def is_tunnel_lock_held(staging_path: Path, tunnel_locks_dir: Path) -> bool:
     """Return ``True`` when a tunnel holds the lock of one staging item live.
 

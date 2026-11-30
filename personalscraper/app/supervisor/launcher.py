@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Collection
+from pathlib import Path
 from typing import Final, Protocol
 
 from personalscraper.app.supervisor.ids import RunUid
@@ -32,6 +33,52 @@ LOST_LOCK_EXIT: Final = 3
 #: behind filed the medium): nothing ran, and the supervisor settles its request ``abandoned``, never
 #: ``success``.
 NOT_RUN_EXIT: Final = 4
+
+#: The exit code of a tunnel worker that stopped at a rung boundary because ``pipeline.pause`` stands
+#: (``pausePipeline``): its tunnel is left on its way, and the supervisor puts its request back in the
+#: queue, waiting ``paused`` until ``resumePipeline`` lifts the sentinel.
+PAUSED_EXIT: Final = 5
+
+#: The exit code of a tunnel worker stopped by ``killPipeline``'s SIGTERM: it blocked its tunnel
+#: ``step_error`` on the rung it was on (resumable by ``requeueJourney``), and the supervisor settles its
+#: request ``killed``, never queued again on its own.
+KILLED_EXIT: Final = 6
+
+#: The directory of the kill marks, under ``paths.data_dir``.
+KILL_MARKS_DIR: Final = "kills"
+
+
+def kill_mark(data_dir: Path, uid: str) -> Path:
+    """The file that tells a worker its SIGTERM is ``killPipeline``'s, not the machine's.
+
+    The lever writes it before it signals the worker; a tunnel worker that finds it standing blocks its
+    tunnel « killed », and one that does not leaves it on its way to be run again (a reboot, PM2).
+
+    Args:
+        data_dir: The pipeline data directory.
+        uid: The request killed.
+
+    Returns:
+        The mark's path (it need not exist).
+    """
+    return data_dir / KILL_MARKS_DIR / uid
+
+
+def mark_killed(data_dir: Path, uid: str) -> Path:
+    """Write *uid*'s kill mark.
+
+    Args:
+        data_dir: The pipeline data directory.
+        uid: The request killed.
+
+    Returns:
+        The mark written.
+    """
+    mark = kill_mark(data_dir, uid)
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    mark.touch()
+    return mark
+
 
 #: The worker's module, run with ``python -m``.
 WORKER_MODULE: Final = "personalscraper.app.supervisor.worker"

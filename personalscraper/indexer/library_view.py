@@ -199,6 +199,47 @@ class IndexItem:
 
 
 @dataclass(frozen=True)
+class PipelineRunRecord:
+    """One settled pipeline run, as ``pipeline_run`` holds it.
+
+    Attributes:
+        run_uid: The run's uid.
+        trigger: What started it.
+        started_at: When it started, epoch seconds.
+        ended_at: When it ended, epoch seconds.
+        outcome: How it ended (``success``, ``error``, ``killed``…).
+        step_names: The steps it recorded, in the order it ran them.
+    """
+
+    run_uid: str
+    trigger: str
+    started_at: float
+    ended_at: float
+    outcome: str
+    step_names: tuple[str, ...]
+
+
+def _step_names(steps_json: str | None) -> tuple[str, ...]:
+    """The step names of a ``steps_json`` array; a malformed one names none.
+
+    Args:
+        steps_json: The column, ``None`` for a run that recorded no step.
+
+    Returns:
+        The names, in order.
+    """
+    if not steps_json:
+        return ()
+    try:
+        steps = json.loads(steps_json)
+    except ValueError:
+        return ()
+    if not isinstance(steps, list):
+        return ()
+    return tuple(step["name"] for step in steps if isinstance(step, dict) and isinstance(step.get("name"), str))
+
+
+@dataclass(frozen=True)
 class ListingPage:
     """One page of the listing, with its three counts.
 
@@ -732,6 +773,28 @@ class LibraryReader:
         """
         row = self._conn.execute("SELECT outcome FROM pipeline_run WHERE run_uid = ?", (run_uid,)).fetchone()
         return None if row is None else str(row["outcome"])
+
+    def last_pipeline_run(self) -> PipelineRunRecord | None:
+        """The newest settled pipeline run: its ``kind`` ``pipeline``, its outcome no longer ``running``.
+
+        Returns:
+            The run; ``None`` when none has ended yet.
+        """
+        row = self._conn.execute(
+            "SELECT run_uid, trigger, started_at, ended_at, outcome, steps_json FROM pipeline_run "
+            "WHERE kind = 'pipeline' AND outcome IS NOT NULL AND outcome != 'running' AND ended_at IS NOT NULL "
+            "ORDER BY started_at DESC, id DESC LIMIT 1"
+        ).fetchone()
+        if row is None:
+            return None
+        return PipelineRunRecord(
+            run_uid=str(row["run_uid"]),
+            trigger=str(row["trigger"]),
+            started_at=float(row["started_at"]),
+            ended_at=float(row["ended_at"]),
+            outcome=str(row["outcome"]),
+            step_names=_step_names(row["steps_json"]),
+        )
 
 
 class LibraryIndex:

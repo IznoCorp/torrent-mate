@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.sheets import MediaSheets
     from personalscraper.app.store.store import AppStore
+    from personalscraper.app.tunnels.levers import PipelineLevers
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
     from personalscraper.conf.models.providers import ProvidersConfig
@@ -521,6 +522,29 @@ def build_app_services(
     )
 
 
+def _build_levers(config: Config, app_store: AppStore) -> PipelineLevers:
+    """Build the pipeline's levers (K4b P21), inert: ``library.db`` is opened only to read the last run.
+
+    Args:
+        config: The typed configuration; ``indexer.db_path`` is resolved.
+        app_store: The environment's ``app.db``.
+
+    Returns:
+        The levers.
+    """
+    from personalscraper.app.tunnels.levers import PipelineLevers  # noqa: PLC0415 — the indexer loads on first use
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
+
+    index_db = config.indexer.db_path
+    assert index_db is not None  # resolved by the config loader
+    return PipelineLevers(
+        store=app_store,
+        data_dir=config.paths.data_dir,
+        open_index=LibraryIndex(index_db).reader,
+        index_path=index_db,
+    )
+
+
 def _build_tunnel_services(
     config: Config,
     settings: Settings,
@@ -603,6 +627,7 @@ def _build_tunnel_services(
             tracker_path=tracker_file(config.paths.data_dir),
         ),
         cards=open_cards,
+        levers=_build_levers(config, app_store),
     )
 
 
