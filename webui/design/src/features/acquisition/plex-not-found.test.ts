@@ -72,9 +72,9 @@ describe("the card of a folder Plex shows no item for", () => {
   it("says nothing was found, names the title searched, and never says « à confirmer »", async () => {
     await i18next.changeLanguage("fr");
     const words = wordsOf(mediumCardMarkup(card));
-    expect(words).toContain(`Plex ne montre aucun élément pour ce dossier. Titre cherché : « ${HELD} ».`);
-    expect(words).toContain("vérifié dans Plex — introuvable");
-    expect(words).not.toContain("à confirmer");
+    expect(words).toContain(`Plex ne montre aucun élément pour ce dossier. Titre cherché : « ${HELD} ».`); // french-ok: the rendered copy the test asserts, fr.json's words
+    expect(words).toContain("vérifié dans Plex — introuvable"); // french-ok: the rendered copy the test asserts, fr.json's words
+    expect(words).not.toContain("à confirmer"); // french-ok: the rendered copy the test asserts, fr.json's words
     expect(words).not.toContain("reconnu");
   });
 
@@ -83,8 +83,8 @@ describe("the card of a folder Plex shows no item for", () => {
     expect(markup).toContain(`data-plex-correct="${FOLDER}"`);
     expect(markup).toContain(`data-journey-requeue="${FOLDER}"`);
     expect(markup).not.toContain("data-plex-confirm");
-    expect(wordsOf(markup)).toContain("Revérifier");
-    expect(wordsOf(markup)).not.toContain("Confirmer");
+    expect(wordsOf(markup)).toContain("Revérifier"); // french-ok: the rendered copy the test asserts, fr.json's words
+    expect(wordsOf(markup)).not.toContain("Confirmer"); // french-ok: the rendered copy the test asserts, fr.json's words
   });
 
   it("never says « vérifié dans Plex » alone on its panel's chip", async () => {
@@ -95,7 +95,7 @@ describe("the card of a folder Plex shows no item for", () => {
       held: <Result,>(key: readonly unknown[]) => (key[0] === "queue" ? queue
         : JSON.stringify(key).includes("membership") ? { inLibrary: false } : []) as Result,
     });
-    expect(facts?.stage).toBe("vérifié dans Plex — introuvable");
+    expect(facts?.stage).toBe("vérifié dans Plex — introuvable"); // french-ok: the rendered copy the test asserts, fr.json's words
   });
 
   it("offers the same two acts in its panel", () => {
@@ -118,9 +118,9 @@ describe("the resolution screen of a folder Plex shows no item for", () => {
 
   it("says nothing was found and shows the title searched, its identity beside it", async () => {
     const words = wordsOf(await screen());
-    expect(words).toContain("Plex ne montre aucun élément pour ce dossier : il n&#x27;y a rien à confirmer.");
+    expect(words).toContain("Plex ne montre aucun élément pour ce dossier : il n&#x27;y a rien à confirmer."); // french-ok: the rendered copy the test asserts, fr.json's words
     expect(words).toContain(HELD);
-    expect(words).toContain("Titre cherché · TVDB 382389");
+    expect(words).toContain("Titre cherché · TVDB 382389"); // french-ok: the rendered copy the test asserts, fr.json's words
   });
 
   it("offers « Corriger » and « Revérifier », and no door to a confirmation or another identity", async () => {
