@@ -275,7 +275,8 @@ def check_folder(
     """Compare Plex's match on one dispatched folder with the identity given, writing nothing.
 
     The guard's own comparison, for a caller that holds the folder and its identity without the
-    indexer (a tunnel's Plex check). A misaligned item is resolved as a dry run resolves it.
+    indexer (a tunnel's Plex check). A misaligned item is reported ``misaligned`` as read, no
+    candidate searched: the caller acts on none, and a failed search must not hide what was read.
 
     Args:
         client: Plex client.
@@ -297,7 +298,7 @@ def check_folder(
         external_ids_json=external_ids.model_dump_json(),
         original_title=original_title,
     )
-    return _check_target(client, target, {}, set(), set(), repair=False)
+    return _check_target(client, target, {}, set(), set(), repair=False, resolve=False)
 
 
 def _collect_targets(connection: sqlite3.Connection | None, item_ids: list[int] | None) -> list[_Target]:
@@ -464,6 +465,7 @@ def _check_target(
     failed_sections: set[str],
     listed_sections: set[str],
     repair: bool,
+    resolve: bool = True,
 ) -> PlexGuardFinding:
     """Produce one item's verdict.
 
@@ -485,6 +487,8 @@ def _check_target(
         listed_sections: Sweep-level set of sections whose listing succeeded
             (their items already live in *path_index*).
         repair: Whether a misaligned item may be re-matched.
+        resolve: Whether a misaligned item's candidates are searched; ``False`` reports it
+            ``misaligned`` as read.
 
     Returns:
         The finding. Never raises.
@@ -542,6 +546,10 @@ def _check_target(
                 stored.add(_norm_title(target.original_title))
             if _norm_title(full_item.title) not in stored:
                 base.title_suspect = True
+        return base
+
+    if not resolve:
+        base.state = STATE_MISALIGNED
         return base
 
     # Misaligned: resolve the canonical id to Plex's own candidate. Dry-run

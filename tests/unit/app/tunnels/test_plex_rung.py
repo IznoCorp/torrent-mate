@@ -9,20 +9,22 @@ operator confirms the match, or corrects it with the identity held.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
 from personalscraper.api.plex import PlexItem, PlexMatchCandidate, PlexSection
-from personalscraper.app.accounts.actor import Actor
-from personalscraper.app.accounts.ceiling import InstanceCeiling
-from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.actor import Actor, RoleKind
+from personalscraper.app.accounts.ceiling import WRITE_RIGHTS, InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId, RoleId
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.errors import AppForbidden
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor.model import RequestState, Settlement
-from personalscraper.app.tunnels.events import TunnelAdmitted, TunnelDone, TunnelProgressed
+from personalscraper.app.supervisor.model import RequestState, Settlement, TunnelAction
+from personalscraper.app.tunnels.events import TunnelAdmitted, TunnelDone, TunnelProgressed, TunnelResumed
 from personalscraper.app.tunnels.lifts import LiftWatch
 from personalscraper.app.tunnels.model import (
     BlockReason,
@@ -36,9 +38,17 @@ from personalscraper.app.tunnels.model import (
 )
 from personalscraper.app.tunnels.plex import PLEX_WAIT_S, PlexMatchRung
 from personalscraper.app.tunnels.service import PlexCorrectionRefused, TunnelService
-from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.app.tunnels.steps import (
+    RungWaiting,
+    TunnelRunContext,
+    TunnelRunOutcome,
+    block_failed_execution,
+    run_tunnel,
+    tunnel_lock_key,
+)
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 
 _ADMIN = Actor.system(
     InstanceCeiling(forbidden=frozenset(), read_only=False), account_id=AccountId("account-admin"), name="admin"
@@ -76,6 +86,9 @@ class _Plex:
         applied: The guids an applied match gives the item; ``None`` leaves them as they were (the
             match not visible yet).
         accepts: Whether it takes a ``match``.
+        searchable: Whether it answers a ``matches`` search while reachable.
+        unread: Whether its item endpoint fails while the listing answers.
+        on_match: Run inside ``match``, as what happens while the call is on the wire.
         refreshed: The folders it was asked to scan.
         searched: The ``matches`` searches, ``(rating_key, hint)``.
         matched: The matches applied, ``(rating_key, guid)``.
@@ -94,6 +107,9 @@ class _Plex:
         self.candidates = [_CANDIDATE]
         self.applied: list[str] | None = [_HELD]
         self.accepts = True
+        self.searchable = True
+        self.unread = False
+        self.on_match: Callable[[], object] | None = None
         self.refreshed: list[Path] = []
         self.searched: list[tuple[str, str]] = []
         self.matched: list[tuple[str, str]] = []
@@ -172,7 +188,7 @@ class _Plex:
         Returns:
             It, or ``None`` when unreachable.
         """
-        return self.items.get(rating_key) if self.reachable else None
+        return self.items.get(rating_key) if self.reachable and not self.unread else None
 
     def matches(self, rating_key: str, hint: str) -> tuple[bool, list[PlexMatchCandidate]]:
         """Search the matches of a provider id.
@@ -185,7 +201,7 @@ class _Plex:
             Whether the server answered, and the candidates.
         """
         self.searched.append((rating_key, hint))
-        return (True, list(self.candidates)) if self.reachable else (False, [])
+        return (True, list(self.candidates)) if self.reachable and self.searchable else (False, [])
 
     def match(self, rating_key: str, candidate: PlexMatchCandidate) -> bool:
         """Apply a candidate.
@@ -200,6 +216,8 @@ class _Plex:
         if not self.reachable or not self.accepts:
             return False
         self.matched.append((rating_key, candidate.guid))
+        if self.on_match is not None:
+            self.on_match()
         if self.applied is not None:
             item = self.items[rating_key]
             self.items[rating_key] = PlexItem(rating_key, item.title, list(self.applied), list(item.files), [])
@@ -253,8 +271,11 @@ class _World:
         """The tunnel service over the store, correcting on the fake server."""
         return TunnelService(store=self.store, event_bus=self.bus, clock=self.clock, plex=self.plex)
 
-    def run(self) -> TunnelRunOutcome:
+    def run(self, action: TunnelAction = TunnelAction.START) -> TunnelRunOutcome:
         """Run the tunnel: every engine rung passes, the dispatch records the folder, Plex is checked.
+
+        Args:
+            action: What the request asks.
 
         Returns:
             How the execution ended.
@@ -272,7 +293,18 @@ class _World:
         kernels = {rung: lambda tunnel, medium: None for rung in Rung}
         kernels[Rung.DISPATCH] = dispatch
         kernels[Rung.PLEX] = PlexMatchRung(self.plex, clock=self.clock)
-        return run_tunnel(_ID, TunnelRunContext(self.store.tunnels, kernels, self.data_dir, self.bus, self.clock))
+        return run_tunnel(_ID, self.context(kernels), action=action)
+
+    def context(self, kernels: dict[Rung, Callable[..., None]]) -> TunnelRunContext:
+        """The runner's context over the world.
+
+        Args:
+            kernels: The kernel of each rung.
+
+        Returns:
+            The context.
+        """
+        return TunnelRunContext(self.store.tunnels, kernels, self.data_dir, self.bus, self.clock)
 
     def tunnel(self) -> Tunnel:
         """Read the tunnel back.
@@ -594,3 +626,362 @@ def test_only_a_plex_match_is_resolved(world: _World) -> None:
     with pytest.raises(IllegalMove):
         world.service.resolve_plex(_ADMIN, _ID)
     assert world.tunnel().block_reason is BlockReason.PLEX_UNREACHABLE
+
+
+_HELD_KEY = AcquisitionKey.of(MediaRef(tmdb_id=27205), "movie")
+
+
+def test_a_mismatch_stays_a_disagreement_when_the_candidate_search_fails(world: _World) -> None:
+    """The item's guids were read and disagree: the operator is asked, whatever a candidate search does."""
+    world.plex.searchable = False
+    world.plex.scan(world.folder, _WRONG, title="Interception")
+
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    tunnel = world.tunnel()
+    assert (tunnel.block_reason, tunnel.block_details["cause"]) == (BlockReason.PLEX_MATCH, "guid_mismatch")
+    assert world.plex.searched == []
+
+
+def test_an_item_that_cannot_be_read_is_plex_unreachable(world: _World) -> None:
+    """Listed but not readable: nothing was compared, so Plex did not answer."""
+    world.plex.scan(world.folder, _HELD)
+    world.plex.unread = True
+
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    assert world.tunnel().block_reason is BlockReason.PLEX_UNREACHABLE
+
+
+def test_an_item_with_no_provider_guid_yet_waits(world: _World) -> None:
+    """Listed before Plex matched it: within the bound the rung waits, then reads the match."""
+    world.plex.scan(world.folder)
+
+    assert world.run() is TunnelRunOutcome.WAITING
+
+    world.clock.now += 60
+    world.plex.scan(world.folder, _HELD)
+    assert world.run() is TunnelRunOutcome.DONE
+
+
+def test_an_item_still_without_a_provider_guid_blocks_past_the_wait(world: _World) -> None:
+    """Past the bound, an item Plex matched to nothing waits for the operator, with its item to correct."""
+    world.plex.scan(world.folder)
+    assert world.run() is TunnelRunOutcome.WAITING
+
+    world.clock.now += PLEX_WAIT_S
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    details = world.tunnel().block_details
+    assert (world.tunnel().block_reason, details["cause"], details["rating_key"]) == (
+        BlockReason.PLEX_MATCH,
+        "guid_mismatch",
+        "42",
+    )
+
+
+def test_one_plex_blip_keeps_the_grace_of_a_corrected_match(world: _World) -> None:
+    """Corrected, then Plex unreachable and back: the correction not visible yet still waits."""
+    _blocked_on_a_mismatch(world)
+    world.plex.applied = None
+    world.service.resolve_plex(_ADMIN, _ID, correction=_HELD_KEY)
+    assert world.run() is TunnelRunOutcome.WAITING
+
+    world.clock.now += 60
+    world.plex.reachable = False
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    assert world.tunnel().block_reason is BlockReason.PLEX_UNREACHABLE
+    world.clock.now += 60
+    world.plex.reachable = True
+    world.service.lift(_ADMIN, world.tunnel())
+
+    assert world.run() is TunnelRunOutcome.WAITING
+
+
+def _blocked_not_found(world: _World) -> None:
+    """Leave the tunnel blocked on a folder Plex still does not know after the wait.
+
+    Args:
+        world: The world.
+    """
+    assert world.run() is TunnelRunOutcome.WAITING
+    world.clock.now += PLEX_WAIT_S
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    assert world.tunnel().block_details["cause"] == "not_found"
+    world.events.clear()
+
+
+def test_a_folder_plex_did_not_find_cannot_be_confirmed(world: _World) -> None:
+    """Plex matched nothing: there is no match to confirm, the block is kept."""
+    _blocked_not_found(world)
+
+    with pytest.raises(IllegalMove):
+        world.service.resolve_plex(_ADMIN, _ID)
+
+    assert (world.tunnel().state, world.tunnel().block_reason) == (TunnelState.BLOCKED, BlockReason.PLEX_MATCH)
+
+
+def test_a_folder_plex_did_not_find_is_checked_again_by_a_relaunch(world: _World) -> None:
+    """« Revérifier » is the journey's relaunch: the check runs again from the Plex rung."""
+    _blocked_not_found(world)
+
+    world.clock.now += 60
+    world.service.requeue(_ADMIN, _ID)
+    world.plex.scan(world.folder, _HELD)
+
+    assert world.run() is TunnelRunOutcome.DONE
+
+
+def test_correcting_a_folder_plex_found_since_matches_its_item(world: _World) -> None:
+    """« Corriger » after a not-found block looks the folder up again and matches the item found."""
+    _blocked_not_found(world)
+    world.clock.now += 60
+    world.plex.scan(world.folder, _WRONG)
+
+    assert world.service.resolve_plex(_ADMIN, _ID, correction=_HELD_KEY) is not None
+
+    assert world.plex.matched == [("42", _CANDIDATE.guid)]
+    assert world.run() is TunnelRunOutcome.DONE
+
+
+def test_correcting_a_not_found_folder_with_plex_unreachable_is_refused(world: _World) -> None:
+    """The look-up has no answer: refused ``plex_unreachable``, the block kept."""
+    _blocked_not_found(world)
+    world.plex.reachable = False
+
+    with pytest.raises(PlexCorrectionRefused) as refused:
+        world.service.resolve_plex(_ADMIN, _ID, correction=_HELD_KEY)
+
+    assert refused.value.reason == "plex_unreachable"
+    assert world.tunnel().block_reason is BlockReason.PLEX_MATCH
+
+
+def test_a_correction_to_another_identity_is_refused_before_plex_is_asked(world: _World) -> None:
+    """Only the identity held is sent: another one could never pass the check."""
+    _blocked_on_a_mismatch(world)
+
+    with pytest.raises(PlexCorrectionRefused) as refused:
+        world.service.resolve_plex(_ADMIN, _ID, correction=AcquisitionKey.of(MediaRef(tmdb_id=550), "movie"))
+
+    assert refused.value.reason == "identity_not_held"
+    assert (world.plex.searched, world.plex.matched) == ([], [])
+    assert world.tunnel().block_reason is BlockReason.PLEX_MATCH
+    assert world.store.runs.open_for_tunnel(_ID) == ()
+
+
+def test_a_correction_may_name_the_held_medium_by_another_of_its_nfo_ids(world: _World) -> None:
+    """The NFO names the held medium at several providers: each of its ids is that identity."""
+    (world.folder / "Inception.nfo").write_text(
+        '<movie><title>Inception</title><uniqueid type="tmdb">27205</uniqueid>'
+        '<uniqueid type="imdb">tt1375666</uniqueid></movie>',
+        encoding="utf-8",
+    )
+    _blocked_on_a_mismatch(world)
+
+    world.service.resolve_plex(_ADMIN, _ID, correction=AcquisitionKey.parse("imdb:tt1375666"))
+
+    assert world.plex.searched == [("42", "imdb-tt1375666")]
+
+
+@pytest.mark.parametrize("cause", ["waiting", "blocked"])
+def test_a_filed_tunnel_is_not_rescraped(world: _World, cause: str) -> None:
+    """A filed medium left the staging: the service refuses to climb back to its scrape."""
+    if cause == "waiting":
+        assert world.run() is TunnelRunOutcome.WAITING
+    else:
+        _blocked_on_a_mismatch(world)
+    before = (world.tunnel().state, world.tunnel().block_reason)
+
+    with pytest.raises(IllegalMove):
+        world.service.rescrape(_ADMIN, _ID)
+
+    assert (world.tunnel().state, world.tunnel().block_reason) == before
+    assert world.store.runs.open_for_tunnel(_ID) == ()
+
+
+@pytest.mark.parametrize("cause", ["waiting", "blocked"])
+def test_a_rescrape_queued_behind_a_filing_does_not_run(world: _World, cause: str) -> None:
+    """Asked while the dispatch ran: the filed tunnel runs no rung, and the request is not run."""
+    if cause == "waiting":
+        assert world.run() is TunnelRunOutcome.WAITING
+    else:
+        _blocked_on_a_mismatch(world)
+    before = world.tunnel()
+    ran: list[Rung] = []
+    kernels = {rung: lambda tunnel, medium, rung=rung: ran.append(rung) for rung in Rung}
+    world.clock.now += 60
+
+    outcome = run_tunnel(_ID, world.context(kernels), action=TunnelAction.RESCRAPE)
+
+    assert (outcome, ran) == (TunnelRunOutcome.NOT_RUN, [])
+    after = world.tunnel()
+    assert (after.state, after.rung, after.block_reason) == (before.state, before.rung, before.block_reason)
+
+
+def test_a_rescrape_that_failed_before_running_blocks_a_filed_tunnel_on_plex(world: _World) -> None:
+    """A rescrape's worker failed to start: the filed tunnel is blocked on its own rung, never the scrape."""
+    assert world.run() is TunnelRunOutcome.WAITING
+
+    world.clock.now += 60
+    kernels: dict[Rung, Callable[..., None]] = {}
+    assert block_failed_execution(_ID, world.context(kernels), action=TunnelAction.RESCRAPE, error=OSError("boom"))
+
+    assert (world.tunnel().rung, world.tunnel().block_reason) == (Rung.PLEX, BlockReason.STEP_ERROR)
+
+
+@pytest.mark.parametrize(
+    ("guids", "outcome"),
+    [
+        (("tmdb://999", "tvdb://81189"), TunnelRunOutcome.DONE),
+        (("tmdb://27205", "tvdb://999"), TunnelRunOutcome.BLOCKED),
+    ],
+)
+def test_a_show_agrees_on_its_tvdb_id_alone(world: _World, guids: tuple[str, str], outcome: TunnelRunOutcome) -> None:
+    """A show's TVDB id decides: its TMDB id neither passes nor fails the check."""
+    (world.folder / "Inception.nfo").unlink()
+    (world.folder / "tvshow.nfo").write_text(
+        '<tvshow><title>Inception</title><uniqueid type="tvdb">81189</uniqueid>'
+        '<uniqueid type="tmdb">27205</uniqueid></tvshow>',
+        encoding="utf-8",
+    )
+    world.plex.scan(world.folder, *guids)
+
+    assert world.run() is outcome
+    if outcome is TunnelRunOutcome.BLOCKED:
+        assert world.tunnel().block_details["held_key"] == "tvdb:81189"
+
+
+def test_the_original_title_is_not_a_suspect_title(world: _World) -> None:
+    """The right guid displayed under the original title agrees."""
+    (world.folder / "Inception.nfo").write_text(
+        "<movie><title>Origine</title><originaltitle>Inception</originaltitle>"
+        '<uniqueid type="tmdb">27205</uniqueid></movie>',
+        encoding="utf-8",
+    )
+    world.plex.scan(world.folder, _HELD, title="Inception")
+
+    assert world.run() is TunnelRunOutcome.DONE
+
+
+def test_the_match_key_is_the_guid_of_the_provider_compared(world: _World) -> None:
+    """The block names what Plex matched at the compared provider, whatever its guids' order."""
+    world.plex.scan(world.folder, "imdb://tt1", _WRONG, "tvdb://5")
+
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    assert world.tunnel().block_details["match_key"] == "tmdb:999"
+
+
+def _without_the_right() -> Actor:
+    """An account holding no right on the pipeline.
+
+    Returns:
+        The actor.
+    """
+    return Actor(
+        account_id=AccountId("account-reader"),
+        name="reader",
+        role_id=RoleId("reader"),
+        role_kind=RoleKind.ORDINARY,
+        role_rights=frozenset({Right.ACQUISITION_SEE_OTHERS}),
+        ceiling=InstanceCeiling(forbidden=frozenset(), read_only=False),
+    )
+
+
+def _read_only() -> Actor:
+    """The admin under a read-only instance's ceiling.
+
+    Returns:
+        The actor.
+    """
+    return Actor.system(
+        InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True), account_id=AccountId("account-admin"), name="admin"
+    )
+
+
+@pytest.mark.parametrize("actor", [_without_the_right(), _read_only()], ids=["no_right", "read_only"])
+@pytest.mark.parametrize("correction", [None, _HELD_KEY], ids=["confirm", "correct"])
+def test_only_who_may_resolve_a_match_answers_it(
+    world: _World, actor: Actor, correction: AcquisitionKey | None
+) -> None:
+    """Refused before anything: nothing sent to Plex, the block kept."""
+    _blocked_on_a_mismatch(world)
+
+    with pytest.raises(AppForbidden):
+        world.service.resolve_plex(actor, _ID, correction=correction)
+
+    assert (world.plex.searched, world.plex.matched) == ([], [])
+    assert world.tunnel().block_reason is BlockReason.PLEX_MATCH
+
+
+@pytest.mark.parametrize("actor", [_without_the_right(), _read_only()], ids=["no_right", "read_only"])
+def test_only_who_may_run_the_pipeline_rechecks(world: _World, actor: Actor) -> None:
+    """Refused: no request queued."""
+    assert world.run() is TunnelRunOutcome.WAITING
+
+    with pytest.raises(AppForbidden):
+        world.service.recheck(actor, world.tunnel())
+
+    assert world.store.runs.open_for_tunnel(_ID) == ()
+
+
+def test_a_tunnel_ended_while_plex_was_matching_stays_ended(world: _World) -> None:
+    """The tunnel is read again after the Plex call: one abandoned meanwhile is not queued again."""
+    _blocked_on_a_mismatch(world)
+    world.plex.on_match = lambda: world.service.abandon(_ADMIN, _ID)
+
+    with pytest.raises(IllegalMove):
+        world.service.resolve_plex(_ADMIN, _ID, correction=_HELD_KEY)
+
+    assert world.tunnel().state is TunnelState.DONE
+    assert world.store.runs.open_for_tunnel(_ID) == ()
+
+
+@pytest.mark.parametrize("correction", [None, _HELD_KEY], ids=["confirm", "correct"])
+def test_answering_a_match_announces_the_block_lifted(world: _World, correction: AcquisitionKey | None) -> None:
+    """Either answer lifts the Plex block, announced."""
+    _blocked_on_a_mismatch(world)
+
+    world.service.resolve_plex(_ADMIN, _ID, correction=correction)
+
+    assert [e.reason for e in world.events if isinstance(e, TunnelResumed)] == [BlockReason.PLEX_MATCH]
+
+
+def test_the_plex_check_holds_no_staging_folder_lock(world: _World, tmp_path: Path) -> None:
+    """The medium left the staging: a new release working on the old folder's name does not stop the check."""
+    old_folder = tmp_path / "staging" / "movies" / "Inception (2010)"
+    assert world.run() is TunnelRunOutcome.WAITING
+    tunnel = world.tunnel()
+    tunnel.staging_path = str(old_folder)
+    world.store.tunnels.save(tunnel)
+    world.plex.scan(world.folder, _HELD)
+    held = acquire_tunnel_lock(old_folder, world.data_dir / "pipeline.lock", tunnel_locks_dir_for(world.data_dir))
+    assert held is not None and held != tunnel_lock_key(_ID)
+
+    try:
+        assert world.run() is TunnelRunOutcome.DONE
+    finally:
+        release_tunnel_lock(held)
+
+
+def test_a_wait_left_for_an_earlier_rung_is_not_recorded_done(world: _World) -> None:
+    """A rung that waited, climbed back over by a rescrape: its stay ends unfinished, never done."""
+
+    def waits(tunnel: Tunnel, medium: Path | None) -> None:
+        """Wait on the rung.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Unused.
+
+        Raises:
+            RungWaiting: Always.
+        """
+        raise RungWaiting("not here yet")
+
+    kernels: dict[Rung, Callable[..., None]] = {rung: lambda tunnel, medium: None for rung in Rung}
+    kernels[Rung.VERIFY] = waits
+    del kernels[Rung.PLEX]
+    assert run_tunnel(_ID, world.context(kernels)) is TunnelRunOutcome.WAITING
+
+    kernels[Rung.VERIFY] = lambda tunnel, medium: None
+    world.clock.now += 60
+    assert run_tunnel(_ID, world.context(kernels), action=TunnelAction.RESCRAPE) is TunnelRunOutcome.DONE
+
+    assert [e.state for e in world.tunnel().rungs if e.rung is Rung.VERIFY] == [RungState.RUNNING, RungState.DONE]

@@ -8,13 +8,15 @@ the disks send Plex no event — then compares Plex's match by the coherence gua
 - the same guid, under the held title: the rung passes, the tunnel is done, no one asked;
 - another guid, or a title Plex displays that is neither the held one nor the original one:
   ``plex_match``, which waits for the operator (``TunnelService.resolve_plex``);
+- an item Plex lists with no provider guid yet: it waits as below, then ``plex_match``;
 - Plex does not know the folder yet: the tunnel waits on the rung
   (:class:`~personalscraper.app.tunnels.steps.RungWaiting`), asked again by the lift watch, for
   :data:`PLEX_WAIT_S` from its entry; then ``plex_match``;
 - Plex does not answer: ``plex_unreachable``, which lifts on its own.
 
 Plex applies a match late: after a ``plex_match`` block was lifted (a correction, or a relaunch by
-hand), a disagreement waits the same bound before it blocks again.
+hand), a disagreement waits the same bound before it blocks again, whatever ``plex_unreachable``
+blocks came between (:attr:`~personalscraper.app.tunnels.model.Tunnel.lifted_match`).
 
 A ``plex_match`` block names what Plex matched (``match_title``, ``match_key``, ``rating_key``,
 read by the card and the correction), what is held (``held_title``, ``held_key``) and its ``cause``.
@@ -30,7 +32,7 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.staging.nfo import NfoMetadata, nfo_path_for, read_nfo_metadata
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused
-from personalscraper.app.tunnels.model import BlockDetails, BlockReason, Rung, Tunnel
+from personalscraper.app.tunnels.model import BlockDetails, BlockReason, Tunnel
 from personalscraper.app.tunnels.steps import RungWaiting
 from personalscraper.indexer.external_ids import ExternalIds, ProviderIds
 from personalscraper.logger import get_logger
@@ -46,7 +48,16 @@ from personalscraper.maintenance.plex_guard import (
 if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient
 
-__all__ = ["DETAIL_RATING_KEY", "PLEX_WAIT_S", "PlexMatchRung"]
+__all__ = [
+    "CAUSE_NOT_FOUND",
+    "DETAIL_CAUSE",
+    "DETAIL_HELD_KEY",
+    "DETAIL_RATING_KEY",
+    "PLEX_WAIT_S",
+    "PlexMatchRung",
+    "find_filed_item",
+    "held_keys",
+]
 
 log = get_logger("app.tunnels.plex")
 
@@ -57,8 +68,14 @@ PLEX_WAIT_S: Final = 15 * 60
 #: The block detail naming Plex's item, which a correction re-matches.
 DETAIL_RATING_KEY: Final = "rating_key"
 
-#: Why a ``plex_match`` block waits for the operator (its ``cause`` detail).
-_NOT_FOUND: Final = "not_found"
+#: The block detail naming the identity held, ``"<provider>:<id>"``.
+DETAIL_HELD_KEY: Final = "held_key"
+
+#: The block detail saying why a ``plex_match`` block waits for the operator.
+DETAIL_CAUSE: Final = "cause"
+
+#: The cause of a folder Plex still shows no item for after the wait: nothing was matched.
+CAUSE_NOT_FOUND: Final = "not_found"
 _GUID_MISMATCH: Final = "guid_mismatch"
 _TITLE_SUSPECT: Final = "title_suspect"
 
@@ -119,6 +136,53 @@ def _match_key(finding: PlexGuardFinding) -> str | None:
     return None if guid is None else f"{finding.canonical_provider}:{guid.removeprefix(prefix)}"
 
 
+def _compare(client: PlexClient, folder: Path, held: _Held) -> PlexGuardFinding:
+    """Compare Plex's match on a filed folder with the identity held, writing nothing.
+
+    Args:
+        client: The Plex client.
+        folder: The filed folder.
+        held: The identity its NFO names.
+
+    Returns:
+        The guard's finding.
+    """
+    return check_folder(
+        client,
+        folder=folder,
+        kind=held.kind,
+        title=held.metadata.title or folder.name,
+        original_title=held.metadata.original_title,
+        external_ids=held.external_ids,
+    )
+
+
+def held_keys(folder: Path) -> frozenset[str]:
+    """The keys a filed folder's NFO names the medium held by, one per provider.
+
+    Args:
+        folder: The filed folder.
+
+    Returns:
+        ``"<provider>:<id>"`` for each provider id; empty without a readable NFO.
+    """
+    return frozenset(f"{provider}:{value}" for provider, value in _held(folder).metadata.provider_ids.items())
+
+
+def find_filed_item(client: PlexClient, folder: Path) -> tuple[bool, str | None]:
+    """Look up the Plex item of a filed folder, as the rung finds it.
+
+    Args:
+        client: The Plex client.
+        folder: The filed folder.
+
+    Returns:
+        Whether Plex answered, and the item's rating key, ``None`` when Plex shows none.
+    """
+    finding = _compare(client, folder, _held(folder))
+    return finding.state != STATE_PLEX_ERROR, finding.rating_key
+
+
 class PlexMatchRung:
     """The kernel of the Plex rung: the filed folder scanned, then Plex's match compared."""
 
@@ -143,8 +207,8 @@ class PlexMatchRung:
             ``None`` once Plex agrees.
 
         Raises:
-            RungWaiting: Plex does not know the folder yet (or not its corrected match), within the
-                bound.
+            RungWaiting: Plex does not know the folder yet (or not its match, or its corrected one),
+                within the bound.
             RungBlocked: ``plex_match`` — a disagreement, or the folder unknown past the bound —
                 or ``plex_unreachable``.
             RungRefused: No filed folder recorded, or its NFO names no id to compare.
@@ -154,14 +218,7 @@ class PlexMatchRung:
         folder = Path(tunnel.filed_path)
         held = _held(folder)
         self._client.refresh(folder)  # fail-soft: a Plex that does not answer shows in the comparison
-        finding = check_folder(
-            self._client,
-            folder=folder,
-            kind=held.kind,
-            title=held.metadata.title or folder.name,
-            original_title=held.metadata.original_title,
-            external_ids=held.external_ids,
-        )
+        finding = _compare(self._client, folder, held)
         if finding.state == STATE_NO_IDS:
             raise RungRefused(f"the NFO of {folder.name} names no id to compare with Plex's match")
         if finding.state == STATE_PLEX_ERROR:
@@ -173,26 +230,12 @@ class PlexMatchRung:
         if finding.state == STATE_NOT_FOUND:
             if within:
                 raise RungWaiting("Plex has not scanned the filed folder yet")
-            cause = _NOT_FOUND
+            cause = CAUSE_NOT_FOUND
         else:
-            if within and _match_lifted(tunnel):
-                raise RungWaiting("Plex has not shown the corrected match yet")
+            if within and (not finding.plex_guids or tunnel.lifted_match is not None):
+                raise RungWaiting("Plex has not shown its match, or the corrected one, yet")
             cause = _TITLE_SUSPECT if finding.state == STATE_ALIGNED else _GUID_MISMATCH
         raise RungBlocked(BlockReason.PLEX_MATCH, _details(cause, finding, held, folder), f"plex_match: {cause}")
-
-
-def _match_lifted(tunnel: Tunnel) -> bool:
-    """Say whether the last block the tunnel was lifted from was a Plex match.
-
-    Args:
-        tunnel: The tunnel.
-
-    Returns:
-        Whether it was.
-    """
-    return bool(tunnel.blocks) and (
-        tunnel.blocks[-1].rung is Rung.PLEX and tunnel.blocks[-1].reason is BlockReason.PLEX_MATCH
-    )
 
 
 def _details(cause: str, finding: PlexGuardFinding, held: _Held, folder: Path) -> BlockDetails:
@@ -208,9 +251,9 @@ def _details(cause: str, finding: PlexGuardFinding, held: _Held, folder: Path) -
         The details: the cause and the held identity; Plex's item and match when it has one.
     """
     details: BlockDetails = {
-        "cause": cause,
+        DETAIL_CAUSE: cause,
         "held_title": held.metadata.title or folder.name,
-        "held_key": f"{finding.canonical_provider}:{finding.canonical_id}",
+        DETAIL_HELD_KEY: f"{finding.canonical_provider}:{finding.canonical_id}",
     }
     if finding.rating_key is not None:
         details[DETAIL_RATING_KEY] = finding.rating_key

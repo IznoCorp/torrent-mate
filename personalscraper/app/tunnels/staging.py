@@ -95,9 +95,6 @@ _TERMINAL_FILE_TYPES: Final = frozenset({FileType.EBOOK.value, FileType.AUDIO.va
 #: The kinds an operator names for an unsorted item: the two a decision resolves.
 _ENQUEUE_KINDS: Final = {"movie": FileType.MOVIE, "tvshow": FileType.TVSHOW}
 
-#: The tunnel states still on their way (a tunnel at its end carries nothing).
-_OPEN: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
-
 #: ``Title (Year)`` at the end of a folder name: v0's ``_FOLDER_YEAR_RE``.
 _FOLDER_YEAR_RE: Final = re.compile(r"^(?P<title>.*?)\s*\((?P<year>\d{4})\)\s*$")
 
@@ -879,10 +876,11 @@ class StagedMedia:
             folder: The folder.
 
         Returns:
-            The latest tunnel opened on it, when it is neither closed nor done; else ``None``.
+            The latest tunnel opened on it, when it still carries a staged folder
+            (:attr:`~personalscraper.app.tunnels.model.Tunnel.carries_staged_folder`); else ``None``.
         """
         tunnel = self._store.tunnels.by_staging_path(str(folder))
-        return tunnel if tunnel is not None and tunnel.state in _OPEN else None
+        return tunnel if tunnel is not None and tunnel.carries_staged_folder else None
 
     def _end_tunnel(self, actor: Actor, folder: Path) -> None:
         """End the tunnel carrying a folder about to leave the staging.

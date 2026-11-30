@@ -47,7 +47,7 @@ from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, scoped, triage_s
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.model import Lane, RunTrigger
 from personalscraper.app.tunnels.blocks import volume_of
-from personalscraper.app.tunnels.model import ClosureReason, Rung, Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.model import ClosureReason, Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.read_model import StagedFolder, StagedFolderFacts, staging_media_id
 from personalscraper.core.media_types import FileType
 from personalscraper.core.sqlite import is_mounted
@@ -64,9 +64,6 @@ if TYPE_CHECKING:
 __all__ = ["ArrivalWatch", "CompletedTorrents", "Footprint", "IngestRecord", "StagingTree", "TunnelLookup", "footprint"]
 
 log = get_logger("app.tunnels.arrivals")
-
-#: The states of a tunnel still carrying its folder: on its way, or blocked on it.
-_OPEN: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
 
 #: The staging categories whose folders are parked for good (filing there IS the resolution).
 _PARKED_FILE_TYPES: Final = frozenset({"ebook", "audio", "app"})
@@ -385,7 +382,7 @@ class ArrivalWatch:
                 continue
             media_id = staging_media_id(tunnel.staging_path, self._staging_root)
             latest[media_id] = tunnel
-            if tunnel.state in _OPEN and tunnel.rung is not Rung.PLEX:
+            if tunnel.carries_staged_folder:
                 open_on.add(media_id)
         held = {
             media_id: tunnel

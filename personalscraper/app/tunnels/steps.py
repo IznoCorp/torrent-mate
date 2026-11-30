@@ -242,8 +242,8 @@ class TunnelRunOutcome(StrEnum):
     CLOSED = "closed"
     #: Nothing to run: no such tunnel, or one blocked, closed or done.
     IDLE = "idle"
-    #: A rescrape of a tunnel that ended before it ran (the run it was queued behind filed the
-    #: medium): nothing ran, and its request must not settle as if it had.
+    #: A rescrape of a tunnel that ended or filed its medium before it ran (by the run it was queued
+    #: behind): nothing ran, and its request must not settle as if it had.
     NOT_RUN = "not_run"
 
 
@@ -325,13 +325,14 @@ def _start_rung(tunnel: Tunnel, action: TunnelAction) -> Rung:
         action: What its request asks.
 
     Returns:
-        The scrape for a rescrape of a tunnel past it; else the rung it was left on — or the next one
-        when it left that rung done before it stopped — or the first rung for a tunnel on none.
+        The scrape for a rescrape of a tunnel past it, its medium not filed; else the rung it was left
+        on — or the next one when it left that rung done before it stopped — or the first rung for a
+        tunnel on none.
     """
     if tunnel.rung is None:
         return _LADDER[0]
     at = _LADDER.index(tunnel.rung)
-    if action is TunnelAction.RESCRAPE and at > _LADDER.index(Rung.SCRAPE):
+    if action is TunnelAction.RESCRAPE and not tunnel.filed and at > _LADDER.index(Rung.SCRAPE):
         return Rung.SCRAPE
     last = tunnel.rungs[-1] if tunnel.rungs else None
     left_done = last is not None and last.rung is tunnel.rung and last.state is RungState.DONE
@@ -576,6 +577,11 @@ def run_tunnel(
         # This execution holds the tunnel: the folder an earlier one was refused at is tried again.
         clear_tunnel_wait(tunnel_id, locks_dir)
         tunnel = ctx.tunnels.get(tunnel_id)
+        if tunnel is not None and action is TunnelAction.RESCRAPE and (tunnel.state in _ENDED or tunnel.filed):
+            # Asked while a run ran, and that run filed the medium (or it vanished): nothing to rescrape,
+            # a filed medium left the staging. A block the filed tunnel is under is kept.
+            log.warning("tunnel.rescrape_not_run", tunnel_id=tunnel_id, state=tunnel.state, rung=tunnel.rung)
+            return TunnelRunOutcome.NOT_RUN
         if tunnel is not None and tunnel.state is TunnelState.BLOCKED and action is TunnelAction.RESCRAPE:
             # A rescrape asked while another request ran, and that run blocked: the rescrape lifts it.
             lifted = tunnel.block_reason
@@ -583,10 +589,6 @@ def run_tunnel(
             ctx.tunnels.save(tunnel)
             if lifted is not None:
                 ctx.event_bus.emit(TunnelResumed(**identity_of(tunnel), reason=lifted))
-        if tunnel is not None and tunnel.state in _ENDED and action is TunnelAction.RESCRAPE:
-            # Asked while a run ran, and that run filed the medium (or it vanished): nothing to rescrape.
-            log.warning("tunnel.rescrape_not_run", tunnel_id=tunnel_id, state=tunnel.state)
-            return TunnelRunOutcome.NOT_RUN
         if tunnel is None or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
             log.info("tunnel.nothing_to_run", tunnel_id=tunnel_id, state=None if tunnel is None else tunnel.state)
             return TunnelRunOutcome.IDLE

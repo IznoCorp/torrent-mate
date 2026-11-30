@@ -396,3 +396,53 @@ class TestLiftWatch:
         self._boot(cli_runner, self._config(test_config, monkeypatch, tunnels=True), lift_one)
 
         assert seen == {"resumed": ["tunnel-1"], "state": TunnelState.QUEUED, "asks": [TunnelAction.RESUME]}
+
+    def test_the_booted_lift_watch_asks_a_tunnel_waiting_on_plex(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The watch the command wires asks, as the system, the run of a tunnel waiting inside its Plex check."""
+        from personalscraper.app.supervisor.model import TunnelAction
+        from personalscraper.app.tunnels.lifts import LiftWatch
+        from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId
+
+        asks: list[object] = []
+
+        def tick_one(supervisor: Supervisor) -> None:
+            store = supervisor._store
+            tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=900, updated_at=900, info_hash="a" * 40)
+            tunnel.advance(Rung.PLEX, 900)
+            tunnel.wait(900)
+            store.tunnels.save(tunnel)
+            lifts = supervisor._lifts
+            assert isinstance(lifts, LiftWatch)
+            lifts.tick(object(), 1000)  # type: ignore[arg-type]  # nothing is blocked: nothing is probed
+            asks.extend(
+                r.tunnel_job.action
+                for r in store.runs.open_for_tunnel(TunnelId("tunnel-1"))
+                if r.tunnel_job is not None
+            )
+
+        self._boot(cli_runner, self._config(test_config, monkeypatch, tunnels=True), tick_one)
+
+        assert asks == [TunnelAction.RESUME]
+
+    def test_the_booted_probes_ask_plex_when_it_has_a_token(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With a ``PLEX_TOKEN``, ``plex_unreachable`` lifts once the server lists its sections."""
+        from personalscraper.api.plex import PlexClient, PlexSection
+        from personalscraper.app.tunnels.model import BlockReason
+        from personalscraper.config import Settings
+
+        settings = Settings(_env_file=None, plex_token="a-token")  # type: ignore[call-arg]
+        section = PlexSection("4", "Films", ["/films"])
+
+        with (
+            patch("personalscraper.cli_helpers.get_settings", return_value=settings),
+            patch.object(PlexClient, "sections", return_value=[section]) as sections,
+        ):
+            built = self._boot(cli_runner, self._config(test_config, monkeypatch, tunnels=True))
+            answers = built["lift_probes"].answering(BlockReason.PLEX_UNREACHABLE, None)  # type: ignore[attr-defined]
+
+        assert answers is True
+        assert sections.call_count >= 1

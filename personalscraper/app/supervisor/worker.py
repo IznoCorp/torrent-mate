@@ -361,7 +361,7 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
         Returns:
             0 when the tunnel ran (done, blocked or waiting: each settles its request ``success``) or had
             nothing to run; :data:`LOST_LOCK_EXIT` when a lock it needs is held, so it is queued again;
-            :data:`NOT_RUN_EXIT` for a rescrape of a tunnel that ended before it ran.
+            :data:`NOT_RUN_EXIT` for a rescrape of a tunnel that ended or filed its medium before it ran.
 
         Raises:
             Exception: What failed outside the kernels (the boundary, a save), after the tunnel was

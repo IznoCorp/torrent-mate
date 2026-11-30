@@ -1219,3 +1219,84 @@ def test_a_staged_folder_s_kind_comes_from_its_directory(
 
     assert by_title["Dropped"].series and by_title["t-carried"].series
     assert by_title["t-film"].kind is TunnelKind.MOVIE and not by_title["t-film"].series
+
+
+_PENDING_MATCH = LiftedBlock(
+    Rung.PLEX,
+    BlockReason.PLEX_MATCH,
+    {"cause": "guid_mismatch", "match_title": "Silo (2023)", "match_key": "tvdb:403245"},
+    200,
+    300,
+)
+_BLIP = LiftedBlock(Rung.PLEX, BlockReason.PLEX_UNREACHABLE, {}, 310, 320)
+
+
+@pytest.mark.parametrize("state", [TunnelState.QUEUED, TunnelState.RUNNING])
+@pytest.mark.parametrize("lifted", [[_PENDING_MATCH], [_PENDING_MATCH, _BLIP]], ids=["corrected", "after_a_blip"])
+def test_a_corrected_match_keeps_the_card_blocked_until_it_is_checked(
+    reads: CardReads,
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    state: TunnelState,
+    lifted: list[LiftedBlock],
+) -> None:
+    """Corrected, not checked yet: « vérifié » stays blocked ``plex_match`` with the match it was blocked on."""
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(
+        _tunnel(
+            "t-match", rung=Rung.PLEX, state=state, rungs=[RungEntry(Rung.PLEX, RungState.RUNNING, 300)], blocks=lifted
+        )
+    )
+
+    card = _only(reads.queue(_actor(ALICE)).arrivals)
+
+    verified = _rung(card.ladder, LadderRung.VERIFIED)
+    assert (verified.state, verified.reason, verified.resumes, verified.blocked_since) == (
+        StageState.BLOCKED,
+        BlockReason.PLEX_MATCH,
+        Resumes.HAND,
+        200,
+    )
+    assert card.plex_match == PlexMatch("Silo (2023)", "tvdb:403245")
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"state": TunnelState.DONE, "blocks": [_PENDING_MATCH]},
+        {"state": TunnelState.QUEUED, "blocks": [_BLIP]},
+        {"state": TunnelState.QUEUED, "blocks": []},
+    ],
+    ids=["checked", "only_a_blip", "first_check"],
+)
+def test_a_check_with_no_match_pending_does_not_keep_the_card_blocked(
+    reads: CardReads, repository: TunnelRepository, fields: dict[str, object]
+) -> None:
+    """A check passed, or never blocked on a match: no ``plex_match`` is shown."""
+    repository.save(_tunnel("t-match", wanted_id=None, rung=Rung.PLEX, **fields))
+
+    ladder = reads.journey(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS), TunnelId("t-match"))
+
+    assert ladder is not None
+    assert _rung(ladder, LadderRung.VERIFIED).state is not StageState.BLOCKED
+
+
+def test_a_not_found_block_serves_a_match_not_found(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Plex shows no item for the filed folder: the card's match says so, under the title held."""
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(
+        _tunnel(
+            "t-match",
+            rung=Rung.PLEX,
+            state=TunnelState.BLOCKED,
+            block_reason=BlockReason.PLEX_MATCH,
+            resumes=Resumes.HAND,
+            block_details={"cause": "not_found", "held_title": "Silo", "held_key": "tvdb:403245"},
+        )
+    )
+
+    card = _only(reads.queue(_actor(ALICE)).arrivals)
+
+    assert card.plex_match == PlexMatch("Silo", None, found=False)

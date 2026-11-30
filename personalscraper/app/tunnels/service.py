@@ -14,10 +14,14 @@ when a tunnel is opened, ``TunnelResumed`` when a block is lifted, ``TunnelDone`
 abandoned or its Plex match confirmed; a join moves nothing and announces nothing.
 
 The Plex match a tunnel waits on (DESIGN § 2.11) is answered by :meth:`TunnelService.resolve_plex`:
-confirmed, the tunnel is done; corrected, Plex is re-matched with the identity's one candidate — over
-the network, outside any transaction — and the check asked again. A correction Plex cannot take
-raises :class:`PlexCorrectionRefused`, the block kept. A tunnel waiting inside that check is asked
-again by the lift watch (:meth:`TunnelService.recheck`).
+confirmed, the tunnel is done; corrected, Plex is re-matched with the held identity's one candidate —
+over the network, outside any transaction — and the check asked again. Another identity than the held
+one is refused: its check could never pass (a filed medium's new identity is another tunnel, O-11).
+A folder Plex showed no item for has no match to confirm; its correction looks the item up again, and
+:meth:`TunnelService.requeue` checks it again. A correction Plex cannot take raises
+:class:`PlexCorrectionRefused`, the block kept. A tunnel waiting inside that check is asked again by
+the lift watch (:meth:`TunnelService.recheck`). A filed tunnel is never rescraped: its medium left
+the staging.
 
 Nothing here asks a tunnel on its own: the arrivals (P8) start them, the lift watch (P9) resumes
 them, and with ``pipeline.tunnels.enabled`` false the supervisor admits none.
@@ -27,7 +31,8 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Final, Protocol
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
@@ -46,14 +51,21 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.supervisor.service import ANSWERS, RequesterLookup, RunAsked
 from personalscraper.app.tunnels.events import TunnelDone, TunnelQueued, TunnelResumed, identity_of
 from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Resumes, Rung, Tunnel, TunnelId, TunnelState
-from personalscraper.app.tunnels.plex import DETAIL_RATING_KEY
+from personalscraper.app.tunnels.plex import (
+    CAUSE_NOT_FOUND,
+    DETAIL_CAUSE,
+    DETAIL_HELD_KEY,
+    DETAIL_RATING_KEY,
+    find_filed_item,
+    held_keys,
+)
 from personalscraper.core.event_bus import EventBus
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from personalscraper.api.plex import PlexMatchCandidate
+    from personalscraper.api.plex import PlexClient
 
-__all__ = ["PlexCorrectionRefused", "PlexCorrector", "TunnelNotFound", "TunnelService"]
+__all__ = ["PlexCorrectionRefused", "TunnelNotFound", "TunnelService"]
 
 log = get_logger("app.tunnels.service")
 
@@ -69,8 +81,9 @@ class PlexCorrectionRefused(Exception):
     """Plex cannot take a correction: nothing was applied, the tunnel stays blocked on its match.
 
     Attributes:
-        reason: ``no_match`` (Plex holds no item to correct), ``plex_unreachable``, ``no_candidate``,
-            ``ambiguous`` (the identity resolves to several) or ``match_refused``.
+        reason: ``identity_not_held`` (another identity than the one held), ``no_match`` (Plex holds
+            no item to correct), ``plex_unreachable``, ``no_candidate``, ``ambiguous`` (the identity
+            resolves to several) or ``match_refused``.
     """
 
     def __init__(self, reason: str) -> None:
@@ -83,34 +96,6 @@ class PlexCorrectionRefused(Exception):
         self.reason = reason
 
 
-class PlexCorrector(Protocol):
-    """The two Plex calls a correction makes (``PlexClient``)."""
-
-    def matches(self, rating_key: str, hint: str) -> tuple[bool, list[PlexMatchCandidate]]:
-        """Ask Plex which entries a provider-id hint resolves to for an item.
-
-        Args:
-            rating_key: The item.
-            hint: ``<provider>-<id>``.
-
-        Returns:
-            Whether Plex answered, and the candidates.
-        """
-        ...
-
-    def match(self, rating_key: str, candidate: PlexMatchCandidate) -> bool:
-        """Apply a candidate as the item's match.
-
-        Args:
-            rating_key: The item.
-            candidate: The match.
-
-        Returns:
-            Whether Plex took it.
-        """
-        ...
-
-
 class TunnelService:
     """Moves tunnels and asks their runs of the supervisor."""
 
@@ -121,7 +106,7 @@ class TunnelService:
         event_bus: EventBus,
         clock: Callable[[], float] = time.time,
         requesters: RequesterLookup | None = None,
-        plex: PlexCorrector | None = None,
+        plex: PlexClient | None = None,
     ) -> None:
         """Build the service; nothing is opened until the first call.
 
@@ -268,7 +253,7 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
-            IllegalMove: The tunnel has ended.
+            IllegalMove: The tunnel has ended, or filed its medium.
             AppForbidden: ``right.missing``, before anything moves.
         """
         self._authorise_target(actor, tunnel_id)
@@ -340,8 +325,8 @@ class TunnelService:
         Args:
             actor: Who answers.
             tunnel_id: The tunnel, blocked ``plex_match``.
-            correction: The identity held, which Plex is re-matched with; ``None`` confirms Plex's
-                match as the medium.
+            correction: The identity held, by any of its provider ids, which Plex is re-matched with;
+                ``None`` confirms Plex's match as the medium.
 
         Returns:
             ``None`` for a confirmation (the tunnel is done, nothing to run); the request of the
@@ -349,7 +334,8 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
-            IllegalMove: The tunnel is not blocked on a Plex match.
+            IllegalMove: The tunnel is not blocked on a Plex match, or a confirmation of a folder
+                Plex showed no item for.
             PlexCorrectionRefused: Plex cannot take the correction; the block is kept.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
@@ -374,11 +360,13 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
-            IllegalMove: The tunnel is not blocked on a Plex match.
+            IllegalMove: The tunnel is not blocked on a Plex match, or Plex matched nothing.
         """
         now = int(self._clock())
         with self._store.immediate():
             tunnel = self._plex_blocked(tunnel_id)
+            if tunnel.block_details.get(DETAIL_CAUSE) == CAUSE_NOT_FOUND:
+                raise IllegalMove(f"confirmation of tunnel {tunnel_id} refused: Plex showed no match to confirm")
             tunnel.resume(now)
             tunnel.advance(Rung.PLEX, now)
             tunnel.done(now)
@@ -388,21 +376,21 @@ class TunnelService:
         self._bus.emit(TunnelDone(**identity_of(tunnel)))
 
     def _send_match(self, tunnel: Tunnel, correction: AcquisitionKey) -> None:
-        """Re-match the blocked tunnel's Plex item with the one candidate of an identity.
+        """Re-match the blocked tunnel's Plex item with the one candidate of the identity held.
 
         Args:
             tunnel: The tunnel, blocked ``plex_match``.
             correction: The identity.
 
         Raises:
-            PlexCorrectionRefused: No item to correct, Plex unreachable, not exactly one candidate
-                (``candidates[0]`` is never taken on faith), or the match refused.
+            PlexCorrectionRefused: Another identity than the held one (before Plex is asked), no
+                item to correct, Plex unreachable, not exactly one candidate (``candidates[0]`` is
+                never taken on faith), or the match refused.
         """
-        rating_key = tunnel.block_details.get(DETAIL_RATING_KEY)
-        if not isinstance(rating_key, str):
-            raise PlexCorrectionRefused("no_match")
+        self._require_held(tunnel, correction)
         if self._plex is None:
             raise PlexCorrectionRefused("plex_unreachable")
+        rating_key = self._item_to_correct(self._plex, tunnel)
         answered, candidates = self._plex.matches(rating_key, f"{correction.provider.value}-{correction.provider_id}")
         if not answered:
             raise PlexCorrectionRefused("plex_unreachable")
@@ -411,6 +399,48 @@ class TunnelService:
         if not self._plex.match(rating_key, candidates[0]):
             raise PlexCorrectionRefused("match_refused")
         log.info("app.tunnels.plex_corrected", tunnel_id=tunnel.id, rating_key=rating_key, identity=correction.wire)
+
+    def _require_held(self, tunnel: Tunnel, correction: AcquisitionKey) -> None:
+        """Refuse a correction that names another medium than the one held.
+
+        Args:
+            tunnel: The tunnel, blocked ``plex_match``.
+            correction: The identity.
+
+        Raises:
+            PlexCorrectionRefused: ``identity_not_held``: neither the key the block holds nor one
+                the filed folder's NFO names.
+        """
+        if correction.wire == tunnel.block_details.get(DETAIL_HELD_KEY):
+            return
+        if tunnel.filed_path is not None and correction.wire in held_keys(Path(tunnel.filed_path)):
+            return
+        raise PlexCorrectionRefused("identity_not_held")
+
+    def _item_to_correct(self, plex: PlexClient, tunnel: Tunnel) -> str:
+        """The Plex item a correction re-matches: the block's, else the filed folder's as found now.
+
+        Args:
+            plex: The Plex client.
+            tunnel: The tunnel, blocked ``plex_match``.
+
+        Returns:
+            Its rating key.
+
+        Raises:
+            PlexCorrectionRefused: Plex does not answer, or still shows no item for the folder.
+        """
+        rating_key = tunnel.block_details.get(DETAIL_RATING_KEY)
+        if isinstance(rating_key, str):
+            return rating_key
+        if tunnel.filed_path is None:
+            raise PlexCorrectionRefused("no_match")
+        answered, found = find_filed_item(plex, Path(tunnel.filed_path))
+        if not answered:
+            raise PlexCorrectionRefused("plex_unreachable")
+        if found is None:
+            raise PlexCorrectionRefused("no_match")
+        return found
 
     def _plex_blocked(self, tunnel_id: TunnelId) -> Tunnel:
         """Read a tunnel that must be blocked on its Plex match.
@@ -444,11 +474,13 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
-            IllegalMove: The tunnel has ended.
+            IllegalMove: The tunnel has ended, or a rescrape of one that filed its medium.
         """
         lifted: BlockReason | None = None
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
+            if action is TunnelAction.RESCRAPE and tunnel.filed:
+                raise IllegalMove(f"rescrape of tunnel {tunnel_id} refused: its medium is filed")
             if tunnel.state not in _ON_ITS_WAY:
                 lifted = tunnel.block_reason
                 tunnel.resume(int(self._clock()))

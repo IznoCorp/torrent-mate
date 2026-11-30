@@ -129,6 +129,10 @@ class ClosureReason(StrEnum):
     SUPERSEDED = "superseded"
 
 
+#: The states of a tunnel still on its rungs: neither closed nor done.
+_ON_ITS_RUNGS = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
+
+
 class RungState(StrEnum):
     """How a tunnel's stay on one rung went."""
 
@@ -247,6 +251,46 @@ class Tunnel:
             Whether it does.
         """
         return self.state is TunnelState.QUEUED and bool(self.rungs) and self.rungs[-1].left_at is None
+
+    @property
+    def filed(self) -> bool:
+        """Whether its dispatch filed the medium, which left the staging: only the Plex check is left.
+
+        Returns:
+            Whether it did.
+        """
+        return self.filed_path is not None or self.rung is Rung.PLEX
+
+    @property
+    def carries_staged_folder(self) -> bool:
+        """Whether it carries the folder at ``staging_path``: on its way, its medium not filed yet.
+
+        A filed tunnel keeps the path its medium left, which a new release may take.
+
+        Returns:
+            Whether it does.
+        """
+        return self.state in _ON_ITS_RUNGS and not self.filed
+
+    @property
+    def lifted_match(self) -> LiftedBlock | None:
+        """The Plex match it was last lifted from, whose corrected or relaunched check this is.
+
+        A ``plex_unreachable`` block lifted since changes nothing of it.
+
+        Returns:
+            The lifted ``plex_match`` block; ``None`` when the latest Plex-rung block lifted, Plex
+            unreachable aside, is another or none.
+        """
+        lifted = next(
+            (
+                block
+                for block in reversed(self.blocks)
+                if block.rung is Rung.PLEX and block.reason is not BlockReason.PLEX_UNREACHABLE
+            ),
+            None,
+        )
+        return lifted if lifted is not None and lifted.reason is BlockReason.PLEX_MATCH else None
 
     def _require(self, move: str, *allowed: TunnelState) -> None:
         """Refuse a move the tunnel's state does not allow.
