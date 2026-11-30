@@ -33,6 +33,7 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.store.store import _MIGRATIONS_DIR, AppStore
 from personalscraper.app.supervisor.model import Lane, RunTrigger, Settlement, TunnelAction
 from personalscraper.app.tunnels import arrivals
+from personalscraper.app.tunnels import staging as staging_module
 from personalscraper.app.tunnels.arrivals import ArrivalWatch, Footprint, StagingTree, footprint
 from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import (
@@ -55,7 +56,7 @@ from personalscraper.app.tunnels.read_model import (
     staging_media_id,
 )
 from personalscraper.app.tunnels.service import TunnelService
-from personalscraper.app.tunnels.staging import InTunnel, NotReclassified, StagedMedia
+from personalscraper.app.tunnels.staging import InTunnel, NotReclassified, StagedMedia, StagingMoveFailed
 from personalscraper.app.tunnels.steps import RungSuperseded, TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
@@ -1898,6 +1899,58 @@ def test_a_superseded_folder_moved_twice_then_enqueued_back_is_carded_with_its_c
     ]
 
 
+@pytest.mark.parametrize("verb", ["delete", "discard"])
+def test_a_removed_medium_leaves_no_move_to_undo_where_it_was(store: AppStore, config: Config, verb: str) -> None:
+    """Moved twice then removed: another folder put where it was holds no record, and cannot be restored."""
+    folder = _stage(config, "001-MOVIES", "Old Film (2000)")
+    media = _staged_media(config, store)
+    media_id = _media_id_of(config, folder)
+    for destination in ("autres", "ebooks"):
+        media_id = media.reclassify(_ADMIN, media_id, destination).media_id
+
+    getattr(media, verb)(_ADMIN, media_id)
+    other = _stage(config, "003-EBOOKS", folder.name)
+
+    with pytest.raises(NotReclassified):
+        media.restore(_ADMIN, _media_id_of(config, other))
+    assert other.is_dir()
+
+
+def test_a_failed_second_move_keeps_the_first_one_to_undo(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The move into ``ebooks`` refused: the medium is still in ``autres``, and goes back where it came from."""
+    folder = _stage(config, "001-MOVIES", "Old Film (2000)")
+    media = _staged_media(config, store)
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "autres")
+
+    def refused(source: object, target: object) -> None:
+        raise OSError(errno.EACCES, "Permission denied")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(staging_module.os, "rename", refused)
+        with pytest.raises(StagingMoveFailed):
+            media.reclassify(_ADMIN, moved.media_id, "ebooks")
+
+    media.restore(_ADMIN, moved.media_id)
+
+    assert folder.is_dir()
+
+
+def test_the_latest_of_two_media_recorded_in_one_place_answers_for_it(store: AppStore, config: Config) -> None:
+    """The first removed by hand, a second filed into its place: a restore sends the second back where it came from."""
+    media = _staged_media(config, store)
+    first = _stage(config, "001-MOVIES", "Old Film (2000)")
+    gone = media.reclassify(_ADMIN, _media_id_of(config, first), "ebooks")
+    shutil.rmtree(config.paths.staging_dir / "003-EBOOKS" / first.name)
+    second = _stage(config, "097-TEMP", first.name)
+    assert media.reclassify(_ADMIN, _media_id_of(config, second), "ebooks").media_id == gone.media_id
+
+    media.restore(_ADMIN, gone.media_id)
+
+    assert second.is_dir() and not first.exists()
+
+
 def _as_recorded_before_017(app_db: Path) -> None:
     """Put the records back in 016's shape, which named no medium, and run the shipped migrations over them.
 
@@ -1910,7 +1963,8 @@ def _as_recorded_before_017(app_db: Path) -> None:
             "BEGIN;"
             "CREATE TABLE reclassification_016 (media_id INTEGER NOT NULL, from_path TEXT NOT NULL,"
             " to_path TEXT NOT NULL, at INTEGER NOT NULL);"
-            "INSERT INTO reclassification_016 SELECT media_id, from_path, to_path, at FROM reclassification ORDER BY id;"
+            "INSERT INTO reclassification_016"
+            " SELECT media_id, from_path, to_path, at FROM reclassification ORDER BY id;"
             "DROP TABLE reclassification;"
             "ALTER TABLE reclassification_016 RENAME TO reclassification;"
             "PRAGMA user_version = 16;"
@@ -1922,9 +1976,7 @@ def _as_recorded_before_017(app_db: Path) -> None:
 
 
 @pytest.mark.parametrize("act", ["delete", "discard", "enqueue", "restore-then-delete"])
-def test_a_chain_recorded_before_017_keeps_the_hold(
-    store: AppStore, config: Config, tmp_path: Path, act: str
-) -> None:
+def test_a_chain_recorded_before_017_keeps_the_hold(store: AppStore, config: Config, tmp_path: Path, act: str) -> None:
     """Read as one medium's, it claims ``ebooks`` alone: another folder put in ``autres`` answers to none of it."""
     config = _with_library(config, tmp_path)
     watch = _environment_watch(config, store)
