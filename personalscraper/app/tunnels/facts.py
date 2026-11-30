@@ -10,7 +10,8 @@ journeys after it):
 - :class:`SharedTorrentClient` — the download client (``DownloadFacts`` and the verbs'
   ``TorrentHolder``), borrowed from the process's one session at each call;
 - :class:`ProvenanceGrabDates` — the arrivals' grab dates (``GrabDates``), read from
-  ``acquire.db``'s ``staging_provenance``.
+  ``acquire.db``'s ``staging_provenance``, and the staged verbs' repointing of those records
+  (``GrabRecords``).
 
 The staging's folders are :class:`~personalscraper.app.tunnels.arrivals.StagingTree`'s.
 """
@@ -29,6 +30,7 @@ from personalscraper.app.torrent_session import shared_torrent_client
 from personalscraper.app.tunnels.model import TunnelKind
 from personalscraper.app.tunnels.read_model import Acquisition, CardRequester, Download, RequesterVia
 from personalscraper.core import ApiError
+from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
@@ -36,6 +38,8 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.api_config import TorrentConfig
 
 __all__ = ["AcquireFacts", "ProvenanceGrabDates", "SharedTorrentClient"]
+
+log = get_logger("app.tunnels.facts")
 
 #: The provider a refusal of the download client names when none is configured.
 _NO_CLIENT: Final = "torrent"
@@ -151,7 +155,8 @@ class ProvenanceGrabDates:
     """When the engine grabbed a release, as ``staging_provenance`` tracks it (a ``GrabDates``).
 
     Only a grab the engine made has a record, keyed by its torrent's hash; a direct add has none.
-    The reads are the provenance store's own, which answers a miss when it cannot read.
+    The reads are the provenance store's own, which answers a miss when it cannot read. A folder
+    moved by hand takes its records with it (a ``GrabRecords``), so it stays dated.
     """
 
     def __init__(self, open_store: Callable[[], AcquireStore]) -> None:
@@ -161,6 +166,22 @@ class ProvenanceGrabDates:
             open_store: Opens ``acquire.db`` for one call; the store is closed after it.
         """
         self._open_store = open_store
+
+    def move_path(self, old_path: str, new_path: str) -> None:
+        """Point the open records of a folder moved by hand at where it now is, as the engine's moves do.
+
+        The store's own ``move_path``: every open record at *old_path* or under it goes to
+        *new_path*. Advisory: the folder has moved already, so a failure is logged, never raised.
+
+        Args:
+            old_path: Where the folder was.
+            new_path: Where it is now.
+        """
+        try:
+            with closing(self._open_store()) as store:
+                store.provenance.move_path(old_path, new_path)
+        except Exception as exc:  # noqa: BLE001 — advisory: the move is done, whatever acquire.db says
+            log.warning("app.tunnels.facts.grab_move_failed", old_path=old_path, new_path=new_path, error=str(exc))
 
     def of_torrent(self, info_hash: str) -> int | None:
         """Read when a torrent was grabbed.

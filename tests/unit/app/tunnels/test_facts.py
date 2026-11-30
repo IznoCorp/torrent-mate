@@ -13,7 +13,7 @@ import personalscraper.app.tunnels.facts as facts_module
 from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
-from personalscraper.app.tunnels.facts import AcquireFacts, SharedTorrentClient
+from personalscraper.app.tunnels.facts import AcquireFacts, ProvenanceGrabDates, SharedTorrentClient
 from personalscraper.app.tunnels.model import TunnelKind
 from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia
 from personalscraper.conf.models.config import Config
@@ -247,3 +247,12 @@ class TestSharedTorrentClient:
 
         with pytest.raises(ApiError):
             SharedTorrentClient(test_config.torrent).get_by_hashes({_HASH})
+
+
+def test_a_grab_record_that_cannot_be_repointed_refuses_no_move() -> None:
+    """The folder has moved already: an ``acquire.db`` that does not open is logged, never raised."""
+
+    def unopenable() -> ConcreteAcquireStore:
+        raise OSError("acquire.db does not open")
+
+    ProvenanceGrabDates(unopenable).move_path("/staging/a", "/staging/b")
