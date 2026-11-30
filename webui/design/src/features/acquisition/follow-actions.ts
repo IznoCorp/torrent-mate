@@ -35,6 +35,12 @@ const BEING_ACQUIRED = "acquiring";
  */
 export function primaryAction(facts: FollowFacts): Action {
   const { follow } = facts;
+  // PLEX FOUND NOTHING: the card's first foot, never a confirmation.
+  if (facts.plexNotFound)
+    return {
+      text: say("plexCorrect"), icone: icons.search, ton: "primary",
+      target: { "plex-correct": follow.title },
+    };
   // WHAT « À TRAITER » ASKS OF THIS CARD comes first, and never an identity
   // pick: a match is confirmed, a step that cannot finish is relaunched.
   if (facts.plexMatch)
@@ -121,7 +127,9 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
         }
       : null,
     // The second answer « À traiter » offers at the card's foot.
-    facts.plexMatch
+    facts.plexNotFound
+      ? { text: say("plexRecheck"), icone: icons.refresh, target: { "journey-requeue": follow.title } }
+      : facts.plexMatch
       ? { text: say("plexCorrect"), icone: icons.search, target: { "plex-correct": follow.title } }
       : null,
     facts.tunnelError

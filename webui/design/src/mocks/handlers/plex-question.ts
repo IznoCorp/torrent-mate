@@ -1,0 +1,88 @@
+// The question a Plex match puts to the operator — what makes one, the settled folders it stands on,
+// and the matches the layer poses.
+//
+// TWO QUESTIONS, NEVER AN AGREEING MATCH: Plex matched the filed folder to another identity than the
+// one held (« Confirmer » or « Corriger »), or shows no item for it after the wait (`found` false:
+// nothing to confirm).
+import { acquisitionKey } from "../../lib/arrival-slots";
+import { mockState } from "../state";
+import { forgetLadder } from "./ladder";
+import type { HeldCard } from "../held-card";
+
+/** A card as the layer holds it, before the wire (K4b-G1, G2). */
+type QueueCard = HeldCard;
+
+// The two lists a settled folder can be in, one per world.
+const SETTLED_REAL = "settled";
+const SETTLED_DENSE = "settledLoaded";
+export const SETTLED_LISTS = [SETTLED_REAL, SETTLED_DENSE] as const;
+
+/**
+ * Whether Plex's match is a question for the operator: it disagrees with the
+ * identity held (RULINGS 24), or Plex shows no item for the folder (`found`
+ * false, no ids). An agreeing match is no question.
+ *
+ * @param card The settled folder.
+ * @returns True when a match is carried and names another identity, or none was found.
+ */
+export function disagrees(card: QueueCard): boolean {
+  const match = card.plexMatch;
+  if (match === undefined) return false;
+  if (match.found === false) return true;
+  const held = (card.ids ?? {}) as Record<string, unknown>;
+  const matched = (match.ids ?? {}) as Record<string, unknown>;
+  return Object.keys(matched).some((provider) => String(matched[provider]) !== String(held[provider]));
+}
+
+/**
+ * A settled folder as it is served: its Plex match only when that match is a question.
+ *
+ * @param card The settled folder.
+ * @returns The folder, without an agreeing match.
+ */
+export function served(card: QueueCard): QueueCard {
+  if (card.plexMatch === undefined || disagrees(card)) return card;
+  const { plexMatch, ...agreed } = card;
+  return plexMatch === undefined ? card : agreed;
+}
+
+/**
+ * Poses a DISAGREEING Plex match on a settled folder, until the layer is next
+ * reset — a derivation, shown as one (RULINGS 24): no seeded row carries a
+ * disagreement; the backend compares Plex's real match with the identity held.
+ *
+ * @param title The settled folder.
+ * @param match The identity Plex is posed to have matched it to.
+ */
+export function poseDisagreement(title: string, match: NonNullable<QueueCard["plexMatch"]>): void {
+  const state = mockState();
+  for (const list of SETTLED_LISTS) {
+    state[list] = state[list].map((card) => (card.title === title ? { ...card, plexMatch: match } : card));
+  }
+  forgetLadder(title);
+}
+
+/**
+ * Whether an acquisition waits on its Plex check: a settled folder of that key
+ * carries a question about its match. A check asked again does not pass it, so
+ * its card keeps the question and its blocked rung until the check passes.
+ *
+ * @param key The acquisition's key.
+ * @returns True while its Plex match is a question.
+ */
+export function waitsOnPlex(key: string): boolean {
+  const state = mockState();
+  return SETTLED_LISTS.some((list) => state[list].some((card) => acquisitionKey(card) === key && disagrees(card)));
+}
+
+/**
+ * Poses a settled folder Plex shows NO ITEM for after the wait, until the layer is next reset — a
+ * derivation, shown as one: no seeded row records it; the server serves `found` false, no ids, and
+ * the title it held and looked for (contract `PlexMatch`).
+ *
+ * @param title The settled folder.
+ * @param held The title held, the one Plex was searched for.
+ */
+export function posePlexNotFound(title: string, held: string): void {
+  poseDisagreement(title, { title: held, found: false, ids: null });
+}

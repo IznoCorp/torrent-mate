@@ -58,8 +58,11 @@ export type MediumCard = {
   note?: number | string;
   caption?: string;
   fresh?: boolean;
-  /** The match Plex made, when it waits for the operator's confirmation. */
-  plexMatch?: { title: string };
+  /**
+   * The match Plex made, when it waits for the operator's confirmation — or, `found` false, the title
+   * held and searched, Plex showing no item for the folder.
+   */
+  plexMatch?: { title: string; found?: boolean };
   /** Who asked for it, and where: a follow of theirs, or a direct add. */
   requester?: { name: string; via: string };
   /** EVERY account that asked for it (round 9 Q16) — the line names them all. */
@@ -113,6 +116,17 @@ const TRACKERS_PAGE = "trackers";
 const TRACKERS_TAB = "trackers";
 const DIAL_SEPARATOR = ":";
 const SYSTEM_PAGE = "sys";
+
+/**
+ * Whether Plex shows no item for the folder: nothing was matched, so there is nothing to confirm —
+ * the title it carries is the one held and searched (contract `PlexMatch.found`).
+ *
+ * @param match The card's Plex match, if it carries one.
+ * @returns True when Plex found nothing.
+ */
+export function plexFoundNothing(match: { found?: boolean } | null | undefined): boolean {
+  return match?.found === false;
+}
 
 /** A door: its words, the right that opens the page it lands on, where it lands. */
 type Door = { label: string; right: Right; attributes: (rung: Rung) => Record<string, string> | undefined };
@@ -216,7 +230,21 @@ function dayAside(at: number | null | undefined): string {
   return at == null ? "" : dayOf(at);
 }
 
-function ladderMarkup(ladder: Rung[]) {
+/**
+ * The current rung's chip, in words: its name — or, on a Plex check waiting on his answer, that it
+ * waits for him, or that Plex found nothing there is no match to confirm.
+ *
+ * @param name The rung's name.
+ * @param reason The rung's reason, if any.
+ * @param nothingFound Whether Plex shows no item for the folder.
+ * @returns The chip's words.
+ */
+function chipLabel(name: string, reason: string | undefined, nothingFound: boolean): string {
+  if (reason !== TO_CONFIRM) return name;
+  return i18next.t(nothingFound ? "surfaces.ladder.notFound" : "surfaces.ladder.toConfirm", { rung: name });
+}
+
+function ladderMarkup(ladder: Rung[], nothingFound: boolean) {
   const current = currentRung(ladder);
   const strip: StripCell[] = ladder.map((rung) => ({ state: rung.state }));
   const reason = ladder[current].reason;
@@ -236,7 +264,7 @@ function ladderMarkup(ladder: Rung[]) {
     fraction: i18next.t("surfaces.ladder.figure", { position: current + 1, count: ladder.length }),
     chip: {
       tone: reason === TO_CONFIRM ? RUNG_TONE.waiting : RUNG_TONE[ladder[current].state],
-      label: reason === TO_CONFIRM ? i18next.t("surfaces.ladder.toConfirm", { rung: name }) : name,
+      label: chipLabel(name, reason, nothingFound),
     },
   };
 }
@@ -294,7 +322,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
   const artworkMarkup = medium.withoutPoster
     ? `<span class="${posterFallback()}" data-part="card/poster-fallback"><b>${escapeMarkup(initials(title))}</b></span>`
     : posterArtworkMarkup(posterArtwork(icons, medium.poster, title, medium.k));
-  const onLadder = medium.ladder ? ladderMarkup(medium.ladder) : null;
+  const nothingFound = plexFoundNothing(medium.plexMatch);
+  const onLadder = medium.ladder ? ladderMarkup(medium.ladder, nothingFound) : null;
   const footOptions = foot === undefined ? [] : Array.isArray(foot) ? foot : [foot];
   return cardMarkup({
     title,
@@ -331,7 +360,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     reason: medium.closure
       ? closureMarkup(medium.closure)
       : medium.plexMatch
-      ? escapeMarkup(i18next.t("surfaces.card.plexMatch", { title: medium.plexMatch.title }))
+      ? escapeMarkup(i18next.t(nothingFound ? "surfaces.card.plexNotFound" : "surfaces.card.plexMatch",
+        { title: medium.plexMatch.title }))
       : onLadder?.setAside
       ? escapeMarkup(onLadder.setAside)
       : medium.reason
