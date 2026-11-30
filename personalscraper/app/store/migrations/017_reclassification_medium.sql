@@ -6,10 +6,10 @@
 -- recorded (a ``rowid`` of its own may be renumbered). ``media_id`` becomes ``TEXT``: 014 declared
 -- it ``INTEGER``, which read a ``mediaId`` of digits back as a number.
 --
--- The table is rebuilt, no record lost. Each record 016 held becomes a medium of its own: its paths
--- do not say that two records are one medium's, and a record kept apart only keeps more. A
--- ``mediaId`` read as a whole number gets its sixteen digits back; one read as a floating number
--- (digits around one « e ») keeps that number's text. No read looks a record up by it.
+-- The table is rebuilt, no record lost. Each record 016 held becomes a medium of its own here; 018
+-- then reads the chains their paths hold. A ``mediaId`` read as a whole number gets its sixteen
+-- digits back; one read as a floating number (digits around one « e ») keeps that number's text.
+-- No read looks a record up by it.
 --
 -- No other table is touched. ``PRAGMA user_version`` inside the transaction.
 

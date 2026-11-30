@@ -15,7 +15,7 @@ removes a folder a tunnel carries ends that tunnel first, through
 :meth:`TunnelService.abandon` — refused while it runs — so no worker ever finds its folder gone;
 ``reclassify`` and ``restore`` end none: they are refused while a tunnel on its way carries the folder.
 ``discard`` and ``delete`` record gone the folder a ``superseded`` tunnel holds, once they removed it
-at the name it is held under.
+at the name it is held under, or where a reclassification had put it.
 Every refusal is a domain error of this module; their wire answers are the route phase's (P20).
 """
 
@@ -467,6 +467,8 @@ class StagedMedia:
         self._move(staged.folder, quarantine, media_id)
         journaled = self._journal.record(staged.folder, f"Discard staged medium: {staged.folder.name} -> {quarantine}")
         self._release_hold(staged.folder)
+        # Before the records go: only they say the medium removed is the one a tunnel holds.
+        self._release_hold_moved_away(staged.folder)
         self._forget_medium(staged.folder)
         self._log_destroyed("app.tunnels.staging.discarded", media_id, journaled, actor)
         return Discarded(quarantine_path=quarantine, journaled=journaled)
@@ -505,6 +507,8 @@ class StagedMedia:
             raise StagingMoveFailed(f"deletion of staged medium {media_id} failed: {exc.__class__.__name__}") from exc
         journaled = self._journal.record(staged.folder, f"Delete staged medium: {staged.folder.name} at {self._now()}")
         self._release_hold(staged.folder)
+        # Before the records go: only they say the medium removed is the one a tunnel holds.
+        self._release_hold_moved_away(staged.folder)
         self._forget_medium(staged.folder)
         self._log_destroyed("app.tunnels.staging.deleted", media_id, journaled, actor)
         return Deleted(journaled=journaled)
@@ -617,7 +621,8 @@ class StagedMedia:
         ``keeps_files`` while the client holds the torrent ingest copied from; ``only_copy`` when
         ingest moved its files, when the torrent left the client, or for a folder dropped by hand;
         ``unknown`` when the client does not answer, when no tunnel names its torrent, or when the
-        tracker does not say how ingest took it.
+        tracker does not say how ingest took it. A tunnel ended speaks only for the folder it still
+        holds (:meth:`_speaking_for`).
 
         Args:
             actor: Who reads.
@@ -630,7 +635,7 @@ class StagedMedia:
             StagedMediumNotFound: No staged folder has that id.
         """
         staged = self._find(media_id)
-        tunnel = self._store.tunnels.by_staging_path(str(staged.folder))
+        tunnel = self._speaking_for(staged.folder)
         if tunnel is None:
             return Copies.UNKNOWN
         if tunnel.info_hash is None:
@@ -886,6 +891,30 @@ class StagedMedia:
             if entry.role is None and entry.file_type not in _MEDIA_FILE_TYPES
         ]
 
+    def _speaking_for(self, folder: Path) -> Tunnel | None:
+        """The tunnel that can say what a listed folder is: the latest on its path, carrying or holding it.
+
+        An ended tunnel still on a path says nothing of another folder put there: only the one that
+        holds the folder (``superseded``, :func:`~personalscraper.app.tunnels.read_model.superseded_holds`)
+        does, and not at a name a reclassification moved a medium out of, the held folder being
+        elsewhere (the staging read's own rule).
+
+        Args:
+            folder: The folder, as the staging lists it.
+
+        Returns:
+            That tunnel; ``None`` when the latest one on the path neither carries nor holds the folder.
+        """
+        tunnel = self._store.tunnels.by_staging_path(str(folder))
+        if tunnel is None or tunnel.state in _OPEN:
+            return tunnel
+        root = self._config.paths.staging_dir
+        media_id = staging_media_id(str(folder), root)
+        if any(staging_media_id(path, root) == media_id for path in self._store.tunnels.reclassified_from()):
+            return None
+        held = superseded_holds(self._store.tunnels.listed(), root).get(media_id)
+        return tunnel if held is not None and held.id == tunnel.id else None
+
     def _carrying(self, folder: Path) -> Tunnel | None:
         """The tunnel on its way that carries a folder.
 
@@ -945,9 +974,9 @@ class StagedMedia:
     def _release_hold(self, folder: Path) -> None:
         """Record gone a held folder removed at the name it is held under: that name is held no longer.
 
-        Only there is the folder removed taken for the held one, and only while no reclassification
-        records a move out of that name: with one, the held folder is elsewhere and this is another.
-        A removal anywhere else releases nothing here.
+        At that name, the folder removed is taken for the held one only while no reclassification
+        records a move out of it: with one, the held folder is elsewhere and this is another. A held
+        folder removed where it was moved is :meth:`_release_hold_moved_away`'s.
 
         Args:
             folder: The folder removed, where it was.
@@ -957,8 +986,40 @@ class StagedMedia:
         if any(staging_media_id(path, root) == media_id for path in self._store.tunnels.reclassified_from()):
             return
         tunnel = superseded_holds(self._store.tunnels.listed(), root).get(media_id)
-        if tunnel is None:
+        if tunnel is not None:
+            self._record_folder_left(tunnel)
+
+    def _release_hold_moved_away(self, folder: Path) -> None:
+        """Record gone a held folder removed where a reclassification had put it.
+
+        The medium removed is the held one when its first recorded move is the first one recorded out
+        of a held name since that name's tunnel closed: a move made before the closure was another
+        folder's, and so is every later one, staged at that name once the held folder had left it.
+
+        Args:
+            folder: The folder removed, where it was.
+        """
+        record = self._store.tunnels.reclassification_to(str(folder))
+        if record is None:
             return
+        records = self._store.tunnels.reclassifications()
+        first = next(one for one in records if one.medium == record.medium)
+        root = self._config.paths.staging_dir
+        name = staging_media_id(first.from_path, root)
+        tunnel = superseded_holds(self._store.tunnels.listed(), root).get(name)
+        if tunnel is None or tunnel.closed_at is None:
+            return
+        closed_at = tunnel.closed_at
+        left = (one for one in records if one.at >= closed_at and staging_media_id(one.from_path, root) == name)
+        if next(left, None) == first:
+            self._record_folder_left(tunnel)
+
+    def _record_folder_left(self, tunnel: Tunnel) -> None:
+        """Record that a closed tunnel's folder left the staging: its name is held no longer.
+
+        Args:
+            tunnel: The tunnel closed ``superseded``.
+        """
         tunnel.folder_left(self._now())
         self._store.tunnels.save(tunnel)
         log.info("app.tunnels.staging.folder_left", tunnel_id=tunnel.id, staging_path=tunnel.staging_path)

@@ -346,6 +346,7 @@ class TestTheWatcherTick:
             actor=lambda: _ADMIN,
             folders=_OneFolder(),
             ingested=lambda: _NothingIngested(),
+            grabs=_NoGrabs(),
             scope=None,
             settle_s=60,
             staging_root=PurePosixPath("/staging"),
@@ -372,6 +373,32 @@ class _OneFolder:
             The one folder.
         """
         return [StagedFolder("/staging/001-MOVIES/Dropped (2020)")]
+
+
+class _NoGrabs:
+    """No grab on record."""
+
+    def of_torrent(self, info_hash: str) -> int | None:
+        """Read a torrent's grab date.
+
+        Args:
+            info_hash: Its hash.
+
+        Returns:
+            ``None``.
+        """
+        return None
+
+    def of_folder(self, folder: str) -> int | None:
+        """Read a folder's grab date.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            ``None``.
+        """
+        return None
 
 
 class _NothingIngested:
