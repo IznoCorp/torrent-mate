@@ -14,6 +14,7 @@ import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -258,6 +259,7 @@ def _media(
         search=search if search is not None else _Search([]),
         client=_Client({_HASH}) if client is _DEFAULT else client,  # type: ignore[arg-type]
         tracker_path=tracker,
+        grabs=MagicMock(),
         clock=lambda: 3000.0,
     )
 

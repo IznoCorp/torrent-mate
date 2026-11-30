@@ -35,6 +35,7 @@ from personalscraper.app.supervisor.model import Lane, RunTrigger, Settlement, T
 from personalscraper.app.tunnels import arrivals
 from personalscraper.app.tunnels import staging as staging_module
 from personalscraper.app.tunnels.arrivals import ArrivalWatch, Footprint, StagingTree, footprint
+from personalscraper.app.tunnels.facts import ProvenanceGrabDates
 from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import (
     BlockReason,
@@ -56,7 +57,13 @@ from personalscraper.app.tunnels.read_model import (
     staging_media_id,
 )
 from personalscraper.app.tunnels.service import TunnelService
-from personalscraper.app.tunnels.staging import InTunnel, NotReclassified, StagedMedia, StagingMoveFailed
+from personalscraper.app.tunnels.staging import (
+    InTunnel,
+    LibraryUnavailable,
+    NotReclassified,
+    StagedMedia,
+    StagingMoveFailed,
+)
 from personalscraper.app.tunnels.steps import (
     RungSuperseded,
     RungWaiting,
@@ -86,6 +93,7 @@ from personalscraper.lock import (
     scrape_locks_dir_for,
     tunnel_locks_dir_for,
 )
+from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import VerifyResult
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -1022,6 +1030,7 @@ def _staged_media(config: Config, store: AppStore, *, at: float = 4500.0) -> Sta
         search=lambda kind, title, year: [],
         client=None,
         tracker_path=config.paths.data_dir / "ingested_torrents.json",
+        grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
         clock=lambda: at,
     )
 
@@ -2007,6 +2016,7 @@ def _as_recorded_before_017(app_db: Path) -> None:
             " SELECT media_id, from_path, to_path, at FROM reclassification ORDER BY id;"
             "DROP TABLE reclassification;"
             "ALTER TABLE reclassification_016 RENAME TO reclassification;"
+            "ALTER TABLE tunnel DROP COLUMN folder_taken_by;"
             "ALTER TABLE tunnel DROP COLUMN filed_path;"
             "PRAGMA user_version = 16;"
             "COMMIT;"
@@ -2109,3 +2119,288 @@ def test_a_medium_moved_twice_then_removed_leaves_no_place_it_passed_to_another_
     assert len(watch.tick(None, 6000)) == 1
     with pytest.raises(NotReclassified):
         media.restore(_ADMIN, _media_id_of(config, other))
+
+
+#: When the engine grabbed the release the next tests move by hand.
+_GRABBED_AT = 1234
+
+
+def _grabbed_in(config: Config, folder: Path) -> None:
+    """Record in ``acquire.db`` the engine's grab of the release now in a folder.
+
+    Args:
+        config: The config.
+        folder: The folder the ingest put the release in.
+    """
+    with closing(build_acquire_store(config.acquire)) as acquire:
+        acquire.provenance.upsert_grab(
+            "a" * 40, followed_id=None, media_ref=MediaRef(tmdb_id=438631), kind="movie", grabbed_at=_GRABBED_AT
+        )
+        acquire.provenance.set_ingest("a" * 40, ingest_path=str(folder), ingested_at=_GRABBED_AT + 1)
+
+
+def _grab_path(config: Config) -> str | None:
+    """Where the grab record says its release is.
+
+    Args:
+        config: The config.
+
+    Returns:
+        Its ``current_path``.
+    """
+    with closing(build_acquire_store(config.acquire)) as acquire:
+        row = acquire.provenance.by_hash("a" * 40)
+    assert row is not None
+    return row.current_path
+
+
+def test_a_folder_enqueued_under_another_name_keeps_its_grab_date(
+    store: AppStore, config: Config, tmp_path: Path
+) -> None:
+    """From ``autres`` to the films under its cleaned name: the tunnel opened on it is dated by its grab (§ 2.8)."""
+    config = _with_library(config, tmp_path)
+    folder = _stage(config, "098-AUTRES", "Dune.2021.1080p.WEB.x264-GRP")
+    _grabbed_in(config, folder)
+
+    _staged_media(config, store).enqueue(_ADMIN, _media_id_of(config, folder), media_kind="movie")
+    (filed,) = (config.paths.staging_dir / "001-MOVIES").iterdir()
+    watch = _environment_watch(config, store)
+    watch.tick(None, 5000)
+    (opened,) = watch.tick(None, 6000)
+
+    assert filed.name != folder.name
+    assert _grab_path(config) == str(filed)
+    tunnel = store.tunnels.get(opened)
+    assert tunnel is not None
+    assert (tunnel.staging_path, tunnel.chosen_at) == (str(filed), _GRABBED_AT)
+
+
+def test_reclassify_and_restore_repoint_the_grab_records(store: AppStore, config: Config) -> None:
+    """The record goes where the folder goes, and comes back with it."""
+    folder = _stage(config, "001-MOVIES", "Old Film (2000)")
+    _grabbed_in(config, folder)
+    media = _staged_media(config, store)
+
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
+    away = _grab_path(config)
+    media.restore(_ADMIN, moved.media_id)
+
+    assert away == str(config.paths.staging_dir / "003-EBOOKS" / folder.name)
+    assert _grab_path(config) == str(folder)
+
+
+def test_a_reclassified_item_moved_back_takes_its_grab_records_back_alone(
+    store: AppStore, config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The decision refused: only the moved folder's record returns, not the show's other release's."""
+    config = _with_library(config, tmp_path)
+    folder = _stage(config, "098-AUTRES", "Silo.S01E02.1080p.WEB.x264-GRP")
+    _grabbed_in(config, folder)
+    other = _stage(config, "002-TVSHOWS", "Silo") / "Silo.S01E01.mkv"
+    with closing(build_acquire_store(config.acquire)) as acquire:
+        acquire.provenance.upsert_grab(
+            "b" * 40, followed_id=None, media_ref=MediaRef(tvdb_id=403245), kind="episode", grabbed_at=900
+        )
+        acquire.provenance.set_ingest("b" * 40, ingest_path=str(other), ingested_at=901)
+    monkeypatch.setattr(DecisionWriter, "upsert", lambda self, **kwargs: None)
+
+    with pytest.raises(LibraryUnavailable):
+        _staged_media(config, store).enqueue(_ADMIN, _media_id_of(config, folder), media_kind="tvshow")
+
+    assert folder.is_dir()
+    assert _grab_path(config) == str(folder)
+    with closing(build_acquire_store(config.acquire)) as acquire:
+        untouched = acquire.provenance.by_hash("b" * 40)
+    assert untouched is not None
+    assert untouched.current_path == str(other)
+
+
+@pytest.mark.parametrize("refusal", ["rename-refused", "source-kept"])
+def test_the_grab_records_follow_a_failed_reclassify_only_to_a_whole_copy(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, refusal: str
+) -> None:
+    """Nothing moved, the record stays; the whole copy at the target, the source not removed, it follows."""
+    folder = _stage(config, "001-MOVIES", "Old Film (2000)")
+    _grabbed_in(config, folder)
+    target = config.paths.staging_dir / "003-EBOOKS" / folder.name
+
+    def refused(*args: object, **kwargs: object) -> None:
+        raise OSError(errno.EACCES if refusal == "rename-refused" else errno.EXDEV, "refused")
+
+    monkeypatch.setattr(staging_module.os, "rename", refused)
+    if refusal == "source-kept":
+        monkeypatch.setattr(staging_module.shutil, "rmtree", refused)
+
+    with pytest.raises(StagingMoveFailed):
+        _staged_media(config, store).reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
+
+    assert _grab_path(config) == str(folder if refusal == "rename-refused" else target)
+
+
+def test_a_restore_the_store_cannot_record_still_takes_the_grab_records_back(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The folder is back, the write refused: the grab record comes back with it, so it stays dated."""
+    folder = _stage(config, "001-MOVIES", "Old Film (2000)")
+    _grabbed_in(config, folder)
+    media = _staged_media(config, store)
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
+
+    def locked(*args: object, **kwargs: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store.tunnels, "undo_reclassification", locked)
+    with pytest.raises(sqlite3.OperationalError):
+        media.restore(_ADMIN, moved.media_id)
+
+    assert folder.is_dir()
+    assert _grab_path(config) == str(folder)
+
+
+def test_a_refused_restore_leaves_the_grab_records_where_the_folder_is(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing moved: the grab record stays on the folder, still where it was reclassified to."""
+    folder = _stage(config, "001-MOVIES", "Old Film (2000)")
+    _grabbed_in(config, folder)
+    media = _staged_media(config, store)
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
+
+    def refused(*args: object, **kwargs: object) -> None:
+        raise OSError(errno.EACCES, "refused")
+
+    monkeypatch.setattr(staging_module.os, "rename", refused)
+    with pytest.raises(StagingMoveFailed):
+        media.restore(_ADMIN, moved.media_id)
+
+    assert _grab_path(config) == str(config.paths.staging_dir / "003-EBOOKS" / folder.name)
+
+
+@pytest.mark.parametrize("verb", ["delete", "discard"])
+def test_removing_a_second_folder_of_a_held_name_after_the_held_one_is_restored_keeps_the_hold(
+    store: AppStore, config: Config, verb: str
+) -> None:
+    """A away, B put at its name and filed elsewhere, A restored, B removed: A is still held (BK4)."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    media = _staged_media(config, store)
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
+    _stage(config, "001-MOVIES", folder.name)
+    other = media.reclassify(_ADMIN, _media_id_of(config, folder), "audio")
+    media.restore(_ADMIN, moved.media_id)
+
+    getattr(media, verb)(_ADMIN, other.media_id)
+    later = [watch.tick(None, at) for at in (5000, 6000, 7000)]
+
+    held = store.tunnels.get(first)
+    assert held is not None
+    assert held.folder_left_at is None
+    assert later == [(), (), ()]
+    assert [tunnel.id for tunnel in store.tunnels.listed()] == [first]
+
+
+@pytest.mark.parametrize("act", ["restore", "delete"])
+@pytest.mark.parametrize("verb", ["delete", "discard"])
+def test_the_held_folder_still_releases_its_name_after_a_second_one_is_restored_or_removed(
+    store: AppStore, config: Config, verb: str, act: str
+) -> None:
+    """A away, B put at its name and filed elsewhere, then restored or removed: A still releases the name."""
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    media = _staged_media(config, store)
+    moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
+    _stage(config, "001-MOVIES", folder.name)
+    other = media.reclassify(_ADMIN, _media_id_of(config, folder), "audio")
+    getattr(media, act)(_ADMIN, other.media_id)
+
+    getattr(media, verb)(_ADMIN, moved.media_id)
+
+    held = store.tunnels.get(first)
+    assert held is not None
+    assert held.folder_left_at == 4500
+
+
+def _restored_then_away_again(media: StagedMedia, media_id: str) -> str:
+    """The held folder reclassified, restored, then filed elsewhere.
+
+    Args:
+        media: The verbs.
+        media_id: The held folder, at its name.
+
+    Returns:
+        Its id where it is now.
+    """
+    media.restore(_ADMIN, media.reclassify(_ADMIN, media_id, "ebooks").media_id)
+    return media.reclassify(_ADMIN, media_id, "audio").media_id
+
+
+def _enqueued_back_then_away_again(media: StagedMedia, media_id: str) -> str:
+    """The held folder reclassified into ``autres``, enqueued back on its name, then filed elsewhere.
+
+    Args:
+        media: The verbs.
+        media_id: The held folder, at its name.
+
+    Returns:
+        Its id where it is now.
+    """
+    media.enqueue(_ADMIN, media.reclassify(_ADMIN, media_id, "autres").media_id, media_kind="movie")
+    return media.reclassify(_ADMIN, media_id, "audio").media_id
+
+
+def _restored_one_step_of_two(media: StagedMedia, media_id: str) -> str:
+    """The held folder moved twice and restored one step: still away from its name.
+
+    Args:
+        media: The verbs.
+        media_id: The held folder, at its name.
+
+    Returns:
+        Its id where it is now.
+    """
+    passed = media.reclassify(_ADMIN, media_id, "autres").media_id
+    media.restore(_ADMIN, media.reclassify(_ADMIN, passed, "ebooks").media_id)
+    return passed
+
+
+def _away_after_a_refused_move(media: StagedMedia, media_id: str) -> str:
+    """A first reclassify the disk refused, then one that moves the held folder.
+
+    Args:
+        media: The verbs.
+        media_id: The held folder, at its name.
+
+    Returns:
+        Its id where it is now.
+    """
+
+    def refused(source: object, target: object) -> None:
+        raise OSError(errno.EACCES, "Permission denied")
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(staging_module.os, "rename", refused)
+        with pytest.raises(StagingMoveFailed):
+            media.reclassify(_ADMIN, media_id, "ebooks")
+    return media.reclassify(_ADMIN, media_id, "ebooks").media_id
+
+
+@pytest.mark.parametrize(
+    "journey",
+    [_restored_then_away_again, _enqueued_back_then_away_again, _restored_one_step_of_two, _away_after_a_refused_move],
+    ids=["restored-then-away", "enqueued-back-then-away", "restored-one-step", "refused-then-away"],
+)
+@pytest.mark.parametrize("verb", ["delete", "discard"])
+def test_the_held_folder_removed_where_it_is_now_releases_its_name(
+    store: AppStore, config: Config, tmp_path: Path, verb: str, journey: Callable[[StagedMedia, str], str]
+) -> None:
+    """Whatever way it went there, the medium removed is the one that took the held folder away."""
+    config = _with_library(config, tmp_path)
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    media = _staged_media(config, store)
+
+    getattr(media, verb)(_ADMIN, journey(media, _media_id_of(config, folder)))
+
+    held = store.tunnels.get(first)
+    assert held is not None
+    assert held.folder_left_at == 4500
