@@ -51,7 +51,7 @@ from personalscraper.app.tunnels.read_model import (
     staging_media_id,
 )
 from personalscraper.app.tunnels.service import TunnelService
-from personalscraper.app.tunnels.staging import InTunnel, StagedMedia
+from personalscraper.app.tunnels.staging import InTunnel, NotReclassified, StagedMedia
 from personalscraper.app.tunnels.steps import RungSuperseded, TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import ensure_staging_tree
@@ -1266,7 +1266,7 @@ def test_a_superseded_folder_removed_by_the_app_holds_its_name_no_longer(
 def test_a_superseded_folder_removed_where_it_was_reclassified_keeps_its_old_name_held(
     store: AppStore, config: Config, verb: str, moves: tuple[str, ...]
 ) -> None:
-    """The records hold paths, not folders: nothing proves the one removed away is the held one."""
+    """A removal away from the held name releases nothing; a folder staged at that name keeps every tick from it."""
     watch = _environment_watch(config, store)
     first, folder = _superseded_in_place(store, config, watch)
     media = _staged_media(config, store)
@@ -1342,10 +1342,12 @@ def test_removing_another_folder_of_a_held_name_keeps_the_hold(
     media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
 
     removal(config, media, folder, verb)
+    later = [watch.tick(None, at) for at in (5000, 6000, 7000)]
 
     held = store.tunnels.get(first)
     assert held is not None
     assert held.folder_left_at is None
+    assert later == [(), (), ()]
 
 
 @pytest.mark.parametrize("verb", ["delete", "discard"])
@@ -1438,3 +1440,188 @@ def test_a_folder_removed_from_where_an_enqueue_took_the_held_one_keeps_the_hold
     assert held is not None
     assert held.folder_left_at is None
     assert [watch.tick(None, at) for at in (5000, 6000, 7000)] == [(), (), ()]
+
+
+def _held_moved_twice(store: AppStore, config: Config, watch: ArrivalWatch) -> tuple[TunnelId, Path, StagedMedia, str]:
+    """A superseded folder reclassified into ``autres``, then on into ``ebooks``: ``autres`` is free again.
+
+    Args:
+        store: The store.
+        config: The config.
+        watch: The watch.
+
+    Returns:
+        The closed tunnel, the folder's old place, the verbs, and the held medium's id in ``ebooks``.
+    """
+    first, folder = _superseded_in_place(store, config, watch)
+    media = _staged_media(config, store)
+    media_id = _media_id_of(config, folder)
+    for destination in ("autres", "ebooks"):
+        media_id = media.reclassify(_ADMIN, media_id, destination).media_id
+    return first, folder, media, media_id
+
+
+def _assert_held_after_three_ticks(store: AppStore, watch: ArrivalWatch, first: TunnelId) -> None:
+    """Three quiet ticks record no departure: the tunnel still holds its folder's name.
+
+    Args:
+        store: The store.
+        watch: The watch.
+        first: The tunnel closed ``superseded``.
+    """
+    for at in (5000, 6000, 7000):
+        watch.tick(None, at)
+    held = store.tunnels.get(first)
+    assert held is not None
+    assert held.folder_left_at is None
+
+
+@pytest.mark.parametrize("kind", ["tvshow", "movie"], ids=["enqueued-as-show", "enqueued-as-film-then-deleted"])
+def test_enqueuing_another_folder_where_the_held_one_passed_keeps_the_hold(
+    store: AppStore, config: Config, tmp_path: Path, kind: str
+) -> None:
+    """The record into ``autres`` is the held medium's step: another folder's enqueue forgets none of it."""
+    config = _with_library(config, tmp_path)
+    watch = _environment_watch(config, store)
+    first, folder, media, _ = _held_moved_twice(store, config, watch)
+    other = _stage(config, "098-AUTRES", folder.name)
+
+    media.enqueue(_ADMIN, _media_id_of(config, other), media_kind=kind)
+    if kind == "movie":
+        # Filed as a film, the other folder lands on the held name: removed there, it is still not the held one.
+        media.delete(_ADMIN, _media_id_of(config, folder))
+
+    _assert_held_after_three_ticks(store, watch, first)
+
+
+@pytest.mark.parametrize("verb", ["delete", "discard"])
+def test_removing_a_folder_put_where_the_held_one_passed_through_keeps_the_hold(
+    store: AppStore, config: Config, verb: str
+) -> None:
+    """Put in ``autres`` by hand after the held medium left it: its removal forgets no move of the held one."""
+    watch = _environment_watch(config, store)
+    first, folder, media, _ = _held_moved_twice(store, config, watch)
+    other = _stage(config, "098-AUTRES", folder.name)
+
+    getattr(media, verb)(_ADMIN, _media_id_of(config, other))
+
+    _assert_held_after_three_ticks(store, watch, first)
+
+
+def test_two_media_through_one_place_each_go_back_where_they_came_from(store: AppStore, config: Config) -> None:
+    """Another folder reclassified into ``autres`` after the held one left it: neither move replaces the other."""
+    watch = _environment_watch(config, store)
+    first, folder, media, held_id = _held_moved_twice(store, config, watch)
+    other = _stage(config, "097-TEMP", folder.name)
+    moved = media.reclassify(_ADMIN, _media_id_of(config, other), "autres")
+
+    media.restore(_ADMIN, moved.media_id)
+    assert other.is_dir()
+    back = media.restore(_ADMIN, held_id)
+    media.restore(_ADMIN, back.media_id)
+
+    assert folder.is_dir()
+    _assert_held_after_three_ticks(store, watch, first)
+
+
+def test_a_folder_put_where_the_held_one_passed_through_was_never_reclassified(store: AppStore, config: Config) -> None:
+    """The record into ``autres`` is not this folder's: a restore does not send it to the held name."""
+    watch = _environment_watch(config, store)
+    first, folder, media, _ = _held_moved_twice(store, config, watch)
+    other = _stage(config, "098-AUTRES", folder.name)
+
+    with pytest.raises(NotReclassified):
+        media.restore(_ADMIN, _media_id_of(config, other))
+
+    assert other.is_dir() and not folder.exists()
+    _assert_held_after_three_ticks(store, watch, first)
+
+
+def test_a_superseded_folder_moved_twice_then_enqueued_back_is_carded_with_its_closure(
+    store: AppStore, config: Config, tmp_path: Path
+) -> None:
+    """Back on its name for good, none of its moves says it is elsewhere: not only the last one's record goes."""
+    config = _with_library(config, tmp_path)
+    watch = _environment_watch(config, store)
+    first, folder = _superseded_in_place(store, config, watch)
+    media = _staged_media(config, store)
+    media_id = _media_id_of(config, folder)
+    for destination in ("ebooks", "autres"):
+        media_id = media.reclassify(_ADMIN, media_id, destination).media_id
+
+    media.enqueue(_ADMIN, media_id, media_kind="movie")
+
+    assert folder.is_dir()
+    cards = _staging_cards(config, store, _media_id_of(config, folder))
+    assert [(card.journey_id, card.closure and card.closure.reason) for card in cards] == [
+        (first, ClosureReason.SUPERSEDED)
+    ]
+
+
+class _WithoutReclassifiedPlaces:
+    """A staging without the places a reader replaying the records, oldest first, puts a medium in.
+
+    A move frees the place it left and takes the one it goes to. A reader skipping those places
+    neither tunnels nor cards a folder there, so a removed medium's records must leave none behind.
+    """
+
+    def __init__(self, config: Config, app_db: Path) -> None:
+        """Bind the stand-in to the staging and the records.
+
+        Args:
+            config: The config.
+            app_db: The store's file.
+        """
+        self._tree = StagingTree(config)
+        self._root = PurePosixPath(config.paths.staging_dir)
+        self._app_db = app_db
+
+    def staged_folders(self) -> Sequence[StagedFolder]:
+        """Read the staging's folders, those in a reclassified medium's place left out.
+
+        Returns:
+            Them.
+        """
+        conn = sqlite3.connect(str(self._app_db))
+        try:
+            moves = conn.execute("SELECT from_path, to_path FROM reclassification ORDER BY at, rowid").fetchall()
+        finally:
+            conn.close()
+        places: set[str] = set()
+        for from_path, to_path in moves:
+            places.discard(staging_media_id(from_path, self._root))
+            places.add(staging_media_id(to_path, self._root))
+        return [one for one in self._tree.staged_folders() if staging_media_id(one.path, self._root) not in places]
+
+
+@pytest.mark.parametrize("verb", ["delete", "discard"])
+def test_a_medium_moved_twice_then_removed_leaves_no_place_it_passed_to_another_folder(
+    store: AppStore, config: Config, tmp_path: Path, verb: str
+) -> None:
+    """Removed, the medium is nowhere: a folder put where it passed is tunnelled and carded like any other."""
+    film = _stage(config, "001-MOVIES", "Old Film (2000)")
+    media = _staged_media(config, store)
+    media_id = _media_id_of(config, film)
+    for destination in ("autres", "ebooks"):
+        media_id = media.reclassify(_ADMIN, media_id, destination).media_id
+
+    getattr(media, verb)(_ADMIN, media_id)
+    other = _stage(config, "098-AUTRES", film.name)
+
+    staging = _WithoutReclassifiedPlaces(config, tmp_path / "app.db")
+    assert [one.path for one in staging.staged_folders()] == [str(other)]
+    watch = ArrivalWatch(
+        tunnels=store.tunnels,
+        service=TunnelService(store=store, event_bus=EventBus()),
+        actor=lambda: _ADMIN,
+        folders=staging,
+        ingested=_Ingested,
+        scope=None,
+        settle_s=_SETTLE_S,
+        staging_root=PurePosixPath(config.paths.staging_dir),
+        quiet=lambda: True,
+    )
+    watch.tick(None, 5000)
+    assert len(watch.tick(None, 6000)) == 1
+    with pytest.raises(NotReclassified):
+        media.restore(_ADMIN, _media_id_of(config, other))
