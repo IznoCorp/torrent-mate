@@ -526,15 +526,6 @@ class TunnelRepository:
             )
 
     @serialised
-    def reclassified_from(self) -> list[str]:
-        """Read the folder each recorded reclassification moved a medium out of: it can be put back there.
-
-        Returns:
-            Their paths, one per record.
-        """
-        return [str(row[0]) for row in self._conn.execute("SELECT from_path FROM reclassification")]
-
-    @serialised
     def reclassifications(self) -> list[Reclassification]:
         """Read every standing reclassification, in the order the moves were recorded.
 

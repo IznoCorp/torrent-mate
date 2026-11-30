@@ -169,11 +169,14 @@ class TunnelLookup(Protocol):
         """
         ...
 
-    def reclassified_from(self) -> list[str]:
-        """Read the folder each recorded reclassification moved a medium out of.
+    def get(self, tunnel_id: TunnelId) -> Tunnel | None:
+        """Read a tunnel by its id.
+
+        Args:
+            tunnel_id: Its id.
 
         Returns:
-            Their paths.
+            It, or ``None``.
         """
         ...
 
@@ -451,8 +454,8 @@ class ArrivalWatch:
     def _release_gone(self, held: dict[str, Tunnel], listed: set[str], now: float) -> None:
         """Record each held folder now gone from the staging: its tunnel holds that name no longer.
 
-        A folder a reclassification can put back is not gone, and nothing is gone from a staging off
-        its volume.
+        A folder a reclassification took away, which can be put back (``folder_taken_by``), is not
+        gone, and nothing is gone from a staging off its volume.
 
         Args:
             held: By ``mediaId``, the closed tunnels holding a folder; a released one leaves it.
@@ -464,28 +467,21 @@ class ArrivalWatch:
                 continue
             # A relative path is under the staging root; an absolute one stays itself.
             path = Path(self._staging_root) / tunnel.staging_path
-            # Missing, not reclassified, missing still: the web moves outside the engine's quiet, and
-            # reclassify records before it moves, restore moves back before it forgets.
-            if not _gone(path) or self._reclassified(media_id) or not _gone(path):
+            if not _gone(path):
+                continue
+            # Missing, not taken away, missing still: the web moves outside the engine's quiet, and
+            # reclassify records before it moves, restore moves back before it forgets. Read again,
+            # so a verb landed since the tick read the tunnels is neither missed nor overwritten.
+            current = self._tunnels.get(tunnel.id)
+            if current is None or current.folder_taken_by is not None or not _gone(path):
                 continue
             # Asked after the folder was read: a volume dropped meanwhile shows here.
             if not _on_its_volume(self._staging_root):
                 continue
-            tunnel.folder_left(int(now))
-            self._tunnels.save(tunnel)
+            current.folder_left(int(now))
+            self._tunnels.save(current)
             del held[media_id]
-            log.info("tunnel.folder_left", tunnel_id=tunnel.id, staging_path=tunnel.staging_path)
-
-    def _reclassified(self, media_id: str) -> bool:
-        """Whether a recorded reclassification moved a folder out of its place, where it can be put back.
-
-        Args:
-            media_id: The folder's ``mediaId``.
-
-        Returns:
-            ``True`` while a record names it as the place it was moved from.
-        """
-        return any(staging_media_id(path, self._staging_root) == media_id for path in self._tunnels.reclassified_from())
+            log.info("tunnel.folder_left", tunnel_id=current.id, staging_path=current.staging_path)
 
     def _dropped(self, now: float) -> list[StagedFolder]:
         """The staged folders no tunnel carries and that are still, while nothing may be moving one.

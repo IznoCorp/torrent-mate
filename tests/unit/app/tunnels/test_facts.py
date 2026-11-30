@@ -256,3 +256,12 @@ def test_a_grab_record_that_cannot_be_repointed_refuses_no_move() -> None:
         raise OSError("acquire.db does not open")
 
     ProvenanceGrabDates(unopenable).move_path("/staging/a", "/staging/b")
+
+
+def test_a_grab_record_that_cannot_be_closed_fails_no_removal() -> None:
+    """The folder is gone already: an ``acquire.db`` that does not open is logged, never raised."""
+
+    def unopenable() -> ConcreteAcquireStore:
+        raise OSError("acquire.db does not open")
+
+    ProvenanceGrabDates(unopenable).close_path("/staging/a")

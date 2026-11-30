@@ -877,14 +877,13 @@ class CardReads:
         held = superseded_holds(tunnels, self._staging_root)
         # A medium moved aside as no medium has left the staging read, as it leaves the acquisitions.
         reclassified = reclassified_places(self._tunnels.reclassifications(), self._staging_root)
-        # The folder moved out of a name is not at it: one listed there is another, whatever holds the name.
-        moved_out = {self._media_id(path) for path in self._tunnels.reclassified_from()}
         for folder in staged:
             media_id = staging_media_id(folder.path, self._staging_root)
             if media_id in carried or media_id in reclassified:
                 continue
-            closed = None if media_id in moved_out else held.get(media_id)
-            if closed is None:
+            closed = held.get(media_id)
+            # A held folder taken away is not at its name: one listed there is another.
+            if closed is None or closed.folder_taken_by is not None:
                 card, bucket = self._folder_card(folder), moving
             else:
                 card, bucket = self._tunnel_card(closed, folder), stuck
