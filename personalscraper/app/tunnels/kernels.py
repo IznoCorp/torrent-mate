@@ -564,7 +564,8 @@ class EngineKernels:
         logged with the tunnel: the medium is filed, so the rung has passed whatever they raise.
 
         The media folder it filed into is kept on the tunnel (``filed_path``), which the Plex check
-        reads.
+        reads. The runner saves it as soon as the filing is complete: a tunnel stopped in what runs
+        after never runs this rung again.
 
         With the records of what is in place, and a tunnel that knows its medium and its choice
         date, the last chosen wins (DESIGN § 2.8): the dispatch is handed the rule bound to the
@@ -582,7 +583,7 @@ class EngineKernels:
             RungRefused: No medium, it no longer verifies, or the dispatch skipped or failed it.
             RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
         """
-        from personalscraper.dispatch.filing_signal import announce_filed  # noqa: PLC0415
+        from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
         from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance  # noqa: PLC0415
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
         from personalscraper.pipeline_steps import resolve_dispatch_authority  # noqa: PLC0415
@@ -612,11 +613,12 @@ class EngineKernels:
                 _raise_lack_of_room(result, verified.category)
                 raise RungRefused(f"dispatch {result.action}: {result.reason}")
             if result.destination is not None:
-                tunnel.filed_path = str(result.destination)  # saved with the rung's exit
+                # The dispatch's template announced it already; said again for whatever filed without it.
+                announce_filing_complete(result.destination)
+                tunnel.filed_path = str(result.destination)  # without a runner to save it at the signal
             # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
-            # when it raises, never a block — a resume at this rung would verify a medium no longer in
-            # the staging, for good. For the same reason no kill interrupts it: the moves announce it at
-            # their commit, and this says it again for whatever filed without one of them.
+            # when it raises, never a block. No kill interrupts it either: the moves announce it at their
+            # commit, and this says it again for whatever filed without one of them.
             announce_filed()
             try:
                 maybe_run_post_dispatch_maintenance(self.config, [result], dry_run=False, event_bus=self.event_bus)

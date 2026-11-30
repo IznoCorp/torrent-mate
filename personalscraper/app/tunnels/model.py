@@ -5,7 +5,8 @@ completion to its Plex match. Its id is opaque: the wire key of its journey and 
 O-1 A). The closed sets here are the ones ``014_tunnels.sql`` CHECKs. Times are epoch seconds.
 
 The rules live on :class:`Tunnel` (``advance``, ``leave_unfinished``, ``pass_rung``, ``block``,
-``wait``, ``resume``, ``close``, ``done``, ``folder_left``); a move its state does not allow raises
+``wait``, ``resume``, ``filing_complete``, ``pass_filed_dispatch``, ``close``, ``done``,
+``folder_left``); a move its state does not allow raises
 :class:`IllegalMove`, a programming error. :class:`FilingPrecedence` says whether a release files
 over the one in place: the last chosen wins (BK4). Bound to one incoming release
 (:meth:`FilingPrecedence.for_release`), it is the port the dispatch is handed
@@ -199,7 +200,8 @@ class Tunnel:
         release_name: The release's name.
         chosen_at: The release's choice date (DESIGN § 2.8).
         staging_path: Its folder in the staging.
-        filed_path: The media folder the dispatch filed it into, which its Plex check reads.
+        filed_path: The media folder the dispatch filed it into, which its Plex check reads; set once
+            the filing is complete, its dispatch then never run again.
         rung: The rung it is on; ``None`` before the first.
         state: Where it stands.
         block_reason: Why it is blocked, while it is.
@@ -254,7 +256,7 @@ class Tunnel:
 
     @property
     def filed(self) -> bool:
-        """Whether its dispatch filed the medium, which left the staging: only the Plex check is left.
+        """Whether its dispatch filed the medium, which left the staging: it is never filed again.
 
         Returns:
             Whether it did.
@@ -431,6 +433,48 @@ class Tunnel:
         self.block_details = {}
         self.failed_step = None
         self.updated_at = now
+
+    def filing_complete(self, folder: str, now: int) -> None:
+        """Record the folder the dispatch filed the medium into, its filing complete.
+
+        Args:
+            folder: The media folder.
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is not running.
+        """
+        self._require("filing_complete", TunnelState.RUNNING)
+        self.filed_path = folder
+        self.updated_at = now
+
+    def pass_filed_dispatch(self, now: int) -> bool:
+        """Leave done the dispatch of a medium already filed, whose stay never ended so: it is not run again.
+
+        Its worker was stopped in what runs after the filing (the stay open), or a failure there
+        blocked it (the stay blocked, since lifted; the block stays among the lifted ones). The stay
+        ends when it was left, else at the tunnel's last move: the filing itself.
+
+        Args:
+            now: When this is done.
+
+        Returns:
+            Whether a stay was passed; ``False`` for a tunnel not filed, on another rung, or whose
+            dispatch is already done.
+
+        Raises:
+            IllegalMove: Such a tunnel is neither queued nor running.
+        """
+        if self.filed_path is None or self.rung is not Rung.DISPATCH or not self.rungs:
+            return False
+        last = self.rungs[-1]
+        if last.rung is not Rung.DISPATCH or last.state is RungState.DONE:
+            return False
+        self._require("pass_filed_dispatch", TunnelState.QUEUED, TunnelState.RUNNING)
+        left_at = self.updated_at if last.left_at is None else last.left_at
+        self.rungs[-1] = replace(last, state=RungState.DONE, left_at=left_at)
+        self.updated_at = now
+        return True
 
     def close(self, reason: ClosureReason, winner: str | None, now: int) -> None:
         """Close a tunnel still on its way: its release vanished, or a newer choice holds its place.

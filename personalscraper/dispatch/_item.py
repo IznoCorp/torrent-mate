@@ -53,6 +53,7 @@ from personalscraper.dispatch._identity import media_ref_from_nfo
 from personalscraper.dispatch._types import DispatchResult, EpisodeKey, FilingPrecedencePort
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.dispatch.filing_signal import announce_filing_complete
 from personalscraper.dispatch.media_index import IndexEntry
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH, record_destruction
@@ -708,10 +709,14 @@ def _dispatch_item(
                 held.enter_context(dispatch_disk_lock(disk_id, data_dir))
 
         result = _dispatch_item_holding(dispatcher, src, category_id, spec, hold_disk, precedence)
-        if precedence is not None and not dispatcher.dry_run and result.action in _FILED_ACTIONS:
-            # Recorded before the disk lock is released: a later dispatch of the same medium
-            # waiting on it asks the precedence once this filing's record is in place.
-            precedence.filed(result)
+        if not dispatcher.dry_run and result.action in _FILED_ACTIONS:
+            if precedence is not None:
+                # Recorded before the disk lock is released: a later dispatch of the same medium
+                # waiting on it asks the precedence once this filing's record is in place.
+                precedence.filed(result)
+            # Moved and recorded: from here the medium is never filed again from the staging.
+            if result.destination is not None:
+                announce_filing_complete(result.destination)
         return result
 
 
