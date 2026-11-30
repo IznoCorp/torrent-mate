@@ -26,7 +26,7 @@ from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.model import RunKind, TunnelAction, TunnelJob
 from personalscraper.app.tunnels import facts as facts_module
 from personalscraper.app.tunnels import staging as staging_module
-from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.read_model import media_id_for
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError
@@ -246,6 +246,26 @@ class TestReadStaging:
         assert response.status_code == 200
         [card] = response.json()["settled"]
         assert card["journeyId"] == "tunnel-1" and "failedStep" not in card
+
+    def test_a_superseded_folder_is_its_closed_tunnel_s_card_never_moving(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """A tunnel closed ``superseded``, its folder still staged: a ``stuck`` card, closure and winner served."""
+        client = v1_client(rights=_READER)
+        folder, _ = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        tunnel = Tunnel(
+            id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, info_hash=_HASH, staging_path=str(folder)
+        )
+        tunnel.advance(Rung.DISPATCH, 1100)
+        tunnel.close(ClosureReason.SUPERSEDED, "Dune.2021.2160p", 1200)
+        _services(client).app_store.tunnels.save(tunnel)
+
+        body = client.get("/staging/media").json()
+
+        assert (body["moving"], body["settled"]) == ([], [])
+        [card] = body["stuck"]
+        assert (card["journeyId"], card["droppedByHand"]) == ("tunnel-1", False)
+        assert card["closure"] == {"reason": "superseded", "at": 1200, "winner": "Dune.2021.2160p"}
 
     def test_a_tunnel_of_an_acquisition_names_it(
         self, v1_client: Callable[..., TestClient], test_config: Config
@@ -549,6 +569,27 @@ class TestReclassify:
 
         assert _problem(response) == (409, "library.locked")
         assert (folder / "video.mkv").is_file()
+
+    @pytest.mark.parametrize(
+        ("state", "code"),
+        [(TunnelState.BLOCKED, "staging.in_tunnel"), (TunnelState.RUNNING, "library.locked")],
+        ids=["blocked", "running"],
+    )
+    def test_restore_under_a_tunnel_on_the_new_place_is_refused(
+        self, v1_client: Callable[..., TestClient], test_config: Config, state: TunnelState, code: str
+    ) -> None:
+        """A tunnel carries the folder where it was filed: refused under reclassify's codes; nothing moves."""
+        client = v1_client(rights=_CONTROL)
+        origin, media_id = _folder(test_config, _dir(test_config, "movie"), "Book")
+        ebooks = next(one for one in test_config.staging_dirs if one.file_type == "ebook")
+        client.post(f"/staging/media/{media_id}/reclassify", json={"destination": ebooks.name})
+        target = test_config.paths.staging_dir / folder_name(ebooks) / "Book"
+        _tunnel_on(client, target, state)
+
+        response = client.delete(f"/staging/media/{media_id_for(f'{folder_name(ebooks)}/Book')}/reclassify")
+
+        assert _problem(response) == (409, code)
+        assert (target / "video.mkv").is_file() and not origin.exists()
 
     def test_restore_of_a_medium_never_reclassified_is_refused(
         self, v1_client: Callable[..., TestClient], test_config: Config

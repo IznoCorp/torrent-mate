@@ -14,8 +14,11 @@ client, the rest from the tunnel's rungs, each mapped by its MEANING, not by the
 **The buckets** (``AcquisitionQueue``): ``arrivals`` holds a card per tunnel still on its way or
 closed and not yet seen by the reader; ``takeable``, ``blocked`` and ``inFlight`` hold K3's
 acquisitions before any tunnel carries them, bucketed as K3 derives their state. A tunnel at its end
-has no card; its journey answers. The staging's buckets hold the open staged tunnels and every
-staged folder no tunnel carries yet.
+has no card; its journey answers. The staging's buckets hold the open staged tunnels, every staged
+folder no tunnel carries yet, and every staged folder a ``superseded`` tunnel still holds
+(:func:`superseded_holds`), carded from that closed tunnel until the reader saw its closure. A
+folder listed at a name a reclassification moved a medium out of is not the held one: it has its own
+card.
 
 **Membership** as K3: a reader holding ``acquisition.see.others`` reads every card, any other the
 cards it asked for; a card nobody asked for (a folder dropped by hand) is read as the owner's.
@@ -77,6 +80,7 @@ __all__ = [
     "StagingBuckets",
     "media_id_for",
     "staging_media_id",
+    "superseded_holds",
 ]
 
 
@@ -459,6 +463,32 @@ def staging_media_id(staging_path: str, staging_root: PurePath) -> str:
     return media_id_for(relative.as_posix())
 
 
+def superseded_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, Tunnel]:
+    """The staging folders a closed tunnel still holds: those whose latest tunnel closed ``superseded``.
+
+    The one rule the arrivals (no new tunnel on such a folder) and the staging read (its card is
+    the closed tunnel's) share. A hold ends once the folder is recorded gone (``folder_left_at``): by
+    the arrivals' tick that saw it missing, or by the app's verb that removed it at that name.
+
+    Args:
+        tunnels: Every tunnel, the oldest opened first.
+        staging_root: The staging root a ``mediaId`` is relative to.
+
+    Returns:
+        By ``mediaId``, the closed tunnel holding the folder.
+    """
+    latest = {
+        staging_media_id(tunnel.staging_path, staging_root): tunnel
+        for tunnel in tunnels
+        if tunnel.staging_path is not None
+    }
+    return {
+        media_id: tunnel
+        for media_id, tunnel in latest.items()
+        if tunnel.closure_reason is ClosureReason.SUPERSEDED and tunnel.folder_left_at is None
+    }
+
+
 def _left(tunnel: Tunnel, rungs: frozenset[Rung]) -> int | None:
     """When the tunnel last left one of these rungs done.
 
@@ -741,15 +771,18 @@ class CardReads:
 
     @requires("readStaging")
     def staging(self, actor: Actor) -> StagingBuckets:
-        """Read the staging's three buckets: the open staged tunnels, then the folders no tunnel carries.
+        """Read the staging's three buckets: the open staged tunnels, then the folders no open tunnel carries.
 
         Args:
             actor: The reader.
 
         Returns:
-            ``settled`` a tunnel at its Plex check, ``stuck`` a blocked one before it, ``moving`` the
-            rest and every folder no tunnel carries yet (it waits at « arrivé » for the sweep that
-            opens its tunnel, O-7 A); each card keyed by its ``mediaId``.
+            ``settled`` a tunnel at its Plex check; ``stuck`` a blocked one before it, and a folder a
+            ``superseded`` tunnel holds (stopped before its filing, its torrent left seeding), its
+            closure named, with no card once the actor saw that closure; ``moving`` the rest and every
+            folder no tunnel carries or holds yet (it waits at « arrivé » for the sweep that opens its
+            tunnel, O-7 A), one listed at a name a reclassification moved a medium out of among them
+            (the held folder is elsewhere); each card keyed by its ``mediaId``.
         """
         stuck: list[Card] = []
         moving: list[Card] = []
@@ -772,13 +805,37 @@ class CardReads:
         # By mediaId on both sides: a tunnel's path and the folder's may differ in their Unicode form
         # (NFD on macOS) or in being relative to the staging root.
         carried = {self._media_id(tunnel.staging_path) for tunnel in tunnels if tunnel.state in _OPEN}
+        held = superseded_holds(tunnels, self._staging_root)
+        # The folder moved out of a name is not at it: one listed there is another, whatever holds the name.
+        moved_out = {self._media_id(path) for path in self._tunnels.reclassified_from()}
         for folder in staged:
-            if self._media_id(folder.path) in carried:
+            media_id = staging_media_id(folder.path, self._staging_root)
+            if media_id in carried:
                 continue
-            card = self._folder_card(folder)
-            if self._readable(actor, card):
-                moving.append(card)
+            closed = None if media_id in moved_out else held.get(media_id)
+            if closed is None:
+                card, bucket = self._folder_card(folder), moving
+            else:
+                card, bucket = self._tunnel_card(closed, folder), stuck
+            if self._readable(actor, card) and not self._seen(actor, card):
+                bucket.append(card)
         return StagingBuckets(tuple(stuck), tuple(moving), tuple(settled))
+
+    def _seen(self, actor: Actor, card: Card) -> bool:
+        """Whether a card says a closure the actor already saw: it is not served to them again (BK5).
+
+        Args:
+            actor: The reader.
+            card: The card.
+
+        Returns:
+            True for a closed tunnel's card the actor marked seen.
+        """
+        return (
+            card.closure is not None
+            and card.journey_id is not None
+            and self._tunnels.has_seen(card.journey_id, actor.account_id)
+        )
 
     def _readable(self, actor: Actor, card: Card) -> bool:
         """Whether an actor reads a card: ``acquisition.see.others``, else membership (as K3).

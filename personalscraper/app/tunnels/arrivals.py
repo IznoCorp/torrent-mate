@@ -11,9 +11,10 @@ A folder in the staging that no tunnel carries (dropped there by hand, or left b
 release of its own: one tunnel too, with no torrent (``droppedByHand``). A tunnel carries its folder
 while open, and the latest tunnel of a folder still carries it once closed ``superseded``: a later
 choice holds the place and nothing was moved (DESIGN § 2.8), so a new tunnel, with no medium key nor
-choice date, would file the older release over the newer one. That hold ends with the folder: once a
-tick sees it gone from the staging (discarded, deleted, moved away), the closed tunnel records it
-(``folder_left_at``) and a folder of that name staged later is a new release. Gone means missing
+choice date, would file the older release over the newer one. That hold ends with the folder: once
+the app's delete or discard removed it at that name, or a tick sees it gone from the staging, the
+closed tunnel records it (``folder_left_at``) and a folder of that name staged later is a new
+release. To a tick, gone means missing
 from a directory that is still there, on a staging that is on its volume: a staging that cannot be
 read releases nothing, nor one created again on the system disk while its ``/Volumes/<name>`` is
 unmounted. A folder a reclassification moved, which can be put back, is not gone either. The folders
@@ -47,8 +48,13 @@ from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, scoped, triage_s
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.model import Lane, RunTrigger
 from personalscraper.app.tunnels.blocks import volume_of
-from personalscraper.app.tunnels.model import ClosureReason, Tunnel, TunnelId, TunnelKind, TunnelState
-from personalscraper.app.tunnels.read_model import StagedFolder, StagedFolderFacts, staging_media_id
+from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.read_model import (
+    StagedFolder,
+    StagedFolderFacts,
+    staging_media_id,
+    superseded_holds,
+)
 from personalscraper.core.media_types import FileType
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.logger import get_logger
@@ -375,21 +381,13 @@ class ArrivalWatch:
             The ``mediaId`` an open tunnel carries; and, by ``mediaId``, the latest tunnel of each
             folder it closed ``superseded`` and still holds (not seen gone since).
         """
-        open_on: set[str] = set()
-        latest: dict[str, Tunnel] = {}
-        for tunnel in self._tunnels.listed():  # the oldest opened first: the last read of a folder is its latest
-            if tunnel.staging_path is None:
-                continue
-            media_id = staging_media_id(tunnel.staging_path, self._staging_root)
-            latest[media_id] = tunnel
-            if tunnel.state in _OPEN:
-                open_on.add(media_id)
-        held = {
-            media_id: tunnel
-            for media_id, tunnel in latest.items()
-            if tunnel.closure_reason is ClosureReason.SUPERSEDED and tunnel.folder_left_at is None
+        tunnels = self._tunnels.listed()
+        open_on = {
+            staging_media_id(tunnel.staging_path, self._staging_root)
+            for tunnel in tunnels
+            if tunnel.staging_path is not None and tunnel.state in _OPEN
         }
-        return open_on, held
+        return open_on, superseded_holds(tunnels, self._staging_root)
 
     def _release_gone(self, held: dict[str, Tunnel], listed: set[str], now: float) -> None:
         """Record each held folder now gone from the staging: its tunnel holds that name no longer.
