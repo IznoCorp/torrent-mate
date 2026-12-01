@@ -574,9 +574,12 @@ class TunnelService:
     def keep_identity(self, actor: Actor, tunnel_id: TunnelId) -> RunAsked | None:
         """Send on a tunnel whose decision was dismissed: the automatic result kept, nothing scraped again.
 
-        A staged tunnel waiting on its identity passes its scrape and is asked on from the next rung.
-        A correction's tunnel (a filed medium's, O-11 A) ends, and the tunnel that filed the medium is
-        given its Plex check back. Any other tunnel is left as it is.
+        A staged tunnel waiting on its identity passes its scrape and is asked on from the next rung
+        when an earlier scrape left the engine's identity (``media_key``, its NFO in the folder). One the
+        engine never identified has nothing to keep: its scrape wrote no NFO, which the verify would
+        refuse, so it ends and its folder stays in the staging, set aside. A correction's tunnel (a
+        filed medium's, O-11 A) ends, and the tunnel that filed the medium is given its Plex check back.
+        Any other tunnel is left as it is.
 
         Args:
             actor: Who dismissed.
@@ -602,10 +605,11 @@ class TunnelService:
             )
             if not waits:
                 return None
-            if tunnel.filed_path is None:
+            answer: RunAsked | None = None
+            if tunnel.filed_path is None and tunnel.media_key is not None:
                 tunnel.pass_identity(int(now))
                 self._store.tunnels.save(tunnel)
-                answer: RunAsked | None = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
+                answer = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
             else:
                 for request in self._store.runs.open_for_tunnel(tunnel_id):
                     request.abandon(now)
@@ -613,6 +617,7 @@ class TunnelService:
                 tunnel.done(int(now))
                 self._store.tunnels.save(tunnel)
                 ended = tunnel
+            if tunnel.filed_path is not None:
                 filing = next(
                     (
                         other
@@ -621,7 +626,6 @@ class TunnelService:
                     ),
                     None,
                 )
-                answer = None
                 if filing is not None:
                     recheck_lifts = filing.block_reason
                     filing.recheck_plex(int(now))
@@ -631,7 +635,7 @@ class TunnelService:
         log.info(
             "app.tunnels.identity_kept",
             tunnel_id=tunnel_id,
-            correction_ended=ended is not None,
+            ended=ended is not None,
             plex_rechecked_by=None if rechecked is None else rechecked.id,
             account_id=actor.account_id,
         )

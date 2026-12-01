@@ -708,7 +708,8 @@ class DecisionService:
         the decision moves there and a new tunnel waits on it for the operator's choice, whose resolve
         scrapes the folder in place, then refreshes and checks Plex again; every tunnel that filed into
         that folder and is still on its rungs ends. A medium still staged keeps its tunnels from filing
-        the identity corrected: one past its scrape waits on it again (``identity_pending``).
+        the identity corrected: one past its scrape waits on it again (``identity_pending``). A medium
+        is staged while a tunnel still carries its folder, even when an older one filed from that path.
 
         The decision is written first; a tunnel that began to run between the checks and the moves
         gives the decision back as it stood.
@@ -733,8 +734,15 @@ class DecisionService:
         if row.status not in _REOPENABLE:
             raise DecisionNotSettled(row.id)
         tunnels = self._tunnels_of(row.staging_path)
-        filed = next((tunnel for tunnel in tunnels if tunnel.filed_path is not None), None)
-        held = [tunnel for tunnel in tunnels if tunnel.state not in _ENDED] if filed is None else []
+        # A tunnel still carrying the staged folder makes the medium a staged one, whatever older tunnel
+        # filed from that path before (a show's earlier episode, a film's previous release): the O-11 A
+        # branch is taken only once no tunnel carries the folder.
+        carriers = [tunnel for tunnel in tunnels if tunnel.carries_staged_folder]
+        filed = None if carriers else next((tunnel for tunnel in tunnels if tunnel.filed_path is not None), None)
+        if carriers:
+            held = carriers
+        else:
+            held = [tunnel for tunnel in tunnels if tunnel.state not in _ENDED] if filed is None else []
         filing = [] if filed is None else self._filing_into(filed)
         if any(runs(tunnel, self._store.runs.open_for_tunnel(tunnel.id)) for tunnel in [*held, *filing]):
             raise DecisionStarted(row.id)
@@ -771,9 +779,10 @@ class DecisionService:
     def dismiss(self, actor: Actor, decision_id: str) -> None:
         """Leave the folder as it is: the pending decision dismissed, the automatic result kept, nothing re-scraped.
 
-        A staged tunnel waiting on the decision passes its scrape and goes on with that result; a
-        correction's tunnel (a filed medium's) ends, and the tunnel that filed the medium is given its
-        Plex check back.
+        A staged tunnel waiting on the decision passes its scrape and goes on with that result when the
+        engine identified its medium before; one the engine never identified ends, its folder left in
+        the staging. A correction's tunnel (a filed medium's) ends, and the tunnel that filed the medium
+        is given its Plex check back.
 
         Args:
             actor: Who dismisses.

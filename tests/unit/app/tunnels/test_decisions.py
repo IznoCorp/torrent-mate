@@ -246,7 +246,15 @@ def _awaiting(store: AppStore, folder: Path, tunnel_id: str = "tunnel-1") -> Tun
     return tunnel
 
 
-def _filed(store: AppStore, staged: Path, library: Path, *, plex_block: BlockReason | None = None) -> Tunnel:
+def _filed(
+    store: AppStore,
+    staged: Path,
+    library: Path,
+    *,
+    plex_block: BlockReason | None = None,
+    tunnel_id: str = "filed-1",
+    info_hash: str = "b" * 40,
+) -> Tunnel:
     """Store a tunnel that filed its medium into the library, done, or blocked on its Plex check.
 
     Args:
@@ -254,15 +262,17 @@ def _filed(store: AppStore, staged: Path, library: Path, *, plex_block: BlockRea
         staged: The folder it held in the staging (its decision's folder).
         library: The library folder it filed into.
         plex_block: The Plex rung's block, if any; ``None`` for a tunnel done.
+        tunnel_id: Its id.
+        info_hash: Its torrent's hash (one per tunnel).
 
     Returns:
         The tunnel.
     """
     tunnel = Tunnel(
-        id=TunnelId("filed-1"),
+        id=TunnelId(tunnel_id),
         created_at=1000,
         updated_at=1000,
-        info_hash="b" * 40,
+        info_hash=info_hash,
         wanted_id=4,
         followed_id=7,
         media_key="movie:tmdb:27205",
@@ -920,19 +930,34 @@ class TestTheScrapeKernel:
 # ---------------------------------------------------------------------------
 
 
-def _past_scrape(store: AppStore, folder: Path, *, running: bool = False) -> Tunnel:
+def _past_scrape(
+    store: AppStore,
+    folder: Path,
+    *,
+    running: bool = False,
+    tunnel_id: str = "tunnel-1",
+    info_hash: str = "a" * 40,
+    created_at: int = 1000,
+) -> Tunnel:
     """Store a staged tunnel past its scrape: blocked ``library_full`` at its dispatch, or running it.
 
     Args:
         store: The store.
         folder: Its folder in the staging.
         running: Running its dispatch instead of blocked there.
+        tunnel_id: Its id.
+        info_hash: Its torrent's hash (one per tunnel).
+        created_at: When it was opened.
 
     Returns:
         The tunnel.
     """
     tunnel = Tunnel(
-        id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, info_hash="a" * 40, staging_path=str(folder)
+        id=TunnelId(tunnel_id),
+        created_at=created_at,
+        updated_at=created_at,
+        info_hash=info_hash,
+        staging_path=str(folder),
     )
     tunnel.advance(Rung.SCRAPE, 1100)
     tunnel.pass_rung(1150)
@@ -1179,7 +1204,9 @@ class TestADismissKeepsTheAutomaticResult:
 
         folder = staging / "001-MOVIES" / "Inception 2010"
         decision_id = _pending(db_path, folder)
-        _awaiting(store, folder)
+        identified = _awaiting(store, folder)
+        identified.media_key = "movie:tmdb:27205"  # a scrape passed before: the engine's identity is in the folder
+        store.tunnels.save(identified)
 
         service.dismiss(_SYSTEM, str(decision_id))
 
@@ -1205,6 +1232,29 @@ class TestADismissKeepsTheAutomaticResult:
         filing = _tunnel(store, "filed-1")
         assert (filing.state, filing.rung, filing.block_reason) == (TunnelState.QUEUED, Rung.PLEX, None)
         assert _requests(store, "filed-1") == [TunnelJob(TunnelAction.RESUME, TunnelId("filed-1"))]
+
+    def test_a_staged_tunnel_the_engine_never_identified_ends_and_its_folder_stays(
+        self, service: DecisionService, store: AppStore, db_path: Path, staging: Path
+    ) -> None:
+        """No identity to keep (no ``media_key``, no NFO): it never climbs to a verify that refuses it.
+
+        Its first scrape filed the decision and wrote nothing. The tunnel ends, nothing asked; the
+        folder stays in the staging, set aside, as « Laisser tel quel » says.
+        Killed by: passing the scrape whatever the identity (``pass_identity`` + RESUME).
+        """
+        folder = staging / "001-MOVIES" / "Inception 2010"
+        folder.mkdir(parents=True)
+        decision_id = _pending(db_path, folder)
+        _awaiting(store, folder)
+
+        service.dismiss(_SYSTEM, str(decision_id))
+
+        tunnel = _tunnel(store, "tunnel-1")
+        assert tunnel.state is TunnelState.DONE
+        assert tunnel.media_key is None
+        assert _requests(store, "tunnel-1") == []
+        assert folder.is_dir()
+        assert _row(db_path, decision_id)["status"] == "dismissed"
 
     def test_a_tunnel_that_runs_refuses_the_dismiss(
         self, service: DecisionService, store: AppStore, db_path: Path, staging: Path
@@ -1257,3 +1307,88 @@ def test_an_in_place_correction_refreshes_the_index_on_its_folder(
     _kernels(config).scrape(tunnel, library)
 
     assert refreshed == [("disk_a", [renamed, library])]
+
+
+class TestAReopenOfAFolderStagedAgain:
+    """Review r2 finding 1: a filed tunnel of the folder never makes a newer staged one a filed medium."""
+
+    def test_the_staged_episode_waits_on_the_choice_and_the_resolve_resumes_it(
+        self, service: DecisionService, store: AppStore, db_path: Path, staging: Path, tmp_path: Path
+    ) -> None:
+        """Episode 1 filed and done, episode 2 staged past its scrape: episode 2 is held, the decision stays staged.
+
+        Killed by: taking the O-11 A branch on any filed tunnel of the path (the staged carrier not
+        consulted).
+        """
+        folder = staging / "002-TVSHOWS" / "The Show"
+        library = tmp_path / "disk_a" / "tvshows" / "The Show"
+        decision_id = _pending(db_path, folder, kind="tvshow")
+        DecisionWriter(db_path).resolve(decision_id, "tvdb", 81189)
+        _filed(store, folder, library, tunnel_id="episode-1", info_hash="e" * 40)
+        _past_scrape(store, folder, tunnel_id="episode-2", info_hash="f" * 40, created_at=1500)
+
+        reopened = service.reopen(_SYSTEM, str(decision_id))
+
+        assert reopened.folder == str(folder)
+        assert _row(db_path, decision_id)["staging_path"] == str(folder)
+        assert store.tunnels.get(TunnelId("opened-1")) is None  # the filed episode is not corrected
+        held = _tunnel(store, "episode-2")
+        assert (held.state, held.rung, held.block_reason) == (
+            TunnelState.BLOCKED,
+            Rung.SCRAPE,
+            BlockReason.IDENTITY_PENDING,
+        )
+
+        service.resolve(_SYSTEM, str(decision_id), "tvdb", 99999)
+
+        resumed = _tunnel(store, "episode-2")
+        assert (resumed.state, resumed.rung) == (TunnelState.QUEUED, Rung.SCRAPE)
+        assert _requests(store, "episode-2") == [TunnelJob(TunnelAction.RESUME, TunnelId("episode-2"))]
+        assert _tunnel(store, "episode-1").state is TunnelState.DONE
+
+
+class TestAReopenMovesEveryTunnelOfTheFolder:
+    """Review r2 finding 3: « Corriger » acts on each tunnel of the folder, as resolve and unresolve do."""
+
+    def test_every_tunnel_that_filed_into_the_library_folder_ends(
+        self, service: DecisionService, store: AppStore, db_path: Path, staging: Path, tmp_path: Path
+    ) -> None:
+        """Two episodes filed into one show folder, both blocked on Plex: the correction ends both.
+
+        Killed by: ``also_ending`` emptied (only the tunnel the correction starts from ends).
+        """
+        folder = staging / "002-TVSHOWS" / "The Show"
+        library = tmp_path / "disk_a" / "tvshows" / "The Show"
+        decision_id = _pending(db_path, folder, kind="tvshow")
+        DecisionWriter(db_path).resolve(decision_id, "tvdb", 81189)
+        for tunnel_id, info_hash in (("filed-1", "e" * 40), ("filed-2", "f" * 40)):
+            _filed(store, folder, library, plex_block=BlockReason.PLEX_MATCH, tunnel_id=tunnel_id, info_hash=info_hash)
+
+        service.reopen(_SYSTEM, str(decision_id))
+
+        for tunnel_id in ("filed-1", "filed-2"):
+            assert _tunnel(store, tunnel_id).state is TunnelState.DONE, tunnel_id
+        assert _tunnel(store, "opened-1").block_reason is BlockReason.IDENTITY_PENDING
+
+    def test_every_staged_tunnel_past_its_scrape_is_held(
+        self, service: DecisionService, store: AppStore, db_path: Path, staging: Path
+    ) -> None:
+        """Two episodes staged past their scrape on one show folder: both wait on the corrected identity.
+
+        Killed by: holding only the first tunnel of the folder.
+        """
+        folder = staging / "002-TVSHOWS" / "The Show"
+        decision_id = _pending(db_path, folder, kind="tvshow")
+        DecisionWriter(db_path).resolve(decision_id, "tvdb", 81189)
+        _past_scrape(store, folder, tunnel_id="episode-1", info_hash="e" * 40, created_at=1000)
+        _past_scrape(store, folder, tunnel_id="episode-2", info_hash="f" * 40, created_at=1500)
+
+        service.reopen(_SYSTEM, str(decision_id))
+
+        for tunnel_id in ("episode-1", "episode-2"):
+            held = _tunnel(store, tunnel_id)
+            assert (held.state, held.rung, held.block_reason) == (
+                TunnelState.BLOCKED,
+                Rung.SCRAPE,
+                BlockReason.IDENTITY_PENDING,
+            ), tunnel_id
