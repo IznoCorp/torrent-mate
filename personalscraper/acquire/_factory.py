@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.acquire.context import AcquireContext
 from personalscraper.acquire.delete_authority import build_delete_authority
+from personalscraper.acquire.standing import RatioStanding, tracker_economies
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.tracker._factory import build_tracker_registry
 from personalscraper.core.ownership import NullOwnershipChecker
@@ -20,6 +21,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire.domain import WantedItem
+    from personalscraper.acquire.service import AcquisitionService
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.api.transport._policy import CircuitPolicy
@@ -32,13 +34,13 @@ logger = get_logger(__name__)
 
 
 def build_acquire_context(
-    config: "Config",
-    settings: "Settings",
+    config: Config,
+    settings: Settings,
     *,
-    event_bus: "EventBus",
-    cb_policy: "CircuitPolicy",
-    torrent_client: "QBitClient | TransmissionClient | None" = None,
-    ownership: "OwnershipChecker | None" = None,
+    event_bus: EventBus,
+    cb_policy: CircuitPolicy,
+    torrent_client: QBitClient | TransmissionClient | None = None,
+    ownership: OwnershipChecker | None = None,
 ) -> AcquireContext:
     """Build the AcquireContext at the composition-root boundary.
 
@@ -75,7 +77,7 @@ def build_acquire_context(
         ownership: Pre-built :class:`OwnershipChecker` port implementation
             (RP6), or ``None``. Typed on the CORE port — the concrete
             ``IndexerOwnershipChecker`` (which reads ``library.db``) is built at
-            the TRUE composition root (``cli_helpers._build_app_context``) and
+            the TRUE composition root (``app.composition.build_app_context``) and
             injected here, so ``acquire/`` never imports ``indexer/`` (the
             layering boundary holds). ``None`` falls back to
             :class:`NullOwnershipChecker` (always ``False``), the safe default
@@ -107,9 +109,7 @@ def build_acquire_context(
     # declare an explicit `economy` block participate; activation-only trackers
     # (economy is None) are intentionally absent, so record_dispatch records an
     # honest tracker-unresolved MISS for their torrents.
-    economy = {
-        name: provider.economy for name, provider in config.tracker.providers.items() if provider.economy is not None
-    }
+    economy = tracker_economies(config.tracker.providers)
     # Stateless — fail-open when store is None, costs nothing at boot. The
     # torrent_client (read-only here) and economy feed record_dispatch's
     # basename+size correlation + tracker resolution.
@@ -117,7 +117,17 @@ def build_acquire_context(
         store=store,
         torrent_client=torrent_client,
         economy=economy,
+        scope=config.torrent.active_scope(),
     )
+
+    # Ratio standing of a tracker (K3): the ``ratio_state`` row read against the tracker's
+    # economy. Built per call so ``store.ratio`` is not opened at boot. The ``grab --dry-run``
+    # preview builds the same ``RatioStanding`` over the same ``tracker_economies`` (F4: its Top
+    # is the real run's); a call is made only when a ranking criterion names
+    # ``tracker_ratio_state``, and every standing reads None until K5 writes a ratio.
+    def _tracker_ratio_state(tracker: str) -> str | None:
+        return RatioStanding(store.ratio, economy).of(tracker)
+
     # GrabCore is the single grab handle (orchestrator + service). It is built
     # ONLY here — the only frame holding registry + config.ranking +
     # torrent_client + event_bus + store together. It is None when there is no
@@ -187,6 +197,9 @@ def build_acquire_context(
             original_title_resolver=_original_title_resolver,
             episode_count_resolver=_episode_count_resolver,
             bandwidth=config.acquire.bandwidth,
+            scope=config.torrent.active_scope(),
+            sandbox_categories=config.torrent.active_sandbox_categories(),
+            tracker_ratio_state_resolver=_tracker_ratio_state,
         )
         service = AcquisitionService(
             store=store,
@@ -251,4 +264,94 @@ def build_acquire_context(
     )
 
 
-__all__ = ["build_acquire_context"]
+def build_search_service(
+    acquire: AcquireContext,
+    config: Config,
+    event_bus: EventBus,
+) -> AcquisitionService:
+    """Build orchestrator + service inline for the search pass.
+
+    ``acquire/_factory.py`` builds ``GrabCore`` (orchestrator + service) only when
+    a torrent client is present, and the search boundary deliberately has none —
+    so ``acquire.grab`` is always ``None`` here.  The orchestrator's
+    :meth:`~personalscraper.acquire.orchestrator.GrabOrchestrator.search` is a pure
+    search → filter → rank chain that never touches ``self._torrent_client``, so
+    this helper constructs the pair directly with ``torrent_client=None``.
+
+    Args:
+        acquire: The live ``AcquireContext`` (store + tracker_registry).
+        config: Typed JSON5 configuration.
+        event_bus: In-process event bus.
+
+    Returns:
+        A ready ``AcquisitionService`` wired for the search pass.
+    """
+    from personalscraper.acquire.orchestrator import GrabOrchestrator  # noqa: PLC0415
+    from personalscraper.acquire.service import AcquisitionService  # noqa: PLC0415
+
+    store = acquire.store
+    assert store is not None  # caller already checked
+
+    # Follow D3 title resolver: same pattern as the factory — resolves the
+    # followed-series title so tracker queries are "{title} SxxEyy", not a bare ID.
+    def _title_resolver(item: WantedItem) -> str | None:
+        if item.followed_id is None:
+            return None
+        row = store.follow.get(item.followed_id)
+        return row.title if row is not None else None
+
+    # #28 (review HIGH) — the search pass MUST resolve the year too, or its movie
+    # availability verdict counts the WRONG « Wicker* » film (query yearless +
+    # filter_to_movie year-disabled) while the grab pass, correctly year-wired,
+    # disagrees. Both feed the same _search_chain, so the wiring must match.
+    def _year_resolver(item: WantedItem) -> int | None:
+        if item.followed_id is None:
+            return None
+        row = store.follow.get(item.followed_id)
+        return row.year if row is not None else None
+
+    # Season-pack coverage resolver (review F4) — same wiring as the factory,
+    # so the search pass verdict and the grab never diverge on what counts as
+    # « the season ».
+    def _episode_count_resolver(item: WantedItem) -> int | None:
+        if item.followed_id is None or item.season is None:
+            return None
+        aired = store.aired.list_for_followed(item.followed_id)
+        return len([r for r in aired if r.season == item.season]) or None
+
+    # Original-title resolver (#435) — same wiring as the factory, so the
+    # search pass verdict and the grab never diverge on which releases count
+    # as « the movie » (a cross-language release must not read as available
+    # to one pass and all_filtered to the other).
+    def _original_title_resolver(item: WantedItem) -> str | None:
+        if item.followed_id is None:
+            return None
+        row = store.follow.get(item.followed_id)
+        return row.original_title if row is not None else None
+
+    # Ratio standing of a tracker (K3 P10) — same RatioStanding over the same single-source
+    # tracker_economies as the factory and ``grab --dry-run``: the search pass records its top
+    # release as the item's ``best``, so it must rank by the standing the grab ranks by.
+    standing = RatioStanding(store.ratio, tracker_economies(config.tracker.providers))
+
+    orchestrator = GrabOrchestrator(
+        tracker_registry=acquire.tracker_registry,
+        torrent_client=None,  # the search pass adds nothing
+        event_bus=event_bus,
+        ranking=config.ranking,
+        title_resolver=_title_resolver,
+        year_resolver=_year_resolver,
+        original_title_resolver=_original_title_resolver,
+        episode_count_resolver=_episode_count_resolver,
+        bandwidth=config.acquire.bandwidth,
+        tracker_ratio_state_resolver=standing.of,
+    )
+    return AcquisitionService(
+        store=store,
+        orchestrator=orchestrator,
+        event_bus=event_bus,
+        config=config,
+    )
+
+
+__all__ = ["build_acquire_context", "build_search_service"]

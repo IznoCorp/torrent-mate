@@ -11,15 +11,16 @@ Concurrency model (CORRECTED — see DESIGN §6.3):
     an explicit ``BEGIN IMMEDIATE`` on every write (:func:`_write_tx`) +
     ``busy_timeout=5000`` (in the canonical PRAGMA set).  This is exactly the
     model used by the indexer outbox publisher and the Phase-5 lock-free seed-
-    obligation writer.  The store does **NOT** hold a lifetime ``FileLock``.
+    obligation writer.  The store does **NOT** hold a lifetime flock.
 
-    The core ``db_lock`` (FileLock) is taken **only briefly** around
+    The core ``db_lock`` (flock) is taken **only briefly** around
     open + migrate (idempotent ``apply_migrations`` — a no-op once the schema is
     current), then released immediately.  It is a **strict leaf**: never held
     across an FS operation or a qBit/Transmission HTTP call, never acquired with
-    ``timeout=0``, never held for the store's lifetime.  Total lock order
-    (``pipeline.lock > indexer_lock > acquire.db.lock``) is unchanged; the
-    ``acquire.db.lock`` is now only the brief migration lock.
+    ``timeout=0``, never held for the store's lifetime.  The total lock order is
+    ``pipeline.lock > indexer_lock > acquire.db.lock > app.db.lock`` (``app.db.lock`` is a
+    leaf, see ``app/store/store.py``); the ``acquire.db.lock`` is now only the
+    brief migration lock.
 
     **Reads are lock-free** (WAL).  No lock anywhere on the read path — this is
     a hard requirement of the Phase-4/5 fail-open delete-permit reader, which
@@ -55,24 +56,30 @@ event names ``acquire.store.*``.  Imports: ``core/``, ``conf/`` + stdlib only.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from personalscraper.acquire._aired_store import _AiredSubStore  # noqa: PLC0415
-from personalscraper.acquire._cross_seed_store import _CrossSeedSubStore  # noqa: PLC0415
-from personalscraper.acquire._download_marks import DownloadMarksStore  # noqa: PLC0415
-from personalscraper.acquire._provenance_store import _ProvenanceSubStore  # noqa: PLC0415
+from personalscraper.acquire._aired_store import _AiredSubStore
+from personalscraper.acquire._candidate_store import _CandidateSubStore
+from personalscraper.acquire._cross_seed_store import _CrossSeedSubStore
+from personalscraper.acquire._download_marks import DownloadMarksStore
+from personalscraper.acquire._provenance_store import _ProvenanceSubStore
+from personalscraper.acquire._requester_store import _RequesterSubStore
 from personalscraper.acquire._store_rows import (
     _media_ref_to_json,
     _row_to_followed,
     _row_to_ratio,
     _row_to_seed,
 )
-from personalscraper.acquire._wanted_store import _WantedSubStore  # noqa: PLC0415
-from personalscraper.acquire._watch_store import _WatchSubStore  # noqa: PLC0415
+from personalscraper.acquire._suggestion_store import _SuggestionSubStore
+from personalscraper.acquire._wanted_store import _WantedSubStore
+from personalscraper.acquire._watch_store import _WatchSubStore
 from personalscraper.acquire.domain import (
+    OPEN_WANTED_STATUSES,
+    FollowCard,
     FollowedSeries,
+    FollowKind,
     RatioState,
     SeedObligation,
 )
@@ -113,6 +120,10 @@ _OPEN_DB_ERROR_FACTORIES = OpenDbErrorFactories(corrupt=AcquireCorruptError)
 # ---------------------------------------------------------------------------
 
 
+#: The savepoint a write joining an open transaction runs under (SQLite stacks equal names).
+_NESTED_WRITE = "acquire_nested_write"
+
+
 @contextmanager
 def _write_tx(conn: sqlite3.Connection) -> Generator[None, None, None]:
     """Run a write transaction with explicit BEGIN IMMEDIATE / COMMIT / ROLLBACK.
@@ -121,6 +132,11 @@ def _write_tx(conn: sqlite3.Connection) -> Generator[None, None, None]:
     an explicit ``BEGIN IMMEDIATE`` is required to take the writer lock for the
     duration of the mutation.  On any exception the transaction is rolled back
     and the exception re-raised.
+
+    Inside a transaction already open on the connection (a unit of work,
+    :meth:`ConcreteAcquireStore.transaction`), the write JOINS it as a savepoint:
+    its own failure undoes only its statements, and nothing commits before the
+    outer transaction does.
 
     Args:
         conn: The shared :class:`sqlite3.Connection` to ``acquire.db``.
@@ -132,6 +148,16 @@ def _write_tx(conn: sqlite3.Connection) -> Generator[None, None, None]:
     Raises:
         Exception: Whatever the wrapped write raises (after rollback).
     """
+    if conn.in_transaction:
+        conn.execute(f"SAVEPOINT {_NESTED_WRITE}")
+        try:
+            yield
+        except BaseException:
+            conn.execute(f"ROLLBACK TO {_NESTED_WRITE}")
+            conn.execute(f"RELEASE {_NESTED_WRITE}")
+            raise
+        conn.execute(f"RELEASE {_NESTED_WRITE}")
+        return
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield
@@ -140,6 +166,132 @@ def _write_tx(conn: sqlite3.Connection) -> Generator[None, None, None]:
         raise
     else:
         conn.execute("COMMIT")
+
+
+# ---------------------------------------------------------------------------
+# Follow identity: the ids a follow learns, and the duplicates it reports
+# ---------------------------------------------------------------------------
+
+
+def _learned[T: (int, str)](held: T | None, offered: T | None, held_elsewhere: set[T | None]) -> T | None:
+    """Return one provider slot of a follow after an add offered it an id.
+
+    Args:
+        held: The id the follow holds in this slot, or ``None``.
+        offered: The id the add carries in this slot, or ``None``.
+        held_elsewhere: The ids the other rows of the same medium hold in this slot.
+
+    Returns:
+        *held* when the follow holds an id (never overwritten), when nothing is offered,
+        or when another row already holds the offered id; else the offered id.
+    """
+    if held is not None or offered is None or offered in held_elsewhere:
+        return held
+    return offered
+
+
+def _widened_ref(held: MediaRef, offered: MediaRef, others: list[MediaRef]) -> MediaRef | None:
+    """Return *held* widened with the ids of *offered* it lacks, or ``None`` when it learns none.
+
+    The separation of ids: a slot the follow fills is never overwritten, and an id that
+    another row of the same medium and kind (*others*, a duplicate) already holds is not
+    copied: a duplicate already shares an id with the follow, so copying its other ids can
+    make the two rows the same whole JSON, which ``ux_followed_media_ref`` refuses. Every
+    id learned is held by no duplicate; a row of the other kind is checked by the caller
+    before the write.
+
+    Args:
+        held: The ids of the row merged into.
+        offered: The ids of the follow being added.
+        others: The ids of the other rows of its kind holding one of *offered*'s ids.
+
+    Returns:
+        The widened ref, or ``None`` when *held* already says all it can learn.
+    """
+    widened = MediaRef(
+        tvdb_id=_learned(held.tvdb_id, offered.tvdb_id, {other.tvdb_id for other in others}),
+        tmdb_id=_learned(held.tmdb_id, offered.tmdb_id, {other.tmdb_id for other in others}),
+        imdb_id=_learned(held.imdb_id, offered.imdb_id, {other.imdb_id for other in others}),
+    )
+    return None if widened == held else widened
+
+
+def _log_duplicate_id(media_ref: MediaRef, rowids: list[int | None]) -> None:
+    """Report that two or more follow rows hold one of *media_ref*'s ids.
+
+    The rows are a medium written twice: before ``add`` merged learned ids, or as a film
+    and a show sharing an IMDb id, which ``add`` keeps apart (``acquire.follow.kind_conflict``).
+    A lookup given neither a kind nor a TVDB id matches a TMDB id in both kinds, so it may
+    also gather a film and a show that only share that number. They are reported, never
+    folded here: they are measured first, and what becomes of them is the operator's
+    decision. ``acquisition-follow-duplicates`` lists the shared ids.
+
+    Args:
+        media_ref: The ids looked up.
+        rowids: The rows holding them, in the lookup's order.
+    """
+    log.warning(
+        "acquire.follow.duplicate_id",
+        tvdb_id=media_ref.tvdb_id,
+        tmdb_id=media_ref.tmdb_id,
+        imdb_id=media_ref.imdb_id,
+        rowids=rowids,
+    )
+
+
+def _log_id_conflicts(target: FollowedSeries, offered: MediaRef) -> None:
+    """Report each slot where the row merged into holds another id than the one offered.
+
+    The held id is kept (never overwritten); the offered one is not written. Two media
+    sharing one id, or a TVDB/TMDB mapping that changed, would otherwise vanish in silence.
+
+    Args:
+        target: The row merged into.
+        offered: The ids of the follow being added.
+    """
+    held = target.media_ref
+    for provider, held_id, offered_id in (
+        ("tvdb", held.tvdb_id, offered.tvdb_id),
+        ("tmdb", held.tmdb_id, offered.tmdb_id),
+        ("imdb", held.imdb_id, offered.imdb_id),
+    ):
+        if held_id is not None and offered_id is not None and held_id != offered_id:
+            log.warning(
+                "acquire.follow.id_conflict",
+                rowid=target.id,
+                provider=provider,
+                held=held_id,
+                offered=offered_id,
+            )
+
+
+def _log_kind_conflict(rowid: int | None, held_kind: str, offered_kind: FollowKind) -> None:
+    """Report a row of another kind in the way of the follow being added.
+
+    Two ways. IMDb numbers films and shows together, so the follow's IMDb id may find a
+    row of the other kind: an add never merges into it, which would rewrite a film as a
+    show, and goes on within its own kind. Or the row holds exactly the ids the follow's
+    row would learn: the unique index admits one row per JSON, so they stay unlearned.
+    One case still takes the row over: when no row of the follow's kind is found and the
+    row holds the follow's very ids, the insert's ``ON CONFLICT`` backstop gives it the
+    offered kind, as before this merge existed.
+
+    Args:
+        rowid: The row of the other kind.
+        held_kind: Its kind.
+        offered_kind: The kind of the follow being added.
+    """
+    log.warning(
+        "acquire.follow.kind_conflict",
+        rowid=rowid,
+        held_kind=held_kind,
+        offered_kind=offered_kind,
+    )
+
+
+#: Lookups one :meth:`_FollowSubStore.find_all_by_refs` statement carries: five bound values each,
+#: so a chunk stays far under SQLite's variable limit whatever the build's default.
+_LOOKUP_CHUNK = 100
 
 
 # ---------------------------------------------------------------------------
@@ -159,31 +311,53 @@ class _FollowSubStore:
         self._conn = conn
 
     def add(self, series: FollowedSeries) -> int:
-        """Insert a :class:`FollowedSeries` row (idempotent) and return its rowid.
+        """Persist a :class:`FollowedSeries` on the row of its medium and return that rowid.
 
-        The ``ux_followed_media_ref`` UNIQUE index (migration 004) makes
-        ``media_ref_json`` the natural key.  A second add of the same provider-ID
-        tuple therefore does not insert a duplicate: it hits
-        ``ON CONFLICT(media_ref_json)`` and reactivates the existing row
-        (``active=1``) while refreshing its ``title`` from the new payload.  The
-        surviving rowid is read back via ``RETURNING id`` — ``cur.lastrowid`` is
-        unreliable on the DO-UPDATE (conflict) path, whereas ``RETURNING`` yields
-        the affected row's id for both the INSERT and the UPDATE branch.
+        The medium is looked up first by any of its provider ids, within its kind
+        (:meth:`find_all_by_ref`). An add never merges into a row of another kind,
+        which its IMDb id may find (IMDb numbers both kinds together): such a row is
+        logged as ``acquire.follow.kind_conflict`` and the add goes on within its own
+        kind. The first row of its kind found is the follow: the ids it lacks are
+        merged into its ``media_ref_json`` (widened, never narrowed, a held id never
+        overwritten, a clash logged as ``acquire.follow.id_conflict``) and it is
+        reactivated and refreshed exactly as the
+        ``ON CONFLICT`` path below does. Both paths also make the row a standing follow
+        (``scope = 'follow'``, ``removed_at`` cleared): adding a medium a one-off request
+        or a removed row holds is how it becomes a follow, on the same row. So the same show stored ``{tvdb: X}`` and
+        later followed from its TMDB card as ``{tvdb: X, tmdb: Y}`` stays ONE row,
+        which the whole-JSON ``ux_followed_media_ref`` index (migration 004) never
+        caught. Two or more rows of its kind found are a duplicate written before this
+        merge existed: the first is the follow, the duplicate is logged, and it learns
+        only the ids no other row of its kind holds (copying one can make the two rows'
+        JSON equal, which the unique index refuses; a row of the other kind is checked
+        for that too, a ``kind_conflict`` when it holds them all); nothing is folded.
 
-        This closes the race the old plain-INSERT + app-level ``find_by_ref``
-        dedup left open (two concurrent adds of the same ref could both insert):
-        the second concurrent ``BEGIN IMMEDIATE`` serialises behind the first and
-        then hits the conflict path — exactly one active row, no
-        ``IntegrityError`` leaks to the caller.
+        No row of its kind found inserts, as before: ``ON CONFLICT(media_ref_json)``
+        stays the backstop and ``RETURNING id`` reads the surviving rowid on both
+        branches (``cur.lastrowid`` is unreliable on the DO-UPDATE path). A row of the
+        other kind holding the very same JSON (a film once followed as a show) leaves
+        the unique index no room for a second row: it is reactivated and takes the new
+        kind, as before, its ``kind_conflict`` logged first when its IMDb id found it.
+
+        The lookup and the write share one ``BEGIN IMMEDIATE``: a second
+        concurrent add serialises behind the first, then finds its row and merges
+        into it — one row, no ``IntegrityError`` leaking to the caller.
 
         Args:
             series: The :class:`FollowedSeries` to persist.
 
         Returns:
-            The rowid of the surviving row (freshly inserted, or the reactivated
-            pre-existing row on a duplicate ``media_ref_json``).
+            The rowid of the row holding the follow (the found row, or the freshly
+            inserted one).
         """
         with _write_tx(self._conn):
+            found = self.find_all_by_ref(series.media_ref, kind=series.kind)
+            for follow in found:
+                if follow.kind != series.kind:
+                    _log_kind_conflict(follow.id, follow.kind, series.kind)
+            target = next((follow for follow in found if follow.kind == series.kind), None)
+            if target is not None:
+                return self._merge_into(target, found, series)
             row = self._conn.execute(
                 """
                 INSERT INTO followed_series
@@ -193,6 +367,10 @@ class _FollowSubStore:
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(media_ref_json) DO UPDATE SET
                   active = 1,
+                  -- Adding a medium makes it a standing follow, whatever the row was: a
+                  -- one-off request or a removed row comes back as the follow asked for.
+                  scope = 'follow',
+                  removed_at = NULL,
                   title = excluded.title,
                   kind = excluded.kind,
                   -- Re-following an owned film to replace it must carry the
@@ -216,8 +394,70 @@ class _FollowSubStore:
                     series.original_title,
                 ),
             ).fetchone()
-        assert row is not None  # noqa: S101 — RETURNING always yields the affected row
+        assert row is not None  # RETURNING always yields the affected row
         return int(row[0])
+
+    def _merge_into(self, target: FollowedSeries, found: list[FollowedSeries], series: FollowedSeries) -> int:
+        """Merge *series* into *target*, the first row of its kind found (inside :meth:`add`'s transaction).
+
+        The row keeps its kind: *target* is of the series' kind, so the merge never
+        rewrites a film as a show. Only the other rows of that kind are its duplicates:
+        a row of the other kind numbers its TVDB and TMDB ids apart, so it neither counts
+        as one nor keeps *target* from learning an id (the exact-JSON check below still
+        guards the unique index).
+
+        Args:
+            target: The row merged into, of the series' kind.
+            found: Every row holding one of the series' ids, in the lookup's order,
+                *target* among them.
+            series: The follow being added.
+
+        Returns:
+            The rowid of the row merged into.
+        """
+        same_kind = [follow for follow in found if follow.kind == target.kind]
+        others = [follow for follow in same_kind if follow is not target]
+        assert target.id is not None  # read from the table, so it carries its rowid
+        if others:
+            _log_duplicate_id(series.media_ref, [follow.id for follow in same_kind])
+        _log_id_conflicts(target, series.media_ref)
+        widened = _widened_ref(target.media_ref, series.media_ref, [other.media_ref for other in others])
+        widened_json = _media_ref_to_json(widened) if widened is not None else None
+        if widened_json is not None:
+            # A row of the other kind is never among `others`, yet it may hold exactly the
+            # widened ids: the whole-JSON unique index would refuse the write. Only such a
+            # row can: one of the target's kind holding them holds an offered id, so it was
+            # found, and an id it holds is never learned.
+            clash = self._conn.execute(
+                "SELECT id, kind FROM followed_series WHERE media_ref_json = ? AND id != ?",
+                (widened_json, target.id),
+            ).fetchone()
+            if clash is not None:
+                if int(clash[0]) not in {follow.id for follow in found}:  # else logged by `add`
+                    _log_kind_conflict(int(clash[0]), str(clash[1]), series.kind)
+                widened_json = None
+        self._conn.execute(
+            """
+            UPDATE followed_series SET
+              -- NULL keeps the stored JSON byte for byte when no id was learned.
+              media_ref_json = COALESCE(?, media_ref_json),
+              active = 1,
+              scope = 'follow',
+              removed_at = NULL,
+              title = ?,
+              replace_owned = MAX(replace_owned, ?),
+              original_title = COALESCE(?, original_title)
+            WHERE id = ?
+            """,
+            (
+                widened_json,
+                series.title,
+                1 if series.replace_owned else 0,
+                series.original_title,
+                target.id,
+            ),
+        )
+        return target.id
 
     def get(self, followed_id: int) -> FollowedSeries | None:
         """Return the :class:`FollowedSeries` for *followed_id*, or ``None``.
@@ -233,96 +473,208 @@ class _FollowSubStore:
             """
             SELECT id, media_ref_json, title, active,
                    quality_profile_json, cadence_json, added_at, kind, year, replace_owned,
-                   original_title
+                   original_title, scope, removed_at
             FROM followed_series WHERE id = ?
             """,
             (followed_id,),
         ).fetchone()
         return _row_to_followed(row) if row is not None else None
 
-    def find_by_ref(self, media_ref: MediaRef) -> FollowedSeries | None:
-        """Return the :class:`FollowedSeries` keyed on *media_ref*, or ``None``.
+    def find_all_by_ref(self, media_ref: MediaRef, *, kind: FollowKind | None = None) -> list[FollowedSeries]:
+        """Return every row holding one of *media_ref*'s provider ids, by the id it matches.
 
-        Matches on the **primary available provider ID** (tvdb > tmdb > imdb),
-        using ``json_extract`` on the ``media_ref_json`` column.  This ensures
-        that a lookup with ``tvdb_id`` X matches any stored row whose
-        ``tvdb_id`` is X, regardless of the other IDs present — and likewise
-        for ``tmdb_id`` or ``imdb_id`` when the higher-priority key is absent.
+        Each id the ref carries is tried by ``json_extract`` on ``media_ref_json``, active
+        and inactive rows alike: a lookup ``{tvdb: A, tmdb: Y}`` finds a row stored
+        ``{tmdb: Y}`` though its TVDB id misses. Rows matched by the TVDB id come first,
+        then the TMDB id, then the IMDb id, each oldest first: the first row is the one
+        the lookup by the first id present always answered, and the fall-through only
+        speaks when that lookup found nothing.
 
-        Used by the follow CLI to enforce the idempotent-add / reactivate logic.
+        TVDB and TMDB number films and shows apart, so their ids match only rows of the
+        medium's kind. With *kind* ``None``, a ref holding a TVDB id is taken for a show
+        (TVDB is the shows' provider) for its TVDB and TMDB ids alike: a film row holding
+        a TVDB id is found by a lookup given ``kind="movie"``. A ref holding none matches
+        a TMDB id whatever the row's kind, as the lookup always did. IMDb
+        numbers both kinds together: its id matches across kinds. An id the ref does not
+        carry is bound as ``NULL``, and ``= NULL`` matches nothing.
+
+        Args:
+            media_ref: The provider ids to look up.
+            kind: The medium's kind, when the caller knows it.
+
+        Returns:
+            The matching rows (``id`` populated); empty when none holds any of the ids. Two
+            or more rows are one medium written twice (a duplicate).
+        """
+        numbered_kind = kind if kind is not None else ("show" if media_ref.tvdb_id is not None else None)
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            """
+            SELECT * FROM (
+                SELECT id, media_ref_json, title, active,
+                       quality_profile_json, cadence_json, added_at, kind, replace_owned,
+                       original_title, scope, removed_at,
+                       CASE
+                         WHEN json_extract(media_ref_json, '$.tvdb_id') = :tvdb
+                              AND (:kind IS NULL OR kind = :kind) THEN 0
+                         WHEN json_extract(media_ref_json, '$.tmdb_id') = :tmdb
+                              AND (:kind IS NULL OR kind = :kind) THEN 1
+                         WHEN json_extract(media_ref_json, '$.imdb_id') = :imdb THEN 2
+                       END AS match_rank
+                FROM followed_series
+            )
+            WHERE match_rank IS NOT NULL
+            ORDER BY match_rank, id
+            """,
+            {
+                "tvdb": media_ref.tvdb_id,
+                "tmdb": media_ref.tmdb_id,
+                "imdb": media_ref.imdb_id,
+                "kind": numbered_kind,
+            },
+        ).fetchall()
+        return [_row_to_followed(r) for r in rows]
+
+    def find_all_by_refs(self, lookups: Sequence[tuple[MediaRef, FollowKind | None]]) -> list[list[FollowedSeries]]:
+        """Answer many :meth:`find_all_by_ref` lookups with one query per :data:`_LOOKUP_CHUNK`.
+
+        A page of search results is flagged ``followed`` from this: a query per result is the
+        cost it replaces. Each lookup gets what the single lookup gives it, by the same rule
+        (TVDB, then TMDB, then IMDb matches, each oldest first; the kind restricting the TVDB
+        and TMDB ids), in its own slot, so the answer lines up with the ask.
+
+        Args:
+            lookups: ``(media_ref, kind)`` pairs, as :meth:`find_all_by_ref` takes them.
+
+        Returns:
+            One list of rows per lookup, in the order asked; ``[]`` for a medium no row holds.
+        """
+        answers: list[list[FollowedSeries]] = []
+        for start in range(0, len(lookups), _LOOKUP_CHUNK):
+            answers.extend(self._find_chunk(lookups[start : start + _LOOKUP_CHUNK]))
+        return answers
+
+    def _find_chunk(self, lookups: Sequence[tuple[MediaRef, FollowKind | None]]) -> list[list[FollowedSeries]]:
+        """Answer one chunk of lookups with a single statement.
+
+        Args:
+            lookups: At most :data:`_LOOKUP_CHUNK` ``(media_ref, kind)`` pairs.
+
+        Returns:
+            One list of rows per lookup, in the order asked.
+        """
+        answers: list[list[FollowedSeries]] = [[] for _ in lookups]
+        if not lookups:
+            return answers
+        values: list[object] = []
+        for number, (media_ref, kind) in enumerate(lookups):
+            numbered_kind = kind if kind is not None else ("show" if media_ref.tvdb_id is not None else None)
+            values.extend((number, media_ref.tvdb_id, media_ref.tmdb_id, media_ref.imdb_id, numbered_kind))
+        placeholders = ", ".join("(?, ?, ?, ?, ?)" for _ in lookups)
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            f"""
+            WITH asked(n, tvdb, tmdb, imdb, kind) AS (VALUES {placeholders})
+            SELECT * FROM (
+                SELECT asked.n AS n, f.id, f.media_ref_json, f.title, f.active,
+                       f.quality_profile_json, f.cadence_json, f.added_at, f.kind, f.replace_owned,
+                       f.original_title, f.scope, f.removed_at,
+                       CASE
+                         WHEN json_extract(f.media_ref_json, '$.tvdb_id') = asked.tvdb
+                              AND (asked.kind IS NULL OR f.kind = asked.kind) THEN 0
+                         WHEN json_extract(f.media_ref_json, '$.tmdb_id') = asked.tmdb
+                              AND (asked.kind IS NULL OR f.kind = asked.kind) THEN 1
+                         WHEN json_extract(f.media_ref_json, '$.imdb_id') = asked.imdb THEN 2
+                       END AS match_rank
+                FROM asked CROSS JOIN followed_series AS f
+            )
+            WHERE match_rank IS NOT NULL
+            ORDER BY n, match_rank, id
+            """,  # noqa: S608 — only the placeholder groups are interpolated; every value is bound
+            values,
+        ).fetchall()
+        for row in rows:
+            answers[row["n"]].append(_row_to_followed(row))
+        return answers
+
+    def find_by_ref(self, media_ref: MediaRef, *, kind: FollowKind | None = None) -> FollowedSeries | None:
+        """Return the follow of *media_ref*'s medium, or ``None``.
+
+        The first row :meth:`find_all_by_ref` finds: the oldest row matched by the
+        highest-priority id. Two or more rows are a duplicate, logged as
+        ``acquire.follow.duplicate_id`` (the ids and the rowids). Used by the follow
+        CLI and v0's create route to enforce the idempotent-add / reactivate logic.
 
         Args:
             media_ref: Provider-ID key to look up.
+            kind: The medium's kind, when the caller knows it (see
+                :meth:`find_all_by_ref`).
 
         Returns:
             The :class:`FollowedSeries` (with ``id`` populated) if found, else
             ``None``.
         """
-        self._conn.row_factory = sqlite3.Row
-        if media_ref.tvdb_id is not None:
-            row = self._conn.execute(
-                """
-                SELECT id, media_ref_json, title, active,
-                       quality_profile_json, cadence_json, added_at, kind, replace_owned,
-                       original_title
-                FROM followed_series
-                WHERE json_extract(media_ref_json, '$.tvdb_id') = ?
-                ORDER BY id LIMIT 1
-                """,
-                (media_ref.tvdb_id,),
-            ).fetchone()
-        elif media_ref.tmdb_id is not None:
-            row = self._conn.execute(
-                """
-                SELECT id, media_ref_json, title, active,
-                       quality_profile_json, cadence_json, added_at, kind, replace_owned,
-                       original_title
-                FROM followed_series
-                WHERE json_extract(media_ref_json, '$.tmdb_id') = ?
-                ORDER BY id LIMIT 1
-                """,
-                (media_ref.tmdb_id,),
-            ).fetchone()
-        elif media_ref.imdb_id is not None:
-            row = self._conn.execute(
-                """
-                SELECT id, media_ref_json, title, active,
-                       quality_profile_json, cadence_json, added_at, kind, replace_owned,
-                       original_title
-                FROM followed_series
-                WHERE json_extract(media_ref_json, '$.imdb_id') = ?
-                ORDER BY id LIMIT 1
-                """,
-                (media_ref.imdb_id,),
-            ).fetchone()
-        else:
+        found = self.find_all_by_ref(media_ref, kind=kind)
+        if not found:
             return None
-        return _row_to_followed(row) if row is not None else None
+        if len(found) > 1:
+            _log_duplicate_id(media_ref, [follow.id for follow in found])
+        return found[0]
 
     def list_active(self) -> list[FollowedSeries]:
-        """Return all active ``followed_series`` rows, ordered by id.
+        """Return the active FOLLOWS, ordered by id.
+
+        A follow is a ``scope = 'follow'`` row that is neither inactive nor removed. A
+        one-off request row (``scope = 'request'``, DESIGN O-2 A) is not a follow: detect,
+        the airing poll and ``follow list`` all read this and never see one. The projection
+        writes ``active = 0`` for a removed row, and ``removed_at IS NULL`` holds the same
+        line for a writer that forgot it. Requests are read by :meth:`list_requests`.
 
         Returns:
-            A list of :class:`FollowedSeries` where ``active=True``,
-            possibly empty.
+            A list of :class:`FollowedSeries` where ``active=True``, of scope ``follow``
+            and not removed, possibly empty.
         """
         self._conn.row_factory = sqlite3.Row
         rows = self._conn.execute(
             """
             SELECT id, media_ref_json, title, active,
                    quality_profile_json, cadence_json, added_at, kind, replace_owned,
-                   original_title
+                   original_title, scope, removed_at
             FROM followed_series
-            WHERE active = 1
+            WHERE active = 1 AND scope = 'follow' AND removed_at IS NULL
+            ORDER BY id
+            """
+        ).fetchall()
+        return [_row_to_followed(r) for r in rows]
+
+    def list_requests(self) -> list[FollowedSeries]:
+        """Return the standing one-off request rows, ordered by id.
+
+        A request is a ``scope = 'request'`` row that is active and not removed. Detect
+        reads it to keep its aired cache and series status fresh, and enqueues nothing for
+        it: the request's season wanted row is its whole work.
+
+        Returns:
+            A list of :class:`FollowedSeries` of scope ``request``, possibly empty.
+        """
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            """
+            SELECT id, media_ref_json, title, active,
+                   quality_profile_json, cadence_json, added_at, kind, replace_owned,
+                   original_title, scope, removed_at
+            FROM followed_series
+            WHERE active = 1 AND scope = 'request' AND removed_at IS NULL
             ORDER BY id
             """
         ).fetchall()
         return [_row_to_followed(r) for r in rows]
 
     def list_all(self) -> list[FollowedSeries]:
-        """Return all ``followed_series`` rows (active and inactive), ordered by id.
+        """Return every ``followed_series`` row (any scope, active, inactive or removed), ordered by id.
 
-        Used by ``follow list --all``.
+        Used by ``follow list --all`` and by the title maps, which want a title by id
+        whatever the row is.
 
         Returns:
             A list of all :class:`FollowedSeries`, possibly empty.
@@ -332,12 +684,86 @@ class _FollowSubStore:
             """
             SELECT id, media_ref_json, title, active,
                    quality_profile_json, cadence_json, added_at, kind, replace_owned,
-                   original_title
+                   original_title, scope, removed_at
             FROM followed_series
             ORDER BY id
             """
         ).fetchall()
         return [_row_to_followed(r) for r in rows]
+
+    def mark_removed(self, followed_id: int, *, now: int) -> bool:
+        """Mark a row removed and inactive: its last requester is gone or its request ended.
+
+        Writes ``removed_at`` and ``active = 0`` together (the projection of DESIGN § 2.4
+        for a removed row), in one transaction. The row, its wanted rows and its history
+        stay. A row already removed keeps its first stamp.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+            now: Unix epoch seconds of the removal.
+
+        Returns:
+            ``True`` when this call removed the row, ``False`` when it was already removed
+            or does not exist.
+        """
+        with _write_tx(self._conn):
+            cursor = self._conn.execute(
+                "UPDATE followed_series SET removed_at = ?, active = 0 WHERE id = ? AND removed_at IS NULL",
+                (now, followed_id),
+            )
+        return cursor.rowcount > 0
+
+    def end_request(self, followed_id: int, *, now: int) -> bool:
+        """End a one-off request whose season is closed, deciding and writing in ONE statement.
+
+        The request is marked removed and inactive only if, at the instant of the write, it
+        is a standing request (scope ``request``, not removed), none of its wanted rows is
+        open (:data:`~personalscraper.acquire.domain.OPEN_WANTED_STATUSES`) and it holds at
+        least one season row. The conditions live inside the ``UPDATE``, so a row opened
+        or inserted by a concurrent pass between a caller's read and this write keeps the
+        request standing: the check and the write cannot be separated.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+            now: Unix epoch seconds of the removal.
+
+        Returns:
+            ``True`` when this call ended the request, ``False`` when a condition did not hold.
+        """
+        open_statuses = sorted(OPEN_WANTED_STATUSES)
+        placeholders = ", ".join("?" for _ in open_statuses)
+        with _write_tx(self._conn):
+            cursor = self._conn.execute(
+                f"""
+                UPDATE followed_series SET removed_at = ?, active = 0
+                WHERE id = ? AND scope = 'request' AND removed_at IS NULL
+                  AND NOT EXISTS (
+                    SELECT 1 FROM wanted
+                    WHERE wanted.followed_id = followed_series.id AND wanted.status IN ({placeholders})
+                  )
+                  AND EXISTS (
+                    SELECT 1 FROM wanted
+                    WHERE wanted.followed_id = followed_series.id AND wanted.kind = 'season'
+                  )
+                """,  # noqa: S608 — the placeholders are literal '?' marks, every value is bound
+                (now, followed_id, *open_statuses),
+            )
+        return cursor.rowcount > 0
+
+    def refollow(self, followed_id: int) -> None:
+        """Make an existing row a standing follow again: active, scope ``follow``, not removed.
+
+        The row keeps its id, its wanted rows and its history. Used by ``follow add`` on a
+        medium whose row is inactive, a one-off request or removed.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+        """
+        with _write_tx(self._conn):
+            self._conn.execute(
+                "UPDATE followed_series SET active = 1, scope = 'follow', removed_at = NULL WHERE id = ?",
+                (followed_id,),
+            )
 
     def set_active(self, followed_id: int, active: bool) -> None:
         """Set the ``active`` flag on a ``followed_series`` row.
@@ -495,6 +921,20 @@ class _FollowSubStore:
                 (cadence_json, followed_id),
             )
 
+    def card(self, followed_id: int) -> FollowCard | None:
+        """Return the card facts of one row: its poster and its show's production status.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+
+        Returns:
+            The facts, or ``None`` when the row does not exist.
+        """
+        row = self._conn.execute(
+            "SELECT poster_url, series_status FROM followed_series WHERE id = ?", (followed_id,)
+        ).fetchone()
+        return None if row is None else FollowCard(poster_url=row[0], series_status=row[1])
+
     def merge_metadata(
         self,
         followed_id: int,
@@ -584,7 +1024,7 @@ class _SeedSubStore:
                 ),
             )
             row_id = cur.lastrowid
-        assert row_id is not None  # noqa: S101 — INSERT always sets lastrowid
+        assert row_id is not None  # INSERT always sets lastrowid
         return row_id
 
     def find_active_by_hash(self, info_hash: str) -> SeedObligation | None:
@@ -603,9 +1043,9 @@ class _SeedSubStore:
         self._conn.row_factory = sqlite3.Row
         row = self._conn.execute(
             """
-            SELECT info_hash, source_tracker, dispatched_path,
+            SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at
+                   satisfied_at, breached_at, released_at, absent_since
             FROM seed_obligation
             WHERE info_hash = ? AND released_at IS NULL
             LIMIT 1
@@ -649,9 +1089,9 @@ class _SeedSubStore:
         self._conn.row_factory = sqlite3.Row
         row = self._conn.execute(
             """
-            SELECT info_hash, source_tracker, dispatched_path,
+            SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at
+                   satisfied_at, breached_at, released_at, absent_since
             FROM seed_obligation
             WHERE dispatched_path = ?
               AND satisfied_at IS NULL
@@ -686,9 +1126,9 @@ class _SeedSubStore:
         self._conn.row_factory = sqlite3.Row
         rows = self._conn.execute(
             """
-            SELECT info_hash, source_tracker, dispatched_path,
+            SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at
+                   satisfied_at, breached_at, released_at, absent_since
             FROM seed_obligation
             WHERE (dispatched_path = ? OR dispatched_path LIKE ? ESCAPE '\\')
               AND released_at IS NULL
@@ -697,18 +1137,117 @@ class _SeedSubStore:
         ).fetchall()
         return [_row_to_seed(r) for r in rows]
 
-    def mark_satisfied(self, obligation_id: int, satisfied_at: int) -> None:
-        """Set ``satisfied_at`` on a ``seed_obligation`` row.
+    def list_open(self) -> list[SeedObligation]:
+        """Return every obligation that is neither satisfied nor released.
+
+        Returns:
+            The open :class:`SeedObligation` rows, oldest id first.
+        """
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            """
+            SELECT id, info_hash, source_tracker, dispatched_path,
+                   min_seed_time_s, min_ratio, added_at,
+                   satisfied_at, breached_at, released_at, absent_since
+            FROM seed_obligation
+            WHERE satisfied_at IS NULL AND released_at IS NULL
+            ORDER BY id
+            """
+        ).fetchall()
+        return [_row_to_seed(r) for r in rows]
+
+    def list_unreleased(self) -> list[SeedObligation]:
+        """Return every obligation whose ``released_at`` is still NULL, met or not.
+
+        The sweep reads this one: an obligation already satisfied is released
+        when its torrent leaves the client, so it must stay in the sweep's view.
+
+        Returns:
+            The unreleased :class:`SeedObligation` rows, oldest id first.
+        """
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            """
+            SELECT id, info_hash, source_tracker, dispatched_path,
+                   min_seed_time_s, min_ratio, added_at,
+                   satisfied_at, breached_at, released_at, absent_since
+            FROM seed_obligation
+            WHERE released_at IS NULL
+            ORDER BY id
+            """
+        ).fetchall()
+        return [_row_to_seed(r) for r in rows]
+
+    def mark_satisfied(self, obligation_id: int, satisfied_at: int) -> int:
+        """Set ``satisfied_at`` on an open ``seed_obligation`` row.
+
+        Guarded so a satisfied or released row is never re-stamped.
 
         Args:
             obligation_id: Rowid of the obligation.
             satisfied_at: Unix epoch seconds.
+
+        Returns:
+            The number of rows updated (0 when the row was already closed).
         """
         with _write_tx(self._conn):
-            self._conn.execute(
-                "UPDATE seed_obligation SET satisfied_at = ? WHERE id = ?",
+            cur = self._conn.execute(
+                "UPDATE seed_obligation SET satisfied_at = ? "
+                "WHERE id = ? AND satisfied_at IS NULL AND released_at IS NULL",
                 (satisfied_at, obligation_id),
             )
+            return cur.rowcount
+
+    def mark_absent(self, obligation_id: int, seen_at: int) -> int:
+        """Record the first pass that did not find the torrent in the client.
+
+        Args:
+            obligation_id: Rowid of the obligation.
+            seen_at: Unix epoch seconds of that pass.
+
+        Returns:
+            The number of rows updated (0 when already marked absent or released).
+        """
+        with _write_tx(self._conn):
+            cur = self._conn.execute(
+                "UPDATE seed_obligation SET absent_since = ? "
+                "WHERE id = ? AND absent_since IS NULL AND released_at IS NULL",
+                (seen_at, obligation_id),
+            )
+            return cur.rowcount
+
+    def clear_absent(self, obligation_id: int) -> int:
+        """Forget an absence: the torrent was seen again.
+
+        Args:
+            obligation_id: Rowid of the obligation.
+
+        Returns:
+            The number of rows updated (0 when it was not marked absent).
+        """
+        with _write_tx(self._conn):
+            cur = self._conn.execute(
+                "UPDATE seed_obligation SET absent_since = NULL WHERE id = ? AND absent_since IS NOT NULL",
+                (obligation_id,),
+            )
+            return cur.rowcount
+
+    def mark_released(self, obligation_id: int, released_at: int) -> int:
+        """Set ``released_at``: the torrent is gone, nothing seeds any more.
+
+        Args:
+            obligation_id: Rowid of the obligation.
+            released_at: Unix epoch seconds.
+
+        Returns:
+            The number of rows updated (0 when already released).
+        """
+        with _write_tx(self._conn):
+            cur = self._conn.execute(
+                "UPDATE seed_obligation SET released_at = ? WHERE id = ? AND released_at IS NULL",
+                (released_at, obligation_id),
+            )
+            return cur.rowcount
 
     def mark_breached(self, obligation_id: int, breached_at: int) -> None:
         """Set ``breached_at`` on a ``seed_obligation`` row.
@@ -837,7 +1376,7 @@ class ConcreteAcquireStore:
     Lazy + lock-free-on-the-read-path.  Construction opens nothing: the
     connection is opened (and migrations applied under a brief leaf lock) on the
     first sub-store access.  Cross-process single-writer is SQLite-native (WAL +
-    ``BEGIN IMMEDIATE`` + ``busy_timeout``); no ``FileLock`` is held for the
+    ``BEGIN IMMEDIATE`` + ``busy_timeout``); no flock is held for the
     store's lifetime.
 
     The six sub-stores are exposed as properties (``follow`` / ``wanted`` /
@@ -852,6 +1391,9 @@ class ConcreteAcquireStore:
         cross_seed: ``cross_seed_history`` + ``cross_seed_quota`` sub-store (lazy).
         watch: ``watch_state`` KV sub-store (watcher daemon state, lazy).
         download_marks: ``download_marks`` advisory sub-store (O4/D7, lazy).
+        requesters: ``acquisition_requester`` sub-store (who asked for a follow, lazy).
+        candidates: ``wanted_candidate`` sub-store (a wanted row's ranked candidates, lazy).
+        suggestions: ``suggestion`` sub-store (the deck of titles worth following, lazy).
     """
 
     def __init__(self, db_path: Path) -> None:
@@ -875,11 +1417,14 @@ class ConcreteAcquireStore:
         self._watch: _WatchSubStore | None = None
         self._provenance: _ProvenanceSubStore | None = None
         self._download_marks: DownloadMarksStore | None = None
+        self._requesters: _RequesterSubStore | None = None
+        self._candidates: _CandidateSubStore | None = None
+        self._suggestions: _SuggestionSubStore | None = None
 
     def _ensure_open(self) -> sqlite3.Connection:
         """Open the connection and migrate the schema on first access.
 
-        Takes the core ``db_lock`` (FileLock) with a generous timeout ONLY
+        Takes the core ``db_lock`` (flock) with a generous timeout ONLY
         around ``open_db`` + ``apply_migrations`` and releases it immediately —
         the lock spans a single ``with`` block, never the store's lifetime.
         ``apply_migrations`` is idempotent, so the steady-state path holds the
@@ -983,6 +1528,45 @@ class ConcreteAcquireStore:
         if self._download_marks is None:
             self._download_marks = DownloadMarksStore(conn)
         return self._download_marks
+
+    @property
+    def requesters(self) -> _RequesterSubStore:
+        """``acquisition_requester`` sub-store: who asked for a follow (ensures open)."""
+        if self._requesters is None:
+            self._requesters = _RequesterSubStore(self._ensure_open(), _write_tx)
+        return self._requesters
+
+    @property
+    def candidates(self) -> _CandidateSubStore:
+        """``wanted_candidate`` sub-store: a wanted row's ranked candidates (ensures open)."""
+        if self._candidates is None:
+            self._candidates = _CandidateSubStore(self._ensure_open(), _write_tx)
+        return self._candidates
+
+    @property
+    def suggestions(self) -> _SuggestionSubStore:
+        """``suggestion`` sub-store: the deck of titles worth following (ensures open)."""
+        if self._suggestions is None:
+            self._suggestions = _SuggestionSubStore(self._ensure_open(), _write_tx)
+        return self._suggestions
+
+    @contextmanager
+    def transaction(self) -> Generator[None, None, None]:
+        """One unit of work: every write of the block in ONE ``BEGIN IMMEDIATE``, committed together.
+
+        The writer lock is taken at the start, so what the block reads stays what it writes
+        over: a load and a save inside it are serialised against every other writer, in any
+        process (WAL + ``busy_timeout``). Each sub-store write joins it as a savepoint; an
+        exception leaving the block rolls everything back.
+
+        Yields:
+            ``None`` while the transaction is open.
+
+        Raises:
+            Exception: Whatever the block raises (after rollback).
+        """
+        with _write_tx(self._ensure_open()):
+            yield
 
     def close(self) -> None:
         """Close the connection if one was opened (fail-soft, idempotent).

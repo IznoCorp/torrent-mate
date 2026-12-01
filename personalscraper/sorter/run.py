@@ -10,17 +10,20 @@ explicit ``staging_dir`` parameter; when config is provided, ingest_dir is
 resolved via staging_path(config, find_ingest_dir(config)).
 """
 
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.api.torrent._base import scoped, triage_skip_reason
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_ingest_dir, staging_path
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
-from personalscraper.core.tags import SEED_PURE
 from personalscraper.logger import get_logger
 from personalscraper.models import SortResult, StepReport
+from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.pipeline_protocol import record
 from personalscraper.reports.sort import SortDetails
 from personalscraper.reports.sort import SortResult as SortResultPayload
@@ -97,9 +100,11 @@ def run_sort(
         torrent_client: Optional torrent client exposing ``get_completed()``
             (a :class:`TorrentLister`). Consulted only when
             ``config.sort.verify_seed_pure`` is True to build the set of
-            seed-pure-tagged completed-torrent names that the sort genuinely
-            excludes. ``None`` (or the flag off) leaves the guard inert — the
-            sort proceeds with an empty skip set. The query is fail-soft: any
+            completed-torrent names the triage leaves alone (seed-pure
+            unscoped; under a scope, untagged or seed-only — see
+            ``triage_skip_reason``), which the sort genuinely excludes.
+            ``None`` (or the flag off) leaves the guard inert — the sort
+            proceeds with an empty skip set. The query is fail-soft: any
             client error logs a warning and keeps the skip set empty. Note: the
             standalone ``personalscraper sort`` command does NOT wire a client
             (the seed-pure sort guard is pipeline-only by design — DESIGN §4.2),
@@ -112,8 +117,14 @@ def run_sort(
 
     Returns:
         StepReport with counts and per-item details.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the staging tree is outside the sandbox's marked,
+            mounted roots. Nothing is touched.
     """
     ingest_dir = staging_path(config, find_ingest_dir(config))
+    # Sandbox guard (a no-op in prod): no write or purge outside the sandbox's own roots.
+    assert_all_within_sandbox(config, staging_dir, ingest_dir)
 
     # Fast-skip: nothing to sort
     if not _has_unsorted_items(ingest_dir):
@@ -123,14 +134,29 @@ def run_sort(
     cleaner = NameCleaner()
     sorter = Sorter(config=config, cleaner=cleaner, dry_run=dry_run)
 
-    # Seed-pure sort guard (opt-in): genuinely exclude completed torrents tagged
-    # seed-pure from the sort. Guarded by config.sort.verify_seed_pure and the
+    # Seed-pure sort guard (opt-in): genuinely exclude the completed torrents the
+    # triage leaves alone from the sort. Guarded by config.sort.verify_seed_pure and the
     # presence of a torrent client; fail-soft so the guard never aborts the sort.
-    skip_names: frozenset[str] = frozenset()
-    if getattr(config, "sort", None) is not None and config.sort.verify_seed_pure and torrent_client is not None:
+    skip_names: dict[str, str] = {}
+    guard_on = getattr(config, "sort", None) is not None and config.sort.verify_seed_pure
+    if guard_on and torrent_client is None:
+        # The operator asked for the guard but no client is built (none active, or the active one is
+        # disabled): say so, since the sort proceeds without it.
+        log.warning(
+            "sort.seed_pure_guard_off",
+            reason="no_torrent_client",
+            consequence="sort proceeds without the seed-pure guard; ingest-skip remains the authoritative guardrail",
+        )
+    if guard_on and torrent_client is not None:
         try:
-            completed = torrent_client.get_completed()
-            skip_names = frozenset(t.name for t in completed if SEED_PURE in t.tags)
+            scope = config.torrent.active_scope()
+            completed = scoped(torrent_client.get_completed(), scope)
+            # seed-pure unscoped; under a scope, the untagged and the own seed-only ones.
+            # Each name keeps the predicate's reason so the skip is reported as what it is.
+            for t in completed:
+                reason = triage_skip_reason(t, scope)
+                if reason is not None:
+                    skip_names[t.name] = reason
             if skip_names:
                 log.info("sort.seed_pure_guard_active", skipping=sorted(skip_names))
         except Exception as exc:  # noqa: BLE001 — guard must never abort the sort
@@ -192,6 +218,61 @@ def run_sort(
         errors=report.error_count,
     )
     return report
+
+
+def sort_one(
+    item: Path,
+    config: Config,
+    dry_run: bool = False,
+    *,
+    event_bus: EventBus,
+    provenance: "StagingProvenanceWriter | None" = None,
+    admit: Callable[[Path], bool] | None = None,
+) -> SortResult:
+    """Sort one item out of the ingest directory: the sort step's kernel for a tunnel.
+
+    What :func:`run_sort` does for each item, on this one alone: its ``started`` and terminal
+    events, the move into its category, the provenance moved with it and the ingest tracker
+    pruned of the path it left. The seed-pure guard is not consulted: a tunnel's release passed
+    the ingest's triage already.
+
+    Args:
+        item: The file or folder, directly under the ingest directory.
+        config: Loaded Config for the categories and the staging root.
+        dry_run: If True, simulate the move.
+        event_bus: The bus the item's events go to.
+        provenance: Optional advisory provenance writer, kept on the item's live folder.
+        admit: Judges the destination before anything moves (:meth:`Sorter.sort_item`).
+
+    Returns:
+        The item's sort result; a ``moved`` one's media folder is
+        ``media_root_for(result.destination, config.paths.staging_dir)``.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the item is outside the sandbox's marked, mounted
+            roots. Nothing is touched.
+    """
+    staging_dir = config.paths.staging_dir
+    ingest_dir = staging_path(config, find_ingest_dir(config))
+    # Sandbox guard (a no-op in prod): a tunnel bypasses run_sort's, so the kernel judges its item.
+    assert_all_within_sandbox(config, staging_dir, item)
+    sorter = Sorter(config=config, cleaner=NameCleaner(), dry_run=dry_run)
+    event_bus.emit(ItemProgressed(step="sort", item=item.name, status="started"))
+    result = sorter.sort_item(item, staging_dir, admit=admit)
+    _record_sort_terminal(StepReport(name="sort"), event_bus, result)
+    if not dry_run and result.status == "moved":
+        if provenance is not None:
+            try:
+                provenance.move_path(str(result.source), str(media_root_for(result.destination, staging_dir)))
+            except Exception as exc:  # noqa: BLE001 — advisory: never fails the sort
+                log.warning("sort_provenance_move_failed", name=result.source.name, error=str(exc))
+        try:
+            from personalscraper.ingest.tracker import IngestTracker  # noqa: PLC0415
+
+            IngestTracker(config.paths.data_dir / "ingested_torrents.json").prune_consumed_dest_paths(ingest_dir)
+        except Exception as exc:  # noqa: BLE001 — the tracker is best-effort
+            log.warning("sort_tracker_prune_failed", error=str(exc))
+    return result
 
 
 def _record_sort_terminal(report: StepReport, bus: EventBus, r: SortResult) -> None:

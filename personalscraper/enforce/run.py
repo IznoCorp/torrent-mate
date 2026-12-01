@@ -8,9 +8,13 @@ Executes three sub-components in order:
 Each component works on the state left by the previous one.
 """
 
+from pathlib import Path
+
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.enforce._items import require_media_item
 from personalscraper.enforce.coherence_checker import check_coherence
 from personalscraper.enforce.file_sanitizer import sanitize_files
 from personalscraper.enforce.structure_validator import validate_structure
@@ -29,6 +33,7 @@ def run_enforce(
     only: frozenset[str] | None = None,
     *,
     event_bus: EventBus,
+    item: Path | None = None,
 ) -> StepReport:
     """Run the enforce pipeline step.
 
@@ -49,18 +54,31 @@ def run_enforce(
             registry-driven).
         event_bus: Required in-process EventBus. Each per-item
         lifecycle transition emits an ``ItemProgressed`` event on the bus.
+        item: One medium folder (directly under the movie or TV category) that
+            each sub-component works on alone — a tunnel's enforce rung. ``None``
+            (default) enforces the whole staging, as the batch always did.
 
     Returns:
         StepReport with enforce counts and details.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the staging tree is outside the sandbox's marked,
+            mounted roots. Nothing is touched.
+        ValueError: ``item`` is not a medium of the movie or TV category. Nothing
+            is touched.
     """
+    # Sandbox guard (a no-op in prod): no write or purge outside the sandbox's own roots.
+    assert_all_within_sandbox(config, config.paths.staging_dir)
+    if item is not None:
+        require_media_item(config, item)
     log.info("enforce_start", dry_run=dry_run)
 
     # Each sub-component emits its per-item ``started`` events (F8, real
     # lifecycle) as it works; the terminal transitions + counters are recorded
     # below from the returned results.
-    sanitize_results = sanitize_files(settings, config, dry_run, bus=event_bus)
-    structure_results = validate_structure(settings, config, dry_run, bus=event_bus)
-    coherence_results = check_coherence(settings, config, dry_run, only, bus=event_bus)
+    sanitize_results = sanitize_files(settings, config, dry_run, bus=event_bus, item=item)
+    structure_results = validate_structure(settings, config, dry_run, bus=event_bus, item=item)
+    coherence_results = check_coherence(settings, config, dry_run, only, bus=event_bus, item=item)
 
     success = 0
     warnings_list: list[str] = []

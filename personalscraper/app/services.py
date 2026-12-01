@@ -1,0 +1,163 @@
+"""``AppServices``: every application service one process uses.
+
+The CLI and the web build the same one (Q11), through
+:func:`personalscraper.app.composition.build_app_services`. Each lot adds one
+field and its builder line.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from personalscraper.app.accounts import (
+    events as _accounts_events,  # noqa: F401 — registers E8 (AccountRightsChanged) and PlexSessionOpened
+)
+from personalscraper.app.accounts.credentials import CredentialService
+from personalscraper.app.accounts.notices import NoticeService
+from personalscraper.app.accounts.own_sessions import OwnSessionService
+from personalscraper.app.accounts.plex_sign_in import PlexSignInService
+from personalscraper.app.accounts.roles import RoleService
+from personalscraper.app.accounts.roster import RosterService
+from personalscraper.app.accounts.sessions import SessionService
+from personalscraper.app.accounts.sign_in_notice import SignInNotifier
+from personalscraper.app.build_info import BuildInfo
+from personalscraper.app.idempotency.service import IdempotencyService
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor import (
+    events as _supervisor_events,  # noqa: F401 — registers RunQueued, RunAdmitted, RunSettled
+)
+from personalscraper.app.supervisor.service import RunService
+from personalscraper.core.event_bus import EventBus
+
+if TYPE_CHECKING:
+    from personalscraper.app.acquisition.completeness import FollowCompleteness
+    from personalscraper.app.acquisition.follows import FollowService
+    from personalscraper.app.acquisition.ranking import RankingPreview
+    from personalscraper.app.acquisition.releases import ReleaseOffers
+    from personalscraper.app.acquisition.search import ProviderSearch
+    from personalscraper.app.acquisition.seasons import SeasonAsk
+    from personalscraper.app.acquisition.suggestions import Suggestions
+    from personalscraper.app.acquisition.triggers import AcquisitionRuns
+    from personalscraper.app.composition import LazyProviders
+    from personalscraper.app.library.completeness import CatalogueView
+    from personalscraper.app.library.deleting import LibraryDeletion
+    from personalscraper.app.library.reads import LibraryReads
+    from personalscraper.app.library.rescrape import LibraryRescrape
+    from personalscraper.app.library.sheets import MediaSheets
+    from personalscraper.app.tunnels.levers import PipelineLevers
+    from personalscraper.app.tunnels.read_model import CardReads
+    from personalscraper.app.tunnels.service import TunnelService
+    from personalscraper.app.tunnels.staging import StagedMedia
+
+
+@dataclass(frozen=True)
+class AcquisitionServices:
+    """The acquisition's services (K3 DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
+
+    Attributes:
+        follows: The follows, their requesters, quality, pause, removal, restore and reassign.
+        seasons: A season asked by medium, of a follow or as a one-off request.
+        completeness: A follow's aired catalogue against the library, season by season.
+        releases: The release candidates of a wanted item, each named by a handle.
+        ranking: The ranking editor's preview, its samples scored with each tracker's ratio standing.
+        search: The metadata providers' search and lookup by identifier.
+        suggestions: The deck of titles worth following.
+        triggers: The detect, search and grab passes asked of the supervisor, and the schedule.
+    """
+
+    follows: FollowService
+    seasons: SeasonAsk
+    completeness: FollowCompleteness
+    releases: ReleaseOffers
+    ranking: RankingPreview
+    search: ProviderSearch
+    suggestions: Suggestions
+    triggers: AcquisitionRuns
+
+
+@dataclass(frozen=True)
+class TunnelServices:
+    """The tunnels' services (K4b DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
+
+    Attributes:
+        tunnels: Start, resume, requeue, rescrape and abandon a tunnel.
+        staged: The staged medium's verbs.
+        cards: Builds the card reads for one call (the owner is named, and the stores read, then).
+        levers: The pipeline's state and its global levers over every lane: pause, resume, kill and the
+            automatic trigger.
+    """
+
+    tunnels: TunnelService
+    staged: StagedMedia
+    cards: Callable[[], CardReads]
+    levers: PipelineLevers
+
+
+@dataclass(frozen=True)
+class AppServices:
+    """The application services of one process.
+
+    Attributes:
+        event_bus: The process's bus; a service publishes its domain events on it
+            after its write commits. No publisher is attached yet.
+        build_info: The build this process serves (``readVersion``).
+        library: The library's listing and membership reads over the index and the aired catalogue.
+        sheets: A medium's sheet and poster, over the index, the catalogue and the providers.
+        rescrape: A medium's rescrape, launched through the maintenance path.
+        deletion: A medium's deletion: its folders, its index rows and its Plex entry.
+        catalogue_view: The aired catalogue and the ownership checker the reads and the sheets
+            share; it owns them and closes them.
+        app_store: The environment's ``app.db``, opened on first use.
+        sessions: v1's sessions.
+        accounts: The own account and the roster of accounts.
+        roles: The roles of the accounts screen.
+        credentials: The sign-in doors' shared end, the passwords and the owner's machine acts.
+        plex_sign_in: The Plex door.
+        own_sessions: The signed-in account's own sessions, listed and revoked.
+        notices: The signed-in account's in-app notices.
+        runs: The in-process enqueue of a run or an item rescrape.
+        sign_in_notifier: The Plex sign-in notifier, whose pending pushes ``close`` drains.
+        idempotency: The v1 writes' idempotency keys and their first answers.
+        acquisition: The acquisition's services (K3).
+        tunnels: The tunnels' services (K4b).
+        owned_providers: The provider registry these services built for themselves, closed
+            with them; ``None`` when the process handed its own over, which its owner closes.
+    """
+
+    event_bus: EventBus
+    build_info: BuildInfo
+    library: LibraryReads
+    sheets: MediaSheets
+    rescrape: LibraryRescrape
+    deletion: LibraryDeletion
+    catalogue_view: CatalogueView
+    app_store: AppStore
+    sessions: SessionService
+    accounts: RosterService
+    roles: RoleService
+    credentials: CredentialService
+    plex_sign_in: PlexSignInService
+    own_sessions: OwnSessionService
+    notices: NoticeService
+    runs: RunService
+    idempotency: IdempotencyService
+    acquisition: AcquisitionServices
+    tunnels: TunnelServices
+    owned_providers: LazyProviders | None = None
+    sign_in_notifier: SignInNotifier | None = None
+
+    def close(self) -> None:
+        """Release what the services hold: the catalogue view, ``app.db`` and their own registry, if opened.
+
+        Called once, from the web parent's lifespan (Starlette never runs a mounted
+        sub-application's lifespan); a lot adding a store or a publisher closes it here.
+        """
+        # First: a push still pending is sent before the store goes, not lost on restart.
+        if self.sign_in_notifier is not None:
+            self.sign_in_notifier.close()
+        self.catalogue_view.close()
+        self.app_store.close()
+        if self.owned_providers is not None:
+            self.owned_providers.close()

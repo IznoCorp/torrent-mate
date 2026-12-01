@@ -1,0 +1,282 @@
+"""The facts the tunnels read over the engine's stores: the card read-model's, the staged verbs', the arrivals' (K4b).
+
+:class:`~personalscraper.app.tunnels.read_model.CardReads` and
+:class:`~personalscraper.app.tunnels.staging.StagedMedia` read through ports; this module is
+their production side, shared by every route over them (``readStaging`` here, the queue and the
+journeys after it):
+
+- :class:`AcquireFacts` — K3's acquisitions (``AcquisitionFacts``): a wanted row of ``acquire.db``,
+  its follow's title and key, its requesters named from ``app.db``;
+- :class:`SharedTorrentClient` — the download client (``DownloadFacts`` and the verbs'
+  ``TorrentHolder``), borrowed from the process's one session at each call;
+- :class:`ProvenanceGrabDates` — the arrivals' grab dates (``GrabDates``), read from
+  ``acquire.db``'s ``staging_provenance``, and the staged verbs' repointing and closing of those
+  records (``GrabRecords``).
+
+The staging's folders are :class:`~personalscraper.app.tunnels.arrivals.StagingTree`'s.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from contextlib import closing
+from typing import TYPE_CHECKING, Final
+
+from personalscraper.acquire.domain import WantedItem
+from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.torrent_session import shared_torrent_client
+from personalscraper.app.tunnels.model import TunnelKind
+from personalscraper.app.tunnels.read_model import Acquisition, CardRequester, Download, RequesterVia
+from personalscraper.core import ApiError
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.domain import FollowedSeries
+    from personalscraper.conf.models.api_config import TorrentConfig
+
+__all__ = ["AcquireFacts", "ProvenanceGrabDates", "SharedTorrentClient"]
+
+log = get_logger("app.tunnels.facts")
+
+#: The provider a refusal of the download client names when none is configured.
+_NO_CLIENT: Final = "torrent"
+
+
+class AcquireFacts:
+    """K3's acquisitions as the card reads them (an ``AcquisitionFacts``), the store opened per call."""
+
+    def __init__(
+        self,
+        *,
+        open_store: Callable[[], AcquireStore],
+        name_of: Callable[[AccountId], str],
+        owner: Callable[[], AccountId],
+    ) -> None:
+        """Bind the facts to the stores they read.
+
+        Args:
+            open_store: Opens ``acquire.db`` for one call; the store is closed after it.
+            name_of: An account's display name.
+            owner: The account a requester-less follow is the ask of (ruling 9).
+        """
+        self._open_store = open_store
+        self._name_of = name_of
+        self._owner = owner
+
+    def acquisition(self, wanted_id: int) -> Acquisition | None:
+        """Read one acquisition by its wanted row, whatever its status.
+
+        Args:
+            wanted_id: The wanted row.
+
+        Returns:
+            The acquisition, or ``None`` when there is no such row.
+        """
+        with closing(self._open_store()) as store:
+            item = store.wanted.get(wanted_id)
+            return None if item is None else self._of(store, item)
+
+    def open_acquisitions(self) -> Sequence[Acquisition]:
+        """Read the acquisitions a pass is still working on: pending, searching, available or grabbed.
+
+        Returns:
+            Them, by wanted row.
+        """
+        with closing(self._open_store()) as store:
+            rows: dict[int, WantedItem] = {}
+            for listing in (
+                store.wanted.list_pending,
+                store.wanted.list_searching,
+                store.wanted.list_available,
+                store.wanted.list_grabbed,
+            ):
+                rows.update({item.id: item for item in listing() if item.id is not None})
+            return [self._of(store, rows[wanted_id]) for wanted_id in sorted(rows)]
+
+    def _of(self, store: AcquireStore, item: WantedItem) -> Acquisition:
+        """Read a wanted row as the card does: its follow's title, its key and its requesters.
+
+        Args:
+            store: The open store.
+            item: The wanted row, read from the store (its ``id`` set).
+
+        Returns:
+            The acquisition; a row with no follow is titled by its key and asked by the owner.
+        """
+        assert item.id is not None  # read from the store
+        follow = store.follow.get(item.followed_id) if item.followed_id is not None else None
+        follow_kind = follow.kind if follow is not None else ("movie" if item.kind == "movie" else "show")
+        key = AcquisitionKey.of(item.media_ref, follow_kind).wire
+        provenance = store.provenance.by_hash(item.grabbed_hash) if item.grabbed_hash is not None else None
+        return Acquisition(
+            wanted_id=item.id,
+            title=follow.title if follow is not None else key,
+            kind=TunnelKind(item.kind),
+            status=item.status,
+            enqueued_at=item.enqueued_at,
+            requesters=self._requesters(store, follow),
+            media_key=key,
+            season=item.season,
+            episode=item.episode,
+            last_search_at=item.last_search_at,
+            last_search_outcome=item.last_search_outcome,
+            last_search_found=item.last_search_found,
+            grabbed_hash=item.grabbed_hash,
+            grabbed_at=provenance.grabbed_at if provenance is not None else None,
+            release_name=(provenance.release_name or None) if provenance is not None else None,
+            trigger=item.trigger,
+            absorbed_by=item.absorbed_by,
+        )
+
+    def _requesters(self, store: AcquireStore, follow: FollowedSeries | None) -> tuple[CardRequester, ...]:
+        """Name who asked for a follow; the owner for a follow nobody asked for through the model.
+
+        Args:
+            store: The open store.
+            follow: The follow, if the row has one.
+
+        Returns:
+            Its requesters, each named, asking as they asked; the owner alone, asking as the
+            follow's scope does, when it has none (``requesters_or_owner``'s rule).
+        """
+        asked = store.requesters.list_for(follow.id) if follow is not None and follow.id is not None else []
+        if asked:
+            accounts = [(AccountId(one.account_id), RequesterVia(one.via)) for one in asked]
+            return tuple(CardRequester(account, self._name_of(account), via) for account, via in accounts)
+        owner = self._owner()
+        via = RequesterVia(follow.scope) if follow is not None else RequesterVia.REQUEST
+        return (CardRequester(owner, self._name_of(owner), via),)
+
+
+class ProvenanceGrabDates:
+    """When the engine grabbed a release, as ``staging_provenance`` tracks it (a ``GrabDates``).
+
+    Only a grab the engine made has a record, keyed by its torrent's hash; a direct add has none.
+    The reads are the provenance store's own, which answers a miss when it cannot read. A folder
+    moved by hand takes its records with it (a ``GrabRecords``), so it stays dated; a removed one's
+    are closed, so they date no other folder of its name.
+    """
+
+    def __init__(self, open_store: Callable[[], AcquireStore]) -> None:
+        """Hold how ``acquire.db`` is opened.
+
+        Args:
+            open_store: Opens ``acquire.db`` for one call; the store is closed after it.
+        """
+        self._open_store = open_store
+
+    def move_path(self, old_path: str, new_path: str) -> None:
+        """Point the open records of a folder moved by hand at where it now is, as the engine's moves do.
+
+        The store's own ``move_path``: every open record at *old_path* or under it goes to
+        *new_path*. Advisory: the folder has moved already, so a failure is logged, never raised.
+
+        Args:
+            old_path: Where the folder was.
+            new_path: Where it is now.
+        """
+        try:
+            with closing(self._open_store()) as store:
+                store.provenance.move_path(old_path, new_path)
+        except Exception as exc:  # noqa: BLE001 — advisory: the move is done, whatever acquire.db says
+            log.warning("app.tunnels.facts.grab_move_failed", old_path=old_path, new_path=new_path, error=str(exc))
+
+    def close_path(self, path: str) -> None:
+        """Take the open records of a removed folder out of every folder.
+
+        The store's own ``close_path``: each record at *path* or under it keeps its journey, in no
+        folder. Advisory: the folder is gone already, so a failure is logged, never raised.
+
+        Args:
+            path: Where the folder was.
+        """
+        try:
+            with closing(self._open_store()) as store:
+                store.provenance.close_path(path)
+        except Exception as exc:  # noqa: BLE001 — advisory: the removal is done, whatever acquire.db says
+            log.warning("app.tunnels.facts.grab_close_failed", path=path, error=str(exc))
+
+    def of_torrent(self, info_hash: str) -> int | None:
+        """Read when a torrent was grabbed.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            The grab's epoch; ``None`` for a torrent with no grab record.
+        """
+        with closing(self._open_store()) as store:
+            row = store.provenance.by_hash(info_hash)
+        return None if row is None else row.grabbed_at
+
+    def of_folder(self, folder: str) -> int | None:
+        """Read when the releases still tracked in a staged folder were grabbed.
+
+        A journey at its end (dispatched, reconciled) is no longer in the folder.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            The oldest of their grab epochs, so the folder never claims a later choice than any
+            release in it; ``None`` when no grab is tracked in it.
+        """
+        with closing(self._open_store()) as store:
+            rows = [store.provenance.by_hash(info_hash) for info_hash in store.provenance.hashes_under(folder)]
+        return min((row.grabbed_at for row in rows if row is not None and row.grabbed_at is not None), default=None)
+
+
+class SharedTorrentClient:
+    """The download client, borrowed from the process's one session at each call (``shared_torrent_client``).
+
+    A ``TorrentHolder`` for the staged verbs, and the card's ``DownloadFacts``.
+    """
+
+    def __init__(self, torrent: TorrentConfig) -> None:
+        """Hold the ``torrent`` section; nothing is contacted yet.
+
+        Args:
+            torrent: The configuration's ``torrent`` section.
+        """
+        self._torrent = torrent
+
+    def get_by_hashes(self, hashes: set[str]) -> Sequence[object]:
+        """Answer the torrents among *hashes* the client holds.
+
+        Args:
+            hashes: The hashes asked.
+
+        Returns:
+            One torrent per hash held.
+
+        Raises:
+            ApiError: The client is not configured, or does not answer.
+        """
+        try:
+            with shared_torrent_client(self._torrent) as client:
+                if client is None:
+                    raise ApiError(provider=_NO_CLIENT, http_status=0, message="no client configured")
+                return list(client.get_by_hashes(hashes))
+        except ApiError:
+            raise
+        except TORRENT_LISTING_ERRORS as exc:
+            raise ApiError(provider=_NO_CLIENT, http_status=0, message=type(exc).__name__) from exc
+
+    def download(self, info_hash: str) -> Download | None:
+        """Read one torrent's progress.
+
+        Args:
+            info_hash: Its hash.
+
+        Returns:
+            Its download; ``None`` when the client does not hold it or does not answer.
+        """
+        try:
+            held = self.get_by_hashes({info_hash})
+        except ApiError:
+            return None
+        progress = getattr(held[0], "progress", None) if held else None
+        return Download(progress=float(progress)) if isinstance(progress, int | float) else None

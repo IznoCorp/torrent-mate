@@ -24,7 +24,9 @@ import sqlite3
 import time
 from pathlib import Path
 
+from personalscraper.core.sqlite import connect_read_only, refuse_newer_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
+from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.logger import get_logger
 
 log = get_logger(__name__)
@@ -62,6 +64,7 @@ def record_destruction(
     """
     try:
         conn = sqlite3.connect(str(db_path), isolation_level=None)
+        refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
         try:
             apply_pragmas(conn)
             conn.execute(
@@ -103,4 +106,37 @@ def list_recent(db_path: Path, *, limit: int = 100) -> list[dict[str, object]]:
         return []
 
 
-__all__ = ["OP_OVERWRITE", "OP_DELETE", "OP_METADATA_REFRESH", "record_destruction", "list_recent"]
+def journal_reachable(db_path: Path) -> bool:
+    """Say whether the journal answers, read-only: probed before a destruction, which it refuses otherwise.
+
+    Unlike :func:`record_destruction`, a caller asks it BEFORE the irreversible act: a missing
+    database, a missing ``destructive_op`` table or an unreadable file is a journal that could not
+    trace the act.
+
+    Args:
+        db_path: Absolute path to ``library.db``.
+
+    Returns:
+        True when ``destructive_op`` answers a read.
+    """
+    try:
+        conn = connect_read_only(db_path)
+    except sqlite3.Error:
+        return False
+    try:
+        conn.execute("SELECT 1 FROM destructive_op LIMIT 1")
+    except sqlite3.Error:
+        return False
+    finally:
+        conn.close()
+    return True
+
+
+__all__ = [
+    "OP_OVERWRITE",
+    "OP_DELETE",
+    "OP_METADATA_REFRESH",
+    "journal_reachable",
+    "record_destruction",
+    "list_recent",
+]

@@ -32,6 +32,7 @@ from personalscraper.acquire.desired import cadence_from_config, cadence_from_js
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.events import FilmAcquired, SeasonAbsorbedEpisodes, WantedEnqueued
 from personalscraper.acquire.reconcile import reconcile_wanted
+from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -68,6 +69,7 @@ class DetectOutcome(str, Enum):
     FILM_ACQUIRED = "film_acquired"
     SKIPPED_OWNED = "skipped_owned"
     SKIPPED_DUP = "skipped_dup"
+    SKIPPED_COVERED = "skipped_covered"
     RESURRECTED = "resurrected"
     ENQUEUED = "enqueued"
 
@@ -105,6 +107,8 @@ class DetectSummary:
         skipped_owned: Items skipped because the library owns them (includes
             retired films).
         skipped_dup: Items skipped because a live wanted row already exists.
+        skipped_covered: Episodes not enqueued because an open season wanted
+            covers their season (SR3) — counted, never written.
         resurrected: Wrongfully-abandoned episode rows re-opened to pending.
         closed_owned: Grabbed rows closed ``done`` by the pre-pass reconcile.
     """
@@ -112,13 +116,14 @@ class DetectSummary:
     enqueued: int = 0
     skipped_owned: int = 0
     skipped_dup: int = 0
+    skipped_covered: int = 0
     resurrected: int = 0
     closed_owned: int = 0
 
     @property
     def detected(self) -> int:
-        """Total items considered (enqueued + owned + dup + resurrected)."""
-        return self.enqueued + self.skipped_owned + self.skipped_dup + self.resurrected
+        """Total items considered (enqueued + owned + dup + covered + resurrected)."""
+        return self.enqueued + self.skipped_owned + self.skipped_dup + self.skipped_covered + self.resurrected
 
 
 @dataclass(frozen=True)
@@ -144,11 +149,11 @@ class DetectService:
     def __init__(
         self,
         *,
-        store: "AcquireStore",
-        ownership: "OwnershipChecker",
-        registry: "ProviderRegistry",
-        event_bus: "EventBus",
-        config: "Config",
+        store: AcquireStore,
+        ownership: OwnershipChecker,
+        registry: ProviderRegistry,
+        event_bus: EventBus,
+        config: Config,
     ) -> None:
         """Store the injected collaborators.
 
@@ -164,8 +169,9 @@ class DetectService:
         self._registry = registry
         self._event_bus = event_bus
         self._config = config
+        self._season_recovery = SeasonRecovery(store)
 
-    def run(self, *, series: str | None, dry_run: bool, today: "date", now: int) -> DetectResult:
+    def run(self, *, series: str | None, dry_run: bool, today: date, now: int) -> DetectResult:
         """Run one detect pass over the active followed set.
 
         Args:
@@ -181,16 +187,21 @@ class DetectService:
             actions) or ``OK`` with the per-item actions and counts.
         """
         active = self._store.follow.list_active()
-        if not active:
+        # A one-off request (DESIGN O-2 A) is polled for its aired cache and series status and
+        # never enqueued: it is no follow, and its season wanted row is its whole work.
+        requests = self._store.follow.list_requests()
+        if not active and not requests:
             return DetectResult(DetectStatus.NO_ACTIVE, [], DetectSummary())
 
         if series is not None:
             try:
                 filter_id = int(series)
                 active = [s for s in active if s.id == filter_id]
+                requests = [s for s in requests if s.id == filter_id]
             except ValueError:
                 active = [s for s in active if series.lower() in s.title.lower()]
-            if not active:
+                requests = [s for s in requests if series.lower() in s.title.lower()]
+            if not active and not requests:
                 return DetectResult(DetectStatus.NO_MATCH, [], DetectSummary())
 
         # §5 films produce ONE WantedItem(kind='movie') with no airing poll; a
@@ -199,16 +210,21 @@ class DetectService:
         movie_follows = [s for s in active if s.kind == "movie"]
         show_follows = [s for s in active if s.kind != "movie"]
         by_ref = {s.media_ref: s for s in show_follows}
+        # A request of a medium a follow already holds adds nothing to the poll: the follow's
+        # own pass covers it.
+        request_by_ref = {s.media_ref: s for s in requests if s.kind != "movie" and s.media_ref not in by_ref}
 
         # ONE poll per series (episode-states D1 + ACC-04): the catalogue poll
         # returns every known-date episode, futures included, plus the series'
         # production status — the same single provider poll, nothing added.
-        catalogs = self._poll(show_follows, today=today)
-        known = [ep for catalog in catalogs for ep in catalog.episodes]
+        catalogs = self._poll([*show_follows, *request_by_ref.values()], today=today)
+        known = [ep for catalog in catalogs for ep in catalog.episodes if ep.media_ref not in request_by_ref]
+        request_known = [ep for catalog in catalogs for ep in catalog.episodes if ep.media_ref in request_by_ref]
         if not dry_run:
             # The cache stores EVERY known episode — the future ones are what the
             # completeness matrix reads as ``announced``.
             self._persist_aired_cache(known, by_ref, now=now)
+            self._persist_aired_cache(request_known, request_by_ref, now=now)
             self._persist_series_status(catalogs)
 
         closed_owned = 0
@@ -261,12 +277,13 @@ class DetectService:
             enqueued=counts.enqueued,
             skipped_owned=counts.skipped_owned,
             skipped_dup=counts.skipped_dup,
+            skipped_covered=counts.skipped_covered,
             resurrected=counts.resurrected,
             closed_owned=closed_owned,
         )
         return DetectResult(DetectStatus.OK, actions, summary)
 
-    def _poll(self, show_follows: "list[FollowedSeries]", *, today: "date") -> "list[SeriesCatalog]":
+    def _poll(self, show_follows: list[FollowedSeries], *, today: date) -> list[SeriesCatalog]:
         """Poll every active show's catalogue (fail-soft → empty).
 
         Uses ``poll_catalog`` (futures included, production status carried) so
@@ -282,7 +299,7 @@ class DetectService:
             log.warning("acquire.detect.poll_failed", error=str(exc))
             return []
 
-    def _persist_series_status(self, catalogs: "list[SeriesCatalog]") -> None:
+    def _persist_series_status(self, catalogs: list[SeriesCatalog]) -> None:
         """Record each polled series' production status (best-effort).
 
         Only a NAMED status is written. A provider that returns none leaves the
@@ -304,7 +321,7 @@ class DetectService:
                     error=str(exc),
                 )
 
-    def _backfill_original_titles(self, follows: "list[FollowedSeries]") -> None:
+    def _backfill_original_titles(self, follows: list[FollowedSeries]) -> None:
         """Resolve + persist the missing original title of follows (#435).
 
         A media followed under its localized display title is commonly released
@@ -373,7 +390,7 @@ class DetectService:
                     # with the display title (VERBATIM rule): staying NULL
                     # would refetch this row on every detect run forever.
                     original = mf.title
-                assert mf.id is not None  # noqa: S101 — filtered above; narrows for mypy
+                assert mf.id is not None  # filtered above; narrows for mypy
                 self._store.follow.merge_metadata(
                     mf.id, poster_url=None, overview=None, year=None, original_title=original
                 )
@@ -391,7 +408,7 @@ class DetectService:
                     error=str(exc),
                 )
 
-    def _heal_tvdb_only_show(self, mf: "FollowedSeries") -> None:
+    def _heal_tvdb_only_show(self, mf: FollowedSeries) -> None:
         """Give a TVDB-only show its configured-language title, keeping the stored one.
 
         TVDB's by-id details come back in the configured language. When that
@@ -408,7 +425,7 @@ class DetectService:
             mf: An active show follow with a ``tvdb_id``, no ``tmdb_id`` and a
                 NULL ``original_title``.
         """
-        assert mf.id is not None and mf.media_ref.tvdb_id is not None  # noqa: S101 — filtered by the caller
+        assert mf.id is not None and mf.media_ref.tvdb_id is not None  # filtered by the caller
         try:
             details = self._registry.get("tvdb").get_tv(mf.media_ref.tvdb_id)  # type: ignore[attr-defined]
             localized = getattr(details, "title", None)
@@ -434,7 +451,7 @@ class DetectService:
             )
 
     def _persist_aired_cache(
-        self, aired: "list[AiredEpisode]", by_ref: "dict[MediaRef, FollowedSeries]", *, now: int
+        self, aired: list[AiredEpisode], by_ref: dict[MediaRef, FollowedSeries], *, now: int
     ) -> None:
         """P0-B.1 — persist the polled aired catalog per followed series (best-effort).
 
@@ -455,7 +472,7 @@ class DetectService:
                 log.warning("acquire.detect.aired_cache_failed", followed_id=fid, error=str(exc))
 
     def _detect_movie(
-        self, mf: "FollowedSeries", actions: list[DetectAction], counts: "_MutableCounts", *, dry_run: bool, now: int
+        self, mf: FollowedSeries, actions: list[DetectAction], counts: _MutableCounts, *, dry_run: bool, now: int
     ) -> None:
         """Decide the action for one followed film and record it."""
         if mf.id is None:
@@ -518,17 +535,26 @@ class DetectService:
         counts.enqueued += 1
         if not dry_run:
             self._store.wanted.add(
-                WantedItem(media_ref=mf.media_ref, kind="movie", status="pending", enqueued_at=now, followed_id=mf.id)
+                WantedItem(
+                    media_ref=mf.media_ref,
+                    kind="movie",
+                    status="pending",
+                    enqueued_at=now,
+                    followed_id=mf.id,
+                    trigger="automatic",
+                )
             )
-            self._event_bus.emit(WantedEnqueued(media_ref=mf.media_ref, kind="movie", season=None, episode=None))
+            self._event_bus.emit(
+                WantedEnqueued(media_ref=mf.media_ref, kind="movie", season=None, episode=None, trigger="automatic")
+            )
             log.info("acquire.detect.enqueued", series=mf.title, kind="movie")
 
     def _detect_episode(
         self,
-        ep: "AiredEpisode",
-        by_ref: "dict[MediaRef, FollowedSeries]",
+        ep: AiredEpisode,
+        by_ref: dict[MediaRef, FollowedSeries],
         actions: list[DetectAction],
-        counts: "_MutableCounts",
+        counts: _MutableCounts,
         *,
         dry_run: bool,
         now: int,
@@ -557,7 +583,14 @@ class DetectService:
         # ``abandoned`` aired-but-unowned episode still within its cadence cutoff
         # was abandoned wrongfully and is resurrected to pending.
         existing = self._store.wanted.find(followed_id=fs.id, kind="episode", season=ep.season, episode=ep.episode)
+        # SR3 — while a season wanted is open, no episode of that season goes on
+        # its own: neither a new row nor a resurrected one. A live row stays a
+        # duplicate (the passes absorb it); only a write is refused here.
+        cover = self._season_recovery.covering(fs.id, ep.season)
         if existing is not None:
+            if cover is not None and existing.status == "abandoned":
+                self._record_covered(ep, fs, cover, actions, counts)
+                return
             resurrectable = False
             if existing.status == "abandoned" and existing.id is not None:
                 cadence = effective_cadence(
@@ -590,6 +623,11 @@ class DetectService:
             counts.skipped_dup += 1
             return
 
+        if cover is not None:
+            # Including an episode that never had a row (SR3's letter).
+            self._record_covered(ep, fs, cover, actions, counts)
+            return
+
         actions.append(
             DetectAction("episode", fs.title, ep.season, ep.episode, str(ep.air_date), ep.title, DetectOutcome.ENQUEUED)
         )
@@ -606,23 +644,67 @@ class DetectService:
                     followed_id=fs.id,
                     season=ep.season,
                     episode=ep.episode,
+                    trigger="automatic",
                 )
             )
             self._event_bus.emit(
-                WantedEnqueued(media_ref=ep.media_ref, kind="episode", season=ep.season, episode=ep.episode)
+                WantedEnqueued(
+                    media_ref=ep.media_ref,
+                    kind="episode",
+                    season=ep.season,
+                    episode=ep.episode,
+                    trigger="automatic",
+                )
             )
             log.info("acquire.detect.enqueued", series=fs.title, season=ep.season, episode=ep.episode)
 
+    @staticmethod
+    def _record_covered(
+        ep: AiredEpisode,
+        fs: FollowedSeries,
+        cover: WantedItem,
+        actions: list[DetectAction],
+        counts: _MutableCounts,
+    ) -> None:
+        """Record an episode left to the open season wanted covering it (SR3) — no write.
+
+        Args:
+            ep: The aired episode.
+            fs: Its follow.
+            cover: The open season row covering it.
+            actions: Output list (mutated).
+            counts: Running counters (mutated).
+        """
+        actions.append(
+            DetectAction(
+                "episode",
+                fs.title,
+                ep.season,
+                ep.episode,
+                str(ep.air_date),
+                ep.title,
+                DetectOutcome.SKIPPED_COVERED,
+            )
+        )
+        counts.skipped_covered += 1
+        log.info(
+            "acquire.season.covered_skip",
+            series=fs.title,
+            season=ep.season,
+            episode=ep.episode,
+            season_wanted_id=cover.id,
+        )
+
     def _detect_seasons(
         self,
-        known: "list[AiredEpisode]",
-        by_ref: "dict[MediaRef, FollowedSeries]",
+        known: list[AiredEpisode],
+        by_ref: dict[MediaRef, FollowedSeries],
         actions: list[DetectAction],
-        counts: "_MutableCounts",
+        counts: _MutableCounts,
         *,
         dry_run: bool,
         now: int,
-        today: "date",
+        today: date,
     ) -> None:
         """Post-pass: group KNOWN episodes by season and enqueue season wanteds (R1).
 
@@ -729,6 +811,7 @@ class DetectService:
                     followed_id=followed_id,
                     season=season_num,
                     episode=None,
+                    trigger="automatic",
                 )
             )
             self._event_bus.emit(
@@ -737,6 +820,7 @@ class DetectService:
                     kind="season",
                     season=season_num,
                     episode=None,
+                    trigger="automatic",
                 )
             )
             log.info(
@@ -749,7 +833,11 @@ class DetectService:
             )
 
             # --- R5: Absorb live episode wanteds for this season ---
+            # A sibling already holding a torrent (grabbed, or live with a hash)
+            # is not absorbed: it runs to its end and only receives the season
+            # pointer (SR2 under Q9). The event names the absorbed rows alone.
             absorbed_ids: list[int] = []
+            pointed_ids: list[int] = []
             for ep in eps:
                 ep_wanted = self._store.wanted.find(
                     followed_id=followed_id,
@@ -757,12 +845,23 @@ class DetectService:
                     season=ep.season,
                     episode=ep.episode,
                 )
-                if ep_wanted is not None and ep_wanted.id is not None:
-                    if ep_wanted.status in ("pending", "searching", "available"):
-                        absorbed_ids.append(ep_wanted.id)
+                if ep_wanted is None or ep_wanted.id is None:
+                    continue
+                live = ep_wanted.status in ("pending", "searching", "available")
+                if live and ep_wanted.grabbed_hash is None:
+                    absorbed_ids.append(ep_wanted.id)
+                elif live or ep_wanted.status == "grabbed":
+                    pointed_ids.append(ep_wanted.id)
 
+            if absorbed_ids or pointed_ids:
+                self._store.wanted.absorb_episodes(season_wid, (*absorbed_ids, *pointed_ids))
+            if pointed_ids:
+                log.info(
+                    "acquire.detect.season_pointed_grabbed",
+                    season_wanted_id=season_wid,
+                    pointed_count=len(pointed_ids),
+                )
             if absorbed_ids:
-                self._store.wanted.absorb_episodes(season_wid, tuple(absorbed_ids))
                 self._event_bus.emit(
                     SeasonAbsorbedEpisodes(
                         season_wanted_id=season_wid,
@@ -785,6 +884,7 @@ class _MutableCounts:
     enqueued: int = 0
     skipped_owned: int = 0
     skipped_dup: int = 0
+    skipped_covered: int = 0
     resurrected: int = 0
 
 

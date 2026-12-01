@@ -150,7 +150,8 @@ CREATE TABLE scrape_decision (
     run_uid         TEXT,
     created_at      REAL    NOT NULL,
     updated_at      REAL    NOT NULL,
-    resolved_at     REAL
+    resolved_at     REAL,
+    settled_by      TEXT CHECK (settled_by IN ('operator', 'engine'))
 );
 CREATE INDEX idx_scrape_decision_status ON scrape_decision(status);
 """

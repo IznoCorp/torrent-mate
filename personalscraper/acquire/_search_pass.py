@@ -15,19 +15,22 @@ moved bodies keep resolving ``self._store`` / ``self._orchestrator`` /
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from datetime import date
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire._pass_gates import PassGatesMixin
-from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem
+from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedCandidate, WantedItem
 from personalscraper.acquire.events import (
     SeasonAbsorbedEpisodes,
     SeasonEscalatedAfterEpisodeFailures,
     WantedAbandoned,
     WantedEnqueued,
 )
+from personalscraper.acquire.numbering import ReleaseNumbering
 from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
+from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -103,6 +106,14 @@ _STARVATION_OUTCOMES: frozenset[str] = frozenset({"no_candidates", "no_matching_
 #: it really does mean « twice, the trackers answered and had nothing ».
 _STARVATION_THRESHOLD = 2
 
+#: How many ranked survivors a concluded search keeps as the row's candidates (K3 P9b). The
+#: release picker shows the head of the ranking, and a row's set is bounded.
+MAX_CANDIDATES = 20
+
+#: ``sqlite3.IntegrityError.sqlite_errorname`` of a foreign-key refusal: the one integrity error
+#: ``_store_candidates`` swallows, because it means the wanted row is gone.
+_FOREIGN_KEY_ERROR = "SQLITE_CONSTRAINT_FOREIGNKEY"
+
 
 class SearchPassMixin(PassGatesMixin):
     """The search pass: one item in, one persisted verdict out."""
@@ -148,8 +159,14 @@ class SearchPassMixin(PassGatesMixin):
             json.JSONDecodeError: On corrupt criteria/profile JSON
                 (:meth:`run_search` isolates it and abandons the row).
         """
-        assert item.id is not None  # noqa: S101 — ensured by the SELECTs in run_search()
+        assert item.id is not None  # ensured by the SELECTs in run_search()
         wanted_id = item.id
+
+        # SR3 — an episode of a season under recovery is the season row's to
+        # fetch: absorb it rather than search it. Before the gates, so a row the
+        # cadence would hold back is absorbed now rather than at its next turn.
+        if SeasonRecovery(self._store).absorb_if_covered(item, event_bus=self._event_bus, door="search"):
+            return "absorbed"
 
         gate = self._apply_cadence_gates(item, now, cadence=cadence)
         if gate != "proceed":
@@ -216,6 +233,7 @@ class SearchPassMixin(PassGatesMixin):
                 # (review F12). ``found`` is 0 — 'no_matching_episode' is a
                 # concluded not_found, never an outage.
                 self._store.wanted.record_search_outcome(wanted_id, verdict.outcome, 0)
+                self._store_candidates(current, verdict)
                 converted = self._enqueue_season_from_conversion(current, now)
                 if converted is not None:
                     # The episode row is absorbed into the season row (R5); the
@@ -256,6 +274,7 @@ class SearchPassMixin(PassGatesMixin):
                     # Verdict BEFORE status (the #320 order): an absorbed episode
                     # must still state WHY its own search concluded.
                     self._store.wanted.record_search_outcome(wanted_id, verdict.outcome, 0)
+                    self._store_candidates(current, verdict)
                     season_wid = self._enqueue_season_from_conversion(current, now)
                     if season_wid is not None:
                         self._event_bus.emit(
@@ -304,7 +323,7 @@ class SearchPassMixin(PassGatesMixin):
             sqlite3.OperationalError: On a DB lock (isolated by
                 :meth:`run_search`).
         """
-        assert item.id is not None  # noqa: S101 — caller claimed it by id
+        assert item.id is not None  # caller claimed it by id
         wanted_id = item.id
 
         status = SEARCH_OUTCOME_STATUS.get(verdict.outcome)
@@ -346,12 +365,18 @@ class SearchPassMixin(PassGatesMixin):
         self._store.wanted.record_search_outcome(
             wanted_id, verdict.outcome, found, best=_chosen_summary(verdict.chosen)
         )
+        # Right after the verdict, before the status (the #320 order): a crash in between
+        # leaves a 'searching' row the stale sweep re-searches, never a status over old candidates.
+        if found is not None:
+            self._store_candidates(item, verdict)
 
         if status == "abandoned":
             # Terminal verdict (broken passkey): the search pass emits nothing of
             # its own, so the service emits WantedAbandoned here — an abandon the
             # operator never hears about is exactly the silent failure the
             # constitution forbids. Emit-after-persist, as everywhere else.
+            # A season row re-queues the episodes it absorbed first (review-930).
+            self._remint_before_abandon(item)
             self._store.wanted.set_status(wanted_id, "abandoned")
             self._event_bus.emit(WantedAbandoned(media_ref=item.media_ref, reason=verdict.outcome))
             log.warning("acquire.service.search_abandoned", wanted_id=wanted_id, outcome=verdict.outcome)
@@ -375,6 +400,67 @@ class SearchPassMixin(PassGatesMixin):
         # not_found concluded « nothing yet » (waiting); everything else did not
         # conclude at all (unverified) — never merge the two.
         return "waiting" if verdict.disposition == "not_found" else "unverified"
+
+    def _store_candidates(self, item: WantedItem, verdict: SearchVerdict) -> None:
+        """Replace the row's candidates with what a CONCLUDED search ranked (K3 P9b, DESIGN O-7).
+
+        Called only where the search concluded (``found`` is not ``None``): an outage is not
+        knowledge, so its caller leaves the previous set as it was. A concluded search that
+        ranked nothing (``not_found``) stores an empty set, which clears the old one — « I
+        looked, there is nothing ».
+
+        Each survivor is numbered once, here, by :meth:`ReleaseNumbering.parse`, so no reader
+        of the candidates parses a name. A SEASON row hands the parser the season's aired
+        episode count — the one :func:`~personalscraper.acquire.orchestrator.filter_to_season`
+        proves a pack by — so a span covering the whole season is stored as a pack; an
+        episode row passes none (DESIGN § 2.9).
+
+        Args:
+            item: The claimed item (``item.id`` non-None).
+            verdict: The orchestrator's verdict; its ``ranked`` is cut at
+                :data:`MAX_CANDIDATES`.
+
+        Raises:
+            sqlite3.OperationalError: On a DB lock (isolated by :meth:`run_search`). A row deleted
+                meanwhile (a foreign-key refusal) is logged and skipped, not raised.
+            sqlite3.IntegrityError: Any other integrity failure (NOT NULL, a duplicate rank).
+        """
+        assert item.id is not None  # caller claimed it by id
+        expected_count: int | None = None
+        if item.kind == "season" and item.followed_id is not None and item.season is not None:
+            expected_count = len(self._aired_episodes_for_season(item.followed_id, item.season)) or None
+        searched_at = int(time.time())
+        rows: list[WantedCandidate] = []
+        for rank, (result, score) in enumerate(verdict.ranked[:MAX_CANDIDATES], start=1):
+            season, episode = ReleaseNumbering.parse(result.title, expected_count=expected_count)
+            rows.append(
+                WantedCandidate(
+                    rank=rank,
+                    provider=result.provider,
+                    title=result.title,
+                    info_hash=result.info_hash,
+                    size_bytes=result.size.bytes,
+                    seeders=result.seeders,
+                    resolution=result.resolution,
+                    source=result.source,
+                    language=result.language,
+                    score=score,
+                    season=season,
+                    episode=episode,
+                    searched_at=searched_at,
+                )
+            )
+        try:
+            self._store.candidates.replace(item.id, rows)
+        except sqlite3.IntegrityError as exc:
+            if exc.sqlite_errorname != _FOREIGN_KEY_ERROR:
+                # A NOT NULL or a duplicate rank is a bug, not a vanished row: swallowing it would
+                # leave the old set under a fresh verdict with nothing saying so.
+                raise
+            # The row was deleted (its follow removed) between the re-fetch and this write: the
+            # foreign key refuses the set. There is nothing left to attach candidates to, and
+            # one vanished row must not abort the pass for every row behind it.
+            log.warning("acquire.service.candidates_row_gone", wanted_id=item.id, error=str(exc))
 
     # ------------------------------------------------------------------
     # R2: Episode→Season Conversion
@@ -418,8 +504,8 @@ class SearchPassMixin(PassGatesMixin):
             because the existing season row is terminal — the caller then applies
             the ordinary search verdict so the episode stays live.
         """
-        assert episode_item.followed_id is not None  # noqa: S101
-        assert episode_item.season is not None  # noqa: S101
+        assert episode_item.followed_id is not None
+        assert episode_item.season is not None
         fid = episode_item.followed_id
         season_num = episode_item.season
 
@@ -465,6 +551,7 @@ class SearchPassMixin(PassGatesMixin):
                     followed_id=fid,
                     season=season_num,
                     episode=None,
+                    trigger="automatic",
                 ),
             )
             self._event_bus.emit(
@@ -473,6 +560,7 @@ class SearchPassMixin(PassGatesMixin):
                     kind="season",
                     season=season_num,
                     episode=None,
+                    trigger="automatic",
                 ),
             )
             log.info(
@@ -486,7 +574,11 @@ class SearchPassMixin(PassGatesMixin):
         # filter targets the LIVE row directly: after an R6 fallback an older
         # 'absorbed' row shares the coordinates of the freshly re-enqueued one,
         # and the status-agnostic find would return that dead shadow (review F1).
+        # A sibling already holding a torrent (grabbed, or live with a hash) is
+        # not absorbed: it runs to its end and only receives the season pointer
+        # (SR2 under Q9). The event names the absorbed rows alone.
         live_episode_ids: list[int] = []
+        pointed_ids: list[int] = []
         for ep_num in self._aired_episodes_for_season(fid, season_num):
             ep_wanted = self._store.wanted.find(
                 followed_id=fid,
@@ -496,7 +588,20 @@ class SearchPassMixin(PassGatesMixin):
                 statuses=("pending", "searching", "available"),
             )
             if ep_wanted is not None and ep_wanted.id is not None:
-                live_episode_ids.append(ep_wanted.id)
+                if ep_wanted.grabbed_hash is None:
+                    live_episode_ids.append(ep_wanted.id)
+                else:
+                    pointed_ids.append(ep_wanted.id)
+                continue
+            grabbed = self._store.wanted.find(
+                followed_id=fid,
+                kind="episode",
+                season=season_num,
+                episode=ep_num,
+                statuses=("grabbed",),
+            )
+            if grabbed is not None and grabbed.id is not None:
+                pointed_ids.append(grabbed.id)
 
         # Always absorb the TRIGGERING episode: it is live by construction (it
         # was just claimed to 'searching'), but an empty aired-episode cache
@@ -505,6 +610,13 @@ class SearchPassMixin(PassGatesMixin):
         if episode_item.id is not None and episode_item.id not in live_episode_ids:
             live_episode_ids.append(episode_item.id)
 
+        if pointed_ids:
+            self._store.wanted.absorb_episodes(season_wid, tuple(pointed_ids))
+            log.info(
+                "acquire.service.season_conversion_pointed_grabbed",
+                season_wanted_id=season_wid,
+                pointed_count=len(pointed_ids),
+            )
         if live_episode_ids:
             self._store.wanted.absorb_episodes(season_wid, tuple(live_episode_ids))
             self._event_bus.emit(
@@ -538,7 +650,7 @@ class SearchPassMixin(PassGatesMixin):
         aired_rows = self._store.aired.list_for_followed(followed_id)
         return [int(r.episode) for r in aired_rows if r.season == season]
 
-    def _follow_titles(self, followed_id: int | None) -> "list[str | None]":
+    def _follow_titles(self, followed_id: int | None) -> list[str | None]:
         """Resolve a follow's known titles (display + original) for the season identity guard.
 
         Args:

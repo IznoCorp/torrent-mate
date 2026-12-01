@@ -155,7 +155,7 @@ def test_store_satisfies_protocol(store: ConcreteAcquireStore) -> None:
 def test_two_stores_same_path_both_open_and_read_no_lock_error(tmp_path: Path) -> None:
     """REGRESSION: two stores on the SAME db_path both open + read concurrently.
 
-    The committed 3.3 store held the writer FileLock for its lifetime, so a
+    The committed 3.3 store held the writer flock for its lifetime, so a
     second store on the same path crashed with AcquireLockError — which broke
     the shared composition root (e.g. the library-index cron during a pipeline
     run).  With the corrected model (SQLite-native single-writer, lock-free
@@ -183,7 +183,7 @@ def test_write_through_one_store_visible_to_another(tmp_path: Path) -> None:
     A FollowedSeries written through store A is read back through a *separate*
     store B opened on the same db_path — proving BEGIN IMMEDIATE commits are
     durable and shared cross-process/cross-handle (the SQLite-native serializer
-    that replaced the lifetime FileLock).
+    that replaced the lifetime flock).
     """
     db_path = tmp_path / "acquire.db"
     writer = build_acquire_store(AcquireConfig(db_path=db_path))
@@ -233,6 +233,40 @@ def test_write_tx_issues_begin_immediate(tmp_path: Path) -> None:
             rival.close()
     finally:
         s.close()
+
+
+def test_a_unit_of_work_commits_its_writes_together(store: ConcreteAcquireStore) -> None:
+    """Writes inside ``transaction()`` join it: none is visible to another connection before the block ends."""
+    other = sqlite3.connect(str(store._db_path))
+    try:
+        with store.transaction():
+            followed_id = store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=1), title="A", added_at=1))
+            store.follow.set_active(followed_id, False)
+            assert other.execute("SELECT COUNT(*) FROM followed_series").fetchone()[0] == 0
+        assert other.execute("SELECT active FROM followed_series").fetchone()[0] == 0
+    finally:
+        other.close()
+
+
+def test_a_unit_of_work_that_raises_leaves_nothing(store: ConcreteAcquireStore) -> None:
+    """An exception leaving the block rolls back every write it joined."""
+    with pytest.raises(RuntimeError), store.transaction():
+        store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=1), title="A", added_at=1))
+        raise RuntimeError("part-way")
+
+    assert store.follow.list_all() == []
+
+
+def test_a_joined_write_that_fails_undoes_only_itself(store: ConcreteAcquireStore) -> None:
+    """A write failing inside the unit (caught by its caller) rolls back to its savepoint; the rest commits."""
+    with store.transaction():
+        kept = store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=1), title="A", added_at=1))
+        with pytest.raises(RuntimeError), _write_tx(store._conn):  # type: ignore[arg-type]
+            store._conn.execute("UPDATE followed_series SET title = 'B' WHERE id = ?", (kept,))  # type: ignore[union-attr]
+            raise RuntimeError("this write only")
+
+    (row,) = store.follow.list_all()
+    assert (row.id, row.title) == (kept, "A")
 
 
 # ---------------------------------------------------------------------------
@@ -1061,11 +1095,31 @@ def test_seed_round_trip_and_marks(store: ConcreteAcquireStore) -> None:
     )
     oid = store.seed.add(obligation)
     found = store.seed.find_by_dispatched_path(Path("/Volumes/Disk1/Movies/Example (2024)"))
-    assert found == obligation
+    assert found == replace(obligation, id=oid)
 
     # mark_satisfied makes it inactive → no longer found.
     store.seed.mark_satisfied(oid, satisfied_at=1_700_000_999)
     assert store.seed.find_by_dispatched_path(Path("/Volumes/Disk1/Movies/Example (2024)")) is None
+
+
+def test_seed_reads_carry_the_row_id(store: ConcreteAcquireStore) -> None:
+    """Every seed read returns the obligation with its row id (K0 P6)."""
+    obligation = SeedObligation(
+        info_hash="feedface00112233",
+        source_tracker="tr4ker",
+        min_seed_time_s=259200,
+        min_ratio=1.5,
+        added_at=1_700_000_200,
+        dispatched_path="/Volumes/Disk1/Movies/Id (2024)",
+    )
+    oid = store.seed.add(obligation)
+    by_hash = store.seed.find_active_by_hash("feedface00112233")
+    by_path = store.seed.find_by_dispatched_path(Path("/Volumes/Disk1/Movies/Id (2024)"))
+    under = store.seed.find_active_under(Path("/Volumes/Disk1/Movies"))
+    assert by_hash is not None and by_hash.id == oid
+    assert by_path is not None and by_path.id == oid
+    assert [o.id for o in under] == [oid]
+    assert obligation.id is None, "constructions without an id stay valid"
 
 
 def test_seed_mark_breached(store: ConcreteAcquireStore) -> None:

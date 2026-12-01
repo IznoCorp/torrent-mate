@@ -86,7 +86,7 @@ log = get_logger("acquire.reconcile")
 _PROGRESS_THRESHOLDS: tuple[int, ...] = (75, 50, 25)
 
 
-def _list_open_rows(store: "AcquireStore") -> "list[WantedItem]":
+def _list_open_rows(store: AcquireStore) -> list[WantedItem]:
     """Return every OPEN wanted row (grabbed / searching / available / pending).
 
     The four statuses of ``OPEN_WANTED_STATUSES``, fetched through the
@@ -107,6 +107,39 @@ def _list_open_rows(store: "AcquireStore") -> "list[WantedItem]":
     ]
 
 
+def _end_finished_requests(store: AcquireStore, *, now: int) -> int:
+    """Remove every one-off request whose season is closed and whose rows are all closed (DESIGN § 2.7).
+
+    A request (``scope = 'request'``, O-2 A) lives for its season: it ends when its season
+    wanted row has closed (``done``, ``abandoned`` or ``fallback_episodes``) AND nothing of
+    it is open any more, the episodes a fallback re-queued included. A request with no
+    season row at all is never ended: the ask writes that row in the same transaction as the
+    request, so none means nothing was asked yet, and ending it on that silence would end it
+    before it began. The row, its wanted rows and its history stay (``removed_at``, inactive).
+
+    The conditions are checked by :meth:`end_request` inside its own write, never from a
+    snapshot read here: a row a concurrent pass opens meanwhile keeps the request standing.
+
+    Args:
+        store: The acquire store.
+        now: Unix epoch seconds stamped as ``removed_at``.
+
+    Returns:
+        How many requests this pass removed.
+    """
+    ended = 0
+    for request in store.follow.list_requests():
+        if request.id is None:
+            continue
+        try:
+            if store.follow.end_request(request.id, now=now):
+                ended += 1
+                log.info("acquire.reconcile.request_ended", followed_id=request.id, title=request.title)
+        except Exception as exc:  # noqa: BLE001 — fail-soft per row: the next sweep ends it
+            log.warning("acquire.reconcile.request_end_failed", followed_id=request.id, error=str(exc))
+    return ended
+
+
 @dataclass(frozen=True)
 class _SeasonOwnership:
     """What the library can say about one season of one follow.
@@ -121,13 +154,13 @@ class _SeasonOwnership:
     """
 
     aired: int
-    missing: "tuple[int, ...] | None"
+    missing: tuple[int, ...] | None
 
 
 def _season_ownership(
-    store: "AcquireStore",
-    ownership: "OwnershipChecker",
-    row: "WantedItem",
+    store: AcquireStore,
+    ownership: OwnershipChecker,
+    row: WantedItem,
 ) -> _SeasonOwnership:
     """Answer ownership for a SEASON wanted row from the aired catalog.
 
@@ -193,7 +226,7 @@ def _season_ownership(
     return _SeasonOwnership(aired=len(episodes), missing=tuple(missing))
 
 
-def _journey_reached_the_library(store: "AcquireStore", row_hash: str) -> bool:
+def _journey_reached_the_library(store: AcquireStore, row_hash: str) -> bool:
     """Answer whether this grab's journey actually got shelved (fail-soft ``False``).
 
     The one signal that ends a season's bet on a single pack. « The torrent is
@@ -225,7 +258,7 @@ def _journey_reached_the_library(store: "AcquireStore", row_hash: str) -> bool:
     return journey is not None and journey.status in LANDED_JOURNEY_STATUSES
 
 
-def _resolve_provider(store: "AcquireStore", row_hash: str) -> str:
+def _resolve_provider(store: AcquireStore, row_hash: str) -> str:
     """Resolve the tracker a grabbed release came from (truthful, fail-soft).
 
     The wanted row carries no tracker field; the seed obligation recorded at
@@ -250,12 +283,12 @@ def _resolve_provider(store: "AcquireStore", row_hash: str) -> str:
 
 
 def _emit_for_row(
-    store: "AcquireStore",
-    row: "WantedItem",
+    store: AcquireStore,
+    row: WantedItem,
     row_hash: str,
-    item: "TorrentItem",
+    item: TorrentItem,
     title_by_id: dict[int, str],
-    event_bus: "EventBus",
+    event_bus: EventBus,
 ) -> None:
     """Emit the download transitions not yet recorded for one row (D6-D9).
 
@@ -339,9 +372,9 @@ def _emit_for_row(
 
 
 def _emit_download_events(
-    store: "AcquireStore",
-    client_items: "dict[str, TorrentItem]",
-    event_bus: "EventBus",
+    store: AcquireStore,
+    client_items: dict[str, TorrentItem],
+    event_bus: EventBus,
 ) -> None:
     """Emit download events for every open hash-carrying row seen in the client.
 
@@ -398,6 +431,8 @@ class ReconcileSummary:
             their pack REACHED the library without carrying every aired
             episode — the season attempt is over, the remainder is queued
             episode by episode.
+        ended_requests: One-off requests removed because their season wanted row and every
+            row of theirs had closed (DESIGN § 2.7).
         closed_movie_followed_ids: ``followed_id`` of every ``kind == "movie"``
             row this pass ACTUALLY transitioned to ``done`` (mark_done returned
             ``True``). The D2-A retirement rule — a followed film leaves the
@@ -415,15 +450,17 @@ class ReconcileSummary:
     still_in_flight: int = 0
     fell_back_to_episodes: int = 0
     closed_movie_followed_ids: tuple[int, ...] = ()
+    ended_requests: int = 0
 
 
 def reconcile_wanted(
-    store: "AcquireStore",
-    ownership: "OwnershipChecker",
-    client_items: "dict[str, TorrentItem] | None",
+    store: AcquireStore,
+    ownership: OwnershipChecker,
+    client_items: dict[str, TorrentItem] | None,
     *,
-    event_bus: "EventBus",
-    record_obligation: "Callable[[str], bool] | None" = None,
+    event_bus: EventBus,
+    record_obligation: Callable[[str], bool] | None = None,
+    foreign: frozenset[str] | set[str] = frozenset(),
 ) -> ReconcileSummary:
     """Reconcile every ``grabbed`` wanted row against library + client truth.
 
@@ -460,6 +497,10 @@ def reconcile_wanted(
             grab-time writer never got to record lands now
             (``DeleteAuthority.record_grab_obligation``). Fail-soft — it returns
             a bool and never raises into the sweep.
+        foreign: Lowercase hashes the client holds OUTSIDE this instance's scope
+            (``lookup_scoped``'s second result). Such a hash is not « vanished »:
+            its row stays in flight with its hash, never requeued nor confirmed,
+            exactly as the obligation sweep leaves a foreign hash alone.
 
     Returns:
         The :class:`ReconcileSummary` counts.
@@ -597,6 +638,10 @@ def reconcile_wanted(
             )
             continue
 
+        if client_hashes is not None and row_hash in foreign:
+            in_flight += 1
+            continue
+
         if client_hashes is not None and row_hash not in client_hashes:
             if store.wanted.requeue_missing(row.id):
                 requeued += 1
@@ -651,6 +696,10 @@ def reconcile_wanted(
     except Exception as exc:  # noqa: BLE001 — fail-soft: advisory prune
         log.warning("acquire.reconcile.marks_prune_failed", error=str(exc))
 
+    # A one-off request ends with its season: judged AFTER the sweep above, so the pass that
+    # closes the season row ends the request in the same breath.
+    ended_requests = _end_finished_requests(store, now=now)
+
     summary = ReconcileSummary(
         checked=checked,
         closed_owned=closed,
@@ -659,6 +708,7 @@ def reconcile_wanted(
         still_in_flight=in_flight,
         fell_back_to_episodes=fell_back,
         closed_movie_followed_ids=tuple(closed_movie_followed_ids),
+        ended_requests=ended_requests,
     )
     log.info(
         "acquire.reconcile.complete",

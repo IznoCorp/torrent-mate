@@ -10,10 +10,13 @@ exposed as attribute namespaces:
   * ``store.ratio``      — ``ratio_state`` reader + upsert (data-carrier)
   * ``store.cross_seed`` — ``cross_seed_history`` + ``cross_seed_quota`` (watch-seed)
   * ``store.watch``      — ``watch_state`` KV store (watcher daemon state)
+  * ``store.requesters`` — ``acquisition_requester`` writer + reader (who asked for a follow)
+  * ``store.candidates`` — ``wanted_candidate`` writer + reader (a wanted row's ranked candidates)
+  * ``store.suggestions`` — ``suggestion`` deck writer + paged reader (titles worth following)
 
 All five sub-stores share a single ``acquire.db`` connection.  Cross-process
 single-writer is SQLite-native (WAL + ``BEGIN IMMEDIATE`` + ``busy_timeout``):
-no ``FileLock`` is held for the store's lifetime, and reads are lock-free.  The
+no flock is held for the store's lifetime, and reads are lock-free.  The
 concrete store opens lazily (on first sub-store access).  See
 :mod:`personalscraper.acquire.store` for the concrete implementation.
 
@@ -23,7 +26,8 @@ domain VOs + stdlib — never from triage packages (layering, RP5c D3).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
@@ -34,9 +38,15 @@ if TYPE_CHECKING:
 
 from personalscraper.acquire.domain import (
     AiredEpisodeRow,
+    FollowCard,
     FollowedSeries,
+    FollowKind,
+    FollowRequester,
+    FollowScope,
     RatioState,
     SeedObligation,
+    SuggestionRow,
+    WantedCandidate,
     WantedItem,
     WantedKind,
     WantedStatus,
@@ -49,28 +59,55 @@ class FollowSubStore(Protocol):
     """Writer + reader for the ``followed_series`` table."""
 
     def add(self, series: FollowedSeries) -> int:
-        """Insert a :class:`FollowedSeries` row and return its rowid."""
+        """Persist a follow on its medium's row of its kind (learned ids merged), else insert it; return the rowid."""
         ...
 
     def get(self, followed_id: int) -> FollowedSeries | None:
         """Return the :class:`FollowedSeries` for *followed_id*, or ``None``."""
         ...
 
-    def find_by_ref(self, media_ref: MediaRef) -> FollowedSeries | None:
-        """Return the :class:`FollowedSeries` keyed on *media_ref*, or ``None``.
+    def find_all_by_ref(self, media_ref: MediaRef, *, kind: FollowKind | None = None) -> list[FollowedSeries]:
+        """Return every row holding one of *media_ref*'s ids, TVDB matches first, then TMDB, then IMDb.
 
-        Matches on the primary available provider ID (tvdb > tmdb > imdb),
-        so a lookup matches any stored row sharing that ID regardless of
-        other IDs, returning the oldest (first-by-id) on ties, or ``None``.
+        TVDB and TMDB ids match rows of the medium's kind only (with no *kind*, a
+        ref holding a TVDB id is a show); IMDb ids match across kinds.
+        """
+        ...
+
+    def find_all_by_refs(self, lookups: Sequence[tuple[MediaRef, FollowKind | None]]) -> list[list[FollowedSeries]]:
+        """Answer many :meth:`find_all_by_ref` lookups at once: one list of rows per lookup, in the order asked."""
+        ...
+
+    def find_by_ref(self, media_ref: MediaRef, *, kind: FollowKind | None = None) -> FollowedSeries | None:
+        """Return the follow of *media_ref*'s medium, or ``None``.
+
+        The first row :meth:`find_all_by_ref` finds; on two or more (a
+        duplicate) it logs ``acquire.follow.duplicate_id``.
         """
         ...
 
     def list_active(self) -> list[FollowedSeries]:
-        """Return all active ``followed_series`` rows, ordered by id."""
+        """Return the active FOLLOWS (scope ``follow``, not removed), ordered by id."""
+        ...
+
+    def list_requests(self) -> list[FollowedSeries]:
+        """Return the standing one-off request rows (scope ``request``, active, not removed), ordered by id."""
         ...
 
     def list_all(self) -> list[FollowedSeries]:
-        """Return all ``followed_series`` rows (active and inactive), ordered by id."""
+        """Return every ``followed_series`` row, any scope and state, ordered by id."""
+        ...
+
+    def mark_removed(self, followed_id: int, *, now: int) -> bool:
+        """Mark a row removed and inactive; ``True`` when this call did it."""
+        ...
+
+    def end_request(self, followed_id: int, *, now: int) -> bool:
+        """End a closed one-off request in one conditional statement; ``True`` when this call did it."""
+        ...
+
+    def refollow(self, followed_id: int) -> None:
+        """Make an existing row a standing follow again (active, scope ``follow``, not removed)."""
         ...
 
     def set_active(self, followed_id: int, active: bool) -> None:
@@ -91,6 +128,10 @@ class FollowSubStore(Protocol):
 
     def set_series_status(self, followed_id: int, series_status: str) -> None:
         """Record the provider's production status ('Ended', 'Continuing', …)."""
+        ...
+
+    def card(self, followed_id: int) -> FollowCard | None:
+        """Return the card facts of one row (poster, show status), or ``None``."""
         ...
 
     def merge_metadata(
@@ -173,6 +214,14 @@ class WantedSubStore(Protocol):
 
         Written on every non-success grab disposition; a successful
         ``mark_grabbed`` clears it.
+        """
+        ...
+
+    def ids_with_grab_reason(self, reasons: Iterable[str]) -> frozenset[int]:
+        """Return the ids of the rows whose LAST grab attempt left one of *reasons*.
+
+        The read behind a hold: a row whose person-named release is gone (or whose grab failed)
+        carries a hold reason until a person's new pick is grabbed.
         """
         ...
 
@@ -377,8 +426,28 @@ class SeedSubStore(Protocol):
         """
         ...
 
-    def mark_satisfied(self, obligation_id: int, satisfied_at: int) -> None:
-        """Set ``satisfied_at`` on an obligation row."""
+    def list_open(self) -> list[SeedObligation]:
+        """Return every obligation neither satisfied nor released."""
+        ...
+
+    def list_unreleased(self) -> list[SeedObligation]:
+        """Return every obligation not yet released, satisfied or not."""
+        ...
+
+    def mark_satisfied(self, obligation_id: int, satisfied_at: int) -> int:
+        """Set ``satisfied_at`` on an open obligation row; return the row count."""
+        ...
+
+    def mark_absent(self, obligation_id: int, seen_at: int) -> int:
+        """Record the first sweep that did not find the torrent; return the row count."""
+        ...
+
+    def clear_absent(self, obligation_id: int) -> int:
+        """Forget an absence (the torrent was seen again); return the row count."""
+        ...
+
+    def mark_released(self, obligation_id: int, released_at: int) -> int:
+        """Set ``released_at`` (the torrent is gone); return the row count."""
         ...
 
     def mark_breached(self, obligation_id: int, breached_at: int) -> None:
@@ -420,7 +489,7 @@ class WatchSubStore(Protocol):
         """Persist the ``last_successful_run_at`` timestamp (upsert)."""
         ...
 
-    def get_pending_run(self) -> "PendingRun | None":
+    def get_pending_run(self) -> PendingRun | None:
         """Return the watcher's last published wait, or None (§8 / DOIT-2)."""
         ...
 
@@ -447,6 +516,78 @@ class CrossSeedSubStore(Protocol):
 
     def increment_daily_count(self) -> None:
         """Increment today's search count (UPSERT)."""
+        ...
+
+
+@runtime_checkable
+class RequesterSubStore(Protocol):
+    """Writer + reader for the ``acquisition_requester`` table (migration 027)."""
+
+    def list_for(self, followed_id: int) -> list[FollowRequester]:
+        """Return the requesters of one follow, the oldest ask first."""
+        ...
+
+    def upsert(self, requester: FollowRequester) -> None:
+        """Insert a requester, or replace the row of its (follow, account) whole."""
+        ...
+
+    def delete(self, followed_id: int, account_id: str) -> bool:
+        """Remove one account's ask for a follow; ``True`` when a row was removed."""
+        ...
+
+    def save_follow(
+        self,
+        followed_id: int,
+        requesters: Sequence[FollowRequester],
+        *,
+        removed_at: int | None,
+        min_resolution: int | None,
+        active: bool,
+        scope: FollowScope | None = None,
+    ) -> bool:
+        """Write a follow's requesters, projection and scope in one transaction; return the prior ``active``."""
+        ...
+
+    def follows_of(self, account_ids: Iterable[str]) -> list[int]:
+        """Return the follows any of the given accounts asked for, ascending."""
+        ...
+
+
+@runtime_checkable
+class CandidateSubStore(Protocol):
+    """Writer + reader for the ``wanted_candidate`` table (migration 027)."""
+
+    def replace(self, wanted_id: int, rows: Sequence[WantedCandidate]) -> None:
+        """Replace the whole candidate set of one wanted row, in one transaction."""
+        ...
+
+    def list_for(self, wanted_id: int) -> list[WantedCandidate]:
+        """Return the candidate set of one wanted row, the best rank first."""
+        ...
+
+
+@runtime_checkable
+class SuggestionSubStore(Protocol):
+    """Writer + reader for the ``suggestion`` deck (migration 028)."""
+
+    def replace_deck(self, rows: Sequence[SuggestionRow], *, asked_seeds: Mapping[str, int] | None = None) -> None:
+        """Replace the whole deck with *rows* and record *asked_seeds*' times, in one transaction."""
+        ...
+
+    def seeds_asked_at(self) -> dict[str, int]:
+        """Return when each seed was last asked (``seed_key`` → unix time); a seed never asked is absent."""
+        ...
+
+    def after(self, cursor: int | None, limit: int) -> list[SuggestionRow]:
+        """Return at most *limit* rows with a key above *cursor* (``None`` = the head), in deck order."""
+        ...
+
+    def refreshed_at(self) -> int | None:
+        """Return when the deck was last refreshed, ``None`` when it is empty."""
+        ...
+
+    def holds(self, provider: str, provider_id: str, kind: str) -> bool:
+        """Whether a row of the deck bears this title's identity."""
         ...
 
 
@@ -508,6 +649,25 @@ class AcquireStore(Protocol):
         """``download_marks`` advisory sub-store (opens on access)."""
         ...
 
+    @property
+    def requesters(self) -> RequesterSubStore:
+        """``acquisition_requester`` sub-store (opens on access)."""
+        ...
+
+    @property
+    def candidates(self) -> CandidateSubStore:
+        """``wanted_candidate`` sub-store (opens on access)."""
+        ...
+
+    @property
+    def suggestions(self) -> SuggestionSubStore:
+        """``suggestion`` deck sub-store (opens on access)."""
+        ...
+
+    def transaction(self) -> AbstractContextManager[None]:
+        """One unit of work: every write of the block in one ``BEGIN IMMEDIATE``, committed together."""
+        ...
+
     def close(self) -> None:
         """Release all resources held by the store (fail-soft — never raises)."""
         ...
@@ -562,6 +722,10 @@ class ProvenanceSubStore(Protocol):
         """Re-point the tracked SUBTREE at old_path onto new_path (a directory move)."""
         ...
 
+    def close_path(self, path: str) -> None:
+        """Take the open rows of a removed folder out of every folder, their journeys kept."""
+        ...
+
     def set_scrape_run(self, staging_path: str, *, run_uid: str | None, scraped_at: int) -> None:
         """Stamp the scrape stage + run on everything *staging_path* holds, and re-point it (F3)."""
         ...
@@ -596,19 +760,19 @@ class ProvenanceSubStore(Protocol):
         """Snapshot ``{current_path: media_ref}`` for tracked, identified rows (#30)."""
         ...
 
-    def list_journeys(self, limit: int = 200) -> "list[ProvenanceRow]":
+    def list_journeys(self, limit: int = 200) -> list[ProvenanceRow]:
         """Return provenance rows most-recent first (F1 journey view; fail-soft)."""
         ...
 
-    def list_journeys_for_run(self, run_uid: str, limit: int = 500) -> "list[ProvenanceRow]":
+    def list_journeys_for_run(self, run_uid: str, limit: int = 500) -> list[ProvenanceRow]:
         """Return acquisitions a run advanced at any stage (F3 converse view; fail-soft)."""
         ...
 
-    def list_stuck(self, older_than: int, exists_fn: Callable[[str], bool], limit: int = 500) -> "list[ProvenanceRow]":
+    def list_stuck(self, older_than: int, exists_fn: Callable[[str], bool], limit: int = 500) -> list[ProvenanceRow]:
         """Return in-flight items stuck past *older_than* whose folder still exists (F4; fail-soft)."""
         ...
 
-    def stage_counts(self) -> "dict[str, int]":
+    def stage_counts(self) -> dict[str, int]:
         """Return ``{status: count}`` over the registry (F5 overview, uncapped; fail-soft)."""
         ...
 
@@ -682,11 +846,13 @@ class DownloadMarksSubStore(Protocol):
 __all__ = [
     "AcquireStore",
     "AiredSubStore",
+    "CandidateSubStore",
     "CrossSeedSubStore",
     "DownloadMarksSubStore",
     "FollowSubStore",
     "RatioSubStore",
     "SeedSubStore",
+    "SuggestionSubStore",
     "WantedSubStore",
     "WatchSubStore",
 ]

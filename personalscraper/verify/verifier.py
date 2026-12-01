@@ -8,6 +8,7 @@ category assignment.
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Final
 
 import personalscraper.verify.checks  # noqa: F401 — trigger plugin registration
 from personalscraper.conf.classifier import classify_from_nfo
@@ -20,6 +21,9 @@ from personalscraper.verify.checks.base import CheckContext, CheckResult, CheckS
 from personalscraper.verify.checks.registry import apply_fixes, registry
 
 log = get_logger("verify.verifier")
+
+#: The code of a blocking error raised by the verification itself rather than failed by a check (E9).
+VERIFY_ERROR_CODE: Final = "verify_error"
 
 # Module-level single source of truth for the verify fix policy (mirrors
 # ``_LIBRARY_FIX_POLICY`` in library_checks.py). Phase 7 flips THIS one
@@ -43,6 +47,8 @@ class VerifyResult:
         fixes_applied: Descriptions of corrections made.
         checks_passed: Number of checks that passed (set by ``_classify``).
         checks_total: Total number of checks run (set by ``_classify``).
+        error_codes: The code of each blocking error, in the order of ``errors``: the
+            failed check's name, or :data:`VERIFY_ERROR_CODE` when the verification raised.
     """
 
     media_path: Path
@@ -54,6 +60,7 @@ class VerifyResult:
     fixes_applied: list[str] = field(default_factory=list)
     checks_passed: int = 0
     checks_total: int = 0
+    error_codes: list[str] = field(default_factory=list)
 
 
 class Verifier:
@@ -229,6 +236,7 @@ class Verifier:
                         media_type="movie",
                         status="blocked",
                         errors=[str(exc)],
+                        error_codes=[VERIFY_ERROR_CODE],
                     )
                 )
 
@@ -260,6 +268,7 @@ class Verifier:
                         media_type="tvshow",
                         status="blocked",
                         errors=[str(exc)],
+                        error_codes=[VERIFY_ERROR_CODE],
                     )
                 )
 
@@ -299,7 +308,9 @@ class Verifier:
             ctx: The check context whose ``category`` plugin already resolved
                 the category (CMP-3: reused instead of re-classifying).
         """
-        result.errors = [c.message for c in checks if not c.passed and c.severity == Severity.ERROR]
+        blocking = [c for c in checks if not c.passed and c.severity == Severity.ERROR]
+        result.errors = [c.message for c in blocking]
+        result.error_codes = [c.name for c in blocking]
         result.warnings = [c.message for c in checks if not c.passed and c.severity == Severity.WARNING]
 
         # Record check counts for structured telemetry (verify_item_done events).

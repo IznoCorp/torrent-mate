@@ -5,8 +5,11 @@ converts VerifyResult lists to StepReport.
 """
 
 from dataclasses import asdict
+from pathlib import Path
 
+from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, folder_name
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
@@ -81,7 +84,22 @@ def run_verify(
 
     Returns:
         Tuple of (StepReport, dispatchable VerifyResult list).
+
+    Raises:
+        SandboxGuardError: In a sandbox, the staging tree is outside the sandbox's marked,
+            mounted roots. Nothing is touched.
     """
+    # Sandbox guard (a no-op in prod): no write or purge outside the sandbox's own roots.
+    # The category folders are resolved only in a sandbox: in prod the guard must cost
+    # nothing and raise nothing (a production config may have no entry for a category).
+    staging = config.paths.staging_dir
+    if is_sandboxed():
+        assert_all_within_sandbox(
+            config,
+            staging,
+            staging / folder_name(find_by_file_type(config, FileType.MOVIE)),
+            staging / folder_name(find_by_file_type(config, FileType.TVSHOW)),
+        )
     # Fast-skip: no media folders to verify
     if not _has_items_to_verify(settings, config):
         log.info("verify_fast_skip")
@@ -97,7 +115,6 @@ def run_verify(
     )
 
     all_results: list[VerifyResult] = []
-    staging = config.paths.staging_dir
 
     if not tvshows_only:
         movies_dir = staging / folder_name(find_by_file_type(config, FileType.MOVIE))
@@ -131,6 +148,7 @@ def run_verify(
                 errors=list(r.errors),
                 checks_passed=r.checks_passed,
                 checks_total=r.checks_total,
+                error_codes=list(r.error_codes),
             )
         )
         # ItemProgressed lifecycle: ``started`` then the terminal transition.
@@ -147,6 +165,70 @@ def run_verify(
     dispatchable = Verifier.get_dispatchable(all_results)
 
     return report, dispatchable
+
+
+def verify_one(
+    path: Path,
+    settings: Settings,
+    config: Config,
+    dry_run: bool = False,
+    fix: bool = True,
+    *,
+    event_bus: EventBus,
+) -> VerifyResult:
+    """Verify one staged medium: the verify step's kernel for a tunnel.
+
+    What :func:`run_verify` does for each folder, on this one alone: the checks (and their fixes),
+    the ``verify_item_done`` line, the ``VerifyItemDone`` event and the item's ``started`` and
+    terminal events.
+
+    Args:
+        path: The medium folder, directly under the movie or TV category.
+        settings: Pipeline configuration.
+        config: Config for the classifier-backed category resolution.
+        dry_run: If True, preview without modifying files.
+        fix: If True, attempt automatic corrections.
+        event_bus: The bus the item's events go to.
+
+    Returns:
+        The medium's verify result; ``media_path`` is where it is after a fix renamed it.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the folder is outside the sandbox's marked, mounted
+            roots. Nothing is touched.
+        ValueError: ``path`` is not a medium of the movie or TV category.
+    """
+    # Sandbox guard (a no-op in prod): a tunnel bypasses run_verify's, so the kernel judges its folder.
+    assert_all_within_sandbox(config, path)
+    staging = config.paths.staging_dir
+    verifier = Verifier(settings=settings, patterns=PATTERNS, config=config, dry_run=dry_run, fix=fix)
+    if path.parent == staging / folder_name(find_by_file_type(config, FileType.MOVIE)):
+        result = verifier.verify_movie(path)
+    elif path.parent == staging / folder_name(find_by_file_type(config, FileType.TVSHOW)):
+        result = verifier.verify_tvshow(path)
+    else:
+        raise ValueError(f"not a staged movie or TV medium: {path}")
+    log.info(
+        "verify_item_done",
+        item=result.media_path.name,
+        status=result.status,
+        errors=list(result.errors),
+        checks_passed=result.checks_passed,
+        checks_total=result.checks_total,
+    )
+    event_bus.emit(
+        VerifyItemDone(
+            item=result.media_path.name,
+            status=result.status,
+            errors=list(result.errors),
+            checks_passed=result.checks_passed,
+            checks_total=result.checks_total,
+            error_codes=list(result.error_codes),
+        )
+    )
+    event_bus.emit(ItemProgressed(step="verify", item=result.media_path.name, status="started"))
+    _record_verify_terminal(StepReport(name="verify"), event_bus, result)
+    return result
 
 
 def _build_verify_details(results: list[VerifyResult]) -> VerifyDetails:

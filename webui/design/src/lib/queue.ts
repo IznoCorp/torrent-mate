@@ -1,0 +1,756 @@
+// The staging queue, and what may be done to it.
+//
+// IT IS IN `lib/` BECAUSE TWO SURFACES CHANGE IT FOR THEIR OWN REASONS. Arrivées
+// draws what is stuck, moving and settled; Acquisition draws what is takeable,
+// blocked, in flight and done. The engine's own `leaveQueue` spanned all of
+// them, and four modules read the lists — those two pages, the resolution
+// screen, and the shell's own screen opener. L04's rule decides it: « one
+// surface makes it change → `features/<that surface>/`; two surfaces for their
+// own reasons → either it knows no domain, or it is two files. » It is neither:
+// it is ONE resource that two surfaces read.
+//
+// INVARIANT 7 IS WHAT SETTLES WHERE IT GOES, and it is absolute: two features
+// never import each other. Leaving it under `features/acquisition/` made
+// Arrivées import it, which the boundaries guard refused — the same breach L07
+// made three times, each because a surface needed a piece of another.
+//
+// AND INVARIANT 10 ALLOWS IT, in its own words: the count of domain words per
+// directory is « refused upward, never an interdiction, so a shared component
+// that genuinely needs a domain word is one reviewed line, not a wall ». This
+// is that line. What it must not become is a place where anything shared ends
+// up; it holds one resource, and it holds it because both its readers are pages.
+//
+// EVERY MUTATION ANSWERS THE FINGER BEFORE THE NETWORK DOES. That is the
+// largest single lever on how native this feels, and it is not a library: a
+// surface that waits for a round trip to acknowledge a tap feels like a web
+// page, and no amount of animation later repairs it. Each one writes the cache
+// first, remembers what it wrote over, and puts it back if the layer refuses.
+import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { createHeldActions } from "./held-actions";
+import { followKeyOfTitle, followSegment } from "./follow-key";
+import i18next from "i18next";
+import { HELD, isRequestFailure, read, send } from "./query-client";
+import { refusalWords } from "./refusal";
+import { toast } from "./shell-doors";
+import type { QueueCard } from "./engine-queue";
+import type { Schemas } from "./contract-schemas";
+import { store } from "./store-access";
+import { setAsideInQueue } from "./set-aside";
+import { acquisitionKey } from "./arrival-slots";
+
+/** The staging queue, as Arrivées and the deck both read it. */
+export type Staging = {
+  stuck: QueueCard[];
+  moving: QueueCard[];
+  settled: QueueCard[];
+};
+
+/** What is waiting to be acquired, and what already went — as the contract shapes it. */
+export type AcquisitionQueue = Schemas["AcquisitionQueue"];
+
+// The cache, kept once the boot has made it, so the two answers below can be
+// given OUTSIDE React. Both are asked from places React does not reach: the
+// engine's document-level delegation, and the shell's own screen opener.
+let heldClient: QueryClient | null = null;
+
+/**
+ * The folder a resolution screen opens on when nobody named one.
+ *
+ * THE SHELL'S OWN DEFAULT, and it used to read the engine's fixture. Two call
+ * sites open the resolution with no argument — the deck's own state and the
+ * « Résoudre → » act — and the engine answered with the first stuck folder.
+ * That is one derivation of one question (§13), so it is answered here, where
+ * the queue is.
+ *
+ * @returns The folder, or null when nothing is stuck.
+ */
+export function firstStuckFolder(): string | null {
+  const scenario =
+    String(store?.read().state.scen ?? "") === "loaded" ? "loaded" : "";
+  const staging = heldClient?.getQueryData<Staging>(stagingKey(scenario));
+  const first = staging?.stuck[0]?.title;
+  return typeof first === "string" ? first : null;
+}
+
+/**
+ * The queue's lists, answered synchronously from the cache.
+ *
+ * WHAT STILL ASKS. The engine draws its own nav badges and two « next
+ * folder » walks from click handlers that cannot await. They are
+ * the same question the surfaces ask, so they read the same cache rather than a
+ * copy — §13's « une seule dérivation par question », which a second world was
+ * the standing way to break. It goes with the drawing at L13.
+ *
+ * @returns Every list, empty before the queries have answered.
+ */
+export function queueNow() {
+  const scenario =
+    String(store?.read().state.scen ?? "") === "loaded" ? "loaded" : "";
+  const staging = heldClient?.getQueryData<Staging>(stagingKey(scenario));
+  const queue = heldClient?.getQueryData<AcquisitionQueue>(queueKey(scenario));
+  return {
+    stuck: staging?.stuck ?? [],
+    moving: staging?.moving ?? [],
+    settled: staging?.settled ?? [],
+    takeable: queue?.takeable ?? [],
+    blocked: queue?.blocked ?? [],
+    inFlight: queue?.inFlight ?? [],
+  };
+}
+
+/** Which card of an acquisition, where two tunnels of it stand (a closed one, a fresh one). */
+type Which = (card: QueueCard) => boolean;
+
+const ANY_CARD: Which = () => true;
+
+/**
+ * The card an acquisition the interface names is served as.
+ *
+ * BY ITS KEY, and a key naming a title alone is the title (Q14 = A): a door naming a medium by its
+ * title alone lands on the first card of that title.
+ *
+ * @param cards The cards the answers hold.
+ * @param subject The acquisition's key, « Silo|S03E07 », or a title.
+ * @param which Which of its cards, where two tunnels of it stand.
+ * @returns Its card, or undefined when no answer holds one.
+ */
+export function cardOfSubject<Card extends QueueCard>(
+  cards: readonly Card[],
+  subject: string,
+  which: Which = ANY_CARD,
+): Card | undefined {
+  const kept = cards.filter(which);
+  return (
+    kept.find((card) => acquisitionKey(card) === subject) ??
+    kept.find((card) => card.title === subject)
+  );
+}
+
+/**
+ * Every card the queue and the staging answers hold, in one world.
+ *
+ * @param queue The queue's answer, if held.
+ * @param staging The staging's answer, if held.
+ * @returns The cards, the queue's first.
+ */
+export function everyCard(
+  queue: AcquisitionQueue | undefined,
+  staging?: Staging,
+): QueueCard[] {
+  return [
+    ...(queue
+      ? [
+          ...queue.arrivals,
+          ...queue.inFlight,
+          ...queue.blocked,
+          ...queue.takeable,
+        ]
+      : []),
+    ...(staging
+      ? [...staging.stuck, ...staging.moving, ...staging.settled]
+      : []),
+  ];
+}
+
+/**
+ * The card an acquisition the interface names is served as, the queue read when the cache holds
+ * none yet — a journey opened cold.
+ *
+ * @param subject The acquisition's key, or a title.
+ * @param which Which of its cards, where two tunnels of it stand.
+ * @returns Its card, or undefined when no answer serves one.
+ */
+export async function servedCard(
+  subject: string,
+  which: Which = ANY_CARD,
+): Promise<QueueCard | undefined> {
+  if (heldClient === null) return undefined;
+  const scenario = String(store?.read().state.scen ?? "") === "loaded" ? "loaded" : "";
+  const queue = await heldClient.ensureQueryData({
+    queryKey: queueKey(scenario),
+    queryFn: async () => read<AcquisitionQueue>("/api/v1/acquisition/to-handle",
+      new URLSearchParams(scenario ? { scenario } : {})),
+  });
+  const queued = cardOfSubject(everyCard(queue), subject, which);
+  if (queued !== undefined) return queued;
+  // A FOLDER IN STAGING IS SERVED BY THE STAGING READ: its journey is opened from a decision or a
+  // folder as much as from the queue, so a cold open reads that answer too.
+  const staging = await heldClient.ensureQueryData({ queryKey: stagingKey(scenario), queryFn: stagingRead(scenario) });
+  return cardOfSubject(everyCard(queue, staging), subject, which);
+}
+
+/**
+ * The journey's key an acquisition's card serves — what `readJourney` and the journey verbs are
+ * addressed by (K4b-G1).
+ *
+ * READ OFF THE CARD, NEVER COMPOSED: the key is the tunnel's, opaque, and no title or acquisition
+ * key names it.
+ *
+ * @param subject The acquisition's key, or a title.
+ * @param which Which of its cards, where two tunnels of it stand.
+ * @returns The key, or null when no card of it is served or none carries a tunnel yet.
+ */
+export async function journeyIdOf(
+  subject: string,
+  which: Which = ANY_CARD,
+): Promise<string | null> {
+  return (await servedCard(subject, which))?.journeyId ?? null;
+}
+
+/**
+ * The address of one journey's operation, by the key its card served (K4b-G1).
+ *
+ * @param journeyId The journey's key.
+ * @param verb The operation's segment after the journey, if any (« requeue », « closure/seen »).
+ * @returns The address.
+ */
+export function journeyAddress(journeyId: string, verb?: string): string {
+  const base = `/api/v1/acquisition/journeys/${encodeURIComponent(journeyId)}`;
+  return verb === undefined ? base : `${base}/${verb}`;
+}
+
+/**
+ * The name of the attribute a card's act carries its card's staged medium in, beside the verb's own
+ * (row 106) — `data-staged-medium` on a foot, `staged-medium` in a panel action's target.
+ */
+export const STAGED_MEDIUM = "staged-medium";
+
+/**
+ * What a card's act carries of its staged medium: the card's own `mediaId`, an empty value where it
+ * serves none.
+ *
+ * THE TAPPED CARD'S, NEVER RE-FOUND: two cards share a title — two episodes of one show, a closed
+ * tunnel beside a fresh one — and a title looked up again lands on the first, whose folder the verb
+ * would then move or destroy.
+ *
+ * @param mediaId The card's `mediaId`.
+ * @returns The attribute's value.
+ */
+export function carriedMedium(mediaId: string | null | undefined): string {
+  return mediaId ?? "";
+}
+
+/**
+ * The staged medium a tapped element carries, read off the card it was drawn from (row 106).
+ *
+ * @param element The element tapped.
+ * @returns The card's `mediaId`; null where the card serves none; undefined where the element was
+ *   not drawn from a card and carries no word of it.
+ */
+export function stagedMediumOf(element: HTMLElement | undefined): string | null | undefined {
+  const carried = element?.dataset.stagedMedium;
+  return carried === undefined ? undefined : carried === "" ? null : carried;
+}
+
+/**
+ * The staged medium a subject names when no card carried it — a door opened from no card (a
+ * decision's folder, row 126; a cold address).
+ *
+ * ONLY WHEN IT NAMES ONE: every held card answering to the subject must serve the same id. Two
+ * cards of that title naming two folders, or one naming none, answer null — a refusal the verb says
+ * — never the first card's folder.
+ *
+ * @param queryClient The cache.
+ * @param scenario Which world.
+ * @param subject The acquisition's key, or a title.
+ * @returns The one `mediaId` its cards serve, or null.
+ */
+export function heldMediaIdOf(
+  queryClient: QueryClient,
+  scenario: string,
+  subject: string,
+): string | null {
+  const served = new Set(heldCardsOf(queryClient, scenario, subject).map((card) => card.mediaId ?? null));
+  const [only] = served;
+  return served.size === 1 ? only ?? null : null;
+}
+
+/**
+ * Every held card a subject answers to: by its acquisition's key, else by its title.
+ *
+ * @param queryClient The cache.
+ * @param scenario Which world.
+ * @param subject The acquisition's key, or a title.
+ * @returns The cards, none when no held card answers to it.
+ */
+function heldCardsOf(queryClient: QueryClient, scenario: string, subject: string): QueueCard[] {
+  const queue = queryClient.getQueryData<AcquisitionQueue>(queueKey(scenario));
+  const staging = queryClient.getQueryData<Staging>(stagingKey(scenario));
+  const cards = everyCard(queue, staging);
+  const keyed = cards.filter((card) => acquisitionKey(card) === subject);
+  return keyed.length > 0 ? keyed : cards.filter((card) => card.title === subject);
+}
+
+/**
+ * The address of one staged medium's operation, by the id its card served (row 106).
+ *
+ * @param mediaId The staged medium's id.
+ * @param verb The operation's segment after the medium, if any (« continue », « discard », « copies »).
+ * @returns The address.
+ */
+export function stagedMediaAddress(mediaId: string, verb?: string): string {
+  const base = `/api/v1/staging/media/${encodeURIComponent(mediaId)}`;
+  return verb === undefined ? base : `${base}/${verb}`;
+}
+
+/** The key the staging read is cached under, scenario included. */
+export const stagingKey = (scenario: string) => [
+  "/api/v1/staging/media",
+  scenario,
+];
+
+/** The key the acquisition queue is cached under, scenario included. */
+export const queueKey = (scenario: string) => [
+  "/api/v1/acquisition/to-handle",
+  scenario,
+];
+
+/**
+ * What is sitting in staging: stuck, moving, settled.
+ *
+ * @param scenario Which world, as the harness's own dial names it.
+ * @returns The query, its cards already in the engine's names.
+ */
+export function useStaging(scenario: string) {
+  return useQuery({ queryKey: stagingKey(scenario), queryFn: stagingRead(scenario) });
+}
+
+/**
+ * The staging read, as `useStaging` and a cold journey both ask it.
+ *
+ * @param scenario Which world, as the harness's own dial names it.
+ * @returns The query function, its answer in the three lists.
+ */
+function stagingRead(scenario: string): () => Promise<Staging> {
+  return async () => {
+    const parameters = new URLSearchParams(scenario ? { scenario } : {});
+    const answer = await read<Record<string, QueueCard[]>>("/api/v1/staging/media", parameters);
+    return { stuck: answer.stuck, moving: answer.moving, settled: answer.settled } satisfies Staging;
+  };
+}
+
+/**
+ * What is waiting to be acquired, and what already went.
+ *
+ * @param scenario Which world, as the harness's own dial names it.
+ * @returns The query, its cards already in the engine's names.
+ */
+export function useAcquisitionQueue(scenario: string) {
+  return useQuery({
+    queryKey: queueKey(scenario),
+    queryFn: async () => {
+      const parameters = new URLSearchParams(scenario ? { scenario } : {});
+      return read<AcquisitionQueue>(
+        "/api/v1/acquisition/to-handle",
+        parameters,
+      );
+    },
+  });
+}
+
+/**
+ * Removes one card from wherever it is queued, in the cache, at once.
+ *
+ * THE OPTIMISTIC HALF, written once because all three actions do the same thing
+ * to the same two caches: a folder answered leaves the queue it was waiting in.
+ * What each of them does NEXT differs, and that is their own callers' part.
+ *
+ * @param queryClient The cache.
+ * @param scenario Which world the action happened in.
+ * @param title The card's own title, which is how the queue keys one.
+ * @returns What was in both caches before, so a refusal can put it back.
+ */
+function takeOutOfQueue(
+  queryClient: QueryClient,
+  scenario: string,
+  title: string,
+): { staging?: Staging; queue?: AcquisitionQueue } {
+  const staging = queryClient.getQueryData<Staging>(stagingKey(scenario));
+  const queue = queryClient.getQueryData<AcquisitionQueue>(queueKey(scenario));
+  const without = (cards: QueueCard[]) =>
+    cards.filter((card) => card.title !== title);
+  if (staging) {
+    queryClient.setQueryData<Staging>(stagingKey(scenario), {
+      ...staging,
+      stuck: without(staging.stuck),
+    });
+  }
+  if (queue) {
+    queryClient.setQueryData<AcquisitionQueue>(queueKey(scenario), {
+      ...queue,
+      blocked: without(queue.blocked),
+      takeable: without(queue.takeable),
+    });
+  }
+  return { staging, queue };
+}
+
+/**
+ * Puts back what an optimistic write moved, when the layer refuses.
+ *
+ * @param queryClient The cache.
+ * @param scenario Which world.
+ * @param held What was there before.
+ */
+function putBack(
+  queryClient: QueryClient,
+  scenario: string,
+  held: { staging?: Staging; queue?: AcquisitionQueue },
+): void {
+  if (held.staging)
+    queryClient.setQueryData(stagingKey(scenario), held.staging);
+  if (held.queue) queryClient.setQueryData(queueKey(scenario), held.queue);
+}
+
+/**
+ * Puts ONE card back where an optimistic write took it from.
+ *
+ * NOT THE SNAPSHOT, unlike `putBack`: an undo comes seconds after the act, and
+ * restoring both lists as they were then would also restore a second card taken
+ * out in between, whose own send is still waiting.
+ *
+ * @param queryClient The cache.
+ * @param scenario Which world the act happened in.
+ * @param held What both caches held before the act.
+ * @param title The card's own title.
+ */
+function putOneBack(
+  queryClient: QueryClient,
+  scenario: string,
+  held: ReturnType<typeof takeOutOfQueue>,
+  title: string,
+): void {
+  const restored = (now: QueueCard[], before: QueueCard[] | undefined) => {
+    const index = before?.findIndex((card) => card.title === title) ?? -1;
+    const card = before?.[index];
+    if (card === undefined || now.some((one) => one.title === title))
+      return now;
+    return [...now.slice(0, index), card, ...now.slice(index)];
+  };
+  const staging = queryClient.getQueryData<Staging>(stagingKey(scenario));
+  const queue = queryClient.getQueryData<NonNullable<typeof held.queue>>(
+    queueKey(scenario),
+  );
+  if (staging) {
+    queryClient.setQueryData<Staging>(stagingKey(scenario), {
+      ...staging,
+      stuck: restored(staging.stuck, held.staging?.stuck),
+    });
+  }
+  if (queue) {
+    queryClient.setQueryData<NonNullable<typeof held.queue>>(
+      queueKey(scenario),
+      {
+        ...queue,
+        blocked: restored(queue.blocked, held.queue?.blocked),
+        takeable: restored(queue.takeable, held.queue?.takeable),
+      },
+    );
+  }
+}
+
+// THE UNDO WINDOW OF A PICK. The message offering « Annuler » lives six seconds
+// (`app/toast-host.ts`); the send waits one more, which covers the message moving
+// between edges, so an undo on its last frame still finds the act unsent.
+const UNDO_WINDOW_MILLISECONDS = 7000;
+
+// THE TWO ADDRESSES THIS MODULE'S OPTIMISTIC WRITE SPANS.
+//
+// `takeOutOfQueue` removes the card from WHICHEVER of the two lists holds it
+// and `putBack` restores both, so every path here — online or replayed —
+// invalidates the pair. The list is declared HERE, where the two keys are built
+// and where the two-key write is made, and not in the frame: these are domain
+// addresses, and invariant 10 refuses those in `app/`. The frame reads the list
+// without knowing what is in it.
+//
+// A PAIR IS SYMMETRIC. Its reader matches on EITHER end — reading only the
+// first left a replayed take never reaching staging, which is this constant's
+// own defect in the other direction. A take is a FOLLOW's grab, so a replayed
+// `/api/v1/acquisition/followed/…/grab` moves the two lists the take wrote to.
+export const ADDRESSES_THAT_MOVE_TOGETHER: readonly (readonly string[])[] = [
+  [
+    "/api/v1/staging/media",
+    "/api/v1/acquisition/to-handle",
+    "/api/v1/acquisition/followed",
+  ],
+];
+
+// THE WRITES WHOSE ONLINE VERB REFRESHES LISTS THAT ARE NOT UNDER THEIR OWN
+// ADDRESS, and that a replay from the outbox must refresh the same way.
+//
+// WHY NOT A PAIR. `ADDRESSES_THAT_MOVE_TOGETHER` is symmetric — a write to
+// either end moves the other. These are ONE-WAY: a reassign moves the queue and
+// the follows, and a write to the queue moves no reassign. A pair would also
+// make a write to `to-handle` refresh the decisions, which nothing asks for.
+// The address is matched whole (a pattern), because the writes that matter end in
+// a verb after a variable segment — `…/journeys/<title>/plex-match` — which a
+// prefix cannot tell from the journey's other writes.
+//
+// DECLARED HERE, beside the lists and the verbs that name them, for the reason
+// the pairing is: these are domain addresses, and invariant 10 refuses them in
+// `app/`. The frame reads the table without knowing what is in it.
+export const REPLAY_REFRESHES: readonly {
+  readonly write: RegExp;
+  readonly lists: readonly string[];
+}[] = [
+  {
+    write: /^\/api\/v1\/acquisition\/requesters\/reassign$/,
+    lists: ["/api/v1/acquisition/to-handle", "/api/v1/acquisition/followed"],
+  },
+  {
+    write:
+      /^\/api\/v1\/acquisition\/journeys\/[^/]+\/(plex-match|closure\/seen)$/,
+    lists: ["/api/v1/acquisition/to-handle"],
+  },
+  // A held season grab: its path says `follows`, not `followed`, so neither the
+  // prefix compare nor the pair reaches the lists its online verb refreshes.
+  {
+    write: /^\/api\/v1\/acquisition\/follows\/[^/]+\/seasons\/\d+\/grab$/,
+    lists: ["/api/v1/acquisition/followed", "/api/v1/acquisition/to-handle"],
+  },
+  // A decision correction: reopened, or a settled folder put back in the queue.
+  {
+    write:
+      /^\/api\/v1\/(decisions\/[^/]+\/reopen|staging\/media\/[^/]+\/enqueue)$/,
+    lists: ["/api/v1/decisions/"],
+  },
+];
+
+/**
+ * Installs the queue's four actions, for the dying engine to call.
+ *
+ * WHY A SEAM RATHER THAN A HOOK. The engine's document-level delegation is what
+ * a tap on a card reaches — that delegation is cross-cutting and belongs to L13
+ * — so the verbs have to be reachable from outside React. It is the same
+ * arrangement `window.__panel` and `window.__screens` already use, and it goes
+ * the same way.
+ *
+ * THE ENGINE KEEPS ITS TOAST AND LOSES ITS WORLD. What each action DID — move a
+ * card from one list to another — is the layer's now, and the cache is what the
+ * surfaces read. Leaving the engine's own mutation in place beside this one
+ * would be two truths about one queue.
+ *
+ * @param queryClient The cache the surfaces read.
+ */
+export function installQueueActions(queryClient: QueryClient): void {
+  heldClient = queryClient;
+  queueLists = queueNow;
+
+  const scenarioNow = () =>
+    String((store?.read().state.scen ?? "") === "loaded" ? "loaded" : "");
+
+  // THE SEND, apart from the optimistic write: a resolve sends at once, a pick
+  // when its window closes, and a refusal puts back what each took, its own way.
+  const deliver = async (
+    scenario: string,
+    mediaId: string | null,
+    outcome: string,
+    restore: () => void,
+    choice?: string,
+  ) => {
+    let answer: unknown;
+    try {
+      // ADDRESSED BY THE STAGED MEDIUM its card served (row 106): a card no staged folder backs
+      // has nothing to continue, and is put back as a refusal is.
+      if (mediaId === null) throw new Error("no staged medium answers to that card");
+      answer = await send(
+        "POST",
+        stagedMediaAddress(mediaId, "continue"),
+        { outcome, ...(choice === undefined ? {} : { choice }) },
+      );
+    } catch (refusal) {
+      restore();
+      void queryClient.invalidateQueries({ queryKey: stagingKey(scenario) });
+      void queryClient.invalidateQueries({ queryKey: queueKey(scenario) });
+      throw refusal;
+    }
+    // NOT ON THE HELD PATH. `send` answers `HELD` when the network would not
+    // take the mutation: the optimistic write is the truth the operator is
+    // looking at, and refreshing over it replaces it with server state that
+    // does not contain the mutation — the action snapping back with no
+    // explanation, minutes before it actually applies.
+    if (answer === HELD) return;
+    void queryClient.invalidateQueries({ queryKey: stagingKey(scenario) });
+    void queryClient.invalidateQueries({ queryKey: queueKey(scenario) });
+  };
+
+  // THE CARD'S OWN MEDIUM when the act carried it; else the one the subject alone names, read
+  // synchronously, BEFORE an optimistic write takes the card out of the cache. A SUBJECT NO CARD
+  // ANSWERS TO is a decision's folder (« Corriger », the arbitration opened from a decision): a
+  // decision names no staged medium yet (row 126), so its folder stays the address — a server
+  // answers it `media.not_found` and touches nothing, where re-finding a card could reach another
+  // card's folder.
+  const mediumOf = (scenario: string, title: string, carried: string | null | undefined) =>
+    carried !== undefined
+      ? carried
+      : heldCardsOf(queryClient, scenario, title).length === 0
+        ? title
+        : heldMediaIdOf(queryClient, scenario, title);
+
+  const settle = async (title: string, outcome: string, choice?: string, carried?: string | null) => {
+    const scenario = scenarioNow();
+    const mediaId = mediumOf(scenario, title, carried);
+    const held = takeOutOfQueue(queryClient, scenario, title);
+    await deliver(
+      scenario,
+      mediaId,
+      outcome,
+      () => putBack(queryClient, scenario, held),
+      choice,
+    );
+  };
+
+  // THE WINDOW STAYS HONEST AGAINST THE CACHE. A FRESH ANSWER of either list is
+  // the server's, which still holds a folder whose send waits: each pick is drawn
+  // again over it. A CLEARED list (a reset, a sign-out) ends the pick's world, so
+  // its send is cancelled — the side a reload falls on. A MANUAL write is this
+  // module's own, and redrawing over it would only answer itself.
+  const heldActions = createHeldActions(UNDO_WINDOW_MILLISECONDS);
+  const addresses = new Set<unknown>([stagingKey("")[0], queueKey("")[0]]);
+  queryClient.getQueryCache().subscribe((event) => {
+    const [address, scenario] = event.query.queryKey;
+    if (!addresses.has(address)) return;
+    if (event.type === "removed") heldActions.cancel(String(scenario));
+    if (
+      event.type === "updated" &&
+      event.action.type === "success" &&
+      !event.action.manual
+    ) {
+      heldActions.drawAgain(String(scenario));
+    }
+  });
+
+  queueActions = {
+    resolve: (title, choice, carried) => void settle(title, "resolved", choice, carried),
+    // A PICK ON THE CANDIDATE CARD, whose send WAITS: a gesture can be wrong and
+    // the contract cannot put a resolve back, so the folder leaves both lists at
+    // once and its send leaves when the undo window closes. Its undo puts back
+    // THIS card, never the snapshot, which would bring back a later pick too.
+    pick: (title, choice, carried) => {
+      const scenario = scenarioNow();
+      const mediaId = mediumOf(scenario, title, carried);
+      const held = takeOutOfQueue(queryClient, scenario, title);
+      const restore = () => putOneBack(queryClient, scenario, held, title);
+      return heldActions.hold({
+        key: title,
+        scope: scenario,
+        send: () => void deliver(scenario, mediaId, "resolved", restore, choice),
+        putBack: () => {
+          restore();
+          store.touch();
+        },
+        drawAgain: () => void takeOutOfQueue(queryClient, scenario, title),
+      });
+    },
+    // IT ANSWERS WHETHER THE FOLDER WAS THERE, synchronously, because the
+    // engine's own `actionLeave` did and its caller reads the answer. The
+    // optimistic write is what makes that answerable without waiting: the
+    // folder is either in a queue the cache holds, or it is not. LEAVING IT
+    // MEANS LATER (ruling 6): the card is set aside, never taken out.
+    leave: (title, carried) => {
+      const scenario = scenarioNow();
+      const staging = queryClient.getQueryData<Staging>(stagingKey(scenario));
+      const queue = queryClient.getQueryData<AcquisitionQueue>(
+        queueKey(scenario),
+      );
+      const queued = [
+        ...(staging?.stuck ?? []),
+        ...(queue?.blocked ?? []),
+      ].some((card) => card.title === title);
+      if (!queued) return false;
+      const mediaId = mediumOf(scenario, title, carried);
+      const held: Parameters<typeof putBack>[2] = {
+        queue: setAsideInQueue(queryClient, queueKey(scenario), title),
+      };
+      void deliver(scenario, mediaId, "left", () =>
+        putBack(queryClient, scenario, held),
+      );
+      return true;
+    },
+    // THE FOLLOW'S OWN GRAB, the backend's « claim now » for one follow: what
+    // waits to be taken is a follow's found release. The picker names the
+    // release it chose, by its id; the sheet's act names none and the grab takes
+    // what the last search marked takeable.
+    take: (title, releaseId) => {
+      const scenario = scenarioNow();
+      // THE FOLLOW'S KEY IS ASKED BEFORE THE CARD LEAVES: the card is one of the
+      // answers the title is crossed to its identity from (K3-G1).
+      const asked = followKeyOfTitle(title);
+      const held = takeOutOfQueue(queryClient, scenario, title);
+      void asked
+        .then((key) => {
+          if (key === null)
+            throw new Error(`no provider identity names ${title}`);
+          return send(
+            "POST",
+            `/api/v1/acquisition/followed/${followSegment(key)}/grab`,
+            releaseId === undefined ? undefined : { releaseId },
+          );
+        })
+        .catch((refusal) => {
+          putBack(queryClient, scenario, held);
+          // SAID, in the refusal's own words: the tap announced the take, and a card
+          // coming back with no reason would leave that sentence standing.
+          toast?.show({
+            message: isRequestFailure(refusal)
+              ? refusalWords(refusal, "verbs.acquisition.refused")
+              : i18next.t("verbs.acquisition.failed"),
+          });
+          throw refusal;
+        })
+        .then(
+          (outcome) => {
+            // NOT ON THE HELD PATH. `send` answers `HELD` when the network would not
+            // take the mutation: the optimistic write is the truth the operator is
+            // looking at, and refreshing over it replaces it with server state that
+            // does not contain the mutation — the action snapping back with no
+            // explanation, minutes before it actually applies.
+            if (outcome === HELD) return;
+            // BOTH KEYS, because `takeOutOfQueue` writes to both. Invalidating
+            // only the queue left staging holding the optimistic removal — the
+            // asymmetry `ADDRESSES_THAT_MOVE_TOGETHER` names, present in the
+            // ONLINE path that constant was written to mirror.
+            void queryClient.invalidateQueries({
+              queryKey: stagingKey(scenario),
+            });
+            void queryClient.invalidateQueries({
+              queryKey: queueKey(scenario),
+            });
+          },
+          () => {
+            // AND ON A REFUSAL, which the `.finally` this replaced also covered.
+            void queryClient.invalidateQueries({
+              queryKey: stagingKey(scenario),
+            });
+            void queryClient.invalidateQueries({
+              queryKey: queueKey(scenario),
+            });
+          },
+        );
+    },
+  };
+}
+
+declare global {
+  interface Window {
+    /** The queue's lists, read synchronously by the dying engine. */
+    __queue?: () => Record<string, QueueCard[]>;
+    /** The queue's four verbs, called by the dying engine's delegation. */
+    /*
+     * `carried` is the staged medium the tapped card named (row 106): a string, null where it
+     * names none, undefined where the door was opened from no card.
+     */
+    __queueActions?: {
+      resolve: (title: string, choice?: string, carried?: string | null) => void;
+      /** Picks a candidate at once and sends it when the undo window closes. */
+      pick: (title: string, choice?: string, carried?: string | null) => () => void;
+      leave: (title: string, carried?: string | null) => boolean;
+      take: (title: string, releaseId?: string) => void;
+    };
+  }
+}
+
+/** The queue's lists — filled at install, published by the harness as `window.__queue`. */
+export let queueLists: typeof queueNow | undefined;
+/** The queue's four verbs — filled at install. */
+export let queueActions: Window["__queueActions"];

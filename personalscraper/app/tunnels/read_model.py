@@ -1,0 +1,1278 @@
+"""The ONE card read-model (K4b, DESIGN § 2.9): the queue's buckets, the staging's, the ladder, the journey.
+
+Every card the acquisition queue, the staging and a journey sheet show is derived HERE, from the
+tunnels of ``app.db``, the acquisitions K3 holds (the wanted rows and their requesters) and the
+download client — so the card and the journey cannot disagree (§ 13). The engine never decides a
+card's section: it serves the ladder and the closure; the interface sections them.
+
+**The ladder** is the contract's ``JourneyStage``: eight rungs, « rangé » (``shelved``) carrying the
+steps ``sorted``, ``enriched``, ``shelved``, and « enrichi » carrying ``metadata``, ``posters``,
+``trailer`` (L24 OPEN 5 = B). The rungs before « arrivé » are read from the acquisition and the
+client, the rest from the tunnel's rungs, each mapped by its MEANING, not by the engine's order
+(O-16 A): ``sorted`` reads done as soon as the tunnel's sort passed, which is before « identifié ».
+
+**The buckets** (``AcquisitionQueue``): ``arrivals`` holds a card per tunnel still on its way or
+closed and not yet seen by the reader; ``takeable``, ``blocked`` and ``inFlight`` hold K3's
+acquisitions before any tunnel carries them, bucketed as K3 derives their state. A tunnel at its end
+has no card; its journey answers. The staging's buckets hold the open staged tunnels, every staged
+folder no tunnel carries yet, and every staged folder a ``superseded`` tunnel still holds
+(:func:`superseded_holds`), carded from that closed tunnel until the reader saw its closure. A
+folder listed at a name a reclassification moved a medium out of is not the held one: it has its own
+card. A folder a medium was reclassified into (:func:`reclassified_places`) has no card.
+
+**Membership** as K3: a reader holding ``acquisition.see.others`` reads every card, any other the
+cards it asked for; a card nobody asked for (a folder dropped by hand) is read as the owner's.
+
+The staging's ``mediaId`` is v0's ``media_id_for`` (``web/staging/read_model.py:104-116``),
+duplicated: v1 never imports ``web/``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import unicodedata
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
+from os import PathLike
+from pathlib import PurePath, PurePosixPath
+from typing import Final, Protocol
+
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.acquisition.states import derive_episode_state
+from personalscraper.app.tunnels.model import (
+    BlockDetails,
+    BlockReason,
+    ClosureReason,
+    FiledRelease,
+    FilingUnit,
+    LiftedBlock,
+    Reclassification,
+    Resumes,
+    Rung,
+    RungState,
+    Tunnel,
+    TunnelId,
+    TunnelKind,
+    TunnelState,
+)
+from personalscraper.app.tunnels.repository import TunnelRepository
+
+__all__ = [
+    "Acquisition",
+    "AcquisitionFacts",
+    "Card",
+    "CardReads",
+    "CardRequester",
+    "Closure",
+    "Download",
+    "DownloadFacts",
+    "LadderRung",
+    "PlexMatch",
+    "Queue",
+    "RequesterVia",
+    "Stage",
+    "StageState",
+    "StagedFolder",
+    "StagedFolderFacts",
+    "StagingBuckets",
+    "media_id_for",
+    "reclassified_places",
+    "staging_media_id",
+    "staged_owners",
+    "superseded_holds",
+]
+
+
+class LadderRung(StrEnum):
+    """The contract's ladder tokens: the eight rungs, then the steps « rangé » and « enrichi » carry."""
+
+    REQUESTED = "requested"
+    SEARCHED = "searched"
+    GRABBED = "grabbed"
+    DOWNLOADING = "downloading"
+    ARRIVED = "arrived"
+    IDENTIFIED = "identified"
+    SHELVED = "shelved"
+    VERIFIED = "verified"
+    SORTED = "sorted"
+    ENRICHED = "enriched"
+    METADATA = "metadata"
+    POSTERS = "posters"
+    TRAILER = "trailer"
+
+
+class StageState(StrEnum):
+    """How a rung stands, the contract's ``JourneyStage.state``."""
+
+    DONE = "done"
+    NOW = "now"
+    WAITING = "waiting"
+    BLOCKED = "blocked"
+    ASIDE = "aside"
+    SKIPPED = "skipped"
+    PENDING = "pending"
+
+
+class RequesterVia(StrEnum):
+    """Where an asking happened, the contract's ``Requester.via``."""
+
+    FOLLOW = "follow"
+    REQUEST = "request"
+    QBITTORRENT = "qbittorrent"
+
+
+@dataclass(frozen=True, slots=True)
+class CardRequester:
+    """An account that asked for a card's medium, and where.
+
+    Attributes:
+        account_id: The account.
+        name: Its display name.
+        via: Where it asked.
+    """
+
+    account_id: AccountId
+    name: str
+    via: RequesterVia
+
+
+@dataclass(frozen=True, slots=True)
+class Acquisition:
+    """One wanted row as the card reads it, with K3's requesters (DESIGN § 2.2).
+
+    Attributes:
+        wanted_id: The wanted row.
+        title: The medium's title.
+        kind: Film, episode or season.
+        status: The wanted row's status (``pending``, ``searching``, ``available``, ``grabbed``,
+            ``absorbed``, ``done``…).
+        enqueued_at: When it was asked for.
+        requesters: Who asked for it (K3's, the owner for a follow with none).
+        media_key: The medium's ``AcquisitionKey`` wire form.
+        season: Its season, if any.
+        episode: Its episode, if any.
+        last_search_at: When it was last searched; ``None`` when never.
+        last_search_outcome: The last search's named outcome; ``None`` when never searched.
+        last_search_found: The takeable candidates it counted; ``None`` when it did not conclude.
+        grabbed_hash: The hash of the release it is committed to, if any.
+        grabbed_at: When that release was grabbed.
+        release_name: That release's name, when known.
+        trigger: ``manual``, ``automatic``, or ``None`` when unknown.
+        absorbed_by: The wanted row of the season that carries it, if any.
+    """
+
+    wanted_id: int
+    title: str
+    kind: TunnelKind
+    status: str
+    enqueued_at: int
+    requesters: tuple[CardRequester, ...] = ()
+    media_key: str | None = None
+    season: int | None = None
+    episode: int | None = None
+    last_search_at: int | None = None
+    last_search_outcome: str | None = None
+    last_search_found: int | None = None
+    grabbed_hash: str | None = None
+    grabbed_at: int | None = None
+    release_name: str | None = None
+    trigger: str | None = None
+    absorbed_by: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Download:
+    """A torrent as the client holds it: never persisted by a tunnel.
+
+    Attributes:
+        progress: The fraction downloaded, ``0.0`` to ``1.0``.
+    """
+
+    progress: float
+
+
+class AcquisitionFacts(Protocol):
+    """Where the card reads K3's acquisitions (built over the acquire store by the route phase)."""
+
+    def acquisition(self, wanted_id: int) -> Acquisition | None:
+        """Read one acquisition by its wanted row, whatever its status.
+
+        Args:
+            wanted_id: The wanted row.
+
+        Returns:
+            The acquisition, or ``None`` when there is no such row.
+        """
+        ...
+
+    def open_acquisitions(self) -> Sequence[Acquisition]:
+        """Read every acquisition still on its way.
+
+        Returns:
+            Them, whatever reader they are for.
+        """
+        ...
+
+
+class DownloadFacts(Protocol):
+    """Where the card reads the client's torrents."""
+
+    def download(self, info_hash: str) -> Download | None:
+        """Read one torrent.
+
+        Args:
+            info_hash: Its hash.
+
+        Returns:
+            Its download, or ``None`` when the client does not hold it.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class StagedFolder:
+    """A medium's folder in the staging, as the staging holds it.
+
+    Attributes:
+        path: The folder, absolute under the staging root.
+        info_hash: The torrent it came from, when one matches.
+        wanted_id: The acquisition that torrent belongs to, if any.
+        kind: Film, episode or season, when its category says.
+        series: It sits in a show's directory: a series, whether an episode or a season unknown.
+    """
+
+    path: str
+    info_hash: str | None = None
+    wanted_id: int | None = None
+    kind: TunnelKind | None = None
+    series: bool = False
+
+
+class StagedFolderFacts(Protocol):
+    """Where the card reads the staging's folders (built over the staging dirs by the route phase)."""
+
+    def staged_folders(self) -> Sequence[StagedFolder]:
+        """Read every medium's folder in the staging.
+
+        Returns:
+            Them, whatever reader they are for.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Stage:
+    """One rung of a ladder, or one step a rung carries (the contract's ``JourneyStage``).
+
+    Attributes:
+        rung: Which rung.
+        state: How it stands.
+        at: When it was passed, or since when it runs; ``None`` when unknown or not reached.
+        reason: Why it is blocked, while it is.
+        resumes: Who lifts that block; ``None`` on a rung not stopped.
+        blocked_since: When it stopped.
+        details: What the block names beside its reason (tracker, threshold, provider, size).
+        blocks: The blocks it went through and the engine lifted, oldest first.
+        kept_newer: On « rangé », the units a pack's filing left to a later choice.
+        steps: The steps it carries, in order (« rangé », « enrichi »).
+    """
+
+    rung: LadderRung
+    state: StageState
+    at: int | None = None
+    reason: BlockReason | None = None
+    resumes: Resumes | None = None
+    blocked_since: int | None = None
+    details: BlockDetails = field(default_factory=dict)
+    blocks: tuple[LiftedBlock, ...] = ()
+    kept_newer: tuple[FilingUnit, ...] = ()
+    steps: tuple[Stage, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Closure:
+    """A tunnel closed, said once per account (Q8, Q9).
+
+    Attributes:
+        reason: Why it closed.
+        at: When.
+        winner: For ``superseded``, the release line in place.
+    """
+
+    reason: ClosureReason
+    at: int
+    winner: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PlexMatch:
+    """The medium Plex matched a filed folder to, while it waits for the operator.
+
+    Attributes:
+        title: The matched medium's title; when nothing was found, the title held, the one looked for.
+        media_key: Its key, when the match names one.
+        found: ``False`` when Plex showed no item for the filed folder: nothing was matched.
+    """
+
+    title: str
+    media_key: str | None = None
+    found: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class Card:
+    """One acquisition's card: a tunnel's, or K3's before a tunnel carries it.
+
+    Attributes:
+        journey_id: The tunnel's opaque id (O-1 A); ``None`` before a tunnel carries it.
+        title: The medium's title, else the release's name.
+        kind: Film, episode or season, when known.
+        media_key: The medium's key, once identified.
+        info_hash: The torrent's hash, if any.
+        ladder: The eight rungs.
+        requesters: Who asked for it; empty for a folder dropped by hand.
+        trigger: Who launched the acquisition, when known.
+        season: Its season, if any.
+        episode: Its episode, if any.
+        absorbed_by: The season's journey that carries it, if any.
+        release: The release it follows, once one is taken.
+        plex_match: Plex's match, while it waits for the operator.
+        failed_step: The step whose error stopped it.
+        dropped_by_hand: The folder was put in the staging by hand.
+        closure: The tunnel's closure, until the reader saw it.
+        media_id: Its staging id, while it has a staging folder.
+        wanted_id: The acquisition it stands for (its wanted row); ``None`` for a direct add or a
+            folder dropped by hand, and for a staged folder no tunnel links to its torrent yet.
+        series: Its folder sits in a show's directory: a series even where ``kind`` is unknown.
+    """
+
+    journey_id: TunnelId | None
+    title: str
+    kind: TunnelKind | None
+    media_key: str | None
+    info_hash: str | None
+    ladder: tuple[Stage, ...]
+    requesters: tuple[CardRequester, ...]
+    trigger: str | None
+    season: int | None
+    episode: int | None
+    absorbed_by: TunnelId | None = None
+    release: str | None = None
+    plex_match: PlexMatch | None = None
+    failed_step: Rung | None = None
+    dropped_by_hand: bool = False
+    closure: Closure | None = None
+    media_id: str | None = None
+    wanted_id: int | None = None
+    series: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Queue:
+    """The acquisition queue's four buckets (the contract's ``AcquisitionQueue``).
+
+    Attributes:
+        takeable: What a last search found and nothing grabbed yet.
+        blocked: Searched, with no release to take.
+        in_flight: Searching, downloading, or carried by a season.
+        arrivals: Every tunnel's card, on its ladder.
+    """
+
+    takeable: tuple[Card, ...]
+    blocked: tuple[Card, ...]
+    in_flight: tuple[Card, ...]
+    arrivals: tuple[Card, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class StagingBuckets:
+    """The staging's three buckets (``readStaging``).
+
+    Attributes:
+        stuck: Stopped before its filing.
+        moving: On its way through the steps.
+        settled: Filed, at its Plex check.
+    """
+
+    stuck: tuple[Card, ...]
+    moving: tuple[Card, ...]
+    settled: tuple[Card, ...]
+
+
+#: The rungs before « arrivé »: the acquisition's and the client's, never the tunnel's.
+_BEFORE_ARRIVAL: Final = (LadderRung.REQUESTED, LadderRung.SEARCHED, LadderRung.GRABBED, LadderRung.DOWNLOADING)
+
+#: The tunnel's rungs each ladder element reads, by meaning (DESIGN § 2.9, O-16 A).
+_ARRIVED: Final = frozenset({Rung.INGEST})
+_IDENTIFIED: Final = frozenset({Rung.SCRAPE})
+_SORTED: Final = frozenset({Rung.SORT, Rung.CLEAN, Rung.CLEANUP, Rung.ENFORCE})
+_TRAILER: Final = frozenset({Rung.TRAILERS})
+_FILED: Final = frozenset({Rung.VERIFY, Rung.DISPATCH})
+#: « rangé » › ``shelved`` is the filing: done only once the dispatch passed, never on verify alone.
+_DISPATCHED: Final = frozenset({Rung.DISPATCH})
+_VERIFIED: Final = frozenset({Rung.PLEX})
+
+#: The states a stopped or moving step lends the rung that carries it.
+_STANDING: Final = frozenset({StageState.NOW, StageState.WAITING, StageState.BLOCKED})
+
+#: The tunnel states still on their way.
+_OPEN: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED})
+
+#: The rungs from which a staged medium is filed and waits its Plex check.
+_SETTLED_RUNGS: Final = frozenset({Rung.PLEX})
+
+#: The block details a Plex match names (P14 writes them).
+_MATCH_TITLE: Final = "match_title"
+_MATCH_KEY: Final = "match_key"
+_HELD_TITLE: Final = "held_title"
+_CAUSE: Final = "cause"
+_CAUSE_NOT_FOUND: Final = "not_found"
+
+#: The wanted statuses with no card: the row is at its end, or its season's episodes carry it.
+_ENDED_STATUSES: Final = frozenset({"done", "abandoned", "fallback_episodes"})
+_SEARCHING: Final = "searching"
+_GRABBED: Final = "grabbed"
+_ABSORBED: Final = "absorbed"
+
+#: The length of a staging ``mediaId``: v0's ``media_id_for``.
+_MEDIA_ID_LENGTH: Final = 16
+
+
+def media_id_for(relative_path: str) -> str:
+    """The stable id of a staged medium: v0's ``media_id_for``, duplicated (v1 never imports ``web/``).
+
+    Args:
+        relative_path: ``category/folder`` relative to the staging root.
+
+    Returns:
+        The first 16 hex characters of the SHA-1 of the NFC-normalised path.
+    """
+    normalised = unicodedata.normalize("NFC", relative_path)
+    return hashlib.sha1(normalised.encode("utf-8"), usedforsecurity=False).hexdigest()[:_MEDIA_ID_LENGTH]
+
+
+def staging_media_id(staging_path: str, staging_root: PurePath) -> str:
+    """The ``mediaId`` of a staging folder, whether its path is absolute or relative, NFC or NFD.
+
+    Args:
+        staging_path: The folder, absolute under the staging root or already relative to it.
+        staging_root: The staging root.
+
+    Returns:
+        Its id: :func:`media_id_for` of its path relative to the root.
+    """
+    path = PurePosixPath(unicodedata.normalize("NFC", staging_path))
+    root = PurePosixPath(unicodedata.normalize("NFC", str(staging_root)))
+    relative = path.relative_to(root) if path.is_relative_to(root) else path
+    return media_id_for(relative.as_posix())
+
+
+def reclassified_places(records: Sequence[Reclassification], staging_root: PurePath) -> set[str]:
+    """The staging folders a reclassified medium is in now, while its record stands (DESIGN § 2.12).
+
+    Such a folder is the medium moved aside as no medium, which a restore puts back: the arrivals
+    open no tunnel on it, and the staging read has no card for it. A medium moved on keeps the
+    record of each move, so only where its latest one left it counts: a folder it only passed
+    through is a place like any other, until that move is undone. Another medium leaving a folder
+    frees nothing of the one the records put there.
+
+    Args:
+        records: Every standing reclassification, the oldest first.
+        staging_root: The staging root a ``mediaId`` is relative to.
+
+    Returns:
+        Their ``mediaId``.
+    """
+    latest = {record.medium: record.to_path for record in records}
+    return {staging_media_id(path, staging_root) for path in latest.values()}
+
+
+def staged_owners(tunnels: Sequence[Tunnel], staged: Collection[str | None], staging_root: PurePath) -> dict[str, str]:
+    """The tunnel that can own each staged folder: the latest opened on its path.
+
+    An id is a hash of the folder's relative path, so a folder listed at a tunnel's ``staging_path``
+    may be a later one of the same name (the next episode of a show, filed in a folder named after
+    it): only the latest tunnel opened on that path can own it; an older one names no staged medium.
+
+    Args:
+        tunnels: Every tunnel, the oldest opened first.
+        staged: The ``mediaId`` of every folder the staging lists.
+        staging_root: The staging root a ``mediaId`` is relative to.
+
+    Returns:
+        By ``mediaId`` of a listed folder, the id of the latest tunnel opened on its path.
+    """
+    latest = {
+        staging_media_id(tunnel.staging_path, staging_root): tunnel.id
+        for tunnel in tunnels
+        if tunnel.staging_path is not None
+    }
+    return {media_id: tunnel_id for media_id, tunnel_id in latest.items() if media_id in staged}
+
+
+def superseded_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, Tunnel]:
+    """The staging folders a closed tunnel still holds: those whose latest tunnel closed ``superseded``.
+
+    The one rule the arrivals (no new tunnel on such a folder) and the staging read (its card is
+    the closed tunnel's) share. A hold ends once the folder is recorded gone (``folder_left_at``): by
+    the arrivals' tick that saw it missing, or by the app's verb that removed it, at that name or
+    where a reclassification had put it.
+
+    Args:
+        tunnels: Every tunnel, the oldest opened first.
+        staging_root: The staging root a ``mediaId`` is relative to.
+
+    Returns:
+        By ``mediaId``, the closed tunnel holding the folder.
+    """
+    latest = {
+        staging_media_id(tunnel.staging_path, staging_root): tunnel
+        for tunnel in tunnels
+        if tunnel.staging_path is not None
+    }
+    return {
+        media_id: tunnel
+        for media_id, tunnel in latest.items()
+        if tunnel.closure_reason is ClosureReason.SUPERSEDED and tunnel.folder_left_at is None
+    }
+
+
+def _left(tunnel: Tunnel, rungs: frozenset[Rung]) -> int | None:
+    """When the tunnel last left one of these rungs done.
+
+    Args:
+        tunnel: The tunnel.
+        rungs: The rungs.
+
+    Returns:
+        The latest ``left_at`` of a done stay on them, or ``None`` when none passed.
+    """
+    times = [
+        entry.left_at
+        for entry in tunnel.rungs
+        if entry.rung in rungs and entry.state is RungState.DONE and entry.left_at is not None
+    ]
+    return max(times, default=None)
+
+
+def _entered(tunnel: Tunnel) -> int | None:
+    """When the tunnel entered the stay it is on.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        The last stay's ``entered_at`` while it is open, else ``None``.
+    """
+    if tunnel.rungs and tunnel.rungs[-1].left_at is None:
+        return tunnel.rungs[-1].entered_at
+    return None
+
+
+def _laid(
+    token: LadderRung, tunnel: Tunnel, rungs: frozenset[Rung], *, done_on: frozenset[Rung] | None = None
+) -> Stage:
+    """Lay one ladder element from the tunnel's rungs it reads.
+
+    The rung the tunnel stands on lends its state (running → ``now``, queued → ``waiting``, blocked
+    → ``blocked`` with its block); the element reads ``done`` once a rung of ``done_on`` passed; any
+    other ``pending``. A closed tunnel's rung stays ``blocked`` when a block was named on it,
+    ``pending`` otherwise.
+
+    Args:
+        token: The element.
+        tunnel: The tunnel.
+        rungs: The tunnel's rungs it reads.
+        done_on: The rungs whose passing makes it done; ``rungs`` when ``None``.
+
+    Returns:
+        The element.
+    """
+    finished = rungs if done_on is None else done_on
+    lifted = tuple(block for block in tunnel.blocks if block.rung in rungs)
+    if tunnel.state is TunnelState.DONE:
+        return Stage(token, StageState.DONE, at=_left(tunnel, finished), blocks=lifted)
+    if tunnel.rung in rungs:
+        if tunnel.state is TunnelState.RUNNING:
+            return Stage(token, StageState.NOW, at=_entered(tunnel), blocks=lifted)
+        if tunnel.state is TunnelState.QUEUED:
+            return Stage(token, StageState.WAITING, blocks=lifted)
+        if tunnel.block_reason is not None:
+            return Stage(
+                token,
+                StageState.BLOCKED,
+                reason=tunnel.block_reason,
+                resumes=tunnel.resumes,
+                blocked_since=tunnel.blocked_since,
+                details=dict(tunnel.block_details),
+                blocks=lifted,
+            )
+        return Stage(token, StageState.PENDING, blocks=lifted)
+    passed = _left(tunnel, finished)
+    if passed is not None:
+        return Stage(token, StageState.DONE, at=passed, blocks=lifted)
+    return Stage(token, StageState.PENDING, blocks=lifted)
+
+
+def _match_under_check(tunnel: Tunnel) -> LiftedBlock | None:
+    """The Plex match whose corrected (or relaunched) check is not passed yet.
+
+    Until Plex's match is checked, the card stays in « À traiter », its last rung not done.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        The lifted ``plex_match`` block while the tunnel waits or runs on its Plex check, else ``None``.
+    """
+    if tunnel.rung is not Rung.PLEX or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
+        return None
+    return tunnel.lifted_match
+
+
+def _verified(tunnel: Tunnel) -> Stage:
+    """Lay « vérifié »: the Plex check, kept blocked on a match whose check is not passed yet.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        The rung.
+    """
+    laid = _laid(LadderRung.VERIFIED, tunnel, _VERIFIED)
+    pending = _match_under_check(tunnel)
+    if pending is None:
+        return laid
+    return Stage(
+        LadderRung.VERIFIED,
+        StageState.BLOCKED,
+        reason=pending.reason,
+        resumes=pending.reason.resumes,
+        blocked_since=pending.blocked_at,
+        details=dict(pending.details),
+        blocks=laid.blocks,
+    )
+
+
+def _carrying(token: LadderRung, steps: tuple[Stage, ...], kept_newer: tuple[FilingUnit, ...] = ()) -> Stage:
+    """Lay a rung that carries steps: it stands where its standing step stands.
+
+    Args:
+        token: The rung.
+        steps: Its steps, in order.
+        kept_newer: The units a pack's filing left in place (« rangé »).
+
+    Returns:
+        The rung: its standing step's state and block; ``done`` once every step is; else ``pending``.
+        Its ``blocks`` are its steps' lifted blocks, oldest first.
+    """
+    lifted = tuple(sorted((block for step in steps for block in step.blocks), key=lambda block: block.blocked_at))
+    standing = next((step for step in steps if step.state in _STANDING), None)
+    if standing is not None:
+        return Stage(
+            token,
+            standing.state,
+            at=standing.at,
+            reason=standing.reason,
+            resumes=standing.resumes,
+            blocked_since=standing.blocked_since,
+            details=dict(standing.details),
+            blocks=lifted,
+            kept_newer=kept_newer,
+            steps=steps,
+        )
+    if all(step.state is StageState.DONE for step in steps):
+        times = [step.at for step in steps if step.at is not None]
+        return Stage(
+            token, StageState.DONE, at=max(times, default=None), blocks=lifted, kept_newer=kept_newer, steps=steps
+        )
+    return Stage(token, StageState.PENDING, blocks=lifted, kept_newer=kept_newer, steps=steps)
+
+
+def _pending_shelf() -> Stage:
+    """« rangé » not reached, with its steps and « enrichi »'s, all pending.
+
+    Returns:
+        The rung.
+    """
+    enriched = Stage(
+        LadderRung.ENRICHED,
+        StageState.PENDING,
+        steps=tuple(
+            Stage(token, StageState.PENDING) for token in (LadderRung.METADATA, LadderRung.POSTERS, LadderRung.TRAILER)
+        ),
+    )
+    steps = (Stage(LadderRung.SORTED, StageState.PENDING), enriched, Stage(LadderRung.SHELVED, StageState.PENDING))
+    return Stage(LadderRung.SHELVED, StageState.PENDING, steps=steps)
+
+
+def _arrived(tunnel: Tunnel) -> Stage:
+    """Lay « arrivé »: the tunnel's ingest, or its opening for a tunnel that has no ingest.
+
+    A folder dropped by hand begins past the ingest: once the tunnel stands on a later rung,
+    « arrivé » is done at its opening. A tunnel queued on no rung yet waits there.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        The rung.
+    """
+    if tunnel.rung is None and tunnel.state is TunnelState.QUEUED:
+        return Stage(LadderRung.ARRIVED, StageState.WAITING)
+    ingested = any(entry.rung is Rung.INGEST for entry in tunnel.rungs)
+    if not ingested and tunnel.rung is not None and tunnel.rung is not Rung.INGEST:
+        return Stage(LadderRung.ARRIVED, StageState.DONE, at=tunnel.created_at)
+    return _laid(LadderRung.ARRIVED, tunnel, _ARRIVED)
+
+
+class _Bucket(StrEnum):
+    """The three K3 buckets an acquisition no tunnel carries goes to."""
+
+    TAKEABLE = "takeable"
+    BLOCKED = "blocked"
+    IN_FLIGHT = "in_flight"
+
+
+#: K3's episode state (``derive_episode_state``) → the bucket of a row no tunnel carries.
+_BUCKET_OF_STATE: Final = {
+    "to_grab": _Bucket.TAKEABLE,
+    "pending": _Bucket.BLOCKED,
+    "unverified": _Bucket.IN_FLIGHT,
+    "acquiring": _Bucket.IN_FLIGHT,
+    "absorbed": _Bucket.IN_FLIGHT,
+}
+
+
+def _bucket_of(acquisition: Acquisition) -> _Bucket | None:
+    """The K3 bucket of an acquisition no tunnel carries, read as K3 reads its state.
+
+    A row ``searching`` is in flight. Any other open row takes K3's own derivation
+    (:func:`derive_episode_state`, never a copy): ``to_grab`` is takeable, ``pending`` (searched,
+    concluded, nothing takeable) is blocked, and ``unverified`` (never searched, or an outage:
+    panne ≠ absence), ``acquiring`` and ``absorbed`` are in flight.
+
+    Args:
+        acquisition: The acquisition.
+
+    Returns:
+        Its bucket; ``None`` for a row at its end.
+    """
+    if acquisition.status in _ENDED_STATUSES:
+        return None
+    if acquisition.status == _SEARCHING:
+        return _Bucket.IN_FLIGHT
+    state = derive_episode_state(
+        owned=False,
+        wanted_status=acquisition.status,
+        last_search_outcome=acquisition.last_search_outcome,
+        last_search_found=acquisition.last_search_found,
+    )
+    return _BUCKET_OF_STATE.get(state)
+
+
+class CardReads:
+    """The one card derivation for ``readAcquisitionQueue``, ``readJourney`` and ``readStaging``."""
+
+    def __init__(
+        self,
+        tunnels: TunnelRepository,
+        acquisitions: AcquisitionFacts,
+        downloads: DownloadFacts,
+        folders: StagedFolderFacts,
+        *,
+        owner: CardRequester,
+        staging_root: str | PathLike[str],
+    ) -> None:
+        """Bind the reads to where they read.
+
+        Args:
+            tunnels: The tunnel rows.
+            acquisitions: K3's acquisitions.
+            downloads: The download client's torrents.
+            folders: The staging's folders.
+            owner: The Plex owner, as a direct add's requester (``via`` ``qbittorrent``); a card
+                nobody asked for is read as the owner's.
+            staging_root: The staging root a ``mediaId`` is relative to.
+        """
+        self._tunnels = tunnels
+        self._acquisitions = acquisitions
+        self._downloads = downloads
+        self._folders = folders
+        self._owner = owner
+        self._staging_root = PurePosixPath(staging_root)
+
+    @requires("readAcquisitionQueue")
+    def queue(self, actor: Actor) -> Queue:
+        """Read the acquisition queue's four buckets, as the actor may see them.
+
+        Args:
+            actor: The reader.
+
+        Returns:
+            The buckets: each tunnel's card in ``arrivals`` (none for a tunnel at its end, nor for a
+            closure the reader saw), the acquisitions no open tunnel carries in K3's three.
+        """
+        tunnels = self._tunnels.listed()
+        # A tunnel names its staged medium only while the staging still lists its own folder (row 106).
+        staged = {self._media_id(folder.path) for folder in self._folders.staged_folders()}
+        owners = staged_owners(tunnels, staged, self._staging_root)
+        arrivals = []
+        for tunnel in tunnels:
+            if tunnel.state is TunnelState.DONE:
+                continue
+            if tunnel.state is TunnelState.CLOSED and self._tunnels.has_seen(tunnel.id, actor.account_id):
+                continue
+            card = self._tunnel_card(tunnel, owners=owners)
+            if self._readable(actor, card):
+                arrivals.append(card)
+        carried = {tunnel.wanted_id for tunnel in tunnels if tunnel.state in _OPEN and tunnel.wanted_id is not None}
+        buckets: dict[_Bucket, list[Card]] = {bucket: [] for bucket in _Bucket}
+        ordered = sorted(self._acquisitions.open_acquisitions(), key=lambda one: (one.enqueued_at, one.wanted_id))
+        for acquisition in ordered:
+            bucket = _bucket_of(acquisition)
+            if acquisition.wanted_id in carried or bucket is None:
+                continue
+            card = self._acquisition_card(acquisition, tunnels)
+            if self._readable(actor, card):
+                buckets[bucket].append(card)
+        return Queue(
+            takeable=tuple(buckets[_Bucket.TAKEABLE]),
+            blocked=tuple(buckets[_Bucket.BLOCKED]),
+            in_flight=tuple(buckets[_Bucket.IN_FLIGHT]),
+            arrivals=tuple(arrivals),
+        )
+
+    @requires("readJourney")
+    def journey(self, actor: Actor, journey_id: TunnelId) -> tuple[Stage, ...] | None:
+        """Read one journey's ladder: the same list its card carries.
+
+        Args:
+            actor: The reader.
+            journey_id: The tunnel's id.
+
+        Returns:
+            The ladder, or ``None`` when no tunnel has that id or the reader may not see it.
+        """
+        tunnel = self._tunnels.get(journey_id)
+        if tunnel is None:
+            return None
+        card = self._tunnel_card(tunnel)
+        return card.ladder if self._readable(actor, card) else None
+
+    @requires("readStaging")
+    def staging(self, actor: Actor) -> StagingBuckets:
+        """Read the staging's three buckets: the open staged tunnels, then the folders no tunnel carries.
+
+        Args:
+            actor: The reader.
+
+        Returns:
+            ``settled`` a tunnel at its Plex check, which carries no folder once filed (one staged at
+            its old name is another medium, with its own card); ``stuck`` a blocked one before it, and
+            a folder a ``superseded`` tunnel holds (stopped before its filing, its torrent left
+            seeding), its closure named, with no card once the actor saw that closure; ``moving`` the
+            rest and every folder no tunnel carries or holds yet (it waits at « arrivé » for the sweep that opens its
+            tunnel, O-7 A), one listed at a name a reclassification moved a medium out of among them
+            (the held folder is elsewhere), save one a medium was reclassified into, which has no
+            card; each card keyed by its ``mediaId``.
+        """
+        stuck: list[Card] = []
+        moving: list[Card] = []
+        settled: list[Card] = []
+        tunnels = self._tunnels.listed()
+        staged = self._folders.staged_folders()
+        folder_of = {self._media_id(folder.path): folder for folder in staged}
+        owners = staged_owners(tunnels, folder_of, self._staging_root)
+        for tunnel in tunnels:
+            if tunnel.staging_path is None or tunnel.state not in _OPEN:
+                continue
+            # A filed tunnel's medium left the staging: a folder at its old name is not its own.
+            lent = folder_of.get(self._media_id(tunnel.staging_path)) if tunnel.carries_staged_folder else None
+            card = self._tunnel_card(tunnel, lent, owners=owners)
+            if not self._readable(actor, card):
+                continue
+            if tunnel.rung in _SETTLED_RUNGS:
+                settled.append(card)
+            elif tunnel.state is TunnelState.BLOCKED:
+                stuck.append(card)
+            else:
+                moving.append(card)
+        # By mediaId on both sides: a tunnel's path and the folder's may differ in their Unicode form
+        # (NFD on macOS) or in being relative to the staging root.
+        carried = {self._media_id(tunnel.staging_path) for tunnel in tunnels if tunnel.carries_staged_folder}
+        held = superseded_holds(tunnels, self._staging_root)
+        # A medium moved aside as no medium has left the staging read, as it leaves the acquisitions.
+        reclassified = reclassified_places(self._tunnels.reclassifications(), self._staging_root)
+        for folder in staged:
+            media_id = staging_media_id(folder.path, self._staging_root)
+            if media_id in carried or media_id in reclassified:
+                continue
+            closed = held.get(media_id)
+            # A held folder taken away is not at its name: one listed there is another.
+            if closed is None or closed.folder_taken_by is not None:
+                card, bucket = self._folder_card(folder), moving
+            else:
+                card, bucket = self._tunnel_card(closed, folder, owners=owners), stuck
+            if self._readable(actor, card) and not self._seen(actor, card):
+                bucket.append(card)
+        return StagingBuckets(tuple(stuck), tuple(moving), tuple(settled))
+
+    def _seen(self, actor: Actor, card: Card) -> bool:
+        """Whether a card says a closure the actor already saw: it is not served to them again (BK5).
+
+        Args:
+            actor: The reader.
+            card: The card.
+
+        Returns:
+            True for a closed tunnel's card the actor marked seen.
+        """
+        return (
+            card.closure is not None
+            and card.journey_id is not None
+            and self._tunnels.has_seen(card.journey_id, actor.account_id)
+        )
+
+    def _readable(self, actor: Actor, card: Card) -> bool:
+        """Whether an actor reads a card: ``acquisition.see.others``, else membership (as K3).
+
+        Args:
+            actor: The reader.
+            card: The card.
+
+        Returns:
+            True when the actor holds ``see.others`` or is among the card's requesters — the
+            owner's, for a card nobody asked for.
+        """
+        if actor.holds(Right.ACQUISITION_SEE_OTHERS):
+            return True
+        askers = card.requesters or (self._owner,)
+        return any(one.account_id == actor.account_id for one in askers)
+
+    def _media_id(self, staging_path: str | None) -> str | None:
+        """The ``mediaId`` of a staging folder.
+
+        Args:
+            staging_path: The folder, absolute under the staging root or already relative.
+
+        Returns:
+            Its id, or ``None`` for a tunnel with no folder.
+        """
+        return None if staging_path is None else staging_media_id(staging_path, self._staging_root)
+
+    def _tunnel_card(
+        self, tunnel: Tunnel, folder: StagedFolder | None = None, *, owners: Mapping[str, str] | None = None
+    ) -> Card:
+        """Build one tunnel's card.
+
+        Args:
+            tunnel: The tunnel.
+            folder: Its staging folder, when the staging is read: its directory says the kind the
+                tunnel and its acquisition do not.
+            owners: By the ``mediaId`` of every folder the staging lists, the tunnel that can own it
+                (:func:`staged_owners`). The tunnel's ``staging_path`` stays its last once its folder
+                left (filed, removed by hand): the card names a staged medium only while the folder
+                there is its own — listed, the tunnel the latest opened on that path, its medium not
+                filed and its folder never seen gone — else ``media_id`` is ``None``: never an id a
+                verb answers ``media.not_found`` to, or a later folder of the same name.
+
+        Returns:
+            Its card.
+        """
+        acquisition = self._acquisitions.acquisition(tunnel.wanted_id) if tunnel.wanted_id is not None else None
+        dropped = tunnel.info_hash is None and tunnel.wanted_id is None
+        if acquisition is not None:
+            requesters = acquisition.requesters
+        elif tunnel.info_hash is not None and tunnel.wanted_id is None:
+            requesters = (self._owner,)
+        else:
+            requesters = ()
+        title = (
+            acquisition.title
+            if acquisition is not None
+            else tunnel.release_name
+            or (PurePosixPath(tunnel.staging_path).name if tunnel.staging_path else None)
+            or tunnel.id
+        )
+        closure = None
+        if tunnel.state is TunnelState.CLOSED and tunnel.closure_reason is not None and tunnel.closed_at is not None:
+            closure = Closure(tunnel.closure_reason, tunnel.closed_at, tunnel.closure_winner)
+        media_id = self._media_id(tunnel.staging_path)
+        owns = (
+            media_id is not None
+            and (owners or {}).get(media_id) == tunnel.id
+            and not tunnel.filed
+            and tunnel.folder_left_at is None
+        )
+        return Card(
+            journey_id=tunnel.id,
+            title=title,
+            kind=tunnel.kind
+            or (acquisition.kind if acquisition is not None else None)
+            or (folder.kind if folder is not None else None),
+            media_key=tunnel.media_key,
+            info_hash=tunnel.info_hash,
+            ladder=self._tunnel_ladder(tunnel, acquisition),
+            requesters=requesters,
+            trigger=acquisition.trigger if acquisition is not None else None,
+            season=tunnel.season,
+            episode=tunnel.episode,
+            release=tunnel.release_name,
+            plex_match=self._plex_match(tunnel),
+            failed_step=tunnel.failed_step,
+            dropped_by_hand=dropped,
+            closure=closure,
+            media_id=media_id if owns else None,
+            wanted_id=tunnel.wanted_id,
+            series=folder is not None and folder.series,
+        )
+
+    def _folder_card(self, folder: StagedFolder) -> Card:
+        """Build the card of a staged folder no open tunnel carries.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            Its card: no journey yet, waiting at « arrivé »; its rungs before « arrivé » are its
+            acquisition's when it has one, else never lived.
+        """
+        acquisition = self._acquisitions.acquisition(folder.wanted_id) if folder.wanted_id is not None else None
+        before: tuple[Stage, ...]
+        if acquisition is not None:
+            requesters = acquisition.requesters
+            before = (
+                Stage(LadderRung.REQUESTED, StageState.DONE, at=acquisition.enqueued_at),
+                Stage(LadderRung.SEARCHED, StageState.DONE, at=acquisition.last_search_at),
+                Stage(LadderRung.GRABBED, StageState.DONE, at=acquisition.grabbed_at),
+                Stage(LadderRung.DOWNLOADING, StageState.DONE),
+            )
+        else:
+            requesters = (self._owner,) if folder.info_hash is not None else ()
+            before = tuple(Stage(token, StageState.SKIPPED) for token in _BEFORE_ARRIVAL)
+        return Card(
+            journey_id=None,
+            title=acquisition.title if acquisition is not None else PurePosixPath(folder.path).name,
+            kind=folder.kind or (acquisition.kind if acquisition is not None else None),
+            media_key=acquisition.media_key if acquisition is not None else None,
+            info_hash=folder.info_hash,
+            ladder=(
+                *before,
+                Stage(LadderRung.ARRIVED, StageState.WAITING),
+                Stage(LadderRung.IDENTIFIED, StageState.PENDING),
+                _pending_shelf(),
+                Stage(LadderRung.VERIFIED, StageState.PENDING),
+            ),
+            requesters=requesters,
+            trigger=acquisition.trigger if acquisition is not None else None,
+            season=acquisition.season if acquisition is not None else None,
+            episode=acquisition.episode if acquisition is not None else None,
+            release=acquisition.release_name if acquisition is not None else None,
+            dropped_by_hand=folder.info_hash is None and acquisition is None,
+            media_id=self._media_id(folder.path),
+            wanted_id=folder.wanted_id,
+            series=folder.series,
+        )
+
+    @staticmethod
+    def _plex_match(tunnel: Tunnel) -> PlexMatch | None:
+        """Plex's match, while the tunnel is blocked on it or its check of it is not passed yet.
+
+        Args:
+            tunnel: The tunnel.
+
+        Returns:
+            The match its block names — not found, under the title held, when Plex showed no item —
+            or ``None``.
+        """
+        if tunnel.state is TunnelState.BLOCKED and tunnel.block_reason is BlockReason.PLEX_MATCH:
+            details = tunnel.block_details
+        else:
+            pending = _match_under_check(tunnel)
+            if pending is None:
+                return None
+            details = pending.details
+        if details.get(_CAUSE) == _CAUSE_NOT_FOUND:
+            held = details.get(_HELD_TITLE)
+            return PlexMatch(held, found=False) if isinstance(held, str) else None
+        title = details.get(_MATCH_TITLE)
+        if not isinstance(title, str):
+            return None
+        key = details.get(_MATCH_KEY)
+        return PlexMatch(title, key if isinstance(key, str) else None)
+
+    def _tunnel_ladder(self, tunnel: Tunnel, acquisition: Acquisition | None) -> tuple[Stage, ...]:
+        """Lay a tunnel's eight rungs.
+
+        Args:
+            tunnel: The tunnel.
+            acquisition: Its acquisition, if it has one.
+
+        Returns:
+            The ladder.
+        """
+        if tunnel.wanted_id is None:
+            before = tuple(Stage(token, StageState.SKIPPED) for token in _BEFORE_ARRIVAL)
+        else:
+            grabbed_at = tunnel.chosen_at
+            if grabbed_at is None and acquisition is not None:
+                grabbed_at = acquisition.grabbed_at
+            before = (
+                Stage(LadderRung.REQUESTED, StageState.DONE, at=acquisition.enqueued_at if acquisition else None),
+                Stage(LadderRung.SEARCHED, StageState.DONE, at=acquisition.last_search_at if acquisition else None),
+                Stage(LadderRung.GRABBED, StageState.DONE, at=grabbed_at),
+                # A tunnel opens on its torrent's completion: the download is behind it.
+                Stage(LadderRung.DOWNLOADING, StageState.DONE),
+            )
+        # The metadata and the posters are the scrape's own writes: fetched once it passed.
+        scraped_at = _left(tunnel, _IDENTIFIED)
+        scraped = tunnel.state is TunnelState.DONE or scraped_at is not None
+        fetched = StageState.DONE if scraped else StageState.PENDING
+        enriched = _carrying(
+            LadderRung.ENRICHED,
+            (
+                Stage(LadderRung.METADATA, fetched, at=scraped_at),
+                Stage(LadderRung.POSTERS, fetched, at=scraped_at),
+                _laid(LadderRung.TRAILER, tunnel, _TRAILER),
+            ),
+        )
+        steps = (
+            _laid(LadderRung.SORTED, tunnel, _SORTED),
+            enriched,
+            _laid(LadderRung.SHELVED, tunnel, _FILED, done_on=_DISPATCHED),
+        )
+        return (
+            *before,
+            _arrived(tunnel),
+            _laid(LadderRung.IDENTIFIED, tunnel, _IDENTIFIED),
+            _carrying(LadderRung.SHELVED, steps, self._kept_newer(tunnel)),
+            _verified(tunnel),
+        )
+
+    def _kept_newer(self, tunnel: Tunnel) -> tuple[FilingUnit, ...]:
+        """The episodes a season pack's filing left to a release chosen later (BK4).
+
+        Args:
+            tunnel: The tunnel.
+
+        Returns:
+            For a pack past its filing, the units of its season in place, from another tunnel with a
+            later choice date, when the pack's dispatch left — read from the records in place and
+            those a later filing replaced since, so a third filing does not erase them; by season
+            then episode, each once; empty otherwise.
+        """
+        if tunnel.kind is not TunnelKind.SEASON or tunnel.media_key is None or tunnel.chosen_at is None:
+            return ()
+        dispatched_at = _left(tunnel, _DISPATCHED)
+        if dispatched_at is None:
+            return ()
+        in_place: list[tuple[FiledRelease, int | None]] = [
+            (record, None) for record in self._tunnels.filed_of(tunnel.media_key)
+        ]
+        in_place += [
+            (replaced.release, replaced.replaced_at) for replaced in self._tunnels.replaced_of(tunnel.media_key)
+        ]
+        kept = {
+            record.unit
+            for record, replaced_at in in_place
+            if record.unit.season == tunnel.season
+            and record.tunnel_id != tunnel.id
+            and record.chosen_at > tunnel.chosen_at
+            and record.filed_at <= dispatched_at
+            and (replaced_at is None or replaced_at > dispatched_at)
+        }
+        return tuple(sorted(kept, key=lambda unit: (unit.season or 0, unit.episode or 0)))
+
+    def _acquisition_card(self, acquisition: Acquisition, tunnels: Sequence[Tunnel]) -> Card:
+        """Build the card of an acquisition no open tunnel carries.
+
+        An episode a season carries climbs the season's journey and points to it (SR1).
+
+        Args:
+            acquisition: The acquisition.
+            tunnels: Every tunnel, oldest first.
+
+        Returns:
+            Its card.
+        """
+        absorbed_by: TunnelId | None = None
+        ladder = self._acquisition_ladder(acquisition)
+        if acquisition.status == _ABSORBED and acquisition.absorbed_by is not None:
+            season = self._acquisitions.acquisition(acquisition.absorbed_by)
+            season_tunnel = self._journey_of(acquisition.absorbed_by, tunnels)
+            if season_tunnel is not None:
+                absorbed_by = season_tunnel.id
+                ladder = self._tunnel_ladder(season_tunnel, season)
+            elif season is not None:
+                ladder = self._acquisition_ladder(season)
+        return Card(
+            journey_id=None,
+            title=acquisition.title,
+            kind=acquisition.kind,
+            media_key=acquisition.media_key,
+            info_hash=acquisition.grabbed_hash,
+            ladder=ladder,
+            requesters=acquisition.requesters,
+            trigger=acquisition.trigger,
+            season=acquisition.season,
+            episode=acquisition.episode,
+            absorbed_by=absorbed_by,
+            release=acquisition.release_name,
+            wanted_id=acquisition.wanted_id,
+        )
+
+    @staticmethod
+    def _journey_of(wanted_id: int, tunnels: Sequence[Tunnel]) -> Tunnel | None:
+        """An acquisition's journey: its current tunnel, else its latest (DESIGN § 2.2).
+
+        Args:
+            wanted_id: The acquisition's wanted row.
+            tunnels: Every tunnel, oldest first.
+
+        Returns:
+            The tunnel, or ``None`` when none carried it.
+        """
+        own = [tunnel for tunnel in tunnels if tunnel.wanted_id == wanted_id]
+        current = [tunnel for tunnel in own if tunnel.state in _OPEN]
+        chosen = current or own
+        return chosen[-1] if chosen else None
+
+    def _acquisition_ladder(self, acquisition: Acquisition) -> tuple[Stage, ...]:
+        """Lay the ladder of an acquisition before a tunnel: the wanted row and the client.
+
+        Args:
+            acquisition: The acquisition.
+
+        Returns:
+            The ladder, « arrivé » and after not reached.
+        """
+        grabbed = acquisition.status == _GRABBED
+        if acquisition.status == _SEARCHING:
+            searched = Stage(LadderRung.SEARCHED, StageState.NOW)
+        elif acquisition.last_search_at is not None or grabbed:
+            searched = Stage(LadderRung.SEARCHED, StageState.DONE, at=acquisition.last_search_at)
+        else:
+            searched = Stage(LadderRung.SEARCHED, StageState.PENDING)
+        downloading = Stage(LadderRung.DOWNLOADING, StageState.PENDING)
+        if grabbed and acquisition.grabbed_hash is not None:
+            download = self._downloads.download(acquisition.grabbed_hash)
+            if download is not None:
+                state = StageState.DONE if download.progress >= 1.0 else StageState.NOW
+                downloading = Stage(LadderRung.DOWNLOADING, state)
+        return (
+            Stage(LadderRung.REQUESTED, StageState.DONE, at=acquisition.enqueued_at),
+            searched,
+            Stage(LadderRung.GRABBED, StageState.DONE, at=acquisition.grabbed_at)
+            if grabbed
+            else Stage(LadderRung.GRABBED, StageState.PENDING),
+            downloading,
+            Stage(LadderRung.ARRIVED, StageState.PENDING),
+            Stage(LadderRung.IDENTIFIED, StageState.PENDING),
+            _pending_shelf(),
+            Stage(LadderRung.VERIFIED, StageState.PENDING),
+        )
