@@ -295,6 +295,36 @@ class TunnelRepository:
         return self._tunnel(row)
 
     @serialised
+    def on_staging_path(self, staging_path: str) -> list[Tunnel]:
+        """Read every tunnel opened on a folder, newest first: the episodes of one show share its folder.
+
+        Args:
+            staging_path: The folder.
+
+        Returns:
+            The tunnels, newest first.
+        """
+        rows = self._conn.execute(
+            f"{_SELECT} WHERE staging_path = ? ORDER BY created_at DESC, rowid DESC", (staging_path,)
+        ).fetchall()
+        return [tunnel for tunnel in map(self._tunnel, rows) if tunnel is not None]
+
+    @serialised
+    def filed_into(self, filed_path: str) -> list[Tunnel]:
+        """Read every tunnel that filed its medium into a library folder, newest first.
+
+        Args:
+            filed_path: The library folder.
+
+        Returns:
+            The tunnels, newest first.
+        """
+        rows = self._conn.execute(
+            f"{_SELECT} WHERE filed_path = ? ORDER BY created_at DESC, rowid DESC", (filed_path,)
+        ).fetchall()
+        return [tunnel for tunnel in map(self._tunnel, rows) if tunnel is not None]
+
+    @serialised
     def open_for(self, wanted_id: int) -> Tunnel | None:
         """Read an acquisition's tunnel still on its way: neither closed nor done.
 

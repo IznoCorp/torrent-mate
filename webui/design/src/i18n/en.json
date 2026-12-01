@@ -2134,6 +2134,15 @@
       "reclassified": "“{{title}}” shelved in “{{destination}}” — it leaves the acquisitions.",
       "plexCorrected": "Plex match corrected: {{title}} is “{{choice}}”",
       "plexCorrectionRefused": "The correction was not made: the server refused it without saying why.",
+      "plexAbandon": {
+        "bodyAfter": " stays filed: nothing is moved or deleted. Its journey is closed and its card leaves “To handle”.",
+        "confirm": "Abandon",
+        "done": "“{{title}}” abandoned: it stays filed.",
+        "refused": "The abandon was refused: the card stays in “To handle”.",
+        "held": "Offline: the abandon of “{{title}}” will go out when the network is back, its card stays in “To handle”.",
+        "failed": "The network did not answer: “{{title}}” was not abandoned.",
+        "gone": "“{{title}}” no longer waits on Plex: nothing was abandoned."
+      },
       "abandon": {
         "heading": "Abandon “{{title}}”?",
         "bodyBefore": "The folder ",
@@ -2563,6 +2572,14 @@
       "filed": "This title is already filed in the library: it is not scraped again here.",
       "not_at_plex": "This journey no longer waits on an answer about its Plex match.",
       "not_closed": "This journey is not closed: there is nothing to mark as seen."
+    },
+    "decision": {
+      "not_found": "This decision no longer exists.",
+      "not_pending": "This decision has already been settled.",
+      "not_settled": "This decision cannot be taken back: no choice of yours settled it.",
+      "started": "Too late to take it back: the scrape has started. Use Correct instead.",
+      "folder_taken": "The correction was not made: another decision already holds this medium's library folder.",
+      "medium_gone": "Nothing was done: this decision's medium is no longer in the staging nor carried by a tunnel."
     }
   },
   "push": {

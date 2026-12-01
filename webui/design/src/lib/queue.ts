@@ -502,6 +502,11 @@ export const REPLAY_REFRESHES: readonly {
       /^\/api\/v1\/acquisition\/journeys\/[^/]+\/(plex-match|closure\/seen)$/,
     lists: ["/api/v1/acquisition/to-handle"],
   },
+  // An abandoned journey leaves the queue and the staging area.
+  {
+    write: /^\/api\/v1\/acquisition\/journeys\/[^/]+\/abandon$/,
+    lists: ["/api/v1/acquisition/to-handle", "/api/v1/staging/media"],
+  },
   // A held season grab: its path says `follows`, not `followed`, so neither the
   // prefix compare nor the pair reaches the lists its online verb refreshes.
   {

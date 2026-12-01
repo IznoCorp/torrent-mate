@@ -2134,6 +2134,15 @@
       "reclassified": "« {{title}} » rangé dans « {{destination}} » — il quitte les acquisitions.",
       "plexCorrected": "Match Plex corrigé : {{title}} est « {{choice}} »",
       "plexCorrectionRefused": "La correction n'a pas été faite : le serveur l'a refusée sans dire pourquoi.",
+      "plexAbandon": {
+        "bodyAfter": " reste rangé : rien n'est déplacé ni supprimé. Son parcours est clos et sa carte quitte « À traiter ».",
+        "confirm": "Abandonner",
+        "done": "« {{title}} » abandonné : le média reste rangé.",
+        "refused": "L'abandon a été refusé : la carte reste dans « À traiter ».",
+        "held": "Hors connexion : l'abandon de « {{title}} » partira au retour du réseau, sa carte reste dans « À traiter ».",
+        "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été abandonné.",
+        "gone": "« {{title}} » n'attend plus Plex : rien n'a été abandonné."
+      },
       "abandon": {
         "heading": "Abandonner « {{title}} » ?",
         "bodyBefore": "Le dossier ",
@@ -2563,6 +2572,14 @@
       "filed": "Ce média est déjà rangé dans la bibliothèque : il n'est pas re-scrapé ici.",
       "not_at_plex": "Ce parcours n'attend plus de réponse sur le match Plex.",
       "not_closed": "Ce parcours n'est pas clos : il n'y a rien à marquer comme vu."
+    },
+    "decision": {
+      "not_found": "Cette décision n'existe plus.",
+      "not_pending": "Cette décision est déjà réglée.",
+      "not_settled": "Cette décision ne peut pas être reprise : aucun choix de votre part ne l'a réglée.",
+      "started": "Trop tard pour annuler : le scrape a commencé. Utilisez « Corriger ».",
+      "folder_taken": "La correction n'a pas été faite : une autre décision tient déjà le dossier de ce média dans la bibliothèque.",
+      "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans le staging ni porté par un tunnel."
     }
   },
   "push": {

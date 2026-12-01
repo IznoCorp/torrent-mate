@@ -132,6 +132,9 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   reclassifyStagedMedia: "pipeline.control",
   restoreReclassifiedMedia: "pipeline.control",
   resolvePlexMatch: "pipeline.control",
+  // ABANDONING A FILED MEDIUM'S JOURNEY is the pipeline's decision, as its staged folder's is: the
+  // server's own `TunnelService.abandon` asks `discardStagedMedia`'s right.
+  abandonJourney: "pipeline.control",
   resolveDecision: "pipeline.control",
   reopenDecision: "pipeline.control",
   unresolveDecision: "pipeline.control",

@@ -1,4 +1,4 @@
-// « Confirmer » and « Corriger » — the two verbs on a Plex match (demand E).
+// « Confirmer », « Corriger » and « Abandonner » — the verbs on a card the Plex check holds (demand E).
 //
 // They act on THE MATCH ITSELF: the operator judges the match Plex made without
 // being sent through the candidates screen to confirm it. « Confirmer » answers
@@ -6,18 +6,29 @@
 // opens the candidates screen on the identity held, and the correction is sent
 // by the pick, carrying the identity picked — leaving the screen without one
 // leaves the match to confirm, the card where it was.
+//
+// « ABANDONNER » IS THE WAY OUT WHEN PLEX NEVER SHOWS THE ITEM (the operator, 2026-11-30; DOIT-7):
+// « Corriger » is refused while Plex shows nothing and « Revérifier » blocks again when nothing
+// changed. It ends the journey and MOVES NOTHING ON DISK — never `journey-abandon`, which
+// quarantines a staged folder. A confirmation naming the medium comes first (NE-DOIT-PAS-6).
 import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 import { refusalWords } from "../../lib/refusal";
 import { sendVerb } from "./verb-outcome";
 import { registerVerb } from "../../lib/verbs";
 import { journeyAddress, journeyIdOf, queueNow } from "../../lib/queue";
-import { toast } from "../../lib/shell-doors";
+import { bridge, dialog, toast } from "../../lib/shell-doors";
 import { plexFoundNothing } from "./card-markup";
 import type { Schemas } from "../../lib/contract-schemas";
 
 /** The queue the card is drawn from, asked again once the match is answered. */
 const QUEUE = ["/api/v1/acquisition/to-handle"];
+
+/** The reads an abandoned journey leaves: the queue and the staging area, which both held its card. */
+const LEFT_BY_ABANDON = [QUEUE, ["/api/v1/staging/media"]];
+
+/** The resolution screen's address, before the folder it is about. */
+const RESOLUTION_SCREEN = "/resolution/";
 
 /** The status the contract answers a correction it will not make with. */
 const REFUSED_CORRECTION = 409;
@@ -75,7 +86,67 @@ export async function answerMatch(outcome: "confirm" | "correct", title: string,
 }
 
 /**
- * Declares the two verbs to the tap registry.
+ * Whether the screen on show is one medium's resolution screen.
+ *
+ * @param title The medium.
+ * @returns True when the address is that folder's.
+ */
+function onItsResolutionScreen(title: string): boolean {
+  const path = location.pathname;
+  return path.startsWith(RESOLUTION_SCREEN)
+    && decodeURIComponent(path.slice(RESOLUTION_SCREEN.length)).normalize("NFC") === title;
+}
+
+/**
+ * Abandons the journey of a medium Plex shows nothing for, then says it — or says it is held,
+ * refused, or failed.
+ *
+ * @param title The medium.
+ */
+async function abandonJourney(title: string): Promise<void> {
+  const say = (key: string) => i18next.t(`verbs.acquisition.plexAbandon.${key}`, { title });
+  // THE CARD TAPPED, among those of its title: the one whose Plex check found nothing.
+  const journeyId = await journeyIdOf(title, (card) => plexFoundNothing(card.plexMatch ?? null));
+  // NO CARD OF IT WAITS ON PLEX ANY MORE: nothing is asked, and no network is blamed for it.
+  if (journeyId === null) return void toast?.show({ message: say("gone") });
+  const sent = await sendVerb("POST", journeyAddress(journeyId, "abandon"));
+  // HELD: the outbox keeps the abandon, the journey has not ended, and the reads are not asked again.
+  if (sent.kind === "held") return void toast?.show({ message: say("held") });
+  if (sent.kind === "refused") {
+    return void toast?.show({ message: refusalWords(sent.failure, "verbs.acquisition.plexAbandon.refused") });
+  }
+  if (sent.kind === "failed") return void toast?.show({ message: say("failed") });
+  // THE SCREEN IS LEFT BEFORE ITS CARD GOES: read again under it, it would say no medium is identified.
+  if (onItsResolutionScreen(title)) bridge.back();
+  for (const queryKey of LEFT_BY_ABANDON) await heldClient?.invalidateQueries({ queryKey });
+  toast?.show({ message: say("done") });
+}
+
+/**
+ * Opens the confirmation that names the medium; nothing is sent before it is confirmed.
+ *
+ * @param title The medium.
+ */
+function openPlexAbandonConfirm(title: string): void {
+  dialog?.open({
+    heading: i18next.t("verbs.acquisition.abandon.heading", { title }),
+    body: [{
+      type: "paragraph",
+      runs: [
+        { text: i18next.t("verbs.acquisition.abandon.bodyBefore") },
+        { text: title, strong: true },
+        { text: i18next.t("verbs.acquisition.plexAbandon.bodyAfter") },
+      ],
+    }],
+    actions: [
+      { text: i18next.t("verbs.acquisition.plexAbandon.confirm"), tone: "danger", run: () => void abandonJourney(title) },
+      { text: i18next.t("verbs.acquisition.abandon.cancel"), tone: "ghost", dismiss: true },
+    ],
+  });
+}
+
+/**
+ * Declares the three verbs to the tap registry.
  *
  * @param client The cache the surfaces read.
  */
@@ -91,4 +162,5 @@ export function installPlexVerbs(client: QueryClient): void {
     const card = queueNow().settled.find((one) => one.title === title);
     void answerMatch("correct", title, { title, ids: card?.ids ?? {} } as Identity);
   });
+  registerVerb("plex-abandon", (title) => openPlexAbandonConfirm(title));
 }

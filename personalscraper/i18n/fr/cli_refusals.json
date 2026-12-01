@@ -112,5 +112,13 @@
     "filed": "Ce média est déjà rangé dans la bibliothèque : il n'est pas re-scrapé ici.",
     "not_at_plex": "Ce parcours n'attend plus de réponse sur le match Plex.",
     "not_closed": "Ce parcours n'est pas clos : il n'y a rien à marquer comme vu."
+  },
+  "decision": {
+    "not_found": "Aucune décision ne porte cet identifiant.",
+    "not_pending": "Cette décision est déjà réglée.",
+    "not_settled": "Cette décision n'est pas réglée ainsi : aucun opérateur ne l'a résolue, ou elle attend encore.",
+    "started": "Le tunnel qui porte le média de cette décision a commencé son scrape.",
+    "folder_taken": "Le dossier du média dans la bibliothèque est celui d'une autre décision.",
+    "medium_gone": "Aucun tunnel ni dossier du staging ne porte le média de cette décision."
   }
 }

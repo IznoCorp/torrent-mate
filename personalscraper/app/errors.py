@@ -100,6 +100,12 @@ class RefusalCode(StrEnum):
     JOURNEY_FILED = "journey.filed"
     JOURNEY_NOT_AT_PLEX = "journey.not_at_plex"
     JOURNEY_NOT_CLOSED = "journey.not_closed"
+    DECISION_NOT_FOUND = "decision.not_found"
+    DECISION_NOT_PENDING = "decision.not_pending"
+    DECISION_NOT_SETTLED = "decision.not_settled"
+    DECISION_STARTED = "decision.started"
+    DECISION_FOLDER_TAKEN = "decision.folder_taken"
+    DECISION_MEDIUM_GONE = "decision.medium_gone"
 
 
 class AppRefusal(Exception):
