@@ -240,34 +240,49 @@ class TestRequeueJourney:
         assert stored is not None
         assert stored.state is TunnelState.QUEUED
 
-    def test_an_ended_journey_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
-        """A closed tunnel moves no more: 409 ``journey.ended``."""
+
+@pytest.mark.parametrize("verb", ["requeue", "rescrape"])
+class TestRelaunchRefusals:
+    """``requeueJourney`` and ``rescrapeJourney`` alike: each is its own service method, gated on its own."""
+
+    def test_an_ended_journey_is_refused(self, v1_client: Callable[..., TestClient], verb: str) -> None:
+        """A closed tunnel moves no more: 409 ``journey.ended``, and no request is asked."""
         client = v1_client(rights=_PILOT)
         tunnel = _stored(client)
         _moved(client, tunnel, lambda one: one.close(ClosureReason.FILES_ABSENT, None, 1300))
 
-        assert _problem(client.post("/acquisition/journeys/tunnel-1/requeue")) == (409, "journey.ended")
+        assert _problem(client.post(f"/acquisition/journeys/tunnel-1/{verb}")) == (409, "journey.ended")
+        assert _services(client).app_store.runs.open_for_tunnel(TunnelId("tunnel-1")) == ()
 
-    def test_an_unknown_journey_is_an_invalid_request(self, v1_client: Callable[..., TestClient]) -> None:
+    def test_an_unknown_journey_is_an_invalid_request(self, v1_client: Callable[..., TestClient], verb: str) -> None:
         """A key no tunnel has is 400 ``request.invalid`` naming ``journeyId``, as the maquette answers."""
-        response = v1_client(rights=_PILOT).post("/acquisition/journeys/nothing/requeue")
+        response = v1_client(rights=_PILOT).post(f"/acquisition/journeys/nothing/{verb}")
 
         assert _problem(response) == (400, "request.invalid")
         assert response.json()["params"]["fields"] == ["journeyId"]
 
-    def test_a_journey_not_its_own_is_refused_without_pilot_any(self, v1_client: Callable[..., TestClient]) -> None:
-        """``acquisition.pilot.own`` acts on the actor's own tunnels only: 403 ``right.missing``."""
+    def test_a_journey_not_its_own_is_refused_without_pilot_any(
+        self, v1_client: Callable[..., TestClient], verb: str
+    ) -> None:
+        """``acquisition.pilot.own`` acts on the actor's own tunnels only: 403 ``right.missing``, nothing asked."""
         client = v1_client(rights=frozenset({Right.ACQUISITION_PILOT_OWN, Right.ACQUISITION_SEE_OTHERS}))
         _stored(client)
 
-        assert _problem(client.post("/acquisition/journeys/tunnel-1/requeue")) == (403, "right.missing")
+        assert _problem(client.post(f"/acquisition/journeys/tunnel-1/{verb}")) == (403, "right.missing")
+        assert _services(client).app_store.runs.open_for_tunnel(TunnelId("tunnel-1")) == ()
 
-    def test_no_pilot_right_is_refused_at_the_perimeter(self, v1_client: Callable[..., TestClient]) -> None:
+    def test_an_unknown_journey_tells_pilot_own_nothing(self, v1_client: Callable[..., TestClient], verb: str) -> None:
+        """Under ``acquisition.pilot.own`` an unknown key is refused as one not its own: 403, never 400."""
+        client = v1_client(rights=frozenset({Right.ACQUISITION_PILOT_OWN, Right.ACQUISITION_SEE_OTHERS}))
+
+        assert _problem(client.post(f"/acquisition/journeys/nothing/{verb}")) == (403, "right.missing")
+
+    def test_no_pilot_right_is_refused_at_the_perimeter(self, v1_client: Callable[..., TestClient], verb: str) -> None:
         """Without either pilot right the perimeter refuses before anything is read."""
         client = v1_client(rights=_READER)
         _stored(client)
 
-        assert _problem(client.post("/acquisition/journeys/tunnel-1/requeue")) == (403, "right.missing")
+        assert _problem(client.post(f"/acquisition/journeys/tunnel-1/{verb}")) == (403, "right.missing")
 
 
 class TestRescrapeJourney:
@@ -504,11 +519,63 @@ class TestDismissClosure:
         assert _problem(response) == (400, "request.invalid")
         assert response.json()["params"]["fields"] == ["journeyId"]
 
-    def test_the_read_only_instance_refuses_it(self, v1_client: Callable[..., TestClient]) -> None:
-        """A write all the same: the read-only instance refuses it before anything is read."""
-        client = v1_client(rights=frozenset(), ceiling=InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True))
 
-        assert client.post("/acquisition/journeys/nothing/closure/seen").status_code == 403
+def _closed(client: TestClient) -> Tunnel:
+    """Store a tunnel closed, its release removed: the closure a reader may mark seen.
+
+    Args:
+        client: The client whose ``app.db`` holds it.
+
+    Returns:
+        The tunnel, saved.
+    """
+    return _moved(client, _stored(client), lambda one: one.close(ClosureReason.TORRENT_REMOVED, None, 1300))
+
+
+@pytest.mark.parametrize(
+    ("verb", "pose", "body", "code", "right"),
+    [
+        ("requeue", _stored, None, "instance.forbidden_write", "acquisition.pilot.any"),
+        ("rescrape", _stored, None, "instance.forbidden_write", "acquisition.pilot.any"),
+        (
+            "plex-match",
+            lambda client: _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_RATING_KEY: "77"}),
+            {"outcome": "confirm"},
+            "instance.forbidden_write",
+            "pipeline.control",
+        ),
+        (
+            "abandon",
+            lambda client: _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_CAUSE: CAUSE_NOT_FOUND}),
+            None,
+            "instance.forbidden_write",
+            "pipeline.control",
+        ),
+        ("closure/seen", _closed, None, "instance.read_only", None),
+    ],
+)
+def test_the_read_only_instance_refuses_every_journey_write_even_to_an_admin(
+    v1_client: Callable[..., TestClient],
+    verb: str,
+    pose: Callable[[TestClient], Tunnel],
+    body: dict[str, Any] | None,
+    code: str,
+    right: str | None,
+) -> None:
+    """Under the read-only ceiling: 403 under the instance's code, the journey untouched and its card still served."""
+    client = v1_client(role="admin", ceiling=InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True))
+    tunnel = pose(client)
+    before = client.get("/acquisition/to-handle").json()
+
+    response = client.post(f"/acquisition/journeys/{tunnel.id}/{verb}", json=body)
+
+    assert _problem(response) == (403, code)
+    assert response.json().get("params", {}).get("right") == right
+    stored = _services(client).app_store.tunnels.get(tunnel.id)
+    assert stored is not None
+    assert (stored.state, stored.updated_at) == (tunnel.state, tunnel.updated_at)
+    assert _services(client).app_store.runs.open_for_tunnel(tunnel.id) == ()
+    assert client.get("/acquisition/to-handle").json() == before
 
 
 def test_ask_acquisition_still_borrows_dismiss_closure_s_session_write_gate() -> None:

@@ -9,7 +9,9 @@ The domain refusals are answered here, each under the code that says it (NE-DOIT
 
 * a journey no tunnel has, or one the reader may not see, is 400 ``request.invalid`` naming
   ``journeyId``, as the maquette answers it: ``readJourney``, ``resolvePlexMatch`` and
-  ``dismissClosure`` declare no 404;
+  ``dismissClosure`` declare no 404. A relaunch asked under ``acquisition.pilot.own`` alone is the
+  exception: its target is checked before it is looked up, so an unknown journey is refused as one
+  not the actor's own, 403 ``right.missing``, and tells nothing of which journeys exist;
 * a journey that ended is 409 ``journey.ended``; a rescrape of a filed medium ``journey.filed``; a
   Plex answer to a journey waiting on no match ``journey.not_at_plex``; a confirmation of a folder Plex
   showed no item for ``plex_correction.no_match``; a closure marked seen on a journey not closed
@@ -201,9 +203,10 @@ def requeue_journey(
         Whether the request answering waits, and its uid: a new one, or the one joined.
 
     Raises:
-        AppBadRequest: ``request.invalid`` naming ``journeyId``.
+        AppBadRequest: ``request.invalid`` naming ``journeyId``, under ``acquisition.pilot.any``.
         AppConflict: ``journey.ended``.
-        AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``.
+        AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``,
+            an unknown one included.
     """
     with _answered():
         asked = app_services.tunnels.tunnels.requeue(signed_in, TunnelId(journey_id))
@@ -233,9 +236,10 @@ def rescrape_journey(
         Whether the request answering waits, and its uid.
 
     Raises:
-        AppBadRequest: ``request.invalid`` naming ``journeyId``.
+        AppBadRequest: ``request.invalid`` naming ``journeyId``, under ``acquisition.pilot.any``.
         AppConflict: ``journey.ended`` or ``journey.filed``.
-        AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``.
+        AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``,
+            an unknown one included.
     """
     with _answered():
         asked = app_services.tunnels.tunnels.rescrape(signed_in, TunnelId(journey_id))
