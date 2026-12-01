@@ -2557,6 +2557,12 @@
       "ambiguous": "The correction was not made: Plex offers several matches for this identity, and none is picked for you.",
       "no_candidate": "The correction was not made: Plex offers no match for this identity.",
       "match_refused": "The correction was not made: Plex refused the new match."
+    },
+    "decision": {
+      "not_found": "This decision no longer exists.",
+      "not_pending": "This decision has already been settled.",
+      "not_settled": "This decision cannot be taken back: no choice of yours settled it.",
+      "started": "Too late to take it back: the scrape has started. Use Correct instead."
     }
   },
   "push": {

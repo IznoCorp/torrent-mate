@@ -3215,7 +3215,11 @@
           "plex_correction.identity_not_held",
           "plex_correction.ambiguous",
           "plex_correction.no_candidate",
-          "plex_correction.match_refused"
+          "plex_correction.match_refused",
+          "decision.not_found",
+          "decision.not_pending",
+          "decision.not_settled",
+          "decision.started"
         ],
         "title": "RefusalCode",
         "type": "string"

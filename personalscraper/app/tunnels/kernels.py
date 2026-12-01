@@ -15,7 +15,9 @@ A step that ran and did not pass raises :class:`RungRefused`, which the runner t
 cause classified (P9, DESIGN § 2.5): an ingest deferral (the ratio under the tracker's own floor,
 else the global one — O-15 A; the content's volume absent; the staging full), the torrent client
 not answering, every metadata provider of the scrape's chain unreachable, a dispatch with no disk
-that has the room (``library_full``). Handed the records of what is in place, the dispatch files by
+that has the room (``library_full``). A scrape that files a decision blocks on it (``identity_pending``,
+lifted by the decision's resolve), and one whose folder an operator's decision resolved scrapes it with
+the identity chosen (DESIGN § 2.10). Handed the records of what is in place, the dispatch files by
 the last chosen wins (DESIGN § 2.8): the rule bound to the tunnel's release is handed to the
 engine's dispatch, each unit it filed is recorded with the tunnel's choice date, and a medium a
 later choice outranks raises :class:`~personalscraper.app.tunnels.steps.RungSuperseded`. The engine
@@ -25,6 +27,7 @@ a port.
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -55,6 +58,7 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import AttemptOutcome, ProviderRegistry
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
+    from personalscraper.app.tunnels.decisions import DecisionRecords
     from personalscraper.app.tunnels.steps import RungKernel, RungKernels
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
@@ -62,6 +66,7 @@ if TYPE_CHECKING:
     from personalscraper.core.provenance_port import StagingProvenanceWriter
     from personalscraper.dispatch._types import DispatchResult
     from personalscraper.ingest.outcome import IngestOutcome
+    from personalscraper.scraper.scraper import ScrapeResult
 
 __all__ = ["EngineKernels", "FilingRecords", "RungBlocked", "RungRefused", "open_engine_kernels"]
 
@@ -69,6 +74,9 @@ log = get_logger("app.tunnels.kernels")
 
 #: The dispatch actions that filed the medium.
 _FILED: Final = frozenset({"moved", "replaced", "merged"})
+
+#: The scrape action of a folder the scrape matched and wrote now.
+_SCRAPED: Final = "scraped"
 
 #: The dispatch action of a medium a later choice outranks (DESIGN § 2.8).
 _SUPERSEDED: Final = "superseded"
@@ -428,9 +436,18 @@ class EngineKernels:
     def scrape(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Scrape the medium, its decision written when it needs one, and name the tunnel's medium.
 
+        The folder's decision rules the scrape (DESIGN § 2.10): resolved by an operator, the folder is
+        scraped with the identity chosen (``scrape_item_forced``), never matched again; else it is
+        matched, and a match the scrape cannot settle alone files its decision and blocks the tunnel
+        ``identity_pending``, which the decision's resolve lifts. A clean match is recorded as a
+        decision the engine settled (ruling O-3 A: on the tunnel path only). A filed medium's
+        correction (ruling O-11 A) scrapes its library folder in place, with the identity chosen only,
+        and keeps the folder it renamed as the one filed.
+
         A scrape that passes sets ``tunnel.media_key`` from the NFO it left (:func:`_media_key`),
-        the same for a decision settled before this run; the runner saves it with the rung. A
-        scrape that does not pass leaves the tunnel as it was.
+        the same for a decision settled before this run, and moves the folder's decision with the
+        folder it renamed; the runner saves the tunnel with the rung. A scrape that does not pass
+        leaves the tunnel as it was.
 
         Args:
             tunnel: The tunnel.
@@ -441,12 +458,23 @@ class EngineKernels:
 
         Raises:
             RungBlocked: The scrape failed with every provider of a chain unreachable
-                (``provider_unreachable``, the first of them named).
-            RungRefused: No medium, its scrape failed otherwise, or it awaits a decision.
+                (``provider_unreachable``, the first of them named), or the medium awaits a decision
+                (``identity_pending``, by hand).
+            RungRefused: No medium, or its scrape failed otherwise.
         """
         from personalscraper.api.metadata.registry import ProviderExhaustedEvent  # noqa: PLC0415
-        from personalscraper.scraper.run import is_enqueued, open_scrape_context, scrape_item  # noqa: PLC0415
+        from personalscraper.scraper.run import (  # noqa: PLC0415
+            is_enqueued,
+            open_scrape_context,
+            scrape_item,
+            scrape_item_forced,
+        )
 
+        folder = _required(medium)
+        records = self._decisions()
+        chosen = records.operator_choice(folder) if records is not None else None
+        if tunnel.filed and chosen is None:
+            raise RungBlocked(BlockReason.IDENTITY_PENDING, {}, "the filed medium awaits its decision")
         # The scraper turns an exhausted chain into a failed result: the registry's event, on the
         # boundary's bus, still says whether every provider of it failed to answer.
         exhausted: list[ProviderExhaustedEvent] = []
@@ -455,7 +483,10 @@ class EngineKernels:
             with open_scrape_context(
                 self.settings, self.config, event_bus=self.event_bus, registry=self.registry
             ) as context:
-                result = scrape_item(_required(medium), context)
+                if chosen is not None:
+                    result = scrape_item_forced(folder, chosen.media_kind, chosen.provider, chosen.provider_id, context)
+                else:
+                    result = scrape_item(folder, context)
         finally:
             self.event_bus.unsubscribe(token)
         if result.action == "error":
@@ -471,9 +502,79 @@ class EngineKernels:
                 )
             raise RungRefused(f"scrape failed: {result.error}")
         if is_enqueued(result):
-            raise RungRefused(f"scrape awaits a decision: {result.decision_trigger}")
+            raise RungBlocked(
+                BlockReason.IDENTITY_PENDING,
+                {"trigger": result.decision_trigger},
+                f"scrape awaits a decision: {result.decision_trigger}",
+            )
+        if chosen is None:
+            self._record_engine_match(folder, result)
+        self._follow(folder, result.media_path)
+        if tunnel.filed:
+            tunnel.filed_path = str(result.media_path)
         tunnel.media_key = _media_key(result.media_type, result.media_path)
         return result.media_path
+
+    def _decisions(self) -> DecisionRecords | None:
+        """The decisions of ``library.db``, which the scrape reads.
+
+        Returns:
+            Them; ``None`` when no library database is configured.
+        """
+        from personalscraper.app.tunnels.decisions import DecisionRecords  # noqa: PLC0415 — the service loads here
+
+        db_path = self.config.indexer.db_path
+        return DecisionRecords(db_path) if isinstance(db_path, Path) and db_path.exists() else None
+
+    def _record_engine_match(self, folder: Path, result: ScrapeResult) -> None:
+        """Record the scrape's clean match as a decision the engine settled (ruling O-3 A).
+
+        Only a match the scrape made now (``scraped`` with its match): a folder already scraped, or
+        restored from the index, was identified by no match of this run.
+
+        Args:
+            folder: The folder as it was scraped (the decisions' key, a pending one settled).
+            result: The scrape's result.
+        """
+        match = result.match
+        db_path = self.config.indexer.db_path
+        if result.action != _SCRAPED or match is None or not isinstance(db_path, Path):
+            return
+        from personalscraper.scraper.classifier import _parse_folder_name  # noqa: PLC0415
+        from personalscraper.scraper.decision_candidate import DecisionCandidate  # noqa: PLC0415
+        from personalscraper.scraper.decision_writer import DecisionWriter  # noqa: PLC0415
+
+        try:
+            candidates = [
+                DecisionCandidate.model_validate(
+                    {
+                        "provider": match.source,
+                        "provider_id": match.api_id,
+                        "title": match.api_title,
+                        "year": match.api_year,
+                        "score": match.confidence,
+                    }
+                ).model_dump()
+            ]
+        except ValueError:  # a provider the decisions do not name: the identity is kept, no candidate
+            candidates = []
+        title, year = _parse_folder_name(folder.name)
+        DecisionWriter(db_path).record_engine_match(
+            folder, result.media_type, title, year, json.dumps(candidates), match.source, match.api_id, None
+        )
+
+    def _follow(self, folder: Path, renamed: Path) -> None:
+        """Move the folder's decision with the folder its scrape renamed.
+
+        Args:
+            folder: The folder before the scrape.
+            renamed: The folder after it.
+        """
+        from personalscraper.scraper.decision_writer import DecisionWriter  # noqa: PLC0415
+
+        db_path = self.config.indexer.db_path
+        if isinstance(db_path, Path) and renamed != folder:
+            DecisionWriter(db_path).follow(folder, renamed)
 
     def cleanup(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Remove the empty directories under the medium's folder.

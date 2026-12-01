@@ -23,6 +23,11 @@ A folder Plex showed no item for has no match to confirm; its correction looks t
 the lift watch (:meth:`TunnelService.recheck`). A filed tunnel is never rescraped: its medium left
 the staging.
 
+A decision settles a tunnel's scrape (DESIGN § 2.10): its resolve sends the tunnel on
+(:meth:`TunnelService.settle_identity`), its inverse takes that back while the scrape has not begun
+(:meth:`TunnelService.withhold_identity`, ruling O-14 A), and « Corriger » on a filed medium opens a
+tunnel that scrapes its library folder in place (:meth:`TunnelService.correct_in_place`, ruling O-11 A).
+
 Nothing here asks a tunnel on its own: the arrivals (P8) start them, the lift watch (P9) resumes
 them, and with ``pipeline.tunnels.enabled`` false the supervisor admits none.
 """
@@ -31,6 +36,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -49,7 +55,7 @@ from personalscraper.app.supervisor.model import (
     TunnelJob,
 )
 from personalscraper.app.supervisor.service import ANSWERS, RequesterLookup, RunAsked
-from personalscraper.app.tunnels.events import TunnelDone, TunnelQueued, TunnelResumed, identity_of
+from personalscraper.app.tunnels.events import TunnelBlocked, TunnelDone, TunnelQueued, TunnelResumed, identity_of
 from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Resumes, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.plex import (
     CAUSE_NOT_FOUND,
@@ -71,6 +77,33 @@ log = get_logger("app.tunnels.service")
 
 #: The states a resume, a requeue or a rescrape answers with a join: the tunnel is already on its way.
 _ON_ITS_WAY: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING})
+
+
+#: The rungs in the order a tunnel climbs them.
+_LADDER: Final = tuple(Rung)
+
+#: The scrape's place on the ladder: the rung a decision settles.
+_SCRAPE_AT: Final = _LADDER.index(Rung.SCRAPE)
+
+#: The states a tunnel never leaves.
+_ENDED: Final = frozenset({TunnelState.DONE, TunnelState.CLOSED})
+
+
+def _resumed_untouched(tunnel: Tunnel) -> bool:
+    """Say whether a queued tunnel can be put back under the block its last resume lifted.
+
+    Args:
+        tunnel: The tunnel, queued.
+
+    Returns:
+        Whether :meth:`~personalscraper.app.tunnels.model.Tunnel.unresume` takes it.
+    """
+    probe = replace(tunnel, rungs=list(tunnel.rungs), blocks=list(tunnel.blocks), block_details={})
+    try:
+        probe.unresume(tunnel.updated_at)
+    except IllegalMove:
+        return False
+    return True
 
 
 class TunnelNotFound(LookupError):
@@ -352,6 +385,166 @@ class TunnelService:
             answer = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
         self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=BlockReason.PLEX_MATCH))
         return answer
+
+    @requires("resolveDecision")
+    def settle_identity(self, actor: Actor, tunnel_id: TunnelId) -> RunAsked | None:
+        """Send on a tunnel whose medium's decision was just resolved: the resolve's resume (DESIGN § 2.10).
+
+        Blocked on its scrape (``identity_pending``, a step error), its block is lifted and its run
+        asked from the scrape, which reads the identity resolved; past its scrape, its medium still
+        staged, a rescrape is asked (a corrected identity scraped again); queued or running, the ask
+        joins its request. A tunnel blocked before its scrape keeps its own block (its scrape will read
+        the resolve when it comes), and one that ended, or past its scrape with its medium filed (a filed
+        medium is corrected by a tunnel of its own, O-11 A), is not moved.
+
+        Args:
+            actor: Who resolved.
+            tunnel_id: The tunnel carrying the decision's folder.
+
+        Returns:
+            The request answering the ask; ``None`` when the tunnel is not moved.
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        lifted: BlockReason | None = None
+        with self._store.immediate():
+            tunnel = self._read(tunnel_id)
+            at = None if tunnel.rung is None else _LADDER.index(tunnel.rung)
+            past = at is not None and at > _SCRAPE_AT
+            before = at is not None and at < _SCRAPE_AT
+            if tunnel.state in _ENDED or (past and tunnel.filed) or (tunnel.state is TunnelState.BLOCKED and before):
+                log.info("app.tunnels.identity_not_moved", tunnel_id=tunnel_id, state=tunnel.state, rung=tunnel.rung)
+                return None
+            if tunnel.state is TunnelState.BLOCKED:
+                lifted = tunnel.block_reason
+                tunnel.resume(int(self._clock()))
+                self._store.tunnels.save(tunnel)
+            action = TunnelAction.RESCRAPE if past else TunnelAction.RESUME
+            answer = self._ask(actor, tunnel_id, action, RunTrigger.WEB)
+        if lifted is not None:
+            self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=lifted))
+        return answer
+
+    @requires("unresolveDecision")
+    def withhold_identity(self, actor: Actor, tunnel_id: TunnelId) -> bool:
+        """Take back the resolve's resume while the tunnel has not begun its scrape (O-14 A).
+
+        A tunnel queued on its scrape by the resume, nothing of it run since, goes back under the block
+        it was lifted from (``identity_pending``), its queued request given up. One queued before its
+        scrape, or that never entered a rung, is left as it is: its scrape will find the decision
+        pending again. Once its scrape began — the tunnel or its request running, the tunnel blocked on
+        its scrape again or past it — nothing is moved.
+
+        Args:
+            actor: Who undoes the resolve.
+            tunnel_id: The tunnel carrying the decision's folder.
+
+        Returns:
+            ``True`` when its scrape has not begun (the tunnel put back, if it was resumed); ``False``
+            when it began, nothing moved.
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        now = self._clock()
+        with self._store.immediate():
+            tunnel = self._read(tunnel_id)
+            requests = self._store.runs.open_for_tunnel(tunnel_id)
+            at = None if tunnel.rung is None else _LADDER.index(tunnel.rung)
+            begun = (
+                tunnel.state is TunnelState.RUNNING
+                or any(request.state is RequestState.RUNNING for request in requests)
+                or (at is not None and at > _SCRAPE_AT)
+                or (at == _SCRAPE_AT and tunnel.state is not TunnelState.QUEUED)
+            )
+            if begun:
+                return False
+            put_back = at == _SCRAPE_AT and _resumed_untouched(tunnel)
+            if put_back:
+                for request in requests:
+                    request.abandon(now)
+                    self._store.runs.save(request)
+                tunnel.unresume(int(now))
+                self._store.tunnels.save(tunnel)
+        if put_back:
+            log.info("app.tunnels.identity_withheld", tunnel_id=tunnel_id, account_id=actor.account_id)
+            assert tunnel.block_reason is not None and tunnel.resumes is not None  # restored by unresume
+            self._bus.emit(TunnelBlocked(**identity_of(tunnel), reason=tunnel.block_reason, resumes=tunnel.resumes))
+        return True
+
+    @requires("reopenDecision")
+    def correct_in_place(self, actor: Actor, filed_id: TunnelId, new_id: TunnelId) -> Tunnel | None:
+        """Open the tunnel that corrects a filed medium on its library folder (ruling O-11 A).
+
+        The new tunnel carries the filed medium's identity and release, its folder the library folder
+        both as its medium and as its filing: it waits on its scrape (``identity_pending``) for the
+        operator's choice, then scrapes the folder in place with it, and Plex is refreshed and checked
+        again. The tunnel that filed the medium, if still on its rungs (its Plex check blocked or
+        waiting), ends: the correction carries its check from now on.
+
+        Args:
+            actor: Who corrects.
+            filed_id: The tunnel that filed the medium.
+            new_id: The new tunnel's id.
+
+        Returns:
+            The new tunnel, blocked on its scrape; ``None`` when the filing tunnel runs (nothing moved).
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+            IllegalMove: The tunnel filed no medium.
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        now = self._clock()
+        with self._store.immediate():
+            filed = self._read(filed_id)
+            if filed.filed_path is None:
+                raise IllegalMove(f"correction of tunnel {filed_id} refused: it filed no medium")
+            requests = self._store.runs.open_for_tunnel(filed_id)
+            if filed.state is TunnelState.RUNNING or any(r.state is RequestState.RUNNING for r in requests):
+                return None
+            ending = filed.state not in _ENDED
+            if ending:
+                for request in requests:
+                    request.abandon(now)
+                    self._store.runs.save(request)
+                filed.done(int(now))
+                self._store.tunnels.save(filed)
+            correction = Tunnel(
+                id=new_id,
+                created_at=int(now),
+                updated_at=int(now),
+                wanted_id=filed.wanted_id,
+                followed_id=filed.followed_id,
+                media_key=filed.media_key,
+                kind=filed.kind,
+                season=filed.season,
+                episode=filed.episode,
+                release_name=filed.release_name,
+                chosen_at=filed.chosen_at,
+                staging_path=filed.filed_path,
+                filed_path=filed.filed_path,
+            )
+            correction.advance(Rung.SCRAPE, int(now))
+            correction.block(BlockReason.IDENTITY_PENDING, {}, int(now))
+            self._store.tunnels.save(correction)
+        log.info(
+            "app.tunnels.correction_opened",
+            tunnel_id=new_id,
+            filed_by=filed_id,
+            folder=filed.filed_path,
+            account_id=actor.account_id,
+        )
+        if ending:
+            self._bus.emit(TunnelDone(**identity_of(filed)))
+        self._bus.emit(TunnelQueued(**identity_of(correction)))
+        self._bus.emit(
+            TunnelBlocked(**identity_of(correction), reason=BlockReason.IDENTITY_PENDING, resumes=Resumes.HAND)
+        )
+        return correction
 
     def _confirm_plex(self, actor: Actor, tunnel_id: TunnelId) -> None:
         """End a tunnel whose Plex match is the medium: its check passed by the operator's word.

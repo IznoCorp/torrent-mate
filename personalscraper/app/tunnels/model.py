@@ -4,7 +4,7 @@ A tunnel is one RELEASE — a torrent, or a folder dropped in the staging by han
 completion to its Plex match. Its id is opaque: the wire key of its journey and its closure (ruling
 O-1 A). The closed sets here are the ones ``014_tunnels.sql`` CHECKs. Times are epoch seconds.
 
-The rules live on :class:`Tunnel` (``advance``, ``leave_unfinished``, ``pass_rung``, ``block``,
+The rules live on :class:`Tunnel` (``advance``, ``leave_unfinished``, ``pass_rung``, ``block``, ``unresume``,
 ``wait``, ``resume``, ``filing_complete``, ``pass_filed_dispatch``, ``close``, ``done``,
 ``folder_left``, ``folder_taken``, ``folder_returned``); a move its state does not allow raises
 :class:`IllegalMove`, a programming error.
@@ -436,6 +436,41 @@ class Tunnel:
         self.blocked_since = None
         self.block_details = {}
         self.failed_step = None
+        self.updated_at = now
+
+    def unresume(self, now: int) -> None:
+        """Undo the last resume: back under the block it lifted, the lift forgotten (the resolve's inverse, O-14 A).
+
+        Only while nothing of the tunnel ran since: queued on the rung it was resumed on, its stay
+        there still the one the block left.
+
+        Args:
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is not queued, or moved since its last resume (or never was).
+        """
+        self._require("unresume", TunnelState.QUEUED)
+        lifted = self.blocks[-1] if self.blocks else None
+        stay = self.rungs[-1] if self.rungs else None
+        untouched = (
+            lifted is not None
+            and stay is not None
+            and lifted.rung is self.rung
+            and stay.rung is self.rung
+            and stay.state is RungState.BLOCKED
+            and stay.left_at == lifted.blocked_at
+        )
+        if not untouched:
+            raise IllegalMove(f"unresume of tunnel {self.id} refused: it moved since its last resume")
+        assert lifted is not None  # untouched holds a lifted block
+        self.blocks.pop()
+        self.state = TunnelState.BLOCKED
+        self.block_reason = lifted.reason
+        self.resumes = lifted.reason.resumes
+        self.blocked_since = lifted.blocked_at
+        self.block_details = dict(lifted.details)
+        self.failed_step = self.rung if lifted.reason is BlockReason.STEP_ERROR else None
         self.updated_at = now
 
     def filing_complete(self, folder: str, now: int) -> None:

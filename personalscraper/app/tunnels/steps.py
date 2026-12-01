@@ -14,7 +14,9 @@ supervisor does not start it again while that folder is held.
 Once the dispatch's filing is complete (:mod:`personalscraper.dispatch.filing_signal`), the folder
 filed into is saved on the tunnel at once, before the long work that follows. From then on the
 dispatch is never run again: an execution that finds it unfinished there (its worker stopped by the
-machine, or a block since lifted) leaves it done and climbs on, the staging no longer being read.
+machine, or a block since lifted) leaves it done and climbs on, the staging no longer being read. A
+filed medium climbs no rung of the staging: a tunnel opened on its library folder to correct it (ruling
+O-11 A) runs its scrape there, in place, then its Plex check, and passes every rung between by.
 A block ENDS the execution (§ 20-2): the reason is persisted and the runner returns, the worker
 exits 0 and its request settles ``success``; a resume is a new request of the same tunnel. A kernel
 that raises :class:`~personalscraper.app.tunnels.blocks.RungBlocked` blocks its tunnel on that
@@ -106,6 +108,10 @@ _AFTER_SORT: Final = _LADDER.index(Rung.SORT)
 
 #: The states a tunnel never leaves: its medium filed, or its release gone.
 _ENDED: Final = frozenset({TunnelState.DONE, TunnelState.CLOSED})
+
+#: The rungs a tunnel whose medium is filed still climbs: a scrape in place (a filed medium's
+#: correction, ruling O-11 A) and the Plex check; the staging's rungs are behind its medium.
+_FILED_RUNGS: Final = frozenset({Rung.SCRAPE, Rung.PLEX})
 
 #: The most characters of a kernel's error kept in the block's details.
 _ERROR_CHARS: Final = 500
@@ -563,7 +569,8 @@ def _pass_filed_dispatch(tunnel: Tunnel, ctx: TunnelRunContext) -> None:
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
 
-    A rung after the sort and before the Plex check runs only under its medium folder's lock
+    A tunnel whose medium is filed runs only its scrape (in place) and its Plex check. A rung after
+    the sort and before the Plex check runs only under its medium folder's lock
     (:func:`_hold_medium`) — the Plex check reads the filed folder, no longer in the staging — and a rung
     whose kernel says where it puts the medium (the sort) under the lock of that folder, taken before
     it moves anything; a folder held by another tunnel stops the execution before the rung, which
@@ -585,7 +592,7 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
     _close_stay_left(tunnel, start, ctx)
     for rung in _LADDER[_LADDER.index(start) :]:
         kernel = ctx.kernels.get(rung)
-        if kernel is None:
+        if kernel is None or (tunnel.filed and rung not in _FILED_RUNGS):
             continue
         stopped, destination = _at_boundary(tunnel, rung, kernel, medium, ctx, held)
         if stopped is not None:

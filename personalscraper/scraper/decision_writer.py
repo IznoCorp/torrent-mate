@@ -138,8 +138,9 @@ class DecisionWriter:
                 ``'dismissed'`` verdict — to ``'pending'`` with the fresh candidates,
                 clearing the stale verdict and resetting ``created_at``. When ``False``
                 (default, the pipeline's automatic path), a resolved/dismissed operator
-                verdict is never touched (F07); an engine-settled row is re-queued. Lets the operator re-resolve a legacy item
-                that was resolved once but is still non-identified (no NFO).
+                verdict is never touched (F07); an engine-settled row is re-queued. Lets the
+                operator re-resolve a legacy item that was resolved once but is still
+                non-identified (no NFO).
 
         Returns:
             The ``scrape_decision.id`` of the affected row (looked up by
