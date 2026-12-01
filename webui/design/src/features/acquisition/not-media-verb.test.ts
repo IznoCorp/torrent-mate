@@ -48,8 +48,10 @@ const REFUSED = { status: 403, title: "no", code: "auth.forbidden" };
 // The filing's answer: the medium's id where it was filed, which no folder name composes (row 106).
 const FILED = { ok: true, destination: "Docs", mediaId: "5f1e0c3a9b2d4e67" };
 
-// The tapped choice: it carries the staged medium it files, here spelled as the folder.
-const CHOICE = { dataset: { stagedMedium: "Folder" } } as unknown as HTMLElement;
+// The tapped choice: it carries the staged medium it files, an id no folder name spells, so a verb
+// that addressed the folder instead falls here (review of torrent-mate#989, finding 2).
+const STAGED = "9c4d2e1f7a3b5c60";
+const CHOICE = { dataset: { stagedMedium: STAGED } } as unknown as HTMLElement;
 
 /** Files one folder as the tap does and lets the detached promise settle. */
 async function reclassify(): Promise<void> {
@@ -136,7 +138,7 @@ describe("« ce n'est pas un média »", () => {
   it("undoes the filing at the address its answer named, never the folder's old one", async () => {
     await undo({});
     expect(addressed).toEqual([
-      "POST /api/v1/staging/media/Folder/reclassify",
+      `POST /api/v1/staging/media/${STAGED}/reclassify`,
       `DELETE /api/v1/staging/media/${FILED.mediaId}/reclassify`,
     ]);
   });
@@ -147,7 +149,7 @@ describe("« ce n'est pas un média »", () => {
     invalidated.length = 0;
     shown.pop()?.undo?.();
     await settle();
-    expect(addressed).toEqual(["POST /api/v1/staging/media/Folder/reclassify"]);
+    expect(addressed).toEqual([`POST /api/v1/staging/media/${STAGED}/reclassify`]);
     expect(shown.map((toast) => toast.message)).toEqual([i18next.t("verbs.acquisition.failed")]);
     expect(invalidated).toEqual([]);
   });
