@@ -7,6 +7,7 @@ import { FROM_BLOCKED, SOURCE_LISTS, arrivedOnly, copiesOf, takeOutOfStaging } f
 import { scenario } from "../scenario";
 import { refused, type MockRequest, type MockRoute } from "../router";
 import { confirmInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, withCause, type Origin, type Position } from "./ladder";
+import { SETTLED_LISTS, correctionRefusal, disagrees, served } from "./plex-question";
 import { accountName } from "../account";
 import { backToSearch } from "./follow-errors";
 import { continueMedia } from "./continued";
@@ -50,32 +51,6 @@ const MATCH_TO_CONFIRM: Position = { current: rungIndex("verified"), state: BLOC
 const ASIDE = "aside";
 const settled = (card: QueueCard) => (disagrees(card) ? MATCH_TO_CONFIRM : SETTLED_AT);
 
-/**
- * Whether Plex's match disagrees with the identity held — the only match that
- * waits for the operator (RULINGS 24). An agreeing match is no question.
- *
- * @param card The settled folder.
- * @returns True when a match is carried and names another identity.
- */
-function disagrees(card: QueueCard): boolean {
-  const match = card.plexMatch;
-  if (match === undefined) return false;
-  const held = (card.ids ?? {}) as Record<string, unknown>;
-  const matched = (match.ids ?? {}) as Record<string, unknown>;
-  return Object.keys(matched).some((provider) => String(matched[provider]) !== String(held[provider]));
-}
-
-/**
- * A settled folder as it is served: its Plex match only when that match is a question.
- *
- * @param card The settled folder.
- * @returns The folder, without an agreeing match.
- */
-function served(card: QueueCard): QueueCard {
-  if (card.plexMatch === undefined || disagrees(card)) return card;
-  const { plexMatch, ...agreed } = card;
-  return plexMatch === undefined ? card : agreed;
-}
 // The pipeline's state while a maintenance run holds the lock, and the reason
 // a card moving through it then gives — both the contract's own tokens.
 const MAINTENANCE_HOLDS: NonNullable<Position["reason"]> = "queued";
@@ -87,15 +62,14 @@ const PATH_SEPARATOR = "/";
 // A correction of a Plex match, and why one naming no identity is refused.
 const CORRECT = "correct";
 const WITHOUT_IDENTITY = "a correction carries the identity picked";
+// A correction Plex cannot take, and why a folder it shows no item for has nothing to confirm.
+const CORRECTION_REFUSED = "Plex correction refused";
+const NOTHING_FOUND = "Plex shows no item for the folder";
+const MATCH_CONFLICT = 409;
 
 // Why a reclassification is refused, in the problem body's own words.
 const UNKNOWN_DESTINATION = "not a destination the sort files a non-media folder into";
 
-
-// The two lists a settled folder can be in, one per world.
-const SETTLED_REAL = "settled";
-const SETTLED_DENSE = "settledLoaded";
-const SETTLED_LISTS = [SETTLED_REAL, SETTLED_DENSE] as const;
 
 type TakenOut = { card: QueueCard; list: (typeof SOURCE_LISTS)[number] };
 
@@ -173,22 +147,6 @@ function moving(card: QueueCard): Position | undefined {
   if (position === undefined || position.state !== RUNNING) return position;
   if (mockState().pipelineState !== MAINTENANCE_HOLDS) return position;
   return { ...position, state: WAITING, reason: MAINTENANCE_HOLDS };
-}
-
-/**
- * Poses a DISAGREEING Plex match on a settled folder, until the layer is next
- * reset — a derivation, shown as one (RULINGS 24): no seeded row carries a
- * disagreement; the backend compares Plex's real match with the identity held.
- *
- * @param title The settled folder.
- * @param match The identity Plex is posed to have matched it to.
- */
-export function poseDisagreement(title: string, match: NonNullable<QueueCard["plexMatch"]>): void {
-  const state = mockState();
-  for (const list of SETTLED_LISTS) {
-    state[list] = state[list].map((card) => (card.title === title ? { ...card, plexMatch: match } : card));
-  }
-  forgetLadder(title);
 }
 
 /**
@@ -343,13 +301,21 @@ export function stagingRoutes(): MockRoute[] {
         if (asked === null) return refused(400, NO_JOURNEY, "request.invalid");
         const outcome = text(request.body, "outcome");
         // A CORRECTION NAMES THE RIGHT IDENTITY, or it corrects nothing.
-        const identity = (request.body as { identity?: { title?: unknown } } | undefined)?.identity;
+        const identity = (request.body as { identity?: { title?: unknown; ids?: unknown } } | undefined)?.identity;
         if (outcome === CORRECT && (typeof identity?.title !== "string" || identity.title === "")) {
           return refused(400, WITHOUT_IDENTITY);
         }
         for (const list of SETTLED_LISTS) {
           const found = state[list].find((card) => acquisitionKey(card) === asked && card.plexMatch !== undefined);
           if (found === undefined) continue;
+          // A CORRECTION PLEX CANNOT TAKE SAYS WHY, by its cause's code, the match left to answer.
+          if (outcome === CORRECT) {
+            const cause = correctionRefusal(found, identity ?? {});
+            if (cause !== null) return refused(MATCH_CONFLICT, CORRECTION_REFUSED, cause);
+          }
+          // NOTHING FOUND, NOTHING TO CONFIRM: there is no match to say yes to. No correction's
+          // code: this is no correction.
+          if (found.plexMatch?.found === false) return refused(MATCH_CONFLICT, NOTHING_FOUND);
           // « CORRIGER » ASKS PLEX TO MATCH IT TO WHAT WE HOLD: the card
           // waits in « À traiter » until the corrected match is checked, its
           // last rung not done. « CONFIRMER » answers the question: the

@@ -32,7 +32,7 @@ import { followsQuery, incompleteShowsQuery } from "./queries";
 import type { Follow, FollowSubject } from "./types";
 import { followFraction } from "./follow-vocabulary";
 import { acquisitionKey, inFlightCards, keyTitle, liveCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
-import { originLine } from "./card-markup";
+import { originLine, plexFoundNothing } from "./card-markup";
 import { followOffered } from "./follow-offer";
 
 // The contract's token for a season asked once, in the application.
@@ -65,6 +65,8 @@ export type FollowFacts = {
   toResolve: boolean;
   /** In « À traiter », a Plex match to confirm or correct. */
   plexMatch: boolean;
+  /** And Plex shows no item for the folder: nothing to confirm, corrected or checked again. */
+  plexNotFound: boolean;
   /** In « À traiter », a step that cannot finish: relaunched or abandoned, never resolved. */
   tunnelError: boolean;
   /**
@@ -141,6 +143,10 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
   // A MEDIUM IN FLIGHT IS NOT « À JOUR » NOR « ACQUIS »: until its ladder's last
   // rung is passed it is being acquired, at the rung its card stands on.
   const ladder = (acquisition ?? arrival)?.ladder;
+  const standing = ladder !== undefined && ladder.length > 0
+    ? i18next.t(`surfaces.ladder.rungs.${ladder[currentRung(ladder)].rung}`)
+    : null;
+  const nothingFound = plexFoundNothing(todo?.plexMatch);
   const inFlight = ladder !== undefined && ladder.length > 0 && ladder[ladder.length - 1].state !== "done";
   const follow: FollowSubject =
     followed.find((one) => one.title === title) ??
@@ -201,16 +207,19 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     inLibrary,
     // A CLOSED TUNNEL SAYS « CLOS », as its card does — never the rung it
     // stopped on, which reads as one still running.
+    // AND A CHECK PLEX FOUND NOTHING IN never reads « vérifié dans Plex » alone (NE-DOIT-PAS-1):
+    // its card's own words.
     stage: closed !== undefined
       ? i18next.t("surfaces.ladder.closed")
-      : !isFollowed && inFlight && ladder
-      ? i18next.t(`surfaces.ladder.rungs.${ladder[currentRung(ladder)].rung}`)
+      : !isFollowed && inFlight
+      ? nothingFound ? i18next.t("surfaces.ladder.notFound", { rung: standing }) : standing
       : null,
     toTake,
     toResolve,
     // THE SAME CARD, THE SAME ANSWERS: what « À traiter » offers at a card's
     // foot, its panel offers too (R43, one card, one behaviour).
     plexMatch: todo?.plexMatch !== undefined,
+    plexNotFound: nothingFound,
     tunnelError: todo?.failedStep !== undefined,
     errorMedium: todo?.mediaId ?? null,
     setAsideMedium: setAsideCard?.mediaId ?? null,

@@ -18,7 +18,7 @@ has no card; its journey answers. The staging's buckets hold the open staged tun
 folder no tunnel carries yet, and every staged folder a ``superseded`` tunnel still holds
 (:func:`superseded_holds`), carded from that closed tunnel until the reader saw its closure. A
 folder listed at a name a reclassification moved a medium out of is not the held one: it has its own
-card.
+card. A folder a medium was reclassified into (:func:`reclassified_places`) has no card.
 
 **Membership** as K3: a reader holding ``acquisition.see.others`` reads every card, any other the
 cards it asked for; a card nobody asked for (a folder dropped by hand) is read as the owner's.
@@ -50,6 +50,7 @@ from personalscraper.app.tunnels.model import (
     FiledRelease,
     FilingUnit,
     LiftedBlock,
+    Reclassification,
     Resumes,
     Rung,
     RungState,
@@ -79,6 +80,7 @@ __all__ = [
     "StagedFolderFacts",
     "StagingBuckets",
     "media_id_for",
+    "reclassified_places",
     "staging_media_id",
     "superseded_holds",
 ]
@@ -310,12 +312,14 @@ class PlexMatch:
     """The medium Plex matched a filed folder to, while it waits for the operator.
 
     Attributes:
-        title: The matched medium's title.
+        title: The matched medium's title; when nothing was found, the title held, the one looked for.
         media_key: Its key, when the match names one.
+        found: ``False`` when Plex showed no item for the filed folder: nothing was matched.
     """
 
     title: str
     media_key: str | None = None
+    found: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -423,6 +427,9 @@ _SETTLED_RUNGS: Final = frozenset({Rung.PLEX})
 #: The block details a Plex match names (P14 writes them).
 _MATCH_TITLE: Final = "match_title"
 _MATCH_KEY: Final = "match_key"
+_HELD_TITLE: Final = "held_title"
+_CAUSE: Final = "cause"
+_CAUSE_NOT_FOUND: Final = "not_found"
 
 #: The wanted statuses with no card: the row is at its end, or its season's episodes carry it.
 _ENDED_STATUSES: Final = frozenset({"done", "abandoned", "fallback_episodes"})
@@ -463,12 +470,33 @@ def staging_media_id(staging_path: str, staging_root: PurePath) -> str:
     return media_id_for(relative.as_posix())
 
 
+def reclassified_places(records: Sequence[Reclassification], staging_root: PurePath) -> set[str]:
+    """The staging folders a reclassified medium is in now, while its record stands (DESIGN § 2.12).
+
+    Such a folder is the medium moved aside as no medium, which a restore puts back: the arrivals
+    open no tunnel on it, and the staging read has no card for it. A medium moved on keeps the
+    record of each move, so only where its latest one left it counts: a folder it only passed
+    through is a place like any other, until that move is undone. Another medium leaving a folder
+    frees nothing of the one the records put there.
+
+    Args:
+        records: Every standing reclassification, the oldest first.
+        staging_root: The staging root a ``mediaId`` is relative to.
+
+    Returns:
+        Their ``mediaId``.
+    """
+    latest = {record.medium: record.to_path for record in records}
+    return {staging_media_id(path, staging_root) for path in latest.values()}
+
+
 def superseded_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, Tunnel]:
     """The staging folders a closed tunnel still holds: those whose latest tunnel closed ``superseded``.
 
     The one rule the arrivals (no new tunnel on such a folder) and the staging read (its card is
     the closed tunnel's) share. A hold ends once the folder is recorded gone (``folder_left_at``): by
-    the arrivals' tick that saw it missing, or by the app's verb that removed it at that name.
+    the arrivals' tick that saw it missing, or by the app's verb that removed it, at that name or
+    where a reclassification had put it.
 
     Args:
         tunnels: Every tunnel, the oldest opened first.
@@ -564,6 +592,46 @@ def _laid(
     if passed is not None:
         return Stage(token, StageState.DONE, at=passed, blocks=lifted)
     return Stage(token, StageState.PENDING, blocks=lifted)
+
+
+def _match_under_check(tunnel: Tunnel) -> LiftedBlock | None:
+    """The Plex match whose corrected (or relaunched) check is not passed yet.
+
+    Until Plex's match is checked, the card stays in « À traiter », its last rung not done.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        The lifted ``plex_match`` block while the tunnel waits or runs on its Plex check, else ``None``.
+    """
+    if tunnel.rung is not Rung.PLEX or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
+        return None
+    return tunnel.lifted_match
+
+
+def _verified(tunnel: Tunnel) -> Stage:
+    """Lay « vérifié »: the Plex check, kept blocked on a match whose check is not passed yet.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        The rung.
+    """
+    laid = _laid(LadderRung.VERIFIED, tunnel, _VERIFIED)
+    pending = _match_under_check(tunnel)
+    if pending is None:
+        return laid
+    return Stage(
+        LadderRung.VERIFIED,
+        StageState.BLOCKED,
+        reason=pending.reason,
+        resumes=pending.reason.resumes,
+        blocked_since=pending.blocked_at,
+        details=dict(pending.details),
+        blocks=laid.blocks,
+    )
 
 
 def _carrying(token: LadderRung, steps: tuple[Stage, ...], kept_newer: tuple[FilingUnit, ...] = ()) -> Stage:
@@ -773,18 +841,20 @@ class CardReads:
 
     @requires("readStaging")
     def staging(self, actor: Actor) -> StagingBuckets:
-        """Read the staging's three buckets: the open staged tunnels, then the folders no open tunnel carries.
+        """Read the staging's three buckets: the open staged tunnels, then the folders no tunnel carries.
 
         Args:
             actor: The reader.
 
         Returns:
-            ``settled`` a tunnel at its Plex check; ``stuck`` a blocked one before it, and a folder a
-            ``superseded`` tunnel holds (stopped before its filing, its torrent left seeding), its
-            closure named, with no card once the actor saw that closure; ``moving`` the rest and every
-            folder no tunnel carries or holds yet (it waits at « arrivé » for the sweep that opens its
+            ``settled`` a tunnel at its Plex check, which carries no folder once filed (one staged at
+            its old name is another medium, with its own card); ``stuck`` a blocked one before it, and
+            a folder a ``superseded`` tunnel holds (stopped before its filing, its torrent left
+            seeding), its closure named, with no card once the actor saw that closure; ``moving`` the
+            rest and every folder no tunnel carries or holds yet (it waits at « arrivé » for the sweep that opens its
             tunnel, O-7 A), one listed at a name a reclassification moved a medium out of among them
-            (the held folder is elsewhere); each card keyed by its ``mediaId``.
+            (the held folder is elsewhere), save one a medium was reclassified into, which has no
+            card; each card keyed by its ``mediaId``.
         """
         stuck: list[Card] = []
         moving: list[Card] = []
@@ -795,7 +865,9 @@ class CardReads:
         for tunnel in tunnels:
             if tunnel.staging_path is None or tunnel.state not in _OPEN:
                 continue
-            card = self._tunnel_card(tunnel, folder_of.get(self._media_id(tunnel.staging_path)), staged=folder_of)
+            # A filed tunnel's medium left the staging: a folder at its old name is not its own.
+            lent = folder_of.get(self._media_id(tunnel.staging_path)) if tunnel.carries_staged_folder else None
+            card = self._tunnel_card(tunnel, lent, staged=folder_of)
             if not self._readable(actor, card):
                 continue
             if tunnel.rung in _SETTLED_RUNGS:
@@ -806,16 +878,17 @@ class CardReads:
                 moving.append(card)
         # By mediaId on both sides: a tunnel's path and the folder's may differ in their Unicode form
         # (NFD on macOS) or in being relative to the staging root.
-        carried = {self._media_id(tunnel.staging_path) for tunnel in tunnels if tunnel.state in _OPEN}
+        carried = {self._media_id(tunnel.staging_path) for tunnel in tunnels if tunnel.carries_staged_folder}
         held = superseded_holds(tunnels, self._staging_root)
-        # The folder moved out of a name is not at it: one listed there is another, whatever holds the name.
-        moved_out = {self._media_id(path) for path in self._tunnels.reclassified_from()}
+        # A medium moved aside as no medium has left the staging read, as it leaves the acquisitions.
+        reclassified = reclassified_places(self._tunnels.reclassifications(), self._staging_root)
         for folder in staged:
             media_id = staging_media_id(folder.path, self._staging_root)
-            if media_id in carried:
+            if media_id in carried or media_id in reclassified:
                 continue
-            closed = None if media_id in moved_out else held.get(media_id)
-            if closed is None:
+            closed = held.get(media_id)
+            # A held folder taken away is not at its name: one listed there is another.
+            if closed is None or closed.folder_taken_by is not None:
                 card, bucket = self._folder_card(folder), moving
             else:
                 card, bucket = self._tunnel_card(closed, folder, staged=folder_of), stuck
@@ -877,8 +950,8 @@ class CardReads:
                 tunnel and its acquisition do not.
             staged: The ``mediaId`` of every folder the staging lists. The tunnel's ``staging_path``
                 stays its last once its folder left (filed, removed by hand): the card names a staged
-                medium only while its folder is among them, else ``media_id`` is ``None`` — never an id
-                a verb answers ``media.not_found`` to, or a later folder of the same name.
+                medium only while its folder is among them and its medium is not filed, else
+                ``media_id`` is ``None`` — never an id a verb answers ``media.not_found`` to.
 
         Returns:
             Its card.
@@ -902,6 +975,7 @@ class CardReads:
         if tunnel.state is TunnelState.CLOSED and tunnel.closure_reason is not None and tunnel.closed_at is not None:
             closure = Closure(tunnel.closure_reason, tunnel.closed_at, tunnel.closure_winner)
         media_id = self._media_id(tunnel.staging_path)
+        owns = media_id in staged and not tunnel.filed
         return Card(
             journey_id=tunnel.id,
             title=title,
@@ -920,7 +994,7 @@ class CardReads:
             failed_step=tunnel.failed_step,
             dropped_by_hand=dropped,
             closure=closure,
-            media_id=media_id if media_id in staged else None,
+            media_id=media_id if owns else None,
             wanted_id=tunnel.wanted_id,
             series=folder is not None and folder.series,
         )
@@ -974,20 +1048,29 @@ class CardReads:
 
     @staticmethod
     def _plex_match(tunnel: Tunnel) -> PlexMatch | None:
-        """Plex's match, while the tunnel is blocked on it.
+        """Plex's match, while the tunnel is blocked on it or its check of it is not passed yet.
 
         Args:
             tunnel: The tunnel.
 
         Returns:
-            The match its block names, or ``None``.
+            The match its block names — not found, under the title held, when Plex showed no item —
+            or ``None``.
         """
-        if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.PLEX_MATCH:
-            return None
-        title = tunnel.block_details.get(_MATCH_TITLE)
+        if tunnel.state is TunnelState.BLOCKED and tunnel.block_reason is BlockReason.PLEX_MATCH:
+            details = tunnel.block_details
+        else:
+            pending = _match_under_check(tunnel)
+            if pending is None:
+                return None
+            details = pending.details
+        if details.get(_CAUSE) == _CAUSE_NOT_FOUND:
+            held = details.get(_HELD_TITLE)
+            return PlexMatch(held, found=False) if isinstance(held, str) else None
+        title = details.get(_MATCH_TITLE)
         if not isinstance(title, str):
             return None
-        key = tunnel.block_details.get(_MATCH_KEY)
+        key = details.get(_MATCH_KEY)
         return PlexMatch(title, key if isinstance(key, str) else None)
 
     def _tunnel_ladder(self, tunnel: Tunnel, acquisition: Acquisition | None) -> tuple[Stage, ...]:
@@ -1035,7 +1118,7 @@ class CardReads:
             _arrived(tunnel),
             _laid(LadderRung.IDENTIFIED, tunnel, _IDENTIFIED),
             _carrying(LadderRung.SHELVED, steps, self._kept_newer(tunnel)),
-            _laid(LadderRung.VERIFIED, tunnel, _VERIFIED),
+            _verified(tunnel),
         )
 
     def _kept_newer(self, tunnel: Tunnel) -> tuple[FilingUnit, ...]:

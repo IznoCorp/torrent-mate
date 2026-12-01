@@ -21,6 +21,7 @@ import INCOMPLETE_SHOWS from "../seeds/incomplete-shows.json";
 import { POST, route } from "./shared";
 import { mediumOfKey } from "../follow-key";
 import { ladderOf } from "./ladder";
+import { waitsOnPlex } from "./plex-question";
 import { mockState } from "../state";
 import { accountName } from "../account";
 import { refused, type MockRoute } from "../router";
@@ -263,8 +264,9 @@ export function acquisitionVerbRoutes(): MockRoute[] {
         // BY THE KEY ITS CARD SERVED (K4b-G1), never by a title.
         const key = keyOfJourney(request.parameters.journeyId);
         if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
-        // QUEUED, so nothing runs: every unfinished stage is waiting.
-        restart(key, false);
+        // QUEUED, so nothing runs: every unfinished stage is waiting. A PLEX CHECK asked again keeps
+        // its card blocked until it passes (the server keeps the match under check).
+        if (!waitsOnPlex(key)) restart(key, false);
         return { queued: queued(), runUid: null };
       },
     ),

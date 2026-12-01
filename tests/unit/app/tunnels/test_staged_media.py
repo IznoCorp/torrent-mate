@@ -14,6 +14,7 @@ import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -258,6 +259,7 @@ def _media(
         search=search if search is not None else _Search([]),
         client=_Client({_HASH}) if client is _DEFAULT else client,  # type: ignore[arg-type]
         tracker_path=tracker,
+        grabs=MagicMock(),
         clock=lambda: 3000.0,
     )
 
@@ -662,6 +664,77 @@ class TestCopies:
         tracker.write_text("{}", encoding="utf-8")
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
         _tunnel_on(store, folder, state=TunnelState.BLOCKED)
+
+        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.UNKNOWN
+
+
+def _ended_on(store: AppStore, folder: Path, *, closure: ClosureReason | None) -> Tunnel:
+    """Store a tunnel of the test torrent, ended on a folder.
+
+    Args:
+        store: The store.
+        folder: Its staging folder.
+        closure: Why it closed; ``None`` for a tunnel done.
+
+    Returns:
+        The tunnel.
+    """
+    tunnel = _tunnel_on(store, folder, state=TunnelState.RUNNING)
+    if closure is None:
+        tunnel.done(1200)
+    else:
+        tunnel.close(closure, "Newer.Release" if closure is ClosureReason.SUPERSEDED else None, 1200)
+    store.tunnels.save(tunnel)
+    return tunnel
+
+
+class TestCopiesAfterATunnelEnded:
+    """A tunnel ended answers only for the folder it still holds: never for another at that path."""
+
+    def test_the_folder_a_superseded_tunnel_holds_keeps_its_answer(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """Still where its closure left it: its own torrent says its copies."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        _ended_on(store, folder, closure=ClosureReason.SUPERSEDED)
+
+        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.KEEPS_FILES
+
+    def test_another_folder_at_a_reserved_name_is_not_answered_from_the_held_one(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """The held folder is in ``ebooks``; the only copy staged at its old name is not said kept."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        _ended_on(store, folder, closure=ClosureReason.SUPERSEDED)
+        media = _media(config, store, tracker)
+        media.reclassify(_OPERATOR, media_id, "ebooks")
+        _folder(config, "001-MOVIES", "Dune (2021)")
+
+        assert media.copies(_OPERATOR, media_id) is Copies.UNKNOWN
+
+    def test_another_folder_at_a_released_name_is_not_answered_from_the_removed_one(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """The app removed the held folder: one staged at its name later is another."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        _ended_on(store, folder, closure=ClosureReason.SUPERSEDED)
+        media = _media(config, store, tracker)
+        media.delete(_OPERATOR, media_id)
+        _folder(config, "001-MOVIES", "Dune (2021)")
+
+        assert media.copies(_OPERATOR, media_id) is Copies.UNKNOWN
+
+    @pytest.mark.parametrize(
+        "closure",
+        [None, ClosureReason.FILES_ABSENT, ClosureReason.TORRENT_REMOVED],
+        ids=["done", "files-absent", "torrent-removed"],
+    )
+    def test_a_folder_at_the_path_of_a_tunnel_ended_otherwise_is_unknown(
+        self, config: Config, store: AppStore, tracker: Path, closure: ClosureReason | None
+    ) -> None:
+        """Such a tunnel holds no folder: whatever is at its path is not said to be its torrent's."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        _ended_on(store, folder, closure=closure)
 
         assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.UNKNOWN
 
@@ -1242,3 +1315,89 @@ class TestCopiesUnknown:
         _tunnel_on(store, folder, state=TunnelState.BLOCKED, info_hash=None, wanted_id=42)
 
         assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.UNKNOWN
+
+
+def _filed_tunnel_on(store: AppStore, folder: Path) -> Tunnel:
+    """Store a tunnel that filed the folder's former medium and waits on Plex's match.
+
+    Args:
+        store: The store.
+        folder: The staging folder its medium left, which a new release took.
+
+    Returns:
+        The tunnel.
+    """
+    tunnel = Tunnel(
+        id=TunnelId("tunnel-1"),
+        created_at=1000,
+        updated_at=1000,
+        info_hash="c" * 40,
+        staging_path=str(folder),
+        filed_path="/Volumes/Disk1/medias/tv shows/Dark (2017)",
+    )
+    tunnel.advance(Rung.PLEX, 1100)
+    tunnel.block(BlockReason.PLEX_MATCH, {"cause": "guid_mismatch"}, 1200)
+    store.tunnels.save(tunnel)
+    return tunnel
+
+
+class TestFiledTunnel:
+    """A filed tunnel keeps its old staging path, and carries no folder a new release stages there."""
+
+    @pytest.mark.parametrize("verb", ["discard", "delete"])
+    def test_removing_a_new_folder_of_its_name_leaves_its_plex_question(
+        self, config: Config, store: AppStore, tracker: Path, verb: str
+    ) -> None:
+        """The new folder leaves; the filed tunnel still waits for the operator on its match."""
+        folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
+        _filed_tunnel_on(store, folder)
+
+        getattr(_media(config, store, tracker), verb)(_OPERATOR, media_id)
+
+        assert not folder.exists()
+        tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None
+        assert (tunnel.state, tunnel.block_reason) == (TunnelState.BLOCKED, BlockReason.PLEX_MATCH)
+
+    def test_continue_on_a_new_folder_of_its_name_leaves_its_block(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """« Continuer » on the new folder is not the filed tunnel's: its block is not lifted."""
+        folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
+        _filed_tunnel_on(store, folder)
+
+        with pytest.raises(NotInTunnel):
+            _media(config, store, tracker).continue_(_OPERATOR, media_id)
+
+        tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.state is TunnelState.BLOCKED
+
+    @pytest.mark.parametrize("state", [TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED])
+    def test_a_new_folder_at_its_path_is_not_the_copy_of_the_filed_torrent(
+        self, config: Config, store: AppStore, tracker: Path, state: TunnelState
+    ) -> None:
+        """The client holds the torrent the filed medium came from, copied by ingest: the new folder is unknown."""
+        folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
+        store.tunnels.save(
+            Tunnel(
+                id=TunnelId("tunnel-1"),
+                created_at=1000,
+                updated_at=1000,
+                info_hash=_HASH,
+                staging_path=str(folder),
+                filed_path="/Volumes/Disk1/medias/tv shows/Dark (2017)",
+                state=state,
+                rung=Rung.PLEX,
+            )
+        )
+
+        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.UNKNOWN
+
+    def test_a_new_folder_of_its_name_is_reclassified(self, config: Config, store: AppStore, tracker: Path) -> None:
+        """No tunnel carries the new folder: « Ce n'est pas un média » moves it."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        _filed_tunnel_on(store, folder)
+
+        _media(config, store, tracker).reclassify(_OPERATOR, media_id, "autres")
+
+        assert not folder.exists()

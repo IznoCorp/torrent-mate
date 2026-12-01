@@ -23,6 +23,7 @@ import pytest
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused, open_engine_kernels
 from personalscraper.app.tunnels.model import FiledRelease, FilingUnit, ReleasePrecedence, Rung, Tunnel, TunnelId
+from personalscraper.app.tunnels.plex import PlexMatchRung
 from personalscraper.app.tunnels.steps import PlacedKernel, RungSuperseded
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
@@ -145,7 +146,7 @@ def _client(*hashes: str) -> MagicMock:
 
 
 def test_every_rung_but_plex_has_a_kernel(config: Config) -> None:
-    """The engine runs every rung but Plex's, which P14 brings."""
+    """Without a Plex token there is no server to check: every rung but Plex's has a kernel."""
     assert set(_kernels(config).by_rung()) == set(Rung) - {Rung.PLEX}
 
 
@@ -432,6 +433,67 @@ def test_a_scrape_awaiting_a_decision_is_refused(config: Config, monkeypatch: py
 
     with pytest.raises(RungRefused, match="awaits a decision: ambiguous"):
         _kernels(config).scrape(_tunnel(), medium)
+
+
+@pytest.mark.parametrize(
+    ("category", "media_type", "nfo_name", "ids", "expected"),
+    [
+        ("001-MOVIES", "movie", "Dune (2021).nfo", {"tvdb": "290", "tmdb": "438631"}, "tmdb:438631"),
+        ("002-TVSHOWS", "tvshow", "tvshow.nfo", {"tmdb": "125988", "tvdb": "403245"}, "tvdb:403245"),
+        ("001-MOVIES", "movie", "Dune (2021).nfo", {"imdb": "tt1160419"}, "imdb:tt1160419"),
+        ("001-MOVIES", "movie", "Dune (2021).nfo", {"imdb": "not-an-id"}, None),
+        ("001-MOVIES", "movie", None, {}, None),
+    ],
+    ids=["film-by-tmdb", "show-by-tvdb", "imdb-alone", "no-key-from-a-malformed-id", "no-nfo"],
+)
+def test_the_scrape_names_the_tunnel_s_medium_from_the_nfo_it_left(
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    category: str,
+    media_type: str,
+    nfo_name: str | None,
+    ids: dict[str, str],
+    expected: str | None,
+) -> None:
+    """The tunnel's key is the wire form of the NFO's ids, a film's and a show's read by their own rule.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+        category: The medium's category folder.
+        media_type: The scrape's media type.
+        nfo_name: The NFO the scrape leaves, if any.
+        ids: Its ids by provider.
+        expected: The tunnel's key.
+    """
+    medium = _folder(config, category, "Dune (2021)")
+    if nfo_name is not None:
+        rows = "".join(f'<uniqueid type="{provider}">{value}</uniqueid>' for provider, value in ids.items())
+        (medium / nfo_name).write_text(f"<nfo>{rows}</nfo>")
+    _scraped(monkeypatch, ScrapeResult(media_path=medium, media_type=media_type, action="skipped_already_done"))
+    tunnel = _tunnel()
+
+    _kernels(config).scrape(tunnel, medium)
+
+    assert tunnel.media_key == expected
+
+
+def test_a_scrape_awaiting_a_decision_leaves_the_tunnel_unidentified(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An identity a decision has yet to settle is no identity: whatever NFO is there names nothing."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    (medium / "Dune (2021).nfo").write_text('<movie><uniqueid type="tmdb">438631</uniqueid></movie>')
+    awaiting = ScrapeResult(
+        media_path=medium, media_type="movie", action="queued_for_decision", decision_trigger="ambiguous"
+    )
+    _scraped(monkeypatch, awaiting)
+    tunnel = _tunnel()
+
+    with pytest.raises(RungRefused):
+        _kernels(config).scrape(tunnel, medium)
+
+    assert tunnel.media_key is None
 
 
 # ---------------------------------------------------------------------------
@@ -823,3 +885,23 @@ def test_the_kernels_open_over_the_step_boundary_and_close_with_it(
 
     assert opened == [{"build_torrent_client": True, "stream_events": True}]
     assert closed == [True]
+
+
+def test_with_a_plex_token_the_plex_rung_has_a_kernel(config: Config) -> None:
+    """With a server to check, every rung has a kernel, the last one Plex's."""
+    kernels = replace(_kernels(config), settings=Settings(plex_token="token"))
+
+    assert set(kernels.by_rung()) == set(Rung)
+    assert isinstance(kernels.by_rung()[Rung.PLEX], PlexMatchRung)
+
+
+def test_the_dispatch_keeps_the_folder_it_filed_into(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Plex check reads the filed folder: the dispatch keeps it on the tunnel."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    filed = config.paths.staging_dir.parent / "disk_a" / "movies" / "Dune (2021)"
+    _filing(monkeypatch, DispatchResult(source=medium, destination=filed, action="moved", disk="disk_a"))
+    tunnel = _chosen()
+
+    _kernels(config).dispatch(tunnel, medium)
+
+    assert tunnel.filed_path == str(filed)

@@ -258,7 +258,7 @@ def dispatch_one(
             )
         _record_dispatch_terminal(StepReport(name="dispatch"), event_bus, result)
         # The medium is filed now: what runs after it never undoes that. A tunnel whose dispatch
-        # raised past its filing would block on a medium no longer in the staging, for good.
+        # raised past its filing would block, its medium filed.
         try:
             _drain_dispatch_outbox(config)
         except Exception:  # the next dispatch's drain catches up

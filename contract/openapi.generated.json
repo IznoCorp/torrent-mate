@@ -2467,8 +2467,13 @@
       },
       "PlexMatchModel": {
         "additionalProperties": false,
-        "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.",
+        "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title; the title held when nothing was found.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.\n    found: ``False`` when Plex showed no item for the filed folder; left out otherwise.",
         "properties": {
+          "found": {
+            "default": true,
+            "title": "Found",
+            "type": "boolean"
+          },
           "ids": {
             "oneOf": [
               {
@@ -3258,7 +3263,13 @@
           "staging.not_reclassified",
           "staging.place_taken",
           "staging.not_enqueueable",
-          "staging.in_tunnel"
+          "staging.in_tunnel",
+          "plex_correction.no_match",
+          "plex_correction.plex_unreachable",
+          "plex_correction.identity_not_held",
+          "plex_correction.ambiguous",
+          "plex_correction.no_candidate",
+          "plex_correction.match_refused"
         ],
         "title": "RefusalCode",
         "type": "string"

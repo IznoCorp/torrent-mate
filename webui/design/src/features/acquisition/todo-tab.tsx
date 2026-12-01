@@ -16,7 +16,7 @@ import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { offeredFeet } from "./act-rights";
 import { useRights } from "../../lib/account";
-import { blockDoor, mediumCardMarkup } from "./card-markup";
+import { blockDoor, mediumCardMarkup, plexFoundNothing } from "./card-markup";
 import { closureFoot } from "./closure-markup";
 import { setAsideCards, todoCards } from "../../lib/arrival-slots";
 import { causeOf, orderTodo } from "./todo-order";
@@ -88,6 +88,13 @@ export function TodoTab(): ReactElement {
       return offeredFeet([
         { label: t("screens.acquisition.todoRequeueFoot"), attributes: { "data-journey-requeue": card.title } },
         { label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } },
+      ], card, rights);
+    // NOTHING FOUND, NOTHING TO CONFIRM: « Corriger » looks the item up again, « Revérifier »
+    // runs the Plex check again.
+    if (cause === "plex" && plexFoundNothing(card.plexMatch))
+      return offeredFeet([
+        { label: t("screens.acquisition.plexCorrectFoot"), solid: true, attributes: { "data-plex-correct": card.title } },
+        { label: t("screens.acquisition.plexRecheckFoot"), attributes: { "data-journey-requeue": card.title } },
       ], card, rights);
     // A MATCH TO CONFIRM is answered on the match itself, never by an identity pick.
     if (cause === "plex")

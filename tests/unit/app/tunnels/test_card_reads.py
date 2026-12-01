@@ -27,6 +27,7 @@ from personalscraper.app.tunnels.model import (
     FiledRelease,
     FilingUnit,
     LiftedBlock,
+    Reclassification,
     Resumes,
     Rung,
     RungEntry,
@@ -764,19 +765,55 @@ def test_a_tunnel_card_names_its_staged_medium_only_while_the_staging_lists_its_
 ) -> None:
     """Both reads: ``media_id`` is the folder's while the staging lists it, ``None`` once it left (row 106).
 
-    The tunnel's ``staging_path`` stays its last after the filing; an id derived from it alone would
-    address a folder that is gone.
+    The tunnel's ``staging_path`` stays its last once its folder left by hand; an id derived from it
+    alone would address a folder that is gone. The tunnel is short of its filing: a filed one names
+    no staged medium whatever the staging lists (``test_a_new_folder_at_a_filed_tunnels_path_has_its_own_card``).
     """
     acquisitions.add(_acquisition(1, ALICE))
-    repository.save(_tunnel("t-1", rung=Rung.PLEX, state=TunnelState.RUNNING))
+    repository.save(_tunnel("t-1", rung=Rung.VERIFY, state=TunnelState.RUNNING))
     if staged:
         folders.held.append(StagedFolder("/staging/001-TV Shows/Silo"))
 
     arrival = _only(reads.queue(_actor(ALICE)).arrivals)
-    settled = _only(reads.staging(_actor(ALICE)).settled)
+    moving = _only(reads.staging(_actor(ALICE)).moving)
 
     expected = media_id_for("001-TV Shows/Silo") if staged else None
-    assert (arrival.media_id, settled.media_id) == (expected, expected)
+    assert (arrival.media_id, moving.media_id) == (expected, expected)
+
+
+@pytest.mark.parametrize(
+    ("fields", "bucket"),
+    [
+        ({"rung": Rung.PLEX, "state": TunnelState.QUEUED}, "settled"),
+        ({"rung": Rung.PLEX, "state": TunnelState.RUNNING}, "settled"),
+        ({"rung": Rung.PLEX, "state": TunnelState.BLOCKED, "block_reason": BlockReason.PLEX_MATCH}, "settled"),
+        ({"rung": Rung.DISPATCH, "state": TunnelState.RUNNING, "filed_path": "/disk1/tv shows/Silo"}, "moving"),
+    ],
+    ids=["plex_waiting", "plex_running", "plex_blocked", "filed_on_dispatch"],
+)
+def test_a_new_folder_at_a_filed_tunnels_path_has_its_own_card(
+    reads: CardReads,
+    repository: TunnelRepository,
+    folders: FakeFolders,
+    fields: dict[str, object],
+    bucket: str,
+) -> None:
+    """A filed tunnel carries no staged folder: one staged at its old name is another medium, with its own card."""
+    repository.save(_tunnel("t-filed", wanted_id=None, kind=None, **fields))
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
+    owner = _actor(OWNER, Right.ACQUISITION_SEE_OTHERS)
+
+    staging = reads.staging(owner)
+
+    cards = [*staging.stuck, *staging.moving, *staging.settled]
+    new = _only([card for card in cards if card.journey_id is None])
+    assert new in staging.moving
+    assert (new.media_id, new.series) == (media_id_for("001-TV Shows/Silo"), True)
+    filed = _only([card for card in cards if card.journey_id == "t-filed"])
+    assert filed in getattr(staging, bucket)
+    # Its medium left the staging: no staging id, and nothing of the folder now at its old name.
+    assert (filed.media_id, filed.series) == (None, False)
+    assert _only(reads.queue(owner).arrivals).media_id is None
 
 
 def test_the_shelving_step_is_done_only_once_the_dispatch_filed(
@@ -1378,3 +1415,107 @@ def test_a_superseded_folder_gone_from_the_staging_has_no_staging_card(
     staging = reads.staging(_actor(OWNER))
 
     assert (staging.stuck, staging.moving, staging.settled) == ((), (), ())
+
+
+_PENDING_MATCH = LiftedBlock(
+    Rung.PLEX,
+    BlockReason.PLEX_MATCH,
+    {"cause": "guid_mismatch", "match_title": "Silo (2023)", "match_key": "tvdb:403245"},
+    200,
+    300,
+)
+_BLIP = LiftedBlock(Rung.PLEX, BlockReason.PLEX_UNREACHABLE, {}, 310, 320)
+
+
+@pytest.mark.parametrize("state", [TunnelState.QUEUED, TunnelState.RUNNING])
+@pytest.mark.parametrize("lifted", [[_PENDING_MATCH], [_PENDING_MATCH, _BLIP]], ids=["corrected", "after_a_blip"])
+def test_a_corrected_match_keeps_the_card_blocked_until_it_is_checked(
+    reads: CardReads,
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    state: TunnelState,
+    lifted: list[LiftedBlock],
+) -> None:
+    """Corrected, not checked yet: « vérifié » stays blocked ``plex_match`` with the match it was blocked on."""
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(
+        _tunnel(
+            "t-match", rung=Rung.PLEX, state=state, rungs=[RungEntry(Rung.PLEX, RungState.RUNNING, 300)], blocks=lifted
+        )
+    )
+
+    card = _only(reads.queue(_actor(ALICE)).arrivals)
+
+    verified = _rung(card.ladder, LadderRung.VERIFIED)
+    assert (verified.state, verified.reason, verified.resumes, verified.blocked_since) == (
+        StageState.BLOCKED,
+        BlockReason.PLEX_MATCH,
+        Resumes.HAND,
+        200,
+    )
+    assert card.plex_match == PlexMatch("Silo (2023)", "tvdb:403245")
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"state": TunnelState.DONE, "blocks": [_PENDING_MATCH]},
+        {"state": TunnelState.QUEUED, "blocks": [_BLIP]},
+        {"state": TunnelState.QUEUED, "blocks": []},
+    ],
+    ids=["checked", "only_a_blip", "first_check"],
+)
+def test_a_check_with_no_match_pending_does_not_keep_the_card_blocked(
+    reads: CardReads, repository: TunnelRepository, fields: dict[str, object]
+) -> None:
+    """A check passed, or never blocked on a match: no ``plex_match`` is shown."""
+    repository.save(_tunnel("t-match", wanted_id=None, rung=Rung.PLEX, **fields))
+
+    ladder = reads.journey(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS), TunnelId("t-match"))
+
+    assert ladder is not None
+    assert _rung(ladder, LadderRung.VERIFIED).state is not StageState.BLOCKED
+
+
+def test_a_not_found_block_serves_a_match_not_found(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Plex shows no item for the filed folder: the card's match says so, under the title held."""
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(
+        _tunnel(
+            "t-match",
+            rung=Rung.PLEX,
+            state=TunnelState.BLOCKED,
+            block_reason=BlockReason.PLEX_MATCH,
+            resumes=Resumes.HAND,
+            block_details={"cause": "not_found", "held_title": "Silo", "held_key": "tvdb:403245"},
+        )
+    )
+
+    card = _only(reads.queue(_actor(ALICE)).arrivals)
+
+    assert card.plex_match == PlexMatch("Silo", None, found=False)
+
+
+def test_a_reclassified_folder_has_no_staging_card(
+    reads: CardReads, repository: TunnelRepository, folders: FakeFolders
+) -> None:
+    """A folder moved aside as no medium leaves the staging read, never a hand-dropped one waiting in « moving »."""
+    moved_to = f"{STAGING_ROOT}/098-AUTRES/Old Film (2000)"
+    folders.held.append(StagedFolder(moved_to))
+    folders.held.append(StagedFolder(f"{STAGING_ROOT}/098-AUTRES/Dropped (2020)"))
+    repository.record_reclassification(
+        Reclassification(
+            medium="medium-1",
+            media_id=media_id_for("098-AUTRES/Old Film (2000)"),
+            from_path=f"{STAGING_ROOT}/001-MOVIES/Old Film (2000)",
+            to_path=moved_to,
+            at=100,
+        )
+    )
+
+    staging = reads.staging(_actor(OWNER, Right.ACQUISITION_SEE_OTHERS))
+
+    assert (staging.stuck, staging.settled) == ((), ())
+    assert [card.title for card in staging.moving] == ["Dropped (2020)"]

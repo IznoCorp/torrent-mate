@@ -516,7 +516,7 @@ def build_app_services(
             app_store, key_path=fingerprint_key_path(store_path(config.paths.data_dir, StoreName.APP))
         ),
         acquisition=acquisition,
-        tunnels=_build_tunnel_services(config, settings, app_store, credentials, event_bus),
+        tunnels=_build_tunnel_services(config, settings, app_store, credentials, event_bus, plex),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
     )
@@ -551,6 +551,7 @@ def _build_tunnel_services(
     app_store: AppStore,
     credentials: CredentialService,
     event_bus: EventBus,
+    plex: PlexClient | None,
 ) -> TunnelServices:
     """Build the tunnels' services (K4b), inert: the stores and the client are opened at each call.
 
@@ -560,6 +561,8 @@ def _build_tunnel_services(
         app_store: The environment's ``app.db``.
         credentials: Names the account a direct add or a requester-less follow is the ask of (ruling 9).
         event_bus: The process's bus.
+        plex: The process's client of the Plex server, which a Plex match correction goes to; ``None``
+            without a ``PLEX_TOKEN``.
 
     Returns:
         The bundle.
@@ -567,7 +570,11 @@ def _build_tunnel_services(
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.facts import AcquireFacts, SharedTorrentClient  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
+        AcquireFacts,
+        ProvenanceGrabDates,
+        SharedTorrentClient,
+    )
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
     from personalscraper.ingest.tracker import tracker_file  # noqa: PLC0415 — idem
@@ -575,7 +582,7 @@ def _build_tunnel_services(
     acquire_db = config.acquire.db_path
     index_db = config.indexer.db_path
     assert acquire_db is not None and index_db is not None  # resolved by the config loader
-    tunnels = TunnelService(store=app_store, event_bus=event_bus, requesters=AcquireRequesters(acquire_db))
+    tunnels = TunnelService(store=app_store, event_bus=event_bus, requesters=AcquireRequesters(acquire_db), plex=plex)
     active = config.torrent.active and not config.torrent.active_client_disabled()
     client = SharedTorrentClient(config.torrent) if active else None
 
@@ -625,6 +632,7 @@ def _build_tunnel_services(
             search=v1_candidate_search(config, settings),
             client=client,
             tracker_path=tracker_file(config.paths.data_dir),
+            grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
         ),
         cards=open_cards,
         levers=_build_levers(config, app_store),

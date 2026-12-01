@@ -594,3 +594,31 @@ def test_a_lift_announces_the_block_it_lifted(store: AppStore) -> None:
         "client-1"
     ]
     assert [(event.tunnel_id, event.reason) for event in resumed] == [("client-1", BlockReason.CLIENT_UNREACHABLE)]
+
+
+def test_a_refused_recheck_leaves_the_other_waiting_tunnels_asked(store: AppStore) -> None:
+    """One waiting tunnel refused: the next is asked all the same, and the cycle ends."""
+    for index, tunnel_id in enumerate(("wait-1", "wait-2")):
+        tunnel = Tunnel(id=TunnelId(tunnel_id), created_at=900, updated_at=900, info_hash=tunnel_id.ljust(40, "0"))
+        tunnel.advance(Rung.PLEX, _BLOCKED_AT + index)
+        tunnel.wait(_BLOCKED_AT + index)
+        store.tunnels.save(tunnel)
+    asked: list[str] = []
+
+    def recheck(tunnel: Tunnel) -> None:
+        """Refuse the first waiting tunnel.
+
+        Args:
+            tunnel: The tunnel asked.
+
+        Raises:
+            RuntimeError: For ``wait-1``.
+        """
+        asked.append(tunnel.id)
+        if tunnel.id == "wait-1":
+            raise RuntimeError("refused")
+
+    watch = LiftWatch(store.tunnels, resume=lambda tunnel: None, recheck=recheck)
+
+    assert watch.tick(_Probes(), _NOW) == []
+    assert asked == ["wait-1", "wait-2"]

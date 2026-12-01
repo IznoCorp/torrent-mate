@@ -2,7 +2,9 @@
 
 :func:`open_engine_kernels` opens the per-step boundary the CLI steps run in (the boot-wired torrent
 client, the provider registry, the acquire lobe, the event bus streamed to the web UI's live feed)
-and yields the kernel of every rung but Plex's (P14) over it, closing the boundary after. Each kernel
+and yields the kernel of every rung over it, closing the boundary after. The Plex rung's
+(:class:`~personalscraper.app.tunnels.plex.PlexMatchRung`) is there only with a ``PLEX_TOKEN``: without
+one there is no server to check, and the tunnel is done at its filing. Each other kernel
 is the one-medium cut of its batch step — ``ingest_one``, ``sort_one``, ``clean_item``,
 ``scrape_item``, ``cleanup_item``, ``run_enforce(item=)``, ``verify_one``, the trailers step on the
 one medium, ``dispatch_one`` under the destination disk's lock — and returns where the medium is
@@ -31,6 +33,8 @@ from functools import cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, cast
 
+from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, deferral_block, ratio_threshold
 from personalscraper.app.tunnels.model import (
     BlockReason,
@@ -185,9 +189,10 @@ class EngineKernels:
         """The kernel of each rung the engine runs.
 
         Returns:
-            Every rung's kernel but Plex's (P14): the runner passes that rung by.
+            Every rung's kernel; the Plex rung's only with a ``PLEX_TOKEN``, else the runner passes
+            that rung by.
         """
-        return {
+        kernels: dict[Rung, RungKernel] = {
             Rung.INGEST: self.ingest,
             Rung.SORT: _PlacedKernel(self.sort, self.sort_placement, self.sort_into),
             Rung.CLEAN: self.clean,
@@ -198,6 +203,12 @@ class EngineKernels:
             Rung.TRAILERS: self.trailers,
             Rung.DISPATCH: self.dispatch,
         }
+        if self.settings.plex_token:
+            from personalscraper.api.plex import PlexClient  # noqa: PLC0415
+            from personalscraper.app.tunnels.plex import PlexMatchRung  # noqa: PLC0415
+
+            kernels[Rung.PLEX] = PlexMatchRung(PlexClient(self.settings.plex_url, self.settings.plex_token))
+        return kernels
 
     def ingest(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Ingest the tunnel's own torrent into the staging.
@@ -415,7 +426,11 @@ class EngineKernels:
         return cleaned.folder
 
     def scrape(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
-        """Scrape the medium, its decision written when it needs one.
+        """Scrape the medium, its decision written when it needs one, and name the tunnel's medium.
+
+        A scrape that passes sets ``tunnel.media_key`` from the NFO it left (:func:`_media_key`),
+        the same for a decision settled before this run; the runner saves it with the rung. A
+        scrape that does not pass leaves the tunnel as it was.
 
         Args:
             tunnel: The tunnel.
@@ -457,6 +472,7 @@ class EngineKernels:
             raise RungRefused(f"scrape failed: {result.error}")
         if is_enqueued(result):
             raise RungRefused(f"scrape awaits a decision: {result.decision_trigger}")
+        tunnel.media_key = _media_key(result.media_type, result.media_path)
         return result.media_path
 
     def cleanup(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
@@ -547,6 +563,10 @@ class EngineKernels:
         reconcile of the acquisition it closes, as the batch's dispatch step runs them — fail-soft,
         logged with the tunnel: the medium is filed, so the rung has passed whatever they raise.
 
+        The media folder it filed into is kept on the tunnel (``filed_path``), which the Plex check
+        reads. The runner saves it as soon as the filing is complete: a tunnel stopped in what runs
+        after never runs this rung again.
+
         With the records of what is in place, and a tunnel that knows its medium and its choice
         date, the last chosen wins (DESIGN § 2.8): the dispatch is handed the rule bound to the
         tunnel's release, and each unit it filed — the film, or each episode — is recorded.
@@ -563,7 +583,7 @@ class EngineKernels:
             RungRefused: No medium, it no longer verifies, or the dispatch skipped or failed it.
             RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
         """
-        from personalscraper.dispatch.filing_signal import announce_filed  # noqa: PLC0415
+        from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
         from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance  # noqa: PLC0415
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
         from personalscraper.pipeline_steps import resolve_dispatch_authority  # noqa: PLC0415
@@ -592,10 +612,14 @@ class EngineKernels:
             if result.action not in _FILED:
                 _raise_lack_of_room(result, verified.category)
                 raise RungRefused(f"dispatch {result.action}: {result.reason}")
+            if result.destination is not None:
+                # The dispatch's template announced it already; said again for whatever filed without it, and
+                # so that a folder the runner could not save then is saved before what follows.
+                announce_filing_complete(result.destination)
+                tunnel.filed_path = str(result.destination)  # without a runner to save it at the signal
             # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
-            # when it raises, never a block — a resume at this rung would verify a medium no longer in
-            # the staging, for good. For the same reason no kill interrupts it: the moves announce it at
-            # their commit, and this says it again for whatever filed without one of them.
+            # when it raises, never a block. No kill interrupts it either: the moves announce it at their
+            # commit, and this says it again for whatever filed without one of them.
             announce_filed()
             try:
                 maybe_run_post_dispatch_maintenance(self.config, [result], dry_run=False, event_bus=self.event_bus)
@@ -666,6 +690,34 @@ class EngineKernels:
                 FiledRelease(unit, tunnel.id, tunnel.info_hash, release_name, precedence.chosen_at, filed_at)
             )
         log.info("tunnel.filed_recorded", tunnel_id=tunnel.id, units=len(units), kept_newer=list(result.kept_newer))
+
+
+def _media_key(media_type: str, folder: Path) -> str | None:
+    """Name a scraped medium as K3 keys it (``AcquisitionKey``), from the ids of its NFO.
+
+    The NFO, not the search match: it holds every id, so a show keys by TVDB whichever provider
+    matched it, and a medium scraped before (or settled by a decision) keys the same.
+
+    Args:
+        media_type: ``"movie"`` or ``"tvshow"``, as the scrape read it.
+        folder: The medium's folder, after the scrape.
+
+    Returns:
+        The key's wire form; ``None`` for a medium whose NFO names no id a key can hold.
+    """
+    from personalscraper.dispatch import media_ref_from_nfo  # noqa: PLC0415
+
+    ref = media_ref_from_nfo(media_type, folder)
+    if ref is None:
+        return None
+    wire = AcquisitionKey.of(ref, "movie" if media_type == "movie" else "show").wire
+    try:
+        # What the card reads parse back: a hand-written id no provider can hold names nothing.
+        AcquisitionKey.parse(wire)
+    except AppBadRequest:
+        log.warning("tunnel.media_key_unreadable", key=wire, folder=str(folder))
+        return None
+    return wire
 
 
 def _raise_lack_of_room(result: DispatchResult, category: str | None) -> None:

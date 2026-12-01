@@ -11,21 +11,28 @@ the strategy would send elsewhere (its fuzzy match found another show's folder s
 (:class:`PlacementChanged`) and the execution stops ``locked``, nothing moved. A tunnel refused at a
 folder's lock records the folder (:func:`~personalscraper.lock.record_tunnel_wait`), so the
 supervisor does not start it again while that folder is held.
+Once the dispatch's filing is complete (:mod:`personalscraper.dispatch.filing_signal`), the folder
+filed into is saved on the tunnel at once, before the long work that follows. From then on the
+dispatch is never run again: an execution that finds it unfinished there (its worker stopped by the
+machine, or a block since lifted) leaves it done and climbs on, the staging no longer being read.
 A block ENDS the execution (§ 20-2): the reason is persisted and the runner returns, the worker
 exits 0 and its request settles ``success``; a resume is a new request of the same tunnel. A kernel
 that raises :class:`~personalscraper.app.tunnels.blocks.RungBlocked` blocks its tunnel on that
 external cause, ``resumes`` auto, its details kept (P9: the lift watch resumes it); any other
 exception is ``step_error``, its rung the failed step, lifted by hand. A dispatch a later choice
 outranks raises :class:`RungSuperseded`: the tunnel closes ``superseded``, its winner named (DESIGN
-§ 2.8), and nothing touches the client.
+§ 2.8), and nothing touches the client. A kernel that waits for what is not here yet raises
+:class:`RungWaiting` (the Plex rung, DESIGN § 2.11): the execution ends with the tunnel queued inside
+its stay, which the lift watch asks to run again; going back into it announces nothing.
 The pause (``pausePipeline``, the ``pipeline.pause`` sentinel) is read at each rung boundary, before a
 rung is entered: standing, the execution stops ``paused``, the rungs it passed persisted and the next
 one not entered, never mid-rung; the next execution starts at that rung (K4b P21, DESIGN § 2.13). A kill
 asked (``killPipeline``'s mark, read there too) stops it ``killed``, for its worker to block it.
 
 The kernels are a port (:data:`RungKernels`): the engine's live in
-:mod:`personalscraper.app.tunnels.kernels`, a test hands fakes. A rung with no kernel is passed by
-(the Plex rung, until P14). Times on the tunnel are epoch seconds, read from the context's clock.
+:mod:`personalscraper.app.tunnels.kernels` and :mod:`personalscraper.app.tunnels.plex`,
+a test hands fakes. A rung with no kernel is passed by (the Plex rung, without a Plex token). Times
+on the tunnel are epoch seconds, read from the context's clock.
 
 Each move is announced on the context's bus once it is saved (E4): ``TunnelAdmitted`` when a queued
 tunnel enters its first rung, ``TunnelProgressed`` at each rung entered, ``TunnelBlocked``,
@@ -39,6 +46,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import Final, Protocol, runtime_checkable
 
@@ -63,6 +71,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.core.event_bus import EventBus
+from personalscraper.dispatch.filing_signal import listening_for_complete_filing
 from personalscraper.lock import (
     acquire_tunnel_lock,
     clear_tunnel_wait,
@@ -79,6 +88,7 @@ __all__ = [
     "block_failed_execution",
     "RungKernels",
     "RungSuperseded",
+    "RungWaiting",
     "TunnelRunContext",
     "TunnelRunOutcome",
     "TunnelStore",
@@ -117,6 +127,7 @@ class RungKernel(Protocol):
 
         Raises:
             RungBlocked: The rung did not pass for an external cause; the tunnel is blocked on it.
+            RungWaiting: What the rung waits for is not here yet; the tunnel waits inside it.
             Exception: The rung did not pass otherwise; the tunnel is blocked ``step_error`` on it.
         """
         ...
@@ -137,6 +148,10 @@ class RungSuperseded(Exception):
         """
         super().__init__(f"superseded by {winner}")
         self.winner = winner
+
+
+class RungWaiting(Exception):
+    """What the rung waits for is not here yet: the execution ends, the tunnel waits inside the rung."""
 
 
 class PlacementChanged(Exception):
@@ -228,6 +243,8 @@ class TunnelRunOutcome(StrEnum):
     DONE = "done"
     #: A rung did not pass: the tunnel is blocked, its reason persisted.
     BLOCKED = "blocked"
+    #: A rung waits for what is not here yet: the tunnel is queued inside it, to be asked again.
+    WAITING = "waiting"
     #: A lock it needs is held (the same tunnel runs elsewhere, another tunnel works on its medium's
     #: folder, or ``pipeline.lock`` is held): it stopped before the next rung, nothing of it lost.
     LOCKED = "locked"
@@ -235,17 +252,18 @@ class TunnelRunOutcome(StrEnum):
     CLOSED = "closed"
     #: Nothing to run: no such tunnel, or one blocked, closed or done.
     IDLE = "idle"
-    #: A rescrape of a tunnel that ended before it ran (the run it was queued behind filed the
-    #: medium): nothing ran, and its request must not settle as if it had.
+    #: A rescrape of a tunnel that ended or filed its medium before it ran (by the run it was queued
+    #: behind): nothing ran, and its request must not settle as if it had.
     NOT_RUN = "not_run"
     #: ``pipeline.pause`` stood at a rung boundary: it stopped before the next rung, nothing of it lost,
     #: and it climbs on from that rung once the pause is lifted.
     PAUSED = "paused"
     #: ``killPipeline``'s kill was asked at a rung boundary (its signal taken by a handler a kernel installed
     #: for itself): it stopped before the next rung, for its worker to block it « killed ». A kill landing
-    #: once the dispatch has filed the medium interrupts nothing, and no boundary follows the last kernel:
-    #: the tunnel ends ``done``. The one thing it still cuts short is the post-dispatch scan, whose own
-    #: handler takes the signal.
+    #: once the dispatch has filed the medium interrupts neither the dispatch nor what it runs after: the
+    #: next boundary, the Plex check's, reads it. With no Plex kernel none follows and the tunnel ends
+    #: ``done``. The one thing it still cuts short is the post-dispatch scan, whose own handler takes the
+    #: signal.
     KILLED = "killed"
 
 
@@ -256,6 +274,10 @@ def _never() -> bool:
         ``False``.
     """
     return False
+
+
+def _nothing_held() -> None:
+    """No stop was held: the default of a run whose worker holds none."""
 
 
 @dataclass(frozen=True)
@@ -269,6 +291,8 @@ class TunnelRunContext:
         event_bus: Where the tunnel's moves are announced.
         clock: The epoch clock.
         killed: Whether ``killPipeline`` asked this execution's kill, read at each rung boundary.
+        filing_settled: Called once the filed folder is saved, and after each rung passed: the worker
+            then raises a machine's SIGTERM it held since the move (a ``BaseException``).
     """
 
     tunnels: TunnelStore
@@ -277,6 +301,7 @@ class TunnelRunContext:
     event_bus: EventBus
     clock: Callable[[], float] = field(default=time.time)
     killed: Callable[[], bool] = field(default=_never)
+    filing_settled: Callable[[], None] = field(default=_nothing_held)
 
     def now(self) -> int:
         """Read the clock in whole seconds, the tunnel's unit.
@@ -338,13 +363,14 @@ def _start_rung(tunnel: Tunnel, action: TunnelAction) -> Rung:
         action: What its request asks.
 
     Returns:
-        The scrape for a rescrape of a tunnel past it; else the rung it was left on — or the next one
-        when it left that rung done before it stopped — or the first rung for a tunnel on none.
+        The scrape for a rescrape of a tunnel past it, its medium not filed; else the rung it was left
+        on — or the next one when it left that rung done before it stopped — or the first rung for a
+        tunnel on none.
     """
     if tunnel.rung is None:
         return _LADDER[0]
     at = _LADDER.index(tunnel.rung)
-    if action is TunnelAction.RESCRAPE and at > _LADDER.index(Rung.SCRAPE):
+    if action is TunnelAction.RESCRAPE and not tunnel.filed and at > _LADDER.index(Rung.SCRAPE):
         return Rung.SCRAPE
     last = tunnel.rungs[-1] if tunnel.rungs else None
     left_done = last is not None and last.rung is tunnel.rung and last.state is RungState.DONE
@@ -405,8 +431,9 @@ def _at_boundary(
 
     Before a rung is entered: a kill asked stops it ``killed``, even when a kernel's own SIGTERM
     handler took its signal; the pause (``pipeline.pause``) stops it ``paused``; a rung after the
-    sort needs its medium folder's lock, and a placed kernel the lock of the folder it files into,
-    a folder held stopping it ``locked``.
+    sort and before the Plex check needs its medium folder's lock — the Plex check reads the filed
+    folder, no longer in the staging, and holds none — and a placed kernel the lock of the folder it
+    files into, a folder held stopping it ``locked``.
 
     Args:
         tunnel: The tunnel, under its lock.
@@ -426,7 +453,8 @@ def _at_boundary(
     if (ctx.data_dir / "pipeline.pause").exists():
         log.info("tunnel.paused", tunnel_id=tunnel.id, rung=rung)
         return TunnelRunOutcome.PAUSED, None
-    if medium is not None and _LADDER.index(rung) > _AFTER_SORT and not _hold_medium(medium, held, ctx):
+    staged = rung is not Rung.PLEX and _LADDER.index(rung) > _AFTER_SORT
+    if medium is not None and staged and not _hold_medium(medium, held, ctx):
         return _refused(tunnel, rung, medium, ctx), None
     destination = kernel.placement(tunnel, medium) if isinstance(kernel, PlacedKernel) else None
     if destination is not None and not _hold_medium(destination, held, ctx):
@@ -451,10 +479,92 @@ def _run_kernel(kernel: RungKernel, tunnel: Tunnel, medium: Path | None, destina
     return kernel(tunnel, medium)
 
 
+def _waits_in(tunnel: Tunnel, rung: Rung) -> bool:
+    """Say whether the tunnel waits inside a rung, whose stay an execution goes back into.
+
+    Args:
+        tunnel: The tunnel.
+        rung: The rung.
+
+    Returns:
+        Whether it does.
+    """
+    return tunnel.waiting and tunnel.rungs[-1].rung is rung
+
+
+def _close_stay_left(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext) -> None:
+    """Close the stay an earlier execution left open, unfinished, unless this one goes back into it.
+
+    One a worker stopped inside, or a wait this execution does not start on, ends unfinished, never
+    done; the wait it starts on goes on in the same stay.
+
+    Args:
+        tunnel: The tunnel.
+        start: The first rung this execution runs.
+        ctx: The run's context.
+    """
+    if not _waits_in(tunnel, start):
+        tunnel.leave_unfinished(ctx.now())
+
+
+def _enter(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
+    """Enter a rung, persisted and announced; going back into a wait announces nothing, it was already.
+
+    Args:
+        tunnel: The tunnel, under its lock.
+        rung: The rung.
+        ctx: The run's context.
+    """
+    admitted = tunnel.state is TunnelState.QUEUED
+    back_to_wait = _waits_in(tunnel, rung)
+    tunnel.advance(rung, ctx.now())
+    ctx.tunnels.save(tunnel)
+    log.info("tunnel.rung_entered", tunnel_id=tunnel.id, rung=rung)
+    if not back_to_wait:
+        _announce_entry(tunnel, rung, admitted, ctx)
+
+
+def _keep_filed_folder(tunnel: Tunnel, ctx: TunnelRunContext, folder: Path) -> None:
+    """Save on the tunnel the folder its medium's filing is complete in, as soon as it is.
+
+    A save that fails is logged, never raised, the medium being filed: each announcement saves (the
+    save is a full write), so the next one tries again, and so does the rung's exit. Once saved, a stop
+    the worker held since the move is let through.
+
+    Args:
+        tunnel: The tunnel, inside its dispatch.
+        ctx: The run's context.
+        folder: The folder filed into.
+
+    Raises:
+        BaseException: The stop the worker held, once the folder is saved.
+    """
+    try:
+        tunnel.filing_complete(str(folder), ctx.now())
+        ctx.tunnels.save(tunnel)
+    except Exception:
+        log.error("tunnel.filed_folder_unsaved", tunnel_id=tunnel.id, folder=str(folder), exc_info=True)
+        return
+    ctx.filing_settled()
+
+
+def _pass_filed_dispatch(tunnel: Tunnel, ctx: TunnelRunContext) -> None:
+    """Leave behind, done, the dispatch of a tunnel whose filing is complete, saved when it was unfinished.
+
+    Args:
+        tunnel: The tunnel, under its lock, queued or running.
+        ctx: The run's context.
+    """
+    if tunnel.pass_filed_dispatch(ctx.now()):
+        ctx.tunnels.save(tunnel)
+        log.info("tunnel.dispatch_already_filed", tunnel_id=tunnel.id, folder=tunnel.filed_path)
+
+
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
 
-    A rung after the sort runs only under its medium folder's lock (:func:`_hold_medium`), and a rung
+    A rung after the sort and before the Plex check runs only under its medium folder's lock
+    (:func:`_hold_medium`) — the Plex check reads the filed folder, no longer in the staging — and a rung
     whose kernel says where it puts the medium (the sort) under the lock of that folder, taken before
     it moves anything; a folder held by another tunnel stops the execution before the rung, which
     the next execution runs.
@@ -466,13 +576,13 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         held: The medium locks this execution holds; the caller releases them.
 
     Returns:
-        ``done`` once every rung passed, ``blocked`` at the first that did not, ``closed`` at one
-        that found its medium outranked, ``locked`` at a rung whose medium folder another tunnel
-        works on, ``paused`` at a boundary the pause stood at, ``killed`` at one a kill was asked by.
+        ``done`` once every rung passed, ``blocked`` at the first that did not, ``waiting`` at one
+        that waits, ``closed`` at one that found its medium outranked, ``locked`` at a rung whose
+        medium folder another tunnel works on, ``paused`` at a boundary the pause stood at,
+        ``killed`` at one a kill was asked by.
     """
     medium = Path(tunnel.staging_path) if tunnel.staging_path is not None else None
-    # A stay still open was left by a worker that stopped inside it: it ends unfinished, not done.
-    tunnel.leave_unfinished(ctx.now())
+    _close_stay_left(tunnel, start, ctx)
     for rung in _LADDER[_LADDER.index(start) :]:
         kernel = ctx.kernels.get(rung)
         if kernel is None:
@@ -480,19 +590,21 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         stopped, destination = _at_boundary(tunnel, rung, kernel, medium, ctx, held)
         if stopped is not None:
             return stopped
-        admitted = tunnel.state is TunnelState.QUEUED
-        tunnel.advance(rung, ctx.now())
-        ctx.tunnels.save(tunnel)
-        log.info("tunnel.rung_entered", tunnel_id=tunnel.id, rung=rung)
-        _announce_entry(tunnel, rung, admitted, ctx)
+        _enter(tunnel, rung, ctx)
         try:
-            moved = _run_kernel(kernel, tunnel, medium, destination)
+            with listening_for_complete_filing(partial(_keep_filed_folder, tunnel, ctx)):
+                moved = _run_kernel(kernel, tunnel, medium, destination)
         except RungSuperseded as superseded:
             tunnel.close(ClosureReason.SUPERSEDED, superseded.winner, ctx.now())
             ctx.tunnels.save(tunnel)
             log.info("tunnel.superseded", tunnel_id=tunnel.id, rung=rung, winner=superseded.winner)
             ctx.event_bus.emit(TunnelClosed(**identity_of(tunnel), reason=ClosureReason.SUPERSEDED))
             return TunnelRunOutcome.CLOSED
+        except RungWaiting as waiting:
+            tunnel.wait(ctx.now())
+            ctx.tunnels.save(tunnel)
+            log.info("tunnel.waiting", tunnel_id=tunnel.id, rung=rung, why=str(waiting))
+            return TunnelRunOutcome.WAITING
         except PlacementChanged as exc:
             # Nothing moved: the next execution places the medium again, under the folder it now names.
             return _refused(tunnel, rung, exc.folder, ctx)
@@ -514,6 +626,7 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             tunnel.staging_path = str(moved)
         tunnel.pass_rung(ctx.now())
         ctx.tunnels.save(tunnel)
+        ctx.filing_settled()
     tunnel.done(ctx.now())
     ctx.tunnels.save(tunnel)
     log.info("tunnel.done", tunnel_id=tunnel.id)
@@ -545,6 +658,11 @@ def run_tunnel(
         # This execution holds the tunnel: the folder an earlier one was refused at is tried again.
         clear_tunnel_wait(tunnel_id, locks_dir)
         tunnel = ctx.tunnels.get(tunnel_id)
+        if tunnel is not None and action is TunnelAction.RESCRAPE and (tunnel.state in _ENDED or tunnel.filed):
+            # Asked while a run ran, and that run filed the medium (or it vanished): nothing to rescrape,
+            # a filed medium left the staging. A block the filed tunnel is under is kept.
+            log.warning("tunnel.rescrape_not_run", tunnel_id=tunnel_id, state=tunnel.state, rung=tunnel.rung)
+            return TunnelRunOutcome.NOT_RUN
         if tunnel is not None and tunnel.state is TunnelState.BLOCKED and action is TunnelAction.RESCRAPE:
             # A rescrape asked while another request ran, and that run blocked: the rescrape lifts it.
             lifted = tunnel.block_reason
@@ -552,13 +670,10 @@ def run_tunnel(
             ctx.tunnels.save(tunnel)
             if lifted is not None:
                 ctx.event_bus.emit(TunnelResumed(**identity_of(tunnel), reason=lifted))
-        if tunnel is not None and tunnel.state in _ENDED and action is TunnelAction.RESCRAPE:
-            # Asked while a run ran, and that run filed the medium (or it vanished): nothing to rescrape.
-            log.warning("tunnel.rescrape_not_run", tunnel_id=tunnel_id, state=tunnel.state)
-            return TunnelRunOutcome.NOT_RUN
         if tunnel is None or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
             log.info("tunnel.nothing_to_run", tunnel_id=tunnel_id, state=None if tunnel is None else tunnel.state)
             return TunnelRunOutcome.IDLE
+        _pass_filed_dispatch(tunnel, ctx)
         start = _start_rung(tunnel, action)
         log.info("tunnel.started", tunnel_id=tunnel_id, action=action, rung=start)
         return _climb(tunnel, start, ctx, held)
@@ -598,6 +713,7 @@ def block_failed_execution(
         tunnel = ctx.tunnels.get(tunnel_id)
         if tunnel is None or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
             return False
+        _pass_filed_dispatch(tunnel, ctx)
         now = ctx.now()
         rung = _start_rung(tunnel, action)
         last = tunnel.rungs[-1] if tunnel.rungs else None

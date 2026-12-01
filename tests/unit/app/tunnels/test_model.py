@@ -335,3 +335,67 @@ class TestIllegalMoves:
         """The error says which move and from which state."""
         with pytest.raises(IllegalMove, match="resume.*running"):
             _running().resume(200)
+
+
+def _filed_on_dispatch(now: int = 110) -> Tunnel:
+    """A tunnel running on its dispatch, its filing complete five seconds after it entered it.
+
+    Args:
+        now: When it entered the dispatch.
+
+    Returns:
+        The tunnel.
+    """
+    tunnel = _running(Rung.DISPATCH, now)
+    tunnel.filing_complete("/disk1/movies/Dune (2021)", now + 5)
+    return tunnel
+
+
+class TestAFiledDispatch:
+    """Once its filing is complete, a tunnel's dispatch is passed, never run again."""
+
+    def test_a_stay_left_open_ends_done_at_the_filing(self) -> None:
+        """Its worker stopped after the filing: the stay ends done when the medium was filed."""
+        tunnel = _filed_on_dispatch()
+
+        assert tunnel.pass_filed_dispatch(900)
+
+        assert tunnel.rungs == [RungEntry(Rung.DISPATCH, RungState.DONE, 110, 115)]
+        assert (tunnel.state, tunnel.updated_at) == (TunnelState.RUNNING, 900)
+
+    def test_a_blocked_stay_since_lifted_ends_done_when_it_was_left(self) -> None:
+        """A failure after the filing blocked it: the stay ends done, the block kept among the lifted ones."""
+        tunnel = _filed_on_dispatch()
+        tunnel.block(BlockReason.STEP_ERROR, {}, 120)
+        tunnel.resume(300)
+
+        assert tunnel.pass_filed_dispatch(900)
+
+        assert tunnel.rungs == [RungEntry(Rung.DISPATCH, RungState.DONE, 110, 120)]
+        assert [block.reason for block in tunnel.blocks] == [BlockReason.STEP_ERROR]
+        assert tunnel.state is TunnelState.QUEUED
+
+    @pytest.mark.parametrize("case", ["not_filed", "another_rung", "already_done", "ended"])
+    def test_nothing_else_is_passed(self, case: str) -> None:
+        """A dispatch not filed or already done, a later rung or an ended tunnel: nothing changes.
+
+        Args:
+            case: Which.
+        """
+        tunnel = _running(Rung.DISPATCH) if case == "not_filed" else _filed_on_dispatch()
+        if case == "another_rung":
+            tunnel.advance(Rung.PLEX, 200)
+        if case in ("already_done", "ended"):
+            tunnel.pass_rung(200)
+        if case == "ended":
+            tunnel.done(210)
+        before = (list(tunnel.rungs), tunnel.state, tunnel.updated_at)
+
+        assert not tunnel.pass_filed_dispatch(900)
+
+        assert (tunnel.rungs, tunnel.state, tunnel.updated_at) == before
+
+    def test_a_filing_is_only_recorded_on_a_running_tunnel(self) -> None:
+        """A queued tunnel files nothing."""
+        with pytest.raises(IllegalMove, match="filing_complete.*queued"):
+            _queued().filing_complete("/disk1/movies/Dune (2021)", 200)

@@ -19,6 +19,7 @@ from personalscraper.app.tunnels.read_model import (
     CardRequester,
     Closure,
     LadderRung,
+    PlexMatch,
     RequesterVia,
     Stage,
     StageState,
@@ -207,3 +208,18 @@ def test_a_known_kind_logs_nothing(logged_events: LoggedEvents) -> None:
         QueueCardModel.from_card(_card(series=True))
 
     assert [one for one in logs if one["log_level"] == "warning"] == []
+
+
+@pytest.mark.parametrize(
+    ("match", "served"),
+    [
+        (PlexMatch("Dark", "tvdb:334824"), {"title": "Dark", "ids": {"tvdb": 334824}}),
+        (PlexMatch("Dark", None, found=False), {"title": "Dark", "ids": None, "found": False}),
+    ],
+    ids=["found", "not_found"],
+)
+def test_a_plex_match_says_when_plex_found_nothing(match: PlexMatch, served: dict[str, object]) -> None:
+    """``found`` is served only when false: a match is a match unless it says otherwise."""
+    body = QueueCardModel.from_card(_card(plex_match=match)).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body["plexMatch"] == served

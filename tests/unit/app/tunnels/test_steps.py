@@ -32,12 +32,13 @@ from personalscraper.app.tunnels.steps import (
     RungSuperseded,
     TunnelRunContext,
     TunnelRunOutcome,
+    block_failed_execution,
     run_tunnel,
 )
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.lock import acquire_tunnel_lock, any_tunnel_active, release_tunnel_lock, tunnel_locks_dir_for
 
-#: The rungs a P7 tunnel climbs: every one but Plex, which has no kernel before P14.
+#: The rungs these tunnels climb: every one but Plex, whose kernel is only there with a Plex token.
 _ENGINE_RUNGS = [rung for rung in Rung if rung is not Rung.PLEX]
 
 
@@ -939,3 +940,29 @@ class TestAKillAtABoundary:
 
         assert run_tunnel(TunnelId("tunnel-1"), killed) is TunnelRunOutcome.KILLED
         assert kernels.calls == []
+
+
+class TestAFailureAfterTheFiling:
+    """A failure outside the kernels, the filing complete: the block stands past the dispatch."""
+
+    def test_it_blocks_the_next_rung_and_leaves_the_dispatch_done(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """The rung's exit never saved: the tunnel is blocked on its Plex check, not to dispatch again."""
+        tunnel = _queued(store)
+        tunnel.advance(Rung.DISPATCH, 950)
+        tunnel.filing_complete("/disk1/movies/Dune (2021)", 960)
+        store.tunnels.save(tunnel)
+
+        blocked = block_failed_execution(
+            tunnel.id, _context(store, kernels, data_dir), action=TunnelAction.START, error=OSError("disk gone")
+        )
+
+        assert blocked
+        tunnel = _read(store)
+        assert (tunnel.state, tunnel.rung, tunnel.failed_step) == (TunnelState.BLOCKED, Rung.PLEX, Rung.PLEX)
+        assert [(entry.rung, entry.state, entry.left_at) for entry in tunnel.rungs][0] == (
+            Rung.DISPATCH,
+            RungState.DONE,
+            960,
+        )

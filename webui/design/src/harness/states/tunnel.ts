@@ -50,6 +50,21 @@ function correctFromJourney(subject: string): void {
 // enter and its decision block draw.
 const CORRECT_AFTER = 700;
 
+// The settled folder « Plex found nothing » is posed on, and the title it held.
+const NOTHING_FOUND_FOLDER = "Star Trek: Strange New Worlds (2022)";
+const NOTHING_FOUND_TITLE = "Star Trek: Strange New Worlds";
+
+/**
+ * Poses Plex showing no item for the settled folder, and drops the answers read before it.
+ *
+ * A DERIVATION, SHOWN AS ONE: no seeded row waits on a folder Plex never found.
+ */
+function poseNothingFound(): void {
+  window.__mocks?.posePlexNotFound(NOTHING_FOUND_FOLDER, NOTHING_FOUND_TITLE);
+  window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
+  window.__queries?.removeQueries({ queryKey: ["/api/v1/staging/media"] });
+}
+
 export function tunnelStates(): NamedState[] {
   return [
     [
@@ -223,6 +238,23 @@ export function tunnelStates(): NamedState[] {
         window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
         window.__queries?.removeQueries({ queryKey: ["/api/v1/staging/media"] });
         applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" });
+      },
+    ],
+    [
+      "acq-card-plex-not-found",
+      "À traiter — Plex ne montre AUCUN élément pour le dossier rangé, POSÉ sur Star Trek (le back-end le servira après l'attente — `PlexMatch.found` faux)",
+      () => {
+        poseNothingFound();
+        applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" });
+      },
+    ],
+    [
+      "acq-resolution-plex-not-found",
+      "Résolution — Plex ne montre aucun élément : le titre cherché, « Corriger » et « Revérifier », POSÉ sur Star Trek",
+      () => {
+        poseNothingFound();
+        applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" });
+        window.__screens.resolution(NOTHING_FOUND_FOLDER);
       },
     ],
     [

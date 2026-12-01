@@ -694,6 +694,8 @@
       "noteRest": "la liste qu'on lisait : au téléphone, on ne la voyait jamais.",
       "noMediaIdentified": "Aucun média identifié. Voici ce que les providers proposent pour ce nom.",
       "plexHeld": "Plex l'a reconnu comme « {{title}} ». Si c'est bien lui, choisissez-le ; sinon, cherchez la bonne identité.",
+      "plexNotFound": "Plex ne montre aucun élément pour ce dossier : il n'y a rien à confirmer.",
+      "plexSearched": "Titre cherché",
       "noCandidates": "Les providers n'ont renvoyé aucun candidat pour ce nom. Il n'y a rien à choisir : la recherche manuelle est la seule voie.",
       "emptyTitle": "Aucun de ceux-là ?",
       "emptyBody": "La recherche manuelle s'ouvre pré-remplie avec le nom du dossier.",
@@ -1122,6 +1124,7 @@
       "todoPlexMatch": "Match Plex à confirmer",
       "plexConfirmFoot": "Confirmer",
       "plexCorrectFoot": "Corriger",
+      "plexRecheckFoot": "Revérifier",
       "abandonFoot": "Abandonner",
       "deleteFoot": "Supprimer",
       "headerSeries_one": "{{count}} série",
@@ -1696,6 +1699,7 @@
         "unknown": "origine inconnue"
       },
       "plexMatch": "Plex l'a reconnu comme « {{title}} », pas comme ce titre.",
+      "plexNotFound": "Plex ne montre aucun élément pour ce dossier. Titre cherché : « {{title}} ».",
       "failedStep": "L'étape « {{step}} » a échoué.",
       "closure": {
         "torrent_removed": "Le torrent a été retiré de qBittorrent : ce parcours est clos.",
@@ -1741,6 +1745,7 @@
       "nowSinceHours": "en cours depuis {{hours}} h {{minutes}}",
       "upcoming": "à venir",
       "toConfirm": "{{rung}} — à confirmer",
+      "notFound": "{{rung}} — introuvable",
       "closed": "clos",
       "ratioWithoutThreshold": "Différé : le ratio sur {{tracker}} est trop bas, et ce tracker n'a aucun seuil réglé.",
       "reasons": {
@@ -2028,6 +2033,7 @@
       "deleteFromLibrary": "Supprimer de la médiathèque",
       "plexConfirm": "Confirmer le match Plex",
       "plexCorrect": "Corriger le match Plex",
+      "plexRecheck": "Revérifier dans Plex",
       "requeue": "Relancer l'étape",
       "abandon": "Abandonner",
       "deleteStaged": "Supprimer du disque",
@@ -2127,6 +2133,7 @@
       "plexConfirmed": "Match Plex confirmé : {{title}}",
       "reclassified": "« {{title}} » rangé dans « {{destination}} » — il quitte les acquisitions.",
       "plexCorrected": "Match Plex corrigé : {{title}} est « {{choice}} »",
+      "plexCorrectionRefused": "La correction n'a pas été faite : le serveur l'a refusée sans dire pourquoi.",
       "abandon": {
         "heading": "Abandonner « {{title}} » ?",
         "bodyBefore": "Le dossier ",
@@ -2542,6 +2549,14 @@
     "session": {
       "unknown": "Cette session n'existe plus ou n'est pas la vôtre.",
       "current": "Cette session est celle que vous utilisez : déconnectez-vous pour la fermer."
+    },
+    "plex_correction": {
+      "no_match": "La correction n'a pas été faite : Plex ne montre aucun élément pour ce dossier.",
+      "plex_unreachable": "La correction n'a pas été faite : Plex ne répond pas. Réessayez plus tard.",
+      "identity_not_held": "La correction n'a pas été faite : le choix envoyé n'est pas l'identité retenue pour ce média.",
+      "ambiguous": "La correction n'a pas été faite : Plex propose plusieurs matchs pour cette identité, aucun n'est choisi à votre place.",
+      "no_candidate": "La correction n'a pas été faite : Plex ne propose aucun match pour cette identité.",
+      "match_refused": "La correction n'a pas été faite : Plex a refusé le nouveau match."
     }
   },
   "push": {

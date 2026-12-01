@@ -1,4 +1,4 @@
-"""The facts the card read-model and the staged verbs read, over the engine's stores (K4b P20).
+"""The facts the tunnels read over the engine's stores: the card read-model's, the staged verbs', the arrivals' (K4b).
 
 :class:`~personalscraper.app.tunnels.read_model.CardReads` and
 :class:`~personalscraper.app.tunnels.staging.StagedMedia` read through ports; this module is
@@ -8,7 +8,10 @@ journeys after it):
 - :class:`AcquireFacts` — K3's acquisitions (``AcquisitionFacts``): a wanted row of ``acquire.db``,
   its follow's title and key, its requesters named from ``app.db``;
 - :class:`SharedTorrentClient` — the download client (``DownloadFacts`` and the verbs'
-  ``TorrentHolder``), borrowed from the process's one session at each call.
+  ``TorrentHolder``), borrowed from the process's one session at each call;
+- :class:`ProvenanceGrabDates` — the arrivals' grab dates (``GrabDates``), read from
+  ``acquire.db``'s ``staging_provenance``, and the staged verbs' repointing and closing of those
+  records (``GrabRecords``).
 
 The staging's folders are :class:`~personalscraper.app.tunnels.arrivals.StagingTree`'s.
 """
@@ -27,13 +30,16 @@ from personalscraper.app.torrent_session import shared_torrent_client
 from personalscraper.app.tunnels.model import TunnelKind
 from personalscraper.app.tunnels.read_model import Acquisition, CardRequester, Download, RequesterVia
 from personalscraper.core import ApiError
+from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import FollowedSeries
     from personalscraper.conf.models.api_config import TorrentConfig
 
-__all__ = ["AcquireFacts", "SharedTorrentClient"]
+__all__ = ["AcquireFacts", "ProvenanceGrabDates", "SharedTorrentClient"]
+
+log = get_logger("app.tunnels.facts")
 
 #: The provider a refusal of the download client names when none is configured.
 _NO_CLIENT: Final = "torrent"
@@ -143,6 +149,84 @@ class AcquireFacts:
         owner = self._owner()
         via = RequesterVia(follow.scope) if follow is not None else RequesterVia.REQUEST
         return (CardRequester(owner, self._name_of(owner), via),)
+
+
+class ProvenanceGrabDates:
+    """When the engine grabbed a release, as ``staging_provenance`` tracks it (a ``GrabDates``).
+
+    Only a grab the engine made has a record, keyed by its torrent's hash; a direct add has none.
+    The reads are the provenance store's own, which answers a miss when it cannot read. A folder
+    moved by hand takes its records with it (a ``GrabRecords``), so it stays dated; a removed one's
+    are closed, so they date no other folder of its name.
+    """
+
+    def __init__(self, open_store: Callable[[], AcquireStore]) -> None:
+        """Hold how ``acquire.db`` is opened.
+
+        Args:
+            open_store: Opens ``acquire.db`` for one call; the store is closed after it.
+        """
+        self._open_store = open_store
+
+    def move_path(self, old_path: str, new_path: str) -> None:
+        """Point the open records of a folder moved by hand at where it now is, as the engine's moves do.
+
+        The store's own ``move_path``: every open record at *old_path* or under it goes to
+        *new_path*. Advisory: the folder has moved already, so a failure is logged, never raised.
+
+        Args:
+            old_path: Where the folder was.
+            new_path: Where it is now.
+        """
+        try:
+            with closing(self._open_store()) as store:
+                store.provenance.move_path(old_path, new_path)
+        except Exception as exc:  # noqa: BLE001 — advisory: the move is done, whatever acquire.db says
+            log.warning("app.tunnels.facts.grab_move_failed", old_path=old_path, new_path=new_path, error=str(exc))
+
+    def close_path(self, path: str) -> None:
+        """Take the open records of a removed folder out of every folder.
+
+        The store's own ``close_path``: each record at *path* or under it keeps its journey, in no
+        folder. Advisory: the folder is gone already, so a failure is logged, never raised.
+
+        Args:
+            path: Where the folder was.
+        """
+        try:
+            with closing(self._open_store()) as store:
+                store.provenance.close_path(path)
+        except Exception as exc:  # noqa: BLE001 — advisory: the removal is done, whatever acquire.db says
+            log.warning("app.tunnels.facts.grab_close_failed", path=path, error=str(exc))
+
+    def of_torrent(self, info_hash: str) -> int | None:
+        """Read when a torrent was grabbed.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            The grab's epoch; ``None`` for a torrent with no grab record.
+        """
+        with closing(self._open_store()) as store:
+            row = store.provenance.by_hash(info_hash)
+        return None if row is None else row.grabbed_at
+
+    def of_folder(self, folder: str) -> int | None:
+        """Read when the releases still tracked in a staged folder were grabbed.
+
+        A journey at its end (dispatched, reconciled) is no longer in the folder.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            The oldest of their grab epochs, so the folder never claims a later choice than any
+            release in it; ``None`` when no grab is tracked in it.
+        """
+        with closing(self._open_store()) as store:
+            rows = [store.provenance.by_hash(info_hash) for info_hash in store.provenance.hashes_under(folder)]
+        return min((row.grabbed_at for row in rows if row is not None and row.grabbed_at is not None), default=None)
 
 
 class SharedTorrentClient:

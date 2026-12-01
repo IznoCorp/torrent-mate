@@ -92,8 +92,8 @@ def store(tmp_path: Path) -> Iterator[sqlite3.Connection]:
 
 
 def test_a_fresh_store_has_the_six_tables_at_version_14(store: sqlite3.Connection) -> None:
-    """Every table exists and ``user_version`` reads 17 (the latest, 017 on top)."""
-    assert store.execute("PRAGMA user_version").fetchone()[0] == 17
+    """Every table exists and ``user_version`` reads 20 (the latest, 020 on top)."""
+    assert store.execute("PRAGMA user_version").fetchone()[0] == 20
     names = {row[0] for row in store.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert set(_TABLES) <= names
 
