@@ -16,6 +16,7 @@ from personalscraper.dispatch.crash_recovery import (
     ARTIFACT_TABLE,
     DISPATCH_TMP_PREFIX,
     INGEST_TMP_PREFIX,
+    LEGACY_DISPATCH_TMP_PREFIX,
     LOCKOUT_STALE_AGE_S,
     MERGE_BACKUP_NAME,
     DryRunPolicy,
@@ -37,6 +38,7 @@ class TestArtifactTable:
         """All recognised marker prefixes appear in the artifact table."""
         markers = {a.marker for a in ARTIFACT_TABLE}
         assert DISPATCH_TMP_PREFIX in markers
+        assert LEGACY_DISPATCH_TMP_PREFIX in markers
         assert INGEST_TMP_PREFIX in markers
         assert MERGE_BACKUP_NAME in markers
 
@@ -45,8 +47,8 @@ class TestMediaTreeSweep:
     """MEDIA_TREE roots: storage disks and the staging root."""
 
     def test_cleans_tmp_dispatch(self, tmp_path: Path) -> None:
-        """``_tmp_dispatch_*`` media dirs are removed."""
-        orphan = tmp_path / "movies" / f"{DISPATCH_TMP_PREFIX}Movie (2024)"
+        """Legacy ``_tmp_dispatch_*`` media dirs (stage before row 131) are removed."""
+        orphan = tmp_path / "movies" / f"{LEGACY_DISPATCH_TMP_PREFIX}Movie (2024)"
         orphan.mkdir(parents=True)
         (orphan / "partial.mkv").write_bytes(b"\x00" * 64)
 
@@ -54,6 +56,30 @@ class TestMediaTreeSweep:
 
         assert cleaned == 1
         assert not orphan.exists()
+
+    def test_cleans_dispatch_stage_beside_categories(self, tmp_path: Path) -> None:
+        """A ``.tmp_dispatch_*`` stage beside the category folders is removed whole."""
+        orphan = tmp_path / f"{DISPATCH_TMP_PREFIX}Movie (2024)"
+        (orphan / "Saison 01").mkdir(parents=True)
+        (orphan / "Saison 01" / "partial.mkv").write_bytes(b"\x00" * 64)
+        keeper = tmp_path / "movies" / "Real Movie (2024)"
+        keeper.mkdir(parents=True)
+
+        cleaned = sweep_orphans([_media_tree_root(tmp_path)], dry_run=False)
+
+        assert cleaned == 1
+        assert not orphan.exists()
+        assert keeper.exists()
+
+    def test_dispatch_stage_dry_run_report_counts_but_keeps(self, tmp_path: Path) -> None:
+        """REPORT policy in dry-run counts a ``.tmp_dispatch_*`` stage without deleting it."""
+        orphan = tmp_path / f"{DISPATCH_TMP_PREFIX}Test"
+        orphan.mkdir(parents=True)
+
+        cleaned = sweep_orphans([_media_tree_root(tmp_path, DryRunPolicy.REPORT)], dry_run=True)
+
+        assert cleaned == 1
+        assert orphan.exists()
 
     def test_cleans_merge_backup(self, tmp_path: Path) -> None:
         """``.merge_backup/`` subdirs inside media dirs are removed."""
@@ -103,7 +129,7 @@ class TestMediaTreeSweep:
 
     def test_rmtree_oserror_caught(self, tmp_path: Path) -> None:
         """OSError during removal is caught — orphan survives, no raise."""
-        orphan = tmp_path / "movies" / f"{DISPATCH_TMP_PREFIX}Broken"
+        orphan = tmp_path / "movies" / f"{LEGACY_DISPATCH_TMP_PREFIX}Broken"
         orphan.mkdir(parents=True)
         with patch.object(shutil, "rmtree", side_effect=OSError("busy")):
             cleaned = sweep_orphans([_media_tree_root(tmp_path)], dry_run=False)
@@ -112,7 +138,7 @@ class TestMediaTreeSweep:
 
     def test_dry_run_report_counts_but_keeps(self, tmp_path: Path) -> None:
         """REPORT policy in dry-run counts the orphan but does not delete it."""
-        orphan = tmp_path / "movies" / f"{DISPATCH_TMP_PREFIX}Test"
+        orphan = tmp_path / "movies" / f"{LEGACY_DISPATCH_TMP_PREFIX}Test"
         orphan.mkdir(parents=True)
         backup_media = tmp_path / "movies" / "Some Movie (2024)"
         (backup_media / MERGE_BACKUP_NAME).mkdir(parents=True)
@@ -128,7 +154,7 @@ class TestMediaTreeSweep:
 
     def test_dry_run_skip_does_nothing(self, tmp_path: Path) -> None:
         """SKIP policy in dry-run neither counts nor deletes."""
-        orphan = tmp_path / "movies" / f"{DISPATCH_TMP_PREFIX}Test"
+        orphan = tmp_path / "movies" / f"{LEGACY_DISPATCH_TMP_PREFIX}Test"
         orphan.mkdir(parents=True)
 
         cleaned = sweep_orphans(
@@ -247,7 +273,7 @@ class TestMultipleRoots:
     def test_aggregates_count(self, tmp_path: Path) -> None:
         """Cleaned counts sum across a media tree, an ingest dir, and a lockout."""
         disk = tmp_path / "disk"
-        (disk / "movies" / f"{DISPATCH_TMP_PREFIX}A").mkdir(parents=True)
+        (disk / f"{DISPATCH_TMP_PREFIX}A").mkdir(parents=True)
 
         ingest = tmp_path / "ingest"
         (ingest / f"{INGEST_TMP_PREFIX}B").mkdir(parents=True)

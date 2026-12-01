@@ -22,7 +22,7 @@ where applicable:
    shared journal call (DESIGN §6/§7 F1, plan phase-02); they flip loudly then.
    An *add-only* merge (no episode overwritten) stays non-journaled — the trace
    is for destructions only — so that case is deliberately not pinned here.
-4. **Orphan / tmp hygiene** — no ``_tmp_dispatch_*`` / ``.new.tmp`` /
+4. **Orphan / tmp hygiene** — no ``.tmp_dispatch_*`` / ``_tmp_dispatch_*`` / ``.new.tmp`` /
    ``.old.tmp`` / ``.merge_backup`` residue survives a successful dispatch, and
    the staging source folder is consumed.
 
@@ -260,11 +260,12 @@ def _residue(disk_root: Path) -> list[Path]:
         disk_root: A storage disk root to scan recursively.
 
     Returns:
-        Paths of ``_tmp_dispatch_*``, ``*.new.tmp``, ``*.old.tmp`` and
+        Paths of ``.tmp_dispatch_*``, ``_tmp_dispatch_*``, ``*.new.tmp``, ``*.old.tmp`` and
         ``.merge_backup`` residue; empty when the disk is clean.
     """
     return [
         *disk_root.rglob("_tmp_dispatch_*"),
+        *disk_root.rglob(".tmp_dispatch_*"),
         *disk_root.rglob("*.new.tmp"),
         *disk_root.rglob("*.old.tmp"),
         *disk_root.rglob(".merge_backup"),
