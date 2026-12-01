@@ -69,3 +69,52 @@ describe("a folder Plex shows no item for", () => {
     expect(todoCard().ladder.at(-1)).toMatchObject({ rung: "verified", state: "blocked" });
   });
 });
+
+describe("abandoning the journey of a folder Plex never shows", () => {
+  /** The posed folder among what the staging read answers, in any of its lists. */
+  const listed = () => Object.values(call("GET", "/staging/media").payload as Record<string, any[]>)
+    .flat().filter((card) => card.title === FOLDER);
+
+  it("closes the journey: its card leaves « À traiter » and nothing is quarantined", () => {
+    const journey = todoCard().journeyId;
+
+    const answer = call("POST", `/acquisition/journeys/${encodeURIComponent(journey)}/abandon`);
+
+    expect(answer).toMatchObject({ status: 200, payload: { ok: true } });
+    expect(answer.payload).not.toHaveProperty("quarantine_path");
+    expect(todoCard()).toBeUndefined();
+    expect(listed()).toEqual([]);
+  });
+
+  it("leaves the follows as they are", () => {
+    const follows = () => call("GET", "/acquisition/followed").payload;
+    const before = structuredClone(follows());
+
+    ask("abandon");
+
+    expect(follows()).toEqual(before);
+  });
+
+  it("refuses a journey asked a second time, once it has ended", () => {
+    const address = `/acquisition/journeys/${encodeURIComponent(todoCard().journeyId)}/abandon`;
+    call("POST", address);
+
+    expect(call("POST", address).status).toBe(409);
+  });
+
+  it("refuses a journey whose medium is not filed, and keeps its card", () => {
+    resetMockState();
+    const unfiled = todoCards(call("GET", "/acquisition/to-handle").payload)
+      .find((card) => card.journeyId != null && card.plexMatch === undefined) as any;
+
+    const answer = call("POST", `/acquisition/journeys/${encodeURIComponent(unfiled.journeyId)}/abandon`);
+
+    expect(answer.status).toBe(409);
+    expect(todoCards(call("GET", "/acquisition/to-handle").payload).map((card) => card.title))
+      .toContain(unfiled.title);
+  });
+
+  it("refuses an address that is no journey's key", () => {
+    expect(call("POST", `/acquisition/journeys/${encodeURIComponent(FOLDER)}/abandon`).status).toBe(400);
+  });
+});

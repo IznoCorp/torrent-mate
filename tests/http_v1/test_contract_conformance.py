@@ -955,7 +955,14 @@ def test_detects_a_keyed_operation_without_its_conflict() -> None:
 # ---------------------------------------------------------------------------
 
 #: The journey operations, each addressed by the tunnel's opaque id (K4b-G1, O-1 A).
-_JOURNEY_OPERATIONS: Final = ("readJourney", "requeueJourney", "rescrapeJourney", "resolvePlexMatch", "dismissClosure")
+_JOURNEY_OPERATIONS: Final = (
+    "readJourney",
+    "requeueJourney",
+    "rescrapeJourney",
+    "resolvePlexMatch",
+    "abandonJourney",
+    "dismissClosure",
+)
 
 
 def _schema(name: str) -> dict[str, Any]:

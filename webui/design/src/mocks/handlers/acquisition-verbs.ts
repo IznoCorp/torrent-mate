@@ -20,8 +20,9 @@ import SEASONS from "../seeds/seasons.json";
 import INCOMPLETE_SHOWS from "../seeds/incomplete-shows.json";
 import { POST, route } from "./shared";
 import { mediumOfKey } from "../follow-key";
-import { ladderOf } from "./ladder";
-import { waitsOnPlex } from "./plex-question";
+import { forgetLadder, ladderOf } from "./ladder";
+import { SETTLED_LISTS, waitsOnPlex } from "./plex-question";
+import { acquisitionKey } from "../../lib/arrival-slots";
 import { mockState } from "../state";
 import { accountName } from "../account";
 import { refused, type MockRoute } from "../router";
@@ -65,6 +66,7 @@ const DIGITS_FILL = "0";
 // A refused ask's status and its developer line, as the server answers them.
 const CONFLICT = 409;
 const SEASON_UNKNOWN = "The episode list of that show is not known yet.";
+const NOT_ABANDONABLE = "That journey has ended, or its medium is not filed.";
 
 // The seeds this module derives from, named at their shapes. A handler holds no
 // data literal: what it answers traces to one of these or to the request.
@@ -202,6 +204,18 @@ function seasonCard(
   };
 }
 
+/**
+ * Closes the journey of a filed medium whose Plex check waits: its card leaves the settled lists, and
+ * so « À traiter ». NOTHING ON DISK MOVES: no quarantine, no other release searched, the follow kept.
+ *
+ * @param key The acquisition's key.
+ */
+function closeFiledJourney(key: string): void {
+  const state = mockState();
+  for (const list of SETTLED_LISTS) state[list] = state[list].filter((card) => acquisitionKey(card) !== key);
+  forgetLadder(key);
+}
+
 /** Every route the tunnel's verbs answer. */
 export function acquisitionVerbRoutes(): MockRoute[] {
   return [
@@ -280,6 +294,20 @@ export function acquisitionVerbRoutes(): MockRoute[] {
         // RUNNING AGAIN, from the stage the passage stopped at.
         restart(key, true);
         return { queued: queued(), runUid: null };
+      },
+    ),
+    route(
+      "abandonJourney",
+      POST,
+      "/acquisition/journeys/{journeyId}/abandon",
+      (request) => {
+        const key = keyOfJourney(request.parameters.journeyId);
+        if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
+        // ONLY A FILED MEDIUM: one still in the staging is abandoned by its folder (`discardStagedMedia`).
+        // The layer reads « filed, not ended » off the Plex check still waiting.
+        if (!waitsOnPlex(key)) return refused(CONFLICT, NOT_ABANDONABLE);
+        closeFiledJourney(key);
+        return { ok: true };
       },
     ),
   ];
