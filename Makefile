@@ -120,8 +120,8 @@ fixture:
 
 openapi:
 	@echo "Exporting OpenAPI schema..."
-	python scripts/export-openapi.py
-	python scripts/export-openapi.py --v1
+	uv run --locked --extra dev python scripts/export-openapi.py
+	uv run --locked --extra dev python scripts/export-openapi.py --v1
 	@echo "Regenerating frontend TypeScript types..."
 	cd frontend && npm run gen-api
 	@echo "OpenAPI schema and TS types are up to date."
