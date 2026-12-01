@@ -59,6 +59,16 @@ function setAside(episode: number, mediaId: string | null): QueueCard {
   } as unknown as QueueCard;
 }
 
+/** A card of the series waiting on its Plex match, no step failed, as the server serves it. */
+function plexMatched(episode: number, mediaId: string | null): QueueCard {
+  return {
+    title: TITLE, kind: "show", ids: { tvdb: 371980 }, poster: null, season: 2, episode,
+    journeyId: `tunnel-${episode}`, acquisitionId: `wanted-${episode}`, mediaId,
+    plexMatch: { found: true, title: "Severance (2022)", ids: { tvdb: 371980 } },
+    ladder: [{ rung: "verified", state: "blocked", reason: "plex_match", at: null }],
+  } as unknown as QueueCard;
+}
+
 /** What the panel reads: the queue holding these cards, no follow, no incomplete show, no library copy. */
 function cacheOf(blocked: QueueCard[], arrivals: QueueCard[] = []) {
   const queue = { takeable: [], inFlight: [], blocked, arrivals };
@@ -103,6 +113,26 @@ describe("the follow panel of a card in error", () => {
 
   it("names none when a card of its title serves none beside one that does", () => {
     expect(factsOf(TITLE, [failed(5, null), failed(6, SECOND)]).errorMedium).toBeNull();
+  });
+});
+
+describe("the follow panel of a title whose cards in « À traiter » are not all in error", () => {
+  const orders: [string, () => QueueCard[]][] = [
+    ["the card in error first", () => [failed(5, FIRST), plexMatched(6, SECOND)]],
+    ["the Plex match first", () => [plexMatched(6, SECOND), failed(5, FIRST)]],
+  ];
+
+  it.each(orders)("offers « Abandonner » with no folder when two folders answer, %s", (_order, cards) => {
+    const facts = factsOf(TITLE, cards());
+    expect(facts.tunnelError).toBe(true);
+    expect(facts.errorMedium).toBeNull();
+    expect(targetOf(facts, "journey-abandon")).toEqual({ "journey-abandon": TITLE, "staged-medium": "" });
+  });
+
+  it("states no tunnel error from the key of the Plex match, which names that card alone", () => {
+    const facts = factsOf(`${TITLE}|S02E06`, [failed(5, FIRST), plexMatched(6, SECOND)]);
+    expect(facts.tunnelError).toBe(false);
+    expect(targetOf(facts, "journey-abandon")).toBeUndefined();
   });
 });
 
