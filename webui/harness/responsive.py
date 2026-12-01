@@ -174,6 +174,21 @@ MEASURE = """(width) => {
 }"""
 
 
+# What may sit over the frame's controls ON PURPOSE: a screen pushed over the page, the startup and
+# the sign-in screens, the sheet, the dialog, the drawer. Whatever else answers a hit test over a
+# control — the message above all — is a layer on its way in or out, never a design.
+COVERS = '[data-part="screen"][data-open], #splash, #login, #sheet[data-open], #dlg[data-open], #drawer[data-open]'
+
+# The frame's controls a finger must find, as a JS array literal of [name, element]: the menu
+# button, the bottom bar's buttons, and every tab of a tab bar. Read by the reading (`VISIBLE`) and
+# by the wait that precedes it (`LAYERS_STILL`), so the two never look at different controls.
+CONTROLS = """[
+    ['menu', document.querySelector('[data-part="shell/header"] [data-drawer]')],
+    ...[...document.querySelectorAll('[data-part="shell/tab-bar"] button')].map((button) => ['bottom-bar', button]),
+    ...[...document.querySelectorAll('#view [role="tab"], [data-part="screen"][data-open] [role="tab"]')].map((tab) => ['tab', tab]),
+  ]"""
+
+
 # The frame's controls a finger must find on every state, read only when no
 # layer covers the page (a sheet or the drawer covers them on purpose): the
 # menu button, the bottom bar's buttons, and every tab of a tab bar.
@@ -200,12 +215,8 @@ VISIBLE = """(width) => {
     }
     return [0, 0, 0, 1];
   };
-  const COVERS = '[data-part="screen"][data-open], #splash, #login, #sheet[data-open], #dlg[data-open], #drawer[data-open]';
-  const controls = [
-    ['menu', document.querySelector('[data-part="shell/header"] [data-drawer]')],
-    ...[...document.querySelectorAll('[data-part="shell/tab-bar"] button')].map((button) => ['bottom-bar', button]),
-    ...[...document.querySelectorAll('#view [role="tab"], [data-part="screen"][data-open] [role="tab"]')].map((tab) => ['tab', tab]),
-  ];
+  const COVERS = '__COVERS__';
+  const controls = __CONTROLS__;
   for (const [name, control] of controls) {
     if (!control) { falls.push({arm: 'unseen', part: name, rect: null}); continue; }
     // NOT OFFERED is not unseen: a role that opens no page has no menu (ruling
@@ -236,7 +247,7 @@ VISIBLE = """(width) => {
         Math.round(box.top), hit ? (hit.closest('[data-part]')?.getAttribute('data-part') ?? hit.tagName) : 'outside']});
   }
   return falls;
-}"""
+}""".replace("__COVERS__", COVERS).replace("__CONTROLS__", CONTROLS)
 
 
 def context_for(width, scheme="dark"):
@@ -263,22 +274,50 @@ LAYER_CEILING_MS = 1500
 # `media-sheet-decision-corrected`'s two chained view transitions. A layer at rest is a layer
 # whose box no longer changes: the boxes of the drawer, the sheet, the dialog and the screens,
 # read on each frame, the same three frames in a row.
+#
+# AND NOTHING LEFT OVER THE CONTROLS, NOR A QUERY STILL ASKED (row 140). The message is not one of
+# those layers, yet it crosses the frame to the other edge when a screen closes under it, and on its
+# way out it stays hit-testable for 400 ms (`messageHost`'s fade, then the visibility step it delays
+# behind it): over the tab strip, which `unseen` then read as covered by `shell/device` (CI run
+# 46739405632, `acq-card-identity-unknown`, both tabs, 5.03 and 17.6). The page's own answer is the
+# hit test the reading is about to make: while a control's centre answers an element that is no
+# control and no layer put there on purpose (`COVERS`), the page is not at rest. A cover that never
+# lifts is still read: the wait ends at the ceiling, and the strip falls as `unseen`. The same
+# frames also hold while a query is fetching or a mutation pending: a view's refetch after
+# `removeQueries` was the first suspect, and measured NOT to be what covered the strip (no query was
+# fetching at any frame), but it is the same kind of late page and costs nothing when none is asked.
 LAYERS_STILL = """(ceiling)=>new Promise((done)=>{
   const start = performance.now();
   let last = null;
   let same = 0;
+  const COVERS = '__COVERS__';
   const boxes = () => [...document.querySelectorAll('#drawer, #sheet, #dlg, [data-part="screen"]')]
     .map((one) => { const box = one.getBoundingClientRect(); return [box.left, box.top, box.width, box.height].map(Math.round).join(','); })
     .join(';');
+  // A control a finger must find whose centre answers something that is neither it nor a layer
+  // put over the page on purpose. Same exceptions as the reading: a layer that covers the page
+  // (sheet, dialog, drawer) reads nothing, and an `inert` page is unreachable by design.
+  const covered = () => {
+    if (document.querySelector('#dlg[data-open], #sheet[data-open], #drawer[data-open]')) return false;
+    return __CONTROLS__.some(([, control]) => {
+      if (!control || !control.checkVisibility() || control.closest('[inert]')) return false;
+      const box = control.getBoundingClientRect();
+      if (box.width < 1 || box.height < 1 || box.left < -0.5 || box.right > innerWidth + 0.5 || box.top < -0.5
+          || box.bottom > innerHeight + 0.5) return false;
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return Boolean(hit) && !control.contains(hit) && !hit.closest(COVERS);
+    });
+  };
+  const asking = () => (window.__queries?.isFetching() ?? 0) > 0 || (window.__queries?.isMutating() ?? 0) > 0;
   const look = () => {
     const now = boxes();
-    same = now === last ? same + 1 : 0;
+    same = now === last && !covered() && !asking() ? same + 1 : 0;
     last = now;
     if (same >= 3 || performance.now() - start > ceiling) return done();
     requestAnimationFrame(look);
   };
   requestAnimationFrame(look);
-})"""
+})""".replace("__COVERS__", COVERS).replace("__CONTROLS__", CONTROLS)
 
 
 async def read_pass(browser, label, width, wanted, engine, scheme):
@@ -345,6 +384,8 @@ async def read_pass(browser, label, width, wanted, engine, scheme):
         # BOXES HELD STILL (`LAYERS_STILL`), at every width: the drawer `drawer-navigation` left
         # open was still closing under `bar-trackers-alert` (`shell/device` at [-286, 2],
         # webkit-dark, PR #677's third run) — the same fall, in the engine the first fix left out.
+        # THE SAME WAIT ALSO HOLDS WHILE THE MESSAGE OR ANY OTHER LAYER STILL ANSWERS A CONTROL'S
+        # HIT TEST (`acq-card-identity-unknown`'s tabs, row 140), and while a query is asked.
         if engine == "chromium":
             await settle(page)
         else:
