@@ -131,14 +131,35 @@ ARTIFACT_TABLE: tuple[OrphanArtifact, ...] = (
 )
 
 
+def _stage_name(prefix: str, dest: Path) -> str:
+    """Name a hidden stage for *dest*, unique per category and media name.
+
+    The stages of every category share the disk root, so the name carries the
+    category folder as well as the media name: two same-named films of two
+    categories on one disk never share a stage, and a crash leftover of one is
+    never mixed into, cleared by, or in the way of the other. The category is
+    length-prefixed, ``<prefix><len>_<category>_<name>``, so no pair of category
+    and media names can produce another pair's name, whatever characters they hold.
+
+    Args:
+        prefix: The stage's marker prefix.
+        dest: The media folder, ``<disk>/<category>/<name>``.
+
+    Returns:
+        The stage's directory name.
+    """
+    category = dest.parent.name
+    return f"{prefix}{len(category)}_{category}_{dest.name}"
+
+
 def dispatch_tmp_dir(dest: Path) -> Path:
     """Return the staging directory a dispatch move writes before its rename.
 
-    The stage is ``<disk>/.tmp_dispatch_<name>`` for a destination
-    ``<disk>/<category>/<name>``: beside the category folders, so outside every
-    library section rooted at a category, and hidden, so ignored by a scanner
-    rooted higher. It stays on the destination's volume, keeping the final
-    ``os.rename`` atomic.
+    The stage is ``<disk>/.tmp_dispatch_<len>_<category>_<name>`` for a destination
+    ``<disk>/<category>/<name>`` (:func:`_stage_name`): beside the category folders,
+    so outside every library section rooted at a category, and hidden, so ignored
+    by a scanner rooted higher. It stays on the destination's volume, keeping the
+    final ``os.rename`` atomic.
 
     Args:
         dest: The final media folder, ``<disk>/<category>/<name>``.
@@ -146,15 +167,16 @@ def dispatch_tmp_dir(dest: Path) -> Path:
     Returns:
         The staging directory path (not created).
     """
-    return dest.parent.parent / f"{DISPATCH_TMP_PREFIX}{dest.name}"
+    return dest.parent.parent / _stage_name(DISPATCH_TMP_PREFIX, dest)
 
 
 def replace_tmp_dirs(dest: Path) -> tuple[Path, Path]:
     """Return the new-copy and parked-original directories of a film replace.
 
-    Both sit beside the category folders, ``<disk>/.tmp_replace_new_<name>`` and
-    ``<disk>/.tmp_replace_old_<name>`` for a destination ``<disk>/<category>/<name>``,
-    on the destination's volume so the swap's renames stay atomic.
+    Both sit beside the category folders, ``<disk>/.tmp_replace_new_<len>_<category>_<name>``
+    and ``<disk>/.tmp_replace_old_<len>_<category>_<name>`` for a destination
+    ``<disk>/<category>/<name>`` (:func:`_stage_name`), on the destination's volume
+    so the swap's renames stay atomic.
 
     Args:
         dest: The media folder being replaced, ``<disk>/<category>/<name>``.
@@ -163,7 +185,7 @@ def replace_tmp_dirs(dest: Path) -> tuple[Path, Path]:
         ``(new_copy, parked_original)`` paths (not created).
     """
     root = dest.parent.parent
-    return root / f"{REPLACE_NEW_PREFIX}{dest.name}", root / f"{REPLACE_OLD_PREFIX}{dest.name}"
+    return root / _stage_name(REPLACE_NEW_PREFIX, dest), root / _stage_name(REPLACE_OLD_PREFIX, dest)
 
 
 def sweep_orphans(

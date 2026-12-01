@@ -359,6 +359,49 @@ class TestVerifyTransfer:
 class TestReplace:
     """Tests for _replace crash-safe replace logic."""
 
+    def test_replace_leftover_of_a_same_named_film_in_another_category_stays_apart(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """A crash leftover of ``movies/X`` never reaches ``movies_animation/X`` on the same disk.
+
+        Regression (row 134, review 1): the replace's hidden names held only the
+        media name, so two same-named films of two categories on one disk shared
+        them; a replace rsynced on top of the other film's partial copy and
+        swapped its files in.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        disk = tmp_path / "disk"
+        live = disk / "movies" / "X (2024)"
+        animated = disk / "movies_animation" / "X (2024)"
+        animated.mkdir(parents=True)
+        (animated / "old.mkv").write_bytes(b"\x00" * 512)
+        leftover_new, leftover_old = replace_tmp_dirs(live)
+        leftover_new.mkdir(parents=True)
+        (leftover_new / "foreign.mkv").write_bytes(b"\x00" * 64)
+        leftover_old.mkdir()
+        (leftover_old / "only-copy.mkv").write_bytes(b"\x00" * 64)
+        source = tmp_path / "source"
+        source.mkdir()
+        (source / "new.mkv").write_bytes(b"\x00" * 1024)
+
+        def fake_rsync(src: Path, dst: Path, delete: bool = False, **_kwargs: object) -> bool:
+            dst.mkdir(parents=True, exist_ok=True)
+            (dst / "new.mkv").write_bytes(b"\x00" * 1024)
+            return True
+
+        with patch("personalscraper.dispatch._transfer.rsync", side_effect=fake_rsync):
+            result = d._replace(source, animated)
+
+        assert result is True
+        assert sorted(p.name for p in animated.iterdir()) == ["new.mkv"]
+        assert (leftover_new / "foreign.mkv").exists()
+        assert (leftover_old / "only-copy.mkv").exists()
+
     def test_replace_stages_outside_the_library_section(
         self,
         test_config,
@@ -714,6 +757,42 @@ class TestMoveNew:
 
         assert result is True
         assert not tmp_dir.exists()
+
+    def test_move_new_leftover_of_a_same_named_item_in_another_category_survives(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """Dispatching ``movies_animation/X`` leaves the stage of ``movies/X`` alone.
+
+        Regression (row 134, review 1): the stage name held only the media name,
+        so a new item cleared, as its own orphan, the stage of a same-named item
+        of another category on the same disk.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        disk = tmp_path / "disk"
+        other = dispatch_tmp_dir(disk / "movies" / "X (2024)")
+        other.mkdir(parents=True)
+        (other / "partial.mkv").write_bytes(b"\x00" * 64)
+        dest = disk / "movies_animation" / "X (2024)"
+        source = tmp_path / "source"
+        source.mkdir()
+        (source / "file.mkv").write_bytes(b"\x00" * 1024)
+
+        def mock_rsync(src, dst, **kwargs):
+            dst.mkdir(parents=True, exist_ok=True)
+            (dst / "file.mkv").write_bytes(b"\x00" * 1024)
+            return True
+
+        with patch.object(d, "_rsync", side_effect=mock_rsync), patch.object(d, "_verify_transfer", return_value=True):
+            result = d._move_new(source, dest)
+
+        assert result is True
+        assert sorted(p.name for p in dest.iterdir()) == ["file.mkv"]
+        assert (other / "partial.mkv").exists()
 
     def test_move_new_stages_outside_the_library_section(
         self,
