@@ -376,6 +376,20 @@ def test_a_torrent_gone_with_no_tunnel_yet_is_tried_and_requeued(
     assert store.tunnels.listed() == []
 
 
+def test_an_intent_whose_add_may_never_have_landed_is_requeued_untried(
+    store: AppStore, acquire: ConcreteAcquireStore, config: Config, bus: EventBus
+) -> None:
+    """A 'searching' row's hash is the add→confirm crash window: requeued, the release not excluded."""
+    wanted_id = _grabbed(acquire)
+    acquire.wanted.set_status(wanted_id, "searching")
+
+    _sweep(acquire, _vanished(store, config, bus))
+
+    row = acquire.wanted.get(wanted_id)
+    assert row is not None and (row.status, row.grabbed_hash) == ("pending", None)
+    assert acquire.wanted.list_tried_hashes(wanted_id) == ()
+
+
 def test_with_the_tunnels_off_the_sweep_requeues_as_today(acquire: ConcreteAcquireStore) -> None:
     """No tunnels handed: the row requeued, its hash not remembered — today's path."""
     wanted_id = _grabbed(acquire)
