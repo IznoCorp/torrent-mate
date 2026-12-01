@@ -106,5 +106,13 @@
     "ambiguous": "Plex offers several matches for the identity held.",
     "no_candidate": "Plex offers no match for the identity held.",
     "match_refused": "Plex refused the new match."
+  },
+  "decision": {
+    "not_found": "No decision answers this id.",
+    "not_pending": "This decision is already settled.",
+    "not_settled": "This decision is not settled so: no operator resolved it, or it still waits.",
+    "started": "The tunnel carrying this decision's medium has started its scrape.",
+    "folder_taken": "The medium's library folder is another decision's.",
+    "medium_gone": "No tunnel and no staged folder carries this decision's medium."
   }
 }

@@ -106,5 +106,13 @@
     "ambiguous": "Plex propose plusieurs correspondances pour l'identité tenue.",
     "no_candidate": "Plex ne propose aucune correspondance pour l'identité tenue.",
     "match_refused": "Plex a refusé la nouvelle correspondance."
+  },
+  "decision": {
+    "not_found": "Aucune décision ne porte cet identifiant.",
+    "not_pending": "Cette décision est déjà réglée.",
+    "not_settled": "Cette décision n'est pas réglée ainsi : aucun opérateur ne l'a résolue, ou elle attend encore.",
+    "started": "Le tunnel qui porte le média de cette décision a commencé son scrape.",
+    "folder_taken": "Le dossier du média dans la bibliothèque est celui d'une autre décision.",
+    "medium_gone": "Aucun tunnel ni dossier du staging ne porte le média de cette décision."
   }
 }

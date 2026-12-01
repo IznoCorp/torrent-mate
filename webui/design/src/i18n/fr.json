@@ -2566,6 +2566,14 @@
       "ambiguous": "La correction n'a pas été faite : Plex propose plusieurs matchs pour cette identité, aucun n'est choisi à votre place.",
       "no_candidate": "La correction n'a pas été faite : Plex ne propose aucun match pour cette identité.",
       "match_refused": "La correction n'a pas été faite : Plex a refusé le nouveau match."
+    },
+    "decision": {
+      "not_found": "Cette décision n'existe plus.",
+      "not_pending": "Cette décision est déjà réglée.",
+      "not_settled": "Cette décision ne peut pas être reprise : aucun choix de votre part ne l'a réglée.",
+      "started": "Trop tard pour annuler : le scrape a commencé. Utilisez « Corriger ».",
+      "folder_taken": "La correction n'a pas été faite : une autre décision tient déjà le dossier de ce média dans la bibliothèque.",
+      "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans le staging ni porté par un tunnel."
     }
   },
   "push": {

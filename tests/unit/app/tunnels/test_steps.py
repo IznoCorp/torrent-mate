@@ -966,3 +966,66 @@ class TestAFailureAfterTheFiling:
             RungState.DONE,
             960,
         )
+
+
+class TestAFiledMediumsCorrection:
+    """A tunnel opened on a filed medium's library folder (ruling O-11 A) climbs no rung of the staging."""
+
+    def test_it_runs_its_scrape_in_place_then_its_plex_check(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path, tmp_path: Path
+    ) -> None:
+        """Resumed on its scrape, it scrapes the library folder and checks Plex; every rung between is passed."""
+        library = tmp_path / "disk_a" / "movies" / "Inception (2010)"
+        library.mkdir(parents=True)
+        correction = Tunnel(
+            id=TunnelId("tunnel-1"),
+            created_at=900,
+            updated_at=900,
+            staging_path=str(library),
+            filed_path=str(library),
+        )
+        correction.advance(Rung.SCRAPE, 950)
+        correction.block(BlockReason.IDENTITY_PENDING, {}, 950)
+        correction.resume(960)
+        store.tunnels.save(correction)
+        context = TunnelRunContext(
+            tunnels=store.tunnels,
+            kernels={**kernels.all(), Rung.PLEX: kernels.kernel(Rung.PLEX)},
+            data_dir=data_dir,
+            event_bus=EventBus(),
+            clock=_Clock(),
+        )
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), context, action=TunnelAction.RESUME)
+
+        assert outcome is TunnelRunOutcome.DONE
+        assert [rung for rung, _ in kernels.calls] == [Rung.SCRAPE, Rung.PLEX]
+        assert kernels.calls[0][1] == library
+
+
+def test_a_filing_tunnel_given_its_plex_check_back_runs_it_again(
+    store: AppStore, kernels: _Kernels, data_dir: Path, tmp_path: Path
+) -> None:
+    """A dismissed correction gives the filing tunnel its Plex check back: it runs the Plex rung alone."""
+    library = tmp_path / "disk_a" / "movies" / "Inception (2010)"
+    library.mkdir(parents=True)
+    filing = Tunnel(id=TunnelId("tunnel-1"), created_at=900, updated_at=900, staging_path=str(library))
+    filing.advance(Rung.DISPATCH, 950)
+    filing.filing_complete(str(library), 960)
+    filing.advance(Rung.PLEX, 970)
+    filing.block(BlockReason.PLEX_MATCH, {}, 980)
+    filing.done(990)
+    filing.recheck_plex(1000)
+    store.tunnels.save(filing)
+    context = TunnelRunContext(
+        tunnels=store.tunnels,
+        kernels={**kernels.all(), Rung.PLEX: kernels.kernel(Rung.PLEX)},
+        data_dir=data_dir,
+        event_bus=EventBus(),
+        clock=_Clock(),
+    )
+
+    outcome = run_tunnel(TunnelId("tunnel-1"), context, action=TunnelAction.RESUME)
+
+    assert outcome is TunnelRunOutcome.DONE
+    assert [rung for rung, _ in kernels.calls] == [Rung.PLEX]

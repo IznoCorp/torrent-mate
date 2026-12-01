@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.core.identity import MediaRef
+    from personalscraper.core.provenance_port import StagingProvenanceWriter
 
 log = get_logger("run")
 
@@ -598,12 +599,15 @@ class ScrapeContext:
             and the acquire store.
         event_bus: The bus the folder's ``ItemProgressed`` events go to.
         dry_run: A preview: no decision is written.
+        provenance: The live provenance writer, which a forced scrape's rename is moved in
+            (:func:`scrape_item_forced`); ``None`` without an acquire store.
     """
 
     scraper: Scraper
     config: Config
     event_bus: EventBus
     dry_run: bool = False
+    provenance: "StagingProvenanceWriter | None" = None
 
 
 @contextmanager
@@ -646,7 +650,13 @@ def open_scrape_context(
             provenance=prov_store.provenance if prov_store is not None else None,
             run_uid=current_run_uid(),
         )
-        yield ScrapeContext(scraper=scraper, config=config, event_bus=event_bus, dry_run=dry_run)
+        yield ScrapeContext(
+            scraper=scraper,
+            config=config,
+            event_bus=event_bus,
+            dry_run=dry_run,
+            provenance=prov_store.provenance if prov_store is not None else None,
+        )
     finally:
         if prov_store is not None:
             prov_store.close()
@@ -684,6 +694,84 @@ def scrape_item(path: Path, ctx: ScrapeContext) -> ScrapeResult:
     _emit_scrape_events(result, ctx.event_bus)
     _write_decisions([result], ctx.config, ctx.dry_run)
     return result
+
+
+def scrape_item_forced(
+    path: Path, media_kind: str, provider: str, provider_id: int, ctx: ScrapeContext
+) -> ScrapeResult:
+    """Scrape one medium with the identity an operator chose: the tunnel path's resolve (K4b DESIGN § 2.10).
+
+    The same forced write as ``scrape-resolve`` (``scrape_movie_forced`` / ``scrape_tvshow_forced``:
+    folder and file renames, NFOs, artwork), with no match and no decision written — the decision is
+    already resolved. It runs on a staged medium as on a filed one's library folder (« Corriger »,
+    ruling O-11 A). The forced scrape does not move the provenance's ``current_path`` across its
+    rename as the automatic one does: it is moved here, fail-soft.
+
+    Args:
+        path: The medium's folder.
+        media_kind: ``movie`` or ``tvshow``.
+        provider: ``tmdb`` or ``tvdb`` (a film is TMDB's).
+        provider_id: The provider's id of the chosen medium.
+        ctx: The scraper, config and bus it runs in.
+
+    Returns:
+        The folder's scrape result; ``action`` ``error`` with its ``error`` when the provider failed.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the folder is outside the sandbox's marked, mounted roots.
+            Nothing is touched.
+    """
+    assert_all_within_sandbox(ctx.config, path)
+    if media_kind == "movie":
+        result = ctx.scraper.scrape_movie_forced(path, provider_id)
+    else:
+        result = ctx.scraper.scrape_tvshow_forced(path, provider, provider_id)
+    if ctx.provenance is not None and result.action != "error" and result.media_path != path:
+        try:
+            ctx.provenance.move_path(str(path), str(result.media_path))
+        except Exception:  # advisory: the spine's path is caught up by its next scan
+            log.warning("scrape_forced_provenance_move_failed", path=str(path), exc_info=True)
+    _emit_scrape_events(result, ctx.event_bus)
+    return result
+
+
+def record_engine_decision(folder: Path, result: ScrapeResult, db_path: Path) -> None:
+    """Record a scrape's clean match as a decision the engine settled: the tunnel path only (ruling O-3 A).
+
+    Only a match the scrape made now (``scraped`` with its match): a folder already scraped, or
+    restored from the index, was identified by no match of this run. The batch path never calls it
+    (:func:`_write_decisions` writes only what an operator must settle). Fail-soft, as the writer.
+
+    Args:
+        folder: The folder as it was scraped, before any rename (the decision's key).
+        result: The scrape's result.
+        db_path: ``library.db``.
+    """
+    from personalscraper.scraper.decision_candidate import DecisionCandidate
+    from personalscraper.scraper.decision_writer import DecisionWriter
+    from personalscraper.scraper.scraper import _parse_folder_name
+
+    match = result.match
+    if result.action != "scraped" or match is None:
+        return
+    try:
+        candidates = [
+            DecisionCandidate.model_validate(
+                {
+                    "provider": match.source,
+                    "provider_id": match.api_id,
+                    "title": match.api_title,
+                    "year": match.api_year,
+                    "score": match.confidence,
+                }
+            ).model_dump()
+        ]
+    except ValueError:  # a provider the decisions do not name: the identity is kept, no candidate
+        candidates = []
+    title, year = _parse_folder_name(folder.name)
+    DecisionWriter(db_path).record_engine_match(
+        folder, result.media_type, title, year, json.dumps(candidates), match.source, match.api_id, None
+    )
 
 
 def is_enqueued(r: ScrapeResult) -> bool:

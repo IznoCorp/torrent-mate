@@ -99,6 +99,12 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.PLEX_CORRECTION_AMBIGUOUS: "Plex offers several matches for the identity held.",
     RefusalCode.PLEX_CORRECTION_NO_CANDIDATE: "Plex offers no match for the identity held.",
     RefusalCode.PLEX_CORRECTION_MATCH_REFUSED: "Plex refused the new match.",
+    RefusalCode.DECISION_NOT_FOUND: "No decision answers this id.",
+    RefusalCode.DECISION_NOT_PENDING: "This decision is already settled.",
+    RefusalCode.DECISION_NOT_SETTLED: "This decision is not settled so: no operator resolved it, or it still waits.",
+    RefusalCode.DECISION_STARTED: "The tunnel carrying this decision's medium has started its scrape.",
+    RefusalCode.DECISION_FOLDER_TAKEN: "The medium's library folder is another decision's.",
+    RefusalCode.DECISION_MEDIUM_GONE: "No tunnel and no staged folder carries this decision's medium.",
 }
 
 _INTERNAL_DETAIL: Final[str] = "An unexpected error occurred."

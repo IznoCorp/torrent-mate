@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.sheets import MediaSheets
+    from personalscraper.app.tunnels.decisions import DecisionService
     from personalscraper.app.tunnels.levers import PipelineLevers
     from personalscraper.app.tunnels.read_model import CardReads
     from personalscraper.app.tunnels.service import TunnelService
@@ -87,12 +88,14 @@ class TunnelServices:
         cards: Builds the card reads for one call (the owner is named, and the stores read, then).
         levers: The pipeline's state and its global levers over every lane: pause, resume, kill and the
             automatic trigger.
+        decisions: The decisions on the tunnel path: read, resolve, unresolve, reopen, dismiss and search.
     """
 
     tunnels: TunnelService
     staged: StagedMedia
     cards: Callable[[], CardReads]
     levers: PipelineLevers
+    decisions: DecisionService
 
 
 @dataclass(frozen=True)

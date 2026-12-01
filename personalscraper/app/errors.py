@@ -96,6 +96,12 @@ class RefusalCode(StrEnum):
     PLEX_CORRECTION_AMBIGUOUS = "plex_correction.ambiguous"
     PLEX_CORRECTION_NO_CANDIDATE = "plex_correction.no_candidate"
     PLEX_CORRECTION_MATCH_REFUSED = "plex_correction.match_refused"
+    DECISION_NOT_FOUND = "decision.not_found"
+    DECISION_NOT_PENDING = "decision.not_pending"
+    DECISION_NOT_SETTLED = "decision.not_settled"
+    DECISION_STARTED = "decision.started"
+    DECISION_FOLDER_TAKEN = "decision.folder_taken"
+    DECISION_MEDIUM_GONE = "decision.medium_gone"
 
 
 class AppRefusal(Exception):
