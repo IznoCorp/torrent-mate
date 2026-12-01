@@ -14,7 +14,7 @@ The domain refusals are answered here, each under the code that says it (NE-DOIT
   not the actor's own, 403 ``right.missing``, and tells nothing of which journeys exist;
 * a journey that ended is 409 ``journey.ended``; a rescrape of a filed medium ``journey.filed``; a
   Plex answer to a journey waiting on no match ``journey.not_at_plex``; a confirmation of a folder Plex
-  showed no item for ``plex_correction.no_match``; a closure marked seen on a journey not closed
+  showed no item for ``journey.nothing_to_confirm``; a closure marked seen on a journey not closed
   ``journey.not_closed``; an abandon of a journey that runs ``journey.running``, of one whose medium
   is not filed ``journey.not_filed``.
 
@@ -85,7 +85,7 @@ _REFUSALS: Final[tuple[tuple[type[Exception], Callable[[], AppRefusal]], ...]] =
     (NotAtPlexMatch, lambda: AppConflict("This journey waits on no Plex match.", code=RefusalCode.JOURNEY_NOT_AT_PLEX)),
     (
         NothingToConfirm,
-        lambda: AppConflict("Plex showed no item to confirm.", code=RefusalCode.PLEX_CORRECTION_NO_MATCH),
+        lambda: AppConflict("Plex showed no item to confirm.", code=RefusalCode.JOURNEY_NOTHING_TO_CONFIRM),
     ),
     (ClosureNotDue, lambda: AppConflict("This journey is not closed.", code=RefusalCode.JOURNEY_NOT_CLOSED)),
     (JourneyRunning, lambda: AppConflict("This journey is running.", code=RefusalCode.JOURNEY_RUNNING)),
@@ -103,7 +103,7 @@ def _answered() -> Iterator[None]:
     Raises:
         AppBadRequest: ``request.invalid`` naming ``journeyId``, no tunnel has it.
         AppConflict: ``journey.ended``, ``journey.filed``, ``journey.not_at_plex``,
-            ``plex_correction.no_match``, ``journey.not_closed``, ``journey.running`` or
+            ``journey.nothing_to_confirm``, ``journey.not_closed``, ``journey.running`` or
             ``journey.not_filed``.
     """
     try:

@@ -5665,7 +5665,7 @@
         "tags": [
           "acquisition"
         ],
-        "description": "Demand E (OPEN 9, ruled B), the Plex match's correction verb: only a match that DISAGREES with the identity held waits in « À traiter ». « Confirmer » says the match is the medium: the card leaves « À traiter » and « vérifié dans Plex » is done. « Corriger » sends the correction carrying the identity HELD — no candidates screen — and the card stays in « À traiter », its last rung not done, until Plex's corrected match is checked. Another identity than the one held is refused: its check could never pass. A correction Plex cannot take is refused 409, the match left to answer, with one code per cause: `plex_correction.no_match` (no item to correct), `plex_correction.plex_unreachable`, `plex_correction.identity_not_held`, `plex_correction.ambiguous` (several candidates for the identity held), `plex_correction.no_candidate` or `plex_correction.match_refused`. When Plex shows no item for the folder after the wait, the match is served with `found` false: there is nothing to confirm; « Corriger » looks the item up again, and `requeueJourney` checks it again. IN THE MAQUETTE THE DISAGREEMENT IS POSED, NOT READ (RULINGS 24): the backend compares Plex's real match with the identity held.",
+        "description": "Demand E (OPEN 9, ruled B), the Plex match's correction verb: only a match that DISAGREES with the identity held waits in « À traiter ». « Confirmer » says the match is the medium: the card leaves « À traiter » and « vérifié dans Plex » is done. « Corriger » sends the correction carrying the identity HELD — no candidates screen — and the card stays in « À traiter », its last rung not done, until Plex's corrected match is checked. Another identity than the one held is refused: its check could never pass. A correction Plex cannot take is refused 409, the match left to answer, with one code per cause: `plex_correction.no_match` (no item to correct), `plex_correction.plex_unreachable`, `plex_correction.identity_not_held`, `plex_correction.ambiguous` (several candidates for the identity held), `plex_correction.no_candidate` or `plex_correction.match_refused`. When Plex shows no item for the folder after the wait, the match is served with `found` false: there is nothing to confirm, and a confirmation is refused 409 `journey.nothing_to_confirm` (no correction's code: it is no correction); « Corriger » looks the item up again, and `requeueJourney` checks it again. IN THE MAQUETTE THE DISAGREEMENT IS POSED, NOT READ (RULINGS 24): the backend compares Plex's real match with the identity held.",
         "parameters": [
           {
             "name": "journeyId",
@@ -5697,7 +5697,7 @@
                   },
                   "identity": {
                     "$ref": "#/components/schemas/PlexMatch",
-                    "description": "the identity HELD — carried by a correction, and required by it; another identity is refused"
+                    "description": "the identity HELD — carried by a correction, and required by it; another identity is refused. A correction is tried by its `ids` — `tvdb`, then `tmdb`, then `imdb` — and needs at least one its provider can hold (a positive integer at TVDB and TMDB, `tt` and digits at IMDb); one that does not is passed over. With none, the correction is refused 400 `request.invalid` naming `identity`"
                   }
                 },
                 "required": [
@@ -12460,6 +12460,7 @@
           "journey.not_closed",
           "journey.running",
           "journey.not_filed",
+          "journey.nothing_to_confirm",
           "decision.not_found",
           "decision.not_pending",
           "decision.not_settled",

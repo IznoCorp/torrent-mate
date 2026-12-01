@@ -66,6 +66,21 @@ const WITHOUT_IDENTITY = "a correction carries the identity picked";
 const CORRECTION_REFUSED = "Plex correction refused";
 const NOTHING_FOUND = "Plex shows no item for the folder";
 const MATCH_CONFLICT = 409;
+// The ids a correction is tried by, each as its provider spells it (the server's `parse_media_ref`):
+// a positive integer at TVDB and TMDB, `tt` and digits at IMDb. One that does not parse is passed over.
+const CORRECTION_IDS: Record<string, RegExp> = { tvdb: /^[1-9]\d*$/, tmdb: /^[1-9]\d*$/, imdb: /^tt\d+$/ };
+
+/**
+ * Whether a correction's identity names the medium by at least one id its provider can hold.
+ *
+ * @param identity The identity the body carries.
+ * @returns True when one of its tvdb, tmdb or imdb ids parses.
+ */
+function namesAnId(identity: { title?: unknown; ids?: unknown } | undefined): boolean {
+  const ids = (identity?.ids ?? {}) as Record<string, unknown>;
+  return Object.entries(CORRECTION_IDS)
+    .some(([provider, form]) => ids[provider] != null && form.test(String(ids[provider])));
+}
 
 // Why a reclassification is refused, in the problem body's own words.
 const UNKNOWN_DESTINATION = "not a destination the sort files a non-media folder into";
@@ -324,8 +339,9 @@ export function stagingRoutes(): MockRoute[] {
         const outcome = text(request.body, "outcome");
         // A CORRECTION NAMES THE RIGHT IDENTITY, or it corrects nothing.
         const identity = (request.body as { identity?: { title?: unknown; ids?: unknown } } | undefined)?.identity;
-        if (outcome === CORRECT && (typeof identity?.title !== "string" || identity.title === "")) {
-          return refused(400, WITHOUT_IDENTITY);
+        const titled = typeof identity?.title === "string" && identity.title !== "";
+        if (outcome === CORRECT && (!titled || !namesAnId(identity))) {
+          return refused(400, WITHOUT_IDENTITY, "request.invalid");
         }
         for (const list of SETTLED_LISTS) {
           const found = state[list].find((card) => acquisitionKey(card) === asked && card.plexMatch !== undefined);
@@ -335,9 +351,11 @@ export function stagingRoutes(): MockRoute[] {
             const cause = correctionRefusal(found, identity ?? {});
             if (cause !== null) return refused(MATCH_CONFLICT, CORRECTION_REFUSED, cause);
           }
-          // NOTHING FOUND, NOTHING TO CONFIRM: there is no match to say yes to. No correction's
-          // code: this is no correction.
-          if (found.plexMatch?.found === false) return refused(MATCH_CONFLICT, NOTHING_FOUND);
+          // NOTHING FOUND, NOTHING TO CONFIRM: there is no match to say yes to. The journey's code,
+          // not a correction's: this is no correction.
+          if (found.plexMatch?.found === false) {
+            return refused(MATCH_CONFLICT, NOTHING_FOUND, "journey.nothing_to_confirm");
+          }
           // « CORRIGER » ASKS PLEX TO MATCH IT TO WHAT WE HOLD: the card
           // waits in « À traiter » until the corrected match is checked, its
           // last rung not done. « CONFIRMER » answers the question: the

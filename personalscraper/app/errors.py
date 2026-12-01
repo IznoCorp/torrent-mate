@@ -102,6 +102,7 @@ class RefusalCode(StrEnum):
     JOURNEY_NOT_CLOSED = "journey.not_closed"
     JOURNEY_RUNNING = "journey.running"
     JOURNEY_NOT_FILED = "journey.not_filed"
+    JOURNEY_NOTHING_TO_CONFIRM = "journey.nothing_to_confirm"
     DECISION_NOT_FOUND = "decision.not_found"
     DECISION_NOT_PENDING = "decision.not_pending"
     DECISION_NOT_SETTLED = "decision.not_settled"

@@ -1,0 +1,113 @@
+// The journey verbs refuse in the mock as the server refuses them: the same status, the same code.
+//
+// WHAT MAKES THIS NON-VACUOUS. Each refusal is read by its CODE, never by its status alone: a 409
+// with no code would leave the interface's `refusals.journey.*` words unreachable, which is the gap
+// this pins (review-994 #5).
+import { beforeEach, describe, expect, it } from "vitest";
+import { routes } from "./handlers";
+import { posePlexNotFound } from "./handlers/plex-question";
+import { resolve, settled } from "./router";
+import { resetMockState } from "./state";
+import { todoCards } from "../lib/arrival-slots";
+
+type Answer = { status: number; payload: any };
+
+const FOLDER = "Star Trek: Strange New Worlds (2022)";
+const HELD = "Star Trek: Strange New Worlds";
+
+/**
+ * Calls one operation as the interface would.
+ *
+ * @param method The method.
+ * @param path The path, its identifier already encoded.
+ * @param body The request body, if any.
+ * @returns The answer.
+ */
+function call(method: string, path: string, body?: unknown): Answer {
+  const found = resolve(routes(), method, path);
+  if (found === null) throw new Error(`no route ${method} ${path}`);
+  const answer = found.route.handle({ path, parameters: found.parameters, query: new URLSearchParams(), body });
+  return settled(200, answer as never) as Answer;
+}
+
+/** Every card « À traiter » serves. */
+function todo(): any[] {
+  return todoCards(call("GET", "/acquisition/to-handle").payload);
+}
+
+/** The posed folder's card in « À traiter ». */
+function posedCard(): any {
+  return todo().find((card) => card.title === FOLDER);
+}
+
+/** A card a tunnel carries whose medium is not filed: no Plex check waits on it. */
+function unfiledCard(): any {
+  return todo().find((card) => card.journeyId != null && card.plexMatch === undefined);
+}
+
+/**
+ * Asks one journey operation by the key a card serves.
+ *
+ * @param journeyId The card's journey key.
+ * @param verb The operation's last path segment(s).
+ * @param body The request body, if any.
+ * @returns The answer.
+ */
+function ask(journeyId: string, verb: string, body?: unknown): Answer {
+  return call("POST", `/acquisition/journeys/${encodeURIComponent(journeyId)}/${verb}`, body);
+}
+
+/** A refusal's status and code. */
+function refusal(answer: Answer): [number, string | undefined] {
+  return [answer.status, answer.payload?.code];
+}
+
+beforeEach(() => {
+  resetMockState();
+});
+
+describe("abandonJourney's refusals", () => {
+  it("answers journey.ended for a journey already abandoned", () => {
+    posePlexNotFound(FOLDER, HELD);
+    const journey = posedCard().journeyId;
+    expect(ask(journey, "abandon").status).toBe(200);
+
+    expect(refusal(ask(journey, "abandon"))).toEqual([409, "journey.ended"]);
+  });
+
+  it("answers journey.not_filed for a medium still in the staging", () => {
+    expect(refusal(ask(unfiledCard().journeyId, "abandon"))).toEqual([409, "journey.not_filed"]);
+  });
+
+  it("answers journey.running for a journey running again, before asking whether it is filed", () => {
+    const journey = unfiledCard().journeyId;
+    expect(ask(journey, "rescrape").status).toBe(200);
+
+    expect(refusal(ask(journey, "abandon"))).toEqual([409, "journey.running"]);
+  });
+});
+
+describe("resolvePlexMatch's refusals", () => {
+  beforeEach(() => posePlexNotFound(FOLDER, HELD));
+
+  it("answers journey.nothing_to_confirm for a confirmation of nothing found", () => {
+    expect(refusal(ask(posedCard().journeyId, "plex-match", { outcome: "confirm" })))
+      .toEqual([409, "journey.nothing_to_confirm"]);
+  });
+
+  it.each([
+    ["no identity", undefined],
+    ["an identity with no ids", { title: HELD }],
+    ["an identity whose ids are all malformed", { title: HELD, ids: { tvdb: "abc", imdb: "603" } }],
+  ])("answers request.invalid for a correction carrying %s", (_case, identity) => {
+    const body = identity === undefined ? { outcome: "correct" } : { outcome: "correct", identity };
+
+    expect(refusal(ask(posedCard().journeyId, "plex-match", body))).toEqual([400, "request.invalid"]);
+  });
+});
+
+describe("dismissClosure's refusals", () => {
+  it("answers journey.not_closed for a journey that is not closed", () => {
+    expect(refusal(ask(unfiledCard().journeyId, "closure/seen"))).toEqual([409, "journey.not_closed"]);
+  });
+});

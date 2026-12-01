@@ -2573,7 +2573,8 @@
       "not_at_plex": "Ce parcours n'attend plus de réponse sur le match Plex.",
       "not_closed": "Ce parcours n'est pas clos : il n'y a rien à marquer comme vu.",
       "running": "Ce parcours est en cours : il pourra être abandonné une fois arrêté.",
-      "not_filed": "Ce titre n'est pas encore rangé dans la bibliothèque : écartez plutôt son dossier du staging."
+      "not_filed": "Ce titre n'est pas encore rangé dans la bibliothèque : écartez plutôt son dossier du staging.",
+      "nothing_to_confirm": "Rien à confirmer : Plex ne montre aucun élément pour ce dossier."
     },
     "decision": {
       "not_found": "Cette décision n'existe plus.",

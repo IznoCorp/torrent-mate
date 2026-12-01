@@ -338,13 +338,13 @@ class TestResolvePlexMatch:
         assert stored.state is TunnelState.DONE
 
     def test_a_confirmation_of_nothing_found_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
-        """Plex showed no item: nothing to confirm, 409 ``plex_correction.no_match``."""
+        """Plex showed no item: nothing to confirm, 409 ``journey.nothing_to_confirm`` — no correction's code."""
         client = v1_client(rights=_CONTROL)
         _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_CAUSE: CAUSE_NOT_FOUND})
 
         response = client.post("/acquisition/journeys/tunnel-plex/plex-match", json={"outcome": "confirm"})
 
-        assert _problem(response) == (409, "plex_correction.no_match")
+        assert _problem(response) == (409, "journey.nothing_to_confirm")
 
     def test_a_correction_tries_each_id_until_the_held_one(self, v1_client: Callable[..., TestClient]) -> None:
         """Ids not held are passed over; the held one reaches Plex, which this process has none of.

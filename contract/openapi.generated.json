@@ -3398,6 +3398,7 @@
           "journey.not_closed",
           "journey.running",
           "journey.not_filed",
+          "journey.nothing_to_confirm",
           "decision.not_found",
           "decision.not_pending",
           "decision.not_settled",
@@ -6966,7 +6967,7 @@
     },
     "/acquisition/journeys/{journeyId}/plex-match": {
       "post": {
-        "description": "Confirm the match Plex made for a filed medium, or correct it with the identity held.\n\nA correction names the identity by its provider ids; each is tried in turn (tvdb, tmdb, imdb) for as\nlong as the refusal is ``identity_not_held``, which the service answers before Plex is asked.\n\nArgs:\n    journey_id: The journey.\n    ask: The outcome, and the identity a correction carries.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The outcome answered.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``, or ``identity`` for a correction\n        carrying no provider id.\n    AppConflict: ``journey.ended``, ``journey.not_at_plex``, or a ``plex_correction.*`` cause.",
+        "description": "Confirm the match Plex made for a filed medium, or correct it with the identity held.\n\nA correction names the identity by its provider ids; each is tried in turn (tvdb, tmdb, imdb) for as\nlong as the refusal is ``identity_not_held``, which the service answers before Plex is asked.\n\nArgs:\n    journey_id: The journey.\n    ask: The outcome, and the identity a correction carries.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The outcome answered.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``, or ``identity`` for a correction\n        carrying no provider id that parses.\n    AppConflict: ``journey.ended``, ``journey.not_at_plex``, or a ``plex_correction.*`` cause.",
         "operationId": "resolvePlexMatch",
         "parameters": [
           {
@@ -7089,7 +7090,7 @@
     },
     "/acquisition/journeys/{journeyId}/requeue": {
       "post": {
-        "description": "Put one journey back in the queue, from the rung it stopped on (\u00a7 20).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the request answering waits, and its uid: a new one, or the one joined.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``.\n    AppConflict: ``journey.ended``.\n    AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``.",
+        "description": "Put one journey back in the queue, from the rung it stopped on (\u00a7 20).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the request answering waits, and its uid: a new one, or the one joined.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``, under ``acquisition.pilot.any``.\n    AppConflict: ``journey.ended``.\n    AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``,\n        an unknown one included.",
         "operationId": "requeueJourney",
         "parameters": [
           {
@@ -7212,7 +7213,7 @@
     },
     "/acquisition/journeys/{journeyId}/rescrape": {
       "post": {
-        "description": "Relaunch one journey back from its scrape.\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the request answering waits, and its uid.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``.\n    AppConflict: ``journey.ended`` or ``journey.filed``.\n    AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``.",
+        "description": "Relaunch one journey back from its scrape.\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the request answering waits, and its uid.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``, under ``acquisition.pilot.any``.\n    AppConflict: ``journey.ended`` or ``journey.filed``.\n    AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``,\n        an unknown one included.",
         "operationId": "rescrapeJourney",
         "parameters": [
           {

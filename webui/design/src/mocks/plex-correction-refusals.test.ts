@@ -93,6 +93,6 @@ describe("a refused correction", () => {
   it("of a confirmation on a folder with no item carries no correction's code", () => {
     posePlexNotFound(FOLDER, HELD);
     const answer = answerMatch({ outcome: "confirm" });
-    expect([answer.status, answer.payload.code]).toEqual([409, undefined]);
+    expect([answer.status, answer.payload.code]).toEqual([409, "journey.nothing_to_confirm"]);
   });
 });
