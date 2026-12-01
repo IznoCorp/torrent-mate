@@ -22,6 +22,7 @@ import { store } from "../../lib/store-access";
 import { currentRung } from "../../lib/current-rung";
 import i18next from "i18next";
 import type { PanelCache } from "../../ui/panel/contract";
+import type { QueueCard } from "../../lib/engine-queue";
 import { followsQuery, incompleteShowsQuery } from "./queries";
 
 // THE FEATURE'S OWN RECORD, not a looser copy of it. A slice declared here
@@ -73,7 +74,8 @@ export type FollowFacts = {
    * The staged medium of each card the panel acts on (row 106) — the card in error « Abandonner »
    * quarantines, the card set aside « Supprimer » deletes, the card « Résoudre » continues: the
    * card's own `mediaId`, carried by the act, never re-found by title at the tap. Null where the
-   * card serves none.
+   * card serves none, and where the cards answering to the subject do not serve one single id
+   * (`oneMediumOf`).
    */
   errorMedium: string | null;
   setAsideMedium: string | null;
@@ -96,6 +98,31 @@ export type FollowFacts = {
    */
   journey: string;
 };
+
+/**
+ * The one staged medium the cards answering to a panel's subject serve (row 106).
+ *
+ * A panel is addressed by a title — or, from a closed card, by its acquisition's key — and two
+ * cards of one title (two episodes of a series) name two folders: the first one's id would let
+ * « Abandonner » or « Supprimer » move or destroy a folder the operator did not tap. The cards its
+ * key names answer first, else every card of its title; they must all serve the same id, as
+ * `heldMediaIdOf` asks of a door opened from no card. A null carried makes the verb refuse.
+ *
+ * Args:
+ *     cards: The cards of one section the act reads.
+ *     subject: The panel's subject, a title or an acquisition's key.
+ *
+ * Returns:
+ *     Their one `mediaId`, or null when none or several are served.
+ */
+function oneMediumOf(cards: readonly QueueCard[], subject: string): string | null {
+  const keyed = cards.filter((one) => acquisitionKey(one) === subject);
+  const title = keyTitle(subject);
+  const answering = keyed.length > 0 ? keyed : cards.filter((one) => one.title === title);
+  const served = new Set(answering.map((one) => one.mediaId ?? null));
+  const [only] = served;
+  return served.size === 1 ? only ?? null : null;
+}
 
 /**
  * Gathers what is true about one medium.
@@ -190,10 +217,8 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
   // WHAT MAY BE OFFERED « Suivre »: an arrival, or a season asked once — a
   // one-off acquisition of a series nobody follows (round 10 Q2).
   const offered = arrival ?? (acquisition?.requester?.via === ASKED_ONCE ? acquisition : undefined);
-  const resolving = queue.blocked
-    .concat(queue.stuck ?? [])
-    .find((one) => one.title === title);
-  const toResolve = resolving !== undefined;
+  const resolvable = queue.blocked.concat(queue.stuck ?? []);
+  const toResolve = resolvable.some((one) => one.title === title);
   const setAsideCard = answer ? setAsideCards(answer).find((one) => one.title === title) : undefined;
   const held = seasons.reduce((total, season) => total + season[2], 0);
   const aired = seasons.reduce((total, season) => total + (season[1] ?? 0), 0);
@@ -221,9 +246,9 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     plexMatch: todo?.plexMatch !== undefined,
     plexNotFound: nothingFound,
     tunnelError: todo?.failedStep !== undefined,
-    errorMedium: todo?.mediaId ?? null,
-    setAsideMedium: setAsideCard?.mediaId ?? null,
-    resolveMedium: resolving?.mediaId ?? null,
+    errorMedium: answer ? oneMediumOf(todoCards(answer).filter((one) => one.failedStep !== undefined), subject) : null,
+    setAsideMedium: answer ? oneMediumOf(setAsideCards(answer), subject) : null,
+    resolveMedium: oneMediumOf(resolvable, subject),
     closure: closed === undefined ? null : acquisitionKey(closed),
     setAside: setAsideCard !== undefined,
     hasSheet: (follow.ids ?? heldIdentity(title)?.ids) != null,
