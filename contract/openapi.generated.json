@@ -156,6 +156,48 @@
         "title": "Acknowledgement",
         "type": "object"
       },
+      "AcquisitionQueueModel": {
+        "additionalProperties": false,
+        "description": "``readAcquisitionQueue``'s answer: K3's three buckets and every arrival.\n\nAttributes:\n    takeable: What a last search found and nothing grabbed yet.\n    blocked: Searched, with no release to take.\n    in_flight: Searching, downloading, or carried by a season.\n    arrivals: Every tunnel's card, on its ladder.",
+        "properties": {
+          "arrivals": {
+            "items": {
+              "$ref": "#/components/schemas/QueueCardModel"
+            },
+            "title": "Arrivals",
+            "type": "array"
+          },
+          "blocked": {
+            "items": {
+              "$ref": "#/components/schemas/QueueCardModel"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
+          "inFlight": {
+            "items": {
+              "$ref": "#/components/schemas/QueueCardModel"
+            },
+            "title": "Inflight",
+            "type": "array"
+          },
+          "takeable": {
+            "items": {
+              "$ref": "#/components/schemas/QueueCardModel"
+            },
+            "title": "Takeable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "takeable",
+          "blocked",
+          "inFlight",
+          "arrivals"
+        ],
+        "title": "AcquisitionQueueModel",
+        "type": "object"
+      },
       "AcquisitionStatusModel": {
         "additionalProperties": false,
         "description": "The contract's ``readAcquisitionStatus`` answer.\n\nAttributes:\n    cadence: The cron the grab pass runs on.\n    next_search: When the next search runs, ISO 8601 with its offset; ``None`` on an instance that\n        schedules none.\n    run_state: Where the acquisition run asked about stands; ``None`` when none is.",
@@ -1158,6 +1200,33 @@
           "kind"
         ],
         "title": "IncompleteShow",
+        "type": "object"
+      },
+      "JourneyAsked": {
+        "additionalProperties": false,
+        "description": "The 202 of ``requeueJourney`` and ``rescrapeJourney``: the ask is accepted, running or in file.\n\nAttributes:\n    queued: The request answering waits in the supervisor's queue rather than running now.\n    run_uid: That request's uid, never ``None``.",
+        "properties": {
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          },
+          "runUid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runuid"
+          }
+        },
+        "required": [
+          "queued",
+          "runUid"
+        ],
+        "title": "JourneyAsked",
         "type": "object"
       },
       "JourneyStageModel": {
@@ -2465,6 +2534,59 @@
         "title": "PipelineStep",
         "type": "object"
       },
+      "PlexMatchAnswered": {
+        "additionalProperties": false,
+        "description": "``resolvePlexMatch``'s answer.\n\nAttributes:\n    ok: True.\n    outcome: The outcome answered.",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "outcome": {
+            "enum": [
+              "confirm",
+              "correct"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "outcome"
+        ],
+        "title": "PlexMatchAnswered",
+        "type": "object"
+      },
+      "PlexMatchAsk": {
+        "additionalProperties": false,
+        "description": "``resolvePlexMatch``'s body.\n\nAttributes:\n    outcome: ``confirm`` (the match is the medium) or ``correct``.\n    identity: The identity held, which a correction carries.",
+        "properties": {
+          "identity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlexMatchModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "enum": [
+              "confirm",
+              "correct"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "PlexMatchAsk",
+        "type": "object"
+      },
       "PlexMatchModel": {
         "additionalProperties": false,
         "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title; the title held when nothing was found.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.\n    found: ``False`` when Plex showed no item for the filed folder; left out otherwise.",
@@ -3269,7 +3391,11 @@
           "plex_correction.identity_not_held",
           "plex_correction.ambiguous",
           "plex_correction.no_candidate",
-          "plex_correction.match_refused"
+          "plex_correction.match_refused",
+          "journey.ended",
+          "journey.filed",
+          "journey.not_at_plex",
+          "journey.not_closed"
         ],
         "title": "RefusalCode",
         "type": "string"
@@ -6498,6 +6624,584 @@
         "summary": "Grab Season For Follow"
       }
     },
+    "/acquisition/journeys/{journeyId}": {
+      "get": {
+        "description": "One journey's ladder, rung by rung: the list its card carries.\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The rungs.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``, no journey the actor may see has it.",
+        "operationId": "readJourney",
+        "parameters": [
+          {
+            "description": "the journey: the tunnel's opaque id",
+            "in": "path",
+            "name": "journeyId",
+            "required": true,
+            "schema": {
+              "description": "the journey: the tunnel's opaque id",
+              "title": "Journeyid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JourneyStageModel"
+                  },
+                  "title": "Response Readjourney",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Journey"
+      }
+    },
+    "/acquisition/journeys/{journeyId}/closure/seen": {
+      "post": {
+        "description": "Mark one closed journey seen, for the signed-in account (BK5).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; a closure already seen answers the same.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``.\n    AppConflict: ``journey.not_closed``.",
+        "operationId": "dismissClosure",
+        "parameters": [
+          {
+            "description": "the journey: the tunnel's opaque id",
+            "in": "path",
+            "name": "journeyId",
+            "required": true,
+            "schema": {
+              "description": "the journey: the tunnel's opaque id",
+              "title": "Journeyid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Dismiss Closure"
+      }
+    },
+    "/acquisition/journeys/{journeyId}/plex-match": {
+      "post": {
+        "description": "Confirm the match Plex made for a filed medium, or correct it with the identity held.\n\nA correction names the identity by its provider ids; each is tried in turn (tvdb, tmdb, imdb) for as\nlong as the refusal is ``identity_not_held``, which the service answers before Plex is asked.\n\nArgs:\n    journey_id: The journey.\n    ask: The outcome, and the identity a correction carries.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The outcome answered.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``, or ``identity`` for a correction\n        carrying no provider id.\n    AppConflict: ``journey.ended``, ``journey.not_at_plex``, or a ``plex_correction.*`` cause.",
+        "operationId": "resolvePlexMatch",
+        "parameters": [
+          {
+            "description": "the journey: the tunnel's opaque id",
+            "in": "path",
+            "name": "journeyId",
+            "required": true,
+            "schema": {
+              "description": "the journey: the tunnel's opaque id",
+              "title": "Journeyid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlexMatchAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlexMatchAnswered"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Resolve Plex Match"
+      }
+    },
+    "/acquisition/journeys/{journeyId}/requeue": {
+      "post": {
+        "description": "Put one journey back in the queue, from the rung it stopped on (\u00a7 20).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the request answering waits, and its uid: a new one, or the one joined.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``.\n    AppConflict: ``journey.ended``.\n    AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``.",
+        "operationId": "requeueJourney",
+        "parameters": [
+          {
+            "description": "the journey: the tunnel's opaque id",
+            "in": "path",
+            "name": "journeyId",
+            "required": true,
+            "schema": {
+              "description": "the journey: the tunnel's opaque id",
+              "title": "Journeyid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyAsked"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Requeue Journey"
+      }
+    },
+    "/acquisition/journeys/{journeyId}/rescrape": {
+      "post": {
+        "description": "Relaunch one journey back from its scrape.\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the request answering waits, and its uid.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``.\n    AppConflict: ``journey.ended`` or ``journey.filed``.\n    AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``.",
+        "operationId": "rescrapeJourney",
+        "parameters": [
+          {
+            "description": "the journey: the tunnel's opaque id",
+            "in": "path",
+            "name": "journeyId",
+            "required": true,
+            "schema": {
+              "description": "the journey: the tunnel's opaque id",
+              "title": "Journeyid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyAsked"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Rescrape Journey"
+      }
+    },
     "/acquisition/ranking/preview": {
       "post": {
         "description": "Score the preview's fixed sample set under a candidate ranking.\n\nRead-only and pure: every sample stays visible, the ones under ``minSeeders`` flagged ``excluded`` and\nsunk last.\n\nArgs:\n    body: The candidate ranking.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The samples, scored and ordered, and the trackers a criterion may name.",
@@ -7556,6 +8260,109 @@
           }
         },
         "summary": "Reject Suggestion"
+      }
+    },
+    "/acquisition/to-handle": {
+      "get": {
+        "description": "What the acquisition side holds, by bucket, and every arrival as a card.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    scenario: The maquette's data dial; ignored.\n\nReturns:\n    ``takeable``, ``blocked``, ``inFlight`` and ``arrivals``, as the actor may see them.",
+        "operationId": "readAcquisitionQueue",
+        "parameters": [
+          {
+            "description": "THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds.",
+            "in": "query",
+            "name": "scenario",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "real",
+                    "loaded"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds.",
+              "title": "Scenario"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcquisitionQueueModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Acquisition Queue"
       }
     },
     "/auth/language": {

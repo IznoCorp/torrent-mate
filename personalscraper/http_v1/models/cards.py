@@ -20,9 +20,10 @@ A block's details are named as the engine writes them (``tracker``, ``threshold`
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Annotated, Any, Final, Literal, get_args
 
-from pydantic import WithJsonSchema
+from pydantic import ValidationError, WithJsonSchema
 
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
@@ -31,6 +32,9 @@ from personalscraper.app.tunnels.read_model import Card, CardRequester, Closure,
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 from personalscraper.http_v1.models.media import ProviderIdValue
+from personalscraper.logger import get_logger
+
+log = get_logger("http_v1.models.cards")
 
 #: The contract's ``BlockReason``: the engine's eleven, and ``queued`` (a rung waiting behind a bound).
 _BlockReason = Literal[
@@ -354,6 +358,32 @@ class QueueCardModel(ContractModel):
         if card.closure is not None:
             values["closure"] = ClosureModel.from_closure(card.closure)
         return cls(**values)
+
+
+def spelt(cards: Sequence[Card]) -> list[QueueCardModel]:
+    """Map a bucket's cards; one the contract cannot spell is logged and left out, the rest served.
+
+    One card's mapping failing must not make a whole queue or staging a 500: the operator still sees
+    every other medium, and the log names the one left out.
+
+    Args:
+        cards: The read model's cards.
+
+    Returns:
+        Their bodies, in order.
+    """
+    bodies: list[QueueCardModel] = []
+    for card in cards:
+        try:
+            bodies.append(QueueCardModel.from_card(card))
+        except ValidationError as exc:
+            log.error(
+                "http_v1.cards.card_unspellable",
+                journey_id=card.journey_id,
+                media_id=card.media_id,
+                errors=exc.error_count(),
+            )
+    return bodies
 
 
 def _kind_of(card: Card) -> Literal["movie", "show"] | None:
