@@ -19,10 +19,12 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from rich.console import Console
 
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.reconcile import reconcile_wanted
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.api.torrent import TorrentUnreachableError
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
@@ -38,6 +40,7 @@ from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
     IllegalMove,
+    Resumes,
     Rung,
     Tunnel,
     TunnelId,
@@ -50,6 +53,7 @@ from personalscraper.app.tunnels.steps import (
     run_tunnel,
     tunnel_lock_key,
 )
+from personalscraper.commands.acquisition_surroundings import reconcile_before_run
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
@@ -495,6 +499,54 @@ def test_the_ingest_closes_a_tunnel_whose_torrent_left_the_client(
     assert seen.states == [TunnelState.CLOSED]
 
 
+def test_the_sweep_after_the_ingest_closed_the_tunnel_tries_the_hash_and_announces_nothing(
+    store: AppStore, acquire: ConcreteAcquireStore, config: Config, bus: EventBus
+) -> None:
+    """O-5's main path: the ingest closes first; the next sweep requeues the row, its hash tried, silently."""
+    wanted_id = _grabbed(acquire)
+    store.tunnels.save(_tunnel(wanted_id=wanted_id))
+    assert _run_ingest(store, config, bus, _kernels(config, _client(completed=False, present=False))) is (
+        TunnelRunOutcome.CLOSED
+    )
+    seen = _Seen(bus, store)
+
+    summary = _sweep(acquire, _vanished(store, config, bus))
+
+    assert seen.events == []
+    tunnel = _stored(store)
+    assert (tunnel.state, tunnel.closure_reason, tunnel.closed_at) == (
+        TunnelState.CLOSED,
+        ClosureReason.TORRENT_REMOVED,
+        1000,
+    )
+    row = acquire.wanted.get(wanted_id)
+    assert row is not None and (row.status, row.grabbed_hash) == ("pending", None)
+    assert acquire.wanted.list_tried_hashes(wanted_id) == (_HASH,)
+    assert (summary.requeued_missing, summary.still_in_flight) == (1, 0)
+
+
+def test_the_client_lost_while_the_ingest_asks_after_a_missing_torrent_blocks_client_unreachable(
+    store: AppStore, config: Config, bus: EventBus
+) -> None:
+    """Gone from the completed list, then the client down: the auto ``client_unreachable`` block, no closure."""
+    store.tunnels.save(_tunnel())
+    client = _client(completed=False, present=False)
+    client.get_by_hashes.side_effect = TorrentUnreachableError(
+        provider="qbittorrent", http_status=0, message="connection refused"
+    )
+
+    outcome = _run_ingest(store, config, bus, _kernels(config, client))
+
+    assert outcome is TunnelRunOutcome.BLOCKED
+    tunnel = _stored(store)
+    assert (tunnel.state, tunnel.block_reason, tunnel.resumes, tunnel.closure_reason) == (
+        TunnelState.BLOCKED,
+        BlockReason.CLIENT_UNREACHABLE,
+        Resumes.AUTO,
+        None,
+    )
+
+
 def test_a_torrent_still_in_the_client_but_not_completed_is_refused_not_closed(config: Config) -> None:
     """The client holds it, not completed: a refusal of the rung, nothing vanished."""
     with pytest.raises(RungRefused) as raised:
@@ -639,6 +691,33 @@ def test_a_medium_owned_while_its_torrent_seeds_leaves_its_tunnel_on_its_way(
 # ---------------------------------------------------------------------------
 # the environment's tunnels
 # ---------------------------------------------------------------------------
+
+
+def test_the_grab_s_reconcile_hands_the_tunnels_on_to_the_sweep(
+    store: AppStore, acquire: ConcreteAcquireStore, config: Config, bus: EventBus
+) -> None:
+    """``reconcile_before_run`` given the tunnels: the sweep closes the tunnel, then tries and requeues the row."""
+    wanted_id = _grabbed(acquire)
+    store.tunnels.save(_tunnel(wanted_id=wanted_id))
+    client = MagicMock()
+    client.get_by_hashes.return_value = []
+    lobe = SimpleNamespace(
+        store=acquire, torrent_client=client, delete_authority=None, ownership=_Ownership(owns=False)
+    )
+
+    summary = reconcile_before_run(
+        lobe,  # type: ignore[arg-type]  # the store, the client and the ownership port only
+        bus,
+        Console(quiet=True),
+        scope=None,
+        vanished=_vanished(store, config, bus),
+    )
+
+    assert _stored(store).closure_reason is ClosureReason.TORRENT_REMOVED
+    row = acquire.wanted.get(wanted_id)
+    assert row is not None and row.status == "pending"
+    assert acquire.wanted.list_tried_hashes(wanted_id) == (_HASH,)
+    assert summary.requeued_missing == 1
 
 
 def test_the_environment_hands_no_tunnels_while_they_are_off(config: Config, bus: EventBus) -> None:
