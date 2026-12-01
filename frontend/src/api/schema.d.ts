@@ -5316,13 +5316,14 @@ export interface components {
          * TmpOrphan
          * @description A single temporary orphan entry found during a bounded filesystem sweep.
          *
-         *     Matched by the crash-recovery marker prefixes (``_tmp_dispatch_*``,
-         *     ``.ingest_tmp_*``) and reported up to a hard cap of 100 entries.
+         *     Matched by the crash-recovery marker prefixes (``.tmp_dispatch_*``, its
+         *     legacy ``_tmp_dispatch_*`` form, ``.ingest_tmp_*``) and reported up to a
+         *     hard cap of 100 entries.
          *
          *     Attributes:
          *         path: Absolute or relative path to the orphan entry.
-         *         prefix: The matched prefix (``"_tmp_dispatch_"`` or
-         *             ``".ingest_tmp_"``).
+         *         prefix: The matched prefix (``".tmp_dispatch_"``,
+         *             ``"_tmp_dispatch_"`` or ``".ingest_tmp_"``).
          *         age_s: Age of the orphan entry in seconds (``time.time() - mtime``).
          */
         TmpOrphan: {

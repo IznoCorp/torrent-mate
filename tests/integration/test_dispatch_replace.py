@@ -165,7 +165,7 @@ def test_dispatch_replaces_existing_movie(
     )
 
     # No _tmp_dispatch_* residue must remain anywhere on Disk1.
-    tmp_residue = list(disk1_root.rglob("_tmp_dispatch_*"))
+    tmp_residue = [*disk1_root.rglob("_tmp_dispatch_*"), *disk1_root.rglob(".tmp_dispatch_*")]
     assert not tmp_residue, f"Unexpected _tmp_dispatch_* residue on Disk1: {tmp_residue}"
 
     # The DB-backed index must have an updated entry for the movie after dispatch.

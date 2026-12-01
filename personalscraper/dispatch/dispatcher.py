@@ -28,7 +28,7 @@ from personalscraper.config import Settings
 from personalscraper.core.delete_permit import AllowAllPermit, DeletePermit, SeedObligationRecorder
 from personalscraper.dispatch import _movie, _transfer, _tv
 from personalscraper.dispatch._types import DispatchError, DispatchResult
-from personalscraper.dispatch.crash_recovery import DISPATCH_TMP_PREFIX
+from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.dispatch.disk_scanner import get_disk_configs
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability, resolve_capability
@@ -385,8 +385,9 @@ class Dispatcher:
     ) -> bool:
         """Move a new media item to disk via staging->commit pattern.
 
-        Writes to a temporary directory first (``DISPATCH_TMP_PREFIX`` + name),
-        then atomically renames to the final destination. If rsync
+        Writes to a temporary directory first (:func:`dispatch_tmp_dir`: hidden,
+        beside the category folders, so no Plex section scans it), then
+        atomically renames to the final destination. If rsync
         fails, the temp directory is cleaned up and the disk is left
         in a consistent state.
 
@@ -400,7 +401,7 @@ class Dispatcher:
         Returns:
             True if successful.
         """
-        tmp_dir = dest.parent / f"{DISPATCH_TMP_PREFIX}{dest.name}"
+        tmp_dir = dispatch_tmp_dir(dest)
 
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
