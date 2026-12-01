@@ -23,6 +23,7 @@ import pytest
 
 import personalscraper.indexer.migrations as library_migrations
 from personalscraper.acquire._provenance_store import ProvenanceRow
+from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.api.torrent._errors import TorrentUnreachableError
@@ -1341,6 +1342,45 @@ def test_an_engine_grab_s_tunnel_is_chosen_when_it_was_grabbed(store: AppStore, 
     tunnel = store.tunnels.get(opened)
     assert tunnel is not None
     assert tunnel.chosen_at == 100
+
+
+def test_an_engine_grab_s_tunnel_carries_the_acquisition_that_grabbed_it(store: AppStore, config: Config) -> None:
+    """Row 100: the wanted row holding the torrent's hash is the tunnel's acquisition, and its follow the tunnel's.
+
+    Its card then names that acquisition and stands in its place in the queue, never as a direct add.
+    """
+    with closing(build_acquire_store(config.acquire)) as acquire:
+        followed = acquire.follow.add(
+            FollowedSeries(media_ref=MediaRef(tmdb_id=438631), title="Dune", kind="movie", added_at=10)
+        )
+        wanted = acquire.wanted.add(
+            WantedItem(
+                media_ref=MediaRef(tmdb_id=438631), kind="movie", status="pending", enqueued_at=20, followed_id=followed
+            )
+        )
+        acquire.wanted.mark_grabbed(wanted, "A" * 40)
+    _record_grab(config, "a" * 40, 100)
+
+    (opened,) = _environment_watch(config, store).tick(_Client(_torrent("a", completed_at=1000)), 2000)
+
+    tunnel = store.tunnels.get(opened)
+    assert tunnel is not None
+    assert (tunnel.wanted_id, tunnel.followed_id) == (wanted, followed)
+
+
+def test_a_direct_add_s_tunnel_carries_no_acquisition(store: AppStore, config: Config) -> None:
+    """Row 100: no wanted row holds the torrent's hash (another torrent's alone): no acquisition, no follow."""
+    with closing(build_acquire_store(config.acquire)) as acquire:
+        wanted = acquire.wanted.add(
+            WantedItem(media_ref=MediaRef(tmdb_id=438631), kind="movie", status="pending", enqueued_at=20)
+        )
+        acquire.wanted.mark_grabbed(wanted, "b" * 40)
+
+    (opened,) = _environment_watch(config, store).tick(_Client(_torrent("a", completed_at=1000)), 2000)
+
+    tunnel = store.tunnels.get(opened)
+    assert tunnel is not None
+    assert (tunnel.wanted_id, tunnel.followed_id) == (None, None)
 
 
 def test_a_direct_add_s_tunnel_is_chosen_when_the_client_added_it(store: AppStore, config: Config) -> None:
