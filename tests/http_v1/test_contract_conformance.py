@@ -1042,8 +1042,13 @@ def test_a_time_is_epoch_seconds(schema: str, nullable: bool) -> None:
 
 @pytest.mark.parametrize("schema", ["PendingDecision", "SettledDecision"])
 def test_a_decision_s_kind_is_closed(schema: str) -> None:
-    """A decision's kind is the contract's two kinds, as ``QueueCard.kind`` spells them (K4b-G7)."""
-    assert _schema(schema)["properties"]["kind"]["enum"] == _schema("QueueCard")["properties"]["kind"]["enum"]
+    """A decision's kind is the contract's two kinds, as ``QueueCard.kind`` spells them (K4b-G7).
+
+    A card's kind may also be ``null`` (row 106: a folder whose kind nothing says); a decision's folder
+    is always classified, so it carries the card's non-null members only.
+    """
+    card_kinds = [kind for kind in _schema("QueueCard")["properties"]["kind"]["enum"] if kind is not None]
+    assert _schema(schema)["properties"]["kind"]["enum"] == card_kinds
 
 
 def test_the_resolve_has_its_inverse() -> None:

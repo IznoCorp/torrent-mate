@@ -6,7 +6,8 @@ Consolidates the four historical orphan-cleanup implementations
 into ONE declarative sweep.
 
 The **artifact table** (:data:`ARTIFACT_TABLE`) is the single home for every
-orphan marker (``_tmp_dispatch_*`` staging dirs, ``.merge_backup/`` restore
+orphan marker (``.tmp_dispatch_*`` staging dirs and their legacy
+``_tmp_dispatch_*`` form, ``.merge_backup/`` restore
 snapshots, ``.ingest_tmp_*`` copy stages) and the stale qBittorrent auth-lockout
 file.  Each :class:`SweepRoot` a caller supplies is tagged with a
 :class:`RootKind` (how the root is walked) and a :class:`DryRunPolicy` (what the
@@ -41,7 +42,14 @@ log = get_logger("crash_recovery")
 # ---------------------------------------------------------------------------
 
 #: Prefix of the staged-commit temp directory created during a dispatch move.
-DISPATCH_TMP_PREFIX = "_tmp_dispatch_"
+#: Hidden (dot-prefixed) and placed beside the category folders, never inside
+#: one: a category folder is what a Plex library section scans, and Plex's
+#: folder watcher indexed the old in-category stage as a film or a show,
+#: keeping a dead « Tmp Dispatch <title> » item after the rename (row 131).
+DISPATCH_TMP_PREFIX = ".tmp_dispatch_"
+#: Prefix of the stage before row 131, ``<category>/_tmp_dispatch_<name>``: a
+#: crash under older code can still leave one, so the sweep keeps removing it.
+LEGACY_DISPATCH_TMP_PREFIX = "_tmp_dispatch_"
 #: Prefix of the copy-stage temp directory created during ingest transfers.
 INGEST_TMP_PREFIX = ".ingest_tmp_"
 #: Name of the merge-backup snapshot directory left inside a media folder.
@@ -54,7 +62,8 @@ class RootKind(Enum):
     """How a :class:`SweepRoot` is walked to locate its orphan artifacts."""
 
     #: ``<root>/<category>/<media>`` — storage disks and the staging root.
-    #: Sweeps ``_tmp_dispatch_*`` media dirs and their ``.merge_backup/`` subdirs.
+    #: Sweeps ``.tmp_dispatch_*`` dirs beside the categories, legacy
+    #: ``_tmp_dispatch_*`` media dirs and the ``.merge_backup/`` subdirs.
     MEDIA_TREE = "media_tree"
     #: ``<root>/<tmp>`` — an ingest directory. Sweeps ``.ingest_tmp_*`` dirs.
     INGEST_DIR = "ingest_dir"
@@ -107,11 +116,30 @@ class SweepRoot:
 #: The declarative artifact table — marker prefix/name, root kind, and shape for
 #: every orphan the sweep recognises. This is the ONE place markers live.
 ARTIFACT_TABLE: tuple[OrphanArtifact, ...] = (
-    OrphanArtifact(DISPATCH_TMP_PREFIX, RootKind.MEDIA_TREE, Shape.MEDIA_DIR),
+    OrphanArtifact(DISPATCH_TMP_PREFIX, RootKind.MEDIA_TREE, Shape.TOP_LEVEL_DIR),
+    OrphanArtifact(LEGACY_DISPATCH_TMP_PREFIX, RootKind.MEDIA_TREE, Shape.MEDIA_DIR),
     OrphanArtifact(MERGE_BACKUP_NAME, RootKind.MEDIA_TREE, Shape.MEDIA_SUBDIR),
     OrphanArtifact(INGEST_TMP_PREFIX, RootKind.INGEST_DIR, Shape.TOP_LEVEL_DIR),
     OrphanArtifact("", RootKind.LOCKOUT_FILE, Shape.STALE_FILE),
 )
+
+
+def dispatch_tmp_dir(dest: Path) -> Path:
+    """Return the staging directory a dispatch move writes before its rename.
+
+    The stage is ``<disk>/.tmp_dispatch_<name>`` for a destination
+    ``<disk>/<category>/<name>``: beside the category folders, so outside every
+    library section rooted at a category, and hidden, so ignored by a scanner
+    rooted higher. It stays on the destination's volume, keeping the final
+    ``os.rename`` atomic.
+
+    Args:
+        dest: The final media folder, ``<disk>/<category>/<name>``.
+
+    Returns:
+        The staging directory path (not created).
+    """
+    return dest.parent.parent / f"{DISPATCH_TMP_PREFIX}{dest.name}"
 
 
 def sweep_orphans(
@@ -215,8 +243,13 @@ def _sweep_media_tree(root: SweepRoot, rules: Sequence[OrphanArtifact], *, dry_r
         return 0
 
     count = 0
+    top_level = tuple(r for r in rules if r.shape is Shape.TOP_LEVEL_DIR)
     for category in categories:
         if not category.is_dir():
+            continue
+        if any(category.name.startswith(r.marker) for r in top_level):
+            # A dispatch stage beside the categories: removed whole, never walked as a category.
+            count += _remove_dir(category, root, dry_run=dry_run, kind="tmp_dispatch")
             continue
         try:
             media_dirs = list(category.iterdir())
@@ -302,6 +335,7 @@ __all__ = [
     "ARTIFACT_TABLE",
     "DISPATCH_TMP_PREFIX",
     "INGEST_TMP_PREFIX",
+    "LEGACY_DISPATCH_TMP_PREFIX",
     "LOCKOUT_STALE_AGE_S",
     "MERGE_BACKUP_NAME",
     "DryRunPolicy",
@@ -309,5 +343,6 @@ __all__ = [
     "RootKind",
     "Shape",
     "SweepRoot",
+    "dispatch_tmp_dir",
     "sweep_orphans",
 ]

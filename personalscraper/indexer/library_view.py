@@ -199,6 +199,29 @@ class IndexItem:
 
 
 @dataclass(frozen=True)
+class PipelineStepRecord:
+    """What one step of a settled run recorded in ``steps_json``: its outcome and its counts.
+
+    Attributes:
+        name: The step.
+        status: How it ended (``success``, ``error``…), ``None`` when the entry names none.
+        success_count: What it did, ``None`` when the entry does not hold it.
+        skip_count: What it skipped, likewise.
+        error_count: What failed, likewise.
+        unmatched_count: What the scraper could not match, likewise.
+        counts: Its own tally keyed by what it counted, ``None`` when it holds none.
+    """
+
+    name: str
+    status: str | None = None
+    success_count: int | None = None
+    skip_count: int | None = None
+    error_count: int | None = None
+    unmatched_count: int | None = None
+    counts: dict[str, int] | None = None
+
+
+@dataclass(frozen=True)
 class PipelineRunRecord:
     """One settled pipeline run, as ``pipeline_run`` holds it.
 
@@ -208,7 +231,7 @@ class PipelineRunRecord:
         started_at: When it started, epoch seconds.
         ended_at: When it ended, epoch seconds.
         outcome: How it ended (``success``, ``error``, ``killed``…).
-        step_names: The steps it recorded, in the order it ran them.
+        steps: The steps it recorded, in the order it ran them.
     """
 
     run_uid: str
@@ -216,17 +239,57 @@ class PipelineRunRecord:
     started_at: float
     ended_at: float
     outcome: str
-    step_names: tuple[str, ...]
+    steps: tuple[PipelineStepRecord, ...]
 
 
-def _step_names(steps_json: str | None) -> tuple[str, ...]:
-    """The step names of a ``steps_json`` array; a malformed one names none.
+def _count(value: object) -> int | None:
+    """A count of a ``steps_json`` entry; anything but an integer is no count.
+
+    Args:
+        value: The entry's value.
+
+    Returns:
+        The integer; ``None`` for a missing or malformed one.
+    """
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _step_record(entry: dict[str, object], name: str) -> PipelineStepRecord:
+    """One ``steps_json`` entry as a record; a malformed value is read as absent.
+
+    Args:
+        entry: The entry.
+        name: Its step's name, already read.
+
+    Returns:
+        The record.
+    """
+    status = entry.get("status")
+    raw_counts = entry.get("counts")
+    counts = (
+        {key: value for key, value in raw_counts.items() if isinstance(key, str) and _count(value) is not None}
+        if isinstance(raw_counts, dict)
+        else None
+    )
+    return PipelineStepRecord(
+        name=name,
+        status=status if isinstance(status, str) else None,
+        success_count=_count(entry.get("success_count")),
+        skip_count=_count(entry.get("skip_count")),
+        error_count=_count(entry.get("error_count")),
+        unmatched_count=_count(entry.get("unmatched_count")),
+        counts=counts or None,
+    )
+
+
+def _step_records(steps_json: str | None) -> tuple[PipelineStepRecord, ...]:
+    """The steps of a ``steps_json`` array; a malformed one records none, an entry with no name is skipped.
 
     Args:
         steps_json: The column, ``None`` for a run that recorded no step.
 
     Returns:
-        The names, in order.
+        The records, in order.
     """
     if not steps_json:
         return ()
@@ -236,7 +299,11 @@ def _step_names(steps_json: str | None) -> tuple[str, ...]:
         return ()
     if not isinstance(steps, list):
         return ()
-    return tuple(step["name"] for step in steps if isinstance(step, dict) and isinstance(step.get("name"), str))
+    return tuple(
+        _step_record(step, step["name"])
+        for step in steps
+        if isinstance(step, dict) and isinstance(step.get("name"), str)
+    )
 
 
 @dataclass(frozen=True)
@@ -793,7 +860,7 @@ class LibraryReader:
             started_at=float(row["started_at"]),
             ended_at=float(row["ended_at"]),
             outcome=str(row["outcome"]),
-            step_names=_step_names(row["steps_json"]),
+            steps=_step_records(row["steps_json"]),
         )
 
 

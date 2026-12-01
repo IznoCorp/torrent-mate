@@ -2234,10 +2234,17 @@
       },
       "Pipeline": {
         "additionalProperties": false,
-        "description": "``readPipeline``'s answer (the contract's ``Pipeline``).\n\nAttributes:\n    steps: The nine engine steps.\n    last: The newest settled run.\n    watcher_enabled: Whether the automatic trigger is on.\n    watcher_down: Whether it is on while no supervisor holds a live lease.\n    state: What the pipeline does right now, over every lane.",
+        "description": "``readPipeline``'s answer (the contract's ``Pipeline``).\n\nAttributes:\n    steps: The nine engine steps.\n    last: The newest settled run; ``None`` before any.\n    watcher_enabled: Whether the automatic trigger is on.\n    watcher_down: Whether it is on while no supervisor holds a live lease.\n    state: What the pipeline does right now, over every lane.",
         "properties": {
           "last": {
-            "$ref": "#/components/schemas/PipelineRunSummary"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PipelineRunSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "state": {
             "anyOf": [
@@ -2296,9 +2303,23 @@
       },
       "PipelineFact": {
         "additionalProperties": false,
-        "description": "What one step of the last run reports (the contract's ``PipelineFact``): its name alone.\n\nThe contract's pre-formatted ``result`` and ``secondaryLine`` are not sent (D-L08-5), nor\n``blockedCount``, which ``pipeline_run`` does not hold.\n\nAttributes:\n    name: The step this fact reports on.\n    result: Never sent.\n    secondary_line: Never sent.\n    blocked_count: Never sent.",
+        "description": "What one step of the last run recorded (the contract's ``PipelineFact``): its outcome and counts.\n\nFacts, not copy (D-L08-5): the interface composes the step's line from them.\n\nAttributes:\n    name: The step's code.\n    status: How it ended, as the run recorded it (``success``, ``error``\u2026).\n    success_count: What it did.\n    skip_count: What it skipped.\n    error_count: What failed.\n    unmatched_count: What the scraper could not match.\n    counts: Its own tally, keyed by what it counted.",
         "properties": {
-          "blockedCount": {
+          "counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counts"
+          },
+          "errorCount": {
             "anyOf": [
               {
                 "type": "integer"
@@ -2307,24 +2328,24 @@
                 "type": "null"
               }
             ],
-            "title": "Blockedcount"
+            "title": "Errorcount"
           },
           "name": {
             "title": "Name",
             "type": "string"
           },
-          "result": {
+          "skipCount": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Result"
+            "title": "Skipcount"
           },
-          "secondaryLine": {
+          "status": {
             "anyOf": [
               {
                 "type": "string"
@@ -2333,7 +2354,29 @@
                 "type": "null"
               }
             ],
-            "title": "Secondaryline"
+            "title": "Status"
+          },
+          "successCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Successcount"
+          },
+          "unmatchedCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unmatchedcount"
           }
         },
         "required": [
@@ -2344,11 +2387,11 @@
       },
       "PipelineRunSummary": {
         "additionalProperties": false,
-        "description": "The newest settled pipeline run (the contract's ``PipelineRunSummary``).\n\nIts slots are facts, not copy: ``when`` the start as ISO-8601 UTC, ``duration`` its seconds. Before\nany run every slot is empty (the contract makes ``last`` required; row 106 makes it nullable).\n\nAttributes:\n    uid: The run's uid.\n    when: When it started, ISO-8601.\n    duration: How long it lasted, in seconds.\n    trigger: What started it.\n    outcome: How it ended.\n    facts: One per step it recorded.",
+        "description": "The newest settled pipeline run (the contract's ``PipelineRunSummary``), as facts (D-L08-5).\n\nAttributes:\n    uid: The run's uid.\n    when: When it started, epoch seconds.\n    duration: How long it lasted, in seconds.\n    trigger: What started it, as a token.\n    outcome: How it ended, as a code.\n    facts: One per step it recorded.",
         "properties": {
           "duration": {
             "title": "Duration",
-            "type": "string"
+            "type": "number"
           },
           "facts": {
             "items": {
@@ -2371,7 +2414,7 @@
           },
           "when": {
             "title": "When",
-            "type": "string"
+            "type": "number"
           }
         },
         "required": [
@@ -2409,25 +2452,15 @@
       },
       "PipelineStep": {
         "additionalProperties": false,
-        "description": "One step of the pipeline (the contract's ``PipelineStep``).\n\nAttributes:\n    name: The step's identifier.\n    label: Its name, from the backend's ``pipeline`` catalogue (the contract still asks for words here).\n    description: What it does, from the same catalogue.",
+        "description": "One step of the pipeline (the contract's ``PipelineStep``): its code, which the interface words.\n\nAttributes:\n    name: The step's code.",
         "properties": {
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
           "name": {
             "title": "Name",
             "type": "string"
           }
         },
         "required": [
-          "name",
-          "label",
-          "description"
+          "name"
         ],
         "title": "PipelineStep",
         "type": "object"
@@ -2556,7 +2589,7 @@
       },
       "QueueCardModel": {
         "additionalProperties": false,
-        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``.\n    without_poster: True: no poster is known.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None``.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    closure: The tunnel's closure, until the reader saw it.",
+        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True: no poster is known.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None``.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    closure: The tunnel's closure, until the reader saw it.",
         "properties": {
           "absorbedBy": {
             "anyOf": [
@@ -2669,10 +2702,14 @@
           "kind": {
             "enum": [
               "movie",
-              "show"
+              "show",
+              null
             ],
             "title": "Kind",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "ladder": {
             "anyOf": [
@@ -2687,6 +2724,17 @@
               }
             ],
             "title": "Ladder"
+          },
+          "mediaId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mediaid"
           },
           "plexMatch": {
             "anyOf": [
@@ -2797,6 +2845,7 @@
         "required": [
           "journeyId",
           "acquisitionId",
+          "mediaId",
           "title",
           "kind",
           "ids",
@@ -3108,10 +3157,14 @@
       },
       "ReclassifiedModel": {
         "additionalProperties": false,
-        "description": "``reclassifyStagedMedia``'s answer.\n\nAttributes:\n    ok: True.\n    destination: Where it was filed.",
+        "description": "``reclassifyStagedMedia``'s answer.\n\nAttributes:\n    ok: True.\n    destination: Where it was filed.\n    media_id: The medium's ``mediaId`` where it was filed: the address ``restoreReclassifiedMedia``\n        takes, which the client cannot compose (the id hashes the folder's path).",
         "properties": {
           "destination": {
             "title": "Destination",
+            "type": "string"
+          },
+          "mediaId": {
+            "title": "Mediaid",
             "type": "string"
           },
           "ok": {
@@ -3121,7 +3174,8 @@
         },
         "required": [
           "ok",
-          "destination"
+          "destination",
+          "mediaId"
         ],
         "title": "ReclassifiedModel",
         "type": "object"
@@ -10120,7 +10174,7 @@
     },
     "/pipeline/status": {
       "get": {
-        "description": "The pipeline: its state over every lane, its automatic trigger, its steps and its last run.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The pipeline; the steps' words come from the backend's ``pipeline`` catalogue.\n\nRaises:\n    AppForbidden: ``right.missing`` (``system.view``).\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "description": "The pipeline: its state over every lane, its automatic trigger, its steps and its last run.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The pipeline; its steps by their codes, its last run as facts, which the interface words.\n\nRaises:\n    AppForbidden: ``right.missing`` (``system.view``).\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
         "operationId": "readPipeline",
         "responses": {
           "200": {
@@ -11602,7 +11656,7 @@
         "summary": "Restore Reclassified Media"
       },
       "post": {
-        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a queued or blocked tunnel\n        carries it, or ``library.locked`` while that tunnel runs.",
+        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed, and the medium's ``mediaId`` there: its restore's address.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a queued or blocked tunnel\n        carries it, or ``library.locked`` while that tunnel runs.",
         "operationId": "reclassifyStagedMedia",
         "parameters": [
           {

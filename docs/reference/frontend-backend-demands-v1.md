@@ -31,9 +31,9 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
-| fields carried pre-formatted | 15 |
+| fields carried pre-formatted | 11 |
 | v1 serves and the interface does not declare | 0 |
-| served, a value v1 cannot give yet | 4 |
+| served, a value v1 cannot give yet | 3 |
 
 ---
 
@@ -118,10 +118,6 @@ interface format it.
 | `PipelineExecution` | `cause` |
 | `PipelineExecution` | `result` |
 | `PipelineExecution` | `when` |
-| `PipelineFact` | `result` |
-| `PipelineFact` | `secondaryLine` |
-| `PipelineRunSummary` | `duration` |
-| `PipelineRunSummary` | `when` |
 | `QueueCard` | `secondaryLine` |
 
 ## 4. Operations v1 serves and the interface does not declare
@@ -139,6 +135,5 @@ documents declare these fields, so no diff sees them; only the value differs.
 | operation | field | what v1 serves | why |
 | --- | --- | --- | --- |
 | `GET /api/v1/staging/media` (`readStaging`) | `QueueCard.acquisitionId` | `null` for a staged folder no tunnel carries yet, even when an acquisition asked for it | the staging's folders carry no wanted row: the link from a torrent to its acquisition is row 100 |
-| `GET /api/v1/staging/media` (`readStaging`) | `QueueCard.kind` | `show` for a card whose kind nothing says (a folder of the ingest's or the `other` directory with no acquisition behind it), logged `http_v1.cards.kind_unknown` | `kind` is required and is `movie` or `show`: the contract has no member for an unknown kind (row 106) |
 | `GET /api/v1/staging/media` (`readStaging`) | `QueueCard.poster`, `QueueCard.withoutPoster` | `null` and `true` on every card | the card read model knows no poster |
 | `POST /api/v1/staging/media/{mediaId}/continue` (`continueStagedMedia`) | request `choice` | every outcome resumes the tunnel; a picked title is logged `http_v1.staging.choice_not_applied`, not applied | no verb applies a picked title to a staged medium yet |

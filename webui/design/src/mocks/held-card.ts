@@ -21,9 +21,10 @@ import { acquisitionKey } from "../lib/arrival-slots.ts";
 type QueueCard = components["schemas"]["QueueCard"];
 
 /** A card as the layer holds it: the served card, its journey and acquisition keys not yet given, the seed's copy kept. */
-export type HeldCard = Omit<QueueCard, "journeyId" | "acquisitionId"> & {
+export type HeldCard = Omit<QueueCard, "journeyId" | "acquisitionId" | "mediaId"> & {
   journeyId?: string | null;
   acquisitionId?: string | null;
+  mediaId?: string | null;
   /** The seed's five positions, from which the layer lays the ladder — never served. */
   strip?: (number | string)[];
   /** The seed's chip — the fixture's words, never served. */
@@ -125,8 +126,9 @@ function tunnelled(card: HeldCard): boolean {
 }
 
 /**
- * One card as the wire carries it: its journey key given once a tunnel carries it, its acquisition
- * named (null on a direct add), its cover named by the covering acquisition, the copy dropped.
+ * One card as the wire carries it: its journey key and its staged medium given once a tunnel carries
+ * it, its acquisition named (null on a direct add), its cover named by the covering acquisition, the
+ * copy dropped.
  *
  * @param card The card the layer holds.
  * @returns The served card.
@@ -140,6 +142,10 @@ export function onTheWire(card: HeldCard): QueueCard {
     journeyId: tunnelled(card) ? journeyIdOf(card.closure != null ? closedKey(key) : key) : null,
     // A folder dropped in the staging area by hand was asked for by no acquisition (contract).
     acquisitionId: card.droppedByHand === true ? null : acquisitionIdOf(key),
+    // THE STAGED MEDIUM, once a tunnel carries the card: the layer's staging routes are addressed by
+    // the folder's title, so that is the id it serves. The interface reads it off the card and never
+    // composes it — a server's is the folder's own opaque id (row 106).
+    mediaId: tunnelled(card) ? card.title : null,
     ...(cover == null ? {} : { absorbedBy: acquisitionIdOf(cover) }),
   };
 }

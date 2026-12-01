@@ -23,7 +23,7 @@ import { causeOf, orderTodo } from "./todo-order";
 import { TODO_SEARCH_KEY, TodoPills, todoFilterInForce, todoSortInForce } from "./todo-pills";
 import { useResumedMessage } from "./resumed";
 import { Disclosure } from "../../ui/disclosure";
-import { useAcquisitionQueue, useStaging } from "../../lib/queue";
+import { STAGED_MEDIUM, carriedMedium, useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { type QueueCard } from "../../lib/engine-queue";
 import { useUiState } from "../../lib/store-access";
 import { body, emptyNote, foldedCards, section as sectionClass } from "../../ui/variants";
@@ -76,6 +76,9 @@ export function TodoTab(): ReactElement {
   const setAside = queue ? setAsideCards(queue) : [];
   const filter = todoFilterInForce(state);
   const drawn = orderTodo(blocked, filter, todoSortInForce(state), String(state[TODO_SEARCH_KEY] ?? ""));
+  // AN ACT ON THE CARD'S FOLDER CARRIES THE CARD'S OWN STAGED MEDIUM beside its verb (row 106): two
+  // cards share a title, and a verb re-finding its card by title could reach the other's folder.
+  const onFolder = (card: QueueCard) => ({ [`data-${STAGED_MEDIUM}`]: carriedMedium(card.mediaId) });
   // EACH CARD OFFERS WHAT UNBLOCKS IT, by its cause — never by a section.
   const feet = (card: QueueCard) => {
     const cause = causeOf(card);
@@ -84,7 +87,7 @@ export function TodoTab(): ReactElement {
     if (cause === "step")
       return offeredFeet([
         { label: t("screens.acquisition.todoRequeueFoot"), attributes: { "data-journey-requeue": card.title } },
-        { label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title } },
+        { label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } },
       ], card, rights);
     // NOTHING FOUND, NOTHING TO CONFIRM: « Corriger » looks the item up again, « Revérifier »
     // runs the Plex check again, and « Abandonner » is the way out when Plex never shows it.
@@ -104,7 +107,7 @@ export function TodoTab(): ReactElement {
     // (DECIDED 2), never a « × » on the card.
     if (cause === "closed") return closureFoot(card);
     if (cause === "resolve")
-      return offeredFeet({ label: t("screens.acquisition.blockedFoot"), attributes: { "data-resolution": card.title } },
+      return offeredFeet({ label: t("screens.acquisition.blockedFoot"), attributes: { "data-resolution": card.title, ...onFolder(card) } },
         card, rights);
     // AN EXTERNAL BLOCK'S FOOT HOLDS ITS DOOR ALONE (DECIDED 6), where its
     // cause is settled; « Abandonner » stays in its panel.
@@ -166,11 +169,11 @@ export function TodoTab(): ReactElement {
                         [
                           {
                             label: t("screens.acquisition.blockedFoot"),
-                            attributes: { "data-resolution": card.title },
+                            attributes: { "data-resolution": card.title, ...onFolder(card) },
                           },
                           {
                             label: t("screens.acquisition.deleteFoot"),
-                            attributes: { "data-staging-delete": card.title },
+                            attributes: { "data-staging-delete": card.title, ...onFolder(card) },
                           },
                         ],
                         card,

@@ -211,8 +211,9 @@ class Pipeline:
         :func:`personalscraper.dispatch.crash_recovery.sweep_orphans` over the
         union of roots:
 
-        1. Every storage disk AND the staging tree — ``_tmp_dispatch_*`` staging
-           dirs and ``.merge_backup/`` restore snapshots.
+        1. Every storage disk AND the staging tree — ``.tmp_dispatch_*`` staging
+           dirs (and their legacy ``_tmp_dispatch_*`` form) and ``.merge_backup/``
+           restore snapshots.
         2. The ingest directory — ``.ingest_tmp_*`` copy stages.
         3. The stale qBit auth-lockout file (>1 hour).
 

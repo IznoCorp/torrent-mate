@@ -51,7 +51,8 @@ function identify(result: SearchResult): void {
     void answerMatch("correct", target, { title, ids: result.ids ?? null });
     return;
   }
-  queueActions?.resolve(target, title);
+  // THE ARBITRATION'S CARD: the staged medium the card it was opened on named (row 106).
+  queueActions?.resolve(target, title, store.read().state.resolveMedium as string | null | undefined);
   redraw();
   toast?.show({ message: i18next.t("verbs.acquisition.resolved", { choice: title }) });
   toast?.show({

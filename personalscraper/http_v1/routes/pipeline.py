@@ -7,8 +7,7 @@ boundary, the kill signals every running tunnel and pipeline-lane worker (each t
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from typing import Annotated, Final
+from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
@@ -31,29 +30,38 @@ from personalscraper.http_v1.models.pipeline import (
 
 router = APIRouter()
 
-#: The run-less ``last``: the contract requires it, so before any run every slot is empty.
-_NO_RUN: Final = PipelineRunSummary(uid="", when="", duration="", trigger="", outcome="", facts=[])
 
-
-def _summary(view: PipelineView) -> PipelineRunSummary:
-    """The wire's ``last`` from the newest settled run: facts, not copy.
+def _summary(view: PipelineView) -> PipelineRunSummary | None:
+    """The wire's ``last`` from the newest settled run: facts, not copy (D-L08-5).
 
     Args:
         view: The pipeline's view; its ``last`` is the run, or ``None`` before any.
 
     Returns:
-        Its summary: the start ISO-8601 UTC, the duration in seconds, one fact per step it recorded.
+        Its summary: the start and the duration in seconds, one fact per step it recorded; ``None``
+        before any run.
     """
     run = view.last
     if run is None:
-        return _NO_RUN
+        return None
     return PipelineRunSummary(
         uid=run.run_uid,
-        when=datetime.fromtimestamp(run.started_at, tz=UTC).isoformat(),
-        duration=f"{max(0.0, run.ended_at - run.started_at):.0f}",
+        when=run.started_at,
+        duration=max(0.0, run.ended_at - run.started_at),
         trigger=run.trigger,
         outcome=run.outcome,
-        facts=[PipelineFact(name=name) for name in run.step_names],
+        facts=[
+            PipelineFact(
+                name=step.name,
+                status=step.status,
+                success_count=step.success_count,
+                skip_count=step.skip_count,
+                error_count=step.error_count,
+                unmatched_count=step.unmatched_count,
+                counts=step.counts,
+            )
+            for step in run.steps
+        ],
     )
 
 
@@ -61,7 +69,6 @@ def _summary(view: PipelineView) -> PipelineRunSummary:
     "/pipeline/status",
     operation_id="readPipeline",
     response_model=Pipeline,
-    response_model_exclude_none=True,
     status_code=200,
     responses=PROBLEM_RESPONSES,
 )
@@ -76,7 +83,7 @@ def read_pipeline(
         app_services: The application services.
 
     Returns:
-        The pipeline; the steps' words come from the backend's ``pipeline`` catalogue.
+        The pipeline; its steps by their codes, its last run as facts, which the interface words.
 
     Raises:
         AppForbidden: ``right.missing`` (``system.view``).
@@ -84,7 +91,7 @@ def read_pipeline(
     """
     view = app_services.tunnels.levers.read(signed_in)
     return Pipeline(
-        steps=[PipelineStep(name=step.name, label=step.label, description=step.description) for step in view.steps],
+        steps=[PipelineStep(name=name) for name in view.steps],
         last=_summary(view),
         watcher_enabled=view.watcher_enabled,
         watcher_down=view.watcher_down,

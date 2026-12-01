@@ -16,10 +16,13 @@ const verbs = new Map<string, (value: string) => void>();
 const invalidated: unknown[] = [];
 const HELD_ANSWER = Symbol.for("test-held");
 const sends: unknown[] = [];
+// Every write's method and address, in the order sent.
+const addressed: string[] = [];
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
-  send: async () => {
+  send: async (method: string, path: string) => {
+    addressed.push(`${method} ${path}`);
     const next = sends.shift();
     if (next instanceof Error || (typeof next === "object" && next !== null && "status" in next)) throw next;
     return next;
@@ -42,6 +45,8 @@ vi.mock("../../ui/panel/contract", () => ({ registerProducer: () => undefined })
 await import("./not-media-verb");
 
 const REFUSED = { status: 403, title: "no", code: "auth.forbidden" };
+// The filing's answer: the medium's id where it was filed, which no folder name composes (row 106).
+const FILED = { ok: true, destination: "Docs", mediaId: "5f1e0c3a9b2d4e67" };
 
 /** Files one folder as the tap does and lets the detached promise settle. */
 async function reclassify(): Promise<void> {
@@ -58,7 +63,7 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
  * @param ended How the undo's own write ends.
  */
 async function undo(ended: unknown): Promise<void> {
-  sends.push({ destination: "Docs" }, ended);
+  sends.push(FILED, ended);
   await reclassify();
   invalidated.length = 0;
   shown.pop()?.undo?.();
@@ -70,6 +75,7 @@ describe("« ce n'est pas un média »", () => {
     shown.length = 0;
     invalidated.length = 0;
     sends.length = 0;
+    addressed.length = 0;
   });
 
   it("says a held filing is held and offers no undo", async () => {
@@ -122,5 +128,24 @@ describe("« ce n'est pas un média »", () => {
     await undo({});
     expect(shown).toEqual([]);
     expect(invalidated).toHaveLength(2);
+  });
+
+  it("undoes the filing at the address its answer named, never the folder's old one", async () => {
+    await undo({});
+    expect(addressed).toEqual([
+      "POST /api/v1/staging/media/Folder/reclassify",
+      `DELETE /api/v1/staging/media/${FILED.mediaId}/reclassify`,
+    ]);
+  });
+
+  it("sends no undo when the filing named no medium, and says it failed", async () => {
+    sends.push({ ok: true, destination: "Docs" });
+    await reclassify();
+    invalidated.length = 0;
+    shown.pop()?.undo?.();
+    await settle();
+    expect(addressed).toEqual(["POST /api/v1/staging/media/Folder/reclassify"]);
+    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("verbs.acquisition.failed")]);
+    expect(invalidated).toEqual([]);
   });
 });

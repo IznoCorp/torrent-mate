@@ -353,7 +353,7 @@ def reclassify_staged_media(
         app_services: The application services.
 
     Returns:
-        Where it was filed.
+        Where it was filed, and the medium's ``mediaId`` there: its restore's address.
 
     Raises:
         AppNotFound: ``media.not_found``.
@@ -363,7 +363,7 @@ def reclassify_staged_media(
     """
     with _answered():
         reclassified = app_services.tunnels.staged.reclassify(signed_in, media_id, ask.destination)
-    return ReclassifiedModel(ok=True, destination=reclassified.destination)
+    return ReclassifiedModel(ok=True, destination=reclassified.destination, media_id=reclassified.media_id)
 
 
 @router.delete(

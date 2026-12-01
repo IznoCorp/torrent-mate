@@ -273,6 +273,103 @@ describe("the pipeline carries no label map (K4b-G9)", () => {
   });
 });
 
+describe("a card names its staged medium, its kind when known (row 106)", () => {
+  // THE STAGING VERBS ARE ADDRESSED BY THE CARD'S OWN ID: a server's is the folder's, opaque, and a
+  // title names nothing it knows. Null exactly where no staged folder backs the card.
+  it("serves a mediaId on the cards a tunnel carries, null on the others", () => {
+    const staged: string[] = [];
+    for (const world of WORLDS) {
+      for (const card of everyCard(world)) {
+        expect(card, card.title).toHaveProperty("mediaId");
+        if (card.journeyId === null) {
+          expect(card.mediaId, card.title).toBeNull();
+          continue;
+        }
+        expect(typeof card.mediaId, card.title).toBe("string");
+        staged.push(card.mediaId);
+      }
+    }
+    expect(staged.length).toBeGreaterThan(0);
+  });
+
+  // NON-VACUOUS: the copies read answers any id, so the served id is held against verbs that find the
+  // folder by it — the deletion takes the card out, the same verb on another id takes nothing.
+  it("addresses the card's own folder by its served mediaId, and no folder by another id", () => {
+    for (const world of WORLDS) {
+      const { stuck } = call("GET", "/staging/media", world).payload;
+      expect((stuck as Card[]).length, JSON.stringify(world)).toBeGreaterThan(0);
+      for (const card of stuck as Card[]) {
+        resetMockState();
+        const elsewhere = call("DELETE", `/staging/media/${encodeURIComponent(`${card.mediaId}-elsewhere`)}`, world);
+        expect(elsewhere.payload.ok, card.title).toBe(false);
+        const deleted = call("DELETE", `/staging/media/${encodeURIComponent(card.mediaId)}`, world);
+        expect(deleted.payload.ok, card.title).toBe(true);
+        const left = call("GET", "/staging/media", world).payload.stuck as Card[];
+        expect(left.map((one) => one.mediaId), card.title).not.toContain(card.mediaId);
+      }
+    }
+  });
+
+  it("answers a reclassification with the id its restore is addressed by, not the folder's old one", () => {
+    const [card] = call("GET", "/staging/media").payload.stuck as Card[];
+    const [{ name: destination }] = call("GET", "/staging/destinations").payload;
+    const filed = call("POST", `/staging/media/${encodeURIComponent(card.mediaId)}/reclassify`, {}, { destination });
+    expect(filed.payload).toMatchObject({ ok: true, destination });
+    expect(typeof filed.payload.mediaId).toBe("string");
+    expect(filed.payload.mediaId).not.toBe(card.mediaId);
+    expect(call("DELETE", `/staging/media/${encodeURIComponent(card.mediaId)}/reclassify`).payload.ok).toBe(false);
+    expect(call("DELETE", `/staging/media/${encodeURIComponent(filed.payload.mediaId)}/reclassify`).payload.ok).toBe(true);
+    const back = call("GET", "/staging/media").payload.stuck as Card[];
+    expect(back.map((one) => one.mediaId)).toContain(card.mediaId);
+  });
+
+  it("declares mediaId required and nullable, and a kind nothing says as null", () => {
+    expect(SCHEMAS.QueueCard.required).toContain("mediaId");
+    expect(SCHEMAS.QueueCard.properties.mediaId.type).toEqual(["string", "null"]);
+    expect(SCHEMAS.QueueCard.properties.kind.type).toEqual(["string", "null"]);
+    expect(SCHEMAS.QueueCard.properties.kind.enum).toEqual(["movie", "show", null]);
+  });
+});
+
+describe("the pipeline serves facts, not copy (row 106, D-L08-5)", () => {
+  it("names each step by its code alone, and declares no words for it", () => {
+    const { steps } = call("GET", "/pipeline/status").payload;
+    expect(steps.length).toBeGreaterThan(0);
+    for (const step of steps) expect(Object.keys(step)).toEqual(["name"]);
+    expect(Object.keys(SCHEMAS.PipelineStep.properties)).toEqual(["name"]);
+  });
+
+  it("answers the last run's start and duration in seconds, each step's outcome and counts", () => {
+    const { last } = call("GET", "/pipeline/status").payload;
+    expect(typeof last.when).toBe("number");
+    expect(typeof last.duration).toBe("number");
+    for (const fact of last.facts) {
+      expect(fact).not.toHaveProperty("result");
+      expect(fact).not.toHaveProperty("secondaryLine");
+    }
+    expect(last.facts.some((fact: Record<string, unknown>) => typeof fact.status === "string")).toBe(true);
+  });
+
+  it("answers last null on a fresh install, where the history holds no run", async () => {
+    const { mockDials } = await import("./state");
+    mockDials.setHistoryEmpty(true);
+    expect(call("GET", "/pipeline/status").payload.last).toBeNull();
+    mockDials.setHistoryEmpty(false);
+    expect(call("GET", "/pipeline/status").payload.last).not.toBeNull();
+  });
+
+  it("declares last nullable — no run yet is null, never an empty placeholder", () => {
+    expect(SCHEMAS.Pipeline.properties.last.oneOf).toEqual([
+      { $ref: "#/components/schemas/PipelineRunSummary" },
+      { type: "null" },
+    ]);
+    expect(SCHEMAS.PipelineRunSummary.properties.when.type).toBe("number");
+    expect(SCHEMAS.PipelineRunSummary.properties.duration.type).toBe("number");
+    expect(SCHEMAS.PipelineFact.properties).not.toHaveProperty("result");
+    expect(SCHEMAS.PipelineFact.properties).not.toHaveProperty("secondaryLine");
+  });
+});
+
 describe("« Marquer comme vu » is the account's own write (K4b-G11)", () => {
   /**
    * An account holding exactly the rights named.
