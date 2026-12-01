@@ -250,11 +250,12 @@ class TestStagingCommitContract:
     """Two-phase staging→commit pattern — DESIGN pipeline-internals.md §Staging→commit."""
 
     def test_move_new_writes_to_tmp_then_atomic_rename(self, tmp_path: Path) -> None:
-        """Rsync to ``_tmp_dispatch_{name}``, then atomic ``os.rename``.
+        """Rsync to ``.tmp_dispatch_{name}``, then atomic ``os.rename``.
 
         Design: docs/production/pipeline-internals.md#stagingcommit-pattern
-        Contract: ``_move_new`` rsyncs the source into a temporary directory
-        ``_tmp_dispatch_{name}`` alongside the destination parent, then
+        Contract: ``_move_new`` rsyncs the source into a hidden temporary
+        directory ``.tmp_dispatch_{name}`` beside the category folder (outside
+        any library section rooted at it, row 131), then
         atomically renames it to the destination. After a successful call,
         the destination exists with the source's content, the source is
         consumed, and the tmp staging directory is gone.
@@ -287,14 +288,14 @@ class TestStagingCommitContract:
         assert dest.exists()
         assert (dest / "movie.mkv").read_bytes() == b"payload"
         assert not source.exists()
-        assert not dest_parent.joinpath("_tmp_dispatch_Movie (2024)").exists()
+        assert not dest_parent.parent.joinpath(".tmp_dispatch_Movie (2024)").exists()
 
     def test_move_new_cleans_orphan_tmp_from_previous_crash(self, tmp_path: Path) -> None:
-        """Leftover ``_tmp_dispatch_*`` from a previous crash is cleaned first.
+        """Leftover ``.tmp_dispatch_*`` from a previous crash is cleaned first.
 
         Design: docs/production/pipeline-internals.md#stagingcommit-pattern
         Contract: When ``_move_new`` finds an existing
-        ``_tmp_dispatch_{name}`` directory before starting the transfer,
+        ``.tmp_dispatch_{name}`` directory before starting the transfer,
         it removes it first (crash residue), then proceeds with the fresh
         rsync. This guarantees that a partial transfer from a previous
         failed run cannot contaminate the current dispatch.
@@ -309,7 +310,7 @@ class TestStagingCommitContract:
         dest = dest_parent / "Movie (2024)"
 
         # Simulate a crash leftover: a stale tmp dir with stale content.
-        orphan = dest_parent / "_tmp_dispatch_Movie (2024)"
+        orphan = dest_parent.parent / ".tmp_dispatch_Movie (2024)"
         orphan.mkdir()
         (orphan / "stale.partial").write_bytes(b"corrupt")
 
@@ -353,7 +354,7 @@ class TestStagingCommitContract:
         assert source.exists(), "source must be preserved on rsync failure"
         assert (source / "movie.mkv").read_bytes() == b"unchanged"
         assert not dest.exists()
-        tmp = dest_parent / "_tmp_dispatch_Movie (2024)"
+        tmp = dest_parent.parent / ".tmp_dispatch_Movie (2024)"
         assert not tmp.exists(), "tmp must be cleaned after rsync failure"
 
 

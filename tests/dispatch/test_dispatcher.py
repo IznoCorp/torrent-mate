@@ -47,6 +47,7 @@ import pytest
 
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import EventBus
+from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.verify.verifier import VerifyResult
@@ -574,7 +575,7 @@ class TestMoveNew:
         (source / "file.mkv").write_bytes(b"\x00" * 1024)
 
         # Mock rsync to create the tmp dir (staging→commit pattern)
-        tmp_dir = dest.parent / f"_tmp_dispatch_{dest.name}"
+        tmp_dir = dispatch_tmp_dir(dest)
 
         def mock_rsync(src, dst, **kwargs):
             dst.mkdir(parents=True, exist_ok=True)
@@ -637,7 +638,7 @@ class TestMoveNew:
         mock_settings: MagicMock,
         tmp_path: Path,
     ) -> None:
-        """Existing orphan _tmp_dispatch_* is cleaned before new attempt."""
+        """Existing orphan .tmp_dispatch_* stage is cleaned before new attempt."""
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
 
@@ -647,7 +648,7 @@ class TestMoveNew:
         (source / "file.mkv").write_bytes(b"\x00" * 1024)
 
         # Create orphan tmp dir
-        tmp_dir = dest.parent / f"_tmp_dispatch_{dest.name}"
+        tmp_dir = dispatch_tmp_dir(dest)
         tmp_dir.mkdir(parents=True)
         (tmp_dir / "partial.mkv").write_bytes(b"\x00" * 512)
 
@@ -660,6 +661,47 @@ class TestMoveNew:
 
         assert result is True
         assert not tmp_dir.exists()
+
+    def test_move_new_stages_outside_the_library_section(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """The staging folder is hidden and sits outside the category folder.
+
+        Regression (row 131): the stage used to be ``<category>/_tmp_dispatch_<name>``,
+        inside the folder a Plex section scans; Plex's folder watcher indexed it
+        while rsync wrote, and kept a dead « Tmp Dispatch <title> » item after
+        the rename. The stage must be neither under the category folder nor a
+        visible name.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        source = tmp_path / "source"
+        category = tmp_path / "disk" / "movies"
+        dest = category / "Movie (2024)"
+        source.mkdir()
+        (source / "file.mkv").write_bytes(b"\x00" * 1024)
+        staged: list[Path] = []
+
+        def mock_rsync(src, dst, **kwargs):
+            staged.append(dst)
+            dst.mkdir(parents=True, exist_ok=True)
+            return True
+
+        with patch.object(d, "_rsync", side_effect=mock_rsync), patch.object(d, "_verify_transfer", return_value=True):
+            result = d._move_new(source, dest)
+
+        assert result is True
+        assert len(staged) == 1
+        stage = staged[0]
+        assert category not in stage.parents, f"stage {stage} sits inside the scanned category folder"
+        assert stage.name.startswith("."), f"stage {stage} is not a hidden name"
+        assert stage.parent == category.parent, "stage must stay on the same volume as the destination"
+        assert not stage.exists()
+        assert dest.exists()
 
 
 # ---------------------------------------------------------------------------

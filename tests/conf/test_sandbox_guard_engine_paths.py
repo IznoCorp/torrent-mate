@@ -92,7 +92,7 @@ def test_assert_all_within_sandbox_judges_every_path(
 
 def _orphans(tmp_path: Path) -> tuple[Path, Path]:
     """Create a ``_tmp_dispatch_`` media orphan and an ``.ingest_tmp_`` orphan outside every root."""
-    media_orphan = tmp_path / "prod-media" / "movies" / f"{DISPATCH_TMP_PREFIX}Film (2024)"
+    media_orphan = tmp_path / "prod-media" / f"{DISPATCH_TMP_PREFIX}Film (2024)"
     media_orphan.mkdir(parents=True)
     (media_orphan / "partial.mkv").write_bytes(b"x")
     ingest_orphan = tmp_path / "prod-ingest" / f"{INGEST_TMP_PREFIX}Film"
@@ -137,7 +137,7 @@ def test_sweep_orphans_cleans_inside_preprod_under_staging(
     preprod: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A root inside a marked, mounted preprod root is swept as usual."""
-    orphan = preprod.disk / "movies" / f"{DISPATCH_TMP_PREFIX}Film (2024)"
+    orphan = preprod.disk / f"{DISPATCH_TMP_PREFIX}Film (2024)"
     orphan.mkdir(parents=True)
     _staging(monkeypatch, preprod.env)
     assert sweep_orphans([SweepRoot(preprod.disk, RootKind.MEDIA_TREE)], dry_run=False, config=preprod.config) == 1
