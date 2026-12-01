@@ -250,7 +250,7 @@ export function tunnelStates(): NamedState[] {
     ],
     [
       "acq-resolution-plex-not-found",
-      "Résolution — Plex ne montre aucun élément : le titre cherché, « Corriger » et « Revérifier », POSÉ sur Star Trek",
+      "Résolution — Plex ne montre aucun élément : le titre cherché, « Corriger », « Revérifier » et « Abandonner », POSÉ sur Star Trek",
       () => {
         poseNothingFound();
         applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" });
