@@ -11,6 +11,9 @@ sees the torrent gone too. Handed :class:`VanishedTunnels` — with ``pipeline.t
 :meth:`VanishedTunnels.for_environment` — it closes the tunnel first, then remembers the removed hash
 as tried and requeues the wanted row, so another release is sought (O-5 A). A medium the library
 owns by its provider ids ends its tunnel ``done``, with no closure: it was filed by hand elsewhere.
+A torrent the client still holds whose tunnel closed ``files_absent`` is tried and requeued the
+same way (:meth:`VanishedTunnels.files_absent`); its files back, the arrivals open a new tunnel on
+it, and the filing precedence (DESIGN § 2.8) settles it against the release grabbed since.
 A sweep handed no tunnels (detect's, the post-dispatch one) closes the owned row alone; the tunnel's
 ingest then reads the same ownership and ends it ``done`` all the same.
 
@@ -48,7 +51,7 @@ class TunnelsByHash(TunnelStore, Protocol):
     """Where the tunnel of a torrent is read and written (``TunnelRepository``)."""
 
     def by_hash(self, info_hash: str) -> Tunnel | None:
-        """Read the one tunnel of a torrent.
+        """Read a torrent's tunnel: the one not closed, else the latest closed.
 
         Args:
             info_hash: The torrent's hash.
@@ -153,6 +156,23 @@ class VanishedTunnels:
             return False
         finally:
             release_tunnel_lock(lock)
+
+    def files_absent(self, info_hash: str) -> bool:
+        """Say whether a torrent the client still holds lost its files: its tunnel closed ``files_absent``.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            Whether its tunnel — the one on its way first, else the latest closed — closed
+            ``files_absent``; ``False`` when the torrent has none.
+        """
+        tunnel = self._tunnels.by_hash(info_hash)
+        return (
+            tunnel is not None
+            and tunnel.state is TunnelState.CLOSED
+            and tunnel.closure_reason is ClosureReason.FILES_ABSENT
+        )
 
     def _end(self, tunnel: Tunnel, *, owned: bool) -> None:
         """End the tunnel, saved then announced: done when owned, else closed ``torrent_removed``.

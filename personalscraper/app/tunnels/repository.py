@@ -1,4 +1,4 @@
-"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2; migrations 014 to 020).
+"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2; migrations 014 to 021).
 
 Rows ↔ :class:`~personalscraper.app.tunnels.model.Tunnel`,
 :class:`~personalscraper.app.tunnels.model.FiledRelease`,
@@ -265,7 +265,7 @@ class TunnelRepository:
 
     @serialised
     def by_hash(self, info_hash: str) -> Tunnel | None:
-        """Read the one tunnel of a torrent.
+        """Read a torrent's tunnel: the one not closed, else the latest closed (a release back later opens another).
 
         Args:
             info_hash: The torrent's hash.
@@ -273,7 +273,11 @@ class TunnelRepository:
         Returns:
             The tunnel, or ``None`` when the torrent has none.
         """
-        return self._tunnel(self._conn.execute(f"{_SELECT} WHERE info_hash = ?", (info_hash,)).fetchone())
+        row = self._conn.execute(
+            f"{_SELECT} WHERE info_hash = ? ORDER BY state = 'closed', created_at DESC, rowid DESC LIMIT 1",
+            (info_hash,),
+        ).fetchone()
+        return self._tunnel(row)
 
     @serialised
     def by_staging_path(self, staging_path: str) -> Tunnel | None:
@@ -352,7 +356,7 @@ class TunnelRepository:
             tunnel: The tunnel.
 
         Raises:
-            sqlite3.IntegrityError: Another tunnel holds its hash, or a value is outside its set.
+            sqlite3.IntegrityError: Another tunnel not closed holds its hash, or a value is outside its set.
         """
         with self._writer():
             placeholders = ", ".join("?" * len(_COLUMNS.split(", ")))

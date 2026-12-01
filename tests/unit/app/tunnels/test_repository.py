@@ -199,6 +199,43 @@ def test_by_hash_finds_the_one_tunnel_of_a_hash(repository: TunnelRepository) ->
     assert repository.get(TunnelId("t-3")) is None
 
 
+def _closed_on(tunnel_id: str, created_at: int, info_hash: str = "a" * 40) -> Tunnel:
+    """A tunnel on a hash, closed ``files_absent`` (DESIGN § 2.6).
+
+    Args:
+        tunnel_id: Its id.
+        created_at: When it opened.
+        info_hash: Its torrent's hash.
+
+    Returns:
+        The tunnel.
+    """
+    tunnel = Tunnel(id=TunnelId(tunnel_id), created_at=created_at, updated_at=created_at, info_hash=info_hash)
+    tunnel.close(ClosureReason.FILES_ABSENT, None, created_at + 1)
+    return tunnel
+
+
+def test_by_hash_reads_the_open_tunnel_before_the_closed_ones(repository: TunnelRepository) -> None:
+    """A release back later: its hash has closed tunnels and an open one, which it names whatever their order."""
+    repository.save(Tunnel(id=TunnelId("t-open"), created_at=5, updated_at=5, info_hash="a" * 40))
+    repository.save(_closed_on("t-later", 10))
+    repository.save(_closed_on("t-other", 30, "b" * 40))
+
+    found = repository.by_hash("a" * 40)
+    assert found is not None
+    assert found.id == "t-open"
+
+
+def test_by_hash_reads_the_latest_closed_tunnel_when_none_is_open(repository: TunnelRepository) -> None:
+    """Every tunnel of the hash closed: the latest opened is the one named."""
+    repository.save(_closed_on("t-first", 10))
+    repository.save(_closed_on("t-second", 20))
+
+    found = repository.by_hash("a" * 40)
+    assert found is not None
+    assert found.id == "t-second"
+
+
 def test_by_staging_path_finds_the_latest_tunnel_of_a_folder(repository: TunnelRepository) -> None:
     """A folder that came back later has several tunnels: the latest opened is the one named."""
     old = Tunnel(id=TunnelId("t-old"), created_at=10, updated_at=20, staging_path="/staging/x", state=TunnelState.DONE)
