@@ -8,6 +8,7 @@ hand), never twice, never on a client-wide quiescence.
 
 from __future__ import annotations
 
+import dataclasses
 import errno
 import os
 import shutil
@@ -42,6 +43,7 @@ from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
     FiledRelease,
+    FilingPrecedence,
     FilingUnit,
     Rung,
     Tunnel,
@@ -418,6 +420,113 @@ def test_the_tunnel_carries_its_release(store: AppStore, world: _World) -> None:
     )
     request = store.runs.queued(Lane.TUNNEL)[0]
     assert request.trigger is RunTrigger.COMPLETION
+
+
+# ---------------------------------------------------------------------------
+# a release back later opens a new tunnel (DESIGN § 2.6)
+# ---------------------------------------------------------------------------
+
+
+def _closed_on(store: AppStore, letter: str, reason: ClosureReason) -> TunnelId:
+    """Store a tunnel on a torrent's hash, closed for a vanished release.
+
+    Args:
+        store: The store.
+        letter: The hash's letter.
+        reason: Why it closed.
+
+    Returns:
+        Its id.
+    """
+    tunnel = Tunnel(id=TunnelId(f"closed-{letter}"), created_at=10, updated_at=10, info_hash=letter * 40)
+    tunnel.close(reason, "Newer.Release" if reason is ClosureReason.SUPERSEDED else None, 20)
+    store.tunnels.save(tunnel)
+    return tunnel.id
+
+
+def _with_content(torrent: TorrentItem, path: Path) -> TorrentItem:
+    """A torrent whose content the client says is at *path*.
+
+    Args:
+        torrent: The torrent.
+        path: Where its content is, or was.
+
+    Returns:
+        The torrent with that content path.
+    """
+    return dataclasses.replace(torrent, content_path=path)
+
+
+def test_files_absent_then_back_opens_one_new_tunnel(store: AppStore, world: _World, tmp_path: Path) -> None:
+    """Files gone: no tunnel while they are; once back, one new tunnel, not one per tick."""
+    first = _closed_on(store, "f", ClosureReason.FILES_ABSENT)
+    content = tmp_path / "complete" / "Release.f"
+    client = _Client(_with_content(_torrent("f", completed_at=1000), content))
+
+    world.watch.tick(client, 2000)
+    world.watch.tick(client, 2100)
+    assert _asked(store) == []
+
+    content.mkdir(parents=True)
+    for tick in range(3):
+        world.watch.tick(client, 2200 + tick * 30)
+
+    assert _asked(store) == [("f" * 40, TunnelAction.START)]
+    reopened = store.tunnels.by_hash("f" * 40)
+    assert reopened is not None and reopened.id != first and reopened.state is TunnelState.QUEUED
+    closed = store.tunnels.get(first)
+    assert closed is not None and closed.closure_reason is ClosureReason.FILES_ABSENT
+
+
+def test_files_absent_with_no_content_path_waits(store: AppStore, world: _World) -> None:
+    """A client that names no content path: nothing proves the files back, no tunnel."""
+    _closed_on(store, "f", ClosureReason.FILES_ABSENT)
+
+    world.watch.tick(_Client(_torrent("f", completed_at=1000)), 2000)
+
+    assert _asked(store) == []
+
+
+def test_torrent_removed_then_added_back_completed_opens_one_new_tunnel(store: AppStore, world: _World) -> None:
+    """Removed, then added again by hand with the same hash: one new tunnel once it is completed, not one per tick."""
+    first = _closed_on(store, "r", ClosureReason.TORRENT_REMOVED)
+    client = _Client()
+
+    world.watch.tick(client, 2000)
+    client.torrents.append(_torrent("r", progress=0.5))
+    world.watch.tick(client, 2100)
+    assert _asked(store) == []
+
+    client.torrents[0] = _torrent("r", completed_at=2150)
+    for tick in range(3):
+        world.watch.tick(client, 2150 + _SETTLE_S + tick * 30)
+
+    assert _asked(store) == [("r" * 40, TunnelAction.START)]
+    reopened = store.tunnels.by_hash("r" * 40)
+    assert reopened is not None and reopened.id != first
+
+
+def test_a_superseded_hash_opens_no_new_tunnel(store: AppStore, world: _World, tmp_path: Path) -> None:
+    """A later choice holds the place: the hash closed ``superseded`` is not back, whatever its content."""
+    _closed_on(store, "s", ClosureReason.SUPERSEDED)
+    content = tmp_path / "Release.s"
+    content.mkdir()
+
+    world.watch.tick(_Client(_with_content(_torrent("s", completed_at=1000), content)), 2000)
+
+    assert _asked(store) == []
+
+
+def test_a_hash_back_and_already_ingested_opens_no_tunnel(store: AppStore, world: _World, tmp_path: Path) -> None:
+    """The batch ingested it meanwhile: no tunnel, as for any ingested torrent."""
+    _closed_on(store, "f", ClosureReason.FILES_ABSENT)
+    world.ingested.hashes.add("f" * 40)
+    content = tmp_path / "Release.f"
+    content.mkdir()
+
+    world.watch.tick(_Client(_with_content(_torrent("f", completed_at=1000), content)), 2000)
+
+    assert _asked(store) == []
 
 
 def test_a_staged_folder_in_no_tunnel_gets_one_dropped_by_hand(store: AppStore, world: _World) -> None:
@@ -1381,6 +1490,46 @@ def test_a_staged_folder_s_tunnel_takes_its_choice_date_from_its_grab_records(
     tunnel = store.tunnels.get(opened)
     assert tunnel is not None
     assert (tunnel.info_hash, tunnel.chosen_at) == (None, expected)
+
+
+@pytest.mark.parametrize("reopened_files_first", [False, True], ids=["new-grab-first", "reopened-first"])
+def test_a_reopened_old_hash_and_the_new_grab_are_settled_by_the_last_chosen(
+    store: AppStore, config: Config, tmp_path: Path, reopened_files_first: bool
+) -> None:
+    """O-5 A then « back later »: the old release reopened keeps its grab date, so the new grab wins either way.
+
+    The old hash (grabbed at 100) closed ``files_absent``; its row was requeued and another release
+    grabbed (300). The old content back, its new tunnel is dated by its own grab: whichever reaches
+    the filing first, the release chosen last is the one in place (P11's precedence, DESIGN § 2.8).
+
+    Args:
+        store: The store.
+        config: The config.
+        tmp_path: The test's directory.
+        reopened_files_first: Whether the reopened old release files before the new grab.
+    """
+    film = FilingUnit("tmdb:438631")
+    _record_grab(config, "a" * 40, 100)
+    _closed_on(store, "a", ClosureReason.FILES_ABSENT)
+    content = tmp_path / "complete" / "Release.a"
+    content.mkdir(parents=True)
+
+    (opened,) = _environment_watch(config, store).tick(
+        _Client(_with_content(_torrent("a", completed_at=1000), content)), 2000
+    )
+
+    reopened = store.tunnels.get(opened)
+    assert reopened is not None and reopened.chosen_at == 100
+    precedence = FilingPrecedence(store.tunnels)
+    new_grab = TunnelId("t-new-grab")
+    store.tunnels.save(Tunnel(id=new_grab, created_at=1, updated_at=1, info_hash="n" * 40, state=TunnelState.DONE))
+    if reopened_files_first:
+        assert precedence.files(film, reopened.chosen_at) is True
+        store.tunnels.record_filed(FiledRelease(film, opened, "a" * 40, "Release.a", chosen_at=100, filed_at=2100))
+        assert precedence.files(film, 300) is True
+    else:
+        store.tunnels.record_filed(FiledRelease(film, new_grab, "n" * 40, "Release.n", chosen_at=300, filed_at=2100))
+        assert precedence.for_release(film.media_key, reopened.chosen_at).held_by(None, None) == "Release.n"
 
 
 @pytest.mark.parametrize("identified", [True, False], ids=["identified", "never-identified"])

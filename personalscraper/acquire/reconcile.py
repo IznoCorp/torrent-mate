@@ -21,7 +21,9 @@ With the tunnels on (K4b P10, DESIGN § 2.6), the caller hands the tunnels
 requeued, so the next search seeks another release (ruling O-5 A). A tunnel that
 still carries the medium (staged, or its execution running) keeps the row in
 flight, and a vanished torrent whose work the library owns ends its tunnel
-``done``. Handed nothing, the sweep is today's.
+``done``. A torrent still held whose tunnel closed ``files_absent`` (its files
+gone from a volume still mounted) is tried and requeued the same way. Handed
+nothing, the sweep is today's.
 
 Season rows (``kind == "season"``) go through the SAME sweep. Their ownership
 answer cannot come from the per-file ``ownership.owns`` port (it has no
@@ -486,6 +488,18 @@ class VanishedReleases(Protocol):
         """
         ...
 
+    def files_absent(self, info_hash: str) -> bool:
+        """Say whether a torrent the client still holds lost its files: its tunnel closed ``files_absent``.
+
+        Args:
+            info_hash: The torrent's lowercase hash.
+
+        Returns:
+            Whether its tunnel, none other on its way, closed ``files_absent``: the row seeks another
+            release.
+        """
+        ...
+
 
 @dataclass(frozen=True)
 class ReconcileSummary:
@@ -495,7 +509,8 @@ class ReconcileSummary:
         checked: How many ``grabbed`` rows were examined.
         closed_owned: Rows closed ``done`` because the library owns the work.
         requeued_missing: Rows requeued ``pending`` because the torrent
-            vanished from the client and the work is not owned.
+            vanished from the client and the work is not owned, or, with the
+            tunnels on, its tunnel closed ``files_absent``.
         still_in_flight: Rows left ``grabbed`` (torrent still known to the
             client, work not owned yet — download/seed in progress — or, with
             the tunnels on, its torrent gone and a tunnel still carrying it).
@@ -558,6 +573,24 @@ def _ask_tunnels(vanished: VanishedReleases, row: WantedItem, row_hash: str, *, 
         return None
 
 
+def _files_absent(vanished: VanishedReleases, row: WantedItem, row_hash: str) -> bool:
+    """Ask the tunnels whether a held torrent's files are gone, fail-soft.
+
+    Args:
+        vanished: The tunnels.
+        row: The wanted row.
+        row_hash: Its torrent's lowercase hash.
+
+    Returns:
+        Whether its tunnel closed ``files_absent``; ``False`` when the tunnels could not answer.
+    """
+    try:
+        return vanished.files_absent(row_hash) is True
+    except Exception as exc:  # noqa: BLE001 — fail-soft: never decide on a blind spot
+        log.warning("acquire.reconcile.tunnel_unanswered", wanted_id=row.id, info_hash=row_hash, error=str(exc))
+        return False
+
+
 def reconcile_wanted(
     store: AcquireStore,
     ownership: OwnershipChecker,
@@ -611,8 +644,9 @@ def reconcile_wanted(
             (the default) keeps today's path. A torrent gone from the client
             closes its tunnel first (or ends it, the work owned); unless a tunnel
             still carries it, its hash is then remembered as tried before the
-            requeue. Fail-soft: tunnels that cannot answer leave the row as it is
-            this pass.
+            requeue. A torrent still held whose tunnel closed ``files_absent`` is
+            tried and requeued too. Fail-soft: tunnels that cannot answer leave
+            the row as it is this pass.
 
     Returns:
         The :class:`ReconcileSummary` counts.
@@ -782,6 +816,16 @@ def reconcile_wanted(
                             info_hash=row_hash,
                             error=str(exc),
                         )
+            continue
+
+        # O-5 A for files gone while the torrent seeds on (DESIGN § 2.6): its tunnel closed
+        # ``files_absent``, so nothing will file this release; it is tried and another one sought.
+        # Its hash cleared, the next pass leaves the row to the search.
+        if vanished is not None and client_hashes is not None and _files_absent(vanished, row, row_hash):
+            store.wanted.append_tried_hash(row.id, row_hash)
+            if store.wanted.requeue_missing(row.id):
+                requeued += 1
+                log.warning("acquire.reconcile.requeued_files_absent", wanted_id=row.id, info_hash=row_hash)
             continue
 
         in_flight += 1

@@ -8,6 +8,11 @@ client-wide count: the quiescence gate of the batch watcher (``acquire/watcher.p
 a per-hash settle replaces it. **A v1 tunnel starts per release on its own completion, never on a
 client-wide quiescence.**
 
+A release back later opens a new tunnel (DESIGN § 2.6): a torrent whose tunnel closed
+``torrent_removed`` once it is completed in the client again, one closed ``files_absent`` once its
+content path exists again. The closed tunnel stays as it is; the new one then holds the hash, so a
+release still gone is never asked tick after tick.
+
 A folder in the staging that no tunnel carries (dropped there by hand, or left by the batch) is a
 release of its own: one tunnel too, with no torrent (``droppedByHand``). A tunnel carries its folder
 while open, and the latest tunnel of a folder still carries it once closed ``superseded``: a later
@@ -58,7 +63,14 @@ from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, scoped, triage_s
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.model import Lane, RunTrigger
 from personalscraper.app.tunnels.blocks import volume_of
-from personalscraper.app.tunnels.model import Reclassification, Tunnel, TunnelId, TunnelKind
+from personalscraper.app.tunnels.model import (
+    ClosureReason,
+    Reclassification,
+    Tunnel,
+    TunnelId,
+    TunnelKind,
+    TunnelState,
+)
 from personalscraper.app.tunnels.read_model import (
     StagedFolder,
     StagedFolderFacts,
@@ -153,7 +165,7 @@ class TunnelLookup(Protocol):
     """Where the arrivals read the tunnels, and record a held folder gone (``TunnelRepository``)."""
 
     def by_hash(self, info_hash: str) -> Tunnel | None:
-        """Read a torrent's tunnel.
+        """Read a torrent's tunnel: the one not closed, else the latest closed.
 
         Args:
             info_hash: The torrent's hash.
@@ -261,6 +273,35 @@ def _on_its_volume(staging_root: PurePath) -> bool:
     """
     volume = volume_of(str(staging_root))
     return volume is None or is_mounted(volume)
+
+
+def _free(tunnel: Tunnel | None, torrent: TorrentItem) -> bool:
+    """Whether a completed torrent may open a tunnel: it has none, or its release is back (DESIGN § 2.6).
+
+    A tunnel closed ``torrent_removed`` is back with its torrent completed in the client again, which
+    it is when listed among the completed. One closed ``files_absent`` is back once its content path
+    exists again: one stat, while its torrent stays completed, until its new tunnel holds the hash. A
+    tunnel on its way or done, or closed ``superseded`` (a later choice holds the place), keeps it.
+
+    Args:
+        tunnel: The torrent's tunnel (:meth:`~TunnelLookup.by_hash`: the one not closed first).
+        torrent: The completed torrent.
+
+    Returns:
+        True when a new tunnel opens on it.
+    """
+    if tunnel is None:
+        return True
+    if tunnel.state is not TunnelState.CLOSED:
+        return False
+    if tunnel.closure_reason is ClosureReason.TORRENT_REMOVED:
+        return True
+    if tunnel.closure_reason is not ClosureReason.FILES_ABSENT or torrent.content_path is None:
+        return False
+    try:
+        return Path(torrent.content_path).exists()
+    except OSError:  # unreadable is not back: the next tick reads it again
+        return False
 
 
 def settle_of(config: Config) -> int:
@@ -417,7 +458,10 @@ class ArrivalWatch:
         return tuple(opened)
 
     def _arrived(self, client: CompletedTorrents | None, now: float) -> list[TorrentItem]:
-        """The completed torrents of the scope that are this environment's, settled, and in no tunnel.
+        """The completed torrents of the scope that are this environment's, settled, and in no tunnel on its way.
+
+        A torrent whose tunnel closed on its release vanished is back once its release is
+        (:func:`_free`): its new tunnel then holds the hash, so the next tick passes it by.
 
         Args:
             client: The torrent client; ``None`` when there is none.
@@ -443,7 +487,7 @@ class ArrivalWatch:
             # A completion the client does not date is old enough: it never will be dated.
             if torrent.completion_on is not None and now - torrent.completion_on < self._settle_s:
                 continue
-            if record.is_ingested(torrent.hash) or self._tunnels.by_hash(torrent.hash) is not None:
+            if record.is_ingested(torrent.hash) or not _free(self._tunnels.by_hash(torrent.hash), torrent):
                 continue
             arrived.append(torrent)
         return arrived
