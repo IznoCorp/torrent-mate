@@ -46,6 +46,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.model import Tunnel, TunnelId
 from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.decision_writer import DecisionWriteError, DecisionWriter
@@ -304,7 +305,7 @@ class DecisionRecords:
         Raises:
             sqlite3.Error: The store cannot be read.
         """
-        conn = sqlite3.connect(f"{self._db_path.as_uri()}?mode=ro", uri=True)
+        conn = connect_read_only(self._db_path)
         try:
             return [DecisionRow(*row) for row in conn.execute(sql, params).fetchall()]
         finally:

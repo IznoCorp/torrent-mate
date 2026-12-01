@@ -735,6 +735,45 @@ def scrape_item_forced(
     return result
 
 
+def record_engine_decision(folder: Path, result: ScrapeResult, db_path: Path) -> None:
+    """Record a scrape's clean match as a decision the engine settled: the tunnel path only (ruling O-3 A).
+
+    Only a match the scrape made now (``scraped`` with its match): a folder already scraped, or
+    restored from the index, was identified by no match of this run. The batch path never calls it
+    (:func:`_write_decisions` writes only what an operator must settle). Fail-soft, as the writer.
+
+    Args:
+        folder: The folder as it was scraped, before any rename (the decision's key).
+        result: The scrape's result.
+        db_path: ``library.db``.
+    """
+    from personalscraper.scraper.decision_candidate import DecisionCandidate
+    from personalscraper.scraper.decision_writer import DecisionWriter
+    from personalscraper.scraper.scraper import _parse_folder_name
+
+    match = result.match
+    if result.action != "scraped" or match is None:
+        return
+    try:
+        candidates = [
+            DecisionCandidate.model_validate(
+                {
+                    "provider": match.source,
+                    "provider_id": match.api_id,
+                    "title": match.api_title,
+                    "year": match.api_year,
+                    "score": match.confidence,
+                }
+            ).model_dump()
+        ]
+    except ValueError:  # a provider the decisions do not name: the identity is kept, no candidate
+        candidates = []
+    title, year = _parse_folder_name(folder.name)
+    DecisionWriter(db_path).record_engine_match(
+        folder, result.media_type, title, year, json.dumps(candidates), match.source, match.api_id, None
+    )
+
+
 def is_enqueued(r: ScrapeResult) -> bool:
     """Return ``True`` when *r* must be written to the scrape-arbiter queue.
 

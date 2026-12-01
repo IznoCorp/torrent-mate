@@ -154,15 +154,15 @@ class DecisionWriter:
             conn = sqlite3.connect(str(self._db_path), isolation_level=None)
             refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
             apply_pragmas(conn)
+            settles = _has_settled_by(conn)
             # Common SET list for the ON CONFLICT UPDATE: refresh the candidates /
-            # trigger / run_uid, bump updated_at, and re-open to 'pending'.
+            # trigger / run_uid, bump updated_at, and re-open to 'pending', settled by no one.
             base_update = (
                 "candidates_json = excluded.candidates_json, "
                 '"trigger" = excluded."trigger", '
                 "run_uid = excluded.run_uid, "
                 "updated_at = excluded.updated_at, "
-                "status = 'pending', "
-                "settled_by = NULL, "
+                "status = 'pending', " + ("settled_by = NULL, " if settles else "")
             )
             if reopen:
                 # Operator's explicit manual re-resolve: re-open ANY existing decision —
@@ -191,7 +191,11 @@ class DecisionWriter:
                     "resolved_at = CASE WHEN scrape_decision.status = 'pending' "
                     "THEN scrape_decision.resolved_at ELSE NULL END "
                     "WHERE scrape_decision.status IN ('pending', 'superseded') "
-                    "OR (scrape_decision.status = 'resolved' AND scrape_decision.settled_by = 'engine')"
+                    + (
+                        "OR (scrape_decision.status = 'resolved' AND scrape_decision.settled_by = 'engine')"
+                        if settles
+                        else ""
+                    )
                 )
             conn.execute(
                 "INSERT INTO scrape_decision "
@@ -464,9 +468,11 @@ class DecisionWriter:
             conn = sqlite3.connect(str(self._db_path), isolation_level=None)
             refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
             apply_pragmas(conn)
+            settled_by = ", settled_by = 'operator' " if _has_settled_by(conn) else " "
             cur = conn.execute(
-                "UPDATE scrape_decision SET status = 'dismissed', updated_at = ?, settled_by = 'operator' "
-                "WHERE id = ? AND status = 'pending'",
+                "UPDATE scrape_decision SET status = 'dismissed', updated_at = ?"
+                + settled_by
+                + "WHERE id = ? AND status = 'pending'",
                 (now, decision_id),
             )
             conn.commit()
@@ -616,3 +622,18 @@ class DecisionWriter:
                     conn.close()
                 except Exception:
                     pass
+
+
+def _has_settled_by(conn: sqlite3.Connection) -> bool:
+    """Whether the store has ``scrape_decision.settled_by`` (migration 018).
+
+    v0's paths (the batch upsert, the dismiss) also run on a store built before 018, as v0's own
+    suites build it: there they write what they wrote before 018 and leave ``settled_by`` alone.
+
+    Args:
+        conn: An open connection to the store.
+
+    Returns:
+        Whether the column exists.
+    """
+    return any(row[1] == "settled_by" for row in conn.execute("PRAGMA table_info(scrape_decision)"))

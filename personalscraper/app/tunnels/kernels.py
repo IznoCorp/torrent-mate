@@ -27,7 +27,6 @@ a port.
 
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -74,9 +73,6 @@ log = get_logger("app.tunnels.kernels")
 
 #: The dispatch actions that filed the medium.
 _FILED: Final = frozenset({"moved", "replaced", "merged"})
-
-#: The scrape action of a folder the scrape matched and wrote now.
-_SCRAPED: Final = "scraped"
 
 #: The dispatch action of a medium a later choice outranks (DESIGN § 2.8).
 _SUPERSEDED: Final = "superseded"
@@ -523,45 +519,33 @@ class EngineKernels:
         """
         from personalscraper.app.tunnels.decisions import DecisionRecords  # noqa: PLC0415 — the service loads here
 
+        db_path = self._library_db()
+        return DecisionRecords(db_path) if db_path is not None else None
+
+    def _library_db(self) -> Path | None:
+        """``library.db``, where the decisions are read and written.
+
+        Returns:
+            Its path; ``None`` when none is configured or it does not exist (no write creates it).
+        """
         db_path = self.config.indexer.db_path
-        return DecisionRecords(db_path) if isinstance(db_path, Path) and db_path.exists() else None
+        return db_path if isinstance(db_path, Path) and db_path.exists() else None
 
     def _record_engine_match(self, folder: Path, result: ScrapeResult) -> None:
         """Record the scrape's clean match as a decision the engine settled (ruling O-3 A).
 
-        Only a match the scrape made now (``scraped`` with its match): a folder already scraped, or
-        restored from the index, was identified by no match of this run.
+        Only a match the scrape made now (:func:`~personalscraper.scraper.run.record_engine_decision`);
+        nothing without a library index.
 
         Args:
             folder: The folder as it was scraped (the decisions' key, a pending one settled).
             result: The scrape's result.
         """
-        match = result.match
-        db_path = self.config.indexer.db_path
-        if result.action != _SCRAPED or match is None or not isinstance(db_path, Path):
-            return
-        from personalscraper.scraper.classifier import _parse_folder_name  # noqa: PLC0415
-        from personalscraper.scraper.decision_candidate import DecisionCandidate  # noqa: PLC0415
-        from personalscraper.scraper.decision_writer import DecisionWriter  # noqa: PLC0415
+        from personalscraper.scraper.run import record_engine_decision  # noqa: PLC0415 — the engine loads here
 
-        try:
-            candidates = [
-                DecisionCandidate.model_validate(
-                    {
-                        "provider": match.source,
-                        "provider_id": match.api_id,
-                        "title": match.api_title,
-                        "year": match.api_year,
-                        "score": match.confidence,
-                    }
-                ).model_dump()
-            ]
-        except ValueError:  # a provider the decisions do not name: the identity is kept, no candidate
-            candidates = []
-        title, year = _parse_folder_name(folder.name)
-        DecisionWriter(db_path).record_engine_match(
-            folder, result.media_type, title, year, json.dumps(candidates), match.source, match.api_id, None
-        )
+        db_path = self._library_db()
+        if db_path is not None:
+            record_engine_decision(folder, result, db_path)
 
     def _follow(self, folder: Path, renamed: Path) -> None:
         """Move the folder's decision with the folder its scrape renamed.
@@ -572,8 +556,8 @@ class EngineKernels:
         """
         from personalscraper.scraper.decision_writer import DecisionWriter  # noqa: PLC0415
 
-        db_path = self.config.indexer.db_path
-        if isinstance(db_path, Path) and renamed != folder:
+        db_path = self._library_db()
+        if db_path is not None and renamed != folder:
             DecisionWriter(db_path).follow(folder, renamed)
 
     def cleanup(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
