@@ -14,8 +14,9 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -25,19 +26,27 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import RequestState, TunnelAction, TunnelJob
+from personalscraper.app.tunnels.blocks import RungBlocked
 from personalscraper.app.tunnels.decisions import (
     DecisionNotPending,
     DecisionNotSettled,
     DecisionService,
     DecisionStarted,
 )
+from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.db import apply_migrations, open_db
 from personalscraper.indexer.migrations import MIGRATIONS_DIR
+from personalscraper.scraper._match_score import MatchResult
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.decision_writer import DecisionWriter
+from personalscraper.scraper.run import _write_decisions
+from personalscraper.scraper.scraper import ScrapeResult
+from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _SYSTEM = Actor.system(
     InstanceCeiling(forbidden=frozenset(), read_only=False), account_id=AccountId("account-admin"), name="admin"
@@ -670,3 +679,232 @@ def test_a_running_request_left_by_the_resolve_is_never_given_up(
         service.unresolve(_SYSTEM, str(decision_id))
 
     assert [r.state for r in store.runs.open_for_tunnel(TunnelId("tunnel-1"))] == [RequestState.RUNNING]
+
+
+# ---------------------------------------------------------------------------
+# the scrape kernel on the tunnel path
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def config(tmp_path: Path, db_path: Path, staging: Path) -> Config:
+    """A config whose staging is the test's and whose library index is the migrated one.
+
+    Args:
+        tmp_path: The test's temporary directory.
+        db_path: The library index.
+        staging: The staging root.
+
+    Returns:
+        The config.
+    """
+    return Config.model_validate(
+        {
+            "paths": {
+                "torrent_complete_dir": str(tmp_path / "torrents"),
+                "staging_dir": str(staging),
+                "data_dir": str(tmp_path / ".data"),
+            },
+            "disks": [{"id": "disk_a", "path": str(tmp_path / "disk_a"), "categories": ["movies"]}],
+            "staging_dirs": [s.model_dump() for s in CANONICAL_STAGING_DIRS],
+            "indexer": {"db_path": str(db_path)},
+        }
+    )
+
+
+def _kernels(config: Config) -> EngineKernels:
+    """The engine's kernels over *config*, a mock registry, no torrent client and no acquire lobe.
+
+    Args:
+        config: The test's config.
+
+    Returns:
+        The kernels.
+    """
+    return EngineKernels(
+        config=config,
+        settings=Settings(),
+        event_bus=EventBus(),
+        registry=MagicMock(),
+        torrent_client=None,
+        acquire=None,
+    )
+
+
+@contextmanager
+def _scrape_context(*args: object, **kwargs: object) -> Iterator[MagicMock]:
+    """Stand in for ``open_scrape_context``: no store, no provider.
+
+    Args:
+        *args: Ignored.
+        **kwargs: Ignored.
+
+    Yields:
+        A scrape context.
+    """
+    yield MagicMock()
+
+
+class _Scrapes:
+    """The scrape steps the kernel calls, faked: each records its call and answers *result*.
+
+    Attributes:
+        automatic: The folders ``scrape_item`` was handed.
+        forced: The ``scrape_item_forced`` calls: folder, kind, provider, id.
+    """
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, result: ScrapeResult) -> None:
+        """Install the fakes.
+
+        Args:
+            monkeypatch: The test's monkeypatch.
+            result: What either step returns.
+        """
+        self.automatic: list[Path] = []
+        self.forced: list[tuple[Path, str, str, int]] = []
+
+        def scrape_item(path: Path, ctx: object) -> ScrapeResult:
+            self.automatic.append(path)
+            return result
+
+        def scrape_item_forced(path: Path, kind: str, provider: str, provider_id: int, ctx: object) -> ScrapeResult:
+            self.forced.append((path, kind, provider, provider_id))
+            return result
+
+        monkeypatch.setattr("personalscraper.scraper.run.open_scrape_context", _scrape_context)
+        monkeypatch.setattr("personalscraper.scraper.run.scrape_item", scrape_item)
+        monkeypatch.setattr("personalscraper.scraper.run.scrape_item_forced", scrape_item_forced)
+
+
+def _staged(staging: Path, name: str = "Inception 2010") -> Path:
+    """Stage one movie folder.
+
+    Args:
+        staging: The staging root.
+        name: Its name.
+
+    Returns:
+        The folder.
+    """
+    folder = staging / "001-MOVIES" / name
+    folder.mkdir(parents=True)
+    return folder
+
+
+def _rows(db_path: Path) -> list[dict[str, object]]:
+    """Every decision row.
+
+    Args:
+        db_path: The library index.
+
+    Returns:
+        The rows, column name to value.
+    """
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        return [dict(row) for row in conn.execute("SELECT * FROM scrape_decision ORDER BY id")]
+    finally:
+        conn.close()
+
+
+_MATCH = MatchResult(api_id=27205, api_title="Inception", api_year=2010, confidence=0.97, source="tmdb")
+
+
+class TestTheScrapeKernel:
+    """The scrape rung on the tunnel path: a decision blocks it, an operator's choice forces it."""
+
+    def test_a_scrape_that_files_a_decision_blocks_identity_pending(
+        self, config: Config, staging: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The decision the scrape filed blocks the tunnel by hand, its trigger named."""
+        folder = _staged(staging)
+        _Scrapes(
+            monkeypatch,
+            ScrapeResult(
+                media_path=folder, media_type="movie", action="queued_for_decision", decision_trigger="mid_band"
+            ),
+        )
+
+        with pytest.raises(RungBlocked) as blocked:
+            _kernels(config).scrape(Tunnel(id=TunnelId("t"), created_at=1, updated_at=1), folder)
+
+        assert (blocked.value.reason, blocked.value.details) == (BlockReason.IDENTITY_PENDING, {"trigger": "mid_band"})
+
+    def test_an_operator_s_choice_forces_the_scrape(
+        self, config: Config, db_path: Path, staging: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A folder whose decision an operator resolved is scraped with the identity chosen, never matched."""
+        folder = _staged(staging)
+        decision_id = _pending(db_path, folder)
+        DecisionWriter(db_path).resolve(decision_id, "tmdb", 64956)
+        renamed = folder.with_name("Inception The Cobol Job (2010)")
+        scrapes = _Scrapes(monkeypatch, ScrapeResult(media_path=renamed, media_type="movie", action="scraped"))
+
+        assert _kernels(config).scrape(Tunnel(id=TunnelId("t"), created_at=1, updated_at=1), folder) == renamed
+
+        assert (scrapes.automatic, scrapes.forced) == ([], [(folder, "movie", "tmdb", 64956)])
+        row = _row(db_path, decision_id)
+        assert (row["staging_path"], row["settled_by"]) == (str(renamed), "operator")
+
+    def test_a_clean_match_on_the_tunnel_path_is_an_engine_row(
+        self, config: Config, db_path: Path, staging: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The scrape's clean auto-match is recorded as a decision the engine settled, under the renamed folder."""
+        folder = _staged(staging)
+        renamed = folder.with_name("Inception (2010)")
+        _Scrapes(monkeypatch, ScrapeResult(media_path=renamed, media_type="movie", action="scraped", match=_MATCH))
+
+        _kernels(config).scrape(Tunnel(id=TunnelId("t"), created_at=1, updated_at=1), folder)
+
+        [row] = _rows(db_path)
+        assert (row["staging_path"], row["status"], row["settled_by"]) == (str(renamed), "resolved", "engine")
+        assert json.loads(str(row["resolution_json"]))["provider_id"] == 27205
+        assert json.loads(str(row["candidates_json"]))[0]["provider_id"] == 27205
+
+    def test_a_clean_match_on_the_batch_path_writes_no_row(self, config: Config, db_path: Path, staging: Path) -> None:
+        """The batch scrape writes only the decisions an operator must settle: no engine row (ruling O-3 A)."""
+        folder = _staged(staging, "Inception (2010)")
+
+        _write_decisions(
+            [ScrapeResult(media_path=folder, media_type="movie", action="scraped", match=_MATCH)], config, False
+        )
+
+        assert _rows(db_path) == []
+
+    def test_a_filed_medium_with_no_choice_is_not_scraped(
+        self, config: Config, staging: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A correction's tunnel scrapes its library folder only with the identity chosen."""
+        library = tmp_path / "disk_a" / "movies" / "Inception (2010)"
+        library.mkdir(parents=True)
+        scrapes = _Scrapes(monkeypatch, ScrapeResult(media_path=library, media_type="movie", action="scraped"))
+        tunnel = Tunnel(
+            id=TunnelId("t"), created_at=1, updated_at=1, staging_path=str(library), filed_path=str(library)
+        )
+
+        with pytest.raises(RungBlocked) as blocked:
+            _kernels(config).scrape(tunnel, library)
+
+        assert blocked.value.reason is BlockReason.IDENTITY_PENDING
+        assert (scrapes.automatic, scrapes.forced) == ([], [])
+
+    def test_a_filed_medium_is_scraped_in_place_and_filed_where_it_was_renamed(
+        self, config: Config, db_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The forced scrape in place moves the tunnel's filed folder, and the decision, with its rename."""
+        library = tmp_path / "disk_a" / "movies" / "Inception (2010)"
+        library.mkdir(parents=True)
+        decision_id = _pending(db_path, library)
+        DecisionWriter(db_path).resolve(decision_id, "tmdb", 64956)
+        renamed = library.with_name("Inception The Cobol Job (2010)")
+        scrapes = _Scrapes(monkeypatch, ScrapeResult(media_path=renamed, media_type="movie", action="scraped"))
+        tunnel = Tunnel(
+            id=TunnelId("t"), created_at=1, updated_at=1, staging_path=str(library), filed_path=str(library)
+        )
+
+        _kernels(config).scrape(tunnel, library)
+
+        assert scrapes.forced == [(library, "movie", "tmdb", 64956)]
+        assert tunnel.filed_path == str(renamed)
+        assert _row(db_path, decision_id)["staging_path"] == str(renamed)

@@ -399,3 +399,53 @@ class TestAFiledDispatch:
         """A queued tunnel files nothing."""
         with pytest.raises(IllegalMove, match="filing_complete.*queued"):
             _queued().filing_complete("/disk1/movies/Dune (2021)", 200)
+
+
+class TestUnresume:
+    """``unresume``: the resolve's inverse puts the tunnel back under the block it lifted (ruling O-14 A)."""
+
+    def test_a_resumed_tunnel_is_blocked_again_as_it_was(self) -> None:
+        """Back blocked on its rung, by the same reason and since the same time, the lift forgotten."""
+        tunnel = _running(Rung.SCRAPE)
+        tunnel.block(BlockReason.IDENTITY_PENDING, {"trigger": "mid_band"}, 120)
+        tunnel.resume(150)
+
+        tunnel.unresume(160)
+
+        assert (tunnel.state, tunnel.rung, tunnel.block_reason) == (
+            TunnelState.BLOCKED,
+            Rung.SCRAPE,
+            BlockReason.IDENTITY_PENDING,
+        )
+        assert (tunnel.resumes, tunnel.blocked_since, tunnel.block_details) == (
+            Resumes.HAND,
+            120,
+            {"trigger": "mid_band"},
+        )
+        assert tunnel.blocks == []
+        assert tunnel.updated_at == 160
+
+    def test_a_step_error_names_its_failed_step_again(self) -> None:
+        """A ``step_error`` put back names the rung whose step failed."""
+        tunnel = _running(Rung.SCRAPE)
+        tunnel.block(BlockReason.STEP_ERROR, {}, 120)
+        tunnel.resume(150)
+
+        tunnel.unresume(160)
+
+        assert tunnel.failed_step is Rung.SCRAPE
+
+    def test_a_tunnel_that_reentered_its_rung_is_not_put_back(self) -> None:
+        """Once the rung ran again, the resume is spent."""
+        tunnel = _running(Rung.SCRAPE)
+        tunnel.block(BlockReason.IDENTITY_PENDING, {}, 120)
+        tunnel.resume(150)
+        tunnel.advance(Rung.SCRAPE, 160)
+
+        with pytest.raises(IllegalMove, match="unresume"):
+            tunnel.unresume(170)
+
+    def test_a_tunnel_never_resumed_is_not_put_back(self) -> None:
+        """A queued tunnel no block was lifted from has nothing to undo."""
+        with pytest.raises(IllegalMove, match="moved since its last resume"):
+            _queued().unresume(170)

@@ -570,6 +570,7 @@ def _build_tunnel_services(
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.decisions import DecisionService  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
         AcquireFacts,
         ProvenanceGrabDates,
@@ -583,6 +584,7 @@ def _build_tunnel_services(
     index_db = config.indexer.db_path
     assert acquire_db is not None and index_db is not None  # resolved by the config loader
     tunnels = TunnelService(store=app_store, event_bus=event_bus, requesters=AcquireRequesters(acquire_db), plex=plex)
+    search = v1_candidate_search(config, settings)
     active = config.torrent.active and not config.torrent.active_client_disabled()
     client = SharedTorrentClient(config.torrent) if active else None
 
@@ -629,13 +631,20 @@ def _build_tunnel_services(
             store=app_store,
             tunnels=tunnels,
             journal=LibraryJournal(index_db),
-            search=v1_candidate_search(config, settings),
+            search=search,
             client=client,
             tracker_path=tracker_file(config.paths.data_dir),
             grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
         ),
         cards=open_cards,
         levers=_build_levers(config, app_store),
+        decisions=DecisionService(
+            db_path=index_db,
+            store=app_store,
+            tunnels=tunnels,
+            search=search,
+            staging_root=config.paths.staging_dir,
+        ),
     )
 
 
