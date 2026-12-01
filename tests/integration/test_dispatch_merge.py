@@ -197,7 +197,7 @@ def test_dispatch_merges_tvshow_new_episodes(
     assert not source.exists(), f"Staging folder should be removed after dispatch. Still at: {source}"
 
     # No _tmp_dispatch_* residue must remain on Disk1.
-    tmp_residue = list(disk1_root.rglob("_tmp_dispatch_*"))
+    tmp_residue = [*disk1_root.rglob("_tmp_dispatch_*"), *disk1_root.rglob(".tmp_dispatch_*")]
     assert not tmp_residue, f"Unexpected _tmp_dispatch_* residue on Disk1: {tmp_residue}"
 
     # No .merge_backup residue must remain on Disk1.

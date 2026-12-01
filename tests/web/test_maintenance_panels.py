@@ -332,6 +332,29 @@ class TestLocksRoute:
         entry = next(e for e in orphans if e["path"] == str(orphan))
         assert entry["prefix"] == INGEST_TMP_PREFIX == ".ingest_tmp_"
 
+    def test_locks_detects_hidden_dispatch_stage(self, test_config, tmp_path: Path) -> None:
+        """A dispatch stage under its current hidden name (``.tmp_dispatch_*``) is surfaced.
+
+        Row 131 moved the dispatch stage out of the category folders under a
+        hidden name; the screen must still list one a crash left behind.
+        """
+        from personalscraper.dispatch.crash_recovery import DISPATCH_TMP_PREFIX
+
+        staging = test_config.paths.staging_dir
+        staging.mkdir(parents=True, exist_ok=True)
+        test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+
+        orphan = staging / f"{DISPATCH_TMP_PREFIX}Sister Act (1992)"
+        orphan.mkdir()
+
+        client = _build_authenticated_client(test_config, tmp_path)
+
+        data = self._wait_for_sweep(client)
+        orphans = data["sweep"]["orphans"]
+
+        entry = next(e for e in orphans if e["path"] == str(orphan))
+        assert entry["prefix"] == DISPATCH_TMP_PREFIX == ".tmp_dispatch_"
+
     def test_locks_orphan_sweep_is_cached(self, test_config, tmp_path: Path) -> None:
         """The disk walk runs once per TTL — reads within it hit the cache (C25)."""
         from unittest.mock import patch
