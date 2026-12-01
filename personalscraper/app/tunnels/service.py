@@ -24,7 +24,8 @@ A folder Plex showed no item for has no match to confirm; its correction looks t
 :meth:`TunnelService.requeue` checks it again. A correction Plex cannot take raises
 :class:`PlexCorrectionRefused`, the block kept. A tunnel waiting inside that check is asked again by
 the lift watch (:meth:`TunnelService.recheck`). A filed tunnel is never rescraped: its medium left
-the staging.
+the staging, and the rescrape is refused :class:`~personalscraper.app.tunnels.model.MediumFiled`, its
+Plex block kept.
 
 A decision settles a tunnel's scrape (DESIGN § 2.10): its resolve sends the tunnel on
 (:meth:`TunnelService.settle_identity`), its inverse takes that back while the scrape has not begun
@@ -62,6 +63,7 @@ from personalscraper.app.tunnels.events import TunnelBlocked, TunnelDone, Tunnel
 from personalscraper.app.tunnels.model import (
     BlockReason,
     IllegalMove,
+    MediumFiled,
     Resumes,
     Rung,
     RungState,
@@ -187,8 +189,8 @@ class JourneyEnded(IllegalMove):
     """The tunnel has ended, closed or done: no act moves it again."""
 
 
-class JourneyFiled(IllegalMove):
-    """A rescrape of a tunnel whose medium is filed: it left the staging."""
+class JourneyFiled(MediumFiled):
+    """A rescrape of a tunnel whose medium is filed: it left the staging (the model's :class:`MediumFiled`)."""
 
 
 class JourneyRunning(IllegalMove):
@@ -390,7 +392,8 @@ class TunnelService:
         Raises:
             TunnelNotFound: No such tunnel.
             JourneyEnded: The tunnel has ended.
-            JourneyFiled: Its medium is filed.
+            JourneyFiled: The tunnel filed its medium (blocked on its Plex check or waiting in it): it keeps
+                its state, and its correction is a new tunnel on the library folder (O-11).
             AppForbidden: ``right.missing``, before anything moves.
         """
         self._authorise_target(actor, tunnel_id)
@@ -973,7 +976,7 @@ class TunnelService:
         Raises:
             TunnelNotFound: No such tunnel.
             JourneyEnded: The tunnel has ended.
-            JourneyFiled: A rescrape of one that filed its medium.
+            JourneyFiled: A rescrape of a tunnel that filed its medium (Plex's block is kept).
         """
         lifted: BlockReason | None = None
         with self._store.immediate():
