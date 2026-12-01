@@ -9319,6 +9319,13 @@
             "type": "string",
             "description": "the staging folder awaiting arbitration"
           },
+          "mediaId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the STAGED MEDIUM this decision is about — the same id its folder's card serves in `QueueCard.mediaId`, derived the same way (the latest tunnel on the path; a filed tunnel names none). What « Ce n'est pas un média » (`reclassifyStagedMedia`) is addressed by. Null where the folder no longer stands in the staging. Opaque: the interface reads it off the decision and never composes it from the folder (row 126)"
+          },
           "kind": {
             "type": "string",
             "enum": [
@@ -9361,6 +9368,7 @@
           "candidates",
           "folder",
           "kind",
+          "mediaId",
           "reason",
           "title"
         ]
@@ -9374,6 +9382,13 @@
           },
           "folder": {
             "type": "string"
+          },
+          "mediaId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the STAGED MEDIUM this decision was about — the same id its folder's card serves in `QueueCard.mediaId`, derived the same way (the latest tunnel on the path; a filed tunnel names none). What « Corriger » (`enqueueForResolution`) is addressed by on an identification the engine made alone; with none, that act is not offered. Null where the folder no longer stands in the staging. Opaque: the interface reads it off the decision and never composes it from the folder (row 126)"
           },
           "kind": {
             "type": "string",
@@ -9420,6 +9435,7 @@
           "folder",
           "id",
           "kind",
+          "mediaId",
           "reason",
           "settledBy",
           "state",

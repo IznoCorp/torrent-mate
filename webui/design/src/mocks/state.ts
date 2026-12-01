@@ -41,7 +41,7 @@ const CHANGED_ON_DISK = "notify";
 import { scenario } from "./scenario.ts";
 import { liveCrossSeedSettings } from "./cross-seed-state.ts";
 import type { components } from "../contract/types";
-import type { HeldCard } from "./held-card";
+import type { HeldCard, HeldPendingDecision, HeldSettledDecision } from "./held-card";
 
 /** The contract's own vocabulary for what the pipeline is doing. */
 export type PipelineState = components["schemas"]["PipelineState"];
@@ -86,8 +86,8 @@ export type MockState = {
    * eventually would not.
    */
   removedFollows: Schemas["Follow"][];
-  pendingDecisions: Schemas["PendingDecision"][];
-  settledDecisions: Schemas["SettledDecision"][];
+  pendingDecisions: HeldPendingDecision[];
+  settledDecisions: HeldSettledDecision[];
   pipeline: Schemas["Pipeline"];
   library: Schemas["LibraryItem"][];
   /**
@@ -242,7 +242,7 @@ export type MockState = {
    * The pending decisions a resolve settled in this layer, by the settled decision's id: what the
    * resolve's inverse puts back (K4b-G5). A decision seeded settled was never resolved here.
    */
-  undoableResolves: Record<string, Schemas["PendingDecision"]>;
+  undoableResolves: Record<string, HeldPendingDecision>;
   /** A staged folder's case, POSED by the harness (RULINGS 22) — no fixture records one. */
   stagedCopies: Record<string, string>;
   /** The releases already tried per title, which the release read no longer offers. */
@@ -313,8 +313,8 @@ function copyOf<Value>(value: unknown): Value {
 const seeded = (): MockState => ({
   follows: copyOf<Schemas["Follow"][]>(FOLLOWS),
   removedFollows: [],
-  pendingDecisions: copyOf<Schemas["PendingDecision"][]>(PENDING_DECISIONS),
-  settledDecisions: copyOf<Schemas["SettledDecision"][]>(SETTLED_DECISIONS),
+  pendingDecisions: copyOf<HeldPendingDecision[]>(PENDING_DECISIONS),
+  settledDecisions: copyOf<HeldSettledDecision[]>(SETTLED_DECISIONS),
   pipeline: copyOf<Schemas["Pipeline"]>(PIPELINE),
   library: copyOf<Schemas["LibraryItem"][]>(LIBRARY_ITEMS),
   deletedTitles: [],
