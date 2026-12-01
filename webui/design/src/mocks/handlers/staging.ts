@@ -135,6 +135,28 @@ export function originOf(card: QueueCard, direct: boolean): { requester?: QueueC
 }
 
 /**
+ * Whether an arrival was added directly in the download client: no follow asked for it, and no
+ * acquisition stands behind it. The queue and the staging both ask it, so one medium answers the
+ * same `acquisitionId` on both.
+ *
+ * @param card The arrival's card.
+ * @returns True for a direct add.
+ */
+export function directAdd(card: QueueCard): boolean {
+  return originOf(card, true).requester?.via === DIRECT_ADD;
+}
+
+/**
+ * The staging's cards on the wire, each direct add naming no acquisition.
+ *
+ * @param cards The cards the layer holds.
+ * @returns The served cards.
+ */
+function wired(cards: HeldCard[]): QueueCard[] {
+  return cards.map((card) => onTheWire(card, directAdd(card)));
+}
+
+/**
  * Where a moving folder stands: on its strip — and, while a maintenance run
  * holds the lock, WAITING there rather than in motion (DOIT-4: « en file »,
  * never « occupé »).
@@ -241,16 +263,16 @@ export function stagingRoutes(): MockRoute[] {
       // screen that no run produced.
       if (request.query.get("scenario") === LOADED) {
         return {
-          stuck: state.stuckLoaded.map(onTheWire),
-          moving: arrivedOnly(state.moving).map(onTheWire),
-          settled: state.settledLoaded.map(served).map(onTheWire),
+          stuck: wired(state.stuckLoaded),
+          moving: wired(arrivedOnly(state.moving)),
+          settled: wired(state.settledLoaded.map(served)),
         };
       }
       // ON THE WIRE, each card carries its journey's key and its facts, never the seed's copy (K4b-G1, G2).
       return {
-        stuck: state.stuck.map(onTheWire),
-        moving: state.movingReel.map(onTheWire),
-        settled: state.settled.map(served).map(onTheWire),
+        stuck: wired(state.stuck),
+        moving: wired(state.movingReel),
+        settled: wired(state.settled.map(served)),
       };
     }),
     route(

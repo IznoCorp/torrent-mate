@@ -127,21 +127,23 @@ function tunnelled(card: HeldCard): boolean {
 
 /**
  * One card as the wire carries it: its journey key and its staged medium given once a tunnel carries
- * it, its acquisition named (null on a direct add), its cover named by the covering acquisition, the
- * copy dropped.
+ * it, its acquisition named (null on an arrival no acquisition asked for), its cover named by the
+ * covering acquisition, the copy dropped.
  *
  * @param card The card the layer holds.
+ * @param direct Whether it arrived as a direct add in the download client: no acquisition asked for it.
  * @returns The served card.
  */
-export function onTheWire(card: HeldCard): QueueCard {
+export function onTheWire(card: HeldCard, direct = false): QueueCard {
   const { strip: _strip, chip: _chip, reason: _reason, ...served } = card;
   const cover = card.absorbedBy;
   const key = acquisitionKey(card);
   return {
     ...served,
     journeyId: tunnelled(card) ? journeyIdOf(card.closure != null ? closedKey(key) : key) : null,
-    // A folder dropped in the staging area by hand was asked for by no acquisition (contract).
-    acquisitionId: card.droppedByHand === true ? null : acquisitionIdOf(key),
+    // A folder dropped in the staging area by hand, or a torrent added directly in the download
+    // client, was asked for by no acquisition (contract): the server holds no wanted row for it.
+    acquisitionId: card.droppedByHand === true || direct ? null : acquisitionIdOf(key),
     // THE STAGED MEDIUM, once a tunnel carries the card: the layer's staging routes are addressed by
     // the folder's title, so that is the id it serves. The interface reads it off the card and never
     // composes it — a server's is the folder's own opaque id (row 106).
