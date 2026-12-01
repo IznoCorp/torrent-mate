@@ -58,5 +58,15 @@ export function installDecisionLookup(queryClient: QueryClient): void {
     (queryClient.getQueryData(["/api/v1/decisions/"]) as Decisions | undefined)?.pending ?? [];
 }
 
+/**
+ * The staged medium the decision waiting on a folder names.
+ *
+ * @param folder The folder.
+ * @returns Its `mediaId`; null where it names none; undefined where no decision waits on the folder.
+ */
+export function pendingMediumOf(folder: string): string | null | undefined {
+  return pendingDecisions?.().find((entry) => entry.folder === folder)?.mediaId;
+}
+
 /** The pending decisions, read synchronously by the dying engine — filled at install. */
 export let pendingDecisions: (() => PendingDecision[]) | undefined;

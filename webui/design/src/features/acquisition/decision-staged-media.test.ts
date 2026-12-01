@@ -1,0 +1,328 @@
+// A verb opened from a decision addresses the decision's staged medium, never its folder's name:
+// « Corriger » on an identification the engine made alone, and « Ce n'est pas un média » on the
+// candidates screen. A decision that names no staged medium is not offered the act.
+//
+// WHAT MAKES THIS NON-VACUOUS. On real data a `mediaId` is the staging's own opaque id and the folder
+// names nothing the server knows. Every `mediaId` here differs from its folder, and the addresses
+// sent are read off the real verbs, run as the tap runs them; what is offered is read off the
+// rendered block and screen. A TAP IS MADE ON THE RENDERED MARKUP: the button's `data-*` attributes
+// become the element's `dataset` by the DOM's own rule, and the verb is the attribute `lib/verbs`
+// answers — so a drifted attribute name, on the screen or in the choice panel, falls here
+// (review of torrent-mate#989, finding 4).
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../i18n";
+
+const FOLDER = "Furious.S01E01.MULTi.1080p.WEB-DL";
+const MEDIUM = "5f1e0c3a9b2d4e67";
+
+type Verb = (value: string, element?: HTMLElement) => void;
+type Choice = { blocs: { actions: { target: Record<string, string> }[] }[] };
+
+// Every write's method and address, the messages shown, the screens opened, the verbs declared and
+// the panel producers, and what the rendered surfaces read.
+const held = vi.hoisted(() => ({
+  addressed: [] as string[],
+  shown: [] as string[],
+  opened: [] as string[],
+  verbs: new Map<string, Verb>(),
+  producers: new Map<string, (subject: string) => unknown>(),
+  produced: [] as string[],
+  client: undefined as unknown,
+  pending: [] as unknown[],
+  settled: [] as unknown[],
+  state: {} as Record<string, unknown>,
+}));
+
+vi.mock("../../lib/query-client", () => ({
+  HELD: Symbol.for("test-held"),
+  send: async (method: string, address: string) => {
+    held.addressed.push(`${method} ${address}`);
+    return { ok: true, destination: "Docs", mediaId: "0a1b2c3d4e5f6071" };
+  },
+  read: async () => [{ name: "Docs" }],
+  isRequestFailure: () => false,
+  get sharedQueryClient() {
+    return held.client;
+  },
+}));
+vi.mock("../../lib/verbs", () => ({
+  registerVerb: (name: string, run: Verb) => void held.verbs.set(name, run),
+}));
+vi.mock("../../ui/panel/contract", async (original) => ({
+  ...(await original<typeof import("../../ui/panel/contract")>()),
+  registerProducer: (kind: string, registration: { produce: (subject: string) => unknown }) =>
+    void held.producers.set(kind, registration.produce),
+}));
+vi.mock("../../lib/shell-doors", () => ({
+  toast: { show: (shown: { message: string }) => held.shown.push(shown.message) },
+  panel: { close: () => undefined, isOpen: () => true, produce: (_: string, subject: string) => held.produced.push(subject) },
+  screens: { resolution: (folder: string) => held.opened.push(folder) },
+  bridge: { back: () => undefined, rewind: () => undefined },
+  icons: new Proxy({}, { get: (_, name) => String(name) }),
+  redraw: () => undefined,
+}));
+vi.mock("../../lib/engine-drawing", () => ({
+  useEngineDrawing: () => ({ icons: new Proxy({}, { get: () => "" }) }),
+  posterArtwork: () => ({ source: undefined, icon: "", label: "?" }),
+}));
+vi.mock("../../lib/store-access", () => ({
+  useUiState: () => held.state,
+  useStoreContent: () => 0,
+  store: { read: () => ({ state: held.state }), touch: () => undefined },
+}));
+vi.mock("../../lib/account", () => ({
+  useRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
+}));
+vi.mock("../../lib/queue", async (original) => {
+  const real = await original<typeof import("../../lib/queue")>();
+  return {
+    STAGED_MEDIUM: real.STAGED_MEDIUM,
+    carriedMedium: real.carriedMedium,
+    stagedMediumOf: real.stagedMediumOf,
+    stagedMediaAddress: real.stagedMediaAddress,
+    heldMediaIdOf: real.heldMediaIdOf,
+    useStaging: () => ({ data: { stuck: [], moving: [], settled: [] } }),
+    useAcquisitionQueue: () => ({ data: { takeable: [], inFlight: [], blocked: [], arrivals: [] } }),
+  };
+});
+vi.mock("./decision-queries", () => ({
+  useDecisions: () => ({ data: { pending: held.pending, settled: held.settled } }),
+}));
+vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: "Furious.S01E01.MULTi.1080p.WEB-DL" }) }));
+
+const { installCorrectVerb } = await import("./correct-verb");
+await import("./not-media-verb");
+const { DecisionBlock } = await import("./decision-block");
+const { ResolutionScreen } = await import("./resolution-screen");
+const { PanelContent } = await import("../../ui/panel/index");
+
+/** Lets the detached promises settle. */
+const settle = () => new Promise((done) => setTimeout(done, 20));
+
+/** A decision the engine or the operator settled, as the server serves it. */
+function settledDecision(settledBy: "engine" | "operator", mediaId: string | null) {
+  return {
+    id: "decision-7", folder: FOLDER, mediaId, kind: "show", title: "Furious", reason: "low_confidence",
+    state: "resolved", at: 1, candidates: [], settledBy,
+  };
+}
+
+/** A decision waiting, as the server serves it. */
+function pendingDecision(mediaId: string | null) {
+  return { folder: FOLDER, mediaId, kind: "show", title: "Furious", reason: "low_confidence", at: 1, candidates: [] };
+}
+
+/** An element a tap reached, as `lib/verbs` hands it: only its dataset is read. */
+const tapped = (dataset: Record<string, string>) => ({ dataset }) as unknown as HTMLElement;
+
+/** The characters React escapes in an attribute's value, and what each stands for. */
+const ENTITIES: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&#x27;": "'", "&lt;": "<", "&gt;": ">" };
+
+/**
+ * The `data-*` attributes of the first button of the markup carrying one attribute, as its
+ * element's `dataset` reads them: `data-staged-medium` arrives as `stagedMedium` (the DOM's rule).
+ *
+ * @param markup The rendered markup.
+ * @param attribute The attribute the button carries, its `data-` prefix included.
+ * @returns The dataset, or null where no such button is drawn.
+ */
+function datasetOf(markup: string, attribute: string): Record<string, string> | null {
+  const button = [...markup.matchAll(/<button\b([^>]*)>/g)].map((match) => match[1])
+    .find((attributes) => new RegExp(`\\s${attribute}="`).test(attributes));
+  if (button === undefined) return null;
+  const dataset: Record<string, string> = {};
+  for (const [, name, value] of button.matchAll(/\sdata-([a-z0-9-]+)="([^"]*)"/g)) {
+    const key = name.replace(/-([a-z])/g, (_whole, letter: string) => letter.toUpperCase());
+    dataset[key] = value.replace(/&(?:amp|quot|#x27|lt|gt);/g, (entity) => ENTITIES[entity]);
+  }
+  return dataset;
+}
+
+/**
+ * Taps the rendered button carrying one verb, as `lib/verbs` answers it: the verb's value and the
+ * element are read off the markup.
+ *
+ * @param markup The rendered markup.
+ * @param verb The verb, in its markup spelling (`not-media`, `reclassify`).
+ */
+function tapRendered(markup: string, verb: string): void {
+  const dataset = datasetOf(markup, `data-${verb}`);
+  if (dataset === null) throw new Error(`no button carries data-${verb}`);
+  const key = verb.replace(/-([a-z])/g, (_whole, letter: string) => letter.toUpperCase());
+  held.verbs.get(verb)?.(dataset[key], tapped(dataset));
+}
+
+/**
+ * The choice panel « Ce n'est pas un média » opened, drawn by the real panel constructor.
+ *
+ * @returns Its markup.
+ */
+function drawnChoice(): string {
+  (held.client as QueryClient).setQueryData(["/api/v1/staging/destinations"], [{ name: "Docs" }]);
+  const [subject] = held.produced;
+  const descriptor = held.producers.get("not-media")?.(subject) as Parameters<typeof PanelContent>[0]["descriptor"];
+  return renderToStaticMarkup(createElement(PanelContent, { descriptor }));
+}
+
+/**
+ * Taps « Corriger » on the block of one settled decision the cache holds.
+ *
+ * @param decision The settled decision.
+ */
+async function correct(decision: ReturnType<typeof settledDecision>): Promise<void> {
+  const client = new QueryClient();
+  client.setQueryData(["/api/v1/decisions/"], { pending: [], settled: [decision] });
+  installCorrectVerb(client);
+  held.verbs.get("decision-correct")?.(decision.id);
+  await settle();
+}
+
+/** The settled decision's block, drawn in French. */
+function drawnBlock(): string {
+  return renderToStaticMarkup(createElement(DecisionBlock, { subject: { title: "Furious" } }));
+}
+
+/** The candidates screen of the decision's folder, drawn in French. */
+const drawnScreen = (): string => renderToStaticMarkup(createElement(ResolutionScreen));
+
+/** The attributes of the screen's « Ce n'est pas un média » button, or null where it is not drawn. */
+function notMediaButton(markup: string): string | null {
+  return /<button\b([^>]*data-not-media="[^>]*)>/.exec(markup)?.[1] ?? null;
+}
+
+beforeEach(async () => {
+  held.addressed.length = 0;
+  held.shown.length = 0;
+  held.opened.length = 0;
+  held.produced.length = 0;
+  held.pending = [];
+  held.settled = [];
+  held.state = { scen: "", phase: "ready" };
+  held.client = new QueryClient();
+  await i18next.changeLanguage("fr");
+});
+
+describe("« Corriger » on an identification the engine made alone", () => {
+  it("enqueues the decision's staged medium, never its folder, then opens the folder's screen", async () => {
+    await correct(settledDecision("engine", MEDIUM));
+    expect(held.addressed).toEqual([`POST /api/v1/staging/media/${MEDIUM}/enqueue`]);
+    expect(held.opened).toEqual([FOLDER]);
+  });
+
+  it("sends nothing for a decision naming no staged medium, and says there is nothing to correct", async () => {
+    await correct(settledDecision("engine", null));
+    expect(held.addressed).toEqual([]);
+    expect(held.opened).toEqual([]);
+    expect(held.shown).toEqual([i18next.t("verbs.decision.correctRefused.gone")]);
+  });
+
+  it("is offered on a decision naming its staged medium, and not on one naming none", () => {
+    held.settled = [settledDecision("engine", MEDIUM)];
+    expect(drawnBlock()).toContain('data-decision-correct="decision-7"');
+    held.settled = [settledDecision("engine", null)];
+    expect(drawnBlock()).not.toContain("data-decision-correct");
+  });
+
+  it("re-opens the operator's own choice by its id, staged medium or none", async () => {
+    held.settled = [settledDecision("operator", null)];
+    expect(drawnBlock()).toContain('data-decision-correct="decision-7"');
+    await correct(settledDecision("operator", null));
+    expect(held.addressed).toEqual(["POST /api/v1/decisions/decision-7/reopen"]);
+  });
+
+  it("re-opens the operator's own choice by its id even where it names a staged medium", async () => {
+    held.settled = [settledDecision("operator", MEDIUM)];
+    expect(drawnBlock()).toContain('data-decision-correct="decision-7"');
+    await correct(settledDecision("operator", MEDIUM));
+    expect(held.addressed).toEqual(["POST /api/v1/decisions/decision-7/reopen"]);
+  });
+
+  it("enqueues the medium of the rendered block's own « Corriger », tapped there", async () => {
+    const client = new QueryClient();
+    client.setQueryData(["/api/v1/decisions/"], { pending: [], settled: [settledDecision("engine", MEDIUM)] });
+    installCorrectVerb(client);
+    held.settled = [settledDecision("engine", MEDIUM)];
+    tapRendered(drawnBlock(), "decision-correct");
+    await settle();
+    expect(held.addressed).toEqual([`POST /api/v1/staging/media/${MEDIUM}/enqueue`]);
+  });
+});
+
+describe("« Ce n'est pas un média » on a decision's candidates screen", () => {
+  it("carries the decision's staged medium on the screen's button", () => {
+    held.pending = [pendingDecision(MEDIUM)];
+    expect(notMediaButton(drawnScreen())).toContain(`data-staged-medium="${MEDIUM}"`);
+  });
+
+  it("is not offered where the decision names no staged medium", () => {
+    held.pending = [pendingDecision(null)];
+    expect(notMediaButton(drawnScreen())).toBeNull();
+  });
+
+  it("carries the opening card's staged medium over the decision's, never one left by another screen", () => {
+    held.pending = [pendingDecision(MEDIUM)];
+    held.state = { ...held.state, resolveTarget: FOLDER, resolveMedium: "cardcardcardcard" };
+    expect(notMediaButton(drawnScreen())).toContain('data-staged-medium="cardcardcardcard"');
+    held.state = { ...held.state, resolveTarget: "another folder" };
+    expect(notMediaButton(drawnScreen())).toContain(`data-staged-medium="${MEDIUM}"`);
+  });
+
+  it("files the staged medium the button carried, from the choice it opens, never the folder", async () => {
+    held.pending = [pendingDecision(MEDIUM)];
+    tapRendered(drawnScreen(), "not-media");
+    await settle();
+    const [subject] = held.produced;
+    (held.client as QueryClient).setQueryData(["/api/v1/staging/destinations"], [{ name: "Docs" }]);
+    const choice = held.producers.get("not-media")?.(subject) as Choice;
+    const { target } = choice.blocs[0].actions[0];
+    expect(target).toEqual({ reclassify: `${FOLDER}|Docs`, "staged-medium": MEDIUM });
+    tapRendered(drawnChoice(), "reclassify");
+    await settle();
+    expect(held.addressed).toEqual([`POST /api/v1/staging/media/${MEDIUM}/reclassify`]);
+    expect(held.shown).toEqual([i18next.t("verbs.acquisition.reclassified", { title: FOLDER, destination: "Docs" })]);
+  });
+
+  it("draws the button with no medium where no card opened the screen and no decision waits", async () => {
+    // NEITHER SPEAKS: the button names nothing, and the tap asks the folder's own held cards.
+    const markup = drawnScreen();
+    expect(notMediaButton(markup)).not.toBeNull();
+    expect(notMediaButton(markup)).not.toContain("data-staged-medium");
+    (held.client as QueryClient).setQueryData(["/api/v1/staging/media", ""],
+      { stuck: [{ title: FOLDER, mediaId: MEDIUM }], moving: [], settled: [] });
+    tapRendered(markup, "not-media");
+    await settle();
+    tapRendered(drawnChoice(), "reclassify");
+    await settle();
+    expect(held.addressed).toEqual([`POST /api/v1/staging/media/${MEDIUM}/reclassify`]);
+  });
+
+  it("refuses the unnamed button's tap where no held card of the folder names a medium", async () => {
+    tapRendered(drawnScreen(), "not-media");
+    await settle();
+    expect(held.produced).toEqual([]);
+    expect(held.addressed).toEqual([]);
+    expect(held.shown).toEqual([i18next.t("verbs.acquisition.failed")]);
+  });
+
+  it("files the one medium the folder's held cards serve, where the button said nothing", async () => {
+    // A SCREEN NO CARD OPENED AND NO DECISION WAITS ON: the button names nothing, the card in the cache does.
+    (held.client as QueryClient).setQueryData(["/api/v1/staging/media", ""],
+      { stuck: [{ title: FOLDER, mediaId: MEDIUM }], moving: [], settled: [] });
+    held.verbs.get("not-media")?.(FOLDER, tapped({}));
+    await settle();
+    expect(held.produced).toEqual([`${MEDIUM}|${FOLDER}`]);
+  });
+
+  it("refuses at once a tap that names no staged medium: no choice, nothing sent", async () => {
+    held.verbs.get("not-media")?.(FOLDER, tapped({ stagedMedium: "" }));
+    await settle();
+    held.verbs.get("reclassify")?.(`${FOLDER}|Docs`, tapped({}));
+    await settle();
+    expect(held.produced).toEqual([]);
+    expect(held.addressed).toEqual([]);
+    expect(held.shown).toEqual([i18next.t("verbs.acquisition.failed"), i18next.t("verbs.acquisition.failed")]);
+  });
+});

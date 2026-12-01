@@ -7,7 +7,8 @@
 // stubbed), the registered `resolve`, `leave` and `add` verbs. The id differs from the title, so a
 // link that drops the medium (and would leave the queue to fall back on the title) is seen: what the
 // queue's act receives is asserted, never what a helper returns.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // THE TAP, AS `lib/verbs` HANDS IT: the verb's value and the element it was read on.
 const verbs = vi.hoisted(() => new Map<string, (value: string, element?: HTMLElement) => void>());
@@ -60,6 +61,7 @@ const { installScreenBridge } = await import("../../app/history-bridge");
 installScreenBridge();
 await import("./resolution-verbs");
 await import("./add-verbs");
+const { installDecisionLookup } = await import("./decision-queries");
 
 const TITLE = "Severance";
 const MEDIUM = "bbbbbbbbbbbbbbbb";
@@ -104,6 +106,37 @@ describe("the arbitration opened from a card", () => {
 
   it("carries null where the card named no staged medium, never a guess", () => {
     openFromCard("");
+    verbs.get("leave")?.("");
+    expect(received).toEqual([["leave", TITLE, null]]);
+  });
+});
+
+describe("the arbitration opened from a decision, no card (« Corriger »)", () => {
+  // The lookup is the module's: emptied, so no case after these reads a decision they posed.
+  afterEach(() => installDecisionLookup(new QueryClient()));
+
+  /** Opens the screen as « Corriger » does, over one waiting decision of the folder. */
+  function openFromDecision(mediaId: string | null): void {
+    const client = new QueryClient();
+    client.setQueryData(["/api/v1/decisions/"], { pending: [{ folder: TITLE, mediaId }], settled: [] });
+    installDecisionLookup(client);
+    doors.screens?.resolution(TITLE);
+  }
+
+  const exits: [string, string, unknown[]][] = [
+    ["a pick", "resolve", ["pick", TITLE, "Severance (2022)", MEDIUM]],
+    ["« Laisser tel quel »", "leave", ["leave", TITLE, MEDIUM]],
+    ["an identification from the add screen", "add", ["resolve", TITLE, "Severance (2022)", MEDIUM]],
+  ];
+
+  it.each(exits)("answers %s on the decision's staged medium", (_exit, verb, expected) => {
+    openFromDecision(MEDIUM);
+    verbs.get(verb)?.(verb === "add" ? "0" : "Severance (2022)");
+    expect(received).toEqual([expected]);
+  });
+
+  it("carries null where the decision names no staged medium, never its folder", () => {
+    openFromDecision(null);
     verbs.get("leave")?.("");
     expect(received).toEqual([["leave", TITLE, null]]);
   });

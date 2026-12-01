@@ -190,18 +190,24 @@ describe("two cards of one title (review of torrent-mate#975, finding 1)", () =>
 });
 
 describe("a door opened from no card", () => {
-  it("keeps a decision's folder as the address when no card answers to it (row 126)", async () => {
+  // A FOLDER NAME IS NEVER AN ADDRESS (review of torrent-mate#989, finding 3): a decision's folder
+  // no card answers to, its medium unread, is refused as a card serving none is — nothing is sent.
+  it("sends nothing for a decision's folder no card answers to and no medium names (row 126)", async () => {
     sent.length = 0;
     const client = new QueryClient();
     client.setQueryData(queueKey(""), { arrivals: [], inFlight: [], blocked: [], takeable: [] });
     client.setQueryData(stagingKey(""), { stuck: [STAGED], moving: [], settled: [] });
     installQueueActions(client);
     const actions = (await import("./queue")).queueActions;
+    // THE REFUSAL ESCAPES as every refused continue does (`deliver` rethrows): caught here, not asserted.
+    const caught = () => undefined;
+    runner.on("unhandledRejection", caught);
 
     actions?.resolve("Furious.S01E01.MULTi.1080p.WEB-DL");
     await new Promise((settle) => setTimeout(settle, 20));
+    runner.off("unhandledRejection", caught);
 
-    expect(sent).toEqual([{ method: "POST", address: "/api/v1/staging/media/Furious.S01E01.MULTi.1080p.WEB-DL/continue" }]);
+    expect(sent).toEqual([]);
   });
 });
 
