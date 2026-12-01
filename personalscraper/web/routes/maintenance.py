@@ -49,6 +49,8 @@ from personalscraper.dispatch.crash_recovery import (
     DISPATCH_TMP_PREFIX,
     INGEST_TMP_PREFIX,
     LEGACY_DISPATCH_TMP_PREFIX,
+    REPLACE_NEW_PREFIX,
+    REPLACE_OLD_PREFIX,
 )
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.indexer.destructive_journal import list_recent
@@ -87,7 +89,13 @@ logger = get_logger(__name__)
 # pipeline actually creates. The local literals used to read ``_tmp_ingest_``,
 # which never matched the real ingest copy-stage dirs (``.ingest_tmp_*``): the
 # screen could NEVER surface an ingest orphan.
-_TMP_ORPHAN_PREFIXES = (DISPATCH_TMP_PREFIX, LEGACY_DISPATCH_TMP_PREFIX, INGEST_TMP_PREFIX)
+_TMP_ORPHAN_PREFIXES = (
+    DISPATCH_TMP_PREFIX,
+    LEGACY_DISPATCH_TMP_PREFIX,
+    REPLACE_NEW_PREFIX,
+    REPLACE_OLD_PREFIX,
+    INGEST_TMP_PREFIX,
+)
 _MAX_ORPHANS = 100
 _MAX_SCAN_DEPTH = 2
 _STUCK_SCAN_THRESHOLD_S = 3600  # 1 hour
@@ -282,8 +290,9 @@ def _sweep_tmp_orphans(config: Config) -> list[TmpOrphan]:
     Scans the staging root, each staging subdirectory, and each mounted
     disk root at depth ≤ :data:`_MAX_SCAN_DEPTH`.  Only entries whose
     **name** starts with a crash-recovery marker prefix (dispatch
-    ``.tmp_dispatch_*``, its legacy ``_tmp_dispatch_*`` form, or ingest
-    ``.ingest_tmp_*``) are collected.
+    ``.tmp_dispatch_*``, its legacy ``_tmp_dispatch_*`` form, a film replace's
+    ``.tmp_replace_new_*`` / ``.tmp_replace_old_*``, or ingest ``.ingest_tmp_*``)
+    are collected.
     Unreadable roots are silently skipped (fail-soft).
 
     Args:
