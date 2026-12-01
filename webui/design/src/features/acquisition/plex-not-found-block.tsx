@@ -1,12 +1,14 @@
 // The not-found block of the resolution screen: Plex shows no item for the filed folder.
 //
 // NOTHING WAS MATCHED, so there is nothing to confirm and nothing to pick: the card drawn is the
-// title HELD, the one Plex was searched for, with the identity it was held under, and the two acts
+// title HELD, the one Plex was searched for, with the identity it was held under, and the three acts
 // are « Corriger » (look the item up again and match it to what is held — refused while Plex still
-// shows none) and « Revérifier » (run the Plex check again, `requeueJourney`).
+// shows none), « Revérifier » (run the Plex check again, `requeueJourney`) and « Abandonner » (end
+// the journey, the medium staying filed: the way out when Plex never shows it, `abandonJourney`).
 //
-// NO HANDLER, like the screen that draws it: `data-plex-correct` and `data-journey-requeue` are the
-// verbs the card's foot carries, answered by the same registry (R43, one card, one behaviour).
+// NO HANDLER, like the screen that draws it: `data-plex-correct`, `data-journey-requeue` and
+// `data-plex-abandon` are the verbs the card's foot carries, answered by the same registry (R43, one
+// card, one behaviour).
 import { useTranslation } from "react-i18next";
 import { useRights } from "../../lib/account";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -18,9 +20,9 @@ import { actOffered } from "./act-rights";
 import { ReleaseCard } from "./resolution-cards";
 
 /**
- * The title searched, and the two acts on it.
+ * The title searched, and the three acts on it.
  *
- * @param folder The folder the screen is about, which both acts name.
+ * @param folder The folder the screen is about, which every act names.
  * @param held The title held and searched.
  * @param card The folder's card, whose identity and requesters the block reads.
  * @returns The card of the title searched, and the acts the account is offered.
@@ -41,6 +43,8 @@ export function PlexNotFoundBlock({ folder, held, card }: {
       label: t("screens.acquisition.plexCorrectFoot") },
     { verb: "journey-requeue", icon: icons.refresh, tone: "plain" as const,
       label: t("screens.acquisition.plexRecheckFoot") },
+    { verb: "plex-abandon", icon: icons.trash, tone: "danger" as const,
+      label: t("screens.acquisition.abandonFoot") },
   ].filter((act) => actOffered(act.verb, card ?? {}, rights));
   return (
     <>

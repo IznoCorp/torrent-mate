@@ -5,6 +5,7 @@ over EVERY destructive verb. Each verb below destroys or gives something up on
 the engine's side:
 
   - `journey-abandon` — abandon a medium's acquisition (« À traiter »);
+  - `plex-abandon` — abandon the journey of a filed medium Plex never shows;
   - `staging-delete` — delete a staged folder;
   - `del` — delete a medium from the library;
   - `removesecret` — remove a provider's key;
@@ -73,6 +74,8 @@ async def main():
         session = await page.evaluate(SESSION)
         cases = (
             ("journey-abandon", "acq-card-blocked", "data-journey-abandon", "Lucky"),
+            ("plex-abandon", "acq-card-plex-not-found", "data-plex-abandon",
+             "Star Trek: Strange New Worlds (2022)"),
             ("staging-delete", "acq-card-blocked", "data-staging-delete", "Lucky"),
             ("del", "lib-grid", "data-del", "Silo (2023)"),
             ("removesecret", "settings", "data-removesecret", secret),

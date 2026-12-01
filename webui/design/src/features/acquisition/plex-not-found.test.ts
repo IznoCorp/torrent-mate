@@ -244,6 +244,48 @@ describe("the two acts follow the account's rights (§17: an act it may not exer
   }
 });
 
+describe("« Abandonner », the third act: the way out when Plex never shows the item", () => {
+  const WORD = "Abandonner"; // french-ok: the rendered copy the test asserts, fr.json's words
+
+  for (const [surface, load] of [["its card in « À traiter »", todo], ["the resolution screen", resolution]] as const) {
+    it(`is offered on ${surface}, about that folder, after the two others`, async () => {
+      const markup = await drawn(load);
+      expect(buttonWords(markup, "data-plex-abandon")).toEqual([WORD]);
+      expect(markup).toContain(`data-plex-abandon="${FOLDER}"`);
+      expect([...markup.matchAll(/data-(plex-correct|journey-requeue|plex-abandon)="/g)].map(([, verb]) => verb))
+        .toEqual(["plex-correct", "journey-requeue", "plex-abandon"]);
+      // NEVER THE QUARANTINE: the folder is filed, and `journey-abandon` discards a staged one.
+      expect(markup).not.toContain("data-journey-abandon");
+    });
+  }
+
+  it("is offered in its panel, under the same word and as a destructive act", async () => {
+    await i18next.changeLanguage("fr");
+    const facts = panelFacts(card);
+    const acts = [primaryAction(facts), ...secondaryActions(facts)].filter((act) => act !== null);
+    expect(acts.filter((act) => act.target?.["plex-abandon"] === FOLDER).map((act) => [act.text, act.ton]))
+      .toEqual([[WORD, "danger"]]);
+    expect(acts.map((act) => Object.keys(act.target ?? {})[0])).not.toContain("journey-abandon");
+  });
+
+  it("is not offered once Plex did find an item: that match is confirmed or corrected", async () => {
+    await i18next.changeLanguage("fr");
+    expect(panelActs(disagreeing).map((act) => act.verb)).not.toContain("plex-abandon");
+    for (const load of [todo, resolution]) {
+      expect(await drawn(load, disagreeing)).not.toContain("data-plex-abandon");
+    }
+  });
+
+  for (const [rights, offered] of [[["pipeline.control"], true], [["acquisition.pilot.any"], false]] as const) {
+    for (const [surface, load] of [["card", todo], ["resolution screen", resolution]] as const) {
+      it(`on the ${surface}, with ${rights[0]} alone, is ${offered ? "offered" : "absent"}`, async () => {
+        held.rights = holding([...rights]);
+        expect((await drawn(load)).includes(`data-plex-abandon="${FOLDER}"`)).toBe(offered);
+      });
+    }
+  }
+});
+
 describe("the screen keeps its ways out when the not-found block does not apply", () => {
   const EXITS = ["data-leave", "data-manual", "data-not-media"];
   /** The not-found sentence as the screen writes it, read from the resources. */
