@@ -5,7 +5,10 @@
 // WHAT MAKES THIS NON-VACUOUS. On real data a `mediaId` is the staging's own opaque id and the folder
 // names nothing the server knows. Every `mediaId` here differs from its folder, and the addresses
 // sent are read off the real verbs, run as the tap runs them; what is offered is read off the
-// rendered block and screen.
+// rendered block and screen. A TAP IS MADE ON THE RENDERED MARKUP: the button's `data-*` attributes
+// become the element's `dataset` by the DOM's own rule, and the verb is the attribute `lib/verbs`
+// answers — so a drifted attribute name, on the screen or in the choice panel, falls here
+// (review of torrent-mate#989, finding 4).
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient } from "@tanstack/react-query";
@@ -48,10 +51,10 @@ vi.mock("../../lib/query-client", () => ({
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, run: Verb) => void held.verbs.set(name, run),
 }));
-vi.mock("../../ui/panel/contract", () => ({
+vi.mock("../../ui/panel/contract", async (original) => ({
+  ...(await original<typeof import("../../ui/panel/contract")>()),
   registerProducer: (kind: string, registration: { produce: (subject: string) => unknown }) =>
     void held.producers.set(kind, registration.produce),
-  registerBlock: () => undefined,
 }));
 vi.mock("../../lib/shell-doors", () => ({
   toast: { show: (shown: { message: string }) => held.shown.push(shown.message) },
@@ -94,6 +97,7 @@ const { installCorrectVerb } = await import("./correct-verb");
 await import("./not-media-verb");
 const { DecisionBlock } = await import("./decision-block");
 const { ResolutionScreen } = await import("./resolution-screen");
+const { PanelContent } = await import("../../ui/panel/index");
 
 /** Lets the detached promises settle. */
 const settle = () => new Promise((done) => setTimeout(done, 20));
@@ -113,6 +117,55 @@ function pendingDecision(mediaId: string | null) {
 
 /** An element a tap reached, as `lib/verbs` hands it: only its dataset is read. */
 const tapped = (dataset: Record<string, string>) => ({ dataset }) as unknown as HTMLElement;
+
+/** The characters React escapes in an attribute's value, and what each stands for. */
+const ENTITIES: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&#x27;": "'", "&lt;": "<", "&gt;": ">" };
+
+/**
+ * The `data-*` attributes of the first button of the markup carrying one attribute, as its
+ * element's `dataset` reads them: `data-staged-medium` arrives as `stagedMedium` (the DOM's rule).
+ *
+ * @param markup The rendered markup.
+ * @param attribute The attribute the button carries, its `data-` prefix included.
+ * @returns The dataset, or null where no such button is drawn.
+ */
+function datasetOf(markup: string, attribute: string): Record<string, string> | null {
+  const button = [...markup.matchAll(/<button\b([^>]*)>/g)].map((match) => match[1])
+    .find((attributes) => new RegExp(`\\s${attribute}="`).test(attributes));
+  if (button === undefined) return null;
+  const dataset: Record<string, string> = {};
+  for (const [, name, value] of button.matchAll(/\sdata-([a-z0-9-]+)="([^"]*)"/g)) {
+    const key = name.replace(/-([a-z])/g, (_whole, letter: string) => letter.toUpperCase());
+    dataset[key] = value.replace(/&(?:amp|quot|#x27|lt|gt);/g, (entity) => ENTITIES[entity]);
+  }
+  return dataset;
+}
+
+/**
+ * Taps the rendered button carrying one verb, as `lib/verbs` answers it: the verb's value and the
+ * element are read off the markup.
+ *
+ * @param markup The rendered markup.
+ * @param verb The verb, in its markup spelling (`not-media`, `reclassify`).
+ */
+function tapRendered(markup: string, verb: string): void {
+  const dataset = datasetOf(markup, `data-${verb}`);
+  if (dataset === null) throw new Error(`no button carries data-${verb}`);
+  const key = verb.replace(/-([a-z])/g, (_whole, letter: string) => letter.toUpperCase());
+  held.verbs.get(verb)?.(dataset[key], tapped(dataset));
+}
+
+/**
+ * The choice panel « Ce n'est pas un média » opened, drawn by the real panel constructor.
+ *
+ * @returns Its markup.
+ */
+function drawnChoice(): string {
+  (held.client as QueryClient).setQueryData(["/api/v1/staging/destinations"], [{ name: "Docs" }]);
+  const [subject] = held.produced;
+  const descriptor = held.producers.get("not-media")?.(subject) as Parameters<typeof PanelContent>[0]["descriptor"];
+  return renderToStaticMarkup(createElement(PanelContent, { descriptor }));
+}
 
 /**
  * Taps « Corriger » on the block of one settled decision the cache holds.
@@ -179,6 +232,23 @@ describe("« Corriger » on an identification the engine made alone", () => {
     await correct(settledDecision("operator", null));
     expect(held.addressed).toEqual(["POST /api/v1/decisions/decision-7/reopen"]);
   });
+
+  it("re-opens the operator's own choice by its id even where it names a staged medium", async () => {
+    held.settled = [settledDecision("operator", MEDIUM)];
+    expect(drawnBlock()).toContain('data-decision-correct="decision-7"');
+    await correct(settledDecision("operator", MEDIUM));
+    expect(held.addressed).toEqual(["POST /api/v1/decisions/decision-7/reopen"]);
+  });
+
+  it("enqueues the medium of the rendered block's own « Corriger », tapped there", async () => {
+    const client = new QueryClient();
+    client.setQueryData(["/api/v1/decisions/"], { pending: [], settled: [settledDecision("engine", MEDIUM)] });
+    installCorrectVerb(client);
+    held.settled = [settledDecision("engine", MEDIUM)];
+    tapRendered(drawnBlock(), "decision-correct");
+    await settle();
+    expect(held.addressed).toEqual([`POST /api/v1/staging/media/${MEDIUM}/enqueue`]);
+  });
 });
 
 describe("« Ce n'est pas un média » on a decision's candidates screen", () => {
@@ -201,17 +271,40 @@ describe("« Ce n'est pas un média » on a decision's candidates screen", () =>
   });
 
   it("files the staged medium the button carried, from the choice it opens, never the folder", async () => {
-    held.verbs.get("not-media")?.(FOLDER, tapped({ stagedMedium: MEDIUM }));
+    held.pending = [pendingDecision(MEDIUM)];
+    tapRendered(drawnScreen(), "not-media");
     await settle();
     const [subject] = held.produced;
     (held.client as QueryClient).setQueryData(["/api/v1/staging/destinations"], [{ name: "Docs" }]);
     const choice = held.producers.get("not-media")?.(subject) as Choice;
     const { target } = choice.blocs[0].actions[0];
     expect(target).toEqual({ reclassify: `${FOLDER}|Docs`, "staged-medium": MEDIUM });
-    held.verbs.get("reclassify")?.(target.reclassify, tapped({ stagedMedium: target["staged-medium"] }));
+    tapRendered(drawnChoice(), "reclassify");
     await settle();
     expect(held.addressed).toEqual([`POST /api/v1/staging/media/${MEDIUM}/reclassify`]);
     expect(held.shown).toEqual([i18next.t("verbs.acquisition.reclassified", { title: FOLDER, destination: "Docs" })]);
+  });
+
+  it("draws the button with no medium where no card opened the screen and no decision waits", async () => {
+    // NEITHER SPEAKS: the button names nothing, and the tap asks the folder's own held cards.
+    const markup = drawnScreen();
+    expect(notMediaButton(markup)).not.toBeNull();
+    expect(notMediaButton(markup)).not.toContain("data-staged-medium");
+    (held.client as QueryClient).setQueryData(["/api/v1/staging/media", ""],
+      { stuck: [{ title: FOLDER, mediaId: MEDIUM }], moving: [], settled: [] });
+    tapRendered(markup, "not-media");
+    await settle();
+    tapRendered(drawnChoice(), "reclassify");
+    await settle();
+    expect(held.addressed).toEqual([`POST /api/v1/staging/media/${MEDIUM}/reclassify`]);
+  });
+
+  it("refuses the unnamed button's tap where no held card of the folder names a medium", async () => {
+    tapRendered(drawnScreen(), "not-media");
+    await settle();
+    expect(held.produced).toEqual([]);
+    expect(held.addressed).toEqual([]);
+    expect(held.shown).toEqual([i18next.t("verbs.acquisition.failed")]);
   });
 
   it("files the one medium the folder's held cards serve, where the button said nothing", async () => {
