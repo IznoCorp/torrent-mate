@@ -11,6 +11,8 @@ sees the torrent gone too. Handed :class:`VanishedTunnels` — with ``pipeline.t
 :meth:`VanishedTunnels.for_environment` — it closes the tunnel first, then remembers the removed hash
 as tried and requeues the wanted row, so another release is sought (O-5 A). A medium the library
 owns by its provider ids ends its tunnel ``done``, with no closure: it was filed by hand elsewhere.
+A sweep handed no tunnels (detect's, the post-dispatch one) closes the owned row alone; the tunnel's
+ingest then reads the same ownership and ends it ``done`` all the same.
 
 A tunnel past its ingest carries its medium in the staging: its torrent leaving the client (the
 ingest's own move removes it, a person may after it) closes nothing, and its wanted row is left to

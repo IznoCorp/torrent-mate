@@ -35,7 +35,14 @@ from typing import TYPE_CHECKING, Final, Protocol, cast
 
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
-from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, deferral_block, ratio_threshold
+from personalscraper.app.tunnels.blocks import (
+    RungBlocked,
+    RungOwned,
+    RungRefused,
+    RungVanished,
+    deferral_block,
+    ratio_threshold,
+)
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
@@ -65,7 +72,15 @@ if TYPE_CHECKING:
     from personalscraper.dispatch._types import DispatchResult
     from personalscraper.ingest.outcome import IngestOutcome
 
-__all__ = ["EngineKernels", "FilingRecords", "RungBlocked", "RungRefused", "RungVanished", "open_engine_kernels"]
+__all__ = [
+    "EngineKernels",
+    "FilingRecords",
+    "RungBlocked",
+    "RungOwned",
+    "RungRefused",
+    "RungVanished",
+    "open_engine_kernels",
+]
 
 log = get_logger("app.tunnels.kernels")
 
@@ -227,6 +242,9 @@ class EngineKernels:
             RungBlocked: The client does not answer (``client_unreachable``), or the ingest was
                 deferred on a cause that can lift (its ratio, its content's absent volume, the
                 staging's room).
+            RungVanished: The torrent left the client (``torrent_removed``), or its files left a
+                volume still mounted (``files_absent``).
+            RungOwned: The torrent left the client and the library owns the medium.
             RungRefused: No client, the torrent not completed in the client, or its ingest
                 deferred on no such cause, skipped or failed.
         """
@@ -248,7 +266,7 @@ class EngineKernels:
             raise self._client_unreachable(exc) from exc
         torrent = next((t for t in scoped(completed, scope) if t.hash == tunnel.info_hash), None)
         if torrent is None:
-            self._raise_removed(self.torrent_client, tunnel.info_hash)
+            self._raise_removed(self.torrent_client, tunnel)
             raise RungRefused(f"torrent {tunnel.info_hash} is not completed in the client")
         # The ratio floor is the torrent's tracker's own, else the global one (ruling O-15 A).
         tracker, threshold = ratio_threshold(
@@ -295,27 +313,59 @@ class EngineKernels:
             BlockReason.CLIENT_UNREACHABLE, {"client": self.config.torrent.active}, f"client unreachable: {error}"
         )
 
-    def _raise_removed(self, client: QBitClient | TransmissionClient, info_hash: str) -> None:
+    def _raise_removed(self, client: QBitClient | TransmissionClient, tunnel: Tunnel) -> None:
         """Close on a torrent the client holds nowhere, whatever its category: it was removed.
+
+        A medium the library owns by its provider ids ends the tunnel ``done`` instead, with no
+        closure (DESIGN § 2.6), whichever of the acquisition's sweeps closed its wanted row first.
 
         Args:
             client: The torrent client.
-            info_hash: The tunnel's torrent.
+            tunnel: The tunnel; its ``info_hash`` names the torrent.
 
         Raises:
+            RungOwned: The torrent is gone and the library owns the medium.
             RungVanished: ``torrent_removed``.
             RungBlocked: The client does not answer (``client_unreachable``).
         """
         from personalscraper.api.torrent import TorrentUnreachableError  # noqa: PLC0415
 
+        info_hash = tunnel.info_hash
         try:
-            held = client.get_by_hashes({info_hash})
+            held = client.get_by_hashes({info_hash} if info_hash is not None else set())
         except TorrentUnreachableError as exc:
             raise self._client_unreachable(exc) from exc
-        if not any(item.hash == info_hash for item in held):
-            raise RungVanished(
-                ClosureReason.TORRENT_REMOVED, f"torrent {info_hash} is not completed in the client: it was removed"
-            )
+        if any(item.hash == info_hash for item in held):
+            return
+        if self._owned(tunnel):
+            raise RungOwned(f"torrent {info_hash} is gone and the library owns its medium")
+        raise RungVanished(
+            ClosureReason.TORRENT_REMOVED, f"torrent {info_hash} is not completed in the client: it was removed"
+        )
+
+    def _owned(self, tunnel: Tunnel) -> bool:
+        """Whether the library owns the medium of the tunnel's acquisition, by its provider ids.
+
+        Args:
+            tunnel: The tunnel.
+
+        Returns:
+            The sweep's own answer (:func:`~personalscraper.acquire.reconcile.row_owned`) over the
+            tunnel's wanted row; ``False`` for a direct add, without an acquire lobe, or on a read
+            that failed.
+        """
+        from personalscraper.acquire.reconcile import row_owned  # noqa: PLC0415
+
+        store = getattr(self.acquire, "store", None)
+        ownership = getattr(self.acquire, "ownership", None)
+        if tunnel.wanted_id is None or store is None or ownership is None:
+            return False
+        try:
+            row = store.wanted.get(tunnel.wanted_id)
+            return row is not None and row_owned(store, ownership, row)
+        except Exception:  # noqa: BLE001 — fail-soft: a blind spot is no ownership
+            log.warning("tunnel.ownership_unread", tunnel_id=tunnel.id, exc_info=True)
+            return False
 
     def _raise_deferral(self, outcome: IngestOutcome, tracker: str | None) -> None:
         """Raise the block an ingest deferral waits on, or the closure of content gone for good.

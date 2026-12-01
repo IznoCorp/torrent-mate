@@ -246,13 +246,14 @@ def _sweep(acquire: ConcreteAcquireStore, vanished: VanishedTunnels | None, *, o
     return reconcile_wanted(acquire, _Ownership(owns=owns), no_torrent, event_bus=EventBus(), vanished=vanished)
 
 
-def _kernels(config: Config, client: object, *, mounted: bool = True) -> EngineKernels:
+def _kernels(config: Config, client: object, *, mounted: bool = True, acquire: object = None) -> EngineKernels:
     """The engine's kernels over *config*, a mock registry and a fake mount probe.
 
     Args:
         config: The config.
         client: The torrent client.
         mounted: What the mount probe answers for every volume.
+        acquire: The acquire lobe (its store and ownership port); ``None`` without one.
 
     Returns:
         The kernels.
@@ -263,9 +264,22 @@ def _kernels(config: Config, client: object, *, mounted: bool = True) -> EngineK
         event_bus=EventBus(),
         registry=MagicMock(),
         torrent_client=client,  # type: ignore[arg-type]  # a fake client
-        acquire=None,
+        acquire=acquire,  # type: ignore[arg-type]  # the store and the ownership port only
         mounted=lambda volume: mounted,
     )
+
+
+def _lobe(acquire: ConcreteAcquireStore, *, owns: bool) -> SimpleNamespace:
+    """The acquire lobe the ingest kernel reads ownership through.
+
+    Args:
+        acquire: The acquire store.
+        owns: Whether the library owns every work.
+
+    Returns:
+        The lobe.
+    """
+    return SimpleNamespace(store=acquire, ownership=_Ownership(owns=owns))
 
 
 def _client(*, completed: bool, present: bool) -> MagicMock:
@@ -572,6 +586,39 @@ def test_a_medium_the_library_owns_ends_its_tunnel_done_with_no_closure(
     row = acquire.wanted.get(wanted_id)
     assert row is not None and row.status == "done"
     assert acquire.wanted.list_tried_hashes(wanted_id) == ()
+
+
+def test_an_owned_medium_whose_row_another_sweep_closed_ends_its_tunnel_done_at_its_ingest(
+    store: AppStore, acquire: ConcreteAcquireStore, config: Config, bus: EventBus
+) -> None:
+    """Detect's sweep (no client view, no tunnels) closes the owned row first: the ingest ends the tunnel done."""
+    wanted_id = _grabbed(acquire)
+    store.tunnels.save(_tunnel(wanted_id=wanted_id))
+    seen = _Seen(bus, store)
+    reconcile_wanted(acquire, _Ownership(owns=True), None, event_bus=EventBus())
+    row = acquire.wanted.get(wanted_id)
+    assert row is not None and row.status == "done"
+
+    kernels = _kernels(config, _client(completed=False, present=False), acquire=_lobe(acquire, owns=True))
+    outcome = _run_ingest(store, config, bus, kernels)
+
+    assert outcome is TunnelRunOutcome.DONE
+    tunnel = _stored(store)
+    assert (tunnel.state, tunnel.closure_reason) == (TunnelState.DONE, None)
+    assert [type(event) for event in seen.events] == [TunnelDone]
+    assert seen.states == [TunnelState.DONE]
+
+
+def test_an_unowned_medium_whose_torrent_left_closes_at_its_ingest_even_with_the_lobe(
+    store: AppStore, acquire: ConcreteAcquireStore, config: Config, bus: EventBus
+) -> None:
+    """Its row read, the library not owning it: ``torrent_removed`` as before."""
+    store.tunnels.save(_tunnel(wanted_id=_grabbed(acquire)))
+
+    kernels = _kernels(config, _client(completed=False, present=False), acquire=_lobe(acquire, owns=False))
+
+    assert _run_ingest(store, config, bus, kernels) is TunnelRunOutcome.CLOSED
+    assert _stored(store).closure_reason is ClosureReason.TORRENT_REMOVED
 
 
 def test_a_medium_owned_while_its_torrent_seeds_leaves_its_tunnel_on_its_way(

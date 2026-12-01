@@ -424,6 +424,53 @@ def _emit_download_events(
             )
 
 
+def _ownership_of(store: AcquireStore, ownership: OwnershipChecker, row: WantedItem) -> tuple[bool, _SeasonOwnership]:
+    """Whether the library owns a wanted row's work, by its provider ids.
+
+    Per-file ownership has no season-level answer, so a season row's ownership
+    is derived from the aired catalog: non-empty for the season AND every aired
+    episode owned. Any blind spot (no followed_id, empty/unreadable catalog, a
+    lookup that raised) reads not owned and the row falls through to the hash
+    paths — a season is never mis-closed, nor declared finished, on missing
+    knowledge.
+
+    Args:
+        store: The acquire store (a season's aired catalog).
+        ownership: The library's ownership port.
+        row: The wanted row.
+
+    Returns:
+        Whether the work is owned, and what the library says of the season (no
+        answer for a row that is no season).
+    """
+    if row.kind == "season":
+        season_ownership = _season_ownership(store, ownership, row)
+        return season_ownership.missing == (), season_ownership
+    try:
+        owned = ownership.owns(row.media_ref, kind=row.kind, season=row.season, episode=row.episode)
+    except Exception as exc:  # noqa: BLE001 — fail-soft: treat as not owned
+        log.warning("acquire.reconcile.ownership_error", wanted_id=row.id, error=str(exc))
+        owned = False
+    return owned, _SeasonOwnership(aired=0, missing=None)
+
+
+def row_owned(store: AcquireStore, ownership: OwnershipChecker, row: WantedItem) -> bool:
+    """Whether the library owns a wanted row's work by its provider ids, as the sweep decides it.
+
+    The tunnels' ingest reads it on a torrent gone (K4b P10, DESIGN § 2.6): a medium the library
+    owns ends its tunnel ``done``, whichever of the sweep and the ingest sees the torrent gone first.
+
+    Args:
+        store: The acquire store.
+        ownership: The library's ownership port.
+        row: The wanted row.
+
+    Returns:
+        Whether the work is owned; ``False`` on a blind spot.
+    """
+    return _ownership_of(store, ownership, row)[0]
+
+
 class VanishedReleases(Protocol):
     """The tunnels a vanished torrent closes (K4b P10): ``VanishedTunnels``, handed with the tunnels on."""
 
@@ -597,27 +644,7 @@ def reconcile_wanted(
         if row.id is None:  # pragma: no cover — SELECT always carries the id
             continue
         checked += 1
-        season_ownership = _SeasonOwnership(aired=0, missing=None)
-        if row.kind == "season":
-            # Per-file ownership has no season-level answer, so a season row's
-            # ownership is derived from the aired catalog: non-empty for the
-            # season AND every aired episode owned. Any blind spot (no
-            # followed_id, empty/unreadable catalog, a lookup that raised) reads
-            # ``None`` and the row falls through to the hash paths — a season is
-            # never mis-closed, nor declared finished, on missing knowledge.
-            season_ownership = _season_ownership(store, ownership, row)
-            owned = season_ownership.missing == ()
-        else:
-            try:
-                owned = ownership.owns(
-                    row.media_ref,
-                    kind=row.kind,
-                    season=row.season,
-                    episode=row.episode,
-                )
-            except Exception as exc:  # noqa: BLE001 — fail-soft: treat as not owned
-                log.warning("acquire.reconcile.ownership_error", wanted_id=row.id, error=str(exc))
-                owned = False
+        owned, season_ownership = _ownership_of(store, ownership, row)
 
         if owned:
             row_hash = (row.grabbed_hash or "").lower()
@@ -800,4 +827,4 @@ def reconcile_wanted(
     return summary
 
 
-__all__ = ["ReconcileSummary", "VanishedReleases", "reconcile_wanted"]
+__all__ = ["ReconcileSummary", "VanishedReleases", "reconcile_wanted", "row_owned"]

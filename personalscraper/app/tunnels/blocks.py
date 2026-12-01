@@ -8,7 +8,8 @@ its own is a :class:`RungBlocked`: it carries its :class:`~personalscraper.app.t
 refusal is expected. The Plex rung raises one too for its ``plex_match``, a judgement lifted by hand: the
 reason says how its block ends. A release that vanished before its ingest — its torrent gone from the
 client, or its files gone from a volume still there — is no cause to wait on: a :class:`RungVanished`,
-whose tunnel closes (DESIGN § 2.6, BK3).
+whose tunnel closes (DESIGN § 2.6, BK3) — or a :class:`RungOwned`, whose tunnel ends ``done``, when the
+library owns the medium.
 
 The helpers here map what the engine's steps report onto those blocks: an ingest deferral
 (:func:`deferral_block`), the ratio floor a torrent is deferred under (:func:`ratio_threshold`,
@@ -28,7 +29,15 @@ from personalscraper.ingest.outcome import DeferralReason
 if TYPE_CHECKING:
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
 
-__all__ = ["RungBlocked", "RungRefused", "RungVanished", "deferral_block", "ratio_threshold", "volume_of"]
+__all__ = [
+    "RungBlocked",
+    "RungOwned",
+    "RungRefused",
+    "RungVanished",
+    "deferral_block",
+    "ratio_threshold",
+    "volume_of",
+]
 
 #: Where macOS mounts every volume but the system disk.
 _VOLUMES: Final = "/Volumes"
@@ -80,6 +89,14 @@ class RungVanished(RungRefused):
         """
         super().__init__(message)
         self.reason = reason
+
+
+class RungOwned(RungRefused):
+    """A rung found its release gone and its medium owned by the library: the tunnel ends ``done``.
+
+    The medium was filed by hand elsewhere (the library owns it by its provider ids): no closure, no
+    card (DESIGN § 2.6). Being a refusal still, it reads as one wherever a refusal is expected.
+    """
 
 
 def ratio_threshold(
