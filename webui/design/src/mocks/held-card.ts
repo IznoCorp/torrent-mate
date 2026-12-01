@@ -37,6 +37,12 @@ export type HeldCard = Omit<QueueCard, "journeyId" | "acquisitionId" | "mediaId"
   chip?: { tone: string; text: string } | null;
   /** The seed's sentence — the fixture's words, never served. */
   reason?: string;
+  /**
+   * The staging folder the card's medium is in, where the card is titled otherwise (by its
+   * acquisition): the layer's own fact, as a server's tunnel holds its `staging_path` — never served.
+   * A card without one is staged in a folder named by its title.
+   */
+  stagedFolder?: string;
 };
 
 // What an acquisition key starts with: the layer's mark, apart from a journey's.
@@ -140,7 +146,7 @@ function tunnelled(card: HeldCard): boolean {
  * @returns The served card.
  */
 export function onTheWire(card: HeldCard): QueueCard {
-  const { strip: _strip, chip: _chip, reason: _reason, ...served } = card;
+  const { strip: _strip, chip: _chip, reason: _reason, stagedFolder: _stagedFolder, ...served } = card;
   const cover = card.absorbedBy;
   const key = acquisitionKey(card);
   return {

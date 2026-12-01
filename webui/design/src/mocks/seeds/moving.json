@@ -1,6 +1,7 @@
 [
   {
     "title": "President Curtis",
+    "stagedFolder": "President.Curtis.S01E02.1080p.WEB",
     "secondaryLine": "S01E02 · suivi",
     "kind": "show",
     "strip": [
@@ -23,6 +24,7 @@
   },
   {
     "title": "Furious",
+    "stagedFolder": "Furious.S01E01.MULTi.1080p.WEB-DL",
     "secondaryLine": "S01E01 · suivi",
     "kind": "show",
     "strip": [
@@ -45,6 +47,7 @@
   },
   {
     "title": "The Alabama Solution",
+    "stagedFolder": "The.Alabama.Solution.2025.1080p",
     "secondaryLine": "2025 · qBittorrent (manuel)",
     "kind": "movie",
     "strip": [

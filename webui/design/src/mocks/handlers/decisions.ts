@@ -29,29 +29,20 @@ const PICKED: DecisionRoute = "pick";
 
 const MILLISECONDS_PER_SECOND = 1000;
 
-// A DECISION'S FOLDER WHOSE CARD IS TITLED OTHERWISE: the layer names a staged medium by its card's
-// title, and these three arrivals' cards are titled by their medium, not by their folder.
-const CARD_TITLE_OF_FOLDER: Record<string, string> = {
-  "Furious.S01E01.MULTi.1080p.WEB-DL": "Furious",
-  "President.Curtis.S01E02.1080p.WEB": "President Curtis",
-  "The.Alabama.Solution.2025.1080p": "The Alabama Solution",
-};
-
 /**
- * The staged medium a decision's folder is, as its card serves it — read off the card, so a decision
- * and its card agree.
+ * The staged medium a decision's folder is, as its card serves it — the card staged in that folder,
+ * so a decision and its card agree (the server reads both off one staging, row 126).
  *
  * @param folder The decision's folder.
- * @returns The card's `mediaId`, or null when no staged card is the folder's.
+ * @returns The card's `mediaId`, or null when no staged card is in the folder.
  */
 function mediumOfFolder(folder: string): string | null {
   const state = mockState();
-  const title = CARD_TITLE_OF_FOLDER[folder] ?? folder;
   const staged: HeldCard[] = [
     state.stuck, state.stuckLoaded, state.movingReel, state.moving, state.settled, state.settledLoaded,
     state.blocked,
   ].flat();
-  const card = staged.find((one) => one.title === title);
+  const card = staged.find((one) => (one.stagedFolder ?? one.title) === folder);
   return card === undefined ? null : onTheWire(card).mediaId;
 }
 

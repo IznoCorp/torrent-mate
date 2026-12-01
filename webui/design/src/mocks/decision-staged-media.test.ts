@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import contract from "../../../../contract/openapi.json";
 import { routes } from "./handlers";
 import { resolve, settled } from "./router";
-import { resetMockState } from "./state";
+import { mockState, resetMockState } from "./state";
 
 type Answer = { status: number; payload: any };
 type Row = Record<string, any>;
@@ -78,6 +78,14 @@ describe("a decision names the staged medium its folder's card names", () => {
     expect(decisionOn(BACKROOMS).mediaId).toBe(cardMedium(BACKROOMS));
     expect(decisionOn(FURIOUS_FOLDER).mediaId).toBe(cardMedium("Furious"));
     expect(decisionOn(FURIOUS_FOLDER).mediaId).not.toBe(FURIOUS_FOLDER);
+  });
+
+  it("is read off the folder its card is staged in, never off the card's title", () => {
+    // A FOLDER NAMED AS THE CARD IS TITLED is not the card's: « Furious » is staged in its release's folder.
+    const pending = mockState().pendingDecisions;
+    pending.push({ ...pending[0], folder: "Furious", title: "Furious" });
+    expect(decisionOn("Furious").mediaId).toBeNull();
+    expect(decisionOn(FURIOUS_FOLDER).mediaId).toBe(cardMedium("Furious"));
   });
 
   it("is null where no staged folder backs the decision", () => {
