@@ -576,15 +576,10 @@ export function installQueueActions(queryClient: QueryClient): void {
 
   // THE CARD'S OWN MEDIUM, or the waiting decision's, when the act carried it; else the one the
   // subject alone names, read synchronously, BEFORE an optimistic write takes the card out of the
-  // cache. A SUBJECT NO CARD ANSWERS TO, from an act no decision names either, keeps itself as the
-  // address — a server answers it `media.not_found` and touches nothing, where re-finding a card
-  // could reach another card's folder.
+  // cache. A SUBJECT NO CARD ANSWERS TO, from an act no decision names either, names no medium and
+  // is refused: a title or a decision's folder is never an address (row 126).
   const mediumOf = (scenario: string, title: string, carried: string | null | undefined) =>
-    carried !== undefined
-      ? carried
-      : heldCardsOf(queryClient, scenario, title).length === 0
-        ? title
-        : heldMediaIdOf(queryClient, scenario, title);
+    carried !== undefined ? carried : heldMediaIdOf(queryClient, scenario, title);
 
   const settle = async (title: string, outcome: string, choice?: string, carried?: string | null) => {
     const scenario = scenarioNow();
