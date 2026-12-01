@@ -20,7 +20,7 @@ import pytest
 from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.db import apply_migrations, open_db
 from personalscraper.indexer.migrations import MIGRATIONS_DIR
-from personalscraper.scraper.decision_writer import DecisionWriteError, DecisionWriter
+from personalscraper.scraper.decision_writer import DecisionFolderTaken, DecisionWriteError, DecisionWriter, SettledRow
 
 _CANDIDATES = json.dumps([{"provider": "tmdb", "provider_id": 27205, "title": "Inception", "score": 0.95}])
 _FRESH = json.dumps([{"provider": "tmdb", "provider_id": 1, "title": "Inception 2", "score": 0.5}])
@@ -248,3 +248,51 @@ def test_a_decision_does_not_follow_onto_a_folder_another_holds(db_path: Path) -
     writer.follow(_FOLDER, "/staging/Inception (2010)")
 
     assert _row(db_path)["id"] == decision_id
+
+
+def test_a_decision_follows_onto_a_folder_a_settled_decision_held(db_path: Path) -> None:
+    """A settled row at the new path named a medium that left it: the moving decision replaces it."""
+    writer = DecisionWriter(db_path)
+    stale = writer.record_engine_match(
+        "/staging/Inception (2010)", "movie", "Inception", 2010, _CANDIDATES, "tmdb", 27205, None
+    )
+    decision_id = _resolved(writer)
+
+    writer.follow(_FOLDER, "/staging/Inception (2010)")
+
+    assert _row(db_path, "/staging/Inception (2010)")["id"] == decision_id
+    assert stale is not None and stale != decision_id
+
+
+def test_a_reopen_given_back_stands_as_before(db_path: Path) -> None:
+    """``undo_reopen``: the row's settled state, folder and candidates as they stood before the reopen."""
+    writer = DecisionWriter(db_path)
+    decision_id = _resolved(writer)
+    before = _row(db_path)
+    writer.reopen(decision_id, _FRESH, "/library/Inception (2010)")
+
+    assert writer.undo_reopen(
+        decision_id,
+        SettledRow(
+            status=str(before["status"]),
+            staging_path=str(before["staging_path"]),
+            candidates_json=str(before["candidates_json"]),
+            created_at=float(before["created_at"]),
+            resolved_at=before["resolved_at"],
+            settled_by=before["settled_by"],
+        ),
+    )
+
+    after = _row(db_path)
+    for column in ("status", "staging_path", "candidates_json", "created_at", "resolved_at", "settled_by"):
+        assert after[column] == before[column], column
+
+
+def test_a_reopen_onto_a_folder_another_row_holds_names_the_clash(db_path: Path) -> None:
+    """The clash is its own error, which the service words ``decision.folder_taken``."""
+    writer = DecisionWriter(db_path)
+    decision_id = _resolved(writer)
+    writer.upsert("/library/Inception (2010)", "movie", "Inception", 2010, "mid_band", "[]", "run-1")
+
+    with pytest.raises(DecisionFolderTaken):
+        writer.reopen(decision_id, _FRESH, "/library/Inception (2010)")

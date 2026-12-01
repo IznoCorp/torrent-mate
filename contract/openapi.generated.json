@@ -3219,7 +3219,9 @@
           "decision.not_found",
           "decision.not_pending",
           "decision.not_settled",
-          "decision.started"
+          "decision.started",
+          "decision.folder_taken",
+          "decision.medium_gone"
         ],
         "title": "RefusalCode",
         "type": "string"

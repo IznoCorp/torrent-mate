@@ -44,15 +44,20 @@ from personalscraper.app.decisions.search import BoundSearch, ProviderSearchErro
 from personalscraper.app.errors import AppBadRequest, AppConflict, AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.service import RunAsked
-from personalscraper.app.tunnels.model import Tunnel, TunnelId
-from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.service import TunnelService, runs, scrape_begun
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 from personalscraper.scraper.decision_candidate import DecisionCandidate
-from personalscraper.scraper.decision_writer import DecisionWriteError, DecisionWriter
+from personalscraper.scraper.decision_writer import (
+    DecisionFolderTaken as FolderTakenWrite,
+)
+from personalscraper.scraper.decision_writer import DecisionWriteError, DecisionWriter, SettledRow
 
 __all__ = [
     "DecisionChoice",
+    "DecisionFolderTaken",
+    "DecisionMediumGone",
     "DecisionNotFound",
     "DecisionNotPending",
     "DecisionNotSettled",
@@ -87,6 +92,9 @@ _COLUMNS: Final = (
     'id, staging_path, media_kind, extracted_title, extracted_year, "trigger", candidates_json, status, '
     "resolution_json, created_at, updated_at, resolved_at, settled_by"
 )
+
+#: The states a tunnel never leaves.
+_ENDED: Final = frozenset({TunnelState.DONE, TunnelState.CLOSED})
 
 #: The read of every decision column.
 _SELECT: Final = f"SELECT {_COLUMNS} FROM scrape_decision"  # noqa: S608 — fixed names
@@ -142,6 +150,32 @@ class DecisionStarted(AppConflict):
             decision_id: The decision.
         """
         super().__init__(f"decision {decision_id}: its tunnel has started", code=RefusalCode.DECISION_STARTED)
+
+
+class DecisionFolderTaken(AppConflict):
+    """« Corriger » would move the decision onto the medium's library folder, which another decision holds."""
+
+    def __init__(self, decision_id: int) -> None:
+        """Name it.
+
+        Args:
+            decision_id: The decision.
+        """
+        super().__init__(
+            f"decision {decision_id}: its library folder is another decision's", code=RefusalCode.DECISION_FOLDER_TAKEN
+        )
+
+
+class DecisionMediumGone(AppConflict):
+    """No tunnel and no staged folder carries the decision's medium: the act would settle nothing."""
+
+    def __init__(self, decision_id: int) -> None:
+        """Name it.
+
+        Args:
+            decision_id: The decision.
+        """
+        super().__init__(f"decision {decision_id}: no tunnel carries its medium", code=RefusalCode.DECISION_MEDIUM_GONE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -578,8 +612,9 @@ class DecisionService:
         """Resolve a pending decision with the operator's choice, then send its folder's tunnel on.
 
         The choice is written first (``settled_by`` ``operator``); the tunnel carrying the folder is then
-        resumed from its scrape, which scrapes the folder with that identity — or, the folder staged
-        and carried by no tunnel, one is opened on it. No process is spawned.
+        resumed from its scrape, which scrapes the folder with that identity — every tunnel on it (the
+        episodes of one show share it) — or, the folder staged and carried by no tunnel, one is opened
+        on it. No process is spawned.
 
         Args:
             actor: Who resolves.
@@ -589,11 +624,13 @@ class DecisionService:
             via: ``pick`` (a candidate offered) or ``search_override`` (found by hand).
 
         Returns:
-            The request the tunnel's run answers; ``None`` when no tunnel is moved or opened.
+            The request the tunnel's run answers; ``None`` when the tunnels carrying the folder need no
+            ask (blocked before their scrape, which reads the choice when it comes).
 
         Raises:
             DecisionNotFound: No such decision.
             DecisionNotPending: It is settled.
+            DecisionMediumGone: No tunnel and no staged folder carries the medium: nothing written.
             AppBadRequest: ``request.invalid``: an unknown provider or route, or a film named by TVDB.
             AppUnavailable: ``library.unavailable``.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
@@ -605,13 +642,26 @@ class DecisionService:
             raise AppBadRequest(f"no provider {provider!r} or route {via!r}", code=RefusalCode.REQUEST_INVALID)
         if row.media_kind == "movie" and provider != _MOVIE_PROVIDER:
             raise AppBadRequest("a film is identified by TMDB", code=RefusalCode.REQUEST_INVALID)
+        # The tunnels the choice reaches: every one on its way with the folder, its scrape still ahead
+        # (a filed medium past its scrape is corrected by a tunnel of its own, O-11 A).
+        carriers = [
+            tunnel
+            for tunnel in self._on_their_way(row.staging_path)
+            if not (tunnel.filed and tunnel.rung is not Rung.SCRAPE)
+        ]
+        if not carriers and not self._staged(row):
+            raise DecisionMediumGone(row.id)
         if not self._write(lambda writer: writer.resolve(row.id, provider, provider_id, via=via)):
             raise DecisionNotPending(row.id)
         log.info("app.tunnels.decisions.resolved", decision_id=row.id, provider=provider, account_id=actor.account_id)
-        tunnel = self._tunnel_of(row.staging_path)
-        if tunnel is not None:
-            return self._tunnels.settle_identity(actor, tunnel.id)
-        return self._open_on(actor, row)
+        if carriers:
+            answers = [self._tunnels.settle_identity(actor, tunnel.id) for tunnel in carriers]
+            return next((answer for answer in answers if answer is not None), None)
+        opened = self._open_on(actor, row)
+        if opened is None:  # the folder left the staging since: the choice reaches nothing, undone
+            self._write(lambda writer: writer.unresolve(row.id))
+            raise DecisionMediumGone(row.id)
+        return opened
 
     @requires("unresolveDecision")
     def unresolve(self, actor: Actor, decision_id: str) -> None:
@@ -634,11 +684,19 @@ class DecisionService:
         row = self._row(decision_id)
         if not row.operator_resolved:
             raise DecisionNotSettled(row.id)
-        tunnel = self._tunnel_of(row.staging_path)
-        if tunnel is not None and not self._tunnels.withhold_identity(actor, tunnel.id):
+        on_their_way = self._on_their_way(row.staging_path)
+        if any(scrape_begun(tunnel, self._store.runs.open_for_tunnel(tunnel.id)) for tunnel in on_their_way):
             raise DecisionStarted(row.id)
+        # The decision first: it is the write that can refuse, and then nothing has moved.
         if not self._write(lambda writer: writer.unresolve(row.id)):
             raise DecisionNotSettled(row.id)
+        withheld: list[TunnelId] = []
+        for tunnel in on_their_way:
+            if not self._tunnels.withhold_identity(actor, tunnel.id):
+                # Its scrape began between the check and the move: the resolve is given back whole.
+                self._restore_resolve(actor, row, withheld)
+                raise DecisionStarted(row.id)
+            withheld.append(tunnel.id)
         log.info("app.tunnels.decisions.unresolved", decision_id=row.id, account_id=actor.account_id)
 
     @requires("reopenDecision")
@@ -648,7 +706,12 @@ class DecisionService:
         The candidates are searched afresh under the folder's title and year; a search that fails keeps
         the ones the decision offered. A medium its tunnel has filed is corrected on its library folder:
         the decision moves there and a new tunnel waits on it for the operator's choice, whose resolve
-        scrapes the folder in place, then refreshes and checks Plex again.
+        scrapes the folder in place, then refreshes and checks Plex again; every tunnel that filed into
+        that folder and is still on its rungs ends. A medium still staged keeps its tunnels from filing
+        the identity corrected: one past its scrape waits on it again (``identity_pending``).
+
+        The decision is written first; a tunnel that began to run between the checks and the moves
+        gives the decision back as it stood.
 
         Args:
             actor: Who corrects.
@@ -660,24 +723,41 @@ class DecisionService:
         Raises:
             DecisionNotFound: No such decision.
             DecisionNotSettled: It is not resolved nor dismissed.
-            DecisionStarted: The tunnel that filed the medium runs: nothing moved.
+            DecisionStarted: A tunnel carrying or filing the medium runs: nothing moved.
+            DecisionFolderTaken: Another decision holds the medium's library folder: nothing moved.
+            DecisionMediumGone: No tunnel and no staged folder carries the medium: nothing moved.
             AppUnavailable: ``library.unavailable``.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         row = self._row(decision_id)
         if row.status not in _REOPENABLE:
             raise DecisionNotSettled(row.id)
+        tunnels = self._tunnels_of(row.staging_path)
+        filed = next((tunnel for tunnel in tunnels if tunnel.filed_path is not None), None)
+        held = [tunnel for tunnel in tunnels if tunnel.state not in _ENDED] if filed is None else []
+        filing = [] if filed is None else self._filing_into(filed)
+        if any(runs(tunnel, self._store.runs.open_for_tunnel(tunnel.id)) for tunnel in [*held, *filing]):
+            raise DecisionStarted(row.id)
+        if filed is None and not held and not self._staged(row):
+            raise DecisionMediumGone(row.id)
+        folder = row.staging_path if filed is None or filed.filed_path is None else filed.filed_path
         candidates = self._fresh_candidates(row)
         candidates_json = json.dumps([candidate.model_dump() for candidate in candidates])
-        tunnel = self._tunnel_of(row.staging_path)
-        folder = row.staging_path
-        if tunnel is not None and tunnel.filed_path is not None:
-            correction = self._tunnels.correct_in_place(actor, tunnel.id, self._new_id())
-            if correction is None:
-                raise DecisionStarted(row.id)
-            folder = tunnel.filed_path
-        if not self._write(lambda writer: writer.reopen(row.id, candidates_json, folder)):
+        # The decision first: it is the write that can refuse (another decision holds the library
+        # folder), and then nothing has moved. A tunnel move refused after it gives the row back.
+        try:
+            reopened = self._write(
+                lambda writer: writer.reopen(row.id, candidates_json, folder if filed is not None else None)
+            )
+        except AppUnavailable as exc:
+            if isinstance(exc.__cause__, FolderTakenWrite):
+                raise DecisionFolderTaken(row.id) from exc
+            raise
+        if not reopened:
             raise DecisionNotSettled(row.id)
+        if not self._move_for_reopen(actor, filed, filing, held):
+            self._undo_reopen(row)
+            raise DecisionStarted(row.id)
         log.info(
             "app.tunnels.decisions.reopened",
             decision_id=row.id,
@@ -689,7 +769,11 @@ class DecisionService:
 
     @requires("dismissDecision")
     def dismiss(self, actor: Actor, decision_id: str) -> None:
-        """Leave the folder as it is: the pending decision dismissed by the operator.
+        """Leave the folder as it is: the pending decision dismissed, the automatic result kept, nothing re-scraped.
+
+        A staged tunnel waiting on the decision passes its scrape and goes on with that result; a
+        correction's tunnel (a filed medium's) ends, and the tunnel that filed the medium is given its
+        Plex check back.
 
         Args:
             actor: Who dismisses.
@@ -698,12 +782,20 @@ class DecisionService:
         Raises:
             DecisionNotFound: No such decision.
             DecisionNotPending: It is settled.
+            DecisionStarted: A tunnel carrying the folder runs: nothing moved.
             AppUnavailable: ``library.unavailable``.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         row = self._row(decision_id)
-        if row.status != "pending" or not self._write(lambda writer: writer.dismiss(row.id)):
+        if row.status != "pending":
             raise DecisionNotPending(row.id)
+        on_their_way = self._on_their_way(row.staging_path)
+        if any(runs(tunnel, self._store.runs.open_for_tunnel(tunnel.id)) for tunnel in on_their_way):
+            raise DecisionStarted(row.id)
+        if not self._write(lambda writer: writer.dismiss(row.id)):
+            raise DecisionNotPending(row.id)
+        for tunnel in on_their_way:
+            self._tunnels.keep_identity(actor, tunnel.id)
         log.info("app.tunnels.decisions.dismissed", decision_id=row.id, account_id=actor.account_id)
 
     @requires("searchForDecision")
@@ -769,20 +861,127 @@ class DecisionService:
         )
         return self._tunnels.start(actor, tunnel)
 
-    def _tunnel_of(self, folder: str) -> Tunnel | None:
-        """The latest tunnel opened on a decision's folder, in either Unicode form of its path.
+    def _tunnels_of(self, folder: str) -> list[Tunnel]:
+        """Every tunnel opened on a decision's folder, in either Unicode form of its path, newest first.
 
         Args:
             folder: The decision's folder (NFC).
 
         Returns:
-            The tunnel, or ``None``.
+            The tunnels.
         """
+        found: dict[TunnelId, Tunnel] = {}
         for form in dict.fromkeys((folder, unicodedata.normalize("NFD", folder))):
-            tunnel = self._store.tunnels.by_staging_path(form)
-            if tunnel is not None:
-                return tunnel
-        return None
+            for tunnel in self._store.tunnels.on_staging_path(form):
+                found.setdefault(tunnel.id, tunnel)
+        return sorted(found.values(), key=lambda tunnel: tunnel.created_at, reverse=True)
+
+    def _on_their_way(self, folder: str) -> list[Tunnel]:
+        """The tunnels on a decision's folder that have not ended.
+
+        Args:
+            folder: The decision's folder (NFC).
+
+        Returns:
+            The tunnels, newest first.
+        """
+        return [tunnel for tunnel in self._tunnels_of(folder) if tunnel.state not in _ENDED]
+
+    def _filing_into(self, filed: Tunnel) -> list[Tunnel]:
+        """The tunnels on their way that filed into the library folder *filed* filed into, *filed* first.
+
+        Args:
+            filed: The tunnel whose filed medium is corrected.
+
+        Returns:
+            *filed* and the others still on their rungs.
+        """
+        assert filed.filed_path is not None  # a tunnel that filed
+        others = [
+            tunnel
+            for tunnel in self._store.tunnels.filed_into(filed.filed_path)
+            if tunnel.id != filed.id and tunnel.state not in _ENDED
+        ]
+        return [filed, *others]
+
+    def _staged(self, row: DecisionRow) -> bool:
+        """Whether a decision's folder is a folder of the staging, which a tunnel can be opened on.
+
+        Args:
+            row: The decision.
+
+        Returns:
+            Whether it is.
+        """
+        folder = Path(row.staging_path)
+        return folder.is_dir() and folder.is_relative_to(self._staging_root)
+
+    def _restore_resolve(self, actor: Actor, row: DecisionRow, withheld: list[TunnelId]) -> None:
+        """Give an unresolve's decision and tunnels back as they stood: a tunnel's scrape began meanwhile.
+
+        Args:
+            actor: Who undid the resolve.
+            row: The decision, as it stood resolved.
+            withheld: The tunnels already put back under ``identity_pending``, sent on again.
+        """
+        resolution = row.resolution or {}
+        provider, provider_id = resolution.get("provider"), resolution.get("provider_id")
+        via = resolution.get("via")
+        if isinstance(provider, str) and isinstance(provider_id, int):
+            self._write(
+                lambda writer: writer.resolve(
+                    row.id, provider, provider_id, via=via if isinstance(via, str) else "pick"
+                )
+            )
+        for tunnel_id in withheld:
+            self._tunnels.settle_identity(actor, tunnel_id)
+        log.warning("app.tunnels.decisions.unresolve_given_back", decision_id=row.id, withheld=len(withheld))
+
+    def _move_for_reopen(self, actor: Actor, filed: Tunnel | None, filing: list[Tunnel], held: list[Tunnel]) -> bool:
+        """Move the tunnels a reopen moves, once its decision is written.
+
+        A filed medium: its correction's tunnel opened, the tunnels that filed into its folder ended.
+        A staged one: each tunnel on its folder held from filing the identity corrected. A tunnel that
+        began to run meanwhile refuses: the ones held before it are sent on again with the decision's
+        old choice, which the caller gives back.
+
+        Args:
+            actor: Who corrects.
+            filed: The tunnel that filed the medium, if it was filed.
+            filing: The tunnels on their way that filed into its folder.
+            held: The tunnels on the staged folder, when it was not filed.
+
+        Returns:
+            Whether every move was made; ``False`` when one was refused.
+        """
+        if filed is not None:
+            others = tuple(tunnel.id for tunnel in filing if tunnel.id != filed.id)
+            return self._tunnels.correct_in_place(actor, filed.id, self._new_id(), also_ending=others) is not None
+        moved: list[TunnelId] = []
+        for tunnel in held:
+            if not self._tunnels.hold_for_correction(actor, tunnel.id):
+                for tunnel_id in moved:
+                    self._tunnels.settle_identity(actor, tunnel_id)
+                return False
+            moved.append(tunnel.id)
+        return True
+
+    def _undo_reopen(self, row: DecisionRow) -> None:
+        """Give a reopened decision back as it stood: a tunnel began to run between the checks and the moves.
+
+        Args:
+            row: The decision, as it stood settled.
+        """
+        settled = SettledRow(
+            status=row.status,
+            staging_path=row.staging_path,
+            candidates_json=row.candidates_json,
+            created_at=row.created_at,
+            resolved_at=row.resolved_at,
+            settled_by=row.settled_by,
+        )
+        self._write(lambda writer: writer.undo_reopen(row.id, settled))
+        log.warning("app.tunnels.decisions.reopen_given_back", decision_id=row.id)
 
     def _row(self, decision_id: str) -> DecisionRow:
         """Read a decision that must exist.

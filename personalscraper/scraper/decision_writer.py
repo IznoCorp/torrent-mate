@@ -38,6 +38,7 @@ import json
 import sqlite3
 import time
 import unicodedata
+from dataclasses import dataclass
 from pathlib import Path
 
 from personalscraper.core.sqlite import refuse_newer_schema
@@ -62,6 +63,34 @@ class DecisionWriteError(Exception):
     CLI, the dismiss route) map it to a non-zero exit / 5xx instead of silently
     reporting success (coherence study F05/F29).
     """
+
+
+class DecisionFolderTaken(DecisionWriteError):
+    """A re-open would move a decision onto a folder another decision already holds (``UNIQUE(staging_path)``).
+
+    Raised by :meth:`DecisionWriter.reopen`; nothing was written.
+    """
+
+
+@dataclass(frozen=True, slots=True)
+class SettledRow:
+    """A settled decision's columns that :meth:`DecisionWriter.reopen` changes, as they stood before it.
+
+    Attributes:
+        status: ``resolved`` or ``dismissed``.
+        staging_path: The folder it settled.
+        candidates_json: The candidates it offered.
+        created_at: When it was filed.
+        resolved_at: When it was resolved, if it was.
+        settled_by: Who settled it, if recorded.
+    """
+
+    status: str
+    staging_path: str
+    candidates_json: str
+    created_at: float
+    resolved_at: float | None
+    settled_by: str | None
 
 
 class DecisionWriter:
@@ -511,8 +540,8 @@ class DecisionWriter:
             superseded or absent).
 
         Raises:
-            DecisionWriteError: On any DB error, a folder another row already holds among them — this
-                is an operator's act, fail-loud (F05/F29).
+            DecisionFolderTaken: Another row holds *staging_path*; nothing was written.
+            DecisionWriteError: On any other DB error — this is an operator's act, fail-loud (F05/F29).
         """
         now = time.time()
         folder = None if staging_path is None else unicodedata.normalize("NFC", str(staging_path))
@@ -524,6 +553,41 @@ class DecisionWriter:
             "resolved_at = NULL, settled_by = NULL "
             "WHERE id = ? AND status IN ('resolved', 'dismissed')",
             (candidates_json, folder, now, now, decision_id),
+        )
+
+    def undo_reopen(self, decision_id: int, settled: SettledRow) -> bool:
+        """Put a re-opened decision back as it stood before :meth:`reopen`: the correction did not happen.
+
+        « Corriger » writes the decision first, then moves the tunnels; a tunnel move refused after the
+        write (the tunnel began to run meanwhile) gives the row back its settled state, its folder and
+        its candidates, so nothing is left re-opened that no tunnel will settle.
+
+        Args:
+            decision_id: Primary key of the ``scrape_decision`` row.
+            settled: The row's columns before the re-open.
+
+        Returns:
+            ``True`` when the row was put back; ``False`` when it is no longer pending (an act came
+            between).
+
+        Raises:
+            DecisionWriteError: On any DB error (fail-loud, F29).
+        """
+        return self._verdict(
+            "undo_reopen",
+            decision_id,
+            "UPDATE scrape_decision SET status = ?, candidates_json = ?, staging_path = ?, created_at = ?, "
+            "updated_at = ?, resolved_at = ?, settled_by = ? WHERE id = ? AND status = 'pending'",
+            (
+                settled.status,
+                settled.candidates_json,
+                unicodedata.normalize("NFC", settled.staging_path),
+                settled.created_at,
+                time.time(),
+                settled.resolved_at,
+                settled.settled_by,
+                decision_id,
+            ),
         )
 
     def unresolve(self, decision_id: int) -> bool:
@@ -558,9 +622,11 @@ class DecisionWriter:
 
         The tunnel's scrape renames the folder it settles (« Title (Year) »), and the tunnel then
         carries the new path: moved there, its decision is found again by the folder the tunnel holds
-        (a « Corriger » of the filed medium finds the folder it was filed into). A row already at the
-        new path keeps its place, the decision left where it was. Fail-soft, as the pipeline-path
-        methods: a failure logs a warning.
+        (a « Corriger » of the filed medium finds the folder it was filed into). A settled row already
+        at the new path named a medium that left it (a later release renamed to the same folder): the
+        moving decision replaces it. A pending row there awaits that folder's own medium: it keeps its
+        place, the moving decision stays where it was, and the skip is logged. Fail-soft, as the
+        pipeline-path methods: a failure logs a warning.
 
         Args:
             old_path: The folder before the scrape (NFC-normalized internally).
@@ -575,11 +641,23 @@ class DecisionWriter:
             conn = sqlite3.connect(str(self._db_path), isolation_level=None)
             refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
             apply_pragmas(conn)
-            conn.execute(
-                "UPDATE scrape_decision SET staging_path = ?, updated_at = ? WHERE staging_path = ? "
-                "AND NOT EXISTS (SELECT 1 FROM scrape_decision WHERE staging_path = ?)",
-                (new, time.time(), old, new),
-            )
+            conn.execute("BEGIN IMMEDIATE")
+            moving = conn.execute("SELECT id FROM scrape_decision WHERE staging_path = ?", (old,)).fetchone()
+            held = conn.execute("SELECT id, status FROM scrape_decision WHERE staging_path = ?", (new,)).fetchone()
+            if moving is not None and held is not None and held[1] == "pending":
+                # The new folder awaits its own decision: it is the one its tunnel's scrape reads.
+                log.warning(
+                    "decision_writer.follow_skipped", old_path=old, new_path=new, kept=moving[0], holder=held[0]
+                )
+            elif moving is not None:
+                if held is not None:
+                    # A settled decision of a medium that left this folder: the one moving there replaces it.
+                    conn.execute("DELETE FROM scrape_decision WHERE id = ?", (held[0],))
+                    log.info("decision_writer.follow_replaced", new_path=new, replaced=held[0], by=moving[0])
+                conn.execute(
+                    "UPDATE scrape_decision SET staging_path = ?, updated_at = ? WHERE id = ?",
+                    (new, time.time(), moving[0]),
+                )
             conn.commit()
         except Exception:
             log.warning("decision_writer.follow_failed", old_path=old, new_path=new, exc_info=True)
@@ -613,6 +691,9 @@ class DecisionWriter:
             cur = conn.execute(sql, params)
             conn.commit()
             return cur.rowcount == 1
+        except sqlite3.IntegrityError as exc:
+            log.warning(f"decision_writer.{act}_folder_taken", decision_id=decision_id)
+            raise DecisionFolderTaken(f"{act}({decision_id}): its folder is another decision's") from exc
         except Exception as exc:
             log.error(f"decision_writer.{act}_failed", decision_id=decision_id, exc_info=True)
             raise DecisionWriteError(f"{act}({decision_id}) failed: {exc}") from exc

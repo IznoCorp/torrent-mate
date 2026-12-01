@@ -449,3 +449,61 @@ class TestUnresume:
         """A queued tunnel no block was lifted from has nothing to undo."""
         with pytest.raises(IllegalMove, match="moved since its last resume"):
             _queued().unresume(170)
+
+
+class TestTheDecisionMoves:
+    """The moves a decision's correction and dismiss make (review r1 of the decisions, findings 1 and 7)."""
+
+    def test_a_tunnel_past_its_scrape_is_rewound_onto_it(self) -> None:
+        """``rewind_to_identity``: its block lifted, it waits on its scrape by hand."""
+        tunnel = _running(Rung.DISPATCH)
+        tunnel.block(BlockReason.LIBRARY_FULL, {}, 120)
+
+        tunnel.rewind_to_identity(150)
+
+        assert (tunnel.state, tunnel.rung, tunnel.block_reason, tunnel.resumes) == (
+            TunnelState.BLOCKED,
+            Rung.SCRAPE,
+            BlockReason.IDENTITY_PENDING,
+            Resumes.HAND,
+        )
+        assert tunnel.blocks[-1].reason is BlockReason.LIBRARY_FULL
+        assert tunnel.rungs[-1] == RungEntry(Rung.SCRAPE, RungState.BLOCKED, 150, 150)
+
+    def test_a_filed_tunnel_is_not_rewound(self) -> None:
+        """Its medium left the staging: a tunnel of its own corrects it."""
+        tunnel = _running(Rung.DISPATCH)
+        tunnel.filing_complete("/disk/Films/Dune (2021)", 120)
+        tunnel.wait(130)
+
+        with pytest.raises(IllegalMove, match="filed"):
+            tunnel.rewind_to_identity(150)
+
+    def test_a_dismissed_identity_passes_the_scrape(self) -> None:
+        """``pass_identity``: queued, the scrape's stay done, the block among the lifted ones."""
+        tunnel = _running(Rung.SCRAPE)
+        tunnel.block(BlockReason.IDENTITY_PENDING, {}, 120)
+
+        tunnel.pass_identity(150)
+
+        assert (tunnel.state, tunnel.rung, tunnel.block_reason) == (TunnelState.QUEUED, Rung.SCRAPE, None)
+        assert tunnel.rungs[-1].state is RungState.DONE
+        assert tunnel.blocks[-1].reason is BlockReason.IDENTITY_PENDING
+
+    def test_only_a_tunnel_waiting_on_its_identity_passes_it(self) -> None:
+        """Another block is no decision's to lift."""
+        with pytest.raises(IllegalMove, match="identity"):
+            _blocked().pass_identity(150)
+
+    def test_a_done_filing_tunnel_checks_plex_again(self) -> None:
+        """``recheck_plex``: queued on the Plex rung, the block it ended under lifted."""
+        tunnel = _running(Rung.DISPATCH)
+        tunnel.filing_complete("/disk/Films/Dune (2021)", 120)
+        tunnel.advance(Rung.PLEX, 130)
+        tunnel.block(BlockReason.PLEX_MATCH, {}, 140)
+        tunnel.done(150)
+
+        tunnel.recheck_plex(160)
+
+        assert (tunnel.state, tunnel.rung, tunnel.block_reason) == (TunnelState.QUEUED, Rung.PLEX, None)
+        assert tunnel.blocks[-1].reason is BlockReason.PLEX_MATCH

@@ -508,6 +508,7 @@ class EngineKernels:
         self._follow(folder, result.media_path)
         if tunnel.filed:
             tunnel.filed_path = str(result.media_path)
+            self._refresh_index(folder, result.media_path)
         tunnel.media_key = _media_key(result.media_type, result.media_path)
         return result.media_path
 
@@ -546,6 +547,36 @@ class EngineKernels:
         db_path = self._library_db()
         if db_path is not None:
             record_engine_decision(folder, result, db_path)
+
+    def _refresh_index(self, folder: Path, scraped: Path) -> None:
+        """Tell the index what a filed medium's in-place scrape changed: its folder renamed, its files rewritten.
+
+        The dispatch's maintenance never runs for a correction (it climbs no rung of the staging), so
+        the scoped refresh of the dispatch's toolbox runs on the folder: the new path rescanned, the
+        old one retired. Fail-soft: the next scan of the disk catches up.
+
+        Args:
+            folder: The library folder before the scrape.
+            scraped: The folder after it.
+        """
+        from personalscraper.dispatch.post_maintenance import run_scoped_refresh  # noqa: PLC0415 — idem
+
+        disk = next(
+            (
+                disk
+                for disk in self.config.disks
+                if scraped.is_relative_to(disk.path) or folder.is_relative_to(disk.path)
+            ),
+            None,
+        )
+        if disk is None:
+            log.warning("tunnel.correction_index_no_disk", folder=str(scraped))
+            return
+        paths = list(dict.fromkeys((scraped, folder)))
+        try:
+            run_scoped_refresh(self.config, disk.id, paths)
+        except Exception:  # the disk's next scan catches the index up
+            log.warning("tunnel.correction_index_refresh_failed", folder=str(scraped), exc_info=True)
 
     def _follow(self, folder: Path, renamed: Path) -> None:
         """Move the folder's decision with the folder its scrape renamed.
@@ -605,6 +636,8 @@ class EngineKernels:
             tunnel: The tunnel.
             medium: Where the medium is.
 
+        A fix that renamed the folder moves its decision with it, as the scrape's rename does.
+
         Returns:
             The folder after a fix renamed it.
 
@@ -613,9 +646,11 @@ class EngineKernels:
         """
         from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
-        result = verify_one(_required(medium), self.settings, self.config, event_bus=self.event_bus)
+        folder = _required(medium)
+        result = verify_one(folder, self.settings, self.config, event_bus=self.event_bus)
         if result.status not in _DISPATCHABLE:
             raise RungRefused(f"verify {result.status}: {'; '.join(result.errors)}")
+        self._follow(folder, result.media_path)
         return result.media_path
 
     def trailers(self, tunnel: Tunnel, medium: Path | None) -> Path | None:

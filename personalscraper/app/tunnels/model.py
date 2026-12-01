@@ -5,9 +5,9 @@ completion to its Plex match. Its id is opaque: the wire key of its journey and 
 O-1 A). The closed sets here are the ones ``014_tunnels.sql`` CHECKs. Times are epoch seconds.
 
 The rules live on :class:`Tunnel` (``advance``, ``leave_unfinished``, ``pass_rung``, ``block``, ``unresume``,
-``wait``, ``resume``, ``filing_complete``, ``pass_filed_dispatch``, ``close``, ``done``,
-``folder_left``, ``folder_taken``, ``folder_returned``); a move its state does not allow raises
-:class:`IllegalMove`, a programming error.
+``rewind_to_identity``, ``pass_identity``, ``recheck_plex``, ``wait``, ``resume``, ``filing_complete``,
+``pass_filed_dispatch``, ``close``, ``done``, ``folder_left``, ``folder_taken``, ``folder_returned``); a
+move its state does not allow raises :class:`IllegalMove`, a programming error.
 :class:`FilingPrecedence` says whether a release files over the one in place: the last chosen wins
 (BK4). Bound to one incoming release
 (:meth:`FilingPrecedence.for_release`), it is the port the dispatch is handed
@@ -471,6 +471,81 @@ class Tunnel:
         self.blocked_since = lifted.blocked_at
         self.block_details = dict(lifted.details)
         self.failed_step = self.rung if lifted.reason is BlockReason.STEP_ERROR else None
+        self.updated_at = now
+
+    def rewind_to_identity(self, now: int) -> None:
+        """Take a tunnel past its scrape back under ``identity_pending`` on it: its decision re-opened (O-11 A).
+
+        « Corriger » of a medium still staged: nothing may file it under the identity being corrected,
+        so the tunnel waits on its scrape again, which the resolve resumes with the new choice. A block
+        it was under is lifted (kept among the lifted ones); the stay it waited in is left as it stood.
+
+        Args:
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is neither queued nor blocked, or its medium is filed.
+        """
+        self._require("rewind", TunnelState.QUEUED, TunnelState.BLOCKED)
+        if self.filed:
+            raise IllegalMove(f"rewind of tunnel {self.id} refused: its medium is filed")
+        if self.state is TunnelState.BLOCKED:
+            self.resume(now)
+        self._leave(None, now)
+        self.rungs.append(RungEntry(Rung.SCRAPE, RungState.BLOCKED, now, now))
+        self.rung = Rung.SCRAPE
+        self.state = TunnelState.BLOCKED
+        self.block_reason = BlockReason.IDENTITY_PENDING
+        self.resumes = BlockReason.IDENTITY_PENDING.resumes
+        self.blocked_since = now
+        self.block_details = {}
+        self.failed_step = None
+        self.updated_at = now
+
+    def pass_identity(self, now: int) -> None:
+        """Lift ``identity_pending`` with the scrape passed: its decision dismissed, the automatic result kept.
+
+        The scrape's stay the block left is recorded done and the tunnel is queued on it, so its
+        execution starts at the next rung: nothing is scraped again.
+
+        Args:
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is not blocked ``identity_pending`` on its scrape.
+        """
+        self._require("pass_identity", TunnelState.BLOCKED)
+        stay = self.rungs[-1] if self.rungs else None
+        if self.rung is not Rung.SCRAPE or self.block_reason is not BlockReason.IDENTITY_PENDING or stay is None:
+            raise IllegalMove(f"pass_identity of tunnel {self.id} refused: it does not wait on its identity")
+        self.resume(now)
+        self.rungs[-1] = replace(stay, state=RungState.DONE)
+
+    def recheck_plex(self, now: int) -> None:
+        """Give a filing tunnel its Plex check back: queued on the Plex rung again (ruling on a dismissed correction).
+
+        The tunnel a « Corriger » ended carried the filed medium's Plex check; the correction
+        dismissed, the check is the filing tunnel's again. A block it ended under is lifted.
+
+        Args:
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is not done, or filed no medium.
+        """
+        self._require("recheck_plex", TunnelState.DONE)
+        if self.filed_path is None:
+            raise IllegalMove(f"recheck_plex of tunnel {self.id} refused: it filed no medium")
+        if self.block_reason is not None and self.rung is not None and self.blocked_since is not None:
+            # The block it ended under is lifted by the check given back, kept among the lifted ones.
+            self.blocks.append(LiftedBlock(self.rung, self.block_reason, self.block_details, self.blocked_since, now))
+        self.block_reason = None
+        self.resumes = None
+        self.blocked_since = None
+        self.block_details = {}
+        self.failed_step = None
+        self.rung = Rung.PLEX
+        self.state = TunnelState.QUEUED
         self.updated_at = now
 
     def filing_complete(self, folder: str, now: int) -> None:
