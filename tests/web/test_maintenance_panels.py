@@ -355,6 +355,32 @@ class TestLocksRoute:
         entry = next(e for e in orphans if e["path"] == str(orphan))
         assert entry["prefix"] == DISPATCH_TMP_PREFIX == ".tmp_dispatch_"
 
+    def test_locks_detects_replace_stages(self, test_config, tmp_path: Path) -> None:
+        """A film replace's hidden new copy and parked original are both surfaced.
+
+        Row 134 moved them out of the category folders under hidden names; a
+        crash mid-swap may leave the only copy of the original there, so the
+        screen lists them (nothing sweeps them automatically).
+        """
+        from personalscraper.dispatch.crash_recovery import REPLACE_NEW_PREFIX, REPLACE_OLD_PREFIX
+
+        staging = test_config.paths.staging_dir
+        staging.mkdir(parents=True, exist_ok=True)
+        test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+
+        new_copy = staging / f"{REPLACE_NEW_PREFIX}Gourou (2026)"
+        parked = staging / f"{REPLACE_OLD_PREFIX}Gourou (2026)"
+        new_copy.mkdir()
+        parked.mkdir()
+
+        client = _build_authenticated_client(test_config, tmp_path)
+
+        data = self._wait_for_sweep(client)
+        by_path = {e["path"]: e["prefix"] for e in data["sweep"]["orphans"]}
+
+        assert by_path[str(new_copy)] == ".tmp_replace_new_"
+        assert by_path[str(parked)] == ".tmp_replace_old_"
+
     def test_locks_orphan_sweep_is_cached(self, test_config, tmp_path: Path) -> None:
         """The disk walk runs once per TTL — reads within it hit the cache (C25)."""
         from unittest.mock import patch

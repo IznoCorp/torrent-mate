@@ -47,7 +47,7 @@ import pytest
 
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import EventBus
-from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
+from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir, replace_tmp_dirs
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.verify.verifier import VerifyResult
@@ -359,6 +359,59 @@ class TestVerifyTransfer:
 class TestReplace:
     """Tests for _replace crash-safe replace logic."""
 
+    def test_replace_stages_outside_the_library_section(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """The new copy and the old copy of a replace sit hidden, outside the category folder.
+
+        Regression (row 134, the sibling of row 131): the replace staged
+        ``<category>/<name>.new.tmp`` and parked the original as
+        ``<category>/<name>.old.tmp``, inside the folder a Plex section scans,
+        where its folder watcher indexes them as films. Neither may sit under the
+        category folder nor carry a visible name.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        source = tmp_path / "source"
+        category = tmp_path / "disk" / "movies"
+        dest = category / "Movie (2024)"
+        source.mkdir()
+        dest.mkdir(parents=True)
+        (source / "new.mkv").write_bytes(b"\x00" * 1024)
+        (dest / "old.mkv").write_bytes(b"\x00" * 512)
+        staged: list[Path] = []
+        renamed: list[tuple[Path, Path]] = []
+        real_rename = os.rename
+
+        def fake_rsync(src: Path, dst: Path, delete: bool = False, **_kwargs: object) -> bool:
+            staged.append(dst)
+            dst.mkdir(parents=True, exist_ok=True)
+            (dst / "new.mkv").write_bytes(b"\x00" * 1024)
+            return True
+
+        def spy_rename(src, dst):
+            renamed.append((Path(src), Path(dst)))
+            return real_rename(src, dst)
+
+        with patch("personalscraper.dispatch._transfer.rsync", side_effect=fake_rsync):
+            with patch("personalscraper.dispatch._movie.os.rename", side_effect=spy_rename):
+                result = d._replace(source, dest)
+
+        assert result is True
+        parked = [dst for src, dst in renamed if src == dest]
+        assert len(staged) == 1 and len(parked) == 1
+        for stage in (staged[0], parked[0]):
+            assert category not in stage.parents, f"{stage} sits inside the scanned category folder"
+            assert stage.name.startswith("."), f"{stage} is not a hidden name"
+            assert stage.parent == category.parent, "the stage must stay on the destination's volume"
+            assert not stage.exists()
+        assert (dest / "new.mkv").exists()
+        assert not (dest / "old.mkv").exists()
+
     def test_replace_rsync_failure_cleanup(
         self,
         test_config,
@@ -370,9 +423,9 @@ class TestReplace:
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
 
         source = tmp_path / "source"
-        dest = tmp_path / "dest"
+        dest = tmp_path / "disk" / "movies" / "dest"
         source.mkdir()
-        dest.mkdir()
+        dest.mkdir(parents=True)
         (source / "file.mkv").write_bytes(b"\x00" * 1024)
 
         with patch("personalscraper.dispatch._transfer.rsync", return_value=False):
@@ -380,7 +433,7 @@ class TestReplace:
 
         assert result is False
         # tmp_new should have been cleaned up (or never created)
-        tmp_new = dest.parent / f"{dest.name}.new.tmp"
+        tmp_new, _ = replace_tmp_dirs(dest)
         assert not tmp_new.exists()
 
     def test_replace_atomic_swap_failure_restore(
@@ -394,9 +447,9 @@ class TestReplace:
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
 
         source = tmp_path / "source"
-        dest = tmp_path / "dest"
+        dest = tmp_path / "disk" / "movies" / "dest"
         source.mkdir()
-        dest.mkdir()
+        dest.mkdir(parents=True)
         (dest / "original.mkv").write_bytes(b"\x00" * 512)
 
         def fake_rsync(src: Path, dst: Path, delete: bool = False, **_kwargs: object) -> bool:
@@ -432,9 +485,9 @@ class TestReplace:
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
 
         source = tmp_path / "source"
-        dest = tmp_path / "dest"
+        dest = tmp_path / "disk" / "movies" / "dest"
         source.mkdir()
-        dest.mkdir()
+        dest.mkdir(parents=True)
         (source / "file.mkv").write_bytes(b"\x00" * 1024)
         (dest / "old.mkv").write_bytes(b"\x00" * 512)
 

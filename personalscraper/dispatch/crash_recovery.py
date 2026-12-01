@@ -50,6 +50,13 @@ DISPATCH_TMP_PREFIX = ".tmp_dispatch_"
 #: Prefix of the stage before row 131, ``<category>/_tmp_dispatch_<name>``: a
 #: crash under older code can still leave one, so the sweep keeps removing it.
 LEGACY_DISPATCH_TMP_PREFIX = "_tmp_dispatch_"
+#: Prefix of the new copy a film replace writes before its swap, and of the
+#: original it parks during the swap. Both sit beside the category folders under
+#: a hidden name, for the same reason as :data:`DISPATCH_TMP_PREFIX` (row 134).
+#: Neither is in :data:`ARTIFACT_TABLE`: after a crash mid-swap the parked copy
+#: may be the only copy of the original, so nothing sweeps it automatically.
+REPLACE_NEW_PREFIX = ".tmp_replace_new_"
+REPLACE_OLD_PREFIX = ".tmp_replace_old_"
 #: Prefix of the copy-stage temp directory created during ingest transfers.
 INGEST_TMP_PREFIX = ".ingest_tmp_"
 #: Name of the merge-backup snapshot directory left inside a media folder.
@@ -140,6 +147,23 @@ def dispatch_tmp_dir(dest: Path) -> Path:
         The staging directory path (not created).
     """
     return dest.parent.parent / f"{DISPATCH_TMP_PREFIX}{dest.name}"
+
+
+def replace_tmp_dirs(dest: Path) -> tuple[Path, Path]:
+    """Return the new-copy and parked-original directories of a film replace.
+
+    Both sit beside the category folders, ``<disk>/.tmp_replace_new_<name>`` and
+    ``<disk>/.tmp_replace_old_<name>`` for a destination ``<disk>/<category>/<name>``,
+    on the destination's volume so the swap's renames stay atomic.
+
+    Args:
+        dest: The media folder being replaced, ``<disk>/<category>/<name>``.
+
+    Returns:
+        ``(new_copy, parked_original)`` paths (not created).
+    """
+    root = dest.parent.parent
+    return root / f"{REPLACE_NEW_PREFIX}{dest.name}", root / f"{REPLACE_OLD_PREFIX}{dest.name}"
 
 
 def sweep_orphans(
@@ -338,11 +362,14 @@ __all__ = [
     "LEGACY_DISPATCH_TMP_PREFIX",
     "LOCKOUT_STALE_AGE_S",
     "MERGE_BACKUP_NAME",
+    "REPLACE_NEW_PREFIX",
+    "REPLACE_OLD_PREFIX",
     "DryRunPolicy",
     "OrphanArtifact",
     "RootKind",
     "Shape",
     "SweepRoot",
     "dispatch_tmp_dir",
+    "replace_tmp_dirs",
     "sweep_orphans",
 ]
