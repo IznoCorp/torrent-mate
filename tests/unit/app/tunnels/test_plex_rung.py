@@ -29,6 +29,7 @@ from personalscraper.app.tunnels.lifts import LiftWatch
 from personalscraper.app.tunnels.model import (
     BlockReason,
     IllegalMove,
+    MediumFiled,
     Resumes,
     Rung,
     RungState,
@@ -793,6 +794,41 @@ def test_a_filed_tunnel_is_not_rescraped(world: _World, cause: str) -> None:
         world.service.rescrape(_ADMIN, _ID)
 
     assert (world.tunnel().state, world.tunnel().block_reason) == before
+    assert world.store.runs.open_for_tunnel(_ID) == ()
+
+
+@pytest.mark.parametrize("reason", [BlockReason.PLEX_MATCH, BlockReason.PLEX_UNREACHABLE])
+def test_row_119_a_rescrape_of_a_tunnel_blocked_on_plex_is_refused_as_a_filed_medium(
+    world: _World, reason: BlockReason
+) -> None:
+    """Row 119: the Plex block is kept and the refusal is its own type, which the route layer can map.
+
+    A plain ``IllegalMove`` is also what a running tunnel's refusal is (answered ``library.locked``):
+    the route layer must tell « its medium is filed » from it.
+
+    Args:
+        world: The Plex rung's world.
+        reason: The Plex rung's block.
+    """
+    if reason is BlockReason.PLEX_MATCH:
+        _blocked_on_a_mismatch(world)
+    else:
+        world.plex.reachable = False
+        assert world.run() is TunnelRunOutcome.BLOCKED
+    before = world.tunnel()
+    assert (before.state, before.block_reason) == (TunnelState.BLOCKED, reason)
+
+    with pytest.raises(MediumFiled):
+        world.service.rescrape(_ADMIN, _ID)
+
+    after = world.tunnel()
+    assert (after.state, after.rung, after.block_reason, after.blocked_since) == (
+        TunnelState.BLOCKED,
+        Rung.PLEX,
+        reason,
+        before.blocked_since,
+    )
+    assert after.failed_step is None
     assert world.store.runs.open_for_tunnel(_ID) == ()
 
 
