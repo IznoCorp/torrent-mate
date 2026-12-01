@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
-from collections.abc import Container, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from os import PathLike
@@ -82,6 +82,7 @@ __all__ = [
     "media_id_for",
     "reclassified_places",
     "staging_media_id",
+    "staged_owners",
     "superseded_holds",
 ]
 
@@ -490,6 +491,29 @@ def reclassified_places(records: Sequence[Reclassification], staging_root: PureP
     return {staging_media_id(path, staging_root) for path in latest.values()}
 
 
+def staged_owners(tunnels: Sequence[Tunnel], staged: Collection[str | None], staging_root: PurePath) -> dict[str, str]:
+    """The tunnel that can own each staged folder: the latest opened on its path.
+
+    An id is a hash of the folder's relative path, so a folder listed at a tunnel's ``staging_path``
+    may be a later one of the same name (the next episode of a show, filed in a folder named after
+    it): only the latest tunnel opened on that path can own it; an older one names no staged medium.
+
+    Args:
+        tunnels: Every tunnel, the oldest opened first.
+        staged: The ``mediaId`` of every folder the staging lists.
+        staging_root: The staging root a ``mediaId`` is relative to.
+
+    Returns:
+        By ``mediaId`` of a listed folder, the id of the latest tunnel opened on its path.
+    """
+    latest = {
+        staging_media_id(tunnel.staging_path, staging_root): tunnel.id
+        for tunnel in tunnels
+        if tunnel.staging_path is not None
+    }
+    return {media_id: tunnel_id for media_id, tunnel_id in latest.items() if media_id in staged}
+
+
 def superseded_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, Tunnel]:
     """The staging folders a closed tunnel still holds: those whose latest tunnel closed ``superseded``.
 
@@ -794,15 +818,16 @@ class CardReads:
             closure the reader saw), the acquisitions no open tunnel carries in K3's three.
         """
         tunnels = self._tunnels.listed()
-        # A tunnel names its staged medium only while the staging still lists its folder (row 106).
+        # A tunnel names its staged medium only while the staging still lists its own folder (row 106).
         staged = {self._media_id(folder.path) for folder in self._folders.staged_folders()}
+        owners = staged_owners(tunnels, staged, self._staging_root)
         arrivals = []
         for tunnel in tunnels:
             if tunnel.state is TunnelState.DONE:
                 continue
             if tunnel.state is TunnelState.CLOSED and self._tunnels.has_seen(tunnel.id, actor.account_id):
                 continue
-            card = self._tunnel_card(tunnel, staged=staged)
+            card = self._tunnel_card(tunnel, owners=owners)
             if self._readable(actor, card):
                 arrivals.append(card)
         carried = {tunnel.wanted_id for tunnel in tunnels if tunnel.state in _OPEN and tunnel.wanted_id is not None}
@@ -862,12 +887,13 @@ class CardReads:
         tunnels = self._tunnels.listed()
         staged = self._folders.staged_folders()
         folder_of = {self._media_id(folder.path): folder for folder in staged}
+        owners = staged_owners(tunnels, folder_of, self._staging_root)
         for tunnel in tunnels:
             if tunnel.staging_path is None or tunnel.state not in _OPEN:
                 continue
             # A filed tunnel's medium left the staging: a folder at its old name is not its own.
             lent = folder_of.get(self._media_id(tunnel.staging_path)) if tunnel.carries_staged_folder else None
-            card = self._tunnel_card(tunnel, lent, staged=folder_of)
+            card = self._tunnel_card(tunnel, lent, owners=owners)
             if not self._readable(actor, card):
                 continue
             if tunnel.rung in _SETTLED_RUNGS:
@@ -891,7 +917,7 @@ class CardReads:
             if closed is None or closed.folder_taken_by is not None:
                 card, bucket = self._folder_card(folder), moving
             else:
-                card, bucket = self._tunnel_card(closed, folder, staged=folder_of), stuck
+                card, bucket = self._tunnel_card(closed, folder, owners=owners), stuck
             if self._readable(actor, card) and not self._seen(actor, card):
                 bucket.append(card)
         return StagingBuckets(tuple(stuck), tuple(moving), tuple(settled))
@@ -940,7 +966,7 @@ class CardReads:
         return None if staging_path is None else staging_media_id(staging_path, self._staging_root)
 
     def _tunnel_card(
-        self, tunnel: Tunnel, folder: StagedFolder | None = None, *, staged: Container[str | None] = ()
+        self, tunnel: Tunnel, folder: StagedFolder | None = None, *, owners: Mapping[str, str] | None = None
     ) -> Card:
         """Build one tunnel's card.
 
@@ -948,10 +974,12 @@ class CardReads:
             tunnel: The tunnel.
             folder: Its staging folder, when the staging is read: its directory says the kind the
                 tunnel and its acquisition do not.
-            staged: The ``mediaId`` of every folder the staging lists. The tunnel's ``staging_path``
-                stays its last once its folder left (filed, removed by hand): the card names a staged
-                medium only while its folder is among them and its medium is not filed, else
-                ``media_id`` is ``None`` — never an id a verb answers ``media.not_found`` to.
+            owners: By the ``mediaId`` of every folder the staging lists, the tunnel that can own it
+                (:func:`staged_owners`). The tunnel's ``staging_path`` stays its last once its folder
+                left (filed, removed by hand): the card names a staged medium only while the folder
+                there is its own — listed, the tunnel the latest opened on that path, its medium not
+                filed and its folder never seen gone — else ``media_id`` is ``None``: never an id a
+                verb answers ``media.not_found`` to, or a later folder of the same name.
 
         Returns:
             Its card.
@@ -975,7 +1003,12 @@ class CardReads:
         if tunnel.state is TunnelState.CLOSED and tunnel.closure_reason is not None and tunnel.closed_at is not None:
             closure = Closure(tunnel.closure_reason, tunnel.closed_at, tunnel.closure_winner)
         media_id = self._media_id(tunnel.staging_path)
-        owns = media_id in staged and not tunnel.filed
+        owns = (
+            media_id is not None
+            and (owners or {}).get(media_id) == tunnel.id
+            and not tunnel.filed
+            and tunnel.folder_left_at is None
+        )
         return Card(
             journey_id=tunnel.id,
             title=title,
