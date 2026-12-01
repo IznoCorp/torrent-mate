@@ -7,15 +7,17 @@ connection conventions.
 
 Fail-soft vs fail-loud (coherence study F05/F29):
 
-* The **pipeline-path** methods :meth:`DecisionWriter.upsert` and
-  :meth:`DecisionWriter.mark_superseded_orphans` are **fail-soft** — a DB
-  failure logs a warning and never raises, so a decision-write error can never
-  abort the pipeline.
-* The **operator-verdict** methods :meth:`DecisionWriter.resolve` and
-  :meth:`DecisionWriter.dismiss` are **fail-loud**: they enforce the
-  ``pending``-only state-machine transition (returning ``False`` when no
-  pending row matched) and raise :class:`DecisionWriteError` on a DB error, so
-  a silent "resolved OK" that never actually wrote the status is impossible.
+* The **pipeline-path** methods :meth:`DecisionWriter.upsert`,
+  :meth:`DecisionWriter.mark_superseded_orphans`,
+  :meth:`DecisionWriter.record_engine_match` and :meth:`DecisionWriter.follow`
+  are **fail-soft** — a DB failure logs a warning and never raises, so a
+  decision-write error can never abort the pipeline.
+* The **operator-verdict** methods :meth:`DecisionWriter.resolve`,
+  :meth:`DecisionWriter.dismiss`, :meth:`DecisionWriter.unresolve` and
+  :meth:`DecisionWriter.reopen` are **fail-loud**: they enforce their
+  state-machine transition (returning ``False`` when no row in the state it
+  leaves matched) and raise :class:`DecisionWriteError` on a DB error, so a
+  silent "resolved OK" that never actually wrote the status is impossible.
 
 Usage inside ``scraper/run.py``::
 
@@ -109,8 +111,16 @@ class DecisionWriter:
           re-enters the queue instead of being blacklisted forever.  Its
           stale ``resolution_json`` / ``resolved_at`` are cleared and
           ``created_at`` is reset;
-        * a **resolved** or **dismissed** row (an operator verdict) is
+        * a **resolved** row the engine settled alone (``settled_by =
+          'engine'``, the tunnel path's clean match) is **re-queued** to
+          ``pending``: the engine doubting its own match is no operator
+          verdict. Its choice stays in ``resolution_json``, read as the kept
+          choice the re-opened decision marks among its candidates;
+        * a **resolved** or **dismissed** row the operator settled is
           **never** touched — the ``WHERE`` clause ignores the conflict.
+
+        A row back to ``pending`` is settled by no one: ``settled_by`` is
+        cleared, on the automatic path as on the operator's re-open.
 
         Args:
             staging_path: Absolute path to the staging item
@@ -128,7 +138,7 @@ class DecisionWriter:
                 ``'dismissed'`` verdict — to ``'pending'`` with the fresh candidates,
                 clearing the stale verdict and resetting ``created_at``. When ``False``
                 (default, the pipeline's automatic path), a resolved/dismissed operator
-                verdict is never touched (F07). Lets the operator re-resolve a legacy item
+                verdict is never touched (F07); an engine-settled row is re-queued. Lets the operator re-resolve a legacy item
                 that was resolved once but is still non-identified (no NFO).
 
         Returns:
@@ -151,6 +161,7 @@ class DecisionWriter:
                 "run_uid = excluded.run_uid, "
                 "updated_at = excluded.updated_at, "
                 "status = 'pending', "
+                "settled_by = NULL, "
             )
             if reopen:
                 # Operator's explicit manual re-resolve: re-open ANY existing decision —
@@ -165,19 +176,21 @@ class DecisionWriter:
                 )
             else:
                 # Automatic (pipeline) path: revive a superseded row (F07) — reset
-                # created_at + clear the stale resolution fields — but NEVER touch a
-                # resolved/dismissed operator verdict (the WHERE clause ignores it); a
+                # created_at + clear the stale resolution fields — and re-queue a row the
+                # engine settled alone, its choice kept in resolution_json; but NEVER touch
+                # a resolved/dismissed operator verdict (the WHERE clause ignores it); a
                 # pending row keeps its own values.
                 conflict_clause = (
                     "ON CONFLICT(staging_path) DO UPDATE SET "
                     + base_update
-                    + "created_at = CASE WHEN scrape_decision.status = 'superseded' "
-                    "THEN excluded.created_at ELSE scrape_decision.created_at END, "
+                    + "created_at = CASE WHEN scrape_decision.status = 'pending' "
+                    "THEN scrape_decision.created_at ELSE excluded.created_at END, "
                     "resolution_json = CASE WHEN scrape_decision.status = 'superseded' "
                     "THEN NULL ELSE scrape_decision.resolution_json END, "
-                    "resolved_at = CASE WHEN scrape_decision.status = 'superseded' "
-                    "THEN NULL ELSE scrape_decision.resolved_at END "
-                    "WHERE scrape_decision.status IN ('pending', 'superseded')"
+                    "resolved_at = CASE WHEN scrape_decision.status = 'pending' "
+                    "THEN scrape_decision.resolved_at ELSE NULL END "
+                    "WHERE scrape_decision.status IN ('pending', 'superseded') "
+                    "OR (scrape_decision.status = 'resolved' AND scrape_decision.settled_by = 'engine')"
                 )
             conn.execute(
                 "INSERT INTO scrape_decision "
@@ -340,9 +353,10 @@ class DecisionWriter:
         The tunnel path's clean auto-match (K4b, DESIGN § 2.10, ruling O-3 A) keeps its
         candidates and the identity it chose, so the decisions read says who settled it. The
         batch path never calls it. A pending or superseded row of the same folder is settled by
-        it; a row the operator resolved or dismissed is **never** touched (the ``WHERE`` clause
-        ignores the conflict). Fail-soft, as the other pipeline-path methods: a DB failure logs
-        a warning and returns ``None``.
+        it, and a row it settled before is settled again (the engine matched the folder anew); a
+        row the operator resolved or dismissed is **never** touched (the ``WHERE`` clause ignores
+        the conflict). Fail-soft, as the other pipeline-path methods: a DB failure logs a warning
+        and returns ``None``.
 
         Args:
             staging_path: Absolute path to the staging item (NFC-normalized internally).
@@ -355,7 +369,9 @@ class DecisionWriter:
             run_uid: Run identifier that matched, or ``None``.
 
         Returns:
-            The ``scrape_decision.id`` of the folder's row, or ``None`` if the write failed.
+            The ``scrape_decision.id`` of the row the engine settled; ``None`` if the write failed,
+            or when an operator's verdict holds the folder (nothing was written: its id would name
+            a row the engine did not settle).
         """
         now = time.time()
         normalized = unicodedata.normalize("NFC", str(staging_path))
@@ -381,7 +397,8 @@ class DecisionWriter:
                 "updated_at = excluded.updated_at, "
                 "resolved_at = excluded.resolved_at, "
                 "settled_by = 'engine' "
-                "WHERE scrape_decision.status IN ('pending', 'superseded')",
+                "WHERE scrape_decision.status IN ('pending', 'superseded') "
+                "OR (scrape_decision.status = 'resolved' AND scrape_decision.settled_by = 'engine')",
                 (
                     normalized,
                     media_kind,
@@ -396,9 +413,13 @@ class DecisionWriter:
                     now,
                 ),
             )
+            written = conn.execute("SELECT changes()").fetchone()[0] == 1
             conn.commit()
-            row = conn.execute("SELECT id FROM scrape_decision WHERE staging_path = ?", (normalized,)).fetchone()
-            decision_id = int(row[0]) if row is not None else None
+            if written:
+                row = conn.execute("SELECT id FROM scrape_decision WHERE staging_path = ?", (normalized,)).fetchone()
+                decision_id = int(row[0]) if row is not None else None
+            else:
+                log.info("decision_writer.engine_match_kept_operator_verdict", staging_path=normalized)
         except Exception:
             log.warning(
                 "decision_writer.record_engine_match_failed",
@@ -420,8 +441,9 @@ class DecisionWriter:
     def dismiss(self, decision_id: int) -> bool:
         """Mark a *pending* decision as dismissed (manual or MediaElch path).
 
-        Sets ``status = 'dismissed'`` and ``updated_at = now`` **only when the
-        row is still ``pending``** — a resolved row keeps its resolution record,
+        Sets ``status = 'dismissed'``, ``updated_at = now`` and ``settled_by =
+        'operator'`` (leaving a folder as it is is the operator's verdict, K4b
+        DESIGN § 2.10) **only when the row is still ``pending``** — a resolved row keeps its resolution record,
         and a dismiss racing an in-flight resolve cannot silently erase the
         operator's verdict (F28/F33).
 
@@ -442,7 +464,8 @@ class DecisionWriter:
             refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
             apply_pragmas(conn)
             cur = conn.execute(
-                "UPDATE scrape_decision SET status = 'dismissed', updated_at = ? WHERE id = ? AND status = 'pending'",
+                "UPDATE scrape_decision SET status = 'dismissed', updated_at = ?, settled_by = 'operator' "
+                "WHERE id = ? AND status = 'pending'",
                 (now, decision_id),
             )
             conn.commit()
@@ -454,6 +477,138 @@ class DecisionWriter:
                 exc_info=True,
             )
             raise DecisionWriteError(f"dismiss({decision_id}) failed: {exc}") from exc
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+    def reopen(self, decision_id: int, candidates_json: str, staging_path: Path | str | None = None) -> bool:
+        """Re-open a *settled* decision for arbitration: « Corriger » (K4b DESIGN § 2.10, ruling O-11 A).
+
+        A ``resolved`` or ``dismissed`` row goes back to ``pending`` with the fresh candidates, its
+        ``created_at`` reset, ``resolved_at`` and ``settled_by`` cleared. Its ``resolution_json`` is
+        KEPT: on a pending row it is the choice the decision kept, which its candidates mark
+        (``PendingDecision.kept``) — what :meth:`upsert` ``reopen=True`` clears. A medium already
+        filed is corrected on its library folder: *staging_path* moves the row there, so the tunnel
+        opened on that folder finds it.
+
+        Args:
+            decision_id: Primary key of the ``scrape_decision`` row.
+            candidates_json: The fresh candidates, a JSON array of :class:`DecisionCandidate`.
+            staging_path: The folder the row is moved to (NFC-normalized); ``None`` keeps its own.
+
+        Returns:
+            ``True`` when the settled row was re-opened; ``False`` when it was not settled (pending,
+            superseded or absent).
+
+        Raises:
+            DecisionWriteError: On any DB error, a folder another row already holds among them — this
+                is an operator's act, fail-loud (F05/F29).
+        """
+        now = time.time()
+        folder = None if staging_path is None else unicodedata.normalize("NFC", str(staging_path))
+        return self._verdict(
+            "reopen",
+            decision_id,
+            "UPDATE scrape_decision SET status = 'pending', candidates_json = ?, "
+            "staging_path = COALESCE(?, staging_path), created_at = ?, updated_at = ?, "
+            "resolved_at = NULL, settled_by = NULL "
+            "WHERE id = ? AND status IN ('resolved', 'dismissed')",
+            (candidates_json, folder, now, now, decision_id),
+        )
+
+    def unresolve(self, decision_id: int) -> bool:
+        """Undo an operator's resolve: the decision waits again with the candidates it offered (O-14 A).
+
+        « Remettre en attente »: a row the OPERATOR resolved goes back to ``pending``, its resolution,
+        ``resolved_at`` and ``settled_by`` cleared — nothing of the undone choice is kept. A row the
+        engine settled was resolved by no one's hand, and is refused like any row not resolved.
+
+        Args:
+            decision_id: Primary key of the ``scrape_decision`` row.
+
+        Returns:
+            ``True`` when the operator's resolve was undone; ``False`` when the row is not one an
+            operator resolved.
+
+        Raises:
+            DecisionWriteError: On any DB error (fail-loud, F29).
+        """
+        now = time.time()
+        return self._verdict(
+            "unresolve",
+            decision_id,
+            "UPDATE scrape_decision SET status = 'pending', resolution_json = NULL, resolved_at = NULL, "
+            "settled_by = NULL, updated_at = ? "
+            "WHERE id = ? AND status = 'resolved' AND (settled_by = 'operator' OR settled_by IS NULL)",
+            (now, decision_id),
+        )
+
+    def follow(self, old_path: Path | str, new_path: Path | str) -> None:
+        """Move a folder's decision with the folder, which its scrape renamed (the tunnel path only).
+
+        The tunnel's scrape renames the folder it settles (« Title (Year) »), and the tunnel then
+        carries the new path: moved there, its decision is found again by the folder the tunnel holds
+        (a « Corriger » of the filed medium finds the folder it was filed into). A row already at the
+        new path keeps its place, the decision left where it was. Fail-soft, as the pipeline-path
+        methods: a failure logs a warning.
+
+        Args:
+            old_path: The folder before the scrape (NFC-normalized internally).
+            new_path: The folder after it.
+        """
+        old = unicodedata.normalize("NFC", str(old_path))
+        new = unicodedata.normalize("NFC", str(new_path))
+        if old == new:
+            return
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
+            refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
+            apply_pragmas(conn)
+            conn.execute(
+                "UPDATE scrape_decision SET staging_path = ?, updated_at = ? WHERE staging_path = ? "
+                "AND NOT EXISTS (SELECT 1 FROM scrape_decision WHERE staging_path = ?)",
+                (new, time.time(), old, new),
+            )
+            conn.commit()
+        except Exception:
+            log.warning("decision_writer.follow_failed", old_path=old, new_path=new, exc_info=True)
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+    def _verdict(self, act: str, decision_id: int, sql: str, params: tuple[object, ...]) -> bool:
+        """Run one operator's state transition on one row, fail-loud.
+
+        Args:
+            act: The act's name, for the log and the error.
+            decision_id: The row.
+            sql: The guarded ``UPDATE``.
+            params: Its parameters.
+
+        Returns:
+            ``True`` when exactly one row was updated.
+
+        Raises:
+            DecisionWriteError: On any DB error.
+        """
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = sqlite3.connect(str(self._db_path), isolation_level=None)
+            refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
+            apply_pragmas(conn)
+            cur = conn.execute(sql, params)
+            conn.commit()
+            return cur.rowcount == 1
+        except Exception as exc:
+            log.error(f"decision_writer.{act}_failed", decision_id=decision_id, exc_info=True)
+            raise DecisionWriteError(f"{act}({decision_id}) failed: {exc}") from exc
         finally:
             if conn is not None:
                 try:
