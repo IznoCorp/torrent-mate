@@ -79,6 +79,24 @@ describe("a staging verb's address", () => {
     expect(sent).toEqual([{ method: "POST", address: "/api/v1/staging/media/0123456789abcdef/continue" }]);
   });
 
+  it("picks for the medium its card served, read before the pick takes the card out of the cache", async () => {
+    // NO CARRIED MEDIUM: the id is read off the cache's card, which the pick's optimistic write then
+    // removes. Read after it, no card answers to the title and the title itself would be the address.
+    vi.stubGlobal("window", globalThis);
+    vi.useFakeTimers();
+    try {
+      const actions = (await import("./queue")).queueActions;
+
+      actions?.pick("Dune (2021)", "Dune (2021)");
+      await vi.advanceTimersByTimeAsync(PAST_THE_UNDO_WINDOW);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+
+    expect(sent).toEqual([{ method: "POST", address: "/api/v1/staging/media/0123456789abcdef/continue" }]);
+  });
+
   it("sends nothing for a card no staged folder backs, and puts it back", async () => {
     const actions = (await import("./queue")).queueActions;
     // THE REFUSAL ESCAPES as every refused continue does (`deliver` rethrows): caught here, not asserted.
