@@ -903,6 +903,20 @@ def test_the_environment_s_watch_reads_no_folder_while_anything_may_move_one(
     assert dropped == ["Dropped (2020)"]
 
 
+def test_the_environment_s_watch_settles_on_the_tunnels_own_settle_when_set(store: AppStore, config: Config) -> None:
+    """``pipeline.tunnels.settle_s`` set is the settle, ``watch.debounce_s`` (60 s) no longer read."""
+    config.pipeline.tunnels.settle_s = 600
+    _stage(config, "001-MOVIES", "Dropped (2020)")
+    watch = ArrivalWatch.for_environment(
+        config, store=store, service=TunnelService(store=store, event_bus=EventBus()), actor=lambda: _ADMIN
+    )
+
+    assert watch.tick(None, 2000) == ()
+    assert watch.tick(None, 2060) == ()
+    assert watch.tick(None, 2599) == ()
+    assert len(watch.tick(None, 2600)) == 1
+
+
 # ---------------------------------------------------------------------------
 # a superseded folder's hold ends with the folder (real staging, real folders)
 # ---------------------------------------------------------------------------
