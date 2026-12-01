@@ -362,6 +362,33 @@ class TestResolvePlexMatch:
 
         assert _problem(response) == (409, "plex_correction.plex_unreachable")
 
+    def test_a_malformed_id_is_passed_over_for_the_held_one(self, v1_client: Callable[..., TestClient]) -> None:
+        """An id its provider cannot hold is skipped, as an id not held is: the held ``tmdb`` one reaches Plex."""
+        client = v1_client(rights=_CONTROL)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_RATING_KEY: "77"})
+        identity = {"title": "The Matrix", "ids": {"tvdb": "abc", "tmdb": 603}}
+
+        response = client.post(
+            "/acquisition/journeys/tunnel-plex/plex-match", json={"outcome": "correct", "identity": identity}
+        )
+
+        assert _problem(response) == (409, "plex_correction.plex_unreachable")
+
+    def test_an_identity_of_malformed_ids_only_is_an_invalid_identity(
+        self, v1_client: Callable[..., TestClient]
+    ) -> None:
+        """No id parses: 400 ``request.invalid`` naming ``identity``, the field the body carries."""
+        client = v1_client(rights=_CONTROL)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_RATING_KEY: "77"})
+        identity = {"title": "The Matrix", "ids": {"tvdb": "abc", "imdb": "603"}}
+
+        response = client.post(
+            "/acquisition/journeys/tunnel-plex/plex-match", json={"outcome": "correct", "identity": identity}
+        )
+
+        assert _problem(response) == (400, "request.invalid")
+        assert response.json()["params"]["fields"] == ["identity"]
+
     def test_a_correction_to_another_identity_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
         """No id of the identity sent is the one held: 409 ``plex_correction.identity_not_held``."""
         client = v1_client(rights=_CONTROL)

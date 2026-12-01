@@ -275,7 +275,7 @@ def resolve_plex_match(
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``journeyId``, or ``identity`` for a correction
-            carrying no provider id.
+            carrying no provider id that parses.
         AppConflict: ``journey.ended``, ``journey.not_at_plex``, or a ``plex_correction.*`` cause.
     """
     tunnel_id = TunnelId(journey_id)
@@ -290,21 +290,27 @@ def resolve_plex_match(
 def _correction_keys(ask: PlexMatchAsk) -> list[AcquisitionKey]:
     """The keys a correction's identity names, in the order they are tried.
 
+    An id its provider cannot hold is passed over, as an id not held is: the held one may follow it.
+
     Args:
         ask: The body.
 
     Returns:
-        One key per provider id it carries.
+        One key per provider id it carries that parses.
 
     Raises:
-        AppBadRequest: ``request.invalid`` naming ``identity``: no identity, or one with no provider id.
+        AppBadRequest: ``request.invalid`` naming ``identity``: no identity, or none of its provider ids
+            parses.
     """
     ids = ask.identity.ids if ask.identity is not None else None
-    keys = [
-        AcquisitionKey.parse(f"{provider}:{ids[provider]}")
-        for provider in _CORRECTION_PROVIDERS
-        if ids and provider in ids
-    ]
+    keys: list[AcquisitionKey] = []
+    for provider in _CORRECTION_PROVIDERS:
+        if not ids or provider not in ids:
+            continue
+        try:
+            keys.append(AcquisitionKey.parse(f"{provider}:{ids[provider]}"))
+        except AppBadRequest:
+            continue  # malformed for its provider: never the held key
     if not keys:
         raise AppBadRequest(
             "A correction carries the identity held.", code=RefusalCode.REQUEST_INVALID, params={"fields": ["identity"]}
