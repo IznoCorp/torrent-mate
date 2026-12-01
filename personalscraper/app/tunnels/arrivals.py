@@ -25,9 +25,9 @@ moving one (no tunnel worker, no ``pipeline.lock``, no scrape resolve): a folder
 moved or renamed is not on its tunnel's row yet, and must not be taken for a dropped one. A folder
 is tunnelled only once it is still: the same size and the same newest modification for the whole
 settle (the torrents' own), measured in time from the tick that first read that footprint, however
-many ticks read it meanwhile (a sweep asked right after a watcher tick is no
-second proof), so a copy still coming in from outside the engine (Finder, SMB, rsync) or stalled for
-an instant is not taken half-written.
+many ticks read it meanwhile (a sweep asked right after a watcher tick is no second proof), so a copy
+still coming in from outside the engine (Finder, SMB, rsync) or stalled for an instant is not taken
+half-written.
 
 A folder a reclassification moved a medium into is no release either, while its record stands: a
 tunnel there could not pass its scrape, and would refuse the restore that puts the folder back.

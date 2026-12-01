@@ -23,9 +23,10 @@ exception is ``step_error``, its rung the failed step, lifted by hand. A dispatc
 outranks raises :class:`RungSuperseded`: the tunnel closes ``superseded``, its winner named (DESIGN
 § 2.8), and nothing touches the client. A release found gone raises
 :class:`~personalscraper.app.tunnels.blocks.RungVanished`: the tunnel closes on its reason,
-``torrent_removed`` or ``files_absent`` (DESIGN § 2.6, BK3). A kernel that waits for what is not here yet raises
-:class:`RungWaiting` (the Plex rung, DESIGN § 2.11): the execution ends with the tunnel queued inside
-its stay, which the lift watch asks to run again; going back into it announces nothing.
+``torrent_removed`` or ``files_absent`` (DESIGN § 2.6, BK3). A kernel that waits for what is not
+here yet raises :class:`RungWaiting` (the Plex rung, DESIGN § 2.11): the execution ends with the
+tunnel queued inside its stay, which the lift watch asks to run again; going back into it announces
+nothing.
 The pause (``pausePipeline``, the ``pipeline.pause`` sentinel) is read at each rung boundary, before a
 rung is entered: standing, the execution stops ``paused``, the rungs it passed persisted and the next
 one not entered, never mid-rung; the next execution starts at that rung (K4b P21, DESIGN § 2.13). A kill
@@ -604,9 +605,9 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
 
     Returns:
         ``done`` once every rung passed, ``blocked`` at the first that did not, ``waiting`` at one
-        that waits, ``closed`` at one that found its medium outranked or its release gone, ``locked`` at a rung whose
-        medium folder another tunnel works on, ``paused`` at a boundary the pause stood at,
-        ``killed`` at one a kill was asked by.
+        that waits, ``closed`` at one that found its medium outranked or its release gone,
+        ``locked`` at a rung whose medium folder another tunnel works on, ``paused`` at a boundary
+        the pause stood at, ``killed`` at one a kill was asked by.
     """
     medium = Path(tunnel.staging_path) if tunnel.staging_path is not None else None
     _close_stay_left(tunnel, start, ctx)
