@@ -103,6 +103,8 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.JOURNEY_FILED: "This journey's medium is filed: it is not scraped again.",
     RefusalCode.JOURNEY_NOT_AT_PLEX: "This journey waits on no Plex match.",
     RefusalCode.JOURNEY_NOT_CLOSED: "This journey is not closed: there is no closure to mark seen.",
+    RefusalCode.JOURNEY_RUNNING: "This journey is running: it is abandoned once it stops.",
+    RefusalCode.JOURNEY_NOT_FILED: "This journey's medium is not filed: its staged folder is discarded instead.",
     RefusalCode.DECISION_NOT_FOUND: "No decision answers this id.",
     RefusalCode.DECISION_NOT_PENDING: "This decision is already settled.",
     RefusalCode.DECISION_NOT_SETTLED: "This decision is not settled so: no operator resolved it, or it still waits.",

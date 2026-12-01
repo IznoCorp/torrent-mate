@@ -23,6 +23,7 @@ from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.plex import CAUSE_NOT_FOUND, DETAIL_CAUSE, DETAIL_HELD_KEY, DETAIL_RATING_KEY
+from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
 from personalscraper.indexer.db import apply_migrations
 
@@ -410,6 +411,68 @@ class TestResolvePlexMatch:
         response = client.post("/acquisition/journeys/tunnel-plex/plex-match", json={"outcome": "confirm"})
 
         assert _problem(response) == (403, "right.missing")
+
+
+class TestAbandonJourney:
+    """``abandonJourney``: end a journey whose medium is filed; nothing on disk moves."""
+
+    def test_a_filed_journey_ends(self, v1_client: Callable[..., TestClient]) -> None:
+        """200 ``{ok: true}``; the tunnel is done, its card off « À traiter »."""
+        client = v1_client(rights=_CONTROL)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_CAUSE: CAUSE_NOT_FOUND})
+
+        response = client.post("/acquisition/journeys/tunnel-plex/abandon")
+
+        assert (response.status_code, response.json()) == (200, {"ok": True})
+        stored = _services(client).app_store.tunnels.get(TunnelId("tunnel-plex"))
+        assert stored is not None
+        assert stored.state is TunnelState.DONE
+
+    def test_a_journey_not_filed_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """A medium still in the staging is abandoned by its folder: 409 ``journey.not_filed``, nothing moves."""
+        client = v1_client(rights=_CONTROL)
+        _stored(client)
+
+        response = client.post("/acquisition/journeys/tunnel-1/abandon")
+
+        assert _problem(response) == (409, "journey.not_filed")
+        stored = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
+        assert stored is not None
+        assert stored.state is TunnelState.BLOCKED
+
+    def test_a_running_journey_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """A worker is on it: 409 ``journey.running``."""
+        client = v1_client(rights=_CONTROL)
+        tunnel = Tunnel(id=TunnelId("tunnel-plex"), created_at=1000, updated_at=1000, info_hash=_HASH, media_key=_HELD)
+        tunnel.advance(Rung.PLEX, 1100)
+        _services(client).app_store.tunnels.save(tunnel)
+
+        assert _problem(client.post("/acquisition/journeys/tunnel-plex/abandon")) == (409, "journey.running")
+
+    def test_an_ended_journey_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """A closed tunnel: 409 ``journey.ended``."""
+        client = v1_client(rights=_CONTROL)
+        tunnel = _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_CAUSE: CAUSE_NOT_FOUND})
+        _moved(client, tunnel, lambda one: one.close(ClosureReason.FILES_ABSENT, None, 1300))
+
+        assert _problem(client.post("/acquisition/journeys/tunnel-plex/abandon")) == (409, "journey.ended")
+
+    def test_an_unknown_journey_is_an_invalid_request(self, v1_client: Callable[..., TestClient]) -> None:
+        """A key no tunnel has: 400 ``request.invalid`` naming ``journeyId``."""
+        response = v1_client(rights=_CONTROL).post("/acquisition/journeys/nothing/abandon")
+
+        assert _problem(response) == (400, "request.invalid")
+        assert response.json()["params"]["fields"] == ["journeyId"]
+
+    def test_it_asks_pipeline_control(self, v1_client: Callable[..., TestClient]) -> None:
+        """Its own right, not ``discardStagedMedia``'s gate borrowed: without ``pipeline.control``, 403."""
+        client = v1_client(rights=_PILOT)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_CAUSE: CAUSE_NOT_FOUND})
+
+        response = client.post("/acquisition/journeys/tunnel-plex/abandon")
+
+        assert _problem(response) == (403, "right.missing")
+        assert TunnelService.abandon_filed.__requires__ == "abandonJourney"  # type: ignore[attr-defined]
 
 
 class TestDismissClosure:

@@ -13,7 +13,8 @@ The domain refusals are answered here, each under the code that says it (NE-DOIT
 * a journey that ended is 409 ``journey.ended``; a rescrape of a filed medium ``journey.filed``; a
   Plex answer to a journey waiting on no match ``journey.not_at_plex``; a confirmation of a folder Plex
   showed no item for ``plex_correction.no_match``; a closure marked seen on a journey not closed
-  ``journey.not_closed``.
+  ``journey.not_closed``; an abandon of a journey that runs ``journey.running``, of one whose medium
+  is not filed ``journey.not_filed``.
 
 A relaunch of a journey already queued or running is never refused: it joins that request (202, the
 same ``runUid``).
@@ -36,6 +37,8 @@ from personalscraper.app.tunnels.service import (
     ClosureNotDue,
     JourneyEnded,
     JourneyFiled,
+    JourneyNotFiled,
+    JourneyRunning,
     NotAtPlexMatch,
     NothingToConfirm,
     PlexCorrectionRefused,
@@ -54,7 +57,7 @@ from personalscraper.http_v1.models.staging import Acknowledged
 
 router = APIRouter()
 
-#: The relaunches' refusals: the contract declares a 404 beside them.
+#: The relaunches' and the abandon's refusals: the contract declares a 404 beside them.
 _RELAUNCH_RESPONSES: Final = {**PROBLEM_RESPONSES, 404: PROBLEM_RESPONSES[400]}
 
 #: The providers a correction's identity is tried by, in order: the held key is one of them.
@@ -83,6 +86,8 @@ _REFUSALS: Final[tuple[tuple[type[Exception], Callable[[], AppRefusal]], ...]] =
         lambda: AppConflict("Plex showed no item to confirm.", code=RefusalCode.PLEX_CORRECTION_NO_MATCH),
     ),
     (ClosureNotDue, lambda: AppConflict("This journey is not closed.", code=RefusalCode.JOURNEY_NOT_CLOSED)),
+    (JourneyRunning, lambda: AppConflict("This journey is running.", code=RefusalCode.JOURNEY_RUNNING)),
+    (JourneyNotFiled, lambda: AppConflict("This journey's medium is not filed.", code=RefusalCode.JOURNEY_NOT_FILED)),
 )
 
 
@@ -96,7 +101,8 @@ def _answered() -> Iterator[None]:
     Raises:
         AppBadRequest: ``request.invalid`` naming ``journeyId``, no tunnel has it.
         AppConflict: ``journey.ended``, ``journey.filed``, ``journey.not_at_plex``,
-            ``plex_correction.no_match`` or ``journey.not_closed``.
+            ``plex_correction.no_match``, ``journey.not_closed``, ``journey.running`` or
+            ``journey.not_filed``.
     """
     try:
         yield
@@ -356,4 +362,36 @@ def dismiss_closure(
     """
     with _answered():
         app_services.tunnels.tunnels.dismiss_closure(signed_in, TunnelId(journey_id))
+    return Acknowledged(ok=True)
+
+
+@router.post(
+    "/acquisition/journeys/{journeyId}/abandon",
+    operation_id="abandonJourney",
+    response_model=Acknowledged,
+    status_code=200,
+    responses=_RELAUNCH_RESPONSES,
+)
+def abandon_journey(
+    journey_id: JourneyIdParam,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> Acknowledged:
+    """Abandon one journey whose medium is filed: its tunnel ends, nothing on disk moves (DOIT-7).
+
+    Args:
+        journey_id: The journey.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The acknowledgement.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``journeyId``.
+        AppConflict: ``journey.ended``, ``journey.running`` or ``journey.not_filed``.
+        AppForbidden: ``right.missing`` without ``pipeline.control``.
+    """
+    with _answered():
+        app_services.tunnels.tunnels.abandon_filed(signed_in, TunnelId(journey_id))
     return Acknowledged(ok=True)

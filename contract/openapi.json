@@ -12458,6 +12458,8 @@
           "journey.filed",
           "journey.not_at_plex",
           "journey.not_closed",
+          "journey.running",
+          "journey.not_filed",
           "decision.not_found",
           "decision.not_pending",
           "decision.not_settled",

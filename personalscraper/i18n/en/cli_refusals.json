@@ -111,7 +111,9 @@
     "ended": "This journey has ended: nothing moves it again.",
     "filed": "This journey's medium is filed: it is not scraped again.",
     "not_at_plex": "This journey waits on no Plex match.",
-    "not_closed": "This journey is not closed: there is no closure to mark seen."
+    "not_closed": "This journey is not closed: there is no closure to mark seen.",
+    "running": "This journey is running: it is abandoned once it stops.",
+    "not_filed": "This journey's medium is not filed: its staged folder is discarded instead."
   },
   "decision": {
     "not_found": "No decision answers this id.",

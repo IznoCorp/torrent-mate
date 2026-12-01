@@ -87,6 +87,8 @@ __all__ = [
     "ClosureNotDue",
     "JourneyEnded",
     "JourneyFiled",
+    "JourneyNotFiled",
+    "JourneyRunning",
     "NotAtPlexMatch",
     "NothingToConfirm",
     "PlexCorrectionRefused",
@@ -187,6 +189,14 @@ class JourneyEnded(IllegalMove):
 
 class JourneyFiled(IllegalMove):
     """A rescrape of a tunnel whose medium is filed: it left the staging."""
+
+
+class JourneyRunning(IllegalMove):
+    """An abandon of a tunnel a worker is on: its worker, or its request admitted."""
+
+
+class JourneyNotFiled(IllegalMove):
+    """An abandon of a filed journey asked of a tunnel whose medium is still in the staging."""
 
 
 class NotAtPlexMatch(IllegalMove):
@@ -402,16 +412,65 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
-            IllegalMove: The tunnel runs (its worker is on it, or its request is admitted), or has ended.
+            JourneyRunning: Its worker is on it, or its request is admitted.
+            IllegalMove: The tunnel has ended.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        return self._end(actor, tunnel_id, filed_only=False)
+
+    @requires("abandonJourney")
+    def abandon_filed(self, actor: Actor, tunnel_id: TunnelId) -> Tunnel:
+        """End a tunnel whose medium is filed: it leaves « À traiter », nothing on disk moves (DOIT-7).
+
+        The journey verb of a card Plex shows no item for. A medium still in the staging is refused:
+        it is abandoned by its folder (:meth:`abandon`, through ``discardStagedMedia``), which
+        quarantines it.
+
+        Args:
+            actor: Who asks.
+            tunnel_id: The tunnel.
+
+        Returns:
+            The tunnel, done.
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+            JourneyEnded: The tunnel has ended.
+            JourneyRunning: Its worker is on it, or its request is admitted.
+            JourneyNotFiled: Its medium is not filed.
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        return self._end(actor, tunnel_id, filed_only=True)
+
+    def _end(self, actor: Actor, tunnel_id: TunnelId, *, filed_only: bool) -> Tunnel:
+        """End a tunnel that does not run, its open requests given up, and announce it done.
+
+        Args:
+            actor: Who asks.
+            tunnel_id: The tunnel.
+            filed_only: Refuse a tunnel whose medium is not filed (the journey's abandon).
+
+        Returns:
+            The tunnel, done.
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+            JourneyEnded: ``filed_only``, and the tunnel has ended.
+            JourneyRunning: Its worker is on it, or its request is admitted.
+            JourneyNotFiled: ``filed_only``, and its medium is not filed.
+            IllegalMove: The tunnel has ended.
         """
         now = self._clock()
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
+            if filed_only and tunnel.state in _ENDED:
+                raise JourneyEnded(f"abandon of tunnel {tunnel_id} refused: it is {tunnel.state}")
             requests = self._store.runs.open_for_tunnel(tunnel_id)
             # A request admitted is a worker on its way to the tunnel, even before its first rung moves it.
-            if tunnel.state is TunnelState.RUNNING or any(r.state is RequestState.RUNNING for r in requests):
-                raise IllegalMove(f"abandon of tunnel {tunnel_id} refused: it is running")
+            if runs(tunnel, requests):
+                raise JourneyRunning(f"abandon of tunnel {tunnel_id} refused: it is running")
+            if filed_only and not tunnel.filed:
+                raise JourneyNotFiled(f"abandon of tunnel {tunnel_id} refused: its medium is not filed")
             for request in requests:
                 request.abandon(now)
                 self._store.runs.save(request)
