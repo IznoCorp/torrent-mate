@@ -185,7 +185,7 @@ _NAMED = media_id_for("001-TV Shows/Silo")
 CASES: list[tuple[_Setup, str, str | None]] = [
     (_dropped_by_hand, FOLDER, _NAMED),
     (_carried, FOLDER, _NAMED),
-    (_carried, unicodedata.normalize("NFD", FOLDER.replace("Silo", "Séries")), None),
+    (_carried, unicodedata.normalize("NFD", FOLDER.replace("Silo", "Am\u00e9lie")), None),
     (_carried_folder_gone, FOLDER, None),
     (_filed_then_new_folder, FOLDER, _NAMED),
     (_filed_folder_gone, FOLDER, None),
@@ -261,13 +261,13 @@ def test_a_decision_on_a_folder_spelt_nfd_names_the_nfc_folders_medium(
     repository: TunnelRepository, folders: FakeFolders
 ) -> None:
     """The decision's path and the folder's may differ in their Unicode form: one id (macOS NFD)."""
-    accented = f"{STAGING_ROOT}/001-TV Shows/Séries"
+    accented = f"{STAGING_ROOT}/001-TV Shows/Am\u00e9lie"
     _staged(folders, accented)
     decided = unicodedata.normalize("NFD", accented)
 
     served = DecisionMedia(repository, folders, staging_root=STAGING_ROOT).media_ids([decided])
 
-    assert served == {decided: media_id_for("001-TV Shows/Séries")}
+    assert served == {decided: media_id_for("001-TV Shows/Am\u00e9lie")}
     assert served[decided] in _card_ids(repository, folders)
 
 
