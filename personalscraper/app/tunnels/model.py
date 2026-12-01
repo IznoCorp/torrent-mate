@@ -31,6 +31,7 @@ __all__ = [
     "FilingUnit",
     "IllegalMove",
     "LiftedBlock",
+    "MediumFiled",
     "Reclassification",
     "ReleasePrecedence",
     "ReplacedRelease",
@@ -181,6 +182,16 @@ class LiftedBlock:
 
 class IllegalMove(Exception):
     """A tunnel was asked a move its state does not allow: a programming error."""
+
+
+class MediumFiled(IllegalMove):
+    """A move that needs the staged medium was asked of a tunnel whose dispatch filed it (row 119).
+
+    A rescrape climbs from the scrape, and the medium left the staging: the tunnel keeps its block
+    (a Plex check's ``plex_match`` or ``plex_unreachable``), and its correction is a new tunnel on
+    the library folder (O-11). An ``IllegalMove`` that is not a lock, which a route layer answers
+    by its own type, never as the lock of a running tunnel.
+    """
 
 
 @dataclass(slots=True)
