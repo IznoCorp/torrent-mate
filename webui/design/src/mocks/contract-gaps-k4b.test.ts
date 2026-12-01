@@ -134,6 +134,7 @@ describe("journeys are addressed by the opaque key their card serves (K4b-G1)", 
     ["POST", "/acquisition/journeys/{journeyId}/requeue"],
     ["POST", "/acquisition/journeys/{journeyId}/rescrape"],
     ["POST", "/acquisition/journeys/{journeyId}/plex-match"],
+    ["POST", "/acquisition/journeys/{journeyId}/abandon"],
     ["POST", "/acquisition/journeys/{journeyId}/closure/seen"],
   ])("routes %s %s by the journey's key", (method, template) => {
     expect(routes().some((one) => one.method === method && one.template === template)).toBe(true);

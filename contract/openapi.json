@@ -5756,6 +5756,73 @@
         "x-unseeded": "an acknowledgement naming the outcome the request asked for."
       }
     },
+    "/acquisition/journeys/{journeyId}/abandon": {
+      "post": {
+        "operationId": "abandonJourney",
+        "x-rights": "pipeline.control",
+        "summary": "Abandon one journey whose medium is filed: its tunnel ends, nothing on disk moves",
+        "description": "« Abandonner » on a card Plex shows no item for (the operator, 2026-11-30; DOIT-7): « Corriger » is refused while Plex shows nothing and `requeueJourney` blocks again when nothing changed. The journey's tunnel ends, an ask still queued for it given up, and its card leaves « À traiter ». NOTHING ON DISK MOVES: the medium stays filed where it is, nothing is quarantined nor deleted, no other release is asked for and the follow is left as it is. Asked only of a journey whose medium is filed: one that runs, has ended or has not filed its medium is refused 409 — a medium still in the staging is abandoned by `discardStagedMedia`, which quarantines its folder. The interface asks it after a confirmation that names the medium.",
+        "tags": [
+          "acquisition"
+        ],
+        "parameters": [
+          {
+            "name": "journeyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the journey is closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "an acknowledgement."
+      }
+    },
     "/acquisition/journeys/{journeyId}/closure/seen": {
       "post": {
         "operationId": "dismissClosure",
@@ -7972,7 +8039,7 @@
               "string",
               "null"
             ],
-            "description": "the JOURNEY this card stands for — the tunnel's opaque id (O-1 A), the key `readJourney`, `requeueJourney`, `rescrapeJourney`, `resolvePlexMatch` and `dismissClosure` are addressed by. An acquisition's journey is its current tunnel; null while no tunnel carries it yet (searching, no release, downloading), and then its card's own `ladder` is its journey. Opaque: the interface reads it off the card and never composes it (K4b-G1)"
+            "description": "the JOURNEY this card stands for — the tunnel's opaque id (O-1 A), the key `readJourney`, `requeueJourney`, `rescrapeJourney`, `resolvePlexMatch`, `abandonJourney` and `dismissClosure` are addressed by. An acquisition's journey is its current tunnel; null while no tunnel carries it yet (searching, no release, downloading), and then its card's own `ladder` is its journey. Opaque: the interface reads it off the card and never composes it (K4b-G1)"
           },
           "acquisitionId": {
             "type": [

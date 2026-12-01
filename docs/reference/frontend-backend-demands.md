@@ -24,9 +24,9 @@ than a blank page.
 
 | | |
 | --- | ---: |
-| operations the interface requires | 112 |
+| operations the interface requires | 113 |
 | operations the backend has | 65 |
-| required and missing | 59 |
+| required and missing | 60 |
 | declared by both, different response shape | 53 |
 | declared by both, path parameter spelled differently | 17 |
 | declared by both, answered with a different status | 10 |
@@ -74,6 +74,7 @@ than a blank page.
 | `POST /api/v1/accounts` | `createAccount` | Create an account |
 | `POST /api/v1/accounts/{accountId}/password` | `resetAccountPassword` | Reset a local account's password to a provisional one |
 | `POST /api/v1/acquisition/followed/{followedId}/restore` | `restoreFollow` | Put a removed follow back, as it was |
+| `POST /api/v1/acquisition/journeys/{journeyId}/abandon` | `abandonJourney` | Abandon one journey whose medium is filed: its tunnel ends, nothing on disk moves |
 | `POST /api/v1/acquisition/journeys/{journeyId}/closure/seen` | `dismissClosure` | Mark one closed tunnel seen, for the caller — the seen mark stored per account (BK5); the engine closes the tunnel itself, its medium vanished (BK3) or a later choice in place (BK4) |
 | `POST /api/v1/acquisition/journeys/{journeyId}/plex-match` | `resolvePlexMatch` | Confirm or correct the match Plex made for a medium — the Plex match's CORRECTION VERB, OPEN 9's fifth demand; the disagreement is POSED in the maquette (RULINGS 24), the backend compares Plex's real match with the identity held |
 | `POST /api/v1/acquisition/requesters/reassign` | `reassignRequester` | Move one requester of an acquisition to another account |

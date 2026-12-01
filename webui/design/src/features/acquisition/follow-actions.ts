@@ -133,7 +133,10 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
       : facts.plexMatch
       ? { text: say("plexCorrect"), icone: icons.search, target: { "plex-correct": follow.title } }
       : null,
-    facts.tunnelError
+    // A filed medium is abandoned by its journey, a staged one in error by its folder.
+    facts.plexNotFound
+      ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "plex-abandon": follow.title } }
+      : facts.tunnelError
       ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "journey-abandon": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.errorMedium) } }
       : null,
     // The second foot « Mis de côté » offers.

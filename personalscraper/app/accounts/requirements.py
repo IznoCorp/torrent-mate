@@ -118,6 +118,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "reclassifyStagedMedia": holds(Right.PIPELINE_CONTROL),
         "restoreReclassifiedMedia": holds(Right.PIPELINE_CONTROL),
         "resolvePlexMatch": holds(Right.PIPELINE_CONTROL),
+        "abandonJourney": holds(Right.PIPELINE_CONTROL),
         "resolveDecision": holds(Right.PIPELINE_CONTROL),
         "reopenDecision": holds(Right.PIPELINE_CONTROL),
         "unresolveDecision": holds(Right.PIPELINE_CONTROL),
