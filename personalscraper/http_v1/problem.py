@@ -99,6 +99,10 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.PLEX_CORRECTION_AMBIGUOUS: "Plex offers several matches for the identity held.",
     RefusalCode.PLEX_CORRECTION_NO_CANDIDATE: "Plex offers no match for the identity held.",
     RefusalCode.PLEX_CORRECTION_MATCH_REFUSED: "Plex refused the new match.",
+    RefusalCode.JOURNEY_ENDED: "This journey has ended: nothing moves it again.",
+    RefusalCode.JOURNEY_FILED: "This journey's medium is filed: it is not scraped again.",
+    RefusalCode.JOURNEY_NOT_AT_PLEX: "This journey waits on no Plex match.",
+    RefusalCode.JOURNEY_NOT_CLOSED: "This journey is not closed: there is no closure to mark seen.",
 }
 
 _INTERNAL_DETAIL: Final[str] = "An unexpected error occurred."

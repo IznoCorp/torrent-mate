@@ -2557,6 +2557,12 @@
       "ambiguous": "The correction was not made: Plex offers several matches for this identity, and none is picked for you.",
       "no_candidate": "The correction was not made: Plex offers no match for this identity.",
       "match_refused": "The correction was not made: Plex refused the new match."
+    },
+    "journey": {
+      "ended": "This journey has ended: nothing can move it again.",
+      "filed": "This title is already filed in the library: it is not scraped again here.",
+      "not_at_plex": "This journey no longer waits on an answer about its Plex match.",
+      "not_closed": "This journey is not closed: there is nothing to mark as seen."
     }
   },
   "push": {

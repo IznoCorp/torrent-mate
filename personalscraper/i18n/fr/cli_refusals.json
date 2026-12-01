@@ -106,5 +106,11 @@
     "ambiguous": "Plex propose plusieurs correspondances pour l'identité tenue.",
     "no_candidate": "Plex ne propose aucune correspondance pour l'identité tenue.",
     "match_refused": "Plex a refusé la nouvelle correspondance."
+  },
+  "journey": {
+    "ended": "Ce parcours est terminé : rien ne peut plus le relancer.",
+    "filed": "Ce média est déjà rangé dans la bibliothèque : il n'est pas re-scrapé ici.",
+    "not_at_plex": "Ce parcours n'attend plus de réponse sur le match Plex.",
+    "not_closed": "Ce parcours n'est pas clos : il n'y a rien à marquer comme vu."
   }
 }

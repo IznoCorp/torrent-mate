@@ -68,16 +68,48 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient
 
-__all__ = ["PlexCorrectionRefused", "TunnelNotFound", "TunnelService"]
+__all__ = [
+    "ClosureNotDue",
+    "JourneyEnded",
+    "JourneyFiled",
+    "NotAtPlexMatch",
+    "NothingToConfirm",
+    "PlexCorrectionRefused",
+    "TunnelNotFound",
+    "TunnelService",
+]
 
 log = get_logger("app.tunnels.service")
 
 #: The states a resume, a requeue or a rescrape answers with a join: the tunnel is already on its way.
 _ON_ITS_WAY: Final = frozenset({TunnelState.QUEUED, TunnelState.RUNNING})
 
+#: The states a tunnel has ended in: nothing moves it again.
+_ENDED: Final = frozenset({TunnelState.CLOSED, TunnelState.DONE})
+
 
 class TunnelNotFound(LookupError):
     """No tunnel has the id asked."""
+
+
+class JourneyEnded(IllegalMove):
+    """The tunnel has ended, closed or done: no act moves it again."""
+
+
+class JourneyFiled(IllegalMove):
+    """A rescrape of a tunnel whose medium is filed: it left the staging."""
+
+
+class NotAtPlexMatch(IllegalMove):
+    """An answer to a Plex match the tunnel does not wait on."""
+
+
+class NothingToConfirm(IllegalMove):
+    """A confirmation of a folder Plex showed no item for: there is no match to confirm."""
+
+
+class ClosureNotDue(IllegalMove):
+    """A closure marked seen on a tunnel that is not closed."""
 
 
 class PlexCorrectionRefused(AppConflict):
@@ -173,7 +205,7 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
-            IllegalMove: The tunnel has ended (closed or done).
+            JourneyEnded: The tunnel has ended (closed or done).
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         return self._relaunch(actor, tunnel_id, TunnelAction.RESUME, trigger)
@@ -238,7 +270,7 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
-            IllegalMove: The tunnel has ended.
+            JourneyEnded: The tunnel has ended.
             AppForbidden: ``right.missing`` (``acquisition.pilot.any`` for a tunnel not its own),
                 before anything moves.
         """
@@ -258,7 +290,8 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
-            IllegalMove: The tunnel has ended, or filed its medium.
+            JourneyEnded: The tunnel has ended.
+            JourneyFiled: Its medium is filed.
             AppForbidden: ``right.missing``, before anything moves.
         """
         self._authorise_target(actor, tunnel_id)
@@ -312,13 +345,13 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
-            IllegalMove: The tunnel is not closed: there is no closure to see.
+            ClosureNotDue: The tunnel is not closed: there is no closure to see.
             AppForbidden: ``instance.read_only``.
         """
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
             if tunnel.state is not TunnelState.CLOSED:
-                raise IllegalMove(f"dismiss_closure of tunnel {tunnel_id} refused: it is {tunnel.state}")
+                raise ClosureNotDue(f"dismiss_closure of tunnel {tunnel_id} refused: it is {tunnel.state}")
             self._store.tunnels.mark_seen(tunnel_id, actor.account_id, now=int(self._clock()))
         log.info("app.tunnels.closure_seen", tunnel_id=tunnel_id, account_id=actor.account_id)
 
@@ -362,8 +395,9 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
-            IllegalMove: The tunnel is not blocked on a Plex match, or a confirmation of a folder
-                Plex showed no item for.
+            JourneyEnded: The tunnel has ended.
+            NotAtPlexMatch: The tunnel is not blocked on a Plex match.
+            NothingToConfirm: A confirmation of a folder Plex showed no item for.
             PlexCorrectionRefused: Plex cannot take the correction; the block is kept.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
@@ -388,13 +422,15 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
-            IllegalMove: The tunnel is not blocked on a Plex match, or Plex matched nothing.
+            JourneyEnded: The tunnel has ended.
+            NotAtPlexMatch: The tunnel is not blocked on a Plex match.
+            NothingToConfirm: Plex matched nothing.
         """
         now = int(self._clock())
         with self._store.immediate():
             tunnel = self._plex_blocked(tunnel_id)
             if tunnel.block_details.get(DETAIL_CAUSE) == CAUSE_NOT_FOUND:
-                raise IllegalMove(f"confirmation of tunnel {tunnel_id} refused: Plex showed no match to confirm")
+                raise NothingToConfirm(f"confirmation of tunnel {tunnel_id} refused: Plex showed no match to confirm")
             tunnel.resume(now)
             tunnel.advance(Rung.PLEX, now)
             tunnel.done(now)
@@ -481,11 +517,14 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
-            IllegalMove: It is not blocked on a Plex match.
+            JourneyEnded: It has ended.
+            NotAtPlexMatch: It is not blocked on a Plex match.
         """
         tunnel = self._read(tunnel_id)
+        if tunnel.state in _ENDED:
+            raise JourneyEnded(f"Plex answer to tunnel {tunnel_id} refused: it is {tunnel.state}")
         if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.PLEX_MATCH:
-            raise IllegalMove(f"Plex answer to tunnel {tunnel_id} refused: it waits on no Plex match")
+            raise NotAtPlexMatch(f"Plex answer to tunnel {tunnel_id} refused: it waits on no Plex match")
         return tunnel
 
     def _relaunch(self, actor: Actor, tunnel_id: TunnelId, action: TunnelAction, trigger: RunTrigger) -> RunAsked:
@@ -502,13 +541,16 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
-            IllegalMove: The tunnel has ended, or a rescrape of one that filed its medium.
+            JourneyEnded: The tunnel has ended.
+            JourneyFiled: A rescrape of one that filed its medium.
         """
         lifted: BlockReason | None = None
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
+            if tunnel.state in _ENDED:
+                raise JourneyEnded(f"{action} of tunnel {tunnel_id} refused: it is {tunnel.state}")
             if action is TunnelAction.RESCRAPE and tunnel.filed:
-                raise IllegalMove(f"rescrape of tunnel {tunnel_id} refused: its medium is filed")
+                raise JourneyFiled(f"rescrape of tunnel {tunnel_id} refused: its medium is filed")
             if tunnel.state not in _ON_ITS_WAY:
                 lifted = tunnel.block_reason
                 tunnel.resume(int(self._clock()))

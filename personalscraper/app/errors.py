@@ -96,6 +96,10 @@ class RefusalCode(StrEnum):
     PLEX_CORRECTION_AMBIGUOUS = "plex_correction.ambiguous"
     PLEX_CORRECTION_NO_CANDIDATE = "plex_correction.no_candidate"
     PLEX_CORRECTION_MATCH_REFUSED = "plex_correction.match_refused"
+    JOURNEY_ENDED = "journey.ended"
+    JOURNEY_FILED = "journey.filed"
+    JOURNEY_NOT_AT_PLEX = "journey.not_at_plex"
+    JOURNEY_NOT_CLOSED = "journey.not_closed"
 
 
 class AppRefusal(Exception):

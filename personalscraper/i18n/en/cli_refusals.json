@@ -106,5 +106,11 @@
     "ambiguous": "Plex offers several matches for the identity held.",
     "no_candidate": "Plex offers no match for the identity held.",
     "match_refused": "Plex refused the new match."
+  },
+  "journey": {
+    "ended": "This journey has ended: nothing moves it again.",
+    "filed": "This journey's medium is filed: it is not scraped again.",
+    "not_at_plex": "This journey waits on no Plex match.",
+    "not_closed": "This journey is not closed: there is no closure to mark seen."
   }
 }
