@@ -32,6 +32,7 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
+from personalscraper.app.tunnels.closures import VanishedTunnels
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from tests.fixtures.torrent_scope import SCOPE, SCOPED_TORRENT_CONFIG
@@ -562,3 +563,17 @@ class TestOpenEngineSurroundings:
 
         for name in ("reconcile_before_run", "reswitch_before_run"):
             assert handed[name][1] == {"scope": SCOPE}, name
+
+    def test_with_the_tunnels_on_the_grab_s_reconcile_is_handed_the_environment_s_tunnels(
+        self, test_config: Config, tmp_path: Path
+    ) -> None:
+        """A vanished torrent closes its tunnel before its row is requeued (K4b P10): the sweep gets the tunnels."""
+        tunnels_on = test_config.model_copy(deep=True)
+        tunnels_on.pipeline.tunnels.enabled = True
+        tunnels_on.paths.data_dir = tmp_path / "data"
+        tunnels_on.paths.data_dir.mkdir()
+        handed: _Handed = {}
+        with _opened(tunnels_on, AcquisitionJob(JobKind.GRAB), [], handed=handed) as engine:
+            engine.before_grab()
+
+        assert isinstance(handed["reconcile_before_run"][1]["vanished"], VanishedTunnels)

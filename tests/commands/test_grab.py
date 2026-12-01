@@ -437,3 +437,50 @@ def test_grab_dry_run_no_close_when_publisher_is_none(tmp_path: Path, monkeypatc
     assert result.exit_code == 0, f"Expected exit 0; got:\n{result.output}"
     mock_build.assert_called_once()
     # No .close() on a None return — the guard must prevent it.
+
+
+# ── 5. The tunnels handed to the reconcile (K4b P10) ────────────────────────────
+
+
+def test_grab_hands_the_environment_s_tunnels_to_the_reconcile(monkeypatch) -> None:
+    """The real grab's reconcile gets what ``VanishedTunnels.for_environment`` opens, closed after."""
+    from personalscraper.acquire.context import AcquireContext
+    from personalscraper.acquire.service import RunSummary
+    from personalscraper.app.tunnels.closures import VanishedTunnels
+
+    tunnels = object()
+    opened: list[str] = []
+
+    @contextmanager
+    def _for_environment(config, event_bus):
+        opened.append("opened")
+        yield tunnels
+        opened.append("closed")
+
+    handed: dict[str, object] = {}
+
+    def _reconcile(acquire, event_bus, console, **kwargs):
+        handed.update(kwargs, open=opened[:])
+        return MagicMock()
+
+    grab_core = MagicMock()
+    grab_core.service.run.return_value = RunSummary()
+    app_ctx = _make_mock_app_context(acquire=AcquireContext(tracker_registry=MagicMock(), store=None, grab=grab_core))
+
+    @contextmanager
+    def _fake_boundary(config, settings, *, build_torrent_client=False):
+        yield app_ctx
+
+    monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
+    monkeypatch.setattr("personalscraper.commands.grab.acquisition_queue.supervised", lambda config, console: False)
+    monkeypatch.setattr("personalscraper.commands.grab._reconcile_before_run", _reconcile)
+    monkeypatch.setattr("personalscraper.commands.grab._reswitch_before_run", lambda *args, **kwargs: None)
+    monkeypatch.setattr("personalscraper.commands.grab.grab_counts", lambda summary, reconcile: {})
+    monkeypatch.setattr(VanishedTunnels, "for_environment", _for_environment)
+
+    result = runner.invoke(app, ["grab"])
+
+    assert result.exit_code == 0, result.output
+    assert handed["vanished"] is tunnels
+    assert handed["open"] == ["opened"]
+    assert opened == ["opened", "closed"]

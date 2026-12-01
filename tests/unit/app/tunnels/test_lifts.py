@@ -324,6 +324,21 @@ def test_the_ratios_are_read_in_one_call_each_against_its_own_threshold(store: A
     assert _state(store, "strict") is TunnelState.BLOCKED
 
 
+def test_a_torrent_the_ratio_read_no_longer_finds_is_resumed_for_its_ingest_to_close(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """Removed while it waited on its floor: resumed, so its ingest closes it, never left blocked for good."""
+    _blocked(store, "gone", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "c411", "threshold": 1.0, "ratio": 0.5})
+    _blocked(store, "held", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "c411", "threshold": 1.0, "ratio": 0.5})
+    probes = _Probes()
+    probes.ratios_ = {"held".ljust(40, "0"): 0.6}
+
+    assert watch.tick(probes, _NOW) == ["gone"]
+    assert probes.count("ratios") == 1
+    assert _resume_asks(store, "gone") == [TunnelAction.RESUME]
+    assert _state(store, "held") is TunnelState.BLOCKED
+
+
 def test_each_volume_is_probed_once_and_resumes_its_own(store: AppStore, watch: LiftWatch) -> None:
     """Two tunnels wait on one volume, one on another: the first mounted resumes its two."""
     for tunnel_id, volume in (("a-1", "/Volumes/A"), ("a-2", "/Volumes/A"), ("b-1", "/Volumes/B")):

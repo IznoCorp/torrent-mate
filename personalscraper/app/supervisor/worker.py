@@ -393,6 +393,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
     """
     from personalscraper.acquire import build_search_service  # noqa: PLC0415 — the engine loads only when a pass runs
     from personalscraper.acquire.detect import DetectService  # noqa: PLC0415
+    from personalscraper.app.tunnels.closures import VanishedTunnels  # noqa: PLC0415 — the tunnels, for the reconcile
     from personalscraper.cli_helpers import per_step_boundary  # noqa: PLC0415 — the command layer, likewise
     from personalscraper.commands import acquisition_surroundings as surroundings  # noqa: PLC0415
     from personalscraper.subscribers.redis_stream import build_redis_publisher  # noqa: PLC0415
@@ -436,7 +437,15 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 The reconcile's numbers.
             """
             scope = config.torrent.active_scope()
-            reconciled = surroundings.reconcile_before_run(acquire, context.event_bus, console, scope=scope)
+            # With the tunnels on, a vanished torrent closes its tunnel before its row is requeued (K4b P10);
+            # off, the sweep is called as before.
+            with VanishedTunnels.for_environment(config, context.event_bus) as vanished:
+                if vanished is None:
+                    reconciled = surroundings.reconcile_before_run(acquire, context.event_bus, console, scope=scope)
+                else:
+                    reconciled = surroundings.reconcile_before_run(
+                        acquire, context.event_bus, console, scope=scope, vanished=vanished
+                    )
             # AFTER the reconcile: it closes the owned rows first, so the reswitch acts on live downloads only.
             surroundings.reswitch_before_run(acquire, context.event_bus, console, scope=scope)
             return reconciled

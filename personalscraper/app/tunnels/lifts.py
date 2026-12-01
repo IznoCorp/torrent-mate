@@ -10,7 +10,8 @@ tunnel):
 - the room in the staging and on the disks, read once for every tunnel waiting on room, each
   tunnel's need then taken from what is left, the longest blocked first;
 - the live ratio of every torrent waiting on its floor, read in one call, each held against its
-  own threshold (the tracker's, else the global one — O-15 A).
+  own threshold (the tracker's, else the global one — O-15 A); a torrent the read no longer finds
+  left the client, and its tunnel is resumed for its ingest to close it (DESIGN § 2.6).
 
 A lifted cause resumes every tunnel it holds, and none another cause holds: each resume asks a
 ``TunnelJob(resume)`` through :class:`~personalscraper.app.tunnels.service.TunnelService`, which
@@ -108,7 +109,7 @@ class LiftProbes(Protocol):
             hashes: The torrents.
 
         Returns:
-            The ratio of each one the client knows.
+            The ratio of each one the client holds; one it holds no longer is left out.
         """
         ...
 
@@ -269,12 +270,16 @@ def _by_subject(tunnels: list[Tunnel], key: str | None) -> dict[str | None, list
 def _by_ratio(tunnels: list[Tunnel], probes: LiftProbes) -> list[Tunnel]:
     """Read every waiting torrent's ratio in one call; each lifts at its own threshold.
 
+    A torrent the read no longer finds left the client: nothing to wait for any more, its tunnel is
+    resumed and its ingest closes it (``torrent_removed``, or ``done`` when the library owns its
+    medium — DESIGN § 2.6).
+
     Args:
         tunnels: The tunnels waiting on their ratio.
         probes: The probes.
 
     Returns:
-        The tunnels whose ratio reached their threshold.
+        The tunnels whose ratio reached their threshold, or whose torrent left the client.
     """
     waiting = [t for t in tunnels if t.info_hash is not None and _number(t.block_details.get("threshold")) is not None]
     if not waiting:
@@ -286,8 +291,12 @@ def _by_ratio(tunnels: list[Tunnel], probes: LiftProbes) -> list[Tunnel]:
     lifted: list[Tunnel] = []
     for tunnel in waiting:
         ratio = ratios.get(tunnel.info_hash or "")
+        if ratio is None:
+            log.info("tunnel.lift_torrent_gone", tunnel_id=tunnel.id, info_hash=tunnel.info_hash)
+            lifted.append(tunnel)
+            continue
         threshold = _number(tunnel.block_details.get("threshold"))
-        if ratio is not None and threshold is not None and ratio >= threshold:
+        if threshold is not None and ratio >= threshold:
             lifted.append(tunnel)
     return lifted
 

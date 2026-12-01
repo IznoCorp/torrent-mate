@@ -2,10 +2,11 @@
 
 Each tick, for every completed torrent of the environment's scope — the ingest's own triage
 (``scoped(client.get_completed(), scope)`` and ``triage_skip_reason``) — with no tunnel yet and not
-ingested, whose own ``completion_on`` is older than the settle (``watch.debounce_s``), one tunnel is
-opened and its start asked (``TunnelJob(start)``). It reads NO client-wide count: the quiescence gate
-of the batch watcher (``acquire/watcher.py``) does not apply, a per-hash settle replaces it. **A v1
-tunnel starts per release on its own completion, never on a client-wide quiescence.**
+ingested, whose own ``completion_on`` is older than the settle (``pipeline.tunnels.settle_s``, else
+``watch.debounce_s``), one tunnel is opened and its start asked (``TunnelJob(start)``). It reads NO
+client-wide count: the quiescence gate of the batch watcher (``acquire/watcher.py``) does not apply,
+a per-hash settle replaces it. **A v1 tunnel starts per release on its own completion, never on a
+client-wide quiescence.**
 
 A folder in the staging that no tunnel carries (dropped there by hand, or left by the batch) is a
 release of its own: one tunnel too, with no torrent (``droppedByHand``). A tunnel carries its folder
@@ -23,10 +24,10 @@ relative). They are tunnelled, and a gone one released, only while nothing of th
 moving one (no tunnel worker, no ``pipeline.lock``, no scrape resolve): a folder a worker has just
 moved or renamed is not on its tunnel's row yet, and must not be taken for a dropped one. A folder
 is tunnelled only once it is still: the same size and the same newest modification for the whole
-settle (``watch.debounce_s``, the torrents' own), measured in time from the tick that first read
-that footprint, however many ticks read it meanwhile (a sweep asked right after a watcher tick is no
-second proof), so a copy still coming in from outside the engine (Finder, SMB, rsync) or stalled for
-an instant is not taken half-written.
+settle (the torrents' own), measured in time from the tick that first read that footprint, however
+many ticks read it meanwhile (a sweep asked right after a watcher tick is no second proof), so a copy
+still coming in from outside the engine (Finder, SMB, rsync) or stalled for an instant is not taken
+half-written.
 
 A folder a reclassification moved a medium into is no release either, while its record stands: a
 tunnel there could not pass its scrape, and would refuse the restore that puts the folder back.
@@ -86,6 +87,7 @@ __all__ = [
     "StagingTree",
     "TunnelLookup",
     "footprint",
+    "settle_of",
 ]
 
 log = get_logger("app.tunnels.arrivals")
@@ -261,6 +263,19 @@ def _on_its_volume(staging_root: PurePath) -> bool:
     return volume is None or is_mounted(volume)
 
 
+def settle_of(config: Config) -> int:
+    """How long a completed release stays still before its tunnel starts.
+
+    Args:
+        config: Loaded configuration.
+
+    Returns:
+        ``pipeline.tunnels.settle_s`` when it is set, else ``watch.debounce_s``.
+    """
+    own = config.pipeline.tunnels.settle_s
+    return own if own is not None else config.watch.debounce_s
+
+
 def _new_tunnel_id() -> TunnelId:
     """A fresh opaque tunnel id.
 
@@ -375,7 +390,7 @@ class ArrivalWatch:
             ingested=lambda: IngestTracker(data_dir / "ingested_torrents.json"),
             grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
             scope=config.torrent.active_scope(),
-            settle_s=config.watch.debounce_s,
+            settle_s=settle_of(config),
             staging_root=PurePosixPath(config.paths.staging_dir),
             quiet=quiet,
         )

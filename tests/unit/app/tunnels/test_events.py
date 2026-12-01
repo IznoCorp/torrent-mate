@@ -284,6 +284,36 @@ class TestTheRunnerEmits:
 
         assert states == [BlockReason.STEP_ERROR]
 
+    @pytest.mark.parametrize(
+        ("failed_outside_kernels", "state"), [(False, TunnelState.RUNNING), (True, TunnelState.BLOCKED)]
+    )
+    def test_the_entry_is_announced_after_it_is_persisted(
+        self, store: AppStore, data_dir: Path, bus: EventBus, failed_outside_kernels: bool, state: TunnelState
+    ) -> None:
+        """A listener reading the store on the admission and the progress finds the tunnel on the ingest.
+
+        The climb's entry, and the one a failed execution enters for its block (one save holds both, so
+        that tunnel is read blocked).
+        """
+        store.tunnels.save(_tunnel())
+        read: list[tuple[type[Event], TunnelState | None, Rung | None]] = []
+
+        def read_back(event: Event) -> None:
+            stored = store.tunnels.get(TunnelId("tunnel-1"))
+            assert stored is not None
+            read.append((type(event), stored.state, stored.rungs[-1].rung if stored.rungs else None))
+
+        bus.subscribe(TunnelAdmitted, read_back)
+        bus.subscribe(TunnelProgressed, read_back)
+        ctx = _context(store, data_dir, bus, raises_on=Rung.INGEST)
+
+        if failed_outside_kernels:
+            block_failed_execution(TunnelId("tunnel-1"), ctx, action=TunnelAction.START, error=OSError("gone"))
+        else:
+            run_tunnel(TunnelId("tunnel-1"), ctx)
+
+        assert read == [(TunnelAdmitted, state, Rung.INGEST), (TunnelProgressed, state, Rung.INGEST)]
+
     def test_a_rescrape_over_a_block_emits_the_lift_then_climbs_from_the_scrape(
         self, store: AppStore, data_dir: Path, bus: EventBus, seen: _Recorder
     ) -> None:

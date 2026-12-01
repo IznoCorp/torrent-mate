@@ -1,5 +1,8 @@
 """``TunnelService``: start, resume, requeue, rescrape, abandon and check a tunnel (K4b DESIGN § 2.1, § 2.3).
 
+A closure is said once per account (BK5): :meth:`TunnelService.dismiss_closure` records the actor's sight
+of it, which the queue's cards read; another account still sees it.
+
 Each act moves the tunnel by its own rules (:class:`~personalscraper.app.tunnels.model.Tunnel`) and
 asks its run in the supervisor's queue, in ONE ``BEGIN IMMEDIATE`` transaction: the tunnel and its
 request are never seen apart. An ask for a tunnel already queued or running JOINS that request (the
@@ -295,6 +298,29 @@ class TunnelService:
         log.info("app.tunnels.abandoned", tunnel_id=tunnel_id, account_id=actor.account_id)
         self._bus.emit(TunnelDone(**identity_of(tunnel)))
         return tunnel
+
+    @requires("dismissClosure")
+    def dismiss_closure(self, actor: Actor, tunnel_id: TunnelId) -> None:
+        """Record that the actor saw a tunnel's closure: its card is no longer served to that account (BK5).
+
+        A sight already recorded is kept; another account's is untouched. Nothing is announced: no
+        tunnel moved.
+
+        Args:
+            actor: Who saw it.
+            tunnel_id: The closed tunnel.
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+            IllegalMove: The tunnel is not closed: there is no closure to see.
+            AppForbidden: ``instance.read_only``.
+        """
+        with self._store.immediate():
+            tunnel = self._read(tunnel_id)
+            if tunnel.state is not TunnelState.CLOSED:
+                raise IllegalMove(f"dismiss_closure of tunnel {tunnel_id} refused: it is {tunnel.state}")
+            self._store.tunnels.mark_seen(tunnel_id, actor.account_id, now=int(self._clock()))
+        log.info("app.tunnels.closure_seen", tunnel_id=tunnel_id, account_id=actor.account_id)
 
     @requires("runPipeline")
     def recheck(self, actor: Actor, seen: Tunnel) -> RunAsked | None:

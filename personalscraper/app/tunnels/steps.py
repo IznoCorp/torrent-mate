@@ -21,9 +21,13 @@ that raises :class:`~personalscraper.app.tunnels.blocks.RungBlocked` blocks its 
 external cause, ``resumes`` auto, its details kept (P9: the lift watch resumes it); any other
 exception is ``step_error``, its rung the failed step, lifted by hand. A dispatch a later choice
 outranks raises :class:`RungSuperseded`: the tunnel closes ``superseded``, its winner named (DESIGN
-§ 2.8), and nothing touches the client. A kernel that waits for what is not here yet raises
-:class:`RungWaiting` (the Plex rung, DESIGN § 2.11): the execution ends with the tunnel queued inside
-its stay, which the lift watch asks to run again; going back into it announces nothing.
+§ 2.8), and nothing touches the client. A release found gone raises
+:class:`~personalscraper.app.tunnels.blocks.RungVanished`: the tunnel closes on its reason,
+``torrent_removed`` or ``files_absent`` (DESIGN § 2.6, BK3); gone with its medium owned by the
+library, :class:`~personalscraper.app.tunnels.blocks.RungOwned`: the tunnel ends ``done``. A kernel
+that waits for what is not here yet raises :class:`RungWaiting` (the Plex rung, DESIGN § 2.11): the
+execution ends with the tunnel queued inside its stay, which the lift watch asks to run again; going
+back into it announces nothing.
 The pause (``pausePipeline``, the ``pipeline.pause`` sentinel) is read at each rung boundary, before a
 rung is entered: standing, the execution stops ``paused``, the rungs it passed persisted and the next
 one not entered, never mid-rung; the next execution starts at that rung (K4b P21, DESIGN § 2.13). A kill
@@ -36,8 +40,8 @@ on the tunnel are epoch seconds, read from the context's clock.
 
 Each move is announced on the context's bus once it is saved (E4): ``TunnelAdmitted`` when a queued
 tunnel enters its first rung, ``TunnelProgressed`` at each rung entered, ``TunnelBlocked``,
-``TunnelResumed`` when a rescrape lifts a block, ``TunnelClosed`` when a later choice supersedes it,
-``TunnelDone``.
+``TunnelResumed`` when a rescrape lifts a block, ``TunnelClosed`` when a later choice supersedes it or
+its release vanished, ``TunnelDone``.
 """
 
 from __future__ import annotations
@@ -51,7 +55,7 @@ from pathlib import Path
 from typing import Final, Protocol, runtime_checkable
 
 from personalscraper.app.supervisor.model import TunnelAction
-from personalscraper.app.tunnels.blocks import RungBlocked
+from personalscraper.app.tunnels.blocks import RungBlocked, RungOwned, RungVanished
 from personalscraper.app.tunnels.events import (
     TunnelAdmitted,
     TunnelBlocked,
@@ -127,6 +131,8 @@ class RungKernel(Protocol):
 
         Raises:
             RungBlocked: The rung did not pass for an external cause; the tunnel is blocked on it.
+            RungVanished: The release is gone; the tunnel is closed on its reason.
+            RungOwned: The release is gone and the library owns its medium; the tunnel ends ``done``.
             RungWaiting: What the rung waits for is not here yet; the tunnel waits inside it.
             Exception: The rung did not pass otherwise; the tunnel is blocked ``step_error`` on it.
         """
@@ -248,7 +254,7 @@ class TunnelRunOutcome(StrEnum):
     #: A lock it needs is held (the same tunnel runs elsewhere, another tunnel works on its medium's
     #: folder, or ``pipeline.lock`` is held): it stopped before the next rung, nothing of it lost.
     LOCKED = "locked"
-    #: A rung found the medium outranked by a later choice: the tunnel is closed ``superseded``.
+    #: A rung found the medium outranked by a later choice, or its release gone: the tunnel is closed.
     CLOSED = "closed"
     #: Nothing to run: no such tunnel, or one blocked, closed or done.
     IDLE = "idle"
@@ -560,6 +566,53 @@ def _pass_filed_dispatch(tunnel: Tunnel, ctx: TunnelRunContext) -> None:
         log.info("tunnel.dispatch_already_filed", tunnel_id=tunnel.id, folder=tunnel.filed_path)
 
 
+def _end(
+    tunnel: Tunnel, rung: Rung, ended: RungSuperseded | RungVanished | RungOwned, ctx: TunnelRunContext
+) -> TunnelRunOutcome:
+    """End the tunnel on the rung it is on, saved then announced: outranked, its release gone, or owned.
+
+    Args:
+        tunnel: The tunnel, inside its rung.
+        rung: The rung.
+        ended: What the kernel raised: the winner in place, the reason the release is gone, or its
+            medium owned by the library (done, no closure).
+        ctx: The run's context.
+
+    Returns:
+        ``closed``; ``done`` for a medium the library owns.
+    """
+    if isinstance(ended, RungOwned):
+        log.info("tunnel.done_owned", tunnel_id=tunnel.id, rung=rung)
+        return _done(tunnel, ctx)
+    if isinstance(ended, RungSuperseded):
+        reason, winner = ClosureReason.SUPERSEDED, ended.winner
+        log.info("tunnel.superseded", tunnel_id=tunnel.id, rung=rung, winner=winner)
+    else:
+        reason, winner = ended.reason, None
+        log.info("tunnel.vanished", tunnel_id=tunnel.id, rung=rung, reason=reason)
+    tunnel.close(reason, winner, ctx.now())
+    ctx.tunnels.save(tunnel)
+    ctx.event_bus.emit(TunnelClosed(**identity_of(tunnel), reason=reason))
+    return TunnelRunOutcome.CLOSED
+
+
+def _done(tunnel: Tunnel, ctx: TunnelRunContext) -> TunnelRunOutcome:
+    """End the tunnel, saved then announced.
+
+    Args:
+        tunnel: The tunnel: its last rung passed, or its medium found owned by the library.
+        ctx: The run's context.
+
+    Returns:
+        ``done``.
+    """
+    tunnel.done(ctx.now())
+    ctx.tunnels.save(tunnel)
+    log.info("tunnel.done", tunnel_id=tunnel.id)
+    ctx.event_bus.emit(TunnelDone(**identity_of(tunnel)))
+    return TunnelRunOutcome.DONE
+
+
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
 
@@ -576,10 +629,11 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         held: The medium locks this execution holds; the caller releases them.
 
     Returns:
-        ``done`` once every rung passed, ``blocked`` at the first that did not, ``waiting`` at one
-        that waits, ``closed`` at one that found its medium outranked, ``locked`` at a rung whose
-        medium folder another tunnel works on, ``paused`` at a boundary the pause stood at,
-        ``killed`` at one a kill was asked by.
+        ``done`` once every rung passed or its medium was found owned, ``blocked`` at the first
+        that did not, ``waiting`` at one that waits, ``closed`` at one that found its medium
+        outranked or its release gone, ``locked`` at a rung whose medium folder another tunnel
+        works on, ``paused`` at a boundary the pause stood at, ``killed`` at one a kill was asked
+        by.
     """
     medium = Path(tunnel.staging_path) if tunnel.staging_path is not None else None
     _close_stay_left(tunnel, start, ctx)
@@ -594,12 +648,8 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         try:
             with listening_for_complete_filing(partial(_keep_filed_folder, tunnel, ctx)):
                 moved = _run_kernel(kernel, tunnel, medium, destination)
-        except RungSuperseded as superseded:
-            tunnel.close(ClosureReason.SUPERSEDED, superseded.winner, ctx.now())
-            ctx.tunnels.save(tunnel)
-            log.info("tunnel.superseded", tunnel_id=tunnel.id, rung=rung, winner=superseded.winner)
-            ctx.event_bus.emit(TunnelClosed(**identity_of(tunnel), reason=ClosureReason.SUPERSEDED))
-            return TunnelRunOutcome.CLOSED
+        except (RungSuperseded, RungVanished, RungOwned) as ended:  # before RungBlocked's: each is a refusal too
+            return _end(tunnel, rung, ended, ctx)
         except RungWaiting as waiting:
             tunnel.wait(ctx.now())
             ctx.tunnels.save(tunnel)
@@ -627,11 +677,7 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         tunnel.pass_rung(ctx.now())
         ctx.tunnels.save(tunnel)
         ctx.filing_settled()
-    tunnel.done(ctx.now())
-    ctx.tunnels.save(tunnel)
-    log.info("tunnel.done", tunnel_id=tunnel.id)
-    ctx.event_bus.emit(TunnelDone(**identity_of(tunnel)))
-    return TunnelRunOutcome.DONE
+    return _done(tunnel, ctx)
 
 
 def run_tunnel(

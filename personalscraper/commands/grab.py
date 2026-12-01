@@ -111,9 +111,18 @@ def grab(
                 # work the library owns close ``done``; rows whose torrent
                 # vanished from the client (and are unowned) requeue pending
                 # and re-enter this very run's queue.
-                reconcile = _reconcile_before_run(
-                    acquire, app_context.event_bus, console, scope=config.torrent.active_scope()
-                )
+                from personalscraper.app.tunnels.closures import VanishedTunnels  # noqa: PLC0415 — only for a real grab
+
+                # K4b P10 — with the tunnels on, a vanished torrent closes its tunnel first and its
+                # hash is remembered as tried, so the requeued row seeks another release (O-5 A).
+                with VanishedTunnels.for_environment(config, app_context.event_bus) as vanished:
+                    reconcile = _reconcile_before_run(
+                        acquire,
+                        app_context.event_bus,
+                        console,
+                        scope=config.torrent.active_scope(),
+                        vanished=vanished,
+                    )
 
                 # reswitch #342 — AFTER reconcile (review ordering note): reconcile
                 # closes library-owned rows to ``done`` first, so reswitch only
