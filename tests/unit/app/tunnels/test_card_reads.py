@@ -705,9 +705,11 @@ def test_an_acquisition_with_a_tunnel_is_carried_by_its_tunnels_card(
 
 
 def test_the_staging_buckets_hold_the_staged_tunnels_by_media_id(
-    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
 ) -> None:
     """Stuck, moving and settled: each staged tunnel once, keyed by ``media_id_for`` of its folder."""
+    for episode in (5, 6, 7):
+        folders.held.append(StagedFolder(f"/staging/001-TV Shows/Silo S02E0{episode}"))
     acquisitions.add(_acquisition(1, ALICE))
     acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="b" * 40))
     acquisitions.add(_acquisition(3, ALICE, episode=7, grabbed_hash="c" * 40))
@@ -751,6 +753,98 @@ def test_the_staging_buckets_hold_the_staged_tunnels_by_media_id(
     relative = unicodedata.normalize("NFC", "001-TV Shows/Silo S02E05")
     assert staging.stuck[0].media_id == hashlib.sha1(relative.encode()).hexdigest()[:16]  # noqa: S324 — an id
     assert reads.staging(_actor(BOB)).stuck == ()
+
+
+@pytest.mark.parametrize("staged", [True, False], ids=["folder-staged", "folder-gone"])
+def test_a_tunnel_card_names_its_staged_medium_only_while_the_staging_lists_its_folder(
+    reads: CardReads,
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    folders: FakeFolders,
+    staged: bool,
+) -> None:
+    """Both reads: ``media_id`` is the folder's while the staging lists it, ``None`` once it left (row 106).
+
+    The tunnel's ``staging_path`` stays its last once its folder left by hand; an id derived from it
+    alone would address a folder that is gone. The tunnel is short of its filing: a filed one names
+    no staged medium whatever the staging lists (``test_a_new_folder_at_a_filed_tunnels_path_has_its_own_card``).
+    """
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(_tunnel("t-1", rung=Rung.VERIFY, state=TunnelState.RUNNING))
+    if staged:
+        folders.held.append(StagedFolder("/staging/001-TV Shows/Silo"))
+
+    arrival = _only(reads.queue(_actor(ALICE)).arrivals)
+    moving = _only(reads.staging(_actor(ALICE)).moving)
+
+    expected = media_id_for("001-TV Shows/Silo") if staged else None
+    assert (arrival.media_id, moving.media_id) == (expected, expected)
+
+
+@pytest.mark.parametrize(
+    "older",
+    [
+        {"rung": Rung.SORT, "state": TunnelState.RUNNING},
+        {"state": TunnelState.CLOSED, "closure_reason": ClosureReason.FILES_ABSENT, "closed_at": 150},
+    ],
+    ids=["older-open", "older-closed"],
+)
+def test_an_older_tunnel_names_no_medium_once_a_later_one_takes_its_path(
+    reads: CardReads,
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    folders: FakeFolders,
+    older: dict[str, object],
+) -> None:
+    """Two tunnels on one path: the folder listed there is the later one's, never the older card's (row 106).
+
+    A ``mediaId`` is a hash of the folder's path, so the next release filed in a folder of the same
+    name lists at the older tunnel's ``staging_path``; the older card serving that id would let a
+    verb move or destroy the later medium.
+    """
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(_tunnel("t-old", created_at=100, **older))
+    repository.save(
+        _tunnel(
+            "t-new",
+            created_at=200,
+            info_hash="b" * 40,
+            rung=Rung.SORT,
+            state=TunnelState.RUNNING,
+            release_name="Silo.S02E06",
+        )
+    )
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo"))
+    staged = media_id_for("001-TV Shows/Silo")
+
+    arrivals = {card.journey_id: card.media_id for card in reads.queue(_actor(ALICE)).arrivals}
+    moving = {card.journey_id: card.media_id for card in reads.staging(_actor(ALICE)).moving}
+
+    assert arrivals == {"t-old": None, "t-new": staged}
+    assert moving.get("t-new") == staged
+    assert moving.get("t-old") is None
+
+
+def test_a_tunnel_whose_folder_was_seen_gone_names_no_medium_listed_at_its_name(
+    reads: CardReads,
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    folders: FakeFolders,
+) -> None:
+    """A tunnel whose folder was recorded gone names none, though a new folder came at its name (row 106)."""
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(
+        _tunnel(
+            "t-1",
+            state=TunnelState.CLOSED,
+            closure_reason=ClosureReason.SUPERSEDED,
+            closed_at=150,
+            folder_left_at=160,
+        )
+    )
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo"))
+
+    assert _only(reads.queue(_actor(ALICE)).arrivals).media_id is None
 
 
 @pytest.mark.parametrize(
@@ -934,12 +1028,14 @@ def test_a_plex_match_waiting_for_the_operator_is_on_the_card(
 
 
 def test_the_media_id_is_v0s_for_a_decomposed_name_and_a_relative_path(
-    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
 ) -> None:
     """NFD names on macOS: the id is v0's ``media_id_for`` of the NFC path (constants computed from v0)."""
     acquisitions.add(_acquisition(1, ALICE))
     acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="b" * 40))
     decomposed = unicodedata.normalize("NFD", "/staging/Séries/Am\u00e9lie")
+    folders.held.append(StagedFolder(decomposed))
+    folders.held.append(StagedFolder(f"{STAGING_ROOT}/001-TV Shows/Silo"))
     repository.save(_tunnel("t-nfd", rung=Rung.SORT, state=TunnelState.RUNNING, staging_path=decomposed))
     repository.save(
         _tunnel(

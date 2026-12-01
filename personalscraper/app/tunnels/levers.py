@@ -40,11 +40,10 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.launcher import mark_killed
 from personalscraper.app.supervisor.model import Lane, RunKind, RunRequest
 from personalscraper.app.tunnels.model import Rung
-from personalscraper.i18n import t
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryReader, PipelineRunRecord
 from personalscraper.logger import get_logger
 
-__all__ = ["PipelineLevers", "PipelineState", "PipelineStep", "PipelineView", "send_signal"]
+__all__ = ["PipelineLevers", "PipelineState", "PipelineView", "send_signal"]
 
 log = get_logger("app.tunnels.levers")
 
@@ -75,33 +74,18 @@ def send_signal(pid: int, sig: int) -> None:
 
 
 @dataclass(frozen=True)
-class PipelineStep:
-    """One engine step, with the words the backend's ``pipeline`` catalogue gives it.
-
-    Attributes:
-        name: The step's identifier.
-        label: Its name, in the process's language.
-        description: What it does, in the same language.
-    """
-
-    name: str
-    label: str
-    description: str
-
-
-@dataclass(frozen=True)
 class PipelineView:
     """What ``readPipeline`` answers, as facts.
 
     Attributes:
-        steps: The nine engine steps, in their order.
+        steps: The nine engine steps' codes, in their order; the interface words them (D-L08-5).
         state: What the pipeline does right now.
         watcher_enabled: Whether the automatic trigger is on.
         watcher_down: Whether it is on while no supervisor holds a live lease.
         last: The newest settled pipeline run, or ``None`` before any.
     """
 
-    steps: tuple[PipelineStep, ...]
+    steps: tuple[str, ...]
     state: PipelineState
     watcher_enabled: bool
     watcher_down: bool
@@ -153,14 +137,7 @@ class PipelineLevers:
         watcher_enabled = not (self._data_dir / WATCHER_PAUSED_SENTINEL).exists()
         lease_live = lease is not None and lease.live(self._clock())
         return PipelineView(
-            steps=tuple(
-                PipelineStep(
-                    name=name,
-                    label=t(f"pipeline.steps.{name}.label"),
-                    description=t(f"pipeline.steps.{name}.description"),
-                )
-                for name in _STEPS
-            ),
+            steps=_STEPS,
             state=self._state(),
             watcher_enabled=watcher_enabled,
             watcher_down=watcher_enabled and not lease_live,

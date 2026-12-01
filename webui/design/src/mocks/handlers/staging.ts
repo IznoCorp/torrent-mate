@@ -347,10 +347,13 @@ export function stagingRoutes(): MockRoute[] {
           const found = state[list].find((card) => card.title === asked);
           if (found === undefined) continue;
           state[list] = state[list].filter((card) => card !== found);
-          takenOut(state).set(asked, { card: found, list });
-          return { ok: true, destination };
+          // THE MEDIUM'S ID WHERE IT WAS FILED, as the server answers it (row 106): its restore is
+          // addressed by it, never by the folder's old address.
+          const filed = `${destination}/${asked}`;
+          takenOut(state).set(filed, { card: found, list });
+          return { ok: true, destination, mediaId: filed };
         }
-        return { ok: false, destination };
+        return { ok: false, destination, mediaId: asked };
       },
     ),
     route(
@@ -358,7 +361,8 @@ export function stagingRoutes(): MockRoute[] {
       DELETE,
       "/staging/media/{mediaId}/reclassify",
       (request) => {
-        // THE INVERSE: the folder goes back to the list it was taken from.
+        // THE INVERSE: the folder goes back to the list it was taken from, addressed by the id
+        // its filing answered.
         const state = mockState();
         const asked = request.parameters.mediaId;
         const taken = takenOut(state).get(asked);

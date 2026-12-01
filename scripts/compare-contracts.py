@@ -545,11 +545,6 @@ V1_VALUE_GAPS = (
      "`null` for a staged folder no tunnel carries yet, even when an acquisition asked for it",
      "the staging's folders carry no wanted row: the link from a torrent to its acquisition is "
      "row 100"),
-    ("GET /staging/media", "readStaging", "`QueueCard.kind`",
-     "`show` for a card whose kind nothing says (a folder of the ingest's or the `other` "
-     "directory with no acquisition behind it), logged `http_v1.cards.kind_unknown`",
-     "`kind` is required and is `movie` or `show`: the contract has no member for an unknown "
-     "kind (row 106)"),
     ("GET /staging/media", "readStaging", "`QueueCard.poster`, `QueueCard.withoutPoster`",
      "`null` and `true` on every card",
      "the card read model knows no poster"),

@@ -1358,7 +1358,7 @@ export interface paths {
         put?: never;
         /**
          * File a folder that is not a medium where the sort files its kind
-         * @description « Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. Undone by the DELETE on the same address.
+         * @description « Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. Undone by the DELETE addressed by the `mediaId` it answers, the medium's id where it was filed.
          */
         post: operations["reclassifyStagedMedia"];
         /**
@@ -1913,14 +1913,16 @@ export interface components {
             journeyId: string | null;
             /** @description the ACQUISITION this card stands for — the engine's wanted row, as an opaque id, served from the request on, before any tunnel carries it (searching, no release, downloading). What `absorbedBy` names a cover by. Null for an arrival no acquisition asked for (a direct add). Opaque: the interface reads it off the card and never composes it (K4b-G4) */
             acquisitionId: string | null;
+            /** @description the STAGED MEDIUM this card stands for — the staging's id of its folder, the key `continueStagedMedia`, `discardStagedMedia`, `deleteStagedMedia`, `readStagedMediaCopies`, `reclassifyStagedMedia` and `enqueueForResolution` are addressed by. Null where no staging folder backs the card. Opaque: the interface reads it off the card and never composes it (row 106) */
+            mediaId: string | null;
             title: string;
             /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. Optional (K4b-G2): a server that sends no line leaves the card's subtitle empty. */
             secondaryLine?: string;
             /**
-             * @description whether the medium is a film or a series — carried by the card, so a panel opened from it never loses it (B-612)
-             * @enum {string}
+             * @description whether the medium is a film or a series — carried by the card, so a panel opened from it never loses it (B-612). Null when nothing says it: a folder of the ingest's or of the « other » directory no acquisition asked for (row 106)
+             * @enum {string|null}
              */
-            kind: "movie" | "show";
+            kind: "movie" | "show" | null;
             /** @description no poster is known for it, so the placeholder is what says so — never a truncating sentence */
             withoutPoster?: boolean;
             /** @description the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it */
@@ -2165,37 +2167,42 @@ export interface components {
             /** @description the episode the release is of, 1-based; null for a whole season and for a film (demand SR6) */
             episode: number | null;
         };
+        /** @description one step of the pipeline, by its code: the interface words it (D-L08-5, row 106) */
         PipelineStep: {
-            /** @description the step identifier */
+            /** @description the step's code — `ingest`, `sort`, `clean`, `scrape`, `cleanup`, `enforce`, `verify`, `trailers`, `dispatch`; the interface says it in words */
             name: string;
-            /** @description INTERFACE COPY the fixture carries. The demand register asks for it to move to i18n */
-            label: string;
-            /** @description INTERFACE COPY, as above */
-            description: string;
         };
+        /** @description what one step of the last run recorded, as facts: the interface composes its line from them (D-L08-5, row 106) */
         PipelineFact: {
-            /** @description the step this fact reports on */
+            /** @description the step this fact reports on, by its code */
             name: string;
-            /** @description what the step did. CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            result?: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            secondaryLine?: string;
-            blockedCount?: number;
+            /** @description how the step ended, as a CODE the run recorded (`success`, `error`…); null when it recorded none */
+            status?: string | null;
+            successCount?: number | null;
+            skipCount?: number | null;
+            errorCount?: number | null;
+            unmatchedCount?: number | null;
+            /** @description the step's own tally, keyed by what it counted */
+            counts?: {
+                [key: string]: number;
+            } | null;
         };
         PipelineRunSummary: {
             uid: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            when: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            duration: string;
-            /** @description what started it */
+            /** @description when it started — epoch seconds; the interface words it (D-L08-5, row 106) */
+            when: number;
+            /** @description how long it lasted, in seconds; the interface words it (D-L08-5, row 106) */
+            duration: number;
+            /** @description what started it, as a TOKEN — `completion`, `safety_net`, `cli`, `web`, `cron`… */
             trigger: string;
+            /** @description how it ended, as a CODE — `success`, `error`, `killed`… */
             outcome: string;
             facts: components["schemas"]["PipelineFact"][];
         };
         Pipeline: {
             steps: components["schemas"]["PipelineStep"][];
-            last: components["schemas"]["PipelineRunSummary"];
+            /** @description the newest settled run; null before any run (row 106) */
+            last: components["schemas"]["PipelineRunSummary"] | null;
             /** @description whether the automatic trigger opens runs on its own. The layer PROJECTS it from the one field `setWatcher` writes, which the locks read also projects as `sentinels.watcherPaused` — one fact, two readers (§13). Not in the seed: it is store state, not a fixture */
             watcherEnabled?: boolean;
             /** @description whether the automatic trigger is ON but its process does not answer — a TECHNICAL fault, told apart from a person turning it off (`watcherEnabled` false). Not in the seed: store state, as `watcherEnabled` is */
@@ -6115,6 +6122,8 @@ export interface operations {
                         ok: boolean;
                         /** @description where it was filed */
                         destination: string;
+                        /** @description the medium's id where it was filed: the address its restore takes (row 106), opaque, never composed by the client */
+                        mediaId: string;
                     };
                 };
             };

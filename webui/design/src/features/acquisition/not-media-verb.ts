@@ -15,7 +15,7 @@ import { CancelledError } from "@tanstack/react-query";
 import { read, sharedQueryClient } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { refusalWords } from "../../lib/refusal";
-import { sendVerb } from "./verb-outcome";
+import { sendVerb, type VerbOutcome } from "./verb-outcome";
 import { bridge, icons, panel, toast } from "../../lib/shell-doors";
 import { registerProducer, type PanelDescriptor } from "../../ui/panel/contract";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -72,7 +72,7 @@ function choicePanel(folder?: string): PanelDescriptor | null {
  */
 async function reclassify(folder: string, destination: string): Promise<void> {
   const path = `/api/v1/staging/media/${encodeURIComponent(folder)}/reclassify`;
-  const sent = await sendVerb<{ destination?: string }>("POST", path, { destination });
+  const sent = await sendVerb<{ destination?: string; mediaId?: string }>("POST", path, { destination });
   // HELD: the outbox keeps the filing, the folder has not moved, and there is nothing to undo yet.
   if (sent.kind === "held") return void toast?.show({ message: i18next.t("verbs.acquisition.held") });
   if (sent.kind === "refused") return void toast?.show({ message: refusalWords(sent.failure, "verbs.acquisition.refused") });
@@ -80,13 +80,27 @@ async function reclassify(folder: string, destination: string): Promise<void> {
   await readAgain();
   toast?.show({
     message: i18next.t("verbs.acquisition.reclassified", { title: folder, destination: sent.answer?.destination ?? destination }),
-    undo: () => void sendVerb("DELETE", path).then(async (undone) => {
+    // THE UNDO IS ADDRESSED BY THE ID THE FILING ANSWERED (row 106): the medium is no longer at
+    // the folder's old address, and its id where it was filed hashes a path the client cannot compose.
+    // An answer that names none leaves nothing to address, and the undo says it failed.
+    undo: () => void undoAt(sent.answer?.mediaId).then(async (undone) => {
       if (undone.kind === "held") toast?.show({ message: i18next.t("verbs.acquisition.held") });
       else if (undone.kind === "refused") toast?.show({ message: refusalWords(undone.failure, "verbs.acquisition.refused") });
       else if (undone.kind === "failed") toast?.show({ message: i18next.t("verbs.acquisition.failed") });
       else await readAgain();
     }),
   });
+}
+
+/**
+ * Puts a reclassified medium back, addressed by its id where it was filed.
+ *
+ * @param mediaId The id the filing answered, if any.
+ * @returns How the restore ended; failed, and nothing sent, without an id.
+ */
+function undoAt(mediaId: string | undefined): Promise<VerbOutcome<unknown>> {
+  if (mediaId === undefined) return Promise.resolve({ kind: "failed" });
+  return sendVerb("DELETE", `/api/v1/staging/media/${encodeURIComponent(mediaId)}/reclassify`);
 }
 
 registerProducer("not-media", { produce: choicePanel });

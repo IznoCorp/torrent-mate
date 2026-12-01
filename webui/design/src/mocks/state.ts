@@ -447,7 +447,12 @@ export const mockDials: MockDials = {
   setHistoryEmpty: (empty: boolean) => {
     // A FRESH INSTALL, which is a real state and not an error: nothing has run
     // yet, and the list says so rather than drawing a heading over nothing.
-    mockState().pipelineRuns = empty ? [] : copyOf<Schemas["RunDetail"][]>(PIPELINE_RUNS);
+    // ONE FACT, TWO READERS (§13): the pipeline's last run is the history's
+    // newest, so with no run it is null there too (row 106), never a run the
+    // history does not hold.
+    const held = mockState();
+    held.pipelineRuns = empty ? [] : copyOf<Schemas["RunDetail"][]>(PIPELINE_RUNS);
+    held.pipeline = { ...held.pipeline, last: empty ? null : copyOf<Schemas["Pipeline"]>(PIPELINE).last };
   },
   setHistoryDegraded: (degraded: boolean) => {
     mockState().historyDegraded = degraded;

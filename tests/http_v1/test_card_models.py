@@ -55,12 +55,12 @@ def _card(**overrides: object) -> Card:
     return Card(**values)  # type: ignore[arg-type]
 
 
-def test_a_card_of_unknown_kind_is_a_show_with_no_ids_and_no_poster() -> None:
-    """The read model knows no kind for a show's folder: ``show``; no key, no ids; no poster known."""
+def test_a_card_of_unknown_kind_has_no_kind_no_ids_and_no_poster() -> None:
+    """Nothing says the folder's kind (row 106): ``kind`` is ``null``; no key, no ids; no poster known."""
     body = QueueCardModel.from_card(_card()).model_dump(by_alias=True, exclude_unset=True)
 
     assert (body["kind"], body["ids"], body["poster"], body["withoutPoster"], body["acquisitionId"]) == (
-        "show",
+        None,
         None,
         None,
         True,
@@ -179,14 +179,26 @@ def test_an_episode_is_a_show() -> None:
     assert body["kind"] == "show"
 
 
-def test_a_card_of_unknown_kind_is_logged(logged_events: LoggedEvents) -> None:
-    """The contract has no « unknown » kind (row 106): the card is served ``show``, never silently."""
+def test_a_card_of_unknown_kind_is_not_logged(logged_events: LoggedEvents) -> None:
+    """A card whose kind nothing says is served ``null`` (row 106): a fact, no warning."""
     with logged_events() as logs:
         QueueCardModel.from_card(_card(media_id="m-1"))
 
-    assert [(one["event"], one["media_id"]) for one in logs if one["log_level"] == "warning"] == [
-        ("http_v1.cards.kind_unknown", "m-1")
-    ]
+    assert [one for one in logs if one["log_level"] == "warning"] == []
+
+
+def test_a_card_names_its_staged_medium() -> None:
+    """A staged folder's card carries its staging id: the key the staging verbs are addressed by (row 106)."""
+    body = QueueCardModel.from_card(_card(media_id="0123456789abcdef")).model_dump(by_alias=True)
+
+    assert body["mediaId"] == "0123456789abcdef"
+
+
+def test_a_card_no_staged_medium_backs_names_none() -> None:
+    """A card with no staging folder behind it serves ``mediaId`` ``null``, never left out."""
+    body = QueueCardModel.from_card(_card()).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body["mediaId"] is None
 
 
 def test_a_known_kind_logs_nothing(logged_events: LoggedEvents) -> None:
