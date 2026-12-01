@@ -68,7 +68,10 @@ export type FollowFacts = {
   plexMatch: boolean;
   /** And Plex shows no item for the folder: nothing to confirm, corrected or checked again. */
   plexNotFound: boolean;
-  /** In « À traiter », a step that cannot finish: relaunched or abandoned, never resolved. */
+  /**
+   * In « À traiter », a step that cannot finish: relaunched or abandoned, never resolved. Read over
+   * EVERY card there answering to the subject, never the first one: their order says nothing.
+   */
   tunnelError: boolean;
   /**
    * The staged medium of each card the panel acts on (row 106) — the card in error « Abandonner »
@@ -100,6 +103,23 @@ export type FollowFacts = {
 };
 
 /**
+ * The cards a panel's subject names: those its acquisition's key names, else every card of its title.
+ *
+ * Args:
+ *     cards: The cards of one section the act reads.
+ *     subject: The panel's subject, a title or an acquisition's key.
+ *
+ * Returns:
+ *     The answering cards, none when no card answers to the subject.
+ */
+function answeringCards(cards: readonly QueueCard[], subject: string): readonly QueueCard[] {
+  const keyed = cards.filter((one) => acquisitionKey(one) === subject);
+  if (keyed.length > 0) return keyed;
+  const title = keyTitle(subject);
+  return cards.filter((one) => one.title === title);
+}
+
+/**
  * The one staged medium the cards answering to a panel's subject serve (row 106).
  *
  * A panel is addressed by a title — or, from a closed card, by its acquisition's key — and two
@@ -116,10 +136,7 @@ export type FollowFacts = {
  *     Their one `mediaId`, or null when none or several are served.
  */
 function oneMediumOf(cards: readonly QueueCard[], subject: string): string | null {
-  const keyed = cards.filter((one) => acquisitionKey(one) === subject);
-  const title = keyTitle(subject);
-  const answering = keyed.length > 0 ? keyed : cards.filter((one) => one.title === title);
-  const served = new Set(answering.map((one) => one.mediaId ?? null));
+  const served = new Set(answeringCards(cards, subject).map((one) => one.mediaId ?? null));
   const [only] = served;
   return served.size === 1 ? only ?? null : null;
 }
@@ -245,8 +262,12 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     // foot, its panel offers too (R43, one card, one behaviour).
     plexMatch: todo?.plexMatch !== undefined,
     plexNotFound: nothingFound,
-    tunnelError: todo?.failedStep !== undefined,
-    errorMedium: answer ? oneMediumOf(todoCards(answer).filter((one) => one.failedStep !== undefined), subject) : null,
+    tunnelError: answer
+      ? answeringCards(todoCards(answer), subject).some((one) => one.failedStep !== undefined)
+      : false,
+    // OVER EVERY ANSWERING CARD, in error or not: beside a card of another folder, the panel names
+    // none, so « Abandonner » opened from that other card moves no folder.
+    errorMedium: answer ? oneMediumOf(todoCards(answer), subject) : null,
     setAsideMedium: answer ? oneMediumOf(setAsideCards(answer), subject) : null,
     resolveMedium: oneMediumOf(resolvable, subject),
     closure: closed === undefined ? null : acquisitionKey(closed),

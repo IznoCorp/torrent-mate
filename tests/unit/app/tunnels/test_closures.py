@@ -617,6 +617,94 @@ def test_an_absent_volume_blocks_content_missing_and_closes_nothing(
 
 
 # ---------------------------------------------------------------------------
+# the files absent, the torrent still held: O-5 A all the same
+# ---------------------------------------------------------------------------
+
+
+def _held() -> dict[str, TorrentItem]:
+    """The client's view holding the tunnel's torrent, seeding.
+
+    Returns:
+        ``{hash: torrent}``.
+    """
+    return {_HASH: TorrentItem(hash=_HASH, name="release-aaaa", size_bytes=1, progress=1.0, state="uploading")}
+
+
+def _closed_files_absent(
+    store: AppStore, config: Config, bus: EventBus, monkeypatch: pytest.MonkeyPatch, wanted_id: int
+) -> None:
+    """Store the wanted row's tunnel and run its ingest to a ``files_absent`` closure, its torrent still held.
+
+    Args:
+        store: The store.
+        config: The config.
+        bus: The bus.
+        monkeypatch: The test's monkeypatch.
+        wanted_id: The tunnel's wanted row.
+    """
+    _content_missing(monkeypatch, "/Volumes/Downloads/complete/release-aaaa")
+    store.tunnels.save(_tunnel(wanted_id=wanted_id))
+    kernels = _kernels(config, _client(completed=True, present=True), mounted=True)
+    assert _run_ingest(store, config, bus, kernels) is TunnelRunOutcome.CLOSED
+    assert _stored(store).closure_reason is ClosureReason.FILES_ABSENT
+
+
+def test_files_absent_with_the_torrent_held_tries_the_hash_and_requeues_once(
+    store: AppStore, acquire: ConcreteAcquireStore, config: Config, bus: EventBus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The files gone, the torrent seeding on: the row is requeued with the hash tried, once, not each sweep."""
+    wanted_id = _grabbed(acquire)
+    _closed_files_absent(store, config, bus, monkeypatch, wanted_id)
+    seen = _Seen(bus, store)
+    vanished = _vanished(store, config, bus)
+
+    first = reconcile_wanted(acquire, _Ownership(owns=False), _held(), event_bus=EventBus(), vanished=vanished)
+    second = reconcile_wanted(acquire, _Ownership(owns=False), _held(), event_bus=EventBus(), vanished=vanished)
+
+    row = acquire.wanted.get(wanted_id)
+    assert row is not None and (row.status, row.grabbed_hash) == ("pending", None)
+    assert acquire.wanted.list_tried_hashes(wanted_id) == (_HASH,)
+    assert (first.requeued_missing, first.still_in_flight) == (1, 0)
+    assert second.requeued_missing == 0
+    assert seen.events == []
+    assert _stored(store).closure_reason is ClosureReason.FILES_ABSENT
+
+
+def test_a_held_torrent_whose_tunnel_is_on_its_way_stays_in_flight(
+    store: AppStore, acquire: ConcreteAcquireStore, config: Config, bus: EventBus
+) -> None:
+    """The torrent held and its tunnel open: nothing vanished, the row is left in flight."""
+    wanted_id = _grabbed(acquire)
+    store.tunnels.save(_tunnel(wanted_id=wanted_id))
+
+    summary = reconcile_wanted(
+        acquire, _Ownership(owns=False), _held(), event_bus=EventBus(), vanished=_vanished(store, config, bus)
+    )
+
+    row = acquire.wanted.get(wanted_id)
+    assert row is not None and (row.status, row.grabbed_hash) == ("grabbed", _HASH)
+    assert summary.still_in_flight == 1
+
+
+def test_files_absent_with_the_tunnels_off_or_unanswered_stays_in_flight(
+    store: AppStore, acquire: ConcreteAcquireStore, config: Config, bus: EventBus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No tunnels handed, or tunnels that cannot answer: the row is not requeued on a blind spot."""
+    wanted_id = _grabbed(acquire)
+    _closed_files_absent(store, config, bus, monkeypatch, wanted_id)
+    broken = MagicMock()
+    broken.files_absent.side_effect = OSError("app.db is locked")
+
+    for vanished in (None, broken):
+        summary = reconcile_wanted(acquire, _Ownership(owns=False), _held(), event_bus=EventBus(), vanished=vanished)
+        assert (summary.requeued_missing, summary.still_in_flight) == (0, 1)
+
+    row = acquire.wanted.get(wanted_id)
+    assert row is not None and (row.status, row.grabbed_hash) == ("grabbed", _HASH)
+    assert acquire.wanted.list_tried_hashes(wanted_id) == ()
+
+
+# ---------------------------------------------------------------------------
 # owned by provider id: done, no closure
 # ---------------------------------------------------------------------------
 

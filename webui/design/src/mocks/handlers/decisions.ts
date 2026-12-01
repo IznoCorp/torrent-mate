@@ -4,6 +4,7 @@ import { mockState } from "../state";
 import { refused, type MockRoute } from "../router";
 import { scenario } from "../scenario";
 import type { components } from "../../contract/types";
+import { onTheWire, type HeldCard, type HeldPendingDecision } from "../held-card";
 
 /** Where a decision has got to, as the contract's own enum names it. */
 type DecisionState = components["schemas"]["DecisionState"];
@@ -27,6 +28,33 @@ const OPERATOR: DecisionAuthor = "operator";
 const PICKED: DecisionRoute = "pick";
 
 const MILLISECONDS_PER_SECOND = 1000;
+
+/**
+ * The staged medium a decision's folder is, as its card serves it — the card staged in that folder,
+ * so a decision and its card agree (the server reads both off one staging, row 126).
+ *
+ * @param folder The decision's folder.
+ * @returns The card's `mediaId`, or null when no staged card is in the folder.
+ */
+function mediumOfFolder(folder: string): string | null {
+  const state = mockState();
+  const staged: HeldCard[] = [
+    state.stuck, state.stuckLoaded, state.movingReel, state.moving, state.settled, state.settledLoaded,
+    state.blocked,
+  ].flat();
+  const card = staged.find((one) => (one.stagedFolder ?? one.title) === folder);
+  return card === undefined ? null : onTheWire(card).mediaId;
+}
+
+/**
+ * One decision as the wire carries it: its staged medium given.
+ *
+ * @param decision The decision the layer holds.
+ * @returns The served decision.
+ */
+function withMedium<Held extends { folder: string }>(decision: Held): Held & { mediaId: string | null } {
+  return { ...decision, mediaId: mediumOfFolder(decision.folder) };
+}
 
 // A resolve past its inverse's window, as the contract's status says it.
 const CONFLICT = 409;
@@ -139,21 +167,21 @@ function unresolve(decisionId: string): unknown {
 }
 
 /**
- * Settles the decision a folder waits on with the candidate chosen by its title.
+ * Settles the decision a staged medium waits on with the candidate chosen by its title.
  *
  * The queue's « continue » carries the candidate's TITLE, which is what the
  * screen's pick names; the decision records it by provider and id, from its
  * own candidate list.
  *
- * @param folder The staging folder.
+ * @param mediaId The staged medium.
  * @param chosenTitle The candidate's title, or an empty string.
  * @returns Whether a pending decision was settled.
  */
-export function settleChosen(folder: string, chosenTitle: string): boolean {
-  const found = mockState().pendingDecisions.find((decision) => decision.folder === folder);
+export function settleChosen(mediaId: string, chosenTitle: string): boolean {
+  const found = mockState().pendingDecisions.find((decision) => mediumOfFolder(decision.folder) === mediaId);
   const candidate = found?.candidates.find((offered) => offered.title === chosenTitle);
   if (found === undefined) return false;
-  settle(folder, RESOLVED, candidate && { provider: candidate.provider, providerId: candidate.id });
+  settle(found.folder, RESOLVED, candidate && { provider: candidate.provider, providerId: candidate.id });
   return true;
 }
 
@@ -172,21 +200,20 @@ const NOT_FOUND = 404;
  * the candidates its own decision offered, the engine's pick among them marked
  * as kept.
  *
- * @param mediaId The staged medium, which the layer names by its folder.
- * @returns The enqueue's answer, or a refusal when nothing is staged under that name.
+ * @param mediaId The staged medium, as its card and its decision serve it.
+ * @returns The enqueue's answer, or a refusal when no decision names that staged medium.
  */
 function enqueue(mediaId: string): unknown {
   const held = mockState();
-  const waiting = held.pendingDecisions.find((decision) => decision.folder === mediaId);
-  const identified = held.settledDecisions.find(
-    (decision) => decision.id === mediaId && decision.settledBy === "engine",
-  );
+  const names = (decision: { folder: string }) => mediumOfFolder(decision.folder) === mediaId;
+  const waiting = held.pendingDecisions.find(names);
+  const identified = held.settledDecisions.find((decision) => decision.settledBy === "engine" && names(decision));
   if (waiting === undefined && identified === undefined) {
-    return refused(NOT_FOUND, "no staged medium the engine identified is filed under that folder");
+    return refused(NOT_FOUND, "no staged medium the engine identified is named by that id");
   }
   // THE DECISION MOVED ON: a resolve it carried is past its window (the contract's 409).
-  delete held.undoableResolves[mediaId];
-  const decision = waiting ?? {
+  delete held.undoableResolves[(waiting ?? identified)!.folder];
+  const decision: HeldPendingDecision = waiting ?? {
     folder: identified!.folder,
     kind: identified!.kind,
     title: identified!.title,
@@ -251,7 +278,7 @@ export function decisionRoutes(): MockRoute[] {
   return [
     route("readDecisions", GET, "/decisions/", () => {
       const held = mockState();
-      return { pending: held.pendingDecisions, settled: held.settledDecisions };
+      return { pending: held.pendingDecisions.map(withMedium), settled: held.settledDecisions.map(withMedium) };
     }),
     route("resolveDecision", POST, "/decisions/{decisionId}/resolve", (request) => {
       const provider = text(request.body, "provider");

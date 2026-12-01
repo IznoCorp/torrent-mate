@@ -6,6 +6,10 @@
 // and the folder is filed where the sort files that category. Its card leaves
 // the acquisitions, and he does not see it again.
 //
+// THE FOLDER IS NAMED, THE STAGED MEDIUM IS ADDRESSED. The words show the folder; the filing is
+// addressed by the `mediaId` the tapped act carried (the waiting decision's, or the opening card's),
+// never the folder's name. A tap that names no staged medium is refused before any choice.
+//
 // THE UNDO IS THE INVERSE OPERATION. The reclassification is sent at once and
 // its « Annuler » asks the layer to put the folder back — every resolve has its
 // inverse (`backend-demands-architecture.md` § 9, demand C) — rather than
@@ -17,6 +21,8 @@ import { registerVerb } from "../../lib/verbs";
 import { refusalWords } from "../../lib/refusal";
 import { sendVerb, type VerbOutcome } from "./verb-outcome";
 import { bridge, icons, panel, toast } from "../../lib/shell-doors";
+import { STAGED_MEDIUM, carriedMedium, heldMediaIdOf, stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
+import { store } from "../../lib/store-access";
 import { registerProducer, type PanelDescriptor } from "../../ui/panel/contract";
 import type { Schemas } from "../../lib/contract-schemas";
 
@@ -29,7 +35,8 @@ const DESTINATION_READ = ["/api/v1/staging/destinations"];
 const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"]];
 
 // Between the folder and the destination in a choice's target: a folder name
-// is the operator's disk, a destination a configured directory name.
+// is the operator's disk, a destination a configured directory name. And between the staged medium
+// and the folder in the choice panel's subject: a staged medium's id holds none.
 const SEPARATOR = "|";
 
 /**
@@ -42,12 +49,15 @@ async function readAgain(): Promise<void> {
 /**
  * Builds the choice: one action per destination the configuration declares.
  *
- * @param folder The folder.
+ * @param subject The staged medium and the folder, as `openNotMediaChoice` joins them.
  * @returns The descriptor, or null while the destinations are not read yet.
  */
-function choicePanel(folder?: string): PanelDescriptor | null {
+function choicePanel(subject?: string): PanelDescriptor | null {
   const offered = sharedQueryClient?.getQueryData<Destination[]>(DESTINATION_READ);
-  if (!folder || offered === undefined) return null;
+  if (!subject || offered === undefined) return null;
+  const at = subject.indexOf(SEPARATOR);
+  const mediaId = subject.slice(0, at);
+  const folder = subject.slice(at + SEPARATOR.length);
   return {
     title: i18next.t("panels.notMedia.title"),
     meta: i18next.t("panels.notMedia.meta", { folder }),
@@ -57,7 +67,10 @@ function choicePanel(folder?: string): PanelDescriptor | null {
         actions: offered.map((destination) => ({
           text: destination.name,
           icone: icons.folder,
-          target: { reclassify: `${folder}${SEPARATOR}${destination.name}` },
+          target: {
+            reclassify: `${folder}${SEPARATOR}${destination.name}`,
+            [STAGED_MEDIUM]: carriedMedium(mediaId),
+          },
         })),
       },
     ],
@@ -65,13 +78,34 @@ function choicePanel(folder?: string): PanelDescriptor | null {
 }
 
 /**
+ * The staged medium a tapped act names: the one it carried, else the one the folder's held cards serve.
+ *
+ * @param folder The folder.
+ * @param element The element tapped.
+ * @returns The `mediaId`, or null when none is named.
+ */
+function tappedMedium(folder: string, element: HTMLElement | undefined): string | null {
+  const carried = stagedMediumOf(element);
+  if (carried !== undefined) return carried;
+  if (sharedQueryClient === undefined) return null;
+  const scenario = String(store.read().state.scen) === "loaded" ? "loaded" : "";
+  return heldMediaIdOf(sharedQueryClient, scenario, folder);
+}
+
+/** Says a tap that names no staged medium did nothing. */
+function refuseUnnamed(): void {
+  toast?.show({ message: i18next.t("verbs.acquisition.failed") });
+}
+
+/**
  * Files one folder under a destination, then offers to put it back — or says it is held, refused, or failed.
  *
  * @param folder The folder.
  * @param destination The destination's name.
+ * @param mediaId The staged medium the choice carried.
  */
-async function reclassify(folder: string, destination: string): Promise<void> {
-  const path = `/api/v1/staging/media/${encodeURIComponent(folder)}/reclassify`;
+async function reclassify(folder: string, destination: string, mediaId: string): Promise<void> {
+  const path = stagedMediaAddress(mediaId, "reclassify");
   const sent = await sendVerb<{ destination?: string; mediaId?: string }>("POST", path, { destination });
   // HELD: the outbox keeps the filing, the folder has not moved, and there is nothing to undo yet.
   if (sent.kind === "held") return void toast?.show({ message: i18next.t("verbs.acquisition.held") });
@@ -100,7 +134,7 @@ async function reclassify(folder: string, destination: string): Promise<void> {
  */
 function undoAt(mediaId: string | undefined): Promise<VerbOutcome<unknown>> {
   if (mediaId === undefined) return Promise.resolve({ kind: "failed" });
-  return sendVerb("DELETE", `/api/v1/staging/media/${encodeURIComponent(mediaId)}/reclassify`);
+  return sendVerb("DELETE", stagedMediaAddress(mediaId, "reclassify"));
 }
 
 registerProducer("not-media", { produce: choicePanel });
@@ -112,26 +146,31 @@ registerProducer("not-media", { produce: choicePanel });
  * nothing; any other failure is left to surface.
  *
  * @param folder The folder.
+ * @param mediaId The staged medium the tapped act named; null where it named none, refused at once.
  */
-export function openNotMediaChoice(folder: string): void {
+export function openNotMediaChoice(folder: string, mediaId: string | null): void {
+  if (mediaId === null) return refuseUnnamed();
   void sharedQueryClient
     ?.fetchQuery({ queryKey: DESTINATION_READ, queryFn: () => read<Destination[]>(DESTINATION_READ[0]) })
-    .then(() => panel.produce("not-media", folder), (failure: unknown) => {
+    .then(() => panel.produce("not-media", `${mediaId}${SEPARATOR}${folder}`), (failure: unknown) => {
       if (!(failure instanceof CancelledError)) throw failure;
     });
 }
 
 // The exit on the candidates screen.
-registerVerb("not-media", (folder) => openNotMediaChoice(folder));
+registerVerb("not-media", (folder, element) => openNotMediaChoice(folder, tappedMedium(folder, element)));
 
 // A destination chosen: ONE SETTLEMENT for the two entries the journey stacked
 // — the choice and the candidates screen — so the operator is back on
 // « À traiter »; the choice is closed without unwinding (`close(true)`), as the
 // identification's own settlement does.
-registerVerb("reclassify", (target) => {
+registerVerb("reclassify", (target, element) => {
+  // READ BEFORE THE CHOICE CLOSES, off the act tapped.
+  const mediaId = stagedMediumOf(element) ?? null;
   const at = target.lastIndexOf(SEPARATOR);
   const entries = (panel.isOpen() ? 1 : 0) + 1;
   panel.close(true);
   bridge.rewind(entries);
-  void reclassify(target.slice(0, at), target.slice(at + SEPARATOR.length));
+  if (mediaId === null) return refuseUnnamed();
+  void reclassify(target.slice(0, at), target.slice(at + SEPARATOR.length), mediaId);
 });

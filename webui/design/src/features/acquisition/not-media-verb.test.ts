@@ -12,7 +12,7 @@ interface Shown {
 }
 
 const shown: Shown[] = [];
-const verbs = new Map<string, (value: string) => void>();
+const verbs = new Map<string, (value: string, element?: HTMLElement) => void>();
 const invalidated: unknown[] = [];
 const HELD_ANSWER = Symbol.for("test-held");
 const sends: unknown[] = [];
@@ -38,7 +38,7 @@ vi.mock("../../lib/shell-doors", () => ({
   icons: {},
 }));
 vi.mock("../../lib/verbs", () => ({
-  registerVerb: (name: string, run: (value: string) => void) => void verbs.set(name, run),
+  registerVerb: (name: string, run: (value: string, element?: HTMLElement) => void) => void verbs.set(name, run),
 }));
 vi.mock("../../ui/panel/contract", () => ({ registerProducer: () => undefined }));
 
@@ -48,9 +48,14 @@ const REFUSED = { status: 403, title: "no", code: "auth.forbidden" };
 // The filing's answer: the medium's id where it was filed, which no folder name composes (row 106).
 const FILED = { ok: true, destination: "Docs", mediaId: "5f1e0c3a9b2d4e67" };
 
+// The tapped choice: it carries the staged medium it files, an id no folder name spells, so a verb
+// that addressed the folder instead falls here (review of torrent-mate#989, finding 2).
+const STAGED = "9c4d2e1f7a3b5c60";
+const CHOICE = { dataset: { stagedMedium: STAGED } } as unknown as HTMLElement;
+
 /** Files one folder as the tap does and lets the detached promise settle. */
 async function reclassify(): Promise<void> {
-  verbs.get("reclassify")?.("Folder|Docs");
+  verbs.get("reclassify")?.("Folder|Docs", CHOICE);
   await settle();
 }
 
@@ -133,7 +138,7 @@ describe("« ce n'est pas un média »", () => {
   it("undoes the filing at the address its answer named, never the folder's old one", async () => {
     await undo({});
     expect(addressed).toEqual([
-      "POST /api/v1/staging/media/Folder/reclassify",
+      `POST /api/v1/staging/media/${STAGED}/reclassify`,
       `DELETE /api/v1/staging/media/${FILED.mediaId}/reclassify`,
     ]);
   });
@@ -144,7 +149,7 @@ describe("« ce n'est pas un média »", () => {
     invalidated.length = 0;
     shown.pop()?.undo?.();
     await settle();
-    expect(addressed).toEqual(["POST /api/v1/staging/media/Folder/reclassify"]);
+    expect(addressed).toEqual([`POST /api/v1/staging/media/${STAGED}/reclassify`]);
     expect(shown.map((toast) => toast.message)).toEqual([i18next.t("verbs.acquisition.failed")]);
     expect(invalidated).toEqual([]);
   });

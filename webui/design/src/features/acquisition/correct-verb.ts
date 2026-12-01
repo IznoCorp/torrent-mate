@@ -8,6 +8,10 @@
 // on the pre-filled manual search when the providers offered none (§ 3): the
 // call comes BEFORE the screen, never a screen opened on nothing.
 //
+// THE ENQUEUE IS ADDRESSED BY THE DECISION'S STAGED MEDIUM (`mediaId`), never its folder's name,
+// which names nothing the server knows. A decision naming none has nothing in the staging area to
+// send back: the block offers no « Corriger », and the verb refuses.
+//
 // A refused call opens nothing, and says why in the interface's OWN sentence
 // for that kind of refusal — never the server's text, which is English and
 // written for a log (« reopenDecision is set to answer 404 »).
@@ -16,7 +20,9 @@ import type { QueryClient } from "@tanstack/react-query";
 import { HELD, isRequestFailure, send } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { screens, toast } from "../../lib/shell-doors";
+import { stagedMediaAddress } from "../../lib/queue";
 import type { Decisions } from "./decision-queries";
+import type { SettledDecision } from "./types";
 
 /** The kinds of refusal the interface words, by the status that says each. */
 const REFUSAL_KIND: Record<number, "gone" | "conflict"> = { 404: "gone", 409: "conflict" };
@@ -33,6 +39,17 @@ function refusalSentence(error: unknown): string {
 }
 
 /**
+ * Whether a settled decision can be sent back to arbitration.
+ *
+ * @param decision The settled decision.
+ * @returns True for the operator's own choice, re-opened by its id; for the engine's, only while the
+ *   decision names its staged medium.
+ */
+export function correctable(decision: Pick<SettledDecision, "settledBy" | "mediaId">): boolean {
+  return decision.settledBy !== "engine" || decision.mediaId !== null;
+}
+
+/**
  * Sends one settled decision back to arbitration, then opens it.
  *
  * @param client The cache the surfaces read.
@@ -43,8 +60,9 @@ async function correct(client: QueryClient, decisionId: string): Promise<void> {
     .getQueryData<Decisions>(["/api/v1/decisions/"])
     ?.settled.find((settled) => settled.id === decisionId);
   if (decision === undefined) return;
+  if (!correctable(decision)) return void toast?.show({ message: i18next.t("verbs.decision.correctRefused.gone") });
   const address = decision.settledBy === "engine"
-    ? `/api/v1/staging/media/${encodeURIComponent(decision.folder)}/enqueue`
+    ? stagedMediaAddress(decision.mediaId as string, "enqueue")
     : `/api/v1/decisions/${encodeURIComponent(decision.id)}/reopen`;
   try {
     const answered = await send("POST", address);

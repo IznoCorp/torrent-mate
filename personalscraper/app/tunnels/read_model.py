@@ -80,6 +80,7 @@ __all__ = [
     "StagedFolderFacts",
     "StagingBuckets",
     "media_id_for",
+    "named_staged_media",
     "reclassified_places",
     "staging_media_id",
     "staged_owners",
@@ -539,6 +540,58 @@ def superseded_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[
         for media_id, tunnel in latest.items()
         if tunnel.closure_reason is ClosureReason.SUPERSEDED and tunnel.folder_left_at is None
     }
+
+
+def named_staged_media(
+    tunnels: Sequence[Tunnel],
+    staged: Collection[str],
+    reclassifications: Sequence[Reclassification],
+    staging_root: PurePath,
+) -> frozenset[str]:
+    """The ``mediaId`` the staging read's cards name, whoever reads them (row 126).
+
+    The rule :meth:`CardReads.staging` cards by, read off for one folder at a time: a decision on a
+    folder names the staged medium its card names, and none where no card names it. A folder an
+    open tunnel carries is named by the latest tunnel opened on its path while that one is open,
+    its medium not filed and its folder never seen gone; a folder no tunnel carries is named by its
+    own card, or by the ``superseded`` tunnel still holding it; a folder a medium was reclassified
+    into has no card.
+
+    Args:
+        tunnels: Every tunnel, the oldest opened first.
+        staged: The ``mediaId`` of every folder the staging lists.
+        reclassifications: Every standing reclassification, the oldest first.
+        staging_root: The staging root a ``mediaId`` is relative to.
+
+    Returns:
+        The ids a staging card names.
+    """
+    owners = staged_owners(tunnels, staged, staging_root)
+    carried = {
+        staging_media_id(tunnel.staging_path, staging_root)
+        for tunnel in tunnels
+        if tunnel.staging_path is not None and tunnel.carries_staged_folder
+    }
+    held = superseded_holds(tunnels, staging_root)
+    reclassified = reclassified_places(reclassifications, staging_root)
+    by_id: dict[str, Tunnel] = {tunnel.id: tunnel for tunnel in tunnels}
+    named: set[str] = set()
+    for media_id in staged:
+        if media_id in reclassified:
+            continue
+        # The tunnel whose card names the folder, if any: the latest on its path, its medium not
+        # filed and its folder never seen gone.
+        owner = by_id.get(owners.get(media_id, ""))
+        owning = owner if owner is not None and not owner.filed and owner.folder_left_at is None else None
+        if media_id in carried:
+            # Only an open tunnel's card is served.
+            if owning is not None and owning.state in _OPEN:
+                named.add(media_id)
+            continue
+        closed = held.get(media_id)
+        if closed is None or closed.folder_taken_by is not None or (owning is not None and owning.id == closed.id):
+            named.add(media_id)
+    return frozenset(named)
 
 
 def _left(tunnel: Tunnel, rungs: frozenset[Rung]) -> int | None:

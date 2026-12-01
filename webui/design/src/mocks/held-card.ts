@@ -20,6 +20,12 @@ import { acquisitionKey } from "../lib/arrival-slots.ts";
 
 type QueueCard = components["schemas"]["QueueCard"];
 
+/** A pending decision as the layer holds it: its staged medium is given as it is served. */
+export type HeldPendingDecision = Omit<components["schemas"]["PendingDecision"], "mediaId">;
+
+/** A settled decision as the layer holds it, its staged medium given as it is served. */
+export type HeldSettledDecision = Omit<components["schemas"]["SettledDecision"], "mediaId">;
+
 /** A card as the layer holds it: the served card, its journey and acquisition keys not yet given, the seed's copy kept. */
 export type HeldCard = Omit<QueueCard, "journeyId" | "acquisitionId" | "mediaId"> & {
   journeyId?: string | null;
@@ -31,6 +37,12 @@ export type HeldCard = Omit<QueueCard, "journeyId" | "acquisitionId" | "mediaId"
   chip?: { tone: string; text: string } | null;
   /** The seed's sentence — the fixture's words, never served. */
   reason?: string;
+  /**
+   * The staging folder the card's medium is in, where the card is titled otherwise (by its
+   * acquisition): the layer's own fact, as a server's tunnel holds its `staging_path` — never served.
+   * A card without one is staged in a folder named by its title.
+   */
+  stagedFolder?: string;
 };
 
 // What an acquisition key starts with: the layer's mark, apart from a journey's.
@@ -135,7 +147,7 @@ function tunnelled(card: HeldCard): boolean {
  * @returns The served card.
  */
 export function onTheWire(card: HeldCard, direct = false): QueueCard {
-  const { strip: _strip, chip: _chip, reason: _reason, ...served } = card;
+  const { strip: _strip, chip: _chip, reason: _reason, stagedFolder: _stagedFolder, ...served } = card;
   const cover = card.absorbedBy;
   const key = acquisitionKey(card);
   return {
