@@ -202,7 +202,8 @@ export function tunnelStates(): NamedState[] {
         // walked by finger in R228. Its read is in flight when the state
         // returns, so a measurement waits for the read, then for the panel's
         // own animation.
-        openNotMediaChoice("Backrooms.2026.MULTi.2160p.WEB-DL");
+        confirmOnCard("Backrooms.2026.MULTi.2160p.WEB-DL", (_title, mediaId) =>
+          openNotMediaChoice("Backrooms.2026.MULTi.2160p.WEB-DL", mediaId));
       },
     ],
     [

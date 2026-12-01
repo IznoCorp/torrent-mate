@@ -12,7 +12,7 @@ interface Shown {
 }
 
 const shown: Shown[] = [];
-const verbs = new Map<string, (value: string) => void>();
+const verbs = new Map<string, (value: string, element?: HTMLElement) => void>();
 const invalidated: unknown[] = [];
 const HELD_ANSWER = Symbol.for("test-held");
 const sends: unknown[] = [];
@@ -38,7 +38,7 @@ vi.mock("../../lib/shell-doors", () => ({
   icons: {},
 }));
 vi.mock("../../lib/verbs", () => ({
-  registerVerb: (name: string, run: (value: string) => void) => void verbs.set(name, run),
+  registerVerb: (name: string, run: (value: string, element?: HTMLElement) => void) => void verbs.set(name, run),
 }));
 vi.mock("../../ui/panel/contract", () => ({ registerProducer: () => undefined }));
 
@@ -48,9 +48,12 @@ const REFUSED = { status: 403, title: "no", code: "auth.forbidden" };
 // The filing's answer: the medium's id where it was filed, which no folder name composes (row 106).
 const FILED = { ok: true, destination: "Docs", mediaId: "5f1e0c3a9b2d4e67" };
 
+// The tapped choice: it carries the staged medium it files, here spelled as the folder.
+const CHOICE = { dataset: { stagedMedium: "Folder" } } as unknown as HTMLElement;
+
 /** Files one folder as the tap does and lets the detached promise settle. */
 async function reclassify(): Promise<void> {
-  verbs.get("reclassify")?.("Folder|Docs");
+  verbs.get("reclassify")?.("Folder|Docs", CHOICE);
   await settle();
 }
 

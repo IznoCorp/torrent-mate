@@ -574,12 +574,11 @@ export function installQueueActions(queryClient: QueryClient): void {
     void queryClient.invalidateQueries({ queryKey: queueKey(scenario) });
   };
 
-  // THE CARD'S OWN MEDIUM when the act carried it; else the one the subject alone names, read
-  // synchronously, BEFORE an optimistic write takes the card out of the cache. A SUBJECT NO CARD
-  // ANSWERS TO is a decision's folder (« Corriger », the arbitration opened from a decision): a
-  // decision names no staged medium yet (row 126), so its folder stays the address — a server
-  // answers it `media.not_found` and touches nothing, where re-finding a card could reach another
-  // card's folder.
+  // THE CARD'S OWN MEDIUM, or the waiting decision's, when the act carried it; else the one the
+  // subject alone names, read synchronously, BEFORE an optimistic write takes the card out of the
+  // cache. A SUBJECT NO CARD ANSWERS TO, from an act no decision names either, keeps itself as the
+  // address — a server answers it `media.not_found` and touches nothing, where re-finding a card
+  // could reach another card's folder.
   const mediumOf = (scenario: string, title: string, carried: string | null | undefined) =>
     carried !== undefined
       ? carried

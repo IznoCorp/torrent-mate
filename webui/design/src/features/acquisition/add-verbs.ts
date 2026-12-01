@@ -16,6 +16,7 @@ import { followVerbs } from "./follow-verbs";
 import { searchResults } from "./search-queries";
 import { identifying, markAdded, forgetAdded } from "./add-visit";
 import { answerMatch, heldMatch } from "./plex-verbs";
+import { resolveMedium } from "./resolution-verbs";
 import { idQuery, type IdProvider } from "./id-examples";
 import { read } from "../../lib/query-client";
 import type { SearchResult, SearchResults } from "./types";
@@ -51,8 +52,8 @@ function identify(result: SearchResult): void {
     void answerMatch("correct", target, { title, ids: result.ids ?? null });
     return;
   }
-  // THE ARBITRATION'S CARD: the staged medium the card it was opened on named (row 106).
-  queueActions?.resolve(target, title, store.read().state.resolveMedium as string | null | undefined);
+  // THE ARBITRATION'S MEDIUM: the one the card it was opened on named, else the waiting decision's.
+  queueActions?.resolve(target, title, resolveMedium());
   redraw();
   toast?.show({ message: i18next.t("verbs.acquisition.resolved", { choice: title }) });
   toast?.show({

@@ -27,6 +27,7 @@ import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { baseTitle } from "../../lib/titles";
 import { answerMatch, heldMatch } from "./plex-verbs";
+import { pendingMediumOf } from "./decision-queries";
 
 /**
  * Takes the medium a `data-take` value names.
@@ -65,12 +66,16 @@ registerVerb("resolution", (folder, element) =>
   screens.resolution(folder || undefined, undefined, stagedMediumOf(element)));
 
 /**
- * The staged medium the arbitration was opened on: the tapped card's, if a card opened it.
+ * The staged medium the arbitration answers: the tapped card's, if a card opened it, else the one
+ * the decision waiting on its folder names — a screen « Corriger » opens has no card.
  *
- * @returns The `mediaId`; null where the card named none; undefined where no card opened it.
+ * @returns The `mediaId`; null where the card or the decision names none; undefined where no card
+ *   opened it and no decision waits.
  */
 export function resolveMedium(): string | null | undefined {
-  return store.read().state.resolveMedium as string | null | undefined;
+  const { resolveTarget, resolveMedium: carried } = store.read().state;
+  if (carried !== undefined) return carried as string | null;
+  return pendingMediumOf(String(resolveTarget));
 }
 
 // A candidate picked: the folder becomes it, and the pick waits out its undo.

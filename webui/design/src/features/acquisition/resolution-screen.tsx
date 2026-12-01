@@ -73,7 +73,8 @@ export function ResolutionScreen() {
   // of BOTH lists it appears on, read from the cache — and a screen opened on
   // its own, from a cold link, is the one reader that would otherwise leave the
   // cache empty: the exit would then take nothing out.
-  const scenario = String(useUiState().scen) === "loaded" ? "loaded" : "";
+  const ui = useUiState();
+  const scenario = String(ui.scen) === "loaded" ? "loaded" : "";
   const { data: staging } = useStaging(scenario);
   useAcquisitionQueue(scenario);
   // A PLEX MATCH TO CORRECT opens this screen on the identity held — the one the
@@ -88,6 +89,14 @@ export function ResolutionScreen() {
   // not borrow one. Showing another folder's candidates would be the worst
   // possible lie on the one screen whose job is to name what is on disk.
   const decision = decisionPending(folder);
+  // THE STAGED MEDIUM « Ce n'est pas un média » files: the opening card's, else the waiting
+  // decision's; unsaid where neither speaks, and the verb then asks the folder's own cards. A medium
+  // the door kept for another screen's target says nothing here. WHERE IT IS NAMED AS NONE, the
+  // folder has nothing in the staging area, and the act is not offered.
+  const openedWith = String(ui.resolveTarget ?? "").normalize("NFC") === folder
+    ? (ui.resolveMedium as string | null | undefined)
+    : undefined;
+  const notMediaMedium = openedWith !== undefined ? openedWith : decision?.mediaId;
   // WHEN PLEX SHOWS NO ITEM FOR IT, no way out below applies: « Laisser tel quel » would confirm a
   // match that does not exist, a search would name another identity, and the folder is filed.
   const nothingFound = !decision && plexFoundNothing(held);
@@ -180,10 +189,17 @@ export function ResolutionScreen() {
                   <Icon paths={icons.check} />
                   {t("screens.resolution.leaveAsIs")}
                 </button>
-                <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-not-media={folder || undefined}>
-                  <Icon paths={icons.folder} />
-                  {t("screens.resolution.notMedia")}
-                </button>
+                {notMediaMedium === null ? null : (
+                  <button
+                    className={actionButton({ kind: "panelAction" })}
+                    data-part="sheet/action"
+                    data-not-media={folder || undefined}
+                    data-staged-medium={notMediaMedium}
+                  >
+                    <Icon paths={icons.folder} />
+                    {t("screens.resolution.notMedia")}
+                  </button>
+                )}
               </div>
               <div className={guidance()} data-part="guidance">
                 <b>{t("screens.resolution.note2Title")}</b>{" "}
