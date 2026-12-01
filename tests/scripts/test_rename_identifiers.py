@@ -469,6 +469,22 @@ def test_identifiers_move_but_strings_do_not(tmp_path: Path) -> None:
 
 
 @needs_typescript
+def test_a_byte_order_mark_moves_no_offset(tmp_path: Path) -> None:
+    """A mark ahead of the source leaves every span where the caller counts it.
+
+    TypeScript 7's parser drops the mark from the text it reads, while the
+    caller keeps it: an offset taken on the shorter text lands one character
+    short, so the file must be parsed at its own length.
+    """
+    source = tree(tmp_path, "marked.ts", '\ufeffconst profil = "profil de tout"; // `profil`\n')
+
+    result = run(tmp_path, {"profil": "profile"})
+
+    assert result.returncode == 0, result.stderr
+    assert source.read_text(encoding="utf-8") == '\ufeffconst profile = "profil de tout"; // `profile`\n'
+
+
+@needs_typescript
 def test_a_value_past_an_emoji_still_moves(tmp_path: Path) -> None:
     """UTF-16 units versus code points, exercised where the drift actually bites.
 
