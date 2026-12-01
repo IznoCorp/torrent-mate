@@ -566,18 +566,24 @@ def _pass_filed_dispatch(tunnel: Tunnel, ctx: TunnelRunContext) -> None:
         log.info("tunnel.dispatch_already_filed", tunnel_id=tunnel.id, folder=tunnel.filed_path)
 
 
-def _close(tunnel: Tunnel, rung: Rung, ended: RungSuperseded | RungVanished, ctx: TunnelRunContext) -> TunnelRunOutcome:
-    """Close the tunnel on the rung it is on, saved then announced: outranked, or its release gone.
+def _end(
+    tunnel: Tunnel, rung: Rung, ended: RungSuperseded | RungVanished | RungOwned, ctx: TunnelRunContext
+) -> TunnelRunOutcome:
+    """End the tunnel on the rung it is on, saved then announced: outranked, its release gone, or owned.
 
     Args:
         tunnel: The tunnel, inside its rung.
         rung: The rung.
-        ended: What the kernel raised: the winner in place, or the reason the release is gone.
+        ended: What the kernel raised: the winner in place, the reason the release is gone, or its
+            medium owned by the library (done, no closure).
         ctx: The run's context.
 
     Returns:
-        ``closed``.
+        ``closed``; ``done`` for a medium the library owns.
     """
+    if isinstance(ended, RungOwned):
+        log.info("tunnel.done_owned", tunnel_id=tunnel.id, rung=rung)
+        return _done(tunnel, ctx)
     if isinstance(ended, RungSuperseded):
         reason, winner = ClosureReason.SUPERSEDED, ended.winner
         log.info("tunnel.superseded", tunnel_id=tunnel.id, rung=rung, winner=winner)
@@ -642,11 +648,8 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
         try:
             with listening_for_complete_filing(partial(_keep_filed_folder, tunnel, ctx)):
                 moved = _run_kernel(kernel, tunnel, medium, destination)
-        except (RungSuperseded, RungVanished) as ended:  # before RungBlocked's: a vanished one is a refusal too
-            return _close(tunnel, rung, ended, ctx)
-        except RungOwned:  # its release gone, its medium filed by hand elsewhere: done, no closure
-            log.info("tunnel.done_owned", tunnel_id=tunnel.id, rung=rung)
-            return _done(tunnel, ctx)
+        except (RungSuperseded, RungVanished, RungOwned) as ended:  # before RungBlocked's: each is a refusal too
+            return _end(tunnel, rung, ended, ctx)
         except RungWaiting as waiting:
             tunnel.wait(ctx.now())
             ctx.tunnels.save(tunnel)

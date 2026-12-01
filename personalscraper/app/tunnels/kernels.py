@@ -363,7 +363,7 @@ class EngineKernels:
         try:
             row = store.wanted.get(tunnel.wanted_id)
             return row is not None and row_owned(store, ownership, row)
-        except Exception:  # noqa: BLE001 — fail-soft: a blind spot is no ownership
+        except Exception:  # fail-soft: a blind spot is no ownership
             log.warning("tunnel.ownership_unread", tunnel_id=tunnel.id, exc_info=True)
             return False
 
