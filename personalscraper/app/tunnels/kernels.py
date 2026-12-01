@@ -35,9 +35,10 @@ from typing import TYPE_CHECKING, Final, Protocol, cast
 
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
-from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, deferral_block, ratio_threshold
+from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, deferral_block, ratio_threshold
 from personalscraper.app.tunnels.model import (
     BlockReason,
+    ClosureReason,
     FiledRelease,
     FiledReleases,
     FilingPrecedence,
@@ -48,6 +49,7 @@ from personalscraper.app.tunnels.model import (
 )
 from personalscraper.app.tunnels.steps import RungSuperseded
 from personalscraper.core.sqlite import is_mounted
+from personalscraper.ingest.outcome import DeferralReason
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -63,7 +65,7 @@ if TYPE_CHECKING:
     from personalscraper.dispatch._types import DispatchResult
     from personalscraper.ingest.outcome import IngestOutcome
 
-__all__ = ["EngineKernels", "FilingRecords", "RungBlocked", "RungRefused", "open_engine_kernels"]
+__all__ = ["EngineKernels", "FilingRecords", "RungBlocked", "RungRefused", "RungVanished", "open_engine_kernels"]
 
 log = get_logger("app.tunnels.kernels")
 
@@ -246,6 +248,7 @@ class EngineKernels:
             raise self._client_unreachable(exc) from exc
         torrent = next((t for t in scoped(completed, scope) if t.hash == tunnel.info_hash), None)
         if torrent is None:
+            self._raise_removed(self.torrent_client, tunnel.info_hash)
             raise RungRefused(f"torrent {tunnel.info_hash} is not completed in the client")
         # The ratio floor is the torrent's tracker's own, else the global one (ruling O-15 A).
         tracker, threshold = ratio_threshold(
@@ -292,8 +295,30 @@ class EngineKernels:
             BlockReason.CLIENT_UNREACHABLE, {"client": self.config.torrent.active}, f"client unreachable: {error}"
         )
 
+    def _raise_removed(self, client: QBitClient | TransmissionClient, info_hash: str) -> None:
+        """Close on a torrent the client holds nowhere, whatever its category: it was removed.
+
+        Args:
+            client: The torrent client.
+            info_hash: The tunnel's torrent.
+
+        Raises:
+            RungVanished: ``torrent_removed``.
+            RungBlocked: The client does not answer (``client_unreachable``).
+        """
+        from personalscraper.api.torrent import TorrentUnreachableError  # noqa: PLC0415
+
+        try:
+            held = client.get_by_hashes({info_hash})
+        except TorrentUnreachableError as exc:
+            raise self._client_unreachable(exc) from exc
+        if not any(item.hash == info_hash for item in held):
+            raise RungVanished(
+                ClosureReason.TORRENT_REMOVED, f"torrent {info_hash} is not completed in the client: it was removed"
+            )
+
     def _raise_deferral(self, outcome: IngestOutcome, tracker: str | None) -> None:
-        """Raise the block an ingest deferral waits on, when it waits on a cause that can lift.
+        """Raise the block an ingest deferral waits on, or the closure of content gone for good.
 
         Args:
             outcome: The deferred outcome.
@@ -301,10 +326,14 @@ class EngineKernels:
 
         Raises:
             RungBlocked: The deferral's block (:func:`~personalscraper.app.tunnels.blocks.deferral_block`).
+            RungVanished: ``files_absent``: the content is missing from a volume still mounted, or from
+                the system disk.
         """
         block = deferral_block(outcome.reason, outcome.details, tracker=tracker, mounted=self.mounted)
         if block is not None:
             raise block
+        if outcome.reason == DeferralReason.CONTENT_MISSING:
+            raise RungVanished(ClosureReason.FILES_ABSENT, f"ingest deferred: {outcome.reason}, its volume present")
 
     def sort(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Sort the medium out of the ingest directory into its category.

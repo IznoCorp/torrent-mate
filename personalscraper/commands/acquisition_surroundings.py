@@ -20,7 +20,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
-    from personalscraper.acquire.reconcile import ReconcileSummary
+    from personalscraper.acquire.reconcile import ReconcileSummary, VanishedReleases
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.conf.models.api_config import TorrentScope
     from personalscraper.conf.models.config import Config
@@ -74,7 +74,12 @@ def build_acq_telegram_subscriber(
 
 
 def reconcile_before_run(
-    acquire: AcquireContext, event_bus: EventBus, console: Console, *, scope: TorrentScope | None
+    acquire: AcquireContext,
+    event_bus: EventBus,
+    console: Console,
+    *,
+    scope: TorrentScope | None,
+    vanished: VanishedReleases | None = None,
 ) -> ReconcileSummary:
     """Run the B.3 reconciliation pass ahead of a real grab run (fail-soft).
 
@@ -91,6 +96,9 @@ def reconcile_before_run(
         scope: What this instance owns in a shared client, or ``None`` (the whole
             client). Under a scope a stored hash held in another category is left
             out of the client view, so the sweep never settles it as ours.
+        vanished: The tunnels a vanished torrent closes, handed with
+            ``pipeline.tunnels.enabled`` (``VanishedTunnels.for_environment``);
+            ``None`` keeps today's sweep.
 
     Returns:
         The pass summary (zeroes when the store is unavailable or the sweep
@@ -129,7 +137,13 @@ def reconcile_before_run(
 
     try:
         summary = reconcile_wanted(
-            store, ownership, client_items, event_bus=event_bus, record_obligation=recorder, foreign=foreign
+            store,
+            ownership,
+            client_items,
+            event_bus=event_bus,
+            record_obligation=recorder,
+            foreign=foreign,
+            vanished=vanished,
         )
     except Exception as exc:  # noqa: BLE001 — reconciliation must never abort the grab
         grab_log.warning("cli.grab.reconcile_failed", error=str(exc))

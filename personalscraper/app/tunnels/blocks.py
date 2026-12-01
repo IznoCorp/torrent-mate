@@ -6,7 +6,9 @@ its own is a :class:`RungBlocked`: it carries its :class:`~personalscraper.app.t
 (``resumes`` auto) and the details BK1 asks the block to name, which the lift watch
 (:mod:`personalscraper.app.tunnels.lifts`) probes. Being a refusal still, it reads as one wherever a
 refusal is expected. The Plex rung raises one too for its ``plex_match``, a judgement lifted by hand: the
-reason says how its block ends.
+reason says how its block ends. A release that vanished before its ingest — its torrent gone from the
+client, or its files gone from a volume still there — is no cause to wait on: a :class:`RungVanished`,
+whose tunnel closes (DESIGN § 2.6, BK3).
 
 The helpers here map what the engine's steps report onto those blocks: an ingest deferral
 (:func:`deferral_block`), the ratio floor a torrent is deferred under (:func:`ratio_threshold`,
@@ -20,13 +22,13 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.app.tunnels.model import BlockDetails, BlockReason
+from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason
 from personalscraper.ingest.outcome import DeferralReason
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
 
-__all__ = ["RungBlocked", "RungRefused", "deferral_block", "ratio_threshold", "volume_of"]
+__all__ = ["RungBlocked", "RungRefused", "RungVanished", "deferral_block", "ratio_threshold", "volume_of"]
 
 #: Where macOS mounts every volume but the system disk.
 _VOLUMES: Final = "/Volumes"
@@ -57,6 +59,27 @@ class RungBlocked(RungRefused):
         super().__init__(message)
         self.reason = reason
         self.details = details
+
+
+class RungVanished(RungRefused):
+    """A rung found its release gone: the tunnel closes on that reason, nothing left to wait for.
+
+    Being a refusal still, it reads as one wherever a refusal is expected.
+
+    Attributes:
+        reason: ``torrent_removed`` (the torrent left the client) or ``files_absent`` (its files left a
+            volume still mounted).
+    """
+
+    def __init__(self, reason: ClosureReason, message: str) -> None:
+        """Hold the reason.
+
+        Args:
+            reason: Why the release is gone.
+            message: The refusal's message, as a refusal of the rung reads.
+        """
+        super().__init__(message)
+        self.reason = reason
 
 
 def ratio_threshold(
@@ -113,7 +136,7 @@ def deferral_block(
     - ``ratio_below_threshold`` → the same reason: the tracker, its threshold and the live ratio.
     - ``content_missing`` with the content's volume ABSENT → ``content_missing``: the path and the
       volume. The volume present (or the system disk) with the files gone is a vanished medium,
-      not a cause to wait on: no block here (P10 closes it).
+      not a cause to wait on: no block here (the ingest kernel closes its tunnel, ``files_absent``).
     - ``insufficient_space`` → the same reason: the content's size and the floor the staging keeps.
 
     Args:
