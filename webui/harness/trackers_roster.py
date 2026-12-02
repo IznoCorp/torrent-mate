@@ -176,7 +176,8 @@ async def torrents(page, journal):
                   [(row["hash"], row["tracker"]) for row in drawn]
                   == [(entry["infoHash"], entry["tracker"]) for entry in DOWNLOADS],
                   f"{len(drawn)} row(s) against {len(DOWNLOADS)} entries")
-    volumes = {tracker["name"]: tracker["downloadedBytes"] for tracker in TRACKERS}
+    # AN UNKNOWN ACCOUNT (`figures: null`) has no volume to divide by (K5-G6).
+    volumes = {tracker["name"]: tracker["figures"]["downloadedBytes"] for tracker in TRACKERS if tracker["figures"]}
     prefix = TORRENT_WORDS.get("deadline", "<no copy>").split("{{")[0].strip()
     for index, entry in enumerate(DOWNLOADS):
         row = drawn[index] if index < len(drawn) else {}
@@ -306,17 +307,19 @@ async def main():
         journal.check("one entry per tracker, in the answer's order",
                       [entry["name"] for entry in drawn] == [tracker["name"] for tracker in TRACKERS],
                       f"{[entry['name'] for entry in drawn]} against {[t['name'] for t in TRACKERS]}")
-        measured = [t["ratio"] for t in TRACKERS if t["ratio"] is not None]
+        # THE FIGURES THE TRACKER PUBLISHED: an UNKNOWN account (`figures: null`) has none (K5-G6).
+        measured = [t["figures"]["ratio"] for t in TRACKERS if t["figures"] and t["figures"]["ratio"] is not None]
         mean = french(sum(measured) / len(measured), 2) if measured else None
         by_name = {entry["name"]: entry for entry in drawn}
         for tracker in TRACKERS:
             entry = by_name.get(tracker["name"], {})
             ratio = entry.get("ratio") or ""
-            if tracker["ratio"] is None:
+            ratio_of = (tracker["figures"] or {}).get("ratio")
+            if ratio_of is None:
                 journal.check(f"{tracker['name']}: nothing measured, its ratio is said unknown, never a mean",
                               ratio == WORDS.get("ratioUnknown") and (mean is None or mean not in ratio), repr(ratio))
             else:
-                own = french(tracker["ratio"], 2)
+                own = french(ratio_of, 2)
                 journal.check(f"{tracker['name']}: its ratio is its own, {own}, never the mean {mean}",
                               own in ratio and (mean == own or mean not in ratio), repr(ratio))
             journal.check(f"{tracker['name']}: its ratio sits on its name's own line, inside its row",
@@ -326,11 +329,16 @@ async def main():
                 journal.check(f"{tracker['name']}: off, it says so under its name in place of its trend and volumes",
                               entry.get("trend") is None and entry.get("volumes") is None, repr(entry))
                 continue
+            if tracker["figures"] is None:
+                # UNKNOWN IS NOT A ZERO: no trend and no volumes are drawn for it (K5-G6).
+                journal.check(f"{tracker['name']}: unknown, it draws no trend and no volumes",
+                              entry.get("trend") is None and entry.get("volumes") is None, repr(entry))
+                continue
             word = WORDS.get("trends", {}).get(tracker["trend"], "<no word>")
             journal.check(f"{tracker['name']}: its trend is said in words, « {word} »",
                           word in (entry.get("trend") or ""), repr(entry.get("trend")))
-            down = french(tracker["downloadedBytes"] / GIGABYTE, 1)
-            up = french(tracker["uploadedBytes"] / GIGABYTE, 1)
+            down = french(tracker["figures"]["downloadedBytes"] / GIGABYTE, 1)
+            up = french(tracker["figures"]["uploadedBytes"] / GIGABYTE, 1)
             volumes = entry.get("volumes") or ""
             journal.check(f"{tracker['name']}: its volumes are its own, {down} Go down and {up} Go up",
                           down in volumes and up in volumes and volumes.index(down) < volumes.index(up),

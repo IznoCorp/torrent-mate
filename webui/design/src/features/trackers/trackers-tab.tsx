@@ -28,6 +28,7 @@ import {
 } from "../../ui/variants";
 import { written } from "../../lib/byte-size";
 import { dayOf } from "./format";
+import { ratioOf } from "../../lib/tracker-figures";
 import { legendOf, type Code } from "./torrent-card";
 import { rosterLine } from "./cross-seed-state";
 import { alertOf, useDownloads, useObligations, useSettingsCatalogue, useTrackers, type Alert, type Tracker } from "./queries";
@@ -141,6 +142,9 @@ function TrackerRow({ tracker, alert }: { tracker: Tracker; alert: Alert }): Rea
   const refusal = pendingEdits()?.refusal(identity);
   const control = useRights().holds("trackers.control");
   const marks = rosterMarks(tracker, alert);
+  // UNKNOWN IS SAID, never drawn as a zero (K5-G6): no figures, no ratio, no volumes, no trend.
+  const ratio = ratioOf(tracker);
+  const { figures, trend } = tracker;
   return (
     <li className={factRow({ withControl: true })} data-part="trackers/entry" data-tracker={tracker.name}
       data-enabled={String(tracker.enabled)}>
@@ -148,20 +152,20 @@ function TrackerRow({ tracker, alert }: { tracker: Tracker; alert: Alert }): Rea
       <button className={factRowBody({ withTarget: true })} data-part="trackers/body" data-tracker-open={tracker.name}>
         <span className={factName()} data-part="trackers/name">{tracker.name}</span>
         <span className={factValue()} data-part="trackers/ratio">
-          {tracker.ratio === null ? t("screens.trackers.ratioUnknown") : t("screens.trackers.ratio", { ratio: written(tracker.ratio, 2) })}
+          {ratio === null ? t("screens.trackers.ratioUnknown") : t("screens.trackers.ratio", { ratio: written(ratio, 2) })}
         </span>
-        {tracker.enabled ? (
-          <>
-            <span className={factDetail()} data-part="trackers/trend">
-              {t("screens.trackers.trend", { trend: t(`screens.trackers.trends.${tracker.trend}`) })}
-            </span>
-            <span className={factDetail()} data-part="trackers/volumes">
-              {t("screens.trackers.volumes", {
-                downloaded: written(tracker.downloadedBytes / GIGABYTE, 1),
-                uploaded: written(tracker.uploadedBytes / GIGABYTE, 1),
-              })}
-            </span>
-          </>
+        {tracker.enabled && trend !== null ? (
+          <span className={factDetail()} data-part="trackers/trend">
+            {t("screens.trackers.trend", { trend: t(`screens.trackers.trends.${trend}`) })}
+          </span>
+        ) : null}
+        {tracker.enabled && figures !== null ? (
+          <span className={factDetail()} data-part="trackers/volumes">
+            {t("screens.trackers.volumes", {
+              downloaded: written(figures.downloadedBytes / GIGABYTE, 1),
+              uploaded: written(figures.uploadedBytes / GIGABYTE, 1),
+            })}
+          </span>
         ) : null}
         {failureSentence(tracker) === null ? null : (
           <span className={factDetail()} data-part="trackers/failure">{failureSentence(tracker)}</span>

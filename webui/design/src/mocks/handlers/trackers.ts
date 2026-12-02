@@ -126,13 +126,21 @@ export function trackerRoutes(): MockRoute[] {
       const removed = [...leaving];
       held.downloads = held.downloads.filter((entry) => !leaving.has(entry.infoHash));
       const now = Math.floor(Date.now() / MILLISECONDS_PER_SECOND);
+      const releasedOn = new Set<string>();
       for (const obligation of held.obligations) {
         // RELEASED HERE: the in-app message says the torrent left by this gesture.
         if (leaving.has(obligation.infoHash) && obligation.releasedAt === null) {
           Object.assign(obligation, { releasedAt: now, releasedBy: "removedHere" });
+          // THE TRACKERS THAT HELD A RUNNING OBLIGATION the gesture closed, each once (K5-G2).
+          releasedOn.add(obligation.sourceTracker);
         }
       }
-      return { removed };
+      // THE LIBRARY GUARD (O-14), as the layer stands it in: an entry the dispatch already filed into the
+      // library (its obligation names where) leaves with its files kept, whatever `deleteFiles` asked.
+      const filed = new Set(held.obligations.filter((obligation) => obligation.dispatchedPath !== null)
+        .map((obligation) => obligation.infoHash));
+      const filesKept = field(request.body, "deleteFiles") === true ? removed.filter((hash) => filed.has(hash)) : [];
+      return { removed, releasedOn: [...releasedOn], filesKept };
     }),
   ];
 }
