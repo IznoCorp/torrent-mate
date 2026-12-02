@@ -350,7 +350,8 @@ def _record(
     """
     if obligation_id is not None:
         try:
-            store.seed.mark_released(obligation_id, now)
+            # The purge removes the torrent itself: the contract's « by any other way ».
+            store.seed.release(obligation_id, now, "goneFromClient")
         except Exception as exc:  # noqa: BLE001 — the delete happened; the sweep will release the row
             log.error("acquire.preprod_purge.release_failed", info_hash=item.hash, error=str(exc))
     if item.content_path is not None:
