@@ -23,7 +23,7 @@ import typer
 from personalscraper import cli_helpers
 from personalscraper.api.plex import PlexClient
 from personalscraper.app.accounts.system_notice import push_admins_boot_refused, tell_admins_boot_refused
-from personalscraper.app.composition import build_app_context, build_app_services
+from personalscraper.app.composition import attach_tracker_health, build_app_context, build_app_services
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
@@ -277,6 +277,8 @@ def supervise(ctx: typer.Context) -> None:
     # contacts it.
     tunnels_on = config.pipeline.tunnels.enabled
     app_context = build_app_context(config, settings, build_torrent_client=config.watch.enabled or tunnels_on)
+    # The watcher's cross-seed searches and the trackers' breakers are real calls: the tracker health hears them (K5).
+    attach_tracker_health(app_context.tracker_health, app_context.event_bus)
     services = build_app_services(config, settings, event_bus=app_context.event_bus)
     # The supervisor's events reach the stream like the watcher's did (fail-soft: Redis down never
     # blocks the boot). The workers' runs wire their own publisher.

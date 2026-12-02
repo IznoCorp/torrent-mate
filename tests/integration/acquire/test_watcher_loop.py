@@ -109,7 +109,7 @@ def _make_fake_app_context(
 
     Returns:
         A ``SimpleNamespace`` with ``torrent_client``, ``acquire``, and
-        ``provider_registry`` — the three attributes ``watch()`` accesses.
+        ``provider_registry``, ``event_bus`` and a ``None`` ``tracker_health`` — the attributes ``watch()`` accesses.
     """
     if completed is None:
         completed = []
@@ -130,6 +130,8 @@ def _make_fake_app_context(
         torrent_client=torrent_client,
         acquire=acquire,
         provider_registry=provider_registry,
+        event_bus=MagicMock(),  # K5: ``watch()`` attaches the context's tracker health to its bus
+        tracker_health=None,
     )
 
 

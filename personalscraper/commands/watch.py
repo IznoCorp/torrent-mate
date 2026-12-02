@@ -42,7 +42,7 @@ from personalscraper.acquire.watcher import (
 )
 from personalscraper.api.torrent._base import in_sandbox, scoped, scoped_hashes, triage_skip_reason
 from personalscraper.api.torrent._errors import TORRENT_LISTING_ERRORS
-from personalscraper.app.composition import build_app_context
+from personalscraper.app.composition import attach_tracker_health, build_app_context
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.i18n import t
@@ -702,6 +702,8 @@ def watch(ctx: typer.Context) -> None:
     # Build the AppContext once for daemon lifetime — torrent client, provider
     # registry, and acquire store are shared across every poll cycle.
     app_context = build_app_context(config, settings, build_torrent_client=True)
+    # The watcher's cross-seed searches and the trackers' breakers are real calls: the tracker health hears them (K5).
+    attach_tracker_health(app_context.tracker_health, app_context.event_bus)
 
     # Redis event publisher for the watcher's own bus events (fail-soft —
     # Redis down must never block the daemon boot).  Pipeline runs spawned
