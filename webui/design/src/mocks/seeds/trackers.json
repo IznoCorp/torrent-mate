@@ -90,14 +90,8 @@
   },
   {
     "name": "digitalcore.club",
-    "figures": {
-      "ratio": 0.91,
-      "ratioInfinite": false,
-      "downloadedBytes": 5368709120,
-      "uploadedBytes": 4885525299,
-      "observedAt": 1790860800
-    },
-    "trend": "down",
+    "figures": null,
+    "trend": null,
     "alertThreshold": null,
     "enabled": false,
     "disabled": {
