@@ -1017,7 +1017,9 @@ def _learn_kind(tunnel: Tunnel, carried: set[tuple[int, int]]) -> None:
 
 
 def _carried_by(medium: Path) -> tuple[tuple[int, int], ...]:
-    """Read the episodes a medium carries from the names of its files, as the dispatch reads them.
+    """Read the episodes a medium carries from the names of its files, by the ``SxxExx`` marker the filing reads.
+
+    The bare ``NxM`` fallback is left out: at the sort the medium may be a film, whose ``1920x1080`` is no episode.
 
     Args:
         medium: The medium: a release folder, or a lone file.
@@ -1031,7 +1033,7 @@ def _carried_by(medium: Path) -> tuple[tuple[int, int], ...]:
         names = [medium.name] if medium.is_file() else [path.name for path in medium.rglob("*") if path.is_file()]
     except OSError:
         return ()
-    return tuple(sorted({key for name in names for key in covered_episodes(name)}))
+    return tuple(sorted({key for name in names for key in covered_episodes(name, marked_only=True)}))
 
 
 def _media_key(media_type: str, folder: Path) -> str | None:
