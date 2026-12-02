@@ -42,6 +42,12 @@ PROVIDER_CREDS: dict[str, list[str]] = {
     # leftovers from a decommissioned login-style tracker and are deliberately
     # not wired.
     "tr4ker": ["TR4KER_API_KEY"],
+    # Draupnirr has ONE secret: the API key IS the personal announce key (the
+    # site's profile page shows a single value), sent as the Torznab ``apikey=``
+    # query param. No separate passkey exists, hence no optional secret. A
+    # tracker without this key never activates, so shipping the client changes
+    # nothing until the operator writes the key and sets ``enabled: true``.
+    "draupnirr": ["DRAUPNIRR_API_KEY"],
     "telegram": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
     "healthchecks": ["HEALTHCHECK_URL"],
 }
