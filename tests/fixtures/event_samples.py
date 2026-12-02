@@ -484,6 +484,8 @@ from personalscraper.acquire.events import (  # noqa: E402
     CrossSeedRejected,
     DownloadCompleted,
     DownloadProgressed,
+    DownloadRate,
+    DownloadRates,
     DownloadStarted,
     FilmAcquired,
     GrabFailed,
@@ -610,6 +612,17 @@ def make_seed_obligation_satisfied() -> SeedObligationSatisfied:
     return SeedObligationSatisfied(
         info_hash="b" * 40,
         source_tracker="c411",
+    )
+
+
+@register_factory(DownloadRates)
+def make_download_rates() -> DownloadRates:
+    """Realistic DownloadRates factory — one downloading torrent, one seeding."""
+    return DownloadRates(
+        entries=(
+            DownloadRate(info_hash="a" * 40, download_rate=2_500_000, upload_rate=120_000),
+            DownloadRate(info_hash="b" * 40, download_rate=0, upload_rate=800_000),
+        )
     )
 
 

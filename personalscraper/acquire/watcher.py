@@ -15,6 +15,7 @@ import dataclasses
 import enum
 from dataclasses import dataclass, field
 
+from personalscraper.acquire.events import DownloadRate
 from personalscraper.conf.models.watch_seed import WatchConfig
 
 
@@ -90,6 +91,9 @@ class WatcherInput:
             branch 3. A paused or errored torrent is deliberately NOT counted:
             it will never finish on its own, so counting it would hold the
             pipeline for ever.
+        download_rates: The torrents moving bytes this cycle (a non-zero download or upload
+            rate), read off the listings the poll already made. The decision engine ignores it:
+            the supervisor publishes it as one ``DownloadRates`` event (K5 E10).
     """
 
     completed_hashes: frozenset[str]
@@ -100,6 +104,7 @@ class WatcherInput:
     now: float
     deferred_hashes: frozenset[str] = frozenset()
     downloading_count: int = 0
+    download_rates: tuple[DownloadRate, ...] = ()
 
 
 @dataclass

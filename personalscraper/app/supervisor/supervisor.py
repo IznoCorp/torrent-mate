@@ -35,7 +35,8 @@ One loop, two cadences (:meth:`Supervisor.run`):
   for, its completion and safety-net runs never asked (a manual poke still is, and is swept); and a
   pipeline run asked (``runPipeline``, CLI ``run``) is answered at the next admission tick by one
   arrival sweep, settled at once, never a batch run (O-7 A) — a dry run stays the batch's preview,
-  which moves nothing.
+  which moves nothing. The cycle's poll also leaves one batched ``DownloadRates`` event (K5 E10) when
+  torrents are moving bytes, built from the listings it already made.
 - **The lifts**, on the watcher's cadence while ``pipeline.tunnels.enabled`` (:meth:`Supervisor.tick_lifts`):
   the lift watch probes each external cause blocking a tunnel once, and resumes the tunnels the
   lifted ones held (K4b P9) — the lease kept meanwhile, as for the watcher.
@@ -58,6 +59,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
+from personalscraper.acquire.events import DownloadRates
 from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherService, WatcherState
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.events import RunAdmitted, RunQueued, RunSettled
@@ -565,6 +567,9 @@ class Supervisor:
     def _watch_cycle(self, watcher: WatcherHalf, *, batch: bool = True) -> None:
         """Poll, decide, publish, and act on the decision; a FIRE_RUN not taken leaves the state as it was.
 
+        The poll's moving torrents leave first, as one ``DownloadRates`` event (K5 E10, DESIGN O-16 A):
+        read from the listings the poll made, they cost the client no call.
+
         Args:
             watcher: The watcher half.
             batch: Whether the cycle triggers the batch; ``False`` (tunnels on) asks no completion or
@@ -578,6 +583,9 @@ class Supervisor:
         polled = watcher.poll()
         if polled is None:
             return
+        if polled.download_rates:
+            # E10: what the poll already read, in one batched event; a poll that saw nothing moving is silent.
+            self._bus.emit(DownloadRates(entries=polled.download_rates))
         view = self._runs.queue_view()
         busy = view.running is not None or bool(view.queued)
         inp = dataclasses.replace(polled, pipeline_lock_held=busy)
