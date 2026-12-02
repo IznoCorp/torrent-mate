@@ -544,6 +544,27 @@ class DownloadCompleted(Event):
     kind: str
 
 
+@dataclass(frozen=True, kw_only=True)
+class TorrentRemoved(Event):
+    """A torrent left the download client, so its row leaves the live views (K5 E6).
+
+    Emitted by ``DownloadRemoval`` for each entry it removes (``by = "removedHere"``) and by the
+    reconcile pass that sees a hash gone from the client (``by = "goneFromClient"``). It says nothing
+    of the seed obligation: the removal releases it itself, the sweep releases it after its
+    confirmation delay.
+
+    Attributes:
+        info_hash: Torrent info-hash (hex string).
+        tracker: The configured tracker the entry ran on, or ``None`` when none is known.
+        by: Who ended it, ``"removedHere"`` (an application gesture) or ``"goneFromClient"``
+            (an outside removal, seen by a poll).
+    """
+
+    info_hash: str
+    tracker: str | None
+    by: str
+
+
 __all__ = [
     "CrossSeedInjected",
     "CrossSeedRejected",
@@ -563,6 +584,7 @@ __all__ = [
     "SeedObligationSatisfied",
     "SeriesFollowed",
     "SeriesUnfollowed",
+    "TorrentRemoved",
     "TrackerAuthFailed",
     "WantedAbandoned",
     "WantedEnqueued",

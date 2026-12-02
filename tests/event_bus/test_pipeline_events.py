@@ -153,7 +153,8 @@ def test_event_registry_has_all_v1_events() -> None:
     ``PlexSessionOpened`` — a Plex sign-in opened a new session (→ 56).
     The ``k4b-events`` feature adds the seven tunnel events (``TunnelQueued``, ``TunnelAdmitted``,
     ``TunnelProgressed``, ``TunnelBlocked``, ``TunnelResumed``, ``TunnelClosed``, ``TunnelDone``) and
-    ``PipelineStateChanged`` — E4 (→ 64).
+    ``PipelineStateChanged`` — E4 (→ 64). The ``k5-download-removal`` feature adds
+    ``TorrentRemoved`` — a torrent left the download client, E6 (→ 65).
     The literal count guards against silent
     additions that bypass the documented event catalog in
     ``docs/production/event-bus.md``.
@@ -163,8 +164,8 @@ def test_event_registry_has_all_v1_events() -> None:
     import personalscraper.app.tunnels.events  # registers the tunnel events and PipelineStateChanged
     import personalscraper.events  # noqa: F401 — eager-import side effect
 
-    assert len(_EVENT_CLASS_REGISTRY) == 64, (
-        f"Expected 64 events (56 existing + the seven tunnel events + PipelineStateChanged), "
+    assert len(_EVENT_CLASS_REGISTRY) == 65, (
+        f"Expected 65 events (64 existing + TorrentRemoved), "
         f"found {len(_EVENT_CLASS_REGISTRY)}: {sorted(_EVENT_CLASS_REGISTRY)}"
     )
 

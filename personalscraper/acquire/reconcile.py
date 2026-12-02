@@ -76,7 +76,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire._provenance_store import LANDED_JOURNEY_STATUSES
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
-from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed, DownloadStarted
+from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed, DownloadStarted, TorrentRemoved
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -94,6 +94,9 @@ log = get_logger("acquire.reconcile")
 # single pass emits at most ONE Progressed (a 0 → 0.60 jump emits 50, never
 # 25 then 50).
 _PROGRESS_THRESHOLDS: tuple[int, ...] = (75, 50, 25)
+
+# What _resolve_provider answers when no obligation names the tracker.
+_UNKNOWN_PROVIDER = "unknown"
 
 
 def _list_open_rows(store: AcquireStore) -> list[WantedItem]:
@@ -288,8 +291,8 @@ def _resolve_provider(store: AcquireStore, row_hash: str) -> str:
         obligation = store.seed.find_active_by_hash(row_hash)
     except Exception as exc:  # noqa: BLE001 — fail-soft: advisory read
         log.warning("acquire.reconcile.provider_lookup_failed", info_hash=row_hash, error=str(exc))
-        return "unknown"
-    return obligation.source_tracker if obligation is not None else "unknown"
+        return _UNKNOWN_PROVIDER
+    return obligation.source_tracker if obligation is not None else _UNKNOWN_PROVIDER
 
 
 def _emit_for_row(
@@ -660,6 +663,8 @@ def reconcile_wanted(
     # an ``enqueued_at``, so their cadence stays comparable row to row.
     now = int(time.time())
     closed_movie_followed_ids: list[int] = []
+    # The hashes this pass already announced gone: a season pack's rows share one hash.
+    announced_gone: set[str] = set()
     # EVERY open status (OPEN_WANTED_STATUSES), because ownership — the file is
     # ON DISK — outranks whatever the queue thinks, whichever state the row is in:
     #
@@ -773,6 +778,19 @@ def reconcile_wanted(
             continue
 
         if client_hashes is not None and row_hash not in client_hashes:
+            # E6: the poll that sees the torrent gone says so, once per hash (a season pack's rows share
+            # one). Not for a 'searching' row: its hash is an intent whose add may never have reached the
+            # client, so nothing left it. The obligation is released by the sweep, after its confirmation.
+            if row.status != "searching" and row_hash not in announced_gone:
+                announced_gone.add(row_hash)
+                provider = _resolve_provider(store, row_hash)
+                event_bus.emit(
+                    TorrentRemoved(
+                        info_hash=row_hash,
+                        tracker=None if provider == _UNKNOWN_PROVIDER else provider,
+                        by="goneFromClient",
+                    )
+                )
             if vanished is not None:
                 # O-5 A: the tunnel closes first, then the release is tried and another one sought.
                 carried = _ask_tunnels(vanished, row, row_hash, owned=False)
