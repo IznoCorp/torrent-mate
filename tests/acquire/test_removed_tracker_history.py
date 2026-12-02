@@ -224,7 +224,7 @@ def test_unmet_historical_obligation_still_vetoes_deletion(
         _historical_obligation(str(guarded), tracker=removed, min_seed_time_s=999_999, added_at=int(time.time()))
     )
 
-    authority = build_delete_authority(store=store, torrent_client=None, economy={})
+    authority = build_delete_authority(store=store, torrent_client=None, economy={}, event_bus=EventBus())
     decision = authority.may_delete(guarded)
 
     assert decision is not ALLOW
@@ -242,7 +242,7 @@ def test_served_historical_obligation_allows_deletion(
         _historical_obligation(str(guarded), tracker=removed, min_seed_time_s=60, added_at=int(time.time()) - 3_600),
     )
 
-    authority = build_delete_authority(store=store, torrent_client=None, economy={})
+    authority = build_delete_authority(store=store, torrent_client=None, economy={}, event_bus=EventBus())
 
     assert authority.may_delete(guarded) is ALLOW
 
@@ -261,7 +261,9 @@ def test_record_dispatch_degrades_to_a_logged_miss(
     client.get_completed.return_value = [item]
     client.is_seeding.return_value = True
 
-    authority = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _LIVE_ECONOMY})
+    authority = DeleteAuthority(
+        store=store, torrent_client=client, economy={"c411": _LIVE_ECONOMY}, event_bus=EventBus()
+    )
     authority.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     # No obligation written (the tag resolves to no configured economy), and the

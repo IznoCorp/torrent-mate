@@ -143,9 +143,10 @@ class TestAcquireContextClose:
         store handle.  close() must not call any method on it.
         """
         from personalscraper.acquire.delete_authority import DeleteAuthority
+        from personalscraper.core.event_bus import EventBus
 
         store = MagicMock()
-        delete_auth = DeleteAuthority(store=store)
+        delete_auth = DeleteAuthority(store=store, event_bus=EventBus())
         ctx = self._make_ctx(store=store)
         # Use object.__setattr__ to inject on frozen dataclass (test-only).
         object.__setattr__(ctx, "delete_authority", delete_auth)

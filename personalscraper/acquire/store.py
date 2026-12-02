@@ -1011,8 +1011,8 @@ class _SeedSubStore:
                 INSERT INTO seed_obligation
                   (info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   satisfied_at, breached_at, released_at, cross_seed_of)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     obligation.info_hash,
@@ -1024,6 +1024,7 @@ class _SeedSubStore:
                     obligation.satisfied_at,
                     obligation.breached_at,
                     obligation.released_at,
+                    obligation.cross_seed_of,
                 ),
             )
             row_id = cur.lastrowid
@@ -1339,16 +1340,7 @@ class _SeedSubStore:
     def mark_breached_under(self, path: Path, breached_at: int) -> int:
         """Set ``breached_at`` on every active obligation under *path*.
 
-        Marks the breach (DESIGN §7.3) for all still-active obligations whose
-        ``dispatched_path`` is either exactly *path* OR a descendant of *path*
-        (boundary-safe LIKE with ESCAPE, mirroring :meth:`find_active_under` so
-        ``D/child`` is matched but ``D-other`` / ``Dx`` are not). Only rows
-        where ``released_at IS NULL`` are touched, and only those not already
-        breached (``breached_at IS NULL``), so a re-run is idempotent.
-
-        This avoids the id-juggling the deletion-time caller would otherwise
-        need: :meth:`find_active_under` returns value objects WITHOUT the row
-        id, so a path-scoped UPDATE is the natural breach primitive.
+        Counts what :meth:`mark_breached_rows_under` marks.
 
         Args:
             path: Absolute path whose active obligations should be breached.
@@ -1357,6 +1349,32 @@ class _SeedSubStore:
         Returns:
             The number of obligation rows updated.
         """
+        return len(self.mark_breached_rows_under(path, breached_at))
+
+    def mark_breached_rows_under(self, path: Path, breached_at: int) -> list[SeedObligation]:
+        """Set ``breached_at`` on every active obligation under *path*, and return the rows marked.
+
+        Marks the breach (DESIGN §7.3) for all still-active obligations whose
+        ``dispatched_path`` is either exactly *path* OR a descendant of *path*
+        (boundary-safe LIKE with ESCAPE, mirroring :meth:`find_active_under` so
+        ``D/child`` is matched but ``D-other`` / ``Dx`` are not). Only rows
+        where ``released_at IS NULL`` are touched, and only those not already
+        breached (``breached_at IS NULL``), so a re-run is idempotent and marks,
+        so returns, nothing.
+
+        This avoids the id-juggling the deletion-time caller would otherwise
+        need: :meth:`find_active_under` returns value objects WITHOUT the row
+        id, so a path-scoped UPDATE is the natural breach primitive. The rows
+        come back from the same statement (``RETURNING``), so what is returned
+        is exactly what this call marked, never a row another writer marked.
+
+        Args:
+            path: Absolute path whose active obligations should be breached.
+            breached_at: Unix epoch seconds to stamp on ``breached_at``.
+
+        Returns:
+            The obligations this call marked, as they stand once marked.
+        """
         path_str = str(path)
         # Escape LIKE wildcards in the path prefix so that literal % and _
         # characters in the path string don't act as patterns (same scheme as
@@ -1364,19 +1382,22 @@ class _SeedSubStore:
         escaped = path_str.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         like_pattern = escaped + "/%"
 
+        self._conn.row_factory = sqlite3.Row
         with _write_tx(self._conn):
-            cur = self._conn.execute(
+            rows = self._conn.execute(
                 """
                 UPDATE seed_obligation
                 SET breached_at = ?
                 WHERE (dispatched_path = ? OR dispatched_path LIKE ? ESCAPE '\\')
                   AND released_at IS NULL
                   AND breached_at IS NULL
+                RETURNING id, info_hash, source_tracker, dispatched_path,
+                          min_seed_time_s, min_ratio, added_at,
+                          satisfied_at, breached_at, released_at, absent_since
                 """,
                 (breached_at, path_str, like_pattern),
-            )
-            count = cur.rowcount
-        return count if count is not None else 0
+            ).fetchall()
+        return [_row_to_seed(row) for row in rows]
 
 
 class _RatioSubStore:

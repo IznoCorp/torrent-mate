@@ -375,7 +375,7 @@ def test_a_confirmed_release_lets_the_delete_authority_allow_the_path(
     import time
 
     _add(store, path=str(media / "movie.mkv"), added_at=int(time.time()))
-    authority = DeleteAuthority(store=store)
+    authority = DeleteAuthority(store=store, event_bus=EventBus())
 
     assert authority.may_delete(media) is not ALLOW
 

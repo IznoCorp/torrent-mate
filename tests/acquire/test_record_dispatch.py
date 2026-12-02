@@ -30,6 +30,7 @@ from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from tests.fixtures.torrent_scope import SCOPE
 
@@ -162,7 +163,7 @@ def test_record_dispatch_hit_writes_obligation(
     )
     client = _client([item], is_seeding=True)
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     rows = _read_rows(tmp_path / "acquire.db")
@@ -196,7 +197,7 @@ def test_record_dispatch_stamps_dispatch_run_uid(store: ConcreteAcquireStore, tm
 
     item = _torrent_item(name="MyShow.S01E01.mkv", size_bytes=2048, tags=["c411"], info_hash="abc123def456")
     client = _client([item], is_seeding=True)
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
 
     run_uid = uuid4().hex
     token = current_pipeline_run_uid.set(run_uid)  # as Pipeline.run() binds it
@@ -225,7 +226,7 @@ def test_record_dispatch_hit_calls_is_seeding_with_item(store: ConcreteAcquireSt
     item = _torrent_item(name="Film.mkv", size_bytes=512, tags=["c411"])
     client = _client([item], is_seeding=True)
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     client.is_seeding.assert_called_once_with(item)
@@ -248,7 +249,7 @@ def test_record_dispatch_miss_not_seeding(
     item = _torrent_item(name="Film.mkv", size_bytes=512, tags=["c411"])
     client = _client([item], is_seeding=False)
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     assert _read_rows(tmp_path / "acquire.db") == []
@@ -269,7 +270,7 @@ def test_record_dispatch_miss_no_match(
     other = _torrent_item(name="OtherFilm.mkv", size_bytes=999, tags=["c411"])
     client = _client([other], is_seeding=True)
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     assert _read_rows(tmp_path / "acquire.db") == []
@@ -286,7 +287,7 @@ def test_record_dispatch_miss_size_mismatch(store: ConcreteAcquireStore, tmp_pat
     item = _torrent_item(name="Film.mkv", size_bytes=4096, tags=["c411"])  # wrong size
     client = _client([item], is_seeding=True)
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     assert _read_rows(tmp_path / "acquire.db") == []
@@ -305,7 +306,7 @@ def test_record_dispatch_miss_ambiguous(
     b = _torrent_item(name="Dup.mkv", size_bytes=1000, tags=["c411"], info_hash="bbbb")
     client = _client([a, b], is_seeding=True)
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     assert _read_rows(tmp_path / "acquire.db") == []
@@ -330,7 +331,7 @@ def test_record_dispatch_miss_tracker_unresolved(
     item = _torrent_item(name="Film.mkv", size_bytes=512, tags=["manual", "hd"])
     client = _client([item], is_seeding=True)
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     assert _read_rows(tmp_path / "acquire.db") == []
@@ -349,7 +350,7 @@ def test_record_dispatch_miss_no_economy_configured(
     item = _torrent_item(name="Film.mkv", size_bytes=512, tags=["c411"])
     client = _client([item], is_seeding=True)
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy=None)
+    auth = DeleteAuthority(store=store, torrent_client=client, economy=None, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     assert _read_rows(tmp_path / "acquire.db") == []
@@ -373,7 +374,7 @@ def test_record_dispatch_fail_soft_on_client_error(
     client = MagicMock()
     client.get_completed.side_effect = RuntimeError("client unreachable")
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     # Must NOT raise.
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
@@ -387,7 +388,7 @@ def test_record_dispatch_no_client_is_noop(store: ConcreteAcquireStore, tmp_path
     staging.write_bytes(b"x" * 512)
     dest = tmp_path / "library" / "Film.mkv"
 
-    auth = DeleteAuthority(store=store, torrent_client=None, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=None, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     assert _read_rows(tmp_path / "acquire.db") == []
@@ -401,7 +402,7 @@ def test_record_dispatch_no_store_is_noop(tmp_path: Path) -> None:
     dest = tmp_path / "library" / "Film.mkv"
 
     client = _client([_torrent_item(name="Film.mkv", size_bytes=512, tags=["c411"])])
-    auth = DeleteAuthority(store=None, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=None, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     client.get_completed.assert_not_called()
@@ -415,7 +416,7 @@ def test_record_dispatch_stat_error_on_missing_file(store: ConcreteAcquireStore,
     item = _torrent_item(name="ghost.mkv", size_bytes=512, tags=["c411"])
     client = _client([item], is_seeding=True)
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     assert _read_rows(tmp_path / "acquire.db") == []
@@ -440,7 +441,7 @@ def test_mark_breach_stamps_descendant_obligation(store: ConcreteAcquireStore, t
     )
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     auth.mark_breach(dest_dir)
 
     found = store.seed.find_by_dispatched_path(child)
@@ -450,13 +451,13 @@ def test_mark_breach_stamps_descendant_obligation(store: ConcreteAcquireStore, t
 
 def test_mark_breach_no_store_is_noop(tmp_path: Path) -> None:
     """mark_breach on a no-store authority is a silent no-op (never raises)."""
-    auth = build_delete_authority(store=None)
+    auth = build_delete_authority(store=None, event_bus=EventBus())
     auth.mark_breach(tmp_path / "D")
 
 
 def test_mark_breach_fail_soft_on_store_error(store: ConcreteAcquireStore, tmp_path: Path) -> None:
     """mark_breach swallows store write errors (fail-soft)."""
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     from unittest.mock import patch
 
     with patch.object(store.seed, "mark_breached_under", side_effect=RuntimeError("db locked")):
@@ -520,7 +521,7 @@ def test_record_dispatch_hit_directory_recursive_size(
     )
     client = _client([item], is_seeding=True)
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging_dir, dispatched_dest=dest)
 
     rows = _read_rows(tmp_path / "acquire.db")
@@ -547,7 +548,7 @@ def test_record_dispatch_directory_size_mismatch_miss(
     item = _torrent_item(name="MyShow.S02", size_bytes=total + 5000, tags=["c411"])  # wrong total
     client = _client([item], is_seeding=True)
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging_dir, dispatched_dest=dest)
 
     assert _read_rows(tmp_path / "acquire.db") == []
@@ -579,7 +580,7 @@ def test_record_dispatch_fail_soft_on_is_seeding_error(
     client.get_completed.return_value = [item]
     client.is_seeding.side_effect = RuntimeError("connection reset")
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     # Must NOT raise.
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
@@ -607,7 +608,7 @@ def test_record_dispatch_fail_soft_on_store_write_error(
     item = _torrent_item(name="Film.mkv", size_bytes=512, tags=["c411"])
     client = _client([item], is_seeding=True)
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
 
     with patch.object(store.seed, "add", side_effect=RuntimeError("db locked")):
         # Must NOT raise.
@@ -654,7 +655,7 @@ def test_record_dispatch_never_closes_wanted_row(store: ConcreteAcquireStore, tm
     item = _torrent_item(name="Silo.S03E01.mkv", size_bytes=2048, tags=["c411"], info_hash="abc123def456")
     client = _client([item], is_seeding=True)
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     events = auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     assert events == []  # the recorder announces nothing itself
@@ -685,7 +686,7 @@ def test_record_dispatch_no_correlation_leaves_wanted_untouched(store: ConcreteA
     dest = tmp_path / "library" / "Silo.S03E02.mkv"
 
     client = _client([], is_seeding=True)
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     row = store.wanted.get(wanted_id)
@@ -727,7 +728,7 @@ def test_record_dispatch_hit_backfills_grab_time_obligation(store: ConcreteAcqui
     item = _torrent_item(name="MyShow.S01E01.mkv", size_bytes=2048, tags=["c411"], info_hash="abc123def456")
     client = _client([item], is_seeding=True)
 
-    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY})
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=EventBus())
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     rows = store._conn.execute("SELECT info_hash, dispatched_path FROM seed_obligation").fetchall()
@@ -746,7 +747,7 @@ def test_record_dispatch_updates_provenance(store: ConcreteAcquireStore, tmp_pat
     store.provenance.upsert_grab("hh", followed_id=None, media_ref=MediaRef(tmdb_id=27205), kind="movie", grabbed_at=1)
     store.provenance.set_ingest("hh", ingest_path=str(staging), ingested_at=2)
 
-    auth = DeleteAuthority(store=store, torrent_client=None, economy={})
+    auth = DeleteAuthority(store=store, torrent_client=None, economy={}, event_bus=EventBus())
     dest = Path("/Volumes/Disk/films/Inception (2010)")
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
@@ -781,6 +782,7 @@ def _correlate_over_shared_client(store: ConcreteAcquireStore, tmp_path: Path, *
         torrent_client=_client([foreign]),
         economy={"c411": _C411_ECONOMY},
         **({"scope": SCOPE} if scoped else {}),
+        event_bus=EventBus(),
     )
     authority.record_dispatch(staging_source=source, dispatched_dest=tmp_path / "dest")
     return len(_read_rows(tmp_path / "acquire.db"))
