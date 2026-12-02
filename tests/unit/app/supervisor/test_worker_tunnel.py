@@ -73,12 +73,13 @@ class _Publisher:
         self.buses: list[EventBus] = []
         self.closed = 0
 
-    def build(self, bus: EventBus, web: WebConfig) -> _Publisher:
+    def build(self, bus: EventBus, web: WebConfig, *, origin: str) -> _Publisher:
         """Build one over *bus*, as ``build_redis_publisher`` does.
 
         Args:
             bus: The bus it publishes.
             web: The stream's configuration.
+            origin: The publishing process's name.
 
         Returns:
             Itself, to be closed.
@@ -354,9 +355,9 @@ def test_the_tunnel_moves_go_out_on_the_streamed_bus(
     def passing(tunnel: Tunnel, medium: Path | None) -> Path | None:
         return None
 
-    def listen(bus: EventBus, web: WebConfig) -> _Publisher:
+    def listen(bus: EventBus, web: WebConfig, *, origin: str) -> _Publisher:
         bus.subscribe(Event, seen.append)
-        return publisher.build(bus, web)
+        return publisher.build(bus, web, origin=origin)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("personalscraper.subscribers.redis_stream.build_redis_publisher", listen)

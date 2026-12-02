@@ -215,7 +215,7 @@ def _build_subscribers(
     # suppress Rich / Telegram output.
     # Redis event publisher (gate on web.enabled, fail-soft — Redis down
     # must never block the pipeline boot).
-    subs.redis_publisher = build_redis_publisher(event_bus, config.web)
+    subs.redis_publisher = build_redis_publisher(event_bus, config.web, origin="pipeline")
     # Plex refresh trigger (plex-refresh D3), through the single owner
     # shared with the standalone ``personalscraper dispatch`` command so
     # both dispatch entry points behave identically. The token is the

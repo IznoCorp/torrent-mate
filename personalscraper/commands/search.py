@@ -102,7 +102,7 @@ def search(
         cli_run_row(config, "search") as run_rec,
         per_step_boundary(config, settings, build_torrent_client=False) as app_context,
     ):
-        redis_publisher = build_redis_publisher(app_context.event_bus, config.web)
+        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
         try:
             acquire = app_context.acquire
             if acquire is None:

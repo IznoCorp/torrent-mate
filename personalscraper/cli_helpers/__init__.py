@@ -81,7 +81,7 @@ def per_step_boundary(
     # fail-soft warnings would pollute it when Redis is absent). The builder
     # is gated on ``web.enabled`` and fail-soft — Redis down never blocks a
     # step command.
-    redis_publisher = build_redis_publisher(app_context.event_bus, config.web) if stream_events else None
+    redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli") if stream_events else None
     try:
         yield app_context
     finally:

@@ -165,7 +165,7 @@ def supervise(ctx: typer.Context) -> None:
     # blocks the boot). The workers' runs wire their own publisher.
     redis_publisher = None
     try:
-        redis_publisher = build_redis_publisher(app_context.event_bus, config.web)
+        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="supervisor")
     except Exception:  # visibility only
         log.warning("redis_publisher_init_failed", exc_info=True)
 

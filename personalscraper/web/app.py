@@ -161,7 +161,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 except (KeyError, ValueError, TypeError):
                     continue
                 try:
-                    projection.apply(msg["type"], msg["data"])
+                    projection.apply(msg["type"], msg["data"], origin=msg["origin"])
                 except Exception:  # noqa: BLE001 — per-entry fail-soft
                     logger.warning(
                         "projection_warmup_entry_failed",

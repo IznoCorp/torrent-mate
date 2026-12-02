@@ -20,6 +20,7 @@ from datetime import datetime
 from typing import Any
 
 from personalscraper.logger import get_logger
+from personalscraper.subscribers.redis_stream import UNKNOWN_ORIGIN
 
 logger = get_logger(__name__)
 
@@ -62,31 +63,40 @@ class RegistryHealthProjection:
     the boot warm-up replay can never overwrite a fresher live event with stale
     state (the warm-up-vs-relay race).
 
+    Each process that publishes on the stream (worker, web…) runs its own breaker for a
+    provider, so breaker state is kept per ``(provider, origin)`` and a provider reads ``open``
+    when any origin's breaker is open, else ``half_open`` when any is, else ``closed``: one
+    process's recovery never hides another's trip.
+
     Attributes:
         _providers: Internal ``{provider_name: {circuit_state, …}}`` dict.
-        _last_event_ts: Newest event epoch applied per provider (ordering guard).
+        _breakers: ``{provider_name: {origin: (circuit_state, failure_count)}}``, the per-process
+            breaker states ``_providers`` aggregates.
+        _last_event_ts: Newest event epoch applied per ``(provider, origin)`` (ordering guard).
     """
 
     def __init__(self) -> None:
         """Initialize an empty projection."""
         self._providers: dict[str, dict[str, Any]] = {}
-        self._last_event_ts: dict[str, float] = {}
+        self._breakers: dict[str, dict[str, tuple[str, int]]] = {}
+        self._last_event_ts: dict[tuple[str, str], float] = {}
 
     # -- Reducer ---------------------------------------------------------------
 
-    def apply(self, event_type: str, data: dict[str, Any]) -> None:
+    def apply(self, event_type: str, data: dict[str, Any], origin: str = UNKNOWN_ORIGIN) -> None:
         """Reduce a single event into the projection, in event-time order.
 
         The provider key is ``data["breaker"]`` for ``CircuitBreaker*`` events
         and ``data["provider"]`` for ``ProviderCallCompleted``.  An event whose
-        ``timestamp`` predates the newest one already applied for that provider
-        is dropped (ordering guard).  Timestamps are stamped from the *event's*
+        ``timestamp`` predates the newest one already applied for that provider and
+        origin is dropped (ordering guard).  Timestamps are stamped from the *event's*
         time, not the web process's apply time.  Unknown event types are
         silently ignored (forward-compatible).
 
         Args:
             event_type: Event class name (e.g. ``"CircuitBreakerOpened"``).
             data: The event's ``data`` dict from the WS message envelope.
+            origin: The publishing process's name, from the stream entry.
         """
         if event_type.startswith("CircuitBreaker"):
             provider = data.get("breaker") or ""
@@ -100,21 +110,21 @@ class RegistryHealthProjection:
         event_ts = _parse_event_epoch(data.get("timestamp"))
         # Ordering guard: never let an older (e.g. replayed) event overwrite a
         # newer one already applied for this provider.
-        if event_ts < self._last_event_ts.get(provider, 0.0):
+        if event_ts < self._last_event_ts.get((provider, origin), 0.0):
             return
 
         entry = self._ensure_provider(provider)
 
+        breakers = self._breakers.setdefault(provider, {})
+        failures = breakers.get(origin, ("closed", 0))[1]
         if event_type == "CircuitBreakerOpened":
-            entry["circuit_state"] = "open"
-            entry["failure_count_recent"] = data.get("failure_count", 0)
+            breakers[origin] = ("open", data.get("failure_count", 0))
             entry["last_failure_at"] = event_ts
         elif event_type == "CircuitBreakerClosed":
-            entry["circuit_state"] = "closed"
-            entry["failure_count_recent"] = 0
+            breakers[origin] = ("closed", 0)
             entry["last_success_at"] = event_ts
         elif event_type == "CircuitBreakerHalfOpened":
-            entry["circuit_state"] = "half_open"
+            breakers[origin] = ("half_open", failures)
         elif event_type == "ProviderCallCompleted":
             entry["last_latency_ms"] = data.get("latency_ms")
             if data.get("ok"):
@@ -122,7 +132,10 @@ class RegistryHealthProjection:
             else:
                 entry["last_failure_at"] = event_ts
 
-        self._last_event_ts[provider] = event_ts
+        states = [state for state, _ in breakers.values()]
+        entry["circuit_state"] = "open" if "open" in states else "half_open" if "half_open" in states else "closed"
+        entry["failure_count_recent"] = max((count for _, count in breakers.values()), default=0)
+        self._last_event_ts[(provider, origin)] = event_ts
 
     # -- Read ------------------------------------------------------------------
 

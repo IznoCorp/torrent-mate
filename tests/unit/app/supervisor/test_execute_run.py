@@ -99,7 +99,7 @@ def harness(test_config, monkeypatch: pytest.MonkeyPatch) -> _Harness:
     monkeypatch.setattr("personalscraper.api.notify.healthchecks.HealthcheckClient.is_configured", lambda s: False)
     monkeypatch.setattr("personalscraper.api.notify.telegram.TelegramNotifier.is_configured", lambda s: False)
     monkeypatch.setattr("personalscraper.subscribers.plex.build_plex_subscriber", lambda bus, settings: None)
-    monkeypatch.setattr("personalscraper.subscribers.redis_stream.build_redis_publisher", lambda bus, web: None)
+    monkeypatch.setattr("personalscraper.subscribers.redis_stream.build_redis_publisher", lambda bus, web, origin: None)
 
     class _FakePipeline:
         """Does with ``run``'s arguments what the real pipeline does: one row, the tail, the events."""
@@ -194,7 +194,7 @@ def _install_closeable_subscribers(harness: _Harness, monkeypatch: pytest.Monkey
     """Wire the redis publisher and the rich, telegram and acquire subscribers as doubles recording their ``close``."""
     monkeypatch.setattr(
         "personalscraper.subscribers.redis_stream.build_redis_publisher",
-        lambda bus, web: _closeable(harness, "redis"),
+        lambda bus, web, origin: _closeable(harness, "redis"),
     )
     monkeypatch.setattr(
         "personalscraper.subscribers.rich_console.RichConsoleSubscriber",

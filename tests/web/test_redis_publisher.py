@@ -235,3 +235,22 @@ def test_close_is_idempotent(event_bus: EventBus, web_config: WebConfig, fake_re
 
     publisher.close()
     publisher.close()  # second close must be a no-op, not an error
+
+
+def test_every_entry_is_stamped_with_the_publishers_origin(
+    event_bus: EventBus, web_config: WebConfig, fake_redis: fakeredis.FakeRedis
+) -> None:
+    """The process that builds the publisher names itself on each ``XADD``; unnamed reads ``unknown``."""
+    publisher = RedisEventPublisher(event_bus, web_config, origin="web")
+    publisher._redis = fake_redis
+    try:
+        event_bus.emit(_make_event(scope="full", scanned=1))
+        assert _poll_until(lambda: fake_redis.xlen(STREAM_KEY) == 1)
+        assert fake_redis.xrange(STREAM_KEY, min="-", max="+")[0][1]["origin"] == "web"
+    finally:
+        publisher.close()
+    unnamed = RedisEventPublisher(event_bus, web_config)
+    try:
+        assert unnamed._origin == "unknown"
+    finally:
+        unnamed.close()
