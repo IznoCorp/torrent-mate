@@ -1795,6 +1795,17 @@ _SHARED_FOLDERS = {
         kept=(5,),
         ends=("a",),
     ),
+    # A season pack beside the filing episode: the one episode no name claims (1) is held by a later choice (250),
+    # so the pack's release brought nothing the filing placed, and its tunnel is outranked like a named one.
+    "pack-every-episode-held": _SharedFolder(
+        (("a", "Silo.S01.1080p.a", 100), _B_EPISODE),
+        (1, 2),
+        "b",
+        (1,),
+        {1: ("c", 250), 2: ("b", 400)},
+        kept=(1,),
+        superseded={"a": "Silo.S01E01.2160p.c"},
+    ),
     # Two open releases cover episode 2: the later chosen (500) owns it.
     "later-of-two-open-releases": _SharedFolder(
         (_A_EPISODE, _B_EPISODE, ("r", "Silo.S01E02.REPACK.r", 500)),
