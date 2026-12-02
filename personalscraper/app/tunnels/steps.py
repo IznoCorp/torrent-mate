@@ -49,7 +49,7 @@ its release vanished, ``TunnelDone``.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import partial
@@ -244,6 +244,22 @@ class TunnelStore(Protocol):
 
         Args:
             tunnel: The tunnel.
+        """
+        ...
+
+
+@runtime_checkable
+class FiledRecords(Protocol):
+    """Where what a tunnel's release has filed is read (``TunnelRepository``)."""
+
+    def filed_by(self, tunnel_id: TunnelId) -> Sequence[object]:
+        """Read the records in place that carry a tunnel, whoever's dispatch placed them.
+
+        Args:
+            tunnel_id: The tunnel.
+
+        Returns:
+            Its records; empty when nothing of its release is in place.
         """
         ...
 
@@ -619,6 +635,28 @@ def _done(tunnel: Tunnel, ctx: TunnelRunContext) -> TunnelRunOutcome:
     return TunnelRunOutcome.DONE
 
 
+def _filed_by_sibling(tunnel: Tunnel, ctx: TunnelRunContext) -> bool:
+    """Say whether another tunnel's dispatch filed this tunnel's medium: its folder left the staging with it.
+
+    Two tunnels share a show folder when the sort files two releases of one show into it (DESIGN § 2.3):
+    whichever reaches the dispatch files the whole folder, and records each episode with the tunnel
+    whose release brought it (§ 2.8). The tunnel that did not file has nothing left to run on: its
+    folder is gone, and the rungs after the sort would fail on it. Its medium is in place, as a medium
+    the library owns (§ 2.6) is, so it ends ``done``; the filing tunnel's Plex check reads the folder.
+
+    Args:
+        tunnel: The tunnel, queued or running.
+        ctx: The run's context.
+
+    Returns:
+        Whether it is: it never filed itself, and a record in place carries it.
+    """
+    if tunnel.filed or not isinstance(ctx.tunnels, FiledRecords) or not ctx.tunnels.filed_by(tunnel.id):
+        return False
+    log.info("tunnel.filed_by_sibling", tunnel_id=tunnel.id, rung=tunnel.rung)
+    return True
+
+
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
 
@@ -727,6 +765,8 @@ def run_tunnel(
             log.info("tunnel.nothing_to_run", tunnel_id=tunnel_id, state=None if tunnel is None else tunnel.state)
             return TunnelRunOutcome.IDLE
         _pass_filed_dispatch(tunnel, ctx)
+        if _filed_by_sibling(tunnel, ctx):
+            return _done(tunnel, ctx)
         start = _start_rung(tunnel, action)
         log.info("tunnel.started", tunnel_id=tunnel_id, action=action, rung=start)
         return _climb(tunnel, start, ctx, held)

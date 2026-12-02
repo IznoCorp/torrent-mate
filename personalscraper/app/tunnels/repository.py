@@ -480,6 +480,23 @@ class TunnelRepository:
         return [_filed(row) for row in rows]
 
     @serialised
+    def filed_by(self, tunnel_id: TunnelId) -> list[FiledRelease]:
+        """Read the records in place that carry a tunnel: what its release filed, whoever's dispatch placed it.
+
+        Args:
+            tunnel_id: The tunnel.
+
+        Returns:
+            Its records, by media then season then episode; empty when nothing of its release is in place.
+        """
+        rows = self._conn.execute(
+            "SELECT media_key, season, episode, tunnel_id, info_hash, release_name, chosen_at, filed_at"
+            " FROM filed_release WHERE tunnel_id = ? ORDER BY media_key, season, episode",
+            (tunnel_id,),
+        ).fetchall()
+        return [_filed(row) for row in rows]
+
+    @serialised
     def replaced_of(self, media_key: str) -> list[ReplacedRelease]:
         """Read every record a later filing replaced, for one medium.
 
