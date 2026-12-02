@@ -1,4 +1,4 @@
-"""The decisions: « Résoudre », « Corriger », the resolve's inverse, « laisser tel quel » and the search by hand (K4b P19).
+"""The decisions: « Résoudre », « Corriger », the resolve's inverse, the dismiss and the search by hand (K4b P19).
 
 Each route makes ONE call to the decisions' service (``DecisionService``) and answers the contract's
 body; the read adds the staged medium each decision's folder is, read once for the whole answer

@@ -2576,6 +2576,9 @@
       "not_filed": "This title is not filed in the library yet: discard its staged folder instead.",
       "nothing_to_confirm": "Nothing to confirm: Plex shows no item for this folder."
     },
+    "tunnel": {
+      "medium_filed": "This title is already filed in the library: it is no longer in the staging."
+    },
     "decision": {
       "not_found": "This decision no longer exists.",
       "not_pending": "This decision has already been settled.",

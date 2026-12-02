@@ -12461,6 +12461,7 @@
           "journey.running",
           "journey.not_filed",
           "journey.nothing_to_confirm",
+          "tunnel.medium_filed",
           "decision.not_found",
           "decision.not_pending",
           "decision.not_settled",

@@ -2576,6 +2576,9 @@
       "not_filed": "Ce titre n'est pas encore rangé dans la bibliothèque : écartez plutôt son dossier du staging.",
       "nothing_to_confirm": "Rien à confirmer : Plex ne montre aucun élément pour ce dossier."
     },
+    "tunnel": {
+      "medium_filed": "Ce titre est déjà rangé dans la bibliothèque : il n'est plus dans le staging."
+    },
     "decision": {
       "not_found": "Cette décision n'existe plus.",
       "not_pending": "Cette décision est déjà réglée.",

@@ -14,7 +14,7 @@ Written from the contract's ``decisions`` operations, ``PendingDecision``, ``Set
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from personalscraper.app.tunnels.decisions import (
     DecisionChoice,
@@ -24,7 +24,9 @@ from personalscraper.app.tunnels.decisions import (
     SettledDecision,
 )
 from personalscraper.http_v1.contract import ContractModel
-from personalscraper.scraper.decision_candidate import DecisionCandidate
+
+if TYPE_CHECKING:
+    from personalscraper.scraper.decision_candidate import DecisionCandidate
 
 #: The contract's ``DecisionState``.
 _DecisionState = Literal["resolved", "dismissed", "superseded"]

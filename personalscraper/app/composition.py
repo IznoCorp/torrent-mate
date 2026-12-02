@@ -646,7 +646,9 @@ def _build_tunnel_services(
             search=search,
             staging_root=config.paths.staging_dir,
         ),
-        decision_media=lambda: DecisionMedia(app_store.tunnels, StagingTree(config), staging_root=config.paths.staging_dir),
+        decision_media=lambda: DecisionMedia(
+            app_store.tunnels, StagingTree(config), staging_root=config.paths.staging_dir
+        ),
     )
 
 

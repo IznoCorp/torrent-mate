@@ -240,8 +240,15 @@ class TestReadDecisions:
                 "poster": "https://image.tmdb.org/t/p/w342/dune.jpg",
                 "overview": "Paul Atreides.",
             },
-            {"title": "Dune", "year": 1984, "provider": "tmdb", "id": 841, "score": 0.6, "poster": None,
-             "withoutPoster": True},
+            {
+                "title": "Dune",
+                "year": 1984,
+                "provider": "tmdb",
+                "id": 841,
+                "score": 0.6,
+                "poster": None,
+                "withoutPoster": True,
+            },
         ]
 
     def test_a_settled_decision_names_its_id_its_choice_and_who_settled_it(
@@ -502,8 +509,15 @@ class TestSearch:
 
         assert response.status_code == 200
         assert response.json() == [
-            {"title": "Dune", "year": 2021, "provider": "tmdb", "id": 438631, "score": 0.9, "poster": None,
-             "withoutPoster": True}
+            {
+                "title": "Dune",
+                "year": 2021,
+                "provider": "tmdb",
+                "id": 438631,
+                "score": 0.9,
+                "poster": None,
+                "withoutPoster": True,
+            }
         ]
         assert searched == [("movie", "Dune Part", None)]
 
