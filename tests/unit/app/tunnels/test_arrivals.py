@@ -2046,6 +2046,138 @@ def test_a_tunnel_whose_record_a_later_filing_replaced_still_ends_done_over_the_
     assert (ran, ended.state, ended.block_reason) == (TunnelRunOutcome.DONE, TunnelState.DONE, None)
 
 
+@dataclasses.dataclass(frozen=True)
+class _HeldOnAFiledFolder:
+    """One case of a tunnel on a folder another tunnel filed: what the records in place hold of its episodes.
+
+    Attributes:
+        release: The tunnel's release name (the episodes it covers).
+        chosen_at: The tunnel's choice date.
+        in_place: Per episode of season 1 with a record in place, its choice date.
+        closes: Whether every covered episode is held by a later choice, so the tunnel closes.
+        folder_back: Whether the staging folder exists again (a new release took the filed tunnel's path).
+    """
+
+    release: str
+    chosen_at: int
+    in_place: dict[int, int]
+    closes: bool
+    folder_back: bool = False
+
+
+_HELD_ON_A_FILED_FOLDER = {
+    # The control: the one episode the name covers is held by a later choice.
+    "held-by-a-later-choice": _HeldOnAFiledFolder("Silo.S01E01.1080p.a", 100, {1: 250}, closes=True),
+    # Two episodes covered, one held later and the other with no record: it still has an episode to file.
+    "a-covered-episode-has-no-record": _HeldOnAFiledFolder("Silo.S01E01E02.1080p.a", 100, {1: 250}, closes=False),
+    # The copy in place was chosen before this release: this release replaces it, it is not outranked.
+    "the-record-is-older": _HeldOnAFiledFolder("Silo.S01E01.1080p.a", 100, {1: 50}, closes=False),
+    # The same date: the later filing wins a tie (FilingPrecedence), so nothing holds it.
+    "the-record-has-the-same-date": _HeldOnAFiledFolder("Silo.S01E01.1080p.a", 100, {1: 100}, closes=False),
+    # A fresh tunnel on a folder re-created under the path an old filed tunnel keeps: that copy is older.
+    "a-fresh-release-on-a-re-created-folder": _HeldOnAFiledFolder(
+        "Silo.S01E01.1080p.a", 100, {1: 30}, closes=False, folder_back=True
+    ),
+}
+
+
+@pytest.mark.parametrize("case", _HELD_ON_A_FILED_FOLDER)
+def test_a_tunnel_closes_superseded_on_a_filed_folder_only_when_a_later_choice_holds_every_episode_it_covers(
+    store: AppStore, config: Config, case: str
+) -> None:
+    """The closure of a sibling the filing outranked leaves running any tunnel with an episode left to file.
+
+    Args:
+        store: The store.
+        config: The config.
+        case: The case's name.
+    """
+    held = _HELD_ON_A_FILED_FOLDER[case]
+    folder = config.paths.staging_dir / "002-TVSHOWS" / "Silo (2023)"
+    if held.folder_back:
+        folder.mkdir(parents=True)
+    filing = TunnelId("t-filing")
+    store.tunnels.save(
+        Tunnel(
+            id=filing,
+            created_at=1,
+            updated_at=1,
+            info_hash="f" * 40,
+            release_name="Silo.S01.1080p.f",
+            chosen_at=30,
+            media_key=_SHOW_KEY,
+            staging_path=str(folder),
+            filed_path=str(config.paths.data_dir / "filed"),
+            state=TunnelState.DONE,
+        )
+    )
+    for episode, chosen_at in held.in_place.items():
+        store.tunnels.record_filed(
+            FiledRelease(
+                FilingUnit(_SHOW_KEY, 1, episode), filing, "f" * 40, f"Silo.S01E0{episode}.c", chosen_at, filed_at=400
+            )
+        )
+    sibling = TunnelId("t-sibling")
+    store.tunnels.save(
+        Tunnel(
+            id=sibling,
+            created_at=1,
+            updated_at=1,
+            info_hash="a" * 40,
+            release_name=held.release,
+            chosen_at=held.chosen_at,
+            staging_path=str(folder),
+            state=TunnelState.QUEUED,
+        )
+    )
+    reached: list[Rung] = []
+
+    def wait(rung: Rung) -> Callable[[Tunnel, Path | None], Path | None]:
+        """Stand in for a rung: note it was reached and wait, so the tunnel is left where it stands.
+
+        Args:
+            rung: The rung.
+
+        Returns:
+            The kernel.
+        """
+
+        def kernel(tunnel: Tunnel, medium: Path | None) -> Path | None:
+            """Wait inside the rung.
+
+            Args:
+                tunnel: The tunnel.
+                medium: Where the medium is.
+
+            Raises:
+                RungWaiting: Always.
+            """
+            reached.append(rung)
+            raise RungWaiting("left to run")
+
+        return kernel
+
+    kernels = {rung: wait(rung) for rung in Rung}
+    ran = run_tunnel(sibling, TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus()))
+
+    ended = store.tunnels.get(sibling)
+    assert ended is not None
+    if held.closes:
+        assert (ran, ended.state, ended.closure_winner, reached) == (
+            TunnelRunOutcome.CLOSED,
+            TunnelState.CLOSED,
+            "Silo.S01E01.c",
+            [],
+        )
+    else:
+        assert (ran, ended.state, ended.closure_reason, len(reached)) == (
+            TunnelRunOutcome.WAITING,
+            TunnelState.QUEUED,
+            None,
+            1,
+        )
+
+
 # ---------------------------------------------------------------------------
 # a reclassified folder is not re-tunnelled (real staging, real verbs)
 # ---------------------------------------------------------------------------
