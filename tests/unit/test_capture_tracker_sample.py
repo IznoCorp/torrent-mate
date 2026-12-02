@@ -290,3 +290,293 @@ def test_a_missing_key_stops_before_any_call(tmp_path: Path) -> None:
 def test_secret_named_parameters_lose_their_value(text: str, expected: str) -> None:
     """A parameter whose name says key / pass / token loses its value; the others are kept."""
     assert capture.redact(text, []) == expected
+
+
+# --- The account statistics (``GET /api/me``): kept by an allow-list of figures -----------------------------------
+
+USERNAME = "plantedUserName"
+EMAIL = "planted.user@example.invalid"
+ACCOUNT_ID = 4242424
+
+
+class _FakeAccountTracker(_FakeTracker):
+    """Adds the ``/api/me`` answer: the account's figures, and the identifiers a tracker publishes with them."""
+
+    def __init__(self, status: int = 200, body: str | None = None) -> None:
+        """Builds the fake.
+
+        Args:
+            status: The status of the ``/api/me`` answer.
+            body: A fixed ``/api/me`` body (default: the tracker's planted account).
+        """
+        super().__init__()
+        self.status = status
+        self.body = body
+
+    def get(self, url: str, **kwargs: Any) -> _Response:
+        """Answers ``/api/me`` for the key sent as the tracker expects it; every other path as the base fake.
+
+        Args:
+            url: The absolute URL.
+            **kwargs: ``params``, ``headers``, ``timeout``, ``allow_redirects``.
+
+        Returns:
+            The fake answer.
+        """
+        if not url.endswith("/api/me"):
+            return super().get(url, **kwargs)
+        self.calls.append({"url": url, **kwargs})
+        headers = kwargs.get("headers") or {}
+        if headers.get("Authorization") != f"Bearer {KEY}" and headers.get("X-Api-Key") != KEY:
+            return _Response(401, json.dumps({"error": "unauthorized"}), "application/json")
+        if self.body is not None:
+            return _Response(self.status, self.body, "application/json")
+        if "api.v3x.club" in url:
+            account: dict[str, Any] = {
+                "id": ACCOUNT_ID,
+                "username": USERNAME,
+                "email": EMAIL,
+                "uploaded": 123456789012,
+                "downloaded": 23456789012,
+                "ratio": 5.26,
+                "buffer": 100000000000,
+                "bonusPoints": 1500,
+                "freeleechTokens": 3,
+                "invitesLeft": 2,
+                "seeding": 40,
+                "leeching": 1,
+                "hitAndRun": 0,
+                "apiKey": KEY,
+                "note": f"your key is {KEY}",
+                "aNewFieldTomorrow": "whatever",
+            }
+        else:
+            account = {
+                "id": ACCOUNT_ID,
+                "name": USERNAME,
+                "email": EMAIL,
+                "class": "Member",
+                "credits": 77,
+                "invites": 5,
+                "freeleech_until": None,
+                "uploaded": 123456789012,
+                "downloaded": 23456789012,
+                "bonus_upload": 5000000000,
+                "ratio": None,
+                "seedtime_seconds": 987654,
+                "uploads_count": 12,
+                "hnr_count": 0,
+                "badges": [{"slug": "early-adopter", "owner": USERNAME}],
+                "passkey": KEY,
+            }
+        return _Response(200, json.dumps(account), "application/json")
+
+
+def _capture_account(tracker: str, tmp_path: Path, fake: _FakeTracker | None = None) -> dict[str, str]:
+    """Runs one capture with the account call on and reads the files back.
+
+    Args:
+        tracker: The tracker.
+        tmp_path: Output root.
+        fake: The fake session.
+
+    Returns:
+        File name → text.
+    """
+    out = tmp_path / tracker
+    capture.capture(
+        tracker,
+        session=fake or _FakeAccountTracker(),
+        env=_env(),
+        out_dir=out,
+        movie="Inception",
+        tv="The Office",
+        say=lambda _: None,
+        account_stats=True,
+    )
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(out.iterdir())}
+
+
+def test_v3x_account_stats_keeps_only_the_allow_listed_figures(tmp_path: Path) -> None:
+    """The username, e-mail, id, invites, the key and an unknown field are dropped; the figures stay as published."""
+    files = _capture_account("v3x", tmp_path)
+    assert json.loads(files["account-stats.json"]) == {
+        "id": "DROPPED",
+        "username": "DROPPED",
+        "email": "DROPPED",
+        "uploaded": 123456789012,
+        "downloaded": 23456789012,
+        "ratio": 5.26,
+        "buffer": 100000000000,
+        "bonusPoints": 1500,
+        "freeleechTokens": 3,
+        "invitesLeft": "DROPPED",
+        "seeding": 40,
+        "leeching": 1,
+        "hitAndRun": 0,
+        "apiKey": "DROPPED",
+        "note": "DROPPED",
+        "aNewFieldTomorrow": "DROPPED",
+    }
+
+
+def test_draupnirr_account_stats_keeps_a_null_ratio_and_drops_the_identifiers(tmp_path: Path) -> None:
+    """``ratio: null`` (infinite) survives; the name, e-mail, id, invites and the badges' content go."""
+    files = _capture_account("draupnirr", tmp_path)
+    assert json.loads(files["account-stats.json"]) == {
+        "id": "DROPPED",
+        "name": "DROPPED",
+        "email": "DROPPED",
+        "class": "Member",
+        "credits": 77,
+        "invites": "DROPPED",
+        "freeleech_until": None,
+        "uploaded": 123456789012,
+        "downloaded": 23456789012,
+        "bonus_upload": 5000000000,
+        "ratio": None,
+        "seedtime_seconds": 987654,
+        "uploads_count": 12,
+        "hnr_count": 0,
+        "badges": [{"slug": "DROPPED", "owner": "DROPPED"}],
+        "passkey": "DROPPED",
+    }
+
+
+@pytest.mark.parametrize("tracker", ["v3x", "draupnirr"])
+def test_no_identifier_or_key_reaches_any_written_file(tracker: str, tmp_path: Path) -> None:
+    """The planted username, e-mail, account id and key are in none of the files, the index included."""
+    files = _capture_account(tracker, tmp_path)
+    assert "account-stats.json" in files
+    for name, text in files.items():
+        for planted in (USERNAME, EMAIL, str(ACCOUNT_ID), KEY, PASSKEY, *WIRED_SECRETS):
+            assert planted not in text, f"{planted[:4]}… leaked into {tracker}/{name}"
+
+
+def test_a_key_in_an_allow_listed_text_field_is_redacted(tmp_path: Path) -> None:
+    """Even a kept text field loses a known secret it carries."""
+    body = json.dumps({"class": f"VIP {KEY}", "uploaded": 1, "downloaded": 2, "ratio": 0.5})
+    files = _capture_account("draupnirr", tmp_path, _FakeAccountTracker(body=body))
+    assert KEY not in files["account-stats.json"]
+    assert json.loads(files["account-stats.json"])["class"] == "VIP REDACTED"
+
+
+@pytest.mark.parametrize(
+    ("kept", "node", "expected"),
+    [
+        # A figure path keeps numbers, booleans, null and numeric text — nothing else.
+        ({("n",): "figure"}, {"n": 5}, {"n": 5}),
+        ({("n",): "figure"}, {"n": 1.5}, {"n": 1.5}),
+        ({("n",): "figure"}, {"n": "2.50"}, {"n": "2.50"}),
+        ({("n",): "figure"}, {"n": None}, {"n": None}),
+        ({("n",): "figure"}, {"n": "somebody"}, {"n": "DROPPED"}),
+        ({("n",): "figure"}, {"n": ["a", 3]}, {"n": ["DROPPED", 3]}),
+        # A text path keeps text, not a figure's nested object.
+        ({("t",): "text"}, {"t": "Member"}, {"t": "Member"}),
+        ({("t",): "text"}, {"t": {"x": "y"}}, {"t": {"x": "DROPPED"}}),
+        # A leaf at a path nobody listed goes, whatever it holds; a list's indices do not count.
+        ({}, {"a": 1, "b": "x", "c": True}, {"a": "DROPPED", "b": "DROPPED", "c": "DROPPED"}),
+        ({("l", "n"): "figure"}, {"l": [{"n": 1, "m": 2}]}, {"l": [{"n": 1, "m": "DROPPED"}]}),
+    ],
+)
+def test_the_allow_list_walk(kept: dict[tuple[str, ...], str], node: Any, expected: Any) -> None:
+    """Only the listed paths survive, each by its kind; the structure stays visible."""
+    assert capture.keep_listed_figures(node, kept, set()) == expected
+
+
+def test_a_dropped_text_is_collected_for_the_final_scan() -> None:
+    """The dropped strings are returned so the scan can refuse a file where one resurfaces."""
+    dropped: set[str] = set()
+    capture.keep_listed_figures({"username": "bobby42", "n": 1}, {("n",): "figure"}, dropped)
+    assert dropped == {"bobby42"}
+
+
+def test_an_account_identifier_that_survives_refuses_the_whole_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A key surviving redaction refuses every file — the searches included — and names no secret."""
+    monkeypatch.setattr(capture, "redact", lambda text, secrets: text)
+    body = json.dumps({"class": KEY, "uploaded": 1, "downloaded": 2, "ratio": 0.5})
+    with pytest.raises(capture.RedactionLeak) as caught:
+        _capture_account("draupnirr", tmp_path, _FakeAccountTracker(body=body))
+    assert not (tmp_path / "draupnirr").exists()
+    assert KEY not in str(caught.value)
+
+
+def test_v3x_asks_with_a_bearer_header_and_no_key_in_the_url(tmp_path: Path) -> None:
+    """``Authorization: Bearer <key>``; the key is in no URL or query of the account call."""
+    fake = _FakeAccountTracker()
+    _capture_account("v3x", tmp_path, fake)
+    (call,) = [c for c in fake.calls if c["url"].endswith("/api/me")]
+    assert call["url"] == "https://api.v3x.club/api/me"
+    assert call["headers"]["Authorization"] == f"Bearer {KEY}"
+    assert not call.get("params") and call["allow_redirects"] is False
+
+
+def test_draupnirr_asks_with_the_x_api_key_header_and_no_key_in_the_url(tmp_path: Path) -> None:
+    """``X-Api-Key: <key>``; the key is in no URL or query of the account call."""
+    fake = _FakeAccountTracker()
+    _capture_account("draupnirr", tmp_path, fake)
+    (call,) = [c for c in fake.calls if c["url"].endswith("/api/me")]
+    assert call["url"] == "https://draupnirr.xyz/api/me"
+    assert call["headers"]["X-Api-Key"] == KEY
+    assert not call.get("params") and call["allow_redirects"] is False
+
+
+def test_the_index_names_the_account_call_without_its_key(tmp_path: Path) -> None:
+    """``index.json`` records the account call's request, auth, status and content type."""
+    files = _capture_account("v3x", tmp_path)
+    entry = json.loads(files["index.json"])["account-stats.json"]
+    assert entry == {
+        "request": "GET /api/me",
+        "auth": "header Authorization (Bearer)",
+        "status": 200,
+        "content_type": "application/json",
+    }
+
+
+def test_a_tracker_without_an_endpoint_makes_no_account_call(tmp_path: Path) -> None:
+    """The seam: digitalcore (and any tracker O-1 has not answered) is asked for no statistics."""
+    fake = _FakeAccountTracker()
+    files = _capture_account("digitalcore", tmp_path, fake)
+    assert "account-stats.json" not in files
+    assert not [c for c in fake.calls if c["url"].endswith("/api/me")]
+
+
+def test_the_account_call_is_off_unless_asked(tmp_path: Path) -> None:
+    """The library call stays the search capture; the command line turns the account call on."""
+    fake = _FakeAccountTracker()
+    files = _capture("v3x", tmp_path, fake)
+    assert "account-stats.json" not in files
+    assert not [c for c in fake.calls if c["url"].endswith("/api/me")]
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [(401, '{"error": "no"}'), (500, "oops"), (200, "<html>not json</html>"), (200, "[1, 2]")],
+)
+def test_an_account_answer_that_is_not_a_json_object_writes_nothing(tmp_path: Path, status: int, body: str) -> None:
+    """A refusal, a server error or an answer that is no JSON object stops the capture before any write."""
+    with pytest.raises(capture.CaptureError) as caught:
+        _capture_account("v3x", tmp_path, _FakeAccountTracker(status=status, body=body))
+    assert "/api/me" in str(caught.value) and body not in str(caught.value)
+    assert not (tmp_path / "v3x").exists()
+
+
+def test_the_command_line_asks_for_the_account_statistics(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """``main`` turns the account call on by default, and ``--no-account-stats`` turns it off."""
+    seen: list[bool] = []
+    monkeypatch.setattr(capture, "capture", lambda *a, **k: seen.append(k["account_stats"]) or [])
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: None)
+    assert capture.main(["v3x", "--out", str(tmp_path)]) == 0
+    assert capture.main(["v3x", "--out", str(tmp_path), "--no-account-stats"]) == 0
+    assert seen == [True, False]
+
+
+def test_a_dropped_username_that_resurfaces_in_a_kept_field_refuses_the_whole_set(tmp_path: Path) -> None:
+    """The username is dropped from its own field, but echoed in the kept ``class``: the scan refuses everything."""
+    body = json.dumps({"name": USERNAME, "class": f"VIP {USERNAME}", "uploaded": 1, "downloaded": 2, "ratio": 0.5})
+    with pytest.raises(capture.RedactionLeak) as caught:
+        _capture_account("draupnirr", tmp_path, _FakeAccountTracker(body=body))
+    assert not (tmp_path / "draupnirr").exists()
+    assert USERNAME not in str(caught.value)
