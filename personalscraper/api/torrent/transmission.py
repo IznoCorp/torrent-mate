@@ -639,6 +639,19 @@ def _torrent_item(t: transmission_rpc.Torrent) -> TorrentItem:
         else None
     )
 
+    # rateUpload: bytes/s uploaded now (every listing requests it). Like secondsSeeding, a
+    # reply that did not request it raises KeyError; negative or non-numeric is an honest
+    # None. Transmission's other T3 facts are not requested, so they stay None.
+    try:
+        rate_upload_raw = t.rate_upload
+    except (AttributeError, KeyError):
+        rate_upload_raw = None
+    upload_speed: int | None = (
+        int(rate_upload_raw)
+        if isinstance(rate_upload_raw, (int, float)) and not isinstance(rate_upload_raw, bool) and rate_upload_raw >= 0
+        else None
+    )
+
     error_code = getattr(t, "error", 0) or 0
     error_string = str(getattr(t, "error_string", "") or "").strip()
     error_reason: str | None = None
@@ -661,4 +674,5 @@ def _torrent_item(t: transmission_rpc.Torrent) -> TorrentItem:
         error_reason=error_reason,
         eta_seconds=eta_seconds,
         seeding_time_s=seeding_time_s,
+        upload_speed=upload_speed,
     )
