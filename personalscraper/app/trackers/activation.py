@@ -1,0 +1,177 @@
+"""The bounded probe of a tracker, and the refusal of a switch-on (K5 DESIGN § 2.4, O-7 A).
+
+Two callers, one probe:
+
+- **The sweep's pass** (:meth:`TrackerActivation.probe_idle`): a tracker no real call touched for
+  :data:`~personalscraper.app.trackers.health.PROBE_IDLE_SECONDS` gets ONE call, ``account_stats`` where its
+  client claims it, else ``t=caps``. Never one call per reader or per tunnel (NE-DOIT-PAS-8). It is also how a
+  tracker the factory skips (it is switched off for a failure) can answer again: the probe builds its own
+  fresh client, which the factory never withholds.
+- **The operator's switch** (:meth:`TrackerActivation.refusal`): K8's configuration write asks it before it lets
+  ``enabled`` turn true, and answers the 422 with the message it returns.
+
+Both record the probe as a real call into :class:`~personalscraper.app.trackers.health.TrackerHealth`, which is
+what judges T2 (O-6 A) at the end of the pass.
+"""
+
+from __future__ import annotations
+
+import xml.parsers.expat
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from typing import Final
+
+import requests
+
+from personalscraper.api._contracts import ApiError, CircuitOpenError
+from personalscraper.api.tracker._contracts import AccountStatsReadable, CategoryListable
+from personalscraper.api.tracker._errors import TrackerConfigError
+from personalscraper.api.tracker._registry import KIND_API, KIND_AUTH, KIND_CIRCUIT, failure_kind
+from personalscraper.app.trackers.health import TrackerHealth
+from personalscraper.logger import get_logger
+
+__all__ = ["ProbeReport", "TrackerActivation"]
+
+log = get_logger("app.trackers.activation")
+
+#: What a fresh probe may raise for the tracker's own reasons: an outcome to record, not a bug to propagate.
+_PROBE_FAILURES: Final = (
+    ApiError,
+    CircuitOpenError,
+    requests.RequestException,
+    ValueError,  # JSON decode, payload validation
+    TypeError,  # response-shape drift
+    xml.parsers.expat.ExpatError,  # malformed XML from a Torznab indexer
+)
+
+#: The engine's message by failure kind. Fixed text, never the exception's own: a connection error's text
+#: carries the request URL, and that URL carries the tracker's key.
+_MESSAGES: Final = {
+    KIND_AUTH: "{tracker} refused the account identifier.",
+    KIND_CIRCUIT: "{tracker} is not answering: its circuit is open.",
+    KIND_API: "{tracker} answered with an error.",
+}
+_NO_ANSWER_MESSAGE: Final = "{tracker} did not answer."
+
+
+@dataclass(frozen=True)
+class ProbeReport:
+    """What one pass of :meth:`TrackerActivation.probe_idle` did.
+
+    Attributes:
+        probed: Trackers a probe call was made for.
+        failed: Of those, trackers whose call failed (the failure is on their health row).
+    """
+
+    probed: int
+    failed: int
+
+
+class TrackerActivation:
+    """The one fresh, bounded call into a tracker, for the sweep's pass and for the operator's switch."""
+
+    def __init__(self, health: TrackerHealth, client_for: Callable[[str], object]) -> None:
+        """Hold the health the probes are recorded in and the way to get a fresh client.
+
+        Args:
+            health: Where each probe's outcome is recorded, and which judges T2.
+            client_for: Builds one FRESH client of a tracker by name, whatever the config's ``enabled`` says
+                (``api.tracker._factory.build_tracker_client`` over the loaded config). Raises
+                :class:`TrackerConfigError` when it cannot (no credential, no client implementation).
+        """
+        self._health = health
+        self._client_for = client_for
+
+    def refusal(self, name: str) -> str | None:
+        """Ask whether the engine refuses to switch a tracker on: one fresh bounded probe.
+
+        The seam K8's configuration write calls. While the failure persists the answer is the engine's message
+        (the 422's body). When the probe passes, a switch-off the engine holds for the tracker is lifted: the
+        operator replaced the key and asked for the switch, and the tracker answers.
+
+        Args:
+            name: The tracker's configured name.
+
+        Returns:
+            The engine's message while the tracker cannot be reached or refuses its identifier, ``None`` when
+            nothing refuses the switch.
+        """
+        _, message = self._probe(name)
+        if message is not None:
+            return message
+        self._health.lift(name)
+        return None
+
+    def probe_idle(self, names: Iterable[str]) -> ProbeReport:
+        """Probe each idle tracker once, then judge every tracker: the sweep's pass.
+
+        A fault on one tracker is logged and never stops the pass.
+
+        Args:
+            names: The configured trackers to look after.
+
+        Returns:
+            How many were probed and how many of those failed.
+        """
+        probed = 0
+        failed = 0
+        for name in names:
+            try:
+                if self._health.idle(name):
+                    ran, message = self._probe(name)
+                    probed += 1 if ran else 0
+                    failed += 1 if ran and message is not None else 0
+                self._health.disable_if_persistent(name)
+            except Exception:  # noqa: BLE001 — one tracker's fault must not stop the pass over the others
+                log.warning("tracker_probe_faulted", tracker=name, exc_info=True)
+        return ProbeReport(probed=probed, failed=failed)
+
+    def _probe(self, name: str) -> tuple[bool, str | None]:
+        """Make one fresh call into a tracker and record its outcome.
+
+        Args:
+            name: The tracker's configured name.
+
+        Returns:
+            ``(ran, message)``: whether a call was made (not when the tracker cannot be built, or its client
+            has no probe: nothing is then recorded), and the engine's message when it failed.
+        """
+        try:
+            client = self._client_for(name)
+        except TrackerConfigError as exc:
+            return False, "; ".join(issue.message for issue in exc.issues)
+        try:
+            if isinstance(client, AccountStatsReadable):
+                client.account_stats()
+            elif isinstance(client, CategoryListable):
+                client.get_categories()
+            else:
+                log.debug("tracker_probe_unsupported", tracker=name)
+                return False, None
+        except _PROBE_FAILURES as exc:
+            kind = failure_kind(exc)
+            self._health.record_failure(name, kind)
+            return True, _MESSAGES.get(kind, _NO_ANSWER_MESSAGE).format(tracker=name)
+        finally:
+            _close(client)
+        self._health.record_ok(name)
+        return True, None
+
+
+def _close(client: object) -> None:
+    """Release the transport of a probe's client, as the tracker registry does at teardown.
+
+    Peeks ``_open_transport`` (a lazy transport is never built to be closed). A fault is swallowed: the probe's
+    outcome is already known.
+
+    Args:
+        client: The client the probe built.
+    """
+    transport = getattr(client, "_open_transport", None)
+    close = getattr(transport, "close", None)
+    if not callable(close):
+        return
+    try:
+        close()
+    except Exception:  # noqa: BLE001 — closing a probe's session must not change its outcome
+        log.debug("tracker_probe_close_failed", exc_info=True)
