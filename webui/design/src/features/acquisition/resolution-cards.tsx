@@ -159,11 +159,13 @@ export function ReleaseCard({
 // release candidate carries none: there is no medium here yet. Marked
 // `data-nonmedia` so the contract check tells them apart by construction.
 //
-// A settled decision shows the CHOSEN medium's poster, and it is not a button:
-// the card's subject is still the folder. One that recorded no choice
-// (« remplacée depuis », « laissée telle quelle ») shows the placeholder,
-// because nothing was chosen — the picture would be a guess, and a guess drawn
-// as a fact is the failure this interface exists to avoid.
+// A settled decision shows the CHOSEN medium's poster, and it is not a button.
+// It is named by its TITLE, the one the engine read off the folder
+// (`SettledDecision.title`), never by `folder`: the server serves that as the
+// folder's absolute path on the machine — no name, and not for the screen. One
+// that recorded no choice (« remplacée depuis », « laissée telle quelle ») shows
+// the placeholder, because nothing was chosen — the picture would be a guess, and
+// a guess drawn as a fact is the failure this interface exists to avoid.
 //
 // The legacy twin is `decisionCardHTML(decision, opts)`. Its `opts.foot`
 // variant — a `data-decision` footer button — is not carried over: no call
@@ -188,9 +190,7 @@ export function DecisionCard({ decision }: { decision: SettledDecision }) {
           <PosterArtwork artwork={artwork} />
         </CardPoster>
         <CardBody as="span">
-          <CardTitle title={decision.folder}>
-            <code>{decision.folder}</code>
-          </CardTitle>
+          <CardTitle title={decision.title}>{decision.title}</CardTitle>
           <CardSubtitle>{dayStampOf(decision.at)}</CardSubtitle>
           {/* What was chosen is the most useful line here — it is the answer
               one comes back to read — so it wraps rather than truncating. On

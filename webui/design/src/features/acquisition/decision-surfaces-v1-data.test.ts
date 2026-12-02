@@ -1,0 +1,165 @@
+// The decision surfaces on what the v1 server serves, not on the maquette's mocks (row 146, report-142).
+//
+// On the maquette a decision's `folder` is the card's own title, so a screen that found the decision by
+// that name looked right. The server serves the ABSOLUTE staging path of the folder the sort renamed, and
+// the card is still titled by the release: the two never match, and three surfaces drew it:
+//
+//   1. « Résoudre » said « aucun candidat » while the decision held five — the screen looked the pending
+//      decision up by the folder's name; the contract joins a decision to its card by `mediaId`.
+//   2. « Réglées récemment » drew each settled decision's `folder`: a local path on screen, where the
+//      media's title is what the contract serves (`SettledDecision.title`).
+//   3. « Chercher manuellement » opened « Identifier « » » with no name, and a search pre-filled with the
+//      release's codec and group (« Pluto DVDRip XviD-TMDEV »), which no provider answers: « 0 résultat ».
+//
+// WHAT MAKES THIS NON-VACUOUS. Every decision here is shaped as the server serves it: an absolute `folder`
+// that is not the release's name, a `mediaId` that differs from both. What is asserted is read off the
+// rendered screen and off what the registered verb hands the doors, never off a helper's return value.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../i18n";
+
+const RELEASE = "Pluto.FRENCH.DVDRip.XviD-TMDEV";
+const STAGED_PATH = "/Volumes/Staging/001-MOVIES/Pluto";
+const MEDIUM = "5f1e0c3a9b2d4e67";
+
+type Verb = (value: string, element?: HTMLElement) => void;
+
+// What the rendered screens read, and what the verb handed the doors.
+const held = vi.hoisted(() => ({
+  verbs: new Map<string, Verb>(),
+  pending: [] as unknown[],
+  settled: [] as unknown[],
+  state: {} as Record<string, unknown>,
+  stuck: [] as unknown[],
+  written: [] as Record<string, unknown>[],
+  added: [] as unknown[][],
+}));
+
+vi.mock("../../lib/verbs", () => ({
+  registerVerb: (name: string, run: Verb) => void held.verbs.set(name, run),
+}));
+vi.mock("../../lib/shell-doors", () => ({
+  toast: { show: () => undefined },
+  panel: { close: () => undefined },
+  screens: { add: (...args: unknown[]) => void held.added.push(args), resolution: () => undefined },
+  bridge: { back: () => undefined },
+  icons: new Proxy({}, { get: (_, name) => String(name) }),
+  redraw: () => undefined,
+}));
+vi.mock("../../lib/engine-drawing", () => ({
+  useEngineDrawing: () => ({ icons: new Proxy({}, { get: () => "" }) }),
+  posterArtwork: () => ({ source: undefined, icon: "", label: "?" }),
+}));
+vi.mock("../../lib/store-access", () => ({
+  useUiState: () => held.state,
+  useStoreContent: () => 0,
+  store: {
+    read: () => ({ state: held.state }),
+    write: (patch: Record<string, unknown>) => void held.written.push(patch),
+    touch: () => undefined,
+  },
+}));
+vi.mock("../../lib/queue", async (original) => {
+  const real = await original<typeof import("../../lib/queue")>();
+  return {
+    stagedMediumOf: real.stagedMediumOf,
+    queueNow: () => ({ takeable: [], blocked: [], stuck: [] }),
+    queueActions: undefined,
+    useStaging: () => ({ data: { stuck: held.stuck, moving: [], settled: [] } }),
+    useAcquisitionQueue: () => ({ data: { takeable: [], inFlight: [], blocked: [], arrivals: [] } }),
+  };
+});
+vi.mock("./plex-verbs", () => ({ heldMatch: () => null, answerMatch: async () => undefined }));
+vi.mock("./decision-queries", () => ({
+  useDecisions: () => ({ data: { pending: held.pending, settled: held.settled } }),
+  pendingMediumOf: () => undefined,
+}));
+vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: RELEASE }) }));
+
+await import("./resolution-verbs");
+const { ResolutionScreen } = await import("./resolution-screen");
+
+/** A candidate, as the server serves one. */
+const candidate = (title: string, id: number) => ({ title, year: 2020 + id % 5, provider: "tmdb", id, score: 1, poster: null });
+
+/** The decision waiting on the sorted folder, as the server serves it: the folder is the staging path. */
+const pendingDecision = () => ({
+  id: "3", folder: STAGED_PATH, mediaId: MEDIUM, journeyId: null, kind: "movie", title: "Pluto",
+  reason: "ambiguous", at: 1, candidates: [candidate("Pluto", 1), candidate("Pluto", 2), candidate("Pluto", 3)],
+});
+
+/** A decision settled, as the server serves it. */
+const settledDecision = (folder: string, title: string) => ({
+  id: "1", folder, mediaId: null, journeyId: null, kind: "movie", title, reason: "ambiguous",
+  state: "resolved", at: 1, candidates: [], settledBy: "engine",
+});
+
+/** The candidates screen, drawn in French, its text only (the markup's apostrophes read back as typed). */
+const screenText = (): string =>
+  renderToStaticMarkup(createElement(ResolutionScreen))
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&#x27;/g, "'")
+    .replace(/\s+/g, " ");
+
+beforeEach(async () => {
+  held.pending = [];
+  held.settled = [];
+  held.state = {};
+  held.stuck = [];
+  held.written.length = 0;
+  held.added.length = 0;
+  await i18next.changeLanguage("fr");
+});
+
+describe("« Résoudre » on a decision whose folder is the server's staging path", () => {
+  const none = i18next.t("screens.resolution.noCandidates");
+
+  it("offers the candidates of the decision of the card it was opened from", () => {
+    held.pending = [pendingDecision()];
+    held.state = { resolveTarget: RELEASE, resolveMedium: MEDIUM };
+    const text = screenText();
+    expect(text).not.toContain(none);
+    expect(text.match(/Pluto/g)?.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("finds the decision of a screen reached cold through the card the cache holds under that name", () => {
+    held.pending = [pendingDecision()];
+    held.stuck = [{ title: RELEASE, mediaId: MEDIUM }];
+    expect(screenText()).not.toContain(none);
+  });
+
+  it("never lends the candidates of another folder's decision", () => {
+    held.pending = [{ ...pendingDecision(), mediaId: "ffffffffffffffff" }];
+    held.state = { resolveTarget: RELEASE, resolveMedium: MEDIUM };
+    expect(screenText()).toContain(none);
+  });
+});
+
+describe("« Réglées récemment »", () => {
+  it("names each decision by its medium's title and never draws the staging path", () => {
+    held.settled = [settledDecision("/Volumes/Staging/001-MOVIES/Pluto (2024)", "Pluto")];
+    const text = screenText();
+    expect(text).toContain(i18next.t("screens.resolution.settledHeading"));
+    expect(text).not.toContain("/Volumes");
+    expect(text).not.toContain("001-MOVIES");
+    expect(text.split(i18next.t("screens.resolution.settledHeading"))[1]).toContain("Pluto");
+  });
+});
+
+describe("« Chercher manuellement »", () => {
+  it("searches the release's title alone, without its source, codec and group", () => {
+    held.verbs.get("manual")?.(RELEASE);
+    expect(held.added).toEqual([["Pluto", "identify"]]);
+  });
+
+  it("keeps the year a folder names, and cuts at the tags that follow it", () => {
+    held.verbs.get("manual")?.("Backrooms.2026.MULTi.2160p.WEB-DL.H264-GRP");
+    expect(held.added).toEqual([["Backrooms 2026", "identify"]]);
+  });
+
+  it("names the folder the search identifies, whatever opened the arbitration", () => {
+    held.verbs.get("manual")?.(RELEASE);
+    expect(held.written).toContainEqual({ resolveTarget: RELEASE });
+  });
+});

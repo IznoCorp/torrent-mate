@@ -110,16 +110,42 @@ registerVerb("leave", () => {
   toast?.show({ message: i18next.t("verbs.acquisition.left", { title: target }) });
 });
 
+/**
+ * The words of a release name that say how the file was made, not what it is: the source, the codec,
+ * the resolution, the language track, the audio. Compared whole, in lower case, to a name's tokens.
+ */
+const RELEASE_TAGS = new Set([
+  "multi", "vostfr", "french", "truefrench", "subfrench", "vff", "vfq", "vf2", "vfi",
+  "web", "webrip", "web-dl", "webdl", "hdtv", "bluray", "bdrip", "brrip", "dvdrip", "hdrip", "remux",
+  "xvid", "divx", "x264", "x265", "h264", "h265", "avc", "hevc",
+  "aac", "ac3", "eac3", "dts",
+  "480p", "576p", "720p", "1080p", "2160p", "mkv", "mp4", "avi",
+]);
+
+/**
+ * The name to search for, from a release's folder name: its title, and the year when it names one.
+ *
+ * A TOKEN IS A TAG WHEN ITS FIRST PART IS ONE, so « XviD-TMDEV » and « H264-GRP » (a codec and the group
+ * that released it) go as one: a provider answers nothing to a search that carries them.
+ *
+ * @param folder The folder's name.
+ * @returns The words left, separated by one space.
+ */
+export function searchNameOf(folder: string): string {
+  return folder
+    .split(/[._\s]+/)
+    .filter((token) => token !== "" && !RELEASE_TAGS.has(token.toLowerCase()) && !RELEASE_TAGS.has(token.split("-")[0].toLowerCase()))
+    .join(" ");
+}
+
 // No match for the folder: a pre-filled identification search, its query the
-// folder's name without its release tags.
+// folder's name without its release tags. THE FOLDER IS NAMED to the search as
+// the one it identifies, whatever opened the arbitration: the screen's heading
+// and the identification read it, and a screen reached by its address crossed
+// no door to write it.
 registerVerb("manual", (folder) => {
-  const query = folder
-    .replace(/\.(mkv|mp4|avi)$/i, "")
-    .replace(/[._]+/g, " ")
-    .replace(/\b(MULTi|VOSTFR|WEB-DL|WEBRip|BluRay|x264|x265|HEVC|1080p|2160p|720p|FRENCH|TRUEFRENCH)\b/gi, "")
-    .replace(/\s{2,}/g, " ")
-    .trim();
+  store.write({ resolveTarget: folder });
   // The search STACKS over the arbitration (DECIDED 2 = A): its Retour gives
   // the arbitration back, and a pick in it gives back the list.
-  screens.add(query, "identify");
+  screens.add(searchNameOf(folder), "identify");
 });
