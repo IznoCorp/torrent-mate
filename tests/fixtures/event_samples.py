@@ -502,6 +502,8 @@ from personalscraper.acquire.events import (  # noqa: E402
     SeriesUnfollowed,
     TorrentRemoved,
     TrackerAuthFailed,
+    TrackerDisabled,
+    TrackerReenabled,
     WantedAbandoned,
     WantedEnqueued,
     WatcherRunTriggered,
@@ -645,6 +647,18 @@ def make_tracker_auth_failed() -> TrackerAuthFailed:
         http_status=401,
         media_ref=_BREAKING_BAD_REF,
     )
+
+
+@register_factory(TrackerDisabled)
+def make_tracker_disabled() -> TrackerDisabled:
+    """Realistic TrackerDisabled factory — c411 refused its identifier."""
+    return TrackerDisabled(tracker="c411", reason="identifierRefused", since=1_764_700_000)
+
+
+@register_factory(TrackerReenabled)
+def make_tracker_reenabled() -> TrackerReenabled:
+    """Realistic TrackerReenabled factory — c411 answers again."""
+    return TrackerReenabled(tracker="c411")
 
 
 @register_factory(CrossSeedInjected)

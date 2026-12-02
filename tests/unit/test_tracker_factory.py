@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.api.tracker._errors import TrackerConfigError
-from personalscraper.api.tracker._factory import build_tracker_registry
+from personalscraper.api.tracker._factory import build_tracker_client, build_tracker_registry
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.api.tracker._registry import TrackerRegistry
 from personalscraper.api.transport._policy import CircuitPolicy
@@ -495,6 +495,134 @@ class TestHappyPath:
         assert len(registry._trackers) == 2
         assert "tr4ker" in registry._trackers
         assert "c411" in registry._trackers
+
+
+# ---------------------------------------------------------------------------
+# K5 P11: a tracker the engine switched off for a failure
+# ---------------------------------------------------------------------------
+
+_STUB_CLASSES = {
+    "tr4ker": "tests.unit.test_tracker_factory:_StubSearchable",
+    "c411": "tests.unit.test_tracker_factory:_StubSearchable",
+}
+
+
+class TestDisabledByFailure:
+    """``health`` answers ``True`` for a tracker ``tracker_health`` holds disabled: the factory does not build it."""
+
+    def _build(self, **kwargs: Any) -> TrackerRegistry:
+        """Build the two-tracker registry over stubs, with the given ``health`` / ``on_outcome``."""
+        cfg = _cfg({"tr4ker": True, "c411": True}, priority=["tr4ker", "c411"])
+        with (
+            patch("personalscraper.api.tracker._factory._TRACKER_CLASSES", _STUB_CLASSES),
+            patch("personalscraper.api.transport._http.HttpTransport"),
+        ):
+            return build_tracker_registry(
+                cfg,
+                _ranking(),
+                settings=_settings(),
+                event_bus=EventBus(),
+                cb_policy=_policy(),
+                env=_env("TR4KER_API_KEY", "C411_API_KEY"),
+                **kwargs,
+            )
+
+    def test_a_tracker_disabled_by_failure_is_not_built(self) -> None:
+        """A tracker the health holds off is skipped, as ``enabled: false`` is; the other one is built."""
+        asked: list[str] = []
+
+        def health(name: str) -> bool:
+            asked.append(name)
+            return name == "c411"
+
+        registry = self._build(health=health)
+
+        assert list(registry._trackers) == ["tr4ker"]
+        assert sorted(asked) == ["c411", "tr4ker"]
+
+    def test_a_tracker_disabled_in_config_is_never_asked_to_the_health(self) -> None:
+        """``enabled: false`` is decided first: the health is asked only about trackers that would be built."""
+        asked: list[str] = []
+        cfg = _cfg({"tr4ker": True, "c411": False}, priority=["tr4ker", "c411"])
+        with (
+            patch("personalscraper.api.tracker._factory._TRACKER_CLASSES", _STUB_CLASSES),
+            patch("personalscraper.api.transport._http.HttpTransport"),
+        ):
+            build_tracker_registry(
+                cfg,
+                _ranking(),
+                settings=_settings(),
+                event_bus=EventBus(),
+                cb_policy=_policy(),
+                env=_env("TR4KER_API_KEY", "C411_API_KEY"),
+                health=lambda name: asked.append(name) is not None,
+            )
+
+        assert asked == ["tr4ker"]
+
+    def test_a_tracker_disabled_by_failure_needs_no_credentials(self) -> None:
+        """A tracker off for a failure is skipped before its credentials are looked at: no boot error for it."""
+        cfg = _cfg({"tr4ker": True}, priority=["tr4ker"])
+
+        registry = build_tracker_registry(
+            cfg,
+            _ranking(),
+            settings=_settings(),
+            event_bus=EventBus(),
+            cb_policy=_policy(),
+            env={},
+            health=lambda name: True,
+        )
+
+        assert list(registry._trackers) == []
+
+    def test_without_health_the_path_is_unchanged(self) -> None:
+        """``health=None`` (prod's path until the composition passes one): every enabled tracker is built."""
+        registry = self._build()
+
+        assert sorted(registry._trackers) == ["c411", "tr4ker"]
+
+    def test_the_outcome_callback_reaches_the_registry(self) -> None:
+        """``on_outcome`` is handed to the registry it builds (``None`` by default)."""
+        callback = MagicMock()
+
+        assert self._build(on_outcome=callback)._on_outcome is callback
+        assert self._build()._on_outcome is None
+
+
+class TestBuildTrackerClient:
+    """``build_tracker_client`` builds one fresh client, whatever the config's ``enabled`` says."""
+
+    def test_builds_a_client_for_a_tracker_still_switched_off_in_config(self) -> None:
+        """The operator is about to switch it on: the probe needs a client before ``enabled`` is true."""
+        cfg = _cfg({"c411": False}, priority=["c411"])
+
+        with (
+            patch("personalscraper.api.tracker._factory._TRACKER_CLASSES", _STUB_CLASSES),
+            patch("personalscraper.api.transport._http.HttpTransport"),
+        ):
+            client = build_tracker_client("c411", cfg, event_bus=EventBus(), env=_env("C411_API_KEY"))
+
+        # The factory imports the stub by dotted path: a second copy of this module, so compare by name.
+        assert type(client).__name__ == "_StubSearchable"
+
+    def test_a_missing_key_raises_the_config_error(self) -> None:
+        """No credential in the env: the same ``missing_credentials`` issue the boot would raise."""
+        cfg = _cfg({"c411": True}, priority=["c411"])
+
+        with pytest.raises(TrackerConfigError) as exc_info:
+            build_tracker_client("c411", cfg, event_bus=EventBus(), env={})
+
+        assert [i.code for i in exc_info.value.issues] == ["missing_credentials"]
+
+    def test_a_tracker_the_config_does_not_name_raises_unknown_provider(self) -> None:
+        """A name absent from ``tracker.providers`` has no provider config to build from."""
+        cfg = _cfg({"c411": True}, priority=["c411"])
+
+        with pytest.raises(TrackerConfigError) as exc_info:
+            build_tracker_client("ghost", cfg, event_bus=EventBus(), env=_env("C411_API_KEY"))
+
+        assert [i.code for i in exc_info.value.issues] == ["unknown_provider"]
 
 
 # ---------------------------------------------------------------------------

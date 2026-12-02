@@ -9,7 +9,7 @@
 // right that type asks (`x-rights` on the contract's `NotificationType`, held equal to
 // `NOTIFICATION_RIGHTS` by `notifications.test.ts`), so the page draws what it is answered and
 // knows no table of its own.
-import { POST, PUT, GET, field, route, text } from "./shared";
+import { DELETE, POST, PUT, GET, field, route, text } from "./shared";
 import { refused, type MockRoute } from "../router";
 import { signedIn, signedInId } from "../identity";
 import { rightsOf } from "../../lib/rights";
@@ -17,12 +17,24 @@ import { mockState } from "../state";
 import type { components } from "../../contract/types";
 import type { Right } from "../../lib/rights";
 
-type NotificationType = components["schemas"]["NotificationType"];
+type Schemas = components["schemas"];
+type NotificationType = Schemas["NotificationType"];
 type Platform = components["schemas"]["PushDevice"]["platform"];
 
 const INVALID = 400;
 const FORBIDDEN = 403;
+const NOT_FOUND = 404;
 const PLATFORMS: readonly Platform[] = ["android", "ios", "desktop"];
+
+// THE WEB CONFIGURATION THE LAYER SERVES (K5-G8): the prototype's stand-in, public-shaped and
+// empty of anything real — the device side still uses its own stand-in SDK against the mocks.
+const PROTOTYPE_WEB: Schemas["PushWebConfiguration"] = {
+  firebase: {
+    apiKey: "prototype-api-key", authDomain: null, projectId: "prototype-project",
+    messagingSenderId: "000000000000", appId: "1:000000000000:web:prototype",
+  },
+  vapidKey: "prototype-vapid-key",
+};
 
 /**
  * The right each type asks, in the contract's order — the contract's `x-rights`; `null` is a
@@ -105,5 +117,16 @@ export function notificationRoutes(): MockRoute[] {
       if (!devices.some((one) => one.token === token)) devices.push({ token, platform });
       return { ok: true };
     }),
+    route("unregisterPushDevice", DELETE, "/notifications/devices/{token}", (request) => {
+      // THE DEVICE IS FORGOTTEN: a token the layer does not hold is a 404, not a silent success.
+      const devices = mockState().pushDevices;
+      const index = devices.findIndex((one) => one.token === request.parameters.token);
+      if (index < 0) return refused(NOT_FOUND, "no device of the account holds that token");
+      devices.splice(index, 1);
+      return { ok: true };
+    }),
+    route("readPushConfiguration", GET, "/notifications/web-config", (): Schemas["PushConfiguration"] => ({
+      web: PROTOTYPE_WEB,
+    })),
   ];
 }

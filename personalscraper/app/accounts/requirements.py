@@ -61,6 +61,10 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "readNotificationPreferences": SignedIn(),
         "updateNotificationPreference": SignedIn(write=True),
         "registerPushDevice": SignedIn(write=True),
+        # Forgetting one of its devices is the same session act, a write; the public Web push
+        # configuration a device reads before it registers is a plain signed-in read.
+        "unregisterPushDevice": SignedIn(write=True),
+        "readPushConfiguration": SignedIn(),
         # The roster: Comptes manages it; the reassign chooser reads it narrowly.
         "readAccounts": AnyOf(frozenset({Right.ACCOUNTS_MANAGE, Right.ACQUISITION_REASSIGN})),
         "createAccount": holds(Right.ACCOUNTS_MANAGE),

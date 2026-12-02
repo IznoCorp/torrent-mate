@@ -126,6 +126,34 @@ def test_a_provider_the_registry_does_not_hold_does_not_answer(config: Config) -
     assert _probes(config).answering(BlockReason.PROVIDER_UNREACHABLE, "tmdb") is False
 
 
+def test_a_tracker_answering_lifts_tracker_unreachable(config: Config) -> None:
+    """``tracker_unreachable`` lifts when the engine's health record says the tracker answers (K5 P11)."""
+    asked: list[str] = []
+
+    def answering(name: str) -> bool:
+        asked.append(name)
+        return name == "c411"
+
+    probes = EngineLiftProbes(
+        config,
+        torrent_client=None,
+        registry=None,
+        tracker_answering=answering,
+    )
+
+    assert probes.answering(BlockReason.TRACKER_UNREACHABLE, "c411") is True
+    assert probes.answering(BlockReason.TRACKER_UNREACHABLE, "tr4ker") is False
+    assert asked == ["c411", "tr4ker"]
+
+
+def test_a_tracker_block_with_no_subject_or_no_health_reads_not_lifted(config: Config) -> None:
+    """No tracker named, or no health record to read: the block waits rather than resuming blind."""
+    probes = EngineLiftProbes(config, torrent_client=None, registry=None, tracker_answering=lambda name: True)
+
+    assert probes.answering(BlockReason.TRACKER_UNREACHABLE, None) is False
+    assert _probes(config).answering(BlockReason.TRACKER_UNREACHABLE, "c411") is False
+
+
 def test_a_service_with_no_probe_yet_reads_not_lifted(config: Config) -> None:
     """No rung blocks on a tracker yet, and Plex has no probe without a token: neither resumes blind."""
     probes = _probes(config, client=MagicMock(), registry=MagicMock())

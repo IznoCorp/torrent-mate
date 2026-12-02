@@ -102,8 +102,8 @@ SUM = """() => {
   const downloads = get("/api/v1/acquisition/downloads")?.downloads ?? [];
   const obligations = get("/api/v1/acquisition/obligations")?.items ?? [];
   const active = new Set(downloads.map((entry) => `${entry.infoHash}:${entry.tracker}`));
-  const under = trackers.filter((one) => one.alertThreshold !== null && one.ratio !== null
-    && one.ratio < one.alertThreshold).length;
+  const under = trackers.filter((one) => one.alertThreshold !== null && one.figures?.ratio != null
+    && one.figures.ratio < one.alertThreshold).length;
   const failed = trackers.filter((one) => one.disabled?.by === "failure").length;
   const breached = obligations.filter((one) => one.breachedAt !== null && one.satisfiedAt === null
     && one.releasedAt === null && active.has(`${one.infoHash}:${one.sourceTracker}`)).length;
@@ -168,7 +168,7 @@ async def enter(page, state):
 
 def under(tracker):
     """Whether a served tracker is under its own alert threshold."""
-    threshold, ratio = tracker.get("alertThreshold"), tracker.get("ratio")
+    threshold, ratio = tracker.get("alertThreshold"), (tracker.get("figures") or {}).get("ratio")
     return threshold is not None and ratio is not None and ratio < threshold
 
 
@@ -365,7 +365,7 @@ async def main():
             journal.check(f"{state}: the bar's Trackers tab counts the sum of the components, {wanted['total']}",
                           answer is None and wanted["total"] > 0 and badge == str(wanted["total"]),
                           f"{answer or ''} badge {badge!r} · served {wanted}")
-        ratio = next(tracker["ratio"] for tracker in TRACKERS if tracker["name"] == ALERTED)
+        ratio = next(tracker["figures"]["ratio"] for tracker in TRACKERS if tracker["name"] == ALERTED)
         await page.evaluate(f"()=>window.__mocks?.poseTrackerRatio?.('{ALERTED}', {ratio * 4})")
         await page.evaluate("()=>window.__mocks?.stream.emit('RatioMeasured', {})")
         await page.wait_for_timeout(SETTLED)

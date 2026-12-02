@@ -21,6 +21,8 @@ from personalscraper.acquire.events import (
     SeedObligationSatisfied,
     SeriesFollowed,
     SeriesUnfollowed,
+    TrackerDisabled,
+    TrackerReenabled,
     WantedAbandoned,
     WantedEnqueued,
     WatcherRunTriggered,
@@ -48,6 +50,8 @@ ACQUIRE_EVENT_CLASSES: tuple[type[Event], ...] = (
     SeedObligationReleased,
     PreprodPurgeCompleted,
     RatioMeasured,
+    TrackerDisabled,
+    TrackerReenabled,
     WatcherRunTriggered,
 )
 

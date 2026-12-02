@@ -5,6 +5,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { read, sharedQueryClient } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
+import { ratioOf } from "../../lib/tracker-figures";
 
 /** One configured tracker, in the contract's names. */
 export type Tracker = Schemas["Tracker"];
@@ -137,8 +138,11 @@ export type Alert = {
 export function alertOf(trackers: Tracker[], downloads: Download[], obligations: Obligation[]): Alert {
   const active = new Set(downloads.map((entry) => `${entry.infoHash}:${entry.tracker}`));
   return {
-    under: new Set(trackers.filter((tracker) => tracker.alertThreshold !== null && tracker.ratio !== null
-      && tracker.ratio < tracker.alertThreshold).map((tracker) => tracker.name)),
+    // AN UNKNOWN ACCOUNT IS NEVER UNDER A THRESHOLD (K5-G6): no figure, no alert — and not a zero under it.
+    under: new Set(trackers.filter((tracker) => {
+      const ratio = ratioOf(tracker);
+      return tracker.alertThreshold !== null && ratio !== null && ratio < tracker.alertThreshold;
+    }).map((tracker) => tracker.name)),
     failed: new Set(trackers.filter((tracker) => tracker.disabled?.by === "failure")
       .map((tracker) => tracker.name)),
     breached: new Set(obligations

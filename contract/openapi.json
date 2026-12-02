@@ -671,6 +671,113 @@
         ]
       }
     },
+    "/notifications/devices/{token}": {
+      "delete": {
+        "operationId": "unregisterPushDevice",
+        "x-rights": null,
+        "summary": "Remove one device's push token from the signed-in account (K5-G5)",
+        "tags": [
+          "notifications"
+        ],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the FCM registration token to forget, as `registerPushDevice` posted it"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the token is no longer held for the account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented, K5-G5 (fcm-push DESIGN § 2.2 « remove one »): Profil's « Désactiver sur cet appareil » forgets the token on the device and asks the server to forget it too, so no push is sent to a device that turned notifications off. 404 when the account holds no such token; one account's token is never removed by another. The server also revokes a token on its own when the push service answers `token_dead`, with no operation. Asks no right: the account's own settings, a session act like signing out (the operator, 2026-10-03). The read-only instance still refuses it, by its own server (`require_not_staging`), not by a right."
+      }
+    },
+    "/notifications/web-config": {
+      "get": {
+        "operationId": "readPushConfiguration",
+        "x-rights": null,
+        "summary": "The public Web push configuration the device needs to obtain its token (K5-G8)",
+        "tags": [
+          "notifications"
+        ],
+        "responses": {
+          "200": {
+            "description": "the configuration, or none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushConfiguration"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented, K5-G8: the Web app's `firebaseConfig` and the VAPID public key, held by the deployment's overlay (`push.fcm.web`), served to a signed-in account so the device calls `getToken` with them rather than with a copy baked into the bundle. They are public by Firebase's own statement; no secret key is ever in this answer. `web` is null while the overlay holds none: the device says notifications are unavailable, never a stand-in token. Asks no right: any signed-in account reads it."
+      }
+    },
     "/notices": {
       "get": {
         "operationId": "readNotices",
@@ -5984,7 +6091,7 @@
         "operationId": "removeDownload",
         "x-rights": "trackers.control",
         "summary": "Remove one entry from the download client, its files deleted or kept",
-        "description": "« Retirer de qBittorrent » (organisation ruling 18; round 10 Q3 = B): the operator's own gesture on a torrent's entry, replacing any release of an obligation. `deleteFiles` is checked by default in the confirmation. A running obligation the entry owed is CLOSED — its `releasedAt` set, never left reading in breach (round 10 M4).",
+        "description": "« Retirer de qBittorrent » (organisation ruling 18; round 10 Q3 = B): the operator's own gesture on a torrent's entry, replacing any release of an obligation. `deleteFiles` is checked by default in the confirmation. A running obligation the entry owed is CLOSED — its `releasedAt` set, never left reading in breach (round 10 M4). The answer says what the gesture did beyond « removed » (K5-G2): which trackers held a running obligation it closed, and which entries left with their files kept — files under a configured library disk are never deleted (O-14).",
         "tags": [
           "trackers"
         ],
@@ -6011,7 +6118,7 @@
                 "properties": {
                   "deleteFiles": {
                     "type": "boolean",
-                    "description": "whether the entry's files leave the disk with it"
+                    "description": "whether the entry's files leave the disk with it — except files under a configured library disk, which stay and are named by `filesKept`"
                   }
                 },
                 "required": [
@@ -6034,10 +6141,26 @@
                       "items": {
                         "type": "string"
                       },
-                      "description": "the hashes of the entries that left the client"
+                      "description": "the hashes of the entries that left the client — the asked entry and every sibling sharing its files"
+                    },
+                    "releasedOn": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "the trackers that held a running obligation the removal closed, each once, in the order of `removed`; empty when none was owed (K5-G2)"
+                    },
+                    "filesKept": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "the hashes, among `removed`, whose files stayed on the disk although `deleteFiles` asked for them to go — files under a configured library disk are never deleted (O-14). Empty when `deleteFiles` is false or nothing was protected (K5-G2)"
                     }
                   },
                   "required": [
+                    "filesKept",
+                    "releasedOn",
                     "removed"
                   ]
                 }
@@ -6066,14 +6189,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-unseeded": "an acknowledgement naming the entries that left the client. Derived from the request."
+        "x-unseeded": "an acknowledgement naming the entries that left the client, the trackers whose obligation it closed and the entries whose files it kept. Derived from the request."
       }
     },
     "/trackers": {
       "get": {
         "operationId": "readTrackers",
         "x-rights": "trackers.view",
-        "summary": "Every configured tracker, its ratio, volumes, trend, alert threshold and health",
+        "summary": "Every configured tracker, its figures (or UNKNOWN), trend, alert threshold and health",
         "tags": [
           "trackers"
         ],
@@ -10710,21 +10833,21 @@
               "number",
               "null"
             ],
-            "description": "the tracker's ratio as last observed, or null when never observed"
+            "description": "THE TORRENT'S OWN ratio in the download client, as the obligation sweep last judged it — the figure that decides « met » (O4: the torrent's ratio reached `requiredRatio`) — or null when the sweep never saw it (K5-G3, O-12). Never the tracker account's ratio: that is `Tracker.figures`"
           },
           "accumulatedSeedTimeSeconds": {
             "type": [
               "integer",
               "null"
             ],
-            "description": "the seed time accumulated so far, or null when never observed"
+            "description": "THE TORRENT'S OWN seed time in the download client, in seconds, as the sweep last judged it — the figure that decides « met » (O4: it reached `minimumSeedTimeSeconds`) — or null when the sweep never saw it (K5-G3, O-12). It is scoped to this torrent, never summed over the tracker"
           },
           "hitAndRunCount": {
             "type": [
               "integer",
               "null"
             ],
-            "description": "the tracker's hit-and-run count as last observed, or null when never observed"
+            "description": "the tracker ACCOUNT's hit-and-run count as the last account read published it (not the torrent's), or null when the tracker publishes none or was never read — unknown, never 0 (K5-G3, O-12)"
           },
           "addedAt": {
             "type": "number",
@@ -10825,7 +10948,7 @@
       },
       "Download": {
         "type": "object",
-        "description": "one qBittorrent ENTRY on one tracker — a torrent cross-seeded onto two trackers is two entries. The backend's `AcquisitionDownload` extended with the tracker it runs on, its ratio there, its deadline and where it comes from (a demand: none of the four exists)",
+        "description": "one qBittorrent ENTRY on one tracker — a torrent cross-seeded onto two trackers is two entries. The backend's `AcquisitionDownload` extended with the tracker it runs on, its ratio there, its deadline, where it comes from and why it is deferred (a demand: none of the five exists)",
         "properties": {
           "infoHash": {
             "type": "string",
@@ -10933,6 +11056,17 @@
             ],
             "description": "when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed"
           },
+          "deferral": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DownloadDeferral"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the finished torrent is not taken in yet, or null when nothing defers it (K5-G1). Built from the same `classify_deferrals` as the journey's ladder, with the tracker's own floor (K4b O-15 A)"
+          },
           "addedAt": {
             "type": [
               "number",
@@ -11012,6 +11146,7 @@
           "addedAt",
           "crossSeed",
           "deadline",
+          "deferral",
           "downloadRate",
           "downloadedBytes",
           "episode",
@@ -11035,6 +11170,40 @@
           "tracker",
           "uploadRate",
           "uploadedBytes"
+        ]
+      },
+      "DownloadDeferral": {
+        "type": "object",
+        "description": "WHY A FINISHED TORRENT IS NOT TAKEN IN (K5-G1): the engine's three deferral causes of DOIT-2, as the journey's ladder says them (`JourneyStage.reason`, `tracker`, `minimumRatio`) — the interface words them",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "ratio_below_threshold",
+              "insufficient_space",
+              "content_missing"
+            ],
+            "description": "the cause: `ratio_below_threshold`, the ratio on `tracker` is under its own floor; `insufficient_space`, the staging disk cannot receive it; `content_missing`, the volume where the client downloaded it is not readable. The same tokens as `BlockReason`"
+          },
+          "tracker": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "for `ratio_below_threshold`, the tracker whose ratio is under its floor; null for the other two causes"
+          },
+          "minimumRatio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "for `ratio_below_threshold`, THAT tracker's own floor (its economy block's `min_ratio`), never the global `ingest.min_ratio`; null for the other two causes"
+          }
+        },
+        "required": [
+          "minimumRatio",
+          "reason",
+          "tracker"
         ]
       },
       "Downloads": {
@@ -11092,35 +11261,35 @@
       },
       "Tracker": {
         "type": "object",
-        "description": "one configured tracker as its own subject — nothing in the backend answers a tracker today (a demand)",
+        "description": "one configured tracker as its own subject — nothing in the backend answers a tracker today (a demand). An account the engine cannot read is UNKNOWN, said by `figures: null`, never by a zero",
         "properties": {
           "name": {
             "type": "string",
             "description": "the tracker's configured name"
           },
-          "ratio": {
-            "type": [
-              "number",
-              "null"
+          "figures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TrackerFigures"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "description": "the account's ratio on this tracker, never averaged with another, or null before anything was downloaded there"
-          },
-          "downloadedBytes": {
-            "type": "integer",
-            "description": "the account's Download volume on this tracker"
-          },
-          "uploadedBytes": {
-            "type": "integer",
-            "description": "the account's Upload volume on this tracker"
+            "description": "the account's figures as the TRACKER ITSELF published them, or null when UNKNOWN — the engine holds no account reading for this tracker (its client does not claim the capability, or never answered): the interface says « Ratio inconnu », never a zero and never a sum of torrent ratios (K5-G6, NE-DOIT-PAS-1)"
           },
           "trend": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "up",
               "stable",
-              "down"
+              "down",
+              null
             ],
-            "description": "where the ratio is heading"
+            "description": "where the ratio is heading: the latest observation against the newest one at least 24 h older, `stable` within ±0.01 (O-3); null with fewer than two observations, and when `figures` is null (K5-G6)"
           },
           "alertThreshold": {
             "type": [
@@ -11171,13 +11340,47 @@
           "brokenObligations",
           "crossSeed",
           "disabled",
-          "downloadedBytes",
           "enabled",
+          "figures",
           "name",
-          "ratio",
           "reachable",
           "trend",
-          "unreachableSince",
+          "unreachableSince"
+        ]
+      },
+      "TrackerFigures": {
+        "type": "object",
+        "description": "ONE TRACKER ACCOUNT'S FIGURES at an instant, as the tracker published them (K5-G6) — never derived from the client's torrents (NE-DOIT-PAS-1)",
+        "properties": {
+          "ratio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "the account's ratio, never averaged with another tracker's; null when the tracker published none (volumes only) or the ratio is infinite — `ratioInfinite` tells the two apart. Never 0 for an unknown"
+          },
+          "ratioInfinite": {
+            "type": "boolean",
+            "description": "true when the tracker says the ratio is infinite (nothing downloaded, something uploaded — draupnirr's `null`); `ratio` is then null"
+          },
+          "downloadedBytes": {
+            "type": "integer",
+            "description": "the account's Download volume on this tracker"
+          },
+          "uploadedBytes": {
+            "type": "integer",
+            "description": "the account's Upload volume on this tracker"
+          },
+          "observedAt": {
+            "type": "number",
+            "description": "when the engine read these figures from the tracker, Unix-epoch seconds"
+          }
+        },
+        "required": [
+          "downloadedBytes",
+          "observedAt",
+          "ratio",
+          "ratioInfinite",
           "uploadedBytes"
         ]
       },
@@ -12238,7 +12441,7 @@
           "system.supervisor_down",
           "account.sign_in"
         ],
-        "description": "ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.\n\n- `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`\n- `tracker.disabled` — right `trackers.view`; raised by `TrackerAuthFailed` — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), never the operator's own switch; lands on `/trackers?list=trackers`\n- `crossseed.failed` — right `trackers.view`; raised by `CrossSeedRejected` of the two FAILURE families only (OPEN 8 = A) — never a mismatch, never « sans correspondance »; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`\n- `acquisition.arrived` — right `acquisition.follow`; raised by `FilmAcquired`, and `ItemDispatched` of an episode or a season of a followed series — the medium reached the library; lands on `/media/<provider>/<providerId>`\n- `acquisition.to_handle` — right `acquisition.todo.view`; raised by an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); lands on `/acquisition?tab=todo`\n- `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`\n- `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`\n- `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering; lands on `/system`\n- `system.supervisor_down` — right `system.view`; raised by the supervisor's refused boot (its library store refused for good, PM2 leaves it stopped), pushed by the supervisor itself just before it exits, to the Admin accounts; lands on `/system`\n- `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended",
+        "description": "ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.\n\n- `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`\n- `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`\n- `crossseed.failed` — right `trackers.view`; raised by `CrossSeedRejected` of the two FAILURE families only (OPEN 8 = A) — never a mismatch, never « sans correspondance »; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`\n- `acquisition.arrived` — right `acquisition.follow`; raised by `FilmAcquired`, and `ItemDispatched` of an episode or a season of a followed series — the medium reached the library; lands on `/media/<provider>/<providerId>`\n- `acquisition.to_handle` — right `acquisition.todo.view`; raised by an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); lands on `/acquisition?tab=todo`\n- `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`\n- `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`\n- `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering; lands on `/system`\n- `system.supervisor_down` — right `system.view`; raised by the supervisor's refused boot (its library store refused for good, PM2 leaves it stopped), pushed by the supervisor itself just before it exits, to the Admin accounts; lands on `/system`\n- `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended",
         "x-rights": {
           "obligation.met": "trackers.view",
           "obligation.released": "trackers.view",
@@ -12308,6 +12511,71 @@
         "required": [
           "token",
           "platform"
+        ]
+      },
+      "PushConfiguration": {
+        "type": "object",
+        "description": "THE PUBLIC WEB PUSH CONFIGURATION (K5-G8): what a device's `getToken` needs. Public by Firebase's own statement — a `firebaseConfig` is no secret and the VAPID key is the public half; the server key and the service account never appear.",
+        "properties": {
+          "web": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PushWebConfiguration"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Web app's configuration, or null while the deployment's overlay holds none"
+          }
+        },
+        "required": [
+          "web"
+        ]
+      },
+      "PushWebConfiguration": {
+        "type": "object",
+        "description": "THE WEB APP'S PUBLIC CONFIGURATION: Firebase's `firebaseConfig` and the VAPID public key.",
+        "properties": {
+          "firebase": {
+            "type": "object",
+            "description": "the Web app's `firebaseConfig`, the keys the SDK's `initializeApp` reads",
+            "properties": {
+              "apiKey": {
+                "type": "string"
+              },
+              "authDomain": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "messagingSenderId": {
+                "type": "string"
+              },
+              "appId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "apiKey",
+              "appId",
+              "authDomain",
+              "messagingSenderId",
+              "projectId"
+            ]
+          },
+          "vapidKey": {
+            "type": "string",
+            "description": "the public half of the Web Push certificate (VAPID)"
+          }
+        },
+        "required": [
+          "firebase",
+          "vapidKey"
         ]
       },
       "OwnSession": {
