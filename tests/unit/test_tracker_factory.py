@@ -644,6 +644,60 @@ class TestTrackerConstructibleConformance:
 
         assert list(registry._trackers) == ["c411"]
 
+    def test_v3x_resolves_through_the_real_class_map(self) -> None:
+        """v3x boots end-to-end through the REAL _TRACKER_CLASSES entry.
+
+        No stub substitution: the factory imports ``V3xClient``, builds it via the
+        uniform ``from_env`` and exposes its transport to the grab seam.
+        """
+        from personalscraper.api.tracker.v3x import V3xClient  # noqa: PLC0415
+
+        cfg = _cfg({"c411": True, "v3x": True}, priority=["c411", "v3x"])
+
+        registry = build_tracker_registry(
+            cfg,
+            _ranking(),
+            settings=_settings(),
+            event_bus=EventBus(),
+            cb_policy=_policy(),
+            env=_env("C411_API_KEY", "V3X_API_KEY"),
+        )
+
+        assert isinstance(registry._trackers["v3x"], V3xClient)
+        assert sorted(registry.transports()) == ["c411", "v3x"]
+
+    def test_v3x_enabled_without_key_fails_boot_loudly(self) -> None:
+        """An enabled v3x with no key is a boot ERROR naming V3X_API_KEY, never a silent skip."""
+        cfg = _cfg({"v3x": True}, priority=["v3x"])
+
+        with pytest.raises(TrackerConfigError) as exc_info:
+            build_tracker_registry(
+                cfg,
+                _ranking(),
+                settings=_settings(),
+                event_bus=EventBus(),
+                cb_policy=_policy(),
+                env={},
+            )
+
+        assert any("V3X_API_KEY" in i.message for i in exc_info.value.issues)
+        assert [i.code for i in exc_info.value.issues] == ["missing_credentials"]
+
+    def test_v3x_present_but_disabled_builds_nothing(self) -> None:
+        """Shipped inert: named in the config with its key in the env but ``enabled: false`` → not built."""
+        cfg = _cfg({"c411": True, "v3x": False}, priority=["c411", "v3x"])
+
+        registry = build_tracker_registry(
+            cfg,
+            _ranking(),
+            settings=_settings(),
+            event_bus=EventBus(),
+            cb_policy=_policy(),
+            env=_env("C411_API_KEY", "V3X_API_KEY"),
+        )
+
+        assert list(registry._trackers) == ["c411"]
+
     def test_api_key_client_from_env_builds_instance(self) -> None:
         """C411Client.from_env builds a real client from a single API key (no network)."""
         from personalscraper.api.tracker.c411 import C411Client  # noqa: PLC0415

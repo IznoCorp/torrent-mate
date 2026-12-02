@@ -30,6 +30,7 @@ _TRACKER_CLASSES: dict[str, str] = {
     "c411": "personalscraper.api.tracker.c411:C411Client",
     "tr4ker": "personalscraper.api.tracker.tr4ker:Tr4kerClient",
     "draupnirr": "personalscraper.api.tracker.draupnirr:DraupnirrClient",
+    "v3x": "personalscraper.api.tracker.v3x:V3xClient",
 }
 
 

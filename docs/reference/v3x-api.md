@@ -2,9 +2,12 @@
 
 Tracker: **v3x.club** (private French tracker, multi-content).
 Site: `https://v3x.club` — API: `https://api.v3x.club`.
-Client: **does not exist yet.** `personalscraper/api/tracker/v3x.py` (`V3xClient`) is
-trackers-t1 phase 3 (`docs/features/backend-bricks/trackers-t1/DESIGN.md` § 3.2, § 6). This
-document is the reference that client is built from; nothing here describes shipped code.
+Client: `personalscraper/api/tracker/v3x.py` (`V3xClient`), a small JSON client over the shared
+`HttpTransport` (phase 3 of `docs/features/backend-bricks/trackers-t1/DESIGN.md`, § 3.2). It ships
+**inert**: `enabled: false` in `config.example/tracker.json5`, and no activation without `V3X_API_KEY`.
+Its tests read the captures below (`tests/unit/test_v3x_client.py`); no tracker was called to build it.
+The account statistics client (`GET /api/me`, phase 5) is not built: the client does not claim
+`AccountStatsReadable`.
 Source: the tracker's members' wiki, read 2026-10-04 (slugs cited per section), plus one
 redacted capture of the search endpoint recorded the same day
 (`docs/reference/_samples/v3x/`). Shape follows `tr4ker-api.md`; the economy section
@@ -21,9 +24,9 @@ calls; that path is known from the capture alone.
 
 | Capability               | Endpoint                                         | Used by                                                  |
 | ------------------------ | ------------------------------------------------ | -------------------------------------------------------- |
-| Search (JSON)            | `GET /indexer/search`                            | **planned** `V3xClient.search()` → `list[TrackerResult]` |
-| Account stats            | `GET /api/me`                                    | **planned** `V3xClient.account_stats()` (phase 5)        |
-| `.torrent` download      | `GET /torrents/<id>/download` (Bearer)           | **planned**, through `resolve_source` (see Download)     |
+| Search (JSON)            | `GET /indexer/search`                            | `V3xClient.search()` → `list[TrackerResult]`             |
+| Account stats            | `GET /api/me`                                    | **planned** `V3xClient.account_stats()` (phase 5, not built) |
+| `.torrent` download      | `GET /torznab/download?id=<uuid>&apikey=<key>` (the row's `download` URL) | `resolve_source`, from the URL the search returned (see Download) |
 | Torznab search           | `GET /torznab/api?t=search\|movie\|tvsearch`     | documented, not wired                                    |
 | Categories tree          | `GET /api/categories`                            | documented, not wired                                    |
 | Exists by info-hash      | `GET /api/torrents/exists?infohash=<hex>`        | documented, not wired                                    |
@@ -52,7 +55,7 @@ Two secrets exist and they are **not** interchangeable.
 
 | Secret               | Env var         | Role                                                                                                     |
 | -------------------- | --------------- | -------------------------------------------------------------------------------------------------------- |
-| **Scoped API key**   | `V3X_API_KEY`   | Authenticates API calls (search, `/api/me`, download). **Gates activation** of the planned client.       |
+| **Scoped API key**   | `V3X_API_KEY`   | Authenticates API calls (search, `/api/me`, download). **Gates activation** of the client.       |
 | **Announce passkey** | `V3X_PASSKEY`   | Embedded in `.torrent` files and announce URLs; identifies the account to the tracker. Never authenticates the API. |
 
 - API keys are created in « Réglages ▸ Intégrations » (« Clés API à droits limités »; one
@@ -113,7 +116,7 @@ Observations that bear on the client:
   (`2000,5000`) was not exercised.
 
 The wiki's Torznab API (below) also exposes `tmdbid` / `tvdbid` search parameters; the
-planned client searches by title as `c411` / `tr4ker` do (DESIGN § 2.2).
+client searches by title as `c411` / `tr4ker` do (DESIGN § 2.2).
 
 ### Torznab (documented, not wired)
 
@@ -162,9 +165,11 @@ Two routes exist:
 | `GET https://api.v3x.club/torznab/download?id=<id>&apikey=<key>`  | query `apikey`   | the search capture |
 
 Both return a personalised `.torrent` (the passkey is embedded). `<id>` is the UUID that
-ends the `details` URL. The planned client uses the Bearer route so the key stays out of
-URLs; the search result's own `download` URL is the one the capture proves to exist.
-Neither route has a downloaded-file capture yet.
+ends the `details` URL. The client downloads from the search result's own `download` URL, the
+one the capture proves to exist: `resolve_source` hands it to `HttpTransport.get_bytes`, which uses an
+absolute URL verbatim and does not append the key a second time. That URL carries the key, so the
+structured logger redacts it. The Bearer route would keep the key out of the URL; it is not used because no
+capture proves it. Neither route has a downloaded-file capture yet.
 
 ---
 
@@ -182,8 +187,8 @@ Newznab families only:
 | 7000 | Books    |
 | 8000 | Other    |
 
-There is **no anime and no documentary family**: the planned client maps every film kind to
-`2000` and every series kind to `5000` (DESIGN § 3.5). `GET /api/categories` returns the
+There is **no anime and no documentary family**: the client maps every film kind to
+`2000` and every series kind to `5000` (DESIGN § 3.5); `get_categories()` answers that static table with no request. `GET /api/categories` returns the
 full tree `{categories:[{id, name, slug, subcategories:[{id, name, slug}]}]}` (documented,
 not wired). (wiki: `torznab-categories-rss`, `api-upload`)
 
@@ -202,7 +207,7 @@ answers **HTTP 429** with a `Retry-After` header. (wiki: `rate-limit`)
 | Announce                           | unlimited         |
 
 Whether `/indexer/search` counts as Torznab or as general API is not stated by the wiki.
-The planned client's 0.5 req/s profile (DESIGN § 3.2) stays far below both quotas.
+The client's 0.5 req/s profile (DESIGN § 3.2) stays far below both quotas.
 
 ---
 
