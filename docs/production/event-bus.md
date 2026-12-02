@@ -157,13 +157,13 @@ long-lived breakers / orchestrators that pre-existed the run.
 
 ## Event catalog (v1)
 
-The v1 catalog defines exactly 64 production event classes, almost all
+The v1 catalog defines exactly 65 production event classes, almost all
 imported eagerly by `personalscraper.events` (plus the registry events
 re-exported via `personalscraper.api.metadata.registry`) so they
 self-register before any envelope round-trip. The count is pinned by
-`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 64`).
+`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 65`).
 
-> **Exception — `VerifyItemDone`.** Unlike the other 63 classes,
+> **Exception — `VerifyItemDone`.** Unlike the other 64 classes,
 > `VerifyItemDone` is **not** in the eager-import list of
 > `personalscraper.events.__init__`. It self-registers only when the verify
 > step is loaded — `personalscraper.verify.run` does
@@ -238,6 +238,7 @@ self-register before any envelope round-trip. The count is pinned by
 | `DownloadStarted`            | `personalscraper.acquire.events`                | `info_hash: str`, `title: str`, `provider: str`, `kind: str` (`movie`/`episode`/`season`)                                       | acquire/ — reconcile sweep (O4) on first sighting of a hash-carrying OPEN wanted with progress < 1.0; exactly-once via the `download_marks` table                   |
 | `DownloadProgressed`         | `personalscraper.acquire.events`                | `info_hash: str`, `title: str`, `progress: float`, `threshold_pct: int` (`25`/`50`/`75`)                                        | acquire/ — reconcile sweep (O4) when progress crosses a milestone; only the HIGHEST threshold crossed per pass fires (D8 anti-spam), never re-emitted on regression |
 | `DownloadCompleted`          | `personalscraper.acquire.events`                | `info_hash: str`, `title: str`, `provider: str`, `kind: str` (`movie`/`episode`/`season`)                                       | acquire/ — reconcile sweep (O4) on first observation with progress ≥ 1.0; an already-complete first sighting emits ONLY this event (no synthetic backfill)          |
+| `DownloadRates`              | `personalscraper.acquire.events`                | `entries: tuple[DownloadRate, ...]` — each `info_hash: str`, `download_rate: int`, `upload_rate: int` (bytes/s)                | app/supervisor — E10, `Supervisor` watcher cycle: one batched event per poll, only the entries with a non-zero rate, read off the listings the poll already made; none when nothing moves |
 
 The set is pinned by `test_every_event_has_factory` in `tests/fixtures/test_factories_registry.py`; adding a new event requires extending both the registry and the factories in the same commit. RP4 (`acquire-events`) added 10 acquisition events (catalog: 23 → 33).
 

@@ -544,11 +544,45 @@ class DownloadCompleted(Event):
     kind: str
 
 
+@dataclass(frozen=True)
+class DownloadRate:
+    """One torrent's current rates, an entry of :class:`DownloadRates`.
+
+    Attributes:
+        info_hash: Torrent info-hash (hex string).
+        download_rate: Current download rate in bytes per second; ``0`` when the torrent is not
+            downloading, or when the client does not serve the figure.
+        upload_rate: Current upload rate in bytes per second; ``0`` when the torrent is not
+            uploading, or when the client does not serve the figure.
+    """
+
+    info_hash: str
+    download_rate: int
+    upload_rate: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class DownloadRates(Event):
+    """The torrents moving bytes at one watcher poll, batched (K5 E10, DESIGN O-16 A).
+
+    Emitted by the supervisor's watcher cycle from the listings its poll already made: no client
+    call is added for it. It carries only the entries with a non-zero rate, so a poll that saw
+    none emits nothing and an idle client is silent. One event per poll, never one per torrent.
+
+    Attributes:
+        entries: The torrents with a non-zero download or upload rate, in the client's order.
+    """
+
+    entries: tuple[DownloadRate, ...]
+
+
 __all__ = [
     "CrossSeedInjected",
     "CrossSeedRejected",
     "DownloadCompleted",
     "DownloadProgressed",
+    "DownloadRate",
+    "DownloadRates",
     "DownloadStarted",
     "FilmAcquired",
     "GrabFailed",
