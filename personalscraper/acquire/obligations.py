@@ -3,11 +3,14 @@
 One pass asks the torrent client ONCE about every unreleased obligation
 (``released_at`` NULL, met or not):
 
-* a torrent the client still holds, whose floor is reached (:func:`is_met`),
-  gets ``satisfied_at`` (an obligation already satisfied is never re-stamped);
+* a torrent the client still holds, whose floor is reached (:func:`met_by`),
+  gets ``satisfied_at`` and ``satisfied_by``, the arm that was met (an obligation already
+  satisfied is never re-stamped); the torrent's own ratio and seeding time are kept as
+  ``observed_*`` on every pass that reads it (O-12);
 * a torrent the client does not hold is marked absent at the first pass and
-  released once it has stayed absent for ``confirm_absent_after_s``, whether or
-  not its obligation was met (released means the torrent is gone) — a client
+  released (``released_by = goneFromClient``) once it has stayed absent for
+  ``confirm_absent_after_s``, whether or not its obligation was met (released means
+  the torrent is gone) — a client
   restarting and answering before its torrents are loaded must not release
   anything, because a FALSE release lets the disk cleaner delete files a
   torrent still seeds (``DeleteAuthority`` stops vetoing a released row);
@@ -32,7 +35,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import SeedObligation
+    from personalscraper.acquire.domain import SatisfiedBy, SeedObligation
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.conf.models.api_config import TorrentScope
     from personalscraper.core.event_bus import EventBus
@@ -78,6 +81,29 @@ class SeedRule:
 DEFAULT_SEED_RULE = SeedRule(count_ratio=True, grace_s=0, ratio_margin=0.1)
 
 
+def met_by(obligation: SeedObligation, item: TorrentItem, rule: SeedRule) -> SatisfiedBy | None:
+    """Say which arm of the rule *obligation* is met by, from what the client reports for *item*.
+
+    Seed time is judged first: a torrent that clears both arms is met ``"seedTime"``.
+
+    Args:
+        obligation: The obligation, carrying its snapshot floors.
+        item: The client's view of the torrent.
+        rule: The reading of « met » (see :class:`SeedRule`).
+
+    Returns:
+        ``"seedTime"`` when ``item.seeding_time_s >= min_seed_time_s + grace_s`` (``None`` seeding
+        time never counts), else ``"ratio"`` when ``rule.count_ratio`` and
+        ``item.ratio >= min_ratio + rule.ratio_margin``, else ``None``.
+    """
+    seeded = item.seeding_time_s
+    if seeded is not None and seeded >= obligation.min_seed_time_s + rule.grace_s:
+        return "seedTime"
+    if rule.count_ratio and item.ratio >= obligation.min_ratio + rule.ratio_margin:
+        return "ratio"
+    return None
+
+
 def is_met(obligation: SeedObligation, item: TorrentItem, rule: SeedRule) -> bool:
     """Say whether *obligation* is met by what the client reports for *item*.
 
@@ -87,14 +113,9 @@ def is_met(obligation: SeedObligation, item: TorrentItem, rule: SeedRule) -> boo
         rule: The reading of « met » (see :class:`SeedRule`).
 
     Returns:
-        ``True`` when ``item.seeding_time_s >= min_seed_time_s + grace_s``
-        (``None`` seeding time never counts), or when ``rule.count_ratio`` and
-        ``item.ratio >= min_ratio + rule.ratio_margin``.
+        ``True`` when :func:`met_by` names an arm.
     """
-    seeded = item.seeding_time_s
-    if seeded is not None and seeded >= obligation.min_seed_time_s + rule.grace_s:
-        return True
-    return rule.count_ratio and item.ratio >= obligation.min_ratio + rule.ratio_margin
+    return met_by(obligation, item, rule) is not None
 
 
 @dataclass(frozen=True)
@@ -167,21 +188,29 @@ def sweep_obligations(
         if item is not None:
             if obligation.absent_since is not None:
                 store.seed.clear_absent(obligation.id)
-            if obligation.satisfied_at is None and is_met(obligation, item, rule):
-                if store.seed.mark_satisfied(obligation.id, now):
-                    satisfied += 1
-                    event_bus.emit(
-                        SeedObligationSatisfied(
-                            info_hash=obligation.info_hash, source_tracker=obligation.source_tracker
-                        )
+            # The torrent's own figures, as this pass read them (O-12). A client that does not
+            # report a seeding time leaves the previous read: 0 would be a false figure.
+            if item.seeding_time_s is not None:
+                store.seed.record_observed(obligation.id, item.ratio, item.seeding_time_s, now)
+            by = met_by(obligation, item, rule) if obligation.satisfied_at is None else None
+            if by is not None and store.seed.mark_satisfied(obligation.id, now, by):
+                satisfied += 1
+                event_bus.emit(
+                    SeedObligationSatisfied(
+                        info_hash=obligation.info_hash, source_tracker=obligation.source_tracker, satisfied_by=by
                     )
+                )
         elif obligation.absent_since is None:
             marked_absent += store.seed.mark_absent(obligation.id, now)
         elif now - obligation.absent_since >= confirm_absent_after_s:
-            if store.seed.mark_released(obligation.id, now):
+            if store.seed.release(obligation.id, now, "goneFromClient"):
                 released += 1
                 event_bus.emit(
-                    SeedObligationReleased(info_hash=obligation.info_hash, source_tracker=obligation.source_tracker)
+                    SeedObligationReleased(
+                        info_hash=obligation.info_hash,
+                        source_tracker=obligation.source_tracker,
+                        released_by="goneFromClient",
+                    )
                 )
 
     log.info(

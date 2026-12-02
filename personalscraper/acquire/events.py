@@ -299,10 +299,13 @@ class SeedObligationSatisfied(Event):
     Attributes:
         info_hash: Torrent info-hash (hex string).
         source_tracker: Tracker name (e.g. ``"c411"``).
+        satisfied_by: The arm that was met, ``"seedTime"`` or ``"ratio"``; ``None`` for an emitter
+            that does not say.
     """
 
     info_hash: str
     source_tracker: str
+    satisfied_by: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -317,10 +320,13 @@ class SeedObligationReleased(Event):
     Attributes:
         info_hash: Torrent info-hash (hex string).
         source_tracker: Tracker name (e.g. ``"c411"``).
+        released_by: Why it ended, ``"removedHere"`` or ``"goneFromClient"``; ``None`` for an emitter
+            that does not say.
     """
 
     info_hash: str
     source_tracker: str
+    released_by: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

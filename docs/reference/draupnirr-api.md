@@ -2,10 +2,11 @@
 
 Tracker: **draupnirr.xyz** (private French tracker, multi-content; formerly Yggrasil).
 Base URL: `https://draupnirr.xyz`
-Client: **does not exist yet.** It is phase 2 of `docs/features/backend-bricks/trackers-t1/DESIGN.md`
-(`personalscraper/api/tracker/draupnirr.py`, planned as a named config of the generic Torznab client
-`api/tracker/torznab.py`, like `tr4ker`). Nothing in `personalscraper/` or `config*/` knows draupnirr today; this
-document is the reference that phase builds from.
+Client: `personalscraper/api/tracker/draupnirr.py` — a **named config of the generic Torznab client**
+`api/tracker/torznab.py`, like `tr4ker` (phase 2 of `docs/features/backend-bricks/trackers-t1/DESIGN.md`). It ships
+**inert**: `enabled: false` in `config.example/tracker.json5`, and no activation without `DRAUPNIRR_API_KEY`. Its tests
+read the captures below (`tests/unit/test_draupnirr_client.py`); no tracker was called to build it. The account
+statistics client (`GET /api/me`, phase 5) is not built: the client does not claim `AccountStatsReadable`.
 Source: the tracker's members' wiki, read 2026-10-04 (slugs `a-propos`, `api`, `clients-annonce`, `hit-and-run`,
 `ratio-economie`, `regles-generales`, `creer-son-torrent`), plus the five redacted captures of
 `docs/reference/_samples/draupnirr/` recorded the same day. Facts are paraphrased. Where the wiki and a capture
@@ -15,16 +16,16 @@ disagree, the capture wins; where only the wiki speaks, the fact is marked "wiki
 
 ## Scope
 
-draupnirr is natively Torznab, like tr4ker, and also serves a JSON API. The planned client will use only:
+draupnirr is natively Torznab, like tr4ker, and also serves a JSON API. The client uses only:
 
-| Capability      | Endpoint                         | Used by (planned)                                      |
+| Capability      | Endpoint                         | Used by                                                |
 | --------------- | -------------------------------- | ------------------------------------------------------ |
 | Search          | `GET /torznab/api?t=search`      | `DraupnirrClient.search()` → `list[TrackerResult]`     |
 | Movie search    | `GET /torznab/api?t=movie`       | idem (`media_type="movie"`)                            |
 | TV search       | `GET /torznab/api?t=tvsearch`    | idem (`media_type="tv"`)                               |
 | Categories      | `GET /torznab/api?t=caps`        | `get_categories()`                                     |
 | Grab            | `GET /torznab/download/{id}`     | the `enclosure` URL of each result, via `resolve_source` |
-| Account stats   | `GET /api/me`                    | `account_stats()` (T-1, phase 5) — **no capture yet**  |
+| Account stats   | `GET /api/me`                    | `account_stats()` (T-1, phase 5, **not built**) — no capture yet |
 
 Everything else in the Endpoints section is **documented, not wired**.
 
@@ -41,8 +42,8 @@ again, since each one embeds the passkey.
 | ----------- | ---------------------------------------------------------------------------------------- |
 | Env var     | `DRAUPNIRR_API_KEY` — the same value as `DRAUPNIRR_PASSKEY` (both names hold the one secret) |
 | Other env   | `DRAUPNIRR_API_URL`, `DRAUPNIRR_ANNOUNCE_URL` (the operator's `.env`)                    |
-| Activation  | `PROVIDER_CREDS["draupnirr"] = ["DRAUPNIRR_API_KEY"]` (planned)                          |
-| Transport   | `ApiKeyAuth(key, param="apikey", location="query")` (planned)                            |
+| Activation  | `PROVIDER_CREDS["draupnirr"] = ["DRAUPNIRR_API_KEY"]`                                  |
+| Transport   | `ApiKeyAuth(key, param="apikey", location="query")`                                      |
 
 Accepted forms, per surface:
 
@@ -52,7 +53,7 @@ Accepted forms, per surface:
 | JSON reads (`/api/*`)  | yes              | yes                | —                   |
 | Upload (`POST /api/upload`) | —           | yes                | yes                 |
 
-The planned client sends the query parameter, as for the other Torznab trackers.
+The client sends the query parameter, as for the other Torznab trackers.
 
 A wrong key has two shapes (see Errors): the Torznab surface answers **HTTP 200** with an XML `<error code="100"/>`,
 the JSON surface answers **401**. The Torznab one is captured; the JSON one is wiki-only.
@@ -82,7 +83,7 @@ Notes:
   (anti-enumeration). An infohash (40 hex) is accepted wherever an id is.
 - Moderated torrents never appear in Torznab results.
 - **Prowlarr**: a "Generic Torznab" indexer, URL `https://draupnirr.xyz/torznab`, API path `/api`. The site states
-  explicitly that it is **not** a Jackett indexer. The path the planned client uses is `/torznab/api`.
+  explicitly that it is **not** a Jackett indexer. The path the client uses is `/torznab/api`.
 
 ### `GET /api/me` — account statistics (T-1)
 
@@ -116,7 +117,7 @@ at phase 5, so the field list above is the wiki's, unverified against a real ans
 Standard Torznab RSS (`newznab:response offset= total=`), verified against `search-movie.xml` (3 items,
 `t=movie&q=Inception`) and `search-tv.xml` (4 items, `t=tvsearch&q=The Office`).
 
-| Field                                | Mapped to (planned)                                         |
+| Field                                | Mapped to                                                   |
 | ------------------------------------ | ----------------------------------------------------------- |
 | `<title>`                            | `title` (+ quality tokens by regex)                         |
 | `<guid isPermaLink="false">`         | `tracker_id` — the text is `ygrasil-<infohash>` (see quirks) |
@@ -133,7 +134,7 @@ Standard Torznab RSS (`newznab:response offset= total=`), verified against `sear
 Also published and not read: `files`, `grabs`, `leechers`, `uploadvolumefactor` (`1` on every captured item),
 `minimumseedtime`.
 
-**Descriptor quirks — read from the captures** (the planned descriptor must set them from this, not guess):
+**Descriptor quirks — read from the captures** (the descriptor sets them from this, not from a guess):
 
 | Quirk                   | Verdict | Evidence                                                                                          |
 | ----------------------- | ------- | ------------------------------------------------------------------------------------------------- |
@@ -179,7 +180,7 @@ Published per surface (wiki); `429` means slow down.
 | Upload                           | 30 req/min per IP                                   |
 | Announce                         | 60/min per key + IP                                 |
 
-The planned client stays well under the Torznab figure with the defensive profile of the other trackers:
+The client stays well under the Torznab figure with the defensive profile of the other trackers:
 
 | Setting    | Value                       |
 | ---------- | --------------------------- |
@@ -198,8 +199,9 @@ The planned client stays well under the Torznab figure with the defensive profil
 | JSON     | HTTP 401 `{"error":"invalid api key"}`                                                       | wiki                 |
 
 The Torznab case is the one that bites: the status is 200, so a client that trusts the status reads an empty result.
-The planned client must map a root `<error/>` with code `100` to `TrackerAuthError` (DESIGN § 3.1 makes the phase
-prove it). The other Torznab code is `202` (unsupported function).
+The generic engine maps a root `<error/>` with code `100` (also `101`, `102`) to `TrackerAuthError` whatever the HTTP
+status, so no override was needed: `tests/unit/test_draupnirr_client.py` proves it on `error-auth.xml` through a real
+`HttpTransport` answering status 200. The other Torznab code is `202` (unsupported function).
 
 | Symptom                                   | Cause / fix                                                                    |
 | ----------------------------------------- | ------------------------------------------------------------------------------ |
@@ -275,6 +277,6 @@ For the config's `economy` block (DESIGN T-4): `min_seed_time` = 48 h and a rati
 - No secret of any kind: this document quotes **no** passkey, API key or announce URL carrying one.
 - Samples: `docs/reference/_samples/draupnirr/` — `caps.xml`, `error-auth.xml`, `search-movie.xml`, `search-tv.xml`
   and the `index.json` listing request, status and auth of each; recorded 2026-10-04 by
-  `scripts/capture-tracker-sample.py draupnirr`, every `apikey=` replaced by `REDACTED`. They are the fixtures the
-  future `test_draupnirr_client.py` will parse and the evidence behind the quirk verdicts above.
+  `scripts/capture-tracker-sample.py draupnirr`, every `apikey=` replaced by `REDACTED`. They are the fixtures
+  `tests/unit/test_draupnirr_client.py` parses, and the evidence behind the quirk verdicts above.
 - **Not captured yet**: `GET /api/me` (owed at phase 5 of the DESIGN) and every JSON endpoint other than that.
