@@ -22,7 +22,7 @@ class NoticeModel(ContractModel):
     """
 
     id: int
-    code: Literal["account.sign_in.device", "account.sign_in.unknown_device"]
+    code: Literal["account.sign_in.device", "account.sign_in.unknown_device", "system.supervisor.boot_refused"]
     params: dict[str, str]
     created_at: float
     read_at: float | None = None

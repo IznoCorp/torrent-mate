@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import signal
+import time
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
@@ -21,7 +22,9 @@ import typer
 
 from personalscraper import cli_helpers
 from personalscraper.api.plex import PlexClient
+from personalscraper.app.accounts.system_notice import tell_admins_boot_refused
 from personalscraper.app.composition import build_app_context, build_app_services
+from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
 from personalscraper.app.tunnels.lifts import LiftWatch
@@ -147,6 +150,22 @@ class WatchHelpers:
             self._store.watch.set_last_successful_run_at(now)
 
 
+def _tell_admins_boot_refused(config: Config) -> None:
+    """Leave the Admins an in-app notice that the supervisor will not start, before it exits.
+
+    Written in ``app.db``, never in the library the boot was refused for. Fail-soft: the exit code
+    and the log event do not depend on it.
+
+    Args:
+        config: Loaded configuration; ``paths.data_dir`` names the environment's ``app.db``.
+    """
+    store = build_app_store(config)
+    try:
+        tell_admins_boot_refused(store, now=time.time())
+    finally:
+        store.close()
+
+
 def _migrate_library(config: Config) -> None:
     """Bring ``library.db`` to the schema this code needs, before anything of the supervisor starts.
 
@@ -164,7 +183,8 @@ def _migrate_library(config: Config) -> None:
     * a failed script, a store newer than this code, a corrupt store or a bad path exits
       :data:`LIBRARY_REFUSED_EXIT`, which the supervisor's PM2 entries list in ``stop_exit_codes``:
       a restart would snapshot the store and restore it over the live file again at every try, with
-      the same result. PM2 leaves the app stopped, and the log event is the operator's signal.
+      the same result. PM2 leaves the app stopped: the log event is written, and every Admin
+      account is left an in-app notice (:func:`tell_admins_boot_refused`) before the exit.
 
     Args:
         config: Loaded configuration; ``config.indexer.db_path`` is the environment's library.
@@ -187,6 +207,7 @@ def _migrate_library(config: Config) -> None:
             exc_info=True,
         )
         if permanent:
+            _tell_admins_boot_refused(config)
             typer.echo(t("cli_core.supervise.library_refused", error=str(exc)), err=True)
         else:
             typer.echo(t("cli_core.supervise.library_unavailable", error=str(exc)), err=True)

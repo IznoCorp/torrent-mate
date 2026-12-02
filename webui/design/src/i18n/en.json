@@ -2742,6 +2742,11 @@
         "device": "New sign-in on {{device}}.",
         "unknown_device": "New sign-in on an unknown device."
       }
+    },
+    "system": {
+      "supervisor": {
+        "boot_refused": "The supervisor did not start: its library was refused and it stays stopped. The cause is in the server log."
+      }
     }
   },
   "shell": {
