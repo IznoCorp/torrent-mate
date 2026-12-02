@@ -271,6 +271,19 @@ export function tunnelStates(): NamedState[] {
       },
     ],
     [
+      "acq-card-dropped-by-hand",
+      "En cours — une release déposée à la main, sans identité ni genre, POSÉE sur Conclave (le serveur v1 sert `kind: null` : rien ne le dit)",
+      () => {
+        // A DERIVATION, SHOWN AS ONE: the real world's folder dropped by hand is a card with no
+        // poster, no sub-line and no kind, which no seeded arrival is (row 147).
+        window.__mocks?.reset();
+        window.__mocks?.poseDroppedByHand("Conclave", "Pluto.FRENCH.DVDRip.XviD-TMDEV");
+        window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
+        window.__queries?.removeQueries({ queryKey: ["/api/v1/staging/media"] });
+        applyState({ page: "acq", acqTab: "now", scen: "loaded", phase: "ready" });
+      },
+    ],
+    [
       "acq-now-direct-arrived",
       "En cours — un ajout direct ARRIVÉ, une série que personne ne suit, POSÉ sur Les Zinzins de l'Espace (le back-end lira la fin du téléchargement)",
       () => {

@@ -26,7 +26,7 @@ import { mockState } from "./state";
 import { poseCorrectionRefusal, poseDisagreement, posePlexNotFound } from "./handlers/plex-question";
 import { poseStuckFolders, setAside } from "./handlers/staging";
 import { poseTunnelError } from "./handlers/follow-errors";
-import { poseUnknownIdentity } from "./handlers/posed-identity";
+import { poseDroppedByHand, poseUnknownIdentity } from "./handlers/posed-identity";
 import { liftBlock, liftCause, poseBlock, poseServiceDown } from "./handlers/posed-block";
 import { poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
 import { sameItem } from "./handlers/same-item";
@@ -75,6 +75,8 @@ export type MockSeeds = {
   poseTunnelError: typeof poseTunnelError;
   /** Poses an arrival in flight whose identity is not known yet — a DERIVATION, never read: the backend reads the « identifié » rung in progress. */
   poseUnknownIdentity: typeof poseUnknownIdentity;
+  /** A release dropped by hand: a folder with no identity and no kind (row 147). */
+  poseDroppedByHand: typeof poseDroppedByHand;
   /** Poses an external block on an acquisition — a deferral or one of Q7's causes — a DERIVATION, never read: the backend serves the cause (BK1). */
   poseBlock: typeof poseBlock;
   /** Poses one dependency down — a DERIVATION, never read: the backend serves its reachability (BK6). */
@@ -184,6 +186,7 @@ export const mockSeeds: MockSeeds = {
   poseCorrectionRefusal,
   poseTunnelError,
   poseUnknownIdentity,
+  poseDroppedByHand,
   poseBlock,
   poseServiceDown,
   liftBlock,
