@@ -15,16 +15,19 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import fakeredis
+import requests
 from fastapi.testclient import TestClient
 
 from personalscraper.app.relay import _entry_to_message, _relay_entry
 from personalscraper.conf.models.config import Config
 from personalscraper.core.circuit import (
+    CircuitBreaker,
     CircuitBreakerClosed,
     CircuitBreakerHalfOpened,
     CircuitBreakerOpened,
 )
-from personalscraper.core.event_bus import Event, event_to_envelope
+from personalscraper.core.event_bus import Event, EventBus, event_to_envelope
+from personalscraper.indexer.breaker import DiskCircuitBreaker
 from personalscraper.web.registry_projection import RegistryHealthProjection
 from tests.web.test_relay import STREAM_KEY, _build_app, _patch_redis_pool
 
@@ -130,12 +133,15 @@ def test_an_event_older_than_another_origins_newest_but_newer_than_its_own_appli
     assert projection.snapshot()["tmdb"]["circuit_state"] == "half_open"
 
 
-def _aged(event: CircuitBreakerOpened, seconds_ago: float) -> CircuitBreakerOpened:
+def _aged(
+    event: CircuitBreakerOpened, seconds_ago: float, cooldown_seconds: float | None = None
+) -> CircuitBreakerOpened:
     """Re-stamp *event* *seconds_ago* before now.
 
     Args:
         event: The event to copy.
         seconds_ago: How long ago it happened.
+        cooldown_seconds: The cooldown the copy announces for its breaker.
 
     Returns:
         The copy.
@@ -145,6 +151,7 @@ def _aged(event: CircuitBreakerOpened, seconds_ago: float) -> CircuitBreakerOpen
         failure_count=event.failure_count,
         last_error_class=event.last_error_class,
         last_error_message=event.last_error_message,
+        cooldown_seconds=cooldown_seconds,
         timestamp=datetime.now(UTC) - timedelta(seconds=seconds_ago),
     )
 
@@ -160,6 +167,34 @@ def test_an_open_silent_for_a_cooldown_no_longer_counts_but_a_fresh_one_does() -
 
     _feed(projection, "worker:3", _aged(_opened(0), _COOLDOWN - 60))
     assert projection.snapshot()["tmdb"]["circuit_state"] == "open"
+
+
+def test_an_open_stays_for_its_own_breakers_cooldown_not_the_configured_one() -> None:
+    """A breaker with a 3600 s cooldown (trailers_youtube) still reads open 600 s on, closed past 3700 s."""
+    projection = RegistryHealthProjection(cooldown_seconds=_COOLDOWN)
+    _feed(projection, "worker:1", _aged(_opened(0), 600, cooldown_seconds=3600.0))
+    assert projection.snapshot()["tmdb"]["circuit_state"] == "open"
+
+    stale = RegistryHealthProjection(cooldown_seconds=_COOLDOWN)
+    _feed(stale, "worker:1", _aged(_opened(0), 3700, cooldown_seconds=3600.0))
+    assert stale.snapshot()["tmdb"]["circuit_state"] == "closed"
+
+
+def test_the_breakers_announce_their_own_cooldown_when_they_trip() -> None:
+    """A provider breaker and a disk breaker put their cooldown on their ``CircuitBreakerOpened``."""
+    bus = EventBus()
+    opened: list[CircuitBreakerOpened] = []
+    bus.subscribe(CircuitBreakerOpened, opened.append)
+
+    CircuitBreaker("trailers_youtube", failure_threshold=1, cooldown_seconds=3600.0, event_bus=bus).record_failure(
+        requests.exceptions.ConnectionError("down")
+    )
+    DiskCircuitBreaker(failure_threshold=1, cooldown_seconds=900.0, event_bus=bus).record_failure("disk-1")
+
+    assert [(event.breaker, event.cooldown_seconds) for event in opened] == [
+        ("trailers_youtube", 3600.0),
+        ("disk:disk-1", 900.0),
+    ]
 
 
 def test_the_boot_replay_keeps_each_entrys_origin(test_config: Config) -> None:
