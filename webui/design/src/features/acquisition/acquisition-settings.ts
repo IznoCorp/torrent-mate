@@ -10,7 +10,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { sendVerb } from "./verb-outcome";
 import { followKeyOfTitle, followSegment } from "../../lib/follow-key";
-import { panel, toast } from "../../lib/shell-doors";
+import { icons, panel, toast } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { Rights } from "../../lib/rights";
@@ -34,6 +34,8 @@ export function pauseOffer(follow: Pick<Schemas["Follow"], "title" | "ownPaused"
   return {
     act: {
       text: i18next.t(own ? "panels.follow.resumeOwn" : "panels.follow.pauseOwn"),
+      // THE ICON FLIPS WITH THE ACT, like its label: « pause » to pause, « play » to resume.
+      icone: own ? icons.play : icons.pause,
       target: { "pause-own": [follow.title, String(!own)].join(PART) },
     },
     note: follow.paused
