@@ -280,6 +280,23 @@ def test_met_obligation_is_purged_released_and_journaled(
     assert run.journal == [item.content_path]
 
 
+def test_purge_release_says_gone_from_client(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """The purge removes the torrent itself: its release is the contract's « by any other way »."""
+    config = _config(roots)
+    oid = _oblige(store, "aaaa", met=True)
+    client = FakeClient([_item(roots, "aaaa")])
+    staging()
+    run(store, client, config)
+    conn = sqlite3.connect(store._db_path)
+    try:
+        row = conn.execute("SELECT released_at, released_by FROM seed_obligation WHERE id = ?", (oid,)).fetchone()
+    finally:
+        conn.close()
+    assert row == (_NOW, "goneFromClient")
+
+
 def test_summary_event_counts_purged_and_kept(
     roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
 ) -> None:

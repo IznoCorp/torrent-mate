@@ -19,7 +19,7 @@ import pytest
 from personalscraper.acquire.delete_authority import DeleteAuthority
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationReleased, SeedObligationSatisfied
-from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, SeedRule, is_met, sweep_obligations
+from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, SeedRule, is_met, met_by, sweep_obligations
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TorrentScope
@@ -470,3 +470,100 @@ def test_unscoped_sweep_ignores_the_category(store: ConcreteAcquireStore) -> Non
     _sweep(store, FakeClient([_filed_item("aaaa", "prod", seeding_time_s=_FLOOR_S)]))
 
     assert _row(store, oid)["satisfied_at"] == _NOW
+
+
+# -- K5 P2: the sweep says why (satisfied_by / released_by / observed_*) -----------------------
+
+
+def test_the_seed_time_arm_says_seed_time(store: ConcreteAcquireStore) -> None:
+    """A torrent past the seed-time floor, ratio under its floor, is satisfied ``by seedTime``."""
+    oid = _add(store)
+    _sweep(store, FakeClient([_item("aaaa", seeding_time_s=_FLOOR_S, ratio=0.2)]))
+    assert _row(store, oid)["satisfied_by"] == "seedTime"
+
+
+def test_the_ratio_arm_alone_says_ratio(store: ConcreteAcquireStore) -> None:
+    """A torrent under the seed-time floor whose ratio clears floor plus margin is satisfied ``by ratio``."""
+    oid = _add(store)
+    _sweep(store, FakeClient([_item("aaaa", seeding_time_s=10, ratio=1.1)]))
+    row = _row(store, oid)
+    assert (row["satisfied_at"], row["satisfied_by"]) == (_NOW, "ratio")
+
+
+def test_both_arms_met_says_seed_time(store: ConcreteAcquireStore) -> None:
+    """When both arms hold, seed time is judged first and is the reason given."""
+    oid = _add(store)
+    _sweep(store, FakeClient([_item("aaaa", seeding_time_s=_FLOOR_S, ratio=5.0)]))
+    assert _row(store, oid)["satisfied_by"] == "seedTime"
+
+
+def test_met_by_names_the_arm_and_is_met_follows_it() -> None:
+    """``met_by`` returns the arm, ``None`` when unmet; ``is_met`` is ``met_by(...) is not None``."""
+    ob = SeedObligation(info_hash="aaaa", source_tracker="c411", min_seed_time_s=_FLOOR_S, min_ratio=1.0, added_at=_NOW)
+    cases = [
+        (_item("aaaa", seeding_time_s=_FLOOR_S, ratio=9.0), _RULE, "seedTime"),
+        (_item("aaaa", seeding_time_s=1, ratio=1.1), _RULE, "ratio"),
+        (_item("aaaa", seeding_time_s=None, ratio=1.1), _RULE, "ratio"),
+        (_item("aaaa", seeding_time_s=1, ratio=1.05), _RULE, None),
+        (_item("aaaa", seeding_time_s=1, ratio=9.0), SeedRule(False, 0, 0.1), None),
+    ]
+    for item, rule, expected in cases:
+        assert met_by(ob, item, rule) == expected  # type: ignore[arg-type]
+        assert is_met(ob, item, rule) is (expected is not None)  # type: ignore[arg-type]
+
+
+def test_a_confirmed_absence_says_gone_from_client(store: ConcreteAcquireStore) -> None:
+    """The release after the confirmation delay writes ``released_by = goneFromClient``."""
+    oid = _add(store)
+    _sweep(store, FakeClient([]), now=_NOW)
+    assert _row(store, oid)["released_by"] is None
+    _sweep(store, FakeClient([]), now=_NOW + _CONFIRM_S)
+    row = _row(store, oid)
+    assert (row["released_at"], row["released_by"]) == (_NOW + _CONFIRM_S, "goneFromClient")
+
+
+def test_a_present_torrents_figures_are_written_each_pass(store: ConcreteAcquireStore) -> None:
+    """Every pass over a present torrent overwrites ``observed_*``, met or not."""
+    oid = _add(store)
+    _sweep(store, FakeClient([_item("aaaa", seeding_time_s=100, ratio=0.4)]))
+    row = _row(store, oid)
+    assert (row["observed_ratio"], row["observed_seed_time_s"], row["observed_at"]) == (0.4, 100, _NOW)
+    _sweep(store, FakeClient([_item("aaaa", seeding_time_s=700, ratio=0.6)]), now=_NOW + 60)
+    row = _row(store, oid)
+    assert (row["observed_ratio"], row["observed_seed_time_s"], row["observed_at"]) == (0.6, 700, _NOW + 60)
+    assert row["satisfied_at"] is None
+
+
+def test_an_absent_torrent_keeps_its_last_figures(store: ConcreteAcquireStore) -> None:
+    """A torrent that left the client is not read: its last figures stay, and the release keeps them."""
+    oid = _add(store)
+    _sweep(store, FakeClient([_item("aaaa", seeding_time_s=100, ratio=0.4)]))
+    _sweep(store, FakeClient([]), now=_NOW + 60)
+    _sweep(store, FakeClient([]), now=_NOW + 60 + _CONFIRM_S)
+    row = _row(store, oid)
+    assert (row["observed_ratio"], row["observed_seed_time_s"], row["observed_at"]) == (0.4, 100, _NOW)
+    assert row["released_by"] == "goneFromClient"
+
+
+def test_the_events_carry_the_reason(store: ConcreteAcquireStore) -> None:
+    """``SeedObligationSatisfied.satisfied_by`` and ``SeedObligationReleased.released_by`` say why."""
+    _add(store, "aaaa")
+    _add(store, "bbbb")
+    bus, seen = _recording_bus()
+    _sweep(store, FakeClient([_item("aaaa", seeding_time_s=1, ratio=1.1)]), bus=bus)
+    _sweep(store, FakeClient([_item("aaaa", seeding_time_s=1, ratio=1.1)]), now=_NOW + 60, bus=bus)
+    _sweep(store, FakeClient([_item("aaaa", seeding_time_s=1, ratio=1.1)]), now=_NOW + 60 + _CONFIRM_S, bus=bus)
+    reasons = [
+        (type(e).__name__, e.info_hash, getattr(e, "satisfied_by", None) or getattr(e, "released_by", None))
+        for e in seen
+    ]
+    assert reasons == [
+        ("SeedObligationSatisfied", "aaaa", "ratio"),
+        ("SeedObligationReleased", "bbbb", "goneFromClient"),
+    ]
+
+
+def test_the_event_reason_defaults_to_none() -> None:
+    """The new fields are additive: an event built without them still works."""
+    assert SeedObligationSatisfied(info_hash="a", source_tracker="c411").satisfied_by is None
+    assert SeedObligationReleased(info_hash="a", source_tracker="c411").released_by is None
