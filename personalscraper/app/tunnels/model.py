@@ -16,7 +16,7 @@ move its state does not allow raises :class:`IllegalMove`, a programming error.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import NewType, Protocol
@@ -825,12 +825,29 @@ class ReleasePrecedence:
         chosen_at: The incoming release's choice date.
         on_filed: Records what the dispatch filed, called under the disk's lock (the tunnel
             kernel's); ``None`` records nothing.
+        brought: The episodes of a show folder two tunnels share that another tunnel's release
+            brought, each with that tunnel: the dispatch of the folder judges and records them
+            under that release, not under the one that happens to file the whole folder. An
+            episode absent from it is this release's.
     """
 
     precedence: FilingPrecedence
     media_key: str
     chosen_at: int
     on_filed: Callable[[object], None] | None = None
+    brought: Mapping[tuple[int, int], Tunnel] = field(default_factory=dict)
+
+    def owner_of(self, season: int | None, episode: int | None) -> Tunnel | None:
+        """Name the other tunnel whose release brought an episode of a shared folder.
+
+        Args:
+            season: The episode's season; ``None`` for a film.
+            episode: The episode; ``None`` for a film.
+
+        Returns:
+            That tunnel; ``None`` when the episode is this release's own.
+        """
+        return None if season is None or episode is None else self.brought.get((season, episode))
 
     def held_by(self, season: int | None, episode: int | None) -> str | None:
         """Name the release a later choice holds a unit with.
@@ -843,7 +860,9 @@ class ReleasePrecedence:
             The release line in place when it was chosen later than this one; ``None`` when this
             release files over it, or nothing is recorded (« older than anything »).
         """
-        in_place = self.precedence.newer_in_place(FilingUnit(self.media_key, season, episode), self.chosen_at)
+        owner = self.owner_of(season, episode)
+        chosen_at = self.chosen_at if owner is None or owner.chosen_at is None else owner.chosen_at
+        in_place = self.precedence.newer_in_place(FilingUnit(self.media_key, season, episode), chosen_at)
         return None if in_place is None else in_place.release_name
 
     def filed(self, result: object) -> None:

@@ -33,7 +33,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cache, partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Protocol, cast
+from typing import TYPE_CHECKING, Final, Protocol, cast, runtime_checkable
 
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
@@ -56,6 +56,7 @@ from personalscraper.app.tunnels.model import (
     Rung,
     Tunnel,
     TunnelKind,
+    TunnelState,
 )
 from personalscraper.app.tunnels.steps import RungSuperseded
 from personalscraper.core.sqlite import is_mounted
@@ -89,6 +90,9 @@ __all__ = [
 
 log = get_logger("app.tunnels.kernels")
 
+#: The states of a tunnel that has ended: it shares no folder any more.
+_ENDED: Final = frozenset({TunnelState.DONE, TunnelState.CLOSED})
+
 #: The dispatch actions that filed the medium.
 _FILED: Final = frozenset({"moved", "replaced", "merged"})
 
@@ -107,6 +111,22 @@ class FilingRecords(FiledReleases, Protocol):
 
         Args:
             release: The record.
+        """
+        ...
+
+
+@runtime_checkable
+class FolderTunnels(Protocol):
+    """Where the tunnels that share a staged folder are read (``TunnelRepository``)."""
+
+    def on_staging_path(self, staging_path: str) -> list[Tunnel]:
+        """Read every tunnel opened on a staged folder.
+
+        Args:
+            staging_path: The folder.
+
+        Returns:
+            The tunnels, newest first.
         """
         ...
 
@@ -849,7 +869,35 @@ class EngineKernels:
         if self.filings is None or tunnel.media_key is None or tunnel.chosen_at is None:
             return None
         bound = FilingPrecedence(self.filings).for_release(tunnel.media_key, tunnel.chosen_at)
+        bound = replace(bound, brought=self._brought_by_others(tunnel) if media_type != "movie" else {})
         return replace(bound, on_filed=partial(self._record_filed_soft, tunnel, bound, media_type))
+
+    def _brought_by_others(self, tunnel: Tunnel) -> dict[tuple[int, int], Tunnel]:
+        """Name the episodes of the tunnel's folder that another tunnel's release brought.
+
+        Two tunnels share a show folder when the sort files two releases of one show into it (DESIGN
+        § 2.3): whichever reaches the dispatch files the whole folder. An episode belongs to the open
+        tunnel on the folder whose release name covers it, the last chosen when several do.
+
+        Args:
+            tunnel: The tunnel that files.
+
+        Returns:
+            Each such episode with the tunnel that brought it; empty when the folder is the tunnel's
+            alone or the records cannot say who shares it.
+        """
+        from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
+
+        if not isinstance(self.filings, FolderTunnels) or tunnel.staging_path is None:
+            return {}
+        sharing = [other for other in self.filings.on_staging_path(tunnel.staging_path) if other.state not in _ENDED]
+        brought: dict[tuple[int, int], Tunnel] = {}
+        for other in sharing:
+            for key in covered_episodes(other.release_name or "") if other.chosen_at is not None else ():
+                held = brought.get(key)
+                if held is None or (held.chosen_at or 0) < (other.chosen_at or 0):
+                    brought[key] = other
+        return {key: other for key, other in brought.items() if other.id != tunnel.id}
 
     def _record_filed_soft(
         self, tunnel: Tunnel, precedence: ReleasePrecedence, media_type: str, result: object
@@ -884,11 +932,12 @@ class EngineKernels:
         else:
             units = [FilingUnit(precedence.media_key, season, episode) for season, episode in result.episodes_filed]
         filed_at = int(time.time())
-        release_name = tunnel.release_name or result.source.name
         for unit in units:
-            self.filings.record_filed(
-                FiledRelease(unit, tunnel.id, tunnel.info_hash, release_name, precedence.chosen_at, filed_at)
-            )
+            # An episode another tunnel's release brought is recorded with that release (the folder is shared).
+            owner = precedence.owner_of(unit.season, unit.episode) or tunnel
+            chosen_at = precedence.chosen_at if owner.chosen_at is None else owner.chosen_at
+            release_name = owner.release_name or result.source.name
+            self.filings.record_filed(FiledRelease(unit, owner.id, owner.info_hash, release_name, chosen_at, filed_at))
         _learn_carried(tunnel, media_type, result)
         log.info("tunnel.filed_recorded", tunnel_id=tunnel.id, units=len(units), kept_newer=list(result.kept_newer))
 
