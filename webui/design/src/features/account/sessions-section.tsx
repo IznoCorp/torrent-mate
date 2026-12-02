@@ -135,7 +135,8 @@ export function SessionsSection(): ReactElement {
 }
 
 /**
- * The sign-in notices of the account, the unread ones distinguished and marked read by a press.
+ * The notices of the account (a new sign-in, a system notice such as a refused supervisor boot), the
+ * unread ones distinguished and marked read by a press.
  *
  * @returns The block, in the state the read and the mark are in.
  */

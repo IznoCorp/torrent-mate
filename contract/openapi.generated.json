@@ -2320,7 +2320,8 @@
           "code": {
             "enum": [
               "account.sign_in.device",
-              "account.sign_in.unknown_device"
+              "account.sign_in.unknown_device",
+              "system.supervisor.boot_refused"
             ],
             "title": "Code",
             "type": "string"

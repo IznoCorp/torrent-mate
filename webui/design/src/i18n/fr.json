@@ -1231,15 +1231,15 @@
           "cancel": "Annuler"
         },
         "notices": {
-          "heading": "Connexions récentes",
-          "loading": "Lecture de vos connexions…",
-          "loadFailed": "Vos connexions ne peuvent pas être lues pour le moment.",
+          "heading": "Avis",
+          "loading": "Lecture de vos avis…",
+          "loadFailed": "Vos avis ne peuvent pas être lus pour le moment.",
           "held": "Hors connexion : le marquage partira au retour du réseau.",
           "new": "Nouveau",
           "markAll": "Tout marquer comme lu",
           "marking": "Marquage…",
-          "markFailed": "Les connexions n'ont pas pu être marquées comme lues.",
-          "none": "Aucune connexion récente à signaler."
+          "markFailed": "Les avis n'ont pas pu être marqués comme lus.",
+          "none": "Aucun avis à signaler."
         }
       },
       "duration": "Durée",
@@ -2741,6 +2741,11 @@
       "sign_in": {
         "device": "Nouvelle connexion sur {{device}}.",
         "unknown_device": "Nouvelle connexion sur un appareil inconnu."
+      }
+    },
+    "system": {
+      "supervisor": {
+        "boot_refused": "Le superviseur n'a pas démarré : sa bibliothèque a été refusée et il reste arrêté. La cause est dans le journal du serveur."
       }
     }
   },

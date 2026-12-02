@@ -16,6 +16,8 @@ import pytest
 from typer.testing import CliRunner
 
 from personalscraper.acquire.watcher import WatcherDecision, WatcherOutput, WatcherState
+from personalscraper.app.accounts.model import Account
+from personalscraper.app.accounts.system_notice import BOOT_REFUSED_CODE
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import Lease
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
@@ -28,6 +30,7 @@ from personalscraper.core.sqlite import apply_migrations, db_lock
 from personalscraper.i18n import Language, t
 from personalscraper.indexer import db as indexer_db
 from personalscraper.indexer.migrations import MIGRATIONS_DIR
+from tests.conftest import LoggedEvents
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
 _PATCH_RESOLVE_PATH = "personalscraper.conf.loader.resolve_config_path"
@@ -173,6 +176,28 @@ def _user_version(db_path: Path) -> int:
         conn.close()
 
 
+def _account(account_id: str, role_id: str) -> Account:
+    """An account on one role.
+
+    Args:
+        account_id: Its key.
+        role_id: The role it holds (``admin`` or a seeded ordinary one).
+
+    Returns:
+        The account.
+    """
+    return Account(
+        id=account_id,
+        name=account_id,
+        email=f"{account_id}@example.org",
+        avatar="",
+        role_id=role_id,
+        password_hash=None,
+        created_at=1.0,
+        updated_at=1.0,
+    )
+
+
 class TestLibrarySchema:
     """The supervisor owns the library's writes in its environment, so it migrates the store at start."""
 
@@ -209,6 +234,70 @@ class TestLibrarySchema:
         assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
         assert leases == []
         assert _user_version(db_path) == 9999
+
+    def test_a_refused_boot_tells_the_admins_in_the_app(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """PM2 leaves the app stopped, so the log is no signal: every Admin finds a notice, no one else does."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path)
+        conn.execute("PRAGMA user_version = 9999")
+        conn.close()
+        app_db = config.paths.data_dir / "app-staging.db"
+        store = AppStore(app_db)
+        try:
+            store.accounts.insert_account(_account("account-admin", "admin"))
+            store.accounts.insert_account(_account("account-member", "household"))
+        finally:
+            store.close()
+
+        result = _invoke(cli_runner, config, [])
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        store = AppStore(app_db)
+        try:
+            admin_notices = store.notices.notices_of("account-admin", limit=10)
+            assert [(row.code, dict(row.params)) for row in admin_notices] == [(BOOT_REFUSED_CODE, {})]
+            assert store.notices.notices_of("account-member", limit=10) == []
+        finally:
+            store.close()
+
+    @pytest.mark.parametrize("breakage", ["invalid_bytes", "store_cannot_be_built"])
+    def test_an_unusable_app_db_still_exits_with_the_refused_code(
+        self,
+        cli_runner: CliRunner,
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+        logged_events: LoggedEvents,
+        breakage: str,
+    ) -> None:
+        """The notice is a courtesy: an ``app.db`` it cannot use is logged, and the exit code stays the refused one."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path)
+        conn.execute("PRAGMA user_version = 9999")
+        conn.close()
+        if breakage == "invalid_bytes":
+            (config.paths.data_dir / "app-staging.db").write_bytes(b"this is not a sqlite database" * 100)
+        else:
+
+            def cannot_be_built(_config: Config) -> AppStore:
+                raise OSError("the data directory cannot be read")
+
+            monkeypatch.setattr(supervise_command, "build_app_store", cannot_be_built)
+
+        with logged_events() as logs:
+            result = _invoke(cli_runner, config, [])
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        events = [entry["event"] for entry in logs]
+        assert "supervisor.library_migration_failed" in events
+        assert "system_notice.boot_refused_not_written" in events
 
     def test_a_failed_script_exits_with_the_code_pm2_does_not_restart(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
