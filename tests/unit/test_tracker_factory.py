@@ -590,6 +590,60 @@ class TestTrackerConstructibleConformance:
         assert any("TR4KER_API_KEY" in i.message for i in exc_info.value.issues)
         assert [i.code for i in exc_info.value.issues] == ["missing_credentials"]
 
+    def test_draupnirr_resolves_through_the_real_class_map(self) -> None:
+        """Draupnirr boots end-to-end through the REAL _TRACKER_CLASSES entry.
+
+        No stub substitution: the factory imports ``DraupnirrClient``, builds it
+        via the uniform ``from_env`` and exposes its transport to the grab seam.
+        """
+        from personalscraper.api.tracker.draupnirr import DraupnirrClient  # noqa: PLC0415
+
+        cfg = _cfg({"c411": True, "draupnirr": True}, priority=["c411", "draupnirr"])
+
+        registry = build_tracker_registry(
+            cfg,
+            _ranking(),
+            settings=_settings(),
+            event_bus=EventBus(),
+            cb_policy=_policy(),
+            env=_env("C411_API_KEY", "DRAUPNIRR_API_KEY"),
+        )
+
+        assert isinstance(registry._trackers["draupnirr"], DraupnirrClient)
+        assert sorted(registry.transports()) == ["c411", "draupnirr"]
+
+    def test_draupnirr_enabled_without_key_fails_boot_loudly(self) -> None:
+        """An enabled draupnirr with no key is a boot ERROR naming DRAUPNIRR_API_KEY, never a silent skip."""
+        cfg = _cfg({"draupnirr": True}, priority=["draupnirr"])
+
+        with pytest.raises(TrackerConfigError) as exc_info:
+            build_tracker_registry(
+                cfg,
+                _ranking(),
+                settings=_settings(),
+                event_bus=EventBus(),
+                cb_policy=_policy(),
+                env={},
+            )
+
+        assert any("DRAUPNIRR_API_KEY" in i.message for i in exc_info.value.issues)
+        assert [i.code for i in exc_info.value.issues] == ["missing_credentials"]
+
+    def test_draupnirr_present_but_disabled_builds_nothing(self) -> None:
+        """Shipped inert: named in the config with its key in the env but ``enabled: false`` → not built."""
+        cfg = _cfg({"c411": True, "draupnirr": False}, priority=["c411", "draupnirr"])
+
+        registry = build_tracker_registry(
+            cfg,
+            _ranking(),
+            settings=_settings(),
+            event_bus=EventBus(),
+            cb_policy=_policy(),
+            env=_env("C411_API_KEY", "DRAUPNIRR_API_KEY"),
+        )
+
+        assert list(registry._trackers) == ["c411"]
+
     def test_api_key_client_from_env_builds_instance(self) -> None:
         """C411Client.from_env builds a real client from a single API key (no network)."""
         from personalscraper.api.tracker.c411 import C411Client  # noqa: PLC0415
