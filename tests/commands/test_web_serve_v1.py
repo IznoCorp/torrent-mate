@@ -249,3 +249,32 @@ def test_the_web_applies_its_own_event_read_back_from_the_stream_once(
     assert twice.snapshot() == once.snapshot()
     assert twice.snapshot()["tvdb"]["failure_count_recent"] == 3
     registry.broadcast.assert_awaited_once()
+
+
+@pytest.mark.parametrize("failure", [None, RuntimeError("uvicorn failed")], ids=["stops", "raises"])
+def test_the_publisher_is_closed_when_the_server_stops_or_fails(
+    cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch, failure: Exception | None
+) -> None:
+    """The stream publisher built for the served bus is closed once, however ``uvicorn.run`` ends.
+
+    Args:
+        cli_runner: The runner.
+        test_config: The synthetic configuration.
+        monkeypatch: Pytest monkeypatch fixture.
+        failure: What ``uvicorn.run`` raises; ``None`` for a normal stop.
+    """
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
+    publisher = MagicMock()
+
+    with (
+        patch("personalscraper.commands.web.build_redis_publisher", return_value=publisher) as build,
+        patch("personalscraper.commands.web.build_standalone_v1_app") as app,
+        patch(_PATCH_RESOLVE_PATH, return_value=test_config.paths.data_dir / "fake.json5"),
+        patch(_PATCH_LOAD_CONFIG, return_value=test_config),
+        patch(_PATCH_UVICORN_RUN, side_effect=failure),
+    ):
+        result = cli_runner.invoke(cli_app, ["web", "serve-v1"])
+
+    assert result.exit_code == (0 if failure is None else 1), result.output
+    assert app.call_args.kwargs["event_bus"] is build.call_args.args[0]  # the served bus is the streamed one
+    publisher.close.assert_called_once_with()
