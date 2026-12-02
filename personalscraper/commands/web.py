@@ -30,9 +30,11 @@ from personalscraper.cli_telemetry import cli_telemetry
 from personalscraper.conf.envfile import write_env_keys
 from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.config import env_file_path, get_settings
+from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.standalone import build_standalone_v1_app
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
+from personalscraper.subscribers.redis_stream import build_redis_publisher
 from personalscraper.web.app import create_app
 
 if TYPE_CHECKING:
@@ -134,6 +136,9 @@ def web(
     # registry are the process's: v1 is handed them, so its provider calls
     # make one attempt (D1).
     app_context = build_app_context(config, settings, build_torrent_client=False, provider_retry=ONE_ATTEMPT)
+    # What a person does by hand (a resume, a requeue, an abandon) is announced on the stream like the
+    # supervisor's and the workers' moves are (fail-soft: Redis down never blocks the boot).
+    redis_publisher = build_redis_publisher(app_context.event_bus, config.web)
 
     try:
         log.info("web_starting", host=bind_host, port=bind_port)
@@ -148,6 +153,8 @@ def web(
             log_config=None,
         )
     finally:
+        if redis_publisher is not None:
+            redis_publisher.close()
         app_context.provider_registry.close()
         acquire = app_context.acquire
         if acquire is not None:
@@ -186,17 +193,25 @@ def serve_v1(
         raise typer.Exit(code=1)
 
     log.info("web_serve_v1_starting", host=host, port=port, environment=environment.value)
-    uvicorn.run(
-        build_standalone_v1_app(config, get_settings()),
-        host=host,
-        port=port,
-        # Same reason as the daemon's: uvicorn's own logging config would route its
-        # records around our handlers, and therefore around the secret redaction.
-        log_config=None,
-        # The app trusts its proxy's headers itself (``build_standalone_v1_app``); uvicorn's
-        # own middleware, widened by ``FORWARDED_ALLOW_IPS``, must not be a second decision.
-        proxy_headers=False,
-    )
+    # What a person does by hand (a resume, a requeue, an abandon) is announced on the stream like the
+    # supervisor's and the workers' moves are (fail-soft: Redis down never blocks the boot).
+    bus = EventBus()
+    redis_publisher = build_redis_publisher(bus, config.web)
+    try:
+        uvicorn.run(
+            build_standalone_v1_app(config, get_settings(), event_bus=bus),
+            host=host,
+            port=port,
+            # Same reason as the daemon's: uvicorn's own logging config would route its
+            # records around our handlers, and therefore around the secret redaction.
+            log_config=None,
+            # The app trusts its proxy's headers itself (``build_standalone_v1_app``); uvicorn's
+            # own middleware, widened by ``FORWARDED_ALLOW_IPS``, must not be a second decision.
+            proxy_headers=False,
+        )
+    finally:
+        if redis_publisher is not None:
+            redis_publisher.close()
 
 
 @web_app.command("set-password", help=t("cli_web.set_password.help"))
