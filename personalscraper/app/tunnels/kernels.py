@@ -886,10 +886,11 @@ class EngineKernels:
 
         Two tunnels share a show folder when the sort files two releases of one show into it (DESIGN
         § 2.3): whichever reaches the dispatch files the whole folder. An episode belongs to the open
-        tunnel on the folder whose release name covers it, the last chosen when several do. An episode
-        no name covers belongs to the oldest of the filing tunnel and the tunnels whose name covers no
-        episode (a season pack, a name without ``SxxExx``): the safe side, which never replaces a newer
-        copy in place.
+        tunnel on the folder whose release name covers it, or else whose sort read it from its files
+        (``carried``: a season pack, a name without ``SxxExx``), the last chosen when several do. An
+        episode no one covers belongs to the oldest of the filing tunnel and the tunnels that cover
+        none (sorted before the sort learned what a pack carries): the safe side, which never
+        replaces a newer copy in place.
 
         Args:
             tunnel: The tunnel that files; its choice date is known.
@@ -911,7 +912,7 @@ class EngineKernels:
         for other in sharing.values():
             if other.chosen_at is None:
                 continue
-            covered = covered_episodes(other.release_name or "")
+            covered = covered_episodes(other.release_name or "") or other.carried
             if not covered and other is not tunnel:
                 candidates.append(EpisodeOwner(other, other.chosen_at))
             for key in covered:
