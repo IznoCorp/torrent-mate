@@ -31,6 +31,7 @@ from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.commands import watch as watch_command
 from personalscraper.conf.isolation import assert_isolated
 from personalscraper.i18n import t
+from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.logger import get_logger
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 
@@ -141,6 +142,36 @@ class WatchHelpers:
             self._store.watch.set_last_successful_run_at(now)
 
 
+def _migrate_library(config: Config) -> None:
+    """Bring ``library.db`` to the schema this code needs, before anything of the supervisor starts.
+
+    The supervisor is the process that owns the library's writes in a dev or preprod environment
+    (its workers write the decisions and the run history there), and a deploy restarts it with the
+    new code: this is the place a shipped migration is applied. Nothing else does it there: the
+    standalone v1 host never opens the library, and the web boot that migrates prod is v0's. A
+    store already at head costs a read-only probe and no lock.
+
+    Refuses the boot when the store cannot be brought to head (newer than this code, locked past
+    the wait, corrupt, a script that failed): a supervisor on a stale schema only fails each tunnel
+    with « no such column », one at a time. The refusal exits non-zero, so PM2 restarts the
+    process and a lock held by an index run is waited out.
+
+    Args:
+        config: Loaded configuration; ``config.indexer.db_path`` is the environment's library.
+
+    Raises:
+        typer.Exit: Code 1 when the store cannot be migrated.
+    """
+    db_path = config.indexer.db_path
+    assert db_path is not None, "indexer.db_path must be resolved by the loaded Config"
+    try:
+        ensure_library_schema(db_path)
+    except Exception as exc:  # whatever refused it: the boot stops with the reason, never half-migrated
+        log.error("supervisor.library_migration_failed", db_path=str(db_path), error=str(exc), exc_info=True)
+        typer.echo(t("cli_core.supervise.library_unavailable", error=str(exc)), err=True)
+        raise typer.Exit(1) from exc
+
+
 @command_with_telemetry("supervise", help=t("cli_core.supervise.help"))
 @handle_cli_errors
 def supervise(ctx: typer.Context) -> None:
@@ -151,6 +182,7 @@ def supervise(ctx: typer.Context) -> None:
     # other path into this command can put the lease in another environment's data directory.
     assert_isolated(config)
     settings = cli_helpers.get_settings()
+    _migrate_library(config)
 
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)

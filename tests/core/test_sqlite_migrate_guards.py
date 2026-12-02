@@ -307,7 +307,19 @@ class TestFailedScriptRestoresThePreFailureBytes:
             apply_migrations(conn, migrations)
 
         bak_bytes = (tmp_path / "store.db.pre-migration-2.bak").read_bytes()
-        assert bak_bytes == before
+        # The .bak is a SQLite backup, the same store but not the same bytes
+        # (its header's change counter differs), so it is compared by content: schema and rows.
+        (tmp_path / "before.db").write_bytes(before)
+        contents = []
+        for path in (tmp_path / "before.db", tmp_path / "store.db.pre-migration-2.bak"):
+            with sqlite3.connect(path) as opened:
+                contents.append(
+                    (
+                        opened.execute("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY name").fetchall(),
+                        opened.execute("SELECT id FROM a").fetchall(),
+                    )
+                )
+        assert contents[1] == contents[0]
         assert db_path.read_bytes() == bak_bytes
 
 

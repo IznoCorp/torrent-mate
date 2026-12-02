@@ -6,6 +6,7 @@ Event-free: no EventBus, no domain imports.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
@@ -63,6 +64,30 @@ def _db_path_from_conn(conn: sqlite3.Connection) -> Path | None:
         if _name == "main" and filename:
             return Path(filename)
     return None
+
+
+def _snapshot(conn: sqlite3.Connection, bak_path: Path) -> None:
+    """Write a whole, self-contained copy of the store *conn* is open on to *bak_path*.
+
+    The copy is made by SQLite's backup API into a temporary file beside it, then moved into
+    place: a backup interrupted halfway leaves the previous ``.bak`` as it was, never a torn file
+    under the final name. A ``.bak`` of the same version left by an earlier attempt is replaced.
+
+    Args:
+        conn: Open connection to the store; it must not be inside a transaction.
+        bak_path: Where the backup is to be.
+    """
+    partial = bak_path.with_name(bak_path.name + ".partial")
+    partial.unlink(missing_ok=True)
+    target = sqlite3.connect(partial)
+    try:
+        conn.backup(target)
+    except BaseException:
+        target.close()
+        partial.unlink(missing_ok=True)
+        raise
+    target.close()
+    os.replace(partial, bak_path)
 
 
 def refuse_newer_schema(conn: sqlite3.Connection, dir_: Path) -> None:
@@ -199,17 +224,15 @@ def apply_migrations(
             continue
 
         # --- Step 1: take a pre-migration snapshot ---
-        # Flush the WAL to the main file before snapshotting so that the backup
-        # contains all committed writes from prior migrations.  Without the
-        # checkpoint the WAL may hold pages that are not yet in the DB file,
-        # making a raw file-copy snapshot incomplete.
+        # Through SQLite's backup API, which reads the database as the connection sees it,
+        # WAL included. A raw copy of the main file lacks whatever the WAL still holds, and a
+        # checkpoint cannot be forced while a reader pins an older snapshot of the WAL.
         bak_path: Path | None = None
         if store_was_empty:
             log.debug("core.sqlite.migration.no_snapshot", version=ver, reason="new empty database; nothing to protect")
         elif db_path is not None:
-            conn.execute("PRAGMA wal_checkpoint(FULL)")
             bak_path = db_path.parent / f"{db_path.name}.pre-migration-{ver}.bak"
-            bak_path.write_bytes(db_path.read_bytes())
+            _snapshot(conn, bak_path)
         else:
             log.warning(
                 "core.sqlite.migration.no_snapshot",
