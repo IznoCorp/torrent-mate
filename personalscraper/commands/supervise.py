@@ -22,7 +22,7 @@ import typer
 
 from personalscraper import cli_helpers
 from personalscraper.api.plex import PlexClient
-from personalscraper.app.accounts.system_notice import tell_admins_boot_refused
+from personalscraper.app.accounts.system_notice import push_admins_boot_refused, tell_admins_boot_refused
 from personalscraper.app.composition import build_app_context, build_app_services
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
@@ -167,8 +167,14 @@ def _tell_admins_boot_refused(config: Config, settings: Settings) -> None:
     try:
         store = build_app_store(config)
         try:
-            push = build_push_channel(store.push, settings.fcm_service_account_file)
-            tell_admins_boot_refused(store, push, now=time.time())
+            told = tell_admins_boot_refused(store, now=time.time())
+            # Apart from the notices: building or using the push channel may fail or hang, and
+            # must never cost an Admin the in-app notice already written.
+            try:
+                push = build_push_channel(store.push, settings.fcm_service_account_file)
+                push_admins_boot_refused(store, push, told)
+            except Exception:  # the notices are written, the refusal logged and its exit decided
+                log.warning("system_notice.boot_refused_push_failed", exc_info=True)
         finally:
             store.close()
     except Exception:  # the refusal is already logged and its exit code decided

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import dataclasses
 import sqlite3
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -18,6 +20,7 @@ from typer.testing import CliRunner
 
 from personalscraper.acquire.watcher import WatcherDecision, WatcherOutput, WatcherState
 from personalscraper.api.notify.fcm import PushMessage, PushOutcome, PushResult
+from personalscraper.app.accounts import system_notice
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.accounts.system_notice import BOOT_REFUSED_CODE, SUPERVISOR_DOWN_NOTIFICATION_TYPE
 from personalscraper.app.store.store import AppStore
@@ -201,6 +204,31 @@ def _account(account_id: str, role_id: str) -> Account:
     )
 
 
+def _refused_library_and_admins(config: Config) -> Path:
+    """Make the library store refuse the boot for good, and seed two Admin accounts in ``app.db``.
+
+    Args:
+        config: The staging configuration.
+
+    Returns:
+        The path of the environment's ``app.db``.
+    """
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path)
+    conn.execute("PRAGMA user_version = 9999")
+    conn.close()
+    app_db = config.paths.data_dir / "app-staging.db"
+    store = AppStore(app_db)
+    try:
+        store.accounts.insert_account(_account("account-admin", "admin"))
+        store.accounts.insert_account(_account("account-second", "admin"))
+    finally:
+        store.close()
+    return app_db
+
+
 class TestLibrarySchema:
     """The supervisor owns the library's writes in its environment, so it migrates the store at start."""
 
@@ -310,6 +338,77 @@ class TestLibrarySchema:
         assert [(token, message.code, message.link, message.language) for token, message in sent] == [
             ("token-account-admin", "system.supervisor_down", "/system", "en")
         ]
+
+    def test_a_push_channel_that_cannot_be_built_still_leaves_every_admin_their_notice(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch, logged_events: LoggedEvents
+    ) -> None:
+        """The in-app notice never depends on FCM: a push channel that fails to build costs nothing but the push."""
+        config = _staging(test_config, monkeypatch, "staging")
+        app_db = _refused_library_and_admins(config)
+
+        def cannot_be_built(_subscriptions: object, _file: str) -> object:
+            raise RuntimeError("the push channel cannot be built")
+
+        monkeypatch.setattr(supervise_command, "build_push_channel", cannot_be_built)
+
+        with logged_events() as logs:
+            result = _invoke(cli_runner, config, [])
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        store = AppStore(app_db)
+        try:
+            assert [row.code for row in store.notices.notices_of("account-admin", limit=10)] == [BOOT_REFUSED_CODE]
+            assert [row.code for row in store.notices.notices_of("account-second", limit=10)] == [BOOT_REFUSED_CODE]
+        finally:
+            store.close()
+        events = [entry["event"] for entry in logs]
+        assert "system_notice.boot_refused_push_failed" in events
+        assert "system_notice.boot_refused_not_written" not in events
+
+    def test_an_unreachable_fcm_does_not_hold_the_refused_exit(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch, logged_events: LoggedEvents
+    ) -> None:
+        """A push that hangs is given up on after the deadline: exit 78 comes at once, the notices are written."""
+        config = _staging(test_config, monkeypatch, "staging")
+        app_db = _refused_library_and_admins(config)
+        store = AppStore(app_db)
+        try:
+            for account_id in ("account-admin", "account-second"):
+                store.push.upsert(
+                    account_id=account_id, token=f"token-{account_id}", platform="desktop", user_agent=None, now=1.0
+                )
+        finally:
+            store.close()
+        release = threading.Event()
+
+        class _HangingSender:
+            def send(self, token: str, message: PushMessage, *, validate_only: bool = False) -> PushResult:
+                release.wait(timeout=3)
+                return PushResult(PushOutcome.UNREACHABLE)
+
+        monkeypatch.setattr(system_notice, "PUSH_DEADLINE_SECONDS", 0.2)
+        monkeypatch.setattr(
+            supervise_command,
+            "build_push_channel",
+            lambda subscriptions, _file: PushDispatcher(_HangingSender(), subscriptions),
+        )
+
+        started = time.monotonic()
+        try:
+            with logged_events() as logs:
+                result = _invoke(cli_runner, config, [])
+            elapsed = time.monotonic() - started
+        finally:
+            release.set()
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        assert elapsed < 2.0, f"the exit waited {elapsed:.1f}s for a push"
+        assert "system_notice.boot_refused_push_timed_out" in [entry["event"] for entry in logs]
+        store = AppStore(app_db)
+        try:
+            assert [row.code for row in store.notices.notices_of("account-second", limit=10)] == [BOOT_REFUSED_CODE]
+        finally:
+            store.close()
 
     @pytest.mark.parametrize("breakage", ["invalid_bytes", "store_cannot_be_built"])
     def test_an_unusable_app_db_still_exits_with_the_refused_code(
