@@ -185,7 +185,7 @@ class TestCrashWindowRecovery:
         client.get_by_hashes.return_value = [_torrent(_HASH, tags=[_TRACKER])]
         # ... and the process died BEFORE mark_grabbed.
 
-        authority = DeleteAuthority(store=store, torrent_client=client, economy=_ECONOMY)
+        authority = DeleteAuthority(store=store, torrent_client=client, economy=_ECONOMY, event_bus=EventBus())
         items = {_HASH: _torrent(_HASH, tags=[_TRACKER])}
         rec = authority.record_grab_obligation
         owner = _ownership(owns=False)
@@ -220,7 +220,7 @@ class TestCrashWindowRecovery:
         store.wanted.record_grab_intent(rowid, _HASH)
         client = MagicMock()
         client.get_by_hashes.return_value = [_torrent(_HASH, tags=[_TRACKER])]
-        authority = DeleteAuthority(store=store, torrent_client=client, economy=_ECONOMY)
+        authority = DeleteAuthority(store=store, torrent_client=client, economy=_ECONOMY, event_bus=EventBus())
 
         items = {_HASH: _torrent(_HASH, tags=[_TRACKER])}
         rec = authority.record_grab_obligation
@@ -280,7 +280,7 @@ class TestObligationRecorder:
         """The torrent's tracker tag + the economy map give the floors."""
         client = MagicMock()
         client.get_by_hashes.return_value = [_torrent(_HASH, tags=[_TRACKER])]
-        authority = DeleteAuthority(store=store, torrent_client=client, economy=_ECONOMY)
+        authority = DeleteAuthority(store=store, torrent_client=client, economy=_ECONOMY, event_bus=EventBus())
 
         assert authority.record_grab_obligation(_HASH) is True
 
@@ -293,7 +293,7 @@ class TestObligationRecorder:
         """No tag maps to a configured economy ⇒ no invented obligation."""
         client = MagicMock()
         client.get_by_hashes.return_value = [_torrent(_HASH, tags=["manual"])]
-        authority = DeleteAuthority(store=store, torrent_client=client, economy=_ECONOMY)
+        authority = DeleteAuthority(store=store, torrent_client=client, economy=_ECONOMY, event_bus=EventBus())
 
         assert authority.record_grab_obligation(_HASH) is False
         assert store.seed.find_active_by_hash(_HASH) is None
@@ -302,7 +302,7 @@ class TestObligationRecorder:
         """A second call never writes a second obligation for the same hash."""
         client = MagicMock()
         client.get_by_hashes.return_value = [_torrent(_HASH, tags=[_TRACKER])]
-        authority = DeleteAuthority(store=store, torrent_client=client, economy=_ECONOMY)
+        authority = DeleteAuthority(store=store, torrent_client=client, economy=_ECONOMY, event_bus=EventBus())
         assert authority.record_grab_obligation(_HASH) is True
 
         assert authority.record_grab_obligation(_HASH) is False
@@ -311,7 +311,7 @@ class TestObligationRecorder:
         """A client blowing up must not break the recovery sweep."""
         client = MagicMock()
         client.get_by_hashes.side_effect = RuntimeError("client down")
-        authority = DeleteAuthority(store=store, torrent_client=client, economy=_ECONOMY)
+        authority = DeleteAuthority(store=store, torrent_client=client, economy=_ECONOMY, event_bus=EventBus())
 
         assert authority.record_grab_obligation(_HASH) is False
 
@@ -327,7 +327,7 @@ class TestObligationRecorderUnderAScope:
         item.category = category
         client = MagicMock()
         client.get_by_hashes.return_value = [item]
-        return DeleteAuthority(store=store, torrent_client=client, economy=_ECONOMY, scope=scope)
+        return DeleteAuthority(store=store, torrent_client=client, economy=_ECONOMY, scope=scope, event_bus=EventBus())
 
     def test_a_torrent_of_another_category_gets_no_obligation(self, store: ConcreteAcquireStore) -> None:
         """The hash is held in category ``prod``: nothing is written."""

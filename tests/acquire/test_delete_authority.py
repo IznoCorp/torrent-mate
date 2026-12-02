@@ -102,14 +102,14 @@ def _obligation(
 
 def test_store_absent_returns_allow(tmp_path: Path) -> None:
     """No store → always ALLOW (fail-open, DESIGN §7.2)."""
-    auth = build_delete_authority(store=None)
+    auth = build_delete_authority(store=None, event_bus=EventBus())
     decision = auth.may_delete(tmp_path / "movie.mkv")
     assert decision is ALLOW
 
 
 def test_no_obligation_returns_allow(store: ConcreteAcquireStore, tmp_path: Path) -> None:
     """No matching obligation → ALLOW."""
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     decision = auth.may_delete(tmp_path / "movie.mkv")
     assert decision is ALLOW
 
@@ -117,19 +117,19 @@ def test_no_obligation_returns_allow(store: ConcreteAcquireStore, tmp_path: Path
 def test_has_active_obligation_true_when_present(store: ConcreteAcquireStore) -> None:
     """§7 HnR — an active obligation for the hash → has_active_obligation True."""
     store.seed.add(_obligation(dispatched_path=None, info_hash="hashOwe"))
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     assert auth.has_active_obligation("hashOwe") is True
 
 
 def test_has_active_obligation_false_when_absent(store: ConcreteAcquireStore) -> None:
     """No obligation for the hash → False (ingest then relies on its seeding probe)."""
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     assert auth.has_active_obligation("unknownhash") is False
 
 
 def test_has_active_obligation_false_without_store() -> None:
     """No store → False (fail-safe: no positive obligation asserted)."""
-    auth = build_delete_authority(store=None)
+    auth = build_delete_authority(store=None, event_bus=EventBus())
     assert auth.has_active_obligation("anything") is False
 
 
@@ -148,7 +148,7 @@ def test_lookup_exception_fail_open_with_mutation_proof(
     ob = _obligation(dispatched_path=str(path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
 
     # Mutation: patch find_active_under to raise → ALLOW (fail-open guard).
     with patch.object(store.seed, "find_active_under", side_effect=RuntimeError("DB locked")):
@@ -183,7 +183,7 @@ def test_path_exists_oserror_fail_open_with_mutation_proof(
     ob = _obligation(dispatched_path=str(path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
 
     real_exists = Path.exists
 
@@ -220,7 +220,7 @@ def test_stale_obligation_mutation_proof(store: ConcreteAcquireStore, tmp_path: 
     ob = _obligation(dispatched_path=str(path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
 
     # Stale (no file) → ALLOW.
     decision = auth.may_delete(path)
@@ -250,7 +250,7 @@ def test_seedtime_not_met_veto(store: ConcreteAcquireStore, tmp_path: Path) -> N
     )
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     decision = auth.may_delete(path)
 
     assert decision is not ALLOW
@@ -272,7 +272,7 @@ def test_seedtime_met_allow(store: ConcreteAcquireStore, tmp_path: Path) -> None
     )
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     decision = auth.may_delete(path)
     assert decision is ALLOW
 
@@ -299,7 +299,7 @@ def test_released_obligation_excluded_at_sql_level(store: ConcreteAcquireStore, 
     active = store.seed.find_active_under(path)
     assert len(active) == 0, "Released obligation should be excluded by released_at IS NULL"
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     decision = auth.may_delete(path)
     assert decision is ALLOW
 
@@ -323,7 +323,7 @@ def test_descendant_match_vetoes_directory_deletion(store: ConcreteAcquireStore,
     ob = _obligation(dispatched_path=str(child_path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     decision = auth.may_delete(parent_dir)
     assert decision is not ALLOW
 
@@ -342,7 +342,7 @@ def test_sibling_prefix_boundary_safe_allow(store: ConcreteAcquireStore, tmp_pat
     ob = _obligation(dispatched_path=str(child_path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
 
     # may_delete a sibling-path that shares a prefix → ALLOW.
     sibling = tmp_path / "D-other"
@@ -367,7 +367,7 @@ def test_exact_path_match_veto(store: ConcreteAcquireStore, tmp_path: Path) -> N
     ob = _obligation(dispatched_path=str(child_path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     decision = auth.may_delete(child_path)
     assert decision is not ALLOW
 
@@ -404,7 +404,7 @@ def test_mixed_obligations_one_unmet_vetoes_directory(store: ConcreteAcquireStor
     )
     store.seed.add(unmet_ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     decision = auth.may_delete(parent_dir)
     assert decision is not ALLOW
 
@@ -494,7 +494,7 @@ def test_owed_until_is_the_latest_due_moment(store: ConcreteAcquireStore, tmp_pa
     folder.mkdir()
     expected = _owed_store(store, folder)
 
-    decision = build_delete_authority(store=store).may_delete(folder)
+    decision = build_delete_authority(store=store, event_bus=EventBus()).may_delete(folder)
 
     assert decision is not ALLOW
     assert decision.owed_until == expected  # type: ignore[union-attr]
@@ -664,12 +664,12 @@ def test_mark_breach_store_error_emits_none(store: ConcreteAcquireStore, tmp_pat
     assert seen == []
 
 
-def test_mark_breach_without_a_bus_still_records_the_breach(store: ConcreteAcquireStore, tmp_path: Path) -> None:
-    """No bus wired: the breach is stamped, nothing is announced, nothing raises."""
+def test_mark_breach_with_no_subscriber_still_records_the_breach(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """No subscriber on the bus: the breach is stamped and nothing raises."""
     folder = tmp_path / "Show"
     store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
 
-    build_delete_authority(store=store).mark_breach(folder)
+    build_delete_authority(store=store, event_bus=EventBus()).mark_breach(folder)
 
     found = store.seed.find_by_dispatched_path(folder / "S01E01.mkv")
     assert found is not None

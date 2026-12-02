@@ -70,7 +70,7 @@ class DeleteAuthority:
         _economy: Mapping of tracker name → TrackerEconomyConfig used to
             resolve the source tracker from the torrent's tags and snapshot
             the min_seed_time / min_ratio into the obligation, or None.
-        _event_bus: The bus ``mark_breach`` announces a breach on, or None (nothing is announced).
+        _event_bus: The bus ``mark_breach`` announces a breach on.
     """
 
     def __init__(
@@ -79,7 +79,8 @@ class DeleteAuthority:
         torrent_client: _ReadOnlyTorrentClient | None = None,
         economy: dict[str, TrackerEconomyConfig] | None = None,
         scope: TorrentScope | None = None,
-        event_bus: EventBus | None = None,
+        *,
+        event_bus: EventBus,
     ) -> None:
         """Initialise with the acquire store, torrent client, and economy map.
 
@@ -92,8 +93,7 @@ class DeleteAuthority:
             scope: The instance's scope in a shared client — ``record_dispatch``
                 then correlates only the torrents of its category; ``None`` =
                 the whole client.
-            event_bus: The bus ``mark_breach`` emits ``SeedObligationBreached`` on, or ``None``
-                (the breach is still recorded, nothing is announced).
+            event_bus: The bus ``mark_breach`` emits ``SeedObligationBreached`` on.
         """
         self._store = store
         self._torrent_client = torrent_client
@@ -565,8 +565,6 @@ class DeleteAuthority:
             log.warning("acquire.mark_breach.failed", path=str(path), error=str(exc))
             return
         log.info("acquire.mark_breach.done", path=str(path), count=len(marked))
-        if self._event_bus is None:
-            return
         for obligation in marked:
             self._event_bus.emit(
                 SeedObligationBreached(
@@ -697,7 +695,8 @@ def build_delete_authority(
     torrent_client: _ReadOnlyTorrentClient | None = None,
     economy: dict[str, TrackerEconomyConfig] | None = None,
     scope: TorrentScope | None = None,
-    event_bus: EventBus | None = None,
+    *,
+    event_bus: EventBus,
 ) -> DeleteAuthority:
     """Build a DeleteAuthority over the given store, torrent client, and economy map.
 
@@ -707,7 +706,7 @@ def build_delete_authority(
             TorrentStateInspector) for dispatch-time correlation, or None.
         economy: Tracker-name → TrackerEconomyConfig map, or None.
         scope: The instance's scope in a shared client, or None for the whole client.
-        event_bus: The bus a breach is announced on, or None for none.
+        event_bus: The bus a breach is announced on.
 
     Returns:
         A DeleteAuthority ready for injection into dispatch/maintenance.
