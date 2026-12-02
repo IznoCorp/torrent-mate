@@ -44,8 +44,13 @@ from personalscraper.acquire.domain import (
     FollowRequester,
     FollowScope,
     RatioState,
+    ReleasedBy,
+    SatisfiedBy,
     SeedObligation,
     SuggestionRow,
+    TrackerDisabledReason,
+    TrackerHealthRow,
+    TrackerObservation,
     WantedCandidate,
     WantedItem,
     WantedKind,
@@ -434,8 +439,8 @@ class SeedSubStore(Protocol):
         """Return every obligation not yet released, satisfied or not."""
         ...
 
-    def mark_satisfied(self, obligation_id: int, satisfied_at: int) -> int:
-        """Set ``satisfied_at`` on an open obligation row; return the row count."""
+    def mark_satisfied(self, obligation_id: int, satisfied_at: int, by: SatisfiedBy | None = None) -> int:
+        """Set ``satisfied_at`` (and the rule met, when given) on an open obligation row; return the row count."""
         ...
 
     def mark_absent(self, obligation_id: int, seen_at: int) -> int:
@@ -448,6 +453,18 @@ class SeedSubStore(Protocol):
 
     def mark_released(self, obligation_id: int, released_at: int) -> int:
         """Set ``released_at`` (the torrent is gone); return the row count."""
+        ...
+
+    def release(self, obligation_id: int, released_at: int, by: ReleasedBy) -> int:
+        """Set ``released_at`` and why (``removedHere`` / ``goneFromClient``); return the row count."""
+        ...
+
+    def mark_breach_seen(self, info_hash: str, tracker: str, seen_at: int) -> int:
+        """Mark a breached obligation of that tracker as seen (it stays listed); return the row count."""
+        ...
+
+    def record_observed(self, obligation_id: int, ratio: float, seed_time_s: int, observed_at: int) -> int:
+        """Keep the torrent's own ratio and seed time as the sweep last read them; return the row count."""
         ...
 
     def mark_breached(self, obligation_id: int, breached_at: int) -> None:
@@ -592,6 +609,60 @@ class SuggestionSubStore(Protocol):
 
 
 @runtime_checkable
+class TrackerObservationSubStore(Protocol):
+    """Writer + reader for the tracker observation table (migration 029): an account's figures per reading."""
+
+    def append(self, observation: TrackerObservation) -> None:
+        """Record one reading; the same tracker at the same instant replaces the earlier one."""
+        ...
+
+    def latest(self, tracker: str) -> TrackerObservation | None:
+        """Return the tracker's newest reading, ``None`` when it was never read."""
+        ...
+
+    def newest_before(self, tracker: str, observed_at: int) -> TrackerObservation | None:
+        """Return the tracker's newest reading made at or before *observed_at*, ``None`` when there is none."""
+        ...
+
+    def prune_before(self, observed_at: int) -> int:
+        """Delete every tracker's readings made strictly before *observed_at*; return the row count."""
+        ...
+
+
+@runtime_checkable
+class TrackerHealthSubStore(Protocol):
+    """Writer + reader for the tracker health table (migration 029): the outcome of the calls into a tracker."""
+
+    def get(self, tracker: str) -> TrackerHealthRow | None:
+        """Return what was recorded of the tracker's health, ``None`` when nothing was."""
+        ...
+
+    def record_ok(self, tracker: str, at: int) -> None:
+        """Record a call the tracker answered: reachable, the run of refusals ends."""
+        ...
+
+    def record_failure(self, tracker: str, at: int, kind: str, *, answered: bool) -> None:
+        """Record a failed call: unreachable when unanswered, one more refusal when *kind* is ``"auth"``."""
+        ...
+
+    def disable(self, tracker: str, reason: TrackerDisabledReason, message: str, at: int) -> bool:
+        """Switch the tracker off for a failure; ``True`` when this call did it, ``False`` when already off."""
+        ...
+
+    def lift(self, tracker: str, at: int) -> bool:
+        """Lift the switch-off; ``True`` when the tracker was disabled, ``False`` when there was nothing to lift."""
+        ...
+
+    def mark_alerted(self, tracker: str, at: int) -> None:
+        """Date the ratio alert."""
+        ...
+
+    def clear_alerted(self, tracker: str, at: int) -> None:
+        """Forget the ratio alert (the ratio recovered)."""
+        ...
+
+
+@runtime_checkable
 class AcquireStore(Protocol):
     """Full store contract for the acquisition lobe (RP3).
 
@@ -662,6 +733,16 @@ class AcquireStore(Protocol):
     @property
     def suggestions(self) -> SuggestionSubStore:
         """``suggestion`` deck sub-store (opens on access)."""
+        ...
+
+    @property
+    def tracker_observations(self) -> TrackerObservationSubStore:
+        """Tracker observation sub-store: an account's figures per reading (opens on access)."""
+        ...
+
+    @property
+    def tracker_health(self) -> TrackerHealthSubStore:
+        """Tracker health sub-store: the outcome of the calls into a tracker (opens on access)."""
         ...
 
     def transaction(self) -> AbstractContextManager[None]:
@@ -853,6 +934,8 @@ __all__ = [
     "RatioSubStore",
     "SeedSubStore",
     "SuggestionSubStore",
+    "TrackerHealthSubStore",
+    "TrackerObservationSubStore",
     "WantedSubStore",
     "WatchSubStore",
 ]
