@@ -1810,6 +1810,18 @@ _SHARED_FOLDERS = {
         superseded={"a": "Silo.S01E01.2160p.c"},
         carried={"a": (1,)},
     ),
+    # Two season packs, none naming an episode, on one folder the older one's tunnel files: what each pack's sort
+    # read from its files (its carried set) says whose episodes are whose, so the newer pack's own are recorded
+    # with it and its tunnel ends done, instead of finding no record over the vanished folder.
+    "two-packs-on-one-folder": _SharedFolder(
+        (("a", "Silo.S01.1080p.a", 100), ("b", "Silo.S01.2160p.b", 400)),
+        (1, 2, 3, 4),
+        "a",
+        (),
+        {1: ("a", 100), 2: ("a", 100), 3: ("b", 400), 4: ("b", 400)},
+        ends=("b",),
+        carried={"a": (1, 2), "b": (3, 4)},
+    ),
     # Two open releases cover episode 2: the later chosen (500) owns it.
     "later-of-two-open-releases": _SharedFolder(
         (_A_EPISODE, _B_EPISODE, ("r", "Silo.S01E02.REPACK.r", 500)),
@@ -1902,6 +1914,10 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
     (show / "Season 01").mkdir(parents=True)
     for episode in shared.staged:
         (show / "Season 01" / f"Silo.S01E0{episode}.mkv").write_bytes(b"\x00" * 16)
+    # The filing tunnel's own sort read its files too.
+    filing_tunnel = by_hash[shared.files * 40]
+    filing_tunnel.carried = tuple((1, episode) for episode in shared.carried.get(shared.files, ()))
+    store.tunnels.save(filing_tunnel)
     # The other releases are sorted into the same folder and wait there for the filing tunnel's dispatch.
     for letter, tunnel in (
         (letter, by_hash[letter * 40]) for letter, _, _ in shared.releases if letter != shared.files
