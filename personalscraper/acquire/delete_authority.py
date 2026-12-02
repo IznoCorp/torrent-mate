@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.events import SeedObligationBreached
 from personalscraper.acquire.store import _SeedSubStore
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
@@ -38,7 +39,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent._contracts import TorrentLister, TorrentStateInspector
     from personalscraper.conf.models.api_config import TorrentScope, TrackerEconomyConfig
-    from personalscraper.core.event_bus import Event
+    from personalscraper.core.event_bus import Event, EventBus
 
     class _ReadOnlyTorrentClient(TorrentLister, TorrentStateInspector, Protocol):
         """Read-only torrent client: lists completed torrents + inspects seeding state.
@@ -69,6 +70,7 @@ class DeleteAuthority:
         _economy: Mapping of tracker name → TrackerEconomyConfig used to
             resolve the source tracker from the torrent's tags and snapshot
             the min_seed_time / min_ratio into the obligation, or None.
+        _event_bus: The bus ``mark_breach`` announces a breach on, or None (nothing is announced).
     """
 
     def __init__(
@@ -77,6 +79,7 @@ class DeleteAuthority:
         torrent_client: _ReadOnlyTorrentClient | None = None,
         economy: dict[str, TrackerEconomyConfig] | None = None,
         scope: TorrentScope | None = None,
+        event_bus: EventBus | None = None,
     ) -> None:
         """Initialise with the acquire store, torrent client, and economy map.
 
@@ -89,11 +92,14 @@ class DeleteAuthority:
             scope: The instance's scope in a shared client — ``record_dispatch``
                 then correlates only the torrents of its category; ``None`` =
                 the whole client.
+            event_bus: The bus ``mark_breach`` emits ``SeedObligationBreached`` on, or ``None``
+                (the breach is still recorded, nothing is announced).
         """
         self._store = store
         self._torrent_client = torrent_client
         self._economy = economy
         self._scope = scope
+        self._event_bus = event_bus
 
     def has_active_obligation(self, info_hash: str) -> bool:
         """Return ``True`` when *info_hash* has a live, unmet seed obligation.
@@ -537,13 +543,15 @@ class DeleteAuthority:
         return None
 
     def mark_breach(self, path: Path) -> None:
-        """Mark every active obligation under *path* as breached (DESIGN §7.3).
+        """Mark every active obligation under *path* as breached (DESIGN §7.3), and announce each.
 
         Called by the dispatch flow when the "real media wins" rule deletes a
         live payload before its seed obligation is met. Delegates to
-        :meth:`_SeedSubStore.mark_breached_under` (boundary-safe descendant
-        match). **Fail-soft**: a missing store is a silent no-op and any store
-        write error is swallowed + logged — the caller is never interrupted.
+        :meth:`_SeedSubStore.mark_breached_rows_under` (boundary-safe descendant
+        match), then emits one ``SeedObligationBreached`` per row it marked
+        (emit-after-persist; none when a re-run marks nothing). **Fail-soft**: a
+        missing store is a silent no-op and any store write error is swallowed +
+        logged, announcing nothing — the caller is never interrupted.
 
         Args:
             path: Absolute path whose active obligations are breached.
@@ -552,11 +560,21 @@ class DeleteAuthority:
             log.debug("acquire.mark_breach.noop", reason="no-store", path=str(path))
             return
         try:
-            count = self._store.seed.mark_breached_under(path, int(time.time()))
+            marked = self._store.seed.mark_breached_rows_under(path, int(time.time()))
         except Exception as exc:  # noqa: BLE001 — fail-soft store write
             log.warning("acquire.mark_breach.failed", path=str(path), error=str(exc))
             return
-        log.info("acquire.mark_breach.done", path=str(path), count=count)
+        log.info("acquire.mark_breach.done", path=str(path), count=len(marked))
+        if self._event_bus is None:
+            return
+        for obligation in marked:
+            self._event_bus.emit(
+                SeedObligationBreached(
+                    info_hash=obligation.info_hash,
+                    source_tracker=obligation.source_tracker,
+                    dispatched_path=obligation.dispatched_path,
+                )
+            )
 
 
 def _decide(seed: _SeedSubStore, path: Path) -> PermitDecision:
@@ -679,6 +697,7 @@ def build_delete_authority(
     torrent_client: _ReadOnlyTorrentClient | None = None,
     economy: dict[str, TrackerEconomyConfig] | None = None,
     scope: TorrentScope | None = None,
+    event_bus: EventBus | None = None,
 ) -> DeleteAuthority:
     """Build a DeleteAuthority over the given store, torrent client, and economy map.
 
@@ -688,11 +707,14 @@ def build_delete_authority(
             TorrentStateInspector) for dispatch-time correlation, or None.
         economy: Tracker-name → TrackerEconomyConfig map, or None.
         scope: The instance's scope in a shared client, or None for the whole client.
+        event_bus: The bus a breach is announced on, or None for none.
 
     Returns:
         A DeleteAuthority ready for injection into dispatch/maintenance.
     """
-    return DeleteAuthority(store=store, torrent_client=torrent_client, economy=economy, scope=scope)
+    return DeleteAuthority(
+        store=store, torrent_client=torrent_client, economy=economy, scope=scope, event_bus=event_bus
+    )
 
 
 __all__ = ["DeleteAuthority", "StrictDeletePermit", "build_delete_authority"]

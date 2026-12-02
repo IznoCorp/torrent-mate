@@ -118,6 +118,7 @@ def build_acquire_context(
         torrent_client=torrent_client,
         economy=economy,
         scope=config.torrent.active_scope(),
+        event_bus=event_bus,
     )
 
     # Ratio standing of a tracker (K3): the ``ratio_state`` row read against the tracker's

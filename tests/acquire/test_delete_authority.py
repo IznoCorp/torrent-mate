@@ -32,9 +32,11 @@ import pytest
 from personalscraper.acquire import delete_authority
 from personalscraper.acquire.delete_authority import StrictDeletePermit, build_delete_authority
 from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.events import SeedObligationBreached
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.delete_permit import ALLOW, ObligationsUnreadable
+from personalscraper.core.event_bus import EventBus
 from tests._doubles.idle_wal import leave_wal_database, refuse_idle_wal_read_only
 
 
@@ -599,3 +601,76 @@ def test_strict_permit_closes_its_connection_after_each_decision(
 
     assert len(spy_connect) == 3
     assert all(conn.closed for conn in spy_connect)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# K5 — the breach is emitted, one event per obligation marked
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _bus_and_events() -> tuple[EventBus, list[SeedObligationBreached]]:
+    """Build a bus that collects every ``SeedObligationBreached`` emitted on it.
+
+    Returns:
+        The bus and the list the events land in.
+    """
+    bus = EventBus()
+    seen: list[SeedObligationBreached] = []
+    bus.subscribe(SeedObligationBreached, seen.append)
+    return bus, seen
+
+
+def test_mark_breach_emits_one_event_per_obligation_marked(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A supersede over unmet obligations: exactly one ``SeedObligationBreached`` per row marked."""
+    folder = tmp_path / "Show"
+    store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA", source_tracker="c411"))
+    store.seed.add(_obligation(str(folder / "S01E02.mkv"), info_hash="hashB", source_tracker="tr4ker"))
+    # Not marked: already breached, already released, and outside the folder.
+    store.seed.add(_obligation(str(folder / "S01E03.mkv"), info_hash="hashC", breached_at=5))
+    store.seed.add(_obligation(str(folder / "S01E04.mkv"), info_hash="hashD", released_at=5))
+    store.seed.add(_obligation(str(tmp_path / "Other" / "x.mkv"), info_hash="hashE"))
+    bus, seen = _bus_and_events()
+
+    build_delete_authority(store=store, event_bus=bus).mark_breach(folder)
+
+    assert sorted((e.info_hash, e.source_tracker, e.dispatched_path) for e in seen) == [
+        ("hashA", "c411", str(folder / "S01E01.mkv")),
+        ("hashB", "tr4ker", str(folder / "S01E02.mkv")),
+    ]
+
+
+def test_mark_breach_announces_nothing_the_second_time(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A breach already recorded is not announced again."""
+    folder = tmp_path / "Show"
+    store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
+    bus, seen = _bus_and_events()
+    auth = build_delete_authority(store=store, event_bus=bus)
+
+    auth.mark_breach(folder)
+    auth.mark_breach(folder)
+
+    assert [e.info_hash for e in seen] == ["hashA"]
+
+
+def test_mark_breach_store_error_emits_none(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A fail-soft store error marks nothing, so it announces nothing — and never raises."""
+    folder = tmp_path / "Show"
+    store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
+    bus, seen = _bus_and_events()
+
+    with patch.object(store.seed, "mark_breached_rows_under", side_effect=RuntimeError("db locked")):
+        build_delete_authority(store=store, event_bus=bus).mark_breach(folder)
+
+    assert seen == []
+
+
+def test_mark_breach_without_a_bus_still_records_the_breach(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """No bus wired: the breach is stamped, nothing is announced, nothing raises."""
+    folder = tmp_path / "Show"
+    store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
+
+    build_delete_authority(store=store).mark_breach(folder)
+
+    found = store.seed.find_by_dispatched_path(folder / "S01E01.mkv")
+    assert found is not None
+    assert found.breached_at is not None

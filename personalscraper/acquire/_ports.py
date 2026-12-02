@@ -480,6 +480,14 @@ class SeedSubStore(Protocol):
         """
         ...
 
+    def mark_breached_rows_under(self, path: Path, breached_at: int) -> list[SeedObligation]:
+        """Breach every active obligation under *path*; return the rows this call marked.
+
+        Same match and guards as :meth:`mark_breached_under`; a row already
+        breached is not marked, so not returned.
+        """
+        ...
+
 
 @runtime_checkable
 class RatioSubStore(Protocol):
