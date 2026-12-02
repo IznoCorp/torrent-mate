@@ -1,5 +1,5 @@
 // What the scrape could not decide alone.
-import { GET, POST, route, text } from "./shared";
+import { GET, POST, field, route, text } from "./shared";
 import { mockState } from "../state";
 import { refused, type MockRoute } from "../router";
 import { scenario } from "../scenario";
@@ -27,33 +27,103 @@ const OPERATOR: DecisionAuthor = "operator";
 /** How a candidate was reached when it came from the offered list. */
 const PICKED: DecisionRoute = "pick";
 
+/** How a candidate was reached when a manual search found it. */
+const SEARCHED: DecisionRoute = "search_override";
+
+/** The routes a resolve may name, as the contract's own enum names them (row 141). */
+const ROUTES: ReadonlySet<string> = new Set<DecisionRoute>([PICKED, SEARCHED]);
+
+/** An address, or a body, the contract refuses. */
+const INVALID = 400;
+
 const MILLISECONDS_PER_SECOND = 1000;
 
 /**
- * The staged medium a decision's folder is, as its card serves it — the card staged in that folder,
- * so a decision and its card agree (the server reads both off one staging, row 126).
+ * The card staged in a decision's folder, as the wire serves it — so a decision and its card agree
+ * (the server reads both off one staging, row 126, and off one tunnel store, row 141).
  *
  * @param folder The decision's folder.
- * @returns The card's `mediaId`, or null when no staged card is in the folder.
+ * @returns The served card, or undefined when no staged card is in the folder.
  */
-function mediumOfFolder(folder: string): string | null {
+function cardOfFolder(folder: string) {
   const state = mockState();
   const staged: HeldCard[] = [
     state.stuck, state.stuckLoaded, state.movingReel, state.moving, state.settled, state.settledLoaded,
     state.blocked,
   ].flat();
   const card = staged.find((one) => (one.stagedFolder ?? one.title) === folder);
-  return card === undefined ? null : onTheWire(card).mediaId;
+  return card === undefined ? undefined : onTheWire(card);
 }
 
 /**
- * One decision as the wire carries it: its staged medium given.
+ * The staged medium a decision's folder is, as its card serves it.
+ *
+ * @param folder The decision's folder.
+ * @returns The card's `mediaId`, or null when no staged card is in the folder.
+ */
+function mediumOfFolder(folder: string): string | null {
+  return cardOfFolder(folder)?.mediaId ?? null;
+}
+
+/**
+ * The address the layer gives a decision: its folder, as a settled seed's `id` already is.
+ *
+ * ONE ROW PER FOLDER, as the server's store keeps it: the id a pending decision serves is the one it
+ * keeps once settled, so « Corriger » and the resolve's inverse reach the decision a resolve settled.
+ * The interface reads it off the decision and never composes it (row 141).
+ *
+ * @param decision The decision the layer holds.
+ * @returns Its id.
+ */
+function idOf(decision: { folder: string }): string {
+  return decision.folder;
+}
+
+/**
+ * One decision as the wire carries it: its staged medium and its journey given (rows 126, 141).
+ *
+ * THE JOURNEY IS ITS FOLDER'S CARD'S, the tunnel the layer's card stands for; none where no card
+ * carries the folder, as a server answers null where no tunnel does.
  *
  * @param decision The decision the layer holds.
  * @returns The served decision.
  */
-function withMedium<Held extends { folder: string }>(decision: Held): Held & { mediaId: string | null } {
-  return { ...decision, mediaId: mediumOfFolder(decision.folder) };
+function served<Held extends { folder: string }>(
+  decision: Held,
+): Held & { mediaId: string | null; journeyId: string | null } {
+  const card = cardOfFolder(decision.folder);
+  return { ...decision, mediaId: card?.mediaId ?? null, journeyId: card?.journeyId ?? null };
+}
+
+/**
+ * One pending decision as the wire carries it: its own address given, beside its medium and journey.
+ *
+ * @param decision The pending decision the layer holds.
+ * @returns The served decision.
+ */
+function servedPending(decision: HeldPendingDecision) {
+  return { id: idOf(decision), ...served(decision) };
+}
+
+/**
+ * The pending decision an address names, as `resolveDecision`, `dismissDecision` and
+ * `searchForDecision` read it.
+ *
+ * @param decisionId The id the decision served.
+ * @returns The decision, or undefined when none waits under that id.
+ */
+function pendingOf(decisionId: string): HeldPendingDecision | undefined {
+  return mockState().pendingDecisions.find((decision) => idOf(decision) === decisionId);
+}
+
+/**
+ * The refusal of an address no decision answers: the request is invalid, as the server's routes
+ * answer it (they declare no 404).
+ *
+ * @returns The refusal.
+ */
+function noDecision() {
+  return refused(INVALID, "no decision has this id", "request.invalid");
 }
 
 // A resolve past its inverse's window, as the contract's status says it.
@@ -84,19 +154,20 @@ export function settledNow(): number {
  * only the new STATE lost the whole subject of the screen: which candidate the
  * operator chose became unrecoverable from the next read.
  *
- * @param folder The staging folder the decision is about.
+ * AND HOW IT WAS REACHED (row 141): a candidate a manual search found is settled
+ * `search_override`, one the decision offered `pick`.
+ *
+ * @param found The pending decision.
  * @param state The state it settles into.
- * @param chosen The candidate the operator picked, when there was one.
- * @returns The decision's new state, or null when no decision answers.
+ * @param chosen The candidate the operator picked, and its route, when there was one.
+ * @returns The decision's new state.
  */
 function settle(
-  folder: string,
+  found: HeldPendingDecision,
   state: DecisionState,
-  chosen?: { provider: string; providerId: number },
+  chosen?: { provider: string; providerId: number; via: DecisionRoute },
 ): unknown {
   const held = mockState();
-  const found = held.pendingDecisions.find((decision) => decision.folder === folder);
-  if (found === undefined) return null;
   held.pendingDecisions = held.pendingDecisions.filter((decision) => decision !== found);
   // A settled decision is not a pending one with a field blanked: the contract
   // gives it its own shape, and the fields it keeps are named here so a reader
@@ -113,8 +184,8 @@ function settle(
         );
   held.settledDecisions = [
     {
-      // The mocks address a decision by its folder, so its id is the folder.
-      id: found.folder,
+      // The id it served while pending: one row per folder, as the server keeps it.
+      id: idOf(found),
       folder: found.folder,
       kind: found.kind,
       title: found.title,
@@ -131,7 +202,7 @@ function settle(
               title: candidate.title,
               provider: candidate.provider,
               id: candidate.id,
-              via: PICKED,
+              via: chosen!.via,
               // The candidate's own picture: the choice IS that candidate.
               poster: candidate.poster,
             },
@@ -181,7 +252,7 @@ export function settleChosen(mediaId: string, chosenTitle: string): boolean {
   const found = mockState().pendingDecisions.find((decision) => mediumOfFolder(decision.folder) === mediaId);
   const candidate = found?.candidates.find((offered) => offered.title === chosenTitle);
   if (found === undefined) return false;
-  settle(found.folder, RESOLVED, candidate && { provider: candidate.provider, providerId: candidate.id });
+  settle(found, RESOLVED, candidate && { provider: candidate.provider, providerId: candidate.id, via: PICKED });
   return true;
 }
 
@@ -231,7 +302,7 @@ function enqueue(mediaId: string): unknown {
     ok: true,
     mediaKind: decision.kind === "movie" ? "movie" : "tvshow",
     title: decision.title,
-    decisionId: decision.folder,
+    decisionId: idOf(decision),
     candidatesCount: decision.candidates.length,
     candidatesSeeded: decision.candidates.length > 0,
   };
@@ -270,7 +341,7 @@ function reopen(decisionId: string): unknown {
     },
     ...held.pendingDecisions.filter((decision) => decision.folder !== settled.folder),
   ];
-  return { decisionId: settled.folder, folder: settled.folder, candidatesCount: candidates.length };
+  return { decisionId: settled.id, folder: settled.folder, candidatesCount: candidates.length };
 }
 
 /** Every route this subject answers. */
@@ -278,20 +349,27 @@ export function decisionRoutes(): MockRoute[] {
   return [
     route("readDecisions", GET, "/decisions/", () => {
       const held = mockState();
-      return { pending: held.pendingDecisions.map(withMedium), settled: held.settledDecisions.map(withMedium) };
+      return { pending: held.pendingDecisions.map(servedPending), settled: held.settledDecisions.map(served) };
     }),
     route("resolveDecision", POST, "/decisions/{decisionId}/resolve", (request) => {
+      const found = pendingOf(request.parameters.decisionId);
+      if (found === undefined) return noDecision();
       const provider = text(request.body, "provider");
-      const providerId = Number(text(request.body, "providerId"));
+      // THE CONTRACT'S `providerId` IS AN INTEGER: read as text, it was always lost, and the choice with it.
+      const providerId = Number(field(request.body, "providerId"));
+      // THE ROUTE THE CANDIDATE WAS REACHED BY (row 141): absent, a pick among those offered.
+      const via = text(request.body, "via") || PICKED;
+      if (!ROUTES.has(via)) return refused(INVALID, "via is one of pick, search_override", "request.invalid");
       return settle(
-        request.parameters.decisionId,
+        found,
         RESOLVED,
-        provider === "" ? undefined : { provider, providerId },
+        provider === "" ? undefined : { provider, providerId, via: via as DecisionRoute },
       );
     }),
-    route("dismissDecision", POST, "/decisions/{decisionId}/dismiss", (request) =>
-      settle(request.parameters.decisionId, DISMISSED),
-    ),
+    route("dismissDecision", POST, "/decisions/{decisionId}/dismiss", (request) => {
+      const found = pendingOf(request.parameters.decisionId);
+      return found === undefined ? noDecision() : settle(found, DISMISSED);
+    }),
     route("enqueueForResolution", POST, "/staging/media/{mediaId}/enqueue", (request) =>
       enqueue(request.parameters.mediaId),
     ),
@@ -305,10 +383,9 @@ export function decisionRoutes(): MockRoute[] {
       // A manual search over data that already exists: the candidates a
       // decision was offered, filtered by what was typed. Nothing is invented,
       // which is why an empty query answers the whole offered list.
-      const found = mockState().pendingDecisions.find(
-        (decision) => decision.folder === request.parameters.decisionId,
-      );
-      const offered = found?.candidates ?? [];
+      const found = pendingOf(request.parameters.decisionId);
+      if (found === undefined) return noDecision();
+      const offered = found.candidates;
       const wanted = text(request.body, "query").toLowerCase();
       if (wanted === "") return offered;
       return offered.filter((candidate) =>

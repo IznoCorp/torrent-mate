@@ -62,6 +62,7 @@ import asyncio
 import json
 import pathlib
 import time
+from urllib.parse import quote
 
 from common import Journal, follow_segment, open_page, browser_channel, chrome_launch_args
 
@@ -235,7 +236,7 @@ async def main():
                 first = pending["settled"]
                 await body_of(
                     page,
-                    f"/api/v1/decisions/{one['folder']}/resolve",
+                    f"/api/v1/decisions/{quote(one['id'], safe='')}/resolve",
                     json.dumps({
                         "method": "POST",
                         "body": json.dumps({

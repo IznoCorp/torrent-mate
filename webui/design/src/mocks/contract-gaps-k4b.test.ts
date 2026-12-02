@@ -218,7 +218,7 @@ describe("times are epoch seconds, formatted by the interface (K4b-G3)", () => {
 describe("the resolve has its inverse (K4b-G5)", () => {
   it("puts a resolved decision back among the pending ones, its candidates whole", () => {
     const before = call("GET", "/decisions/").payload.pending[0];
-    call("POST", `/decisions/${encodeURIComponent(before.folder)}/resolve`, {},
+    call("POST", `/decisions/${encodeURIComponent(before.id)}/resolve`, {},
       { provider: before.candidates[0].provider, providerId: before.candidates[0].id });
     const settledId = call("GET", "/decisions/").payload.settled
       .find((one: { folder: string }) => one.folder === before.folder).id;
@@ -235,14 +235,14 @@ describe("the resolve has its inverse (K4b-G5)", () => {
   it("refuses to undo what no resolve settled", () => {
     const pending = call("GET", "/decisions/").payload.pending[0];
 
-    expect(call("POST", `/decisions/${encodeURIComponent(pending.folder)}/unresolve`).status).toBe(409);
+    expect(call("POST", `/decisions/${encodeURIComponent(pending.id)}/unresolve`).status).toBe(409);
   });
 
   // REGRESSION (review of torrent-mate#963, finding 6): a resolve's window closes once the
   // decision moved on — reopened by « Corriger », or settled again — as the contract says.
   it("refuses to undo a resolve once the decision was reopened, or settled again", () => {
     const before = call("GET", "/decisions/").payload.pending[0];
-    const id = encodeURIComponent(before.folder);
+    const id = encodeURIComponent(before.id);
     const pick = { provider: before.candidates[0].provider, providerId: before.candidates[0].id };
     call("POST", `/decisions/${id}/resolve`, {}, pick);
     expect(call("POST", `/decisions/${id}/reopen`).status).toBe(200);

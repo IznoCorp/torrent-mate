@@ -4142,12 +4142,16 @@
                   },
                   "providerId": {
                     "type": "integer"
+                  },
+                  "via": {
+                    "$ref": "#/components/schemas/DecisionRoute"
                   }
                 },
                 "required": [
                   "provider",
                   "providerId"
-                ]
+                ],
+                "description": "the candidate chosen, and how it was reached: `via` `search_override` for one `searchForDecision` found, `pick` for one the decision offered; absent, `pick` (row 141). The settled decision's `choice.via` says it."
               }
             }
           }
@@ -9386,6 +9390,10 @@
       "PendingDecision": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "description": "the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` address it — the same id it keeps once settled (`SettledDecision.id`). Opaque: the interface reads it off the decision and never composes it from the folder (row 141)"
+          },
           "folder": {
             "type": "string",
             "description": "the staging folder awaiting arbitration"
@@ -9396,6 +9404,13 @@
               "null"
             ],
             "description": "the STAGED MEDIUM this decision is about — the same id its folder's card serves in `QueueCard.mediaId`, derived the same way (the latest tunnel on the path; a filed tunnel names none). What « Ce n'est pas un média » (`reclassifyStagedMedia`) is addressed by. Null where the folder no longer stands in the staging. Opaque: the interface reads it off the decision and never composes it from the folder (row 126)"
+          },
+          "journeyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the JOURNEY this decision's folder is on — the opaque id of the latest tunnel opened on the folder's path, the key `readJourney` is addressed by, as `QueueCard.journeyId` serves it (O-1 A); a medium filed since keeps the journey that filed it. What the journey sheet opened from a decision, or from a medium no card serves (the Médiathèque, a settled decision), reads its ladder by. Null where no tunnel carries the folder. Opaque: the interface reads it off the decision and never composes it (row 141)"
           },
           "kind": {
             "type": "string",
@@ -9438,6 +9453,8 @@
           "at",
           "candidates",
           "folder",
+          "id",
+          "journeyId",
           "kind",
           "mediaId",
           "reason",
@@ -9449,7 +9466,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` address it — what « Corriger » re-opens"
+            "description": "the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` addressed it while it was pending (`PendingDecision.id`) — what « Corriger » re-opens"
           },
           "folder": {
             "type": "string"
@@ -9460,6 +9477,13 @@
               "null"
             ],
             "description": "the STAGED MEDIUM this decision was about — the same id its folder's card serves in `QueueCard.mediaId`, derived the same way (the latest tunnel on the path; a filed tunnel names none). What « Corriger » (`enqueueForResolution`) is addressed by on an identification the engine made alone; with none, that act is not offered. Null where the folder no longer stands in the staging. Opaque: the interface reads it off the decision and never composes it from the folder (row 126)"
+          },
+          "journeyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the JOURNEY this decision's folder is on — the opaque id of the latest tunnel opened on the folder's path, the key `readJourney` is addressed by, as `QueueCard.journeyId` serves it (O-1 A); a medium filed since keeps the journey that filed it. What the journey sheet opened from a decision, or from a medium no card serves (the Médiathèque, a settled decision), reads its ladder by. Null where no tunnel carries the folder. Opaque: the interface reads it off the decision and never composes it (row 141)"
           },
           "kind": {
             "type": "string",
@@ -9505,6 +9529,7 @@
           "candidates",
           "folder",
           "id",
+          "journeyId",
           "kind",
           "mediaId",
           "reason",
