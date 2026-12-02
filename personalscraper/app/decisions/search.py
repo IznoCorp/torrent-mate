@@ -95,6 +95,7 @@ def build_provider_clients(config: Config, settings: Settings) -> tuple[object, 
     """
     from personalscraper.app.composition import build_app_context  # noqa: PLC0415 — tests patch it at its source module
 
+    app_context = None
     try:
         app_context = build_app_context(config, settings)
         # provider_registry.get raises UnknownProviderError when a provider is not
@@ -105,6 +106,12 @@ def build_provider_clients(config: Config, settings: Settings) -> tuple[object, 
     except Exception as exc:
         logger.error("decisions_search_registry_failed", error=str(exc))
         raise ProviderSearchError("Provider registry unavailable") from exc
+    finally:
+        # Only the provider clients leave, and they hold the provider registry's sessions: the registry stays open.
+        # The acquisition handle (its ``acquire.db`` connection, opened by the tracker health read at build) is
+        # no use here and would be left to the garbage collector on every request.
+        if app_context is not None and app_context.acquire is not None:
+            app_context.acquire.close()
 
     return tmdb_client, tvdb_client
 
