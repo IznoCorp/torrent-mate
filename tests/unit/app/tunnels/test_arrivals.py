@@ -1777,7 +1777,12 @@ _SHARED_FOLDERS = {
     ),
     # The reverse: the later release's tunnel files, and the older episode (100) must not replace the 250 copy.
     "later-tunnel-files": _SharedFolder(
-        (_A_EPISODE, _B_EPISODE), (1, 2), "b", (1,), {1: ("c", 250), 2: ("b", 400)}, kept=(1,),
+        (_A_EPISODE, _B_EPISODE),
+        (1, 2),
+        "b",
+        (1,),
+        {1: ("c", 250), 2: ("b", 400)},
+        kept=(1,),
         superseded={"a": "Silo.S01E01.2160p.c"},
     ),
     # A season pack beside the filing episode (400): its episodes no name claims are judged and recorded at its 100.

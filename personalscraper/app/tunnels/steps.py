@@ -70,6 +70,8 @@ from personalscraper.app.tunnels.events import (
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
+    FiledRelease,
+    FilingUnit,
     Rung,
     RungState,
     Tunnel,
@@ -260,6 +262,39 @@ class FiledRecords(Protocol):
 
         Returns:
             Its records; empty when nothing of its release is in place.
+        """
+        ...
+
+    def replaced_by(self, tunnel_id: TunnelId) -> Sequence[object]:
+        """Read the records a later filing replaced that carried a tunnel.
+
+        Args:
+            tunnel_id: The tunnel.
+
+        Returns:
+            Its replaced records; empty when no unit of its release was filed again.
+        """
+        ...
+
+    def on_staging_path(self, staging_path: str) -> list[Tunnel]:
+        """Read every tunnel opened on a staged folder.
+
+        Args:
+            staging_path: The folder.
+
+        Returns:
+            The tunnels, newest first.
+        """
+        ...
+
+    def filed(self, unit: FilingUnit) -> FiledRelease | None:
+        """Read the release in place for a unit.
+
+        Args:
+            unit: The film or episode.
+
+        Returns:
+            Its record, or ``None`` when no tunnel filed it.
         """
         ...
 
@@ -589,13 +624,13 @@ def _pass_filed_dispatch(tunnel: Tunnel, ctx: TunnelRunContext) -> None:
 
 
 def _end(
-    tunnel: Tunnel, rung: Rung, ended: RungSuperseded | RungVanished | RungOwned, ctx: TunnelRunContext
+    tunnel: Tunnel, rung: Rung | None, ended: RungSuperseded | RungVanished | RungOwned, ctx: TunnelRunContext
 ) -> TunnelRunOutcome:
     """End the tunnel on the rung it is on, saved then announced: outranked, its release gone, or owned.
 
     Args:
         tunnel: The tunnel, inside its rung.
-        rung: The rung.
+        rung: The rung; ``None`` before the first.
         ended: What the kernel raised: the winner in place, the reason the release is gone, or its
             medium owned by the library (done, no closure).
         ctx: The run's context.
@@ -651,10 +686,48 @@ def _filed_by_sibling(tunnel: Tunnel, ctx: TunnelRunContext) -> bool:
     Returns:
         Whether it is: it never filed itself, and a record in place carries it.
     """
-    if tunnel.filed or not isinstance(ctx.tunnels, FiledRecords) or not ctx.tunnels.filed_by(tunnel.id):
+    if tunnel.filed or not isinstance(ctx.tunnels, FiledRecords):
+        return False
+    # A record a third tunnel's filing replaced moved to the history: the release was filed all the same.
+    if not (ctx.tunnels.filed_by(tunnel.id) or ctx.tunnels.replaced_by(tunnel.id)):
         return False
     log.info("tunnel.filed_by_sibling", tunnel_id=tunnel.id, rung=tunnel.rung)
     return True
+
+
+def _held_by_sibling_filing(tunnel: Tunnel, ctx: TunnelRunContext) -> str | None:
+    """Name the release in place when a sibling's filing took this tunnel's folder and held every episode of it.
+
+    The sibling whose dispatch filed the shared show folder judged each episode with the tunnel
+    that owns it (DESIGN § 2.8): an episode held by a newer choice stayed the copy in place and
+    no record carries its tunnel, so :func:`_filed_by_sibling` finds nothing, yet its folder is
+    gone too. Such a tunnel is outranked: it closes ``superseded``, the release in place its winner.
+    Only a release whose name covers episodes can be judged; a season pack, which names none,
+    is not.
+
+    Args:
+        tunnel: The tunnel, queued or running, that never filed itself.
+        ctx: The run's context.
+
+    Returns:
+        The release line in place for the lowest episode the tunnel's release covers, when a tunnel
+        on its folder filed it and a later choice holds every covered episode; ``None`` otherwise.
+    """
+    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
+
+    if tunnel.filed or tunnel.staging_path is None or tunnel.chosen_at is None:
+        return None
+    if not isinstance(ctx.tunnels, FiledRecords):
+        return None
+    filing = next((other for other in ctx.tunnels.on_staging_path(tunnel.staging_path) if other.filed), None)
+    covered = covered_episodes(tunnel.release_name or "")
+    if filing is None or filing.media_key is None or not covered:
+        return None
+    holders = [ctx.tunnels.filed(FilingUnit(filing.media_key, season, episode)) for season, episode in sorted(covered)]
+    if any(held is None or held.chosen_at <= tunnel.chosen_at for held in holders):
+        return None
+    assert holders[0] is not None  # every holder was checked above
+    return holders[0].release_name
 
 
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
@@ -767,6 +840,9 @@ def run_tunnel(
         _pass_filed_dispatch(tunnel, ctx)
         if _filed_by_sibling(tunnel, ctx):
             return _done(tunnel, ctx)
+        winner = _held_by_sibling_filing(tunnel, ctx)
+        if winner is not None:
+            return _end(tunnel, tunnel.rung, RungSuperseded(winner), ctx)
         start = _start_rung(tunnel, action)
         log.info("tunnel.started", tunnel_id=tunnel_id, action=action, rung=start)
         return _climb(tunnel, start, ctx, held)

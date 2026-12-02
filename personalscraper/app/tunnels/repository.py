@@ -497,6 +497,24 @@ class TunnelRepository:
         return [_filed(row) for row in rows]
 
     @serialised
+    def replaced_by(self, tunnel_id: TunnelId) -> list[FiledRelease]:
+        """Read the records a later filing replaced that carried a tunnel: what its release filed, since overwritten.
+
+        Args:
+            tunnel_id: The tunnel.
+
+        Returns:
+            Its replaced records, by media then season then episode; empty when no unit of its
+            release was filed again by another tunnel.
+        """
+        rows = self._conn.execute(
+            "SELECT media_key, season, episode, tunnel_id, info_hash, release_name, chosen_at, filed_at"
+            " FROM filed_release_history WHERE tunnel_id = ? ORDER BY media_key, season, episode, rowid",
+            (tunnel_id,),
+        ).fetchall()
+        return [_filed(row) for row in rows]
+
+    @serialised
     def replaced_of(self, media_key: str) -> list[ReplacedRelease]:
         """Read every record a later filing replaced, for one medium.
 
