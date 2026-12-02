@@ -210,6 +210,8 @@ class Tunnel:
         kind: What the release carries; ``None`` until known.
         season: The season it carries, if any.
         episode: The episode it carries, if any.
+        carried: Every ``(season, episode)`` its release carries, read from the names of its files when it
+            was sorted; empty until then (and for a medium whose files name none).
         release_name: The release's name.
         chosen_at: The release's choice date (DESIGN § 2.8).
         staging_path: Its folder in the staging.
@@ -242,6 +244,7 @@ class Tunnel:
     kind: TunnelKind | None = None
     season: int | None = None
     episode: int | None = None
+    carried: tuple[tuple[int, int], ...] = ()
     release_name: str | None = None
     chosen_at: int | None = None
     staging_path: str | None = None

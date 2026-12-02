@@ -32,7 +32,7 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
 )
 from personalscraper.app.tunnels.plex import PlexMatchRung
-from personalscraper.app.tunnels.steps import PlacedKernel, RungSuperseded
+from personalscraper.app.tunnels.steps import PlacedKernel, PlacementChanged, RungSuperseded
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
@@ -278,6 +278,131 @@ def test_an_episode_is_placed_in_its_show_s_folder_and_filed_there(config: Confi
     assert episode.is_file(), "the placement moved the episode"
     assert sort.run_into(_tunnel(), episode, show) == show
     assert (show / episode.name).is_file()
+
+
+def test_the_sort_tells_the_tunnel_the_episodes_its_season_pack_carries(config: Config) -> None:
+    """A pack's name covers no episode: the names of its files, read before they move, say what it carries (K4b)."""
+    pack = _folder(config, "097-TEMP", "Silo.S01.1080p.WEB")
+    (pack / "Silo.S01E01.mkv").write_bytes(b"\x00" * 1024)
+    (pack / "Silo.S01E02.mkv").write_bytes(b"\x00" * 1024)
+    (pack / "Silo.S01E02.fr.srt").write_bytes(b"\x00")
+    (pack / "sample.mkv").write_bytes(b"\x00")
+    tunnel = _tunnel()
+
+    assert _kernels(config).sort(tunnel, pack) is not None
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season, tunnel.episode) == (
+        ((1, 1), (1, 2)),
+        TunnelKind.SEASON,
+        1,
+        None,
+    )
+
+
+def test_the_sort_of_a_film_tells_the_tunnel_nothing_it_carries(config: Config) -> None:
+    """A film's files cover no episode: nothing is learned."""
+    medium = _folder(config, "097-TEMP", "Inception.2010.1080p.BluRay.x264")
+    tunnel = _tunnel()
+
+    assert _kernels(config).sort(tunnel, medium) is not None
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season) == ((), None, None)
+
+
+def test_the_sort_of_a_film_whose_files_name_a_resolution_tells_the_tunnel_nothing(config: Config) -> None:
+    """``1920x1080`` is no season and episode: only the ``SxxExx`` marker the filing accepts is read at the sort."""
+    medium = _folder(config, "097-TEMP", "Inception.2010.BluRay")
+    (medium / "Inception.2010.1920x1080.mkv").write_bytes(b"\x00" * 1024)
+    tunnel = _tunnel()
+
+    assert _kernels(config).sort(tunnel, medium) is not None
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season, tunnel.episode) == ((), None, None, None)
+
+
+def _pack(config: Config, *names: str) -> Path:
+    """Put a season pack in the ingest directory, holding one file per name.
+
+    Args:
+        config: The test's config.
+        *names: The files' names.
+
+    Returns:
+        The release folder.
+    """
+    pack = config.paths.staging_dir / "097-TEMP" / "Silo.S01.1080p.WEB"
+    pack.mkdir(parents=True)
+    for name in names:
+        (pack / name).write_bytes(b"\x00" * 1024)
+    return pack
+
+
+def test_the_sort_into_a_held_folder_tells_the_tunnel_what_its_pack_carries(config: Config) -> None:
+    """The placed path, the one a sibling joining a shared folder takes, learns as the plain sort does."""
+    show = config.paths.staging_dir / "002-TVSHOWS" / "Silo"
+    show.mkdir(parents=True)
+    pack = _pack(config, "Silo.S01E01.mkv", "Silo.S01E02.mkv")
+    sort = _kernels(config).by_rung()[Rung.SORT]
+    assert isinstance(sort, PlacedKernel)
+    tunnel = _tunnel()
+
+    assert sort.run_into(tunnel, pack, show) == show
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season) == (((1, 1), (1, 2)), TunnelKind.SEASON, 1)
+
+
+def test_a_sort_into_another_folder_than_the_one_held_tells_the_tunnel_nothing(config: Config) -> None:
+    """The sorter now files the pack elsewhere: nothing moved, nothing learned."""
+    held = config.paths.staging_dir / "002-TVSHOWS" / "Elsewhere"
+    held.mkdir(parents=True)
+    pack = _pack(config, "Silo.S01E01.mkv")
+    sort = _kernels(config).by_rung()[Rung.SORT]
+    assert isinstance(sort, PlacedKernel)
+    tunnel = _tunnel()
+
+    with pytest.raises(PlacementChanged):
+        sort.run_into(tunnel, pack, held)
+
+    assert pack.is_dir()
+    assert (tunnel.carried, tunnel.kind, tunnel.season) == ((), None, None)
+
+
+def test_a_sort_the_sorter_fails_tells_the_tunnel_nothing(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A sort that does not move the medium refuses the rung, and the tunnel learns nothing from it."""
+    pack = _pack(config, "Silo.S01E01.mkv")
+    failed = SimpleNamespace(status="failed", message="disk full", source=pack, destination=None)
+    monkeypatch.setattr("personalscraper.sorter.run.sort_one", lambda *args, **kwargs: failed)
+    tunnel = _tunnel()
+
+    with pytest.raises(RungRefused):
+        _kernels(config).sort(tunnel, pack)
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season) == ((), None, None)
+
+
+def test_the_sort_of_a_lone_episode_file_tells_the_tunnel_its_episode(config: Config) -> None:
+    """A single-file release carries the episode its own name covers."""
+    episode = _episode(config, "Silo.S01E02.1080p.WEB.mkv")
+    tunnel = _tunnel()
+
+    assert _kernels(config).sort(tunnel, episode) is not None
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season, tunnel.episode) == (
+        ((1, 2),),
+        TunnelKind.EPISODE,
+        1,
+        2,
+    )
+
+
+def test_the_sort_of_a_two_season_pack_keeps_its_episodes_and_names_no_season(config: Config) -> None:
+    """A pack over two seasons carries both, and has no one season or kind to be given."""
+    pack = _pack(config, "Silo.S01E01.mkv", "Silo.S02E01.mkv")
+    tunnel = _tunnel()
+
+    assert _kernels(config).sort(tunnel, pack) is not None
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season, tunnel.episode) == (((1, 1), (2, 1)), None, None, None)
 
 
 def test_a_held_show_folder_keeps_a_second_episode_in_the_ingest(

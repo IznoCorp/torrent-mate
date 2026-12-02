@@ -1752,6 +1752,8 @@ class _SharedFolder:
             The others had every episode held by a later choice.
         superseded: The letters of the other open tunnels whose every episode a later choice held (no
             record carries them), each with the release line in place: they close ``superseded`` with it.
+        carried: Per letter, the episodes of season 1 the release's sort read from its files, for a release
+            whose name covers none (a season pack).
     """
 
     releases: tuple[tuple[str, str, int], ...]
@@ -1762,6 +1764,7 @@ class _SharedFolder:
     kept: tuple[int, ...] = ()
     ends: tuple[str, ...] = ()
     superseded: dict[str, str] = dataclasses.field(default_factory=dict)
+    carried: dict[str, tuple[int, ...]] = dataclasses.field(default_factory=dict)
 
 
 _A_EPISODE, _B_EPISODE = ("a", "Silo.S01E01.1080p.a", 100), ("b", "Silo.S01E02.1080p.b", 400)
@@ -1794,6 +1797,18 @@ _SHARED_FOLDERS = {
         {2: ("b", 400), 5: ("c", 250), 6: ("a", 100)},
         kept=(5,),
         ends=("a",),
+    ),
+    # A season pack beside the filing episode: the one episode no name claims (1) is held by a later choice (250),
+    # so the pack's release brought nothing the filing placed, and its tunnel is outranked like a named one.
+    "pack-every-episode-held": _SharedFolder(
+        (("a", "Silo.S01.1080p.a", 100), _B_EPISODE),
+        (1, 2),
+        "b",
+        (1,),
+        {1: ("c", 250), 2: ("b", 400)},
+        kept=(1,),
+        superseded={"a": "Silo.S01E01.2160p.c"},
+        carried={"a": (1,)},
     ),
     # Two open releases cover episode 2: the later chosen (500) owns it.
     "later-of-two-open-releases": _SharedFolder(
@@ -1893,6 +1908,7 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
     ):
         tunnel.advance(Rung.SORT, 1500)
         tunnel.staging_path = str(show)
+        tunnel.carried = tuple((1, episode) for episode in shared.carried.get(letter, ()))
         tunnel.pass_rung(1501)
         store.tunnels.save(tunnel)
     # A tunnel that has ended on the folder, its release later than all and covering episode 2: it owns nothing.
@@ -2056,6 +2072,7 @@ class _HeldOnAFiledFolder:
         in_place: Per episode of season 1 with a record in place, its choice date.
         closes: Whether every covered episode is held by a later choice, so the tunnel closes.
         folder_back: Whether the staging folder exists again (a new release took the filed tunnel's path).
+        carried: The episodes of season 1 its sort read from its files, for a release whose name covers none.
     """
 
     release: str
@@ -2063,6 +2080,7 @@ class _HeldOnAFiledFolder:
     in_place: dict[int, int]
     closes: bool
     folder_back: bool = False
+    carried: tuple[int, ...] = ()
 
 
 _HELD_ON_A_FILED_FOLDER = {
@@ -2078,6 +2096,18 @@ _HELD_ON_A_FILED_FOLDER = {
     "a-fresh-release-on-a-re-created-folder": _HeldOnAFiledFolder(
         "Silo.S01E01.1080p.a", 100, {1: 30}, closes=False, folder_back=True
     ),
+    # A season pack: its name covers no episode, its sort read the ones it carries. Held by a later choice: it closes.
+    "a-pack-held-by-a-later-choice": _HeldOnAFiledFolder("Silo.S01.1080p.a", 100, {1: 250}, closes=True, carried=(1,)),
+    # The pack carries an episode no record holds: it still has one to file.
+    "a-pack-with-an-episode-no-record-holds": _HeldOnAFiledFolder(
+        "Silo.S01.1080p.a", 100, {1: 250}, closes=False, carried=(1, 2)
+    ),
+    # A pack sorted again into a folder re-created under the path of a filed tunnel: the copy in place is older.
+    "a-fresh-pack-on-a-re-created-folder": _HeldOnAFiledFolder(
+        "Silo.S01.1080p.a", 100, {1: 30}, closes=False, folder_back=True, carried=(1,)
+    ),
+    # A pack whose sort read no episode (none learned yet): nothing to judge it by, it runs on as before.
+    "a-pack-that-carries-nothing-known": _HeldOnAFiledFolder("Silo.S01.1080p.a", 100, {1: 250}, closes=False),
 }
 
 
@@ -2126,6 +2156,7 @@ def test_a_tunnel_closes_superseded_on_a_filed_folder_only_when_a_later_choice_h
             info_hash="a" * 40,
             release_name=held.release,
             chosen_at=held.chosen_at,
+            carried=tuple((1, episode) for episode in held.carried),
             staging_path=str(folder),
             state=TunnelState.QUEUED,
         )
@@ -2753,6 +2784,7 @@ def _as_recorded_before_017(app_db: Path) -> None:
             "ALTER TABLE reclassification_016 RENAME TO reclassification;"
             "ALTER TABLE tunnel DROP COLUMN folder_taken_by;"
             "ALTER TABLE tunnel DROP COLUMN filed_path;"
+            "ALTER TABLE tunnel DROP COLUMN carried_json;"
             "PRAGMA user_version = 16;"
             "COMMIT;"
         )
