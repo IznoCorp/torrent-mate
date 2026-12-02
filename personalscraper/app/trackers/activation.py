@@ -50,6 +50,7 @@ _MESSAGES: Final = {
     "api": "{tracker} answered with an error.",
 }
 _NO_ANSWER_MESSAGE: Final = "{tracker} did not answer."
+_UNPROBEABLE_MESSAGE: Final = "{tracker} cannot be probed: its client has neither account stats nor categories."
 
 
 @dataclass(frozen=True)
@@ -91,19 +92,23 @@ class TrackerActivation:
             name: The tracker's configured name.
 
         Returns:
-            The engine's message while the tracker cannot be reached or refuses its identifier, ``None`` when
-            nothing refuses the switch.
+            The engine's message while the tracker cannot be reached, refuses its identifier, cannot be built or
+            has no probe, ``None`` only when a fresh probe ran and passed.
         """
         _, message = self._probe(name)
         if message is not None:
             return message
+        # Reached only when a probe ran and passed: ``_probe`` gives a message to every outcome that is not one.
         self._health.lift(name)
         return None
 
     def probe_idle(self, names: Iterable[str]) -> ProbeReport:
-        """Probe each idle tracker once, then judge every tracker: the sweep's pass.
+        """Probe each idle tracker once, then judge the ones whose record is fresh: the sweep's pass.
 
-        A fault on one tracker is logged and never stops the pass.
+        A tracker held off as ``identifierRefused`` is left alone: no call with a key the engine knows is
+        refused (the operator's key change and his switch lift it). One whose client cannot be built or has no
+        probe is not judged either: its row is stale, and nothing could lift a switch-off made on it. A fault
+        on one tracker is logged and never stops the pass.
 
         Args:
             names: The configured trackers to look after.
@@ -115,10 +120,14 @@ class TrackerActivation:
         failed = 0
         for name in names:
             try:
+                if self._health.refused(name):
+                    continue
                 if self._health.idle(name):
                     ran, message = self._probe(name)
-                    probed += 1 if ran else 0
-                    failed += 1 if ran and message is not None else 0
+                    if not ran:
+                        continue
+                    probed += 1
+                    failed += 1 if message is not None else 0
                 self._health.disable_if_persistent(name)
             except Exception:  # one tracker's fault must not stop the pass over the others
                 log.warning("tracker_probe_faulted", tracker=name, exc_info=True)
@@ -132,7 +141,8 @@ class TrackerActivation:
 
         Returns:
             ``(ran, message)``: whether a call was made (not when the tracker cannot be built, or its client
-            has no probe: nothing is then recorded), and the engine's message when it failed.
+            has no probe: nothing is then recorded), and the engine's message for every outcome that is not a
+            probe that ran and passed. ``message`` is ``None`` only with ``ran`` true.
         """
         try:
             client = self._client_for(name)
@@ -145,7 +155,7 @@ class TrackerActivation:
                 client.get_categories()
             else:
                 log.debug("tracker_probe_unsupported", tracker=name)
-                return False, None
+                return False, _UNPROBEABLE_MESSAGE.format(tracker=name)
         except _PROBE_FAILURES as exc:
             kind = failure_kind(exc)
             self._health.record_failure(name, kind)

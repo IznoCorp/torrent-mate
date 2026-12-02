@@ -331,3 +331,101 @@ def test_a_failing_refusal_keeps_an_identifier_refused_switch_off(rig: Rig) -> N
     assert rig.activation.refusal("c411") is not None
     assert rig.health.disabled("c411") is True
     assert [type(e) for e in rig.events] == [TrackerDisabled]
+
+
+# -- review-1026-r1: an unprobeable tracker, and a key known to be refused ------------------------------------
+
+
+def _switch_off_as_refused(rig: Rig) -> None:
+    """Switch c411 off as ``identifierRefused`` through two refused probes, then leave its client healthy.
+
+    Args:
+        rig: The rig.
+    """
+    rig.clients["c411"] = _CapsClient(TrackerAuthError(provider="c411", http_status=401, message="bad key"))
+    rig.activation.refusal("c411")
+    rig.clock.now += REFUSAL_SPAN_SECONDS
+    rig.activation.refusal("c411")
+    assert rig.health.disabled("c411") is True
+    rig.events.clear()
+
+
+def test_the_refusal_of_an_unprobeable_tracker_lifts_nothing(rig: Rig) -> None:
+    """No probe could run: « no probe ran » is not « the probe passed », the switch-off stays."""
+    _switch_off_as_refused(rig)
+    rig.clients["c411"] = _Searchless()
+
+    message = rig.activation.refusal("c411")
+
+    assert message
+    assert "c411" in message
+    assert rig.health.disabled("c411") is True
+    assert rig.events == []
+
+
+def test_the_pass_does_not_judge_a_stale_row_of_an_unprobeable_tracker(rig: Rig) -> None:
+    """A row unreachable for an hour that nothing refreshed is not switched off by a pass that cannot probe it."""
+    rig.health.record_failure("c411", "timeout")
+    rig.clock.now += UNREACHABLE_SECONDS
+    rig.clients["c411"] = _Searchless()
+
+    report = rig.activation.probe_idle(["c411"])
+
+    assert report.probed == 0
+    assert rig.health.disabled("c411") is False
+    assert rig.events == []
+
+
+def test_the_pass_does_not_judge_a_tracker_that_cannot_be_built(rig: Rig) -> None:
+    """A missing key is no probe either: the stale row is left as it is."""
+    rig.health.record_failure("c411", "timeout")
+    rig.clock.now += UNREACHABLE_SECONDS
+    rig.clients["c411"] = TrackerConfigError(
+        [TrackerConfigIssue(severity="error", code="missing_credentials", provider="c411", message="no key")]
+    )
+
+    rig.activation.probe_idle(["c411"])
+
+    assert rig.health.disabled("c411") is False
+
+
+def test_the_pass_judges_a_tracker_a_recent_real_call_refreshed(rig: Rig) -> None:
+    """A tracker touched by a real call within the half hour is not probed, and its fresh row is judged."""
+    rig.health.record_failure("c411", "timeout")
+    rig.clock.now += UNREACHABLE_SECONDS - 60
+    rig.store.tracker_health.record_failure("c411", int(rig.clock.now), "timeout", answered=False)
+    rig.clock.now += 60
+
+    report = rig.activation.probe_idle(["c411"])
+
+    assert report.probed == 0
+    assert rig.health.disabled("c411") is True
+
+
+def test_the_pass_never_probes_a_tracker_held_off_for_its_identifier(rig: Rig) -> None:
+    """No call with a key the engine knows is refused: the operator's key change and his switch lift it."""
+    _switch_off_as_refused(rig)
+    client = _CapsClient()
+    rig.clients["c411"] = client
+    rig.clock.now += PROBE_IDLE_SECONDS * 3
+
+    report = rig.activation.probe_idle(["c411"])
+
+    assert client.calls == 0
+    assert report.probed == 0
+    assert rig.health.disabled("c411") is True
+
+
+def test_the_pass_still_probes_a_tracker_held_off_as_unreachable(rig: Rig) -> None:
+    """The probe is the only way back for an ``unreachable`` switch-off: the counting fake is called once."""
+    rig.health.record_failure("c411", "timeout")
+    rig.clock.now += UNREACHABLE_SECONDS
+    rig.health.disable_if_persistent("c411")
+    assert rig.health.disabled("c411") is True
+    client = _CapsClient()
+    rig.clients["c411"] = client
+
+    rig.activation.probe_idle(["c411"])
+
+    assert client.calls == 1
+    assert rig.health.disabled("c411") is False

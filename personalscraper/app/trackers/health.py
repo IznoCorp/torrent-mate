@@ -106,6 +106,21 @@ class TrackerHealth:
         row = self._store.get(tracker)
         return row is not None and row.disabled_reason is not None
 
+    def refused(self, tracker: str) -> bool:
+        """Say whether the engine holds the tracker off because its identifier was refused.
+
+        Only the operator's key change and his switch lift that one, so no call into the tracker has a purpose
+        while it lasts.
+
+        Args:
+            tracker: The tracker's name.
+
+        Returns:
+            ``True`` while the switch-off is ``identifierRefused``.
+        """
+        row = self._store.get(tracker)
+        return row is not None and row.disabled_reason == "identifierRefused"
+
     def answering(self, tracker: str) -> bool:
         """Say whether the tracker's last call was answered.
 

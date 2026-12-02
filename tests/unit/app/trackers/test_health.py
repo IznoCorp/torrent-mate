@@ -351,3 +351,18 @@ def test_the_outcome_callback_records_ok_and_failure(rig: Rig) -> None:
 
     rig.health.on_search_outcome("c411", "circuit")
     assert rig.health.answering("c411") is False
+
+
+def test_refused_is_true_only_for_an_identifier_refused_switch_off(rig: Rig) -> None:
+    """``refused`` separates the switch-off only the operator lifts from the one that lifts itself."""
+    assert rig.health.refused("c411") is False
+
+    rig.health.record_failure("tr4ker", "timeout")
+    rig.clock.advance(UNREACHABLE_SECONDS)
+    rig.health.disable_if_persistent("tr4ker")
+    assert rig.health.refused("tr4ker") is False
+
+    rig.health.record_failure("c411", "auth")
+    rig.clock.advance(REFUSAL_SPAN_SECONDS)
+    rig.health.record_failure("c411", "auth")
+    assert rig.health.refused("c411") is True
