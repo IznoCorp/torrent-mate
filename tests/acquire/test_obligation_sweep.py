@@ -255,17 +255,17 @@ class _ZeroWriteSeed:
         """Delegate reads to the real store."""
         return getattr(self._real, name)
 
-    def mark_satisfied(self, obligation_id: int, satisfied_at: int) -> int:
+    def mark_satisfied(self, obligation_id: int, satisfied_at: int, by: str | None = None) -> int:
         """Pretend the row was already closed."""
         return 0
 
-    def mark_released(self, obligation_id: int, released_at: int) -> int:
+    def release(self, obligation_id: int, released_at: int, by: str) -> int:
         """Pretend the row was already closed."""
         return 0
 
 
 def test_a_write_that_changed_nothing_emits_and_counts_nothing(store: ConcreteAcquireStore) -> None:
-    """When ``mark_satisfied`` / ``mark_released`` report 0 rows, no event and no count."""
+    """When ``mark_satisfied`` / ``release`` report 0 rows, no event and no count."""
     _add(store, "aaaa")
     _add(store, "bbbb")
     fake_store = SimpleNamespace(seed=_ZeroWriteSeed(store.seed))
