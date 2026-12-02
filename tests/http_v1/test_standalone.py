@@ -67,7 +67,9 @@ def test_version_is_served_under_the_prefix(test_config: Config) -> None:
     _seed_password_account(test_config)
 
     # The session cookie may be Secure: the client speaks https, as the proxy does.
-    with TestClient(build_standalone_v1_app(test_config, _settings()), base_url="https://testserver") as client:
+    with TestClient(
+        build_standalone_v1_app(test_config, _settings(), event_bus=EventBus()), base_url="https://testserver"
+    ) as client:
         anonymous = client.get("/api/v1/version")
         signed_in = client.post("/api/v1/auth/login", json={"email": _EMAIL, "password": _PASSWORD})
         version = client.get("/api/v1/version")
@@ -81,14 +83,14 @@ def test_version_is_served_under_the_prefix(test_config: Config) -> None:
 
 def test_nothing_but_v1_is_served(test_config: Config) -> None:
     """No v0 route and no SPA: anything outside ``/api/v1`` is 404."""
-    with TestClient(build_standalone_v1_app(test_config, _settings())) as client:
+    with TestClient(build_standalone_v1_app(test_config, _settings(), event_bus=EventBus())) as client:
         for path in ("/", "/index.html", "/api/health", "/api/version"):
             assert client.get(path).status_code == 404, path
 
 
 def test_https_origin_from_the_trusted_proxy_is_the_requests_own(test_config: Config) -> None:
     """Behind the trusted proxy (``X-Forwarded-Proto: https``) the login is not refused as cross-origin."""
-    app = build_standalone_v1_app(test_config, _settings(), trusted_proxies="testclient")
+    app = build_standalone_v1_app(test_config, _settings(), event_bus=EventBus(), trusted_proxies="testclient")
 
     with TestClient(app, base_url="http://tm-design.example.org") as client:
         response = client.post(
@@ -101,7 +103,7 @@ def test_https_origin_from_the_trusted_proxy_is_the_requests_own(test_config: Co
 
 def test_https_origin_without_the_proxy_header_is_cross_origin(test_config: Config) -> None:
     """Without ``X-Forwarded-Proto`` the request is ``http``: an ``https`` Origin is another origin."""
-    app = build_standalone_v1_app(test_config, _settings(), trusted_proxies="testclient")
+    app = build_standalone_v1_app(test_config, _settings(), event_bus=EventBus(), trusted_proxies="testclient")
 
     with TestClient(app, base_url="http://tm-design.example.org") as client:
         response = client.post("/api/v1/auth/login", json=_LOGIN, headers={"Origin": _PROXIED})
@@ -112,7 +114,7 @@ def test_https_origin_without_the_proxy_header_is_cross_origin(test_config: Conf
 
 def test_proxy_headers_from_an_untrusted_client_are_ignored(test_config: Config) -> None:
     """By default only 127.0.0.1 is trusted: a forged ``X-Forwarded-Proto`` changes nothing."""
-    app = build_standalone_v1_app(test_config, _settings())
+    app = build_standalone_v1_app(test_config, _settings(), event_bus=EventBus())
 
     with TestClient(app, base_url="http://tm-design.example.org") as client:
         response = client.post(
@@ -143,7 +145,7 @@ def test_lifespan_exit_closes_the_services(test_config: Config) -> None:
         return services
 
     with patch.object(standalone, "build_app_services", side_effect=_build):
-        app = build_standalone_v1_app(test_config, _settings())
+        app = build_standalone_v1_app(test_config, _settings(), event_bus=EventBus())
     (services,) = built
 
     # ``AppServices`` is frozen; its ``close`` releases the store, which is watched instead.
@@ -159,7 +161,7 @@ def test_no_library_store_is_opened(test_config: Config) -> None:
     library_db = Path(test_config.indexer.db_path)
     existed = library_db.exists()
 
-    with TestClient(build_standalone_v1_app(test_config, _settings())) as client:
+    with TestClient(build_standalone_v1_app(test_config, _settings(), event_bus=EventBus())) as client:
         client.post("/api/v1/auth/login", json={"email": _EMAIL, "password": _PASSWORD})
         client.get("/api/v1/version")
 

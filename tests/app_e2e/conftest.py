@@ -200,7 +200,7 @@ def app_server(test_config: Config, built_client: Path) -> Iterator[AppServer]:
     config = test_config.model_copy(update={"web": test_config.web.model_copy(update={"cookie_secure": False})})
     library = SeededLibrary()
     token = seed(config, library)
-    app = build_standalone_v1_app(config, Settings(_env_file=None))  # type: ignore[call-arg]
+    app = build_standalone_v1_app(config, Settings(_env_file=None), event_bus=EventBus())  # type: ignore[call-arg]
     _serve_the_client(app, built_client)
 
     port = _free_port()

@@ -55,6 +55,7 @@ from personalscraper.app.tunnels.model import (
     ReleasePrecedence,
     Rung,
     Tunnel,
+    TunnelKind,
 )
 from personalscraper.app.tunnels.steps import RungSuperseded
 from personalscraper.core.sqlite import is_mounted
@@ -888,7 +889,36 @@ class EngineKernels:
             self.filings.record_filed(
                 FiledRelease(unit, tunnel.id, tunnel.info_hash, release_name, precedence.chosen_at, filed_at)
             )
+        _learn_carried(tunnel, media_type, result)
         log.info("tunnel.filed_recorded", tunnel_id=tunnel.id, units=len(units), kept_newer=list(result.kept_newer))
+
+
+def _learn_carried(tunnel: Tunnel, media_type: str, result: DispatchResult) -> None:
+    """Tell the tunnel what its release carried, from what its filing placed and left (DESIGN § 2.2).
+
+    Nothing sets a tunnel's ``kind``, ``season`` and ``episode`` when it is opened (a direct add has no
+    wanted row, and the arrival reads no release name): the filing is the first fact of them, the
+    episodes it filed plus those it left to a later choice. What the tunnel already holds is kept.
+
+    Args:
+        tunnel: The tunnel, which the climb saves once the rung has passed.
+        media_type: The medium's type, as the verify read it.
+        result: The dispatch's result.
+    """
+    if media_type == "movie":
+        tunnel.kind = tunnel.kind or TunnelKind.MOVIE
+        return
+    carried = {*result.episodes_filed, *result.kept_newer}
+    seasons = {season for season, _ in carried}
+    if len(seasons) != 1:  # nothing filed, or a pack over several seasons: no season to name
+        return
+    (season,) = seasons
+    if tunnel.kind is None:
+        tunnel.kind = TunnelKind.SEASON if len(carried) > 1 else TunnelKind.EPISODE
+    if tunnel.season is None:
+        tunnel.season = season
+    if tunnel.episode is None and tunnel.kind is TunnelKind.EPISODE and len(carried) == 1:
+        tunnel.episode = next(iter(carried))[1]
 
 
 def _media_key(media_type: str, folder: Path) -> str | None:

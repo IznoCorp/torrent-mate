@@ -22,7 +22,15 @@ import pytest
 
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused, open_engine_kernels
-from personalscraper.app.tunnels.model import FiledRelease, FilingUnit, ReleasePrecedence, Rung, Tunnel, TunnelId
+from personalscraper.app.tunnels.model import (
+    FiledRelease,
+    FilingUnit,
+    ReleasePrecedence,
+    Rung,
+    Tunnel,
+    TunnelId,
+    TunnelKind,
+)
 from personalscraper.app.tunnels.plex import PlexMatchRung
 from personalscraper.app.tunnels.steps import PlacedKernel, RungSuperseded
 from personalscraper.conf.models.config import Config
@@ -773,6 +781,100 @@ def test_a_pack_records_every_episode_it_filed_and_none_it_left(
         FilingUnit("show:tvdb:403245", 1, 1),
         FilingUnit("show:tvdb:403245", 1, 3),
     ]
+
+
+@pytest.mark.parametrize(
+    ("media_type", "result", "expected"),
+    [
+        pytest.param(
+            "tvshow",
+            DispatchResult(source=Path("Silo"), action="merged", episodes_filed=((1, 2), (1, 3)), kept_newer=((1, 1),)),
+            (TunnelKind.SEASON, 1, None),
+            id="pack-that-left-an-episode-to-a-later-choice",
+        ),
+        pytest.param(
+            "tvshow",
+            DispatchResult(source=Path("Silo"), action="merged", episodes_filed=((2, 4),)),
+            (TunnelKind.EPISODE, 2, 4),
+            id="episode",
+        ),
+        pytest.param(
+            "movie", DispatchResult(source=Path("Dune"), action="replaced"), (TunnelKind.MOVIE, None, None), id="film"
+        ),
+    ],
+)
+def test_the_filing_tells_the_tunnel_what_its_release_carried(
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    media_type: str,
+    result: DispatchResult,
+    expected: tuple[TunnelKind, int | None, int | None],
+) -> None:
+    """A tunnel opened with no kind (a direct add) learns it from its filing: the card's « rangé » reads it (BK4)."""
+    medium = _folder(config, "001-MOVIES", "Silo (2023)")
+    _filing(monkeypatch, replace(result, source=medium), media_type=media_type)
+    tunnel = _chosen(media_key="show:tvdb:403245" if media_type == "tvshow" else "movie:tmdb:438631")
+    assert (tunnel.kind, tunnel.season, tunnel.episode) == (None, None, None)
+
+    replace(_kernels(config), filings=_Filings()).dispatch(tunnel, medium)
+
+    assert (tunnel.kind, tunnel.season, tunnel.episode) == expected
+
+
+@pytest.mark.parametrize(
+    ("held", "media_type", "result", "expected"),
+    [
+        pytest.param(
+            {"kind": TunnelKind.SEASON, "season": 7},
+            "tvshow",
+            DispatchResult(source=Path("Silo"), action="merged", episodes_filed=((1, 5),)),
+            (TunnelKind.SEASON, 7, None),
+            id="a-season-held-is-kept-over-one-episode-filed",
+        ),
+        pytest.param(
+            {"kind": TunnelKind.EPISODE, "season": 3, "episode": 9},
+            "tvshow",
+            DispatchResult(source=Path("Silo"), action="merged", episodes_filed=((1, 5),)),
+            (TunnelKind.EPISODE, 3, 9),
+            id="an-episode-held-is-kept",
+        ),
+        pytest.param(
+            {"kind": TunnelKind.EPISODE},
+            "movie",
+            DispatchResult(source=Path("Dune"), action="replaced"),
+            (TunnelKind.EPISODE, None, None),
+            id="a-kind-held-is-kept-for-a-film",
+        ),
+        pytest.param(
+            {},
+            "tvshow",
+            DispatchResult(source=Path("Silo"), action="merged", episodes_filed=((1, 1),), kept_newer=((2, 1),)),
+            (None, None, None),
+            id="a-pack-over-several-seasons-names-none",
+        ),
+    ],
+)
+def test_the_filing_keeps_what_the_tunnel_holds_and_names_no_season_over_several(
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    held: dict[str, object],
+    media_type: str,
+    result: DispatchResult,
+    expected: tuple[TunnelKind | None, int | None, int | None],
+) -> None:
+    """A kind, season or episode the tunnel already holds is kept; a filing over several seasons leaves it intact."""
+    medium = _folder(config, "001-MOVIES", "Silo (2023)")
+    _filing(monkeypatch, replace(result, source=medium), media_type=media_type)
+    key = "show:tvdb:403245" if media_type == "tvshow" else "movie:tmdb:438631"
+    tunnel = _chosen(media_key=key, **held)
+
+    with caplog.at_level(logging.ERROR, logger="app.tunnels.kernels"):
+        replace(_kernels(config), filings=_Filings()).dispatch(tunnel, medium)
+
+    assert (tunnel.kind, tunnel.season, tunnel.episode) == expected
+    # A learning that raised would be swallowed as an unrecorded filing: it must not have run into an error.
+    assert [record for record in caplog.records if record.name == "app.tunnels.kernels"] == []
 
 
 def test_a_superseded_dispatch_ends_the_rung_with_its_winner_and_records_nothing(

@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
+from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.security_headers import CONTENT_SECURITY_POLICY, SECURITY_HEADERS, SecurityHeaders
 from personalscraper.http_v1.standalone import build_standalone_v1_app
 from personalscraper.web.static import mount_spa
@@ -99,7 +100,7 @@ def test_a_static_page_carries_the_headers(tmp_path: Path) -> None:
 
 def test_the_standalone_process_carries_the_headers(test_config: Config) -> None:
     """The parent application of the standalone server answers them on a path v1 does not own."""
-    with TestClient(build_standalone_v1_app(test_config, Settings(_env_file=None))) as client:  # type: ignore[call-arg]
+    with TestClient(build_standalone_v1_app(test_config, Settings(_env_file=None), event_bus=EventBus())) as client:  # type: ignore[call-arg]
         response = client.get("/nothing-here")
 
     assert response.status_code == 404
@@ -186,7 +187,7 @@ def test_a_v1_route_and_the_standalone_process_carry_the_policy(
     """The policy rides v1's answers, a refusal included, and the standalone parent's own 404."""
     assert v1_client().get("/version").headers.get("content-security-policy") == CONTENT_SECURITY_POLICY
     assert v1_client(role=None).get("/auth/me").headers.get("content-security-policy") == CONTENT_SECURITY_POLICY
-    with TestClient(build_standalone_v1_app(test_config, Settings(_env_file=None))) as standalone:  # type: ignore[call-arg]
+    with TestClient(build_standalone_v1_app(test_config, Settings(_env_file=None), event_bus=EventBus())) as standalone:  # type: ignore[call-arg]
         assert standalone.get("/nothing-here").headers.get("content-security-policy") == CONTENT_SECURITY_POLICY
 
 

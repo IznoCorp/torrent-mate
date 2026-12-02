@@ -36,6 +36,7 @@ def build_standalone_v1_app(
     config: Config,
     settings: Settings,
     *,
+    event_bus: EventBus,
     trusted_proxies: str = DEFAULT_TRUSTED_PROXIES,
 ) -> FastAPI:
     """Build the standalone v1 application: v1 mounted at ``/api/v1``, behind the trusted proxy.
@@ -46,11 +47,12 @@ def build_standalone_v1_app(
         settings: The env-var settings.
         trusted_proxies: The addresses whose ``X-Forwarded-*`` headers are believed, in
             uvicorn's ``trusted_hosts`` form (comma-separated).
+        event_bus: The process's bus, which the caller may stream to Redis.
 
     Returns:
         The parent application; its lifespan closes the v1 services on exit.
     """
-    v1_app = create_v1_app(config, settings, build_app_services(config, settings, event_bus=EventBus()))
+    v1_app = create_v1_app(config, settings, build_app_services(config, settings, event_bus=event_bus))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
