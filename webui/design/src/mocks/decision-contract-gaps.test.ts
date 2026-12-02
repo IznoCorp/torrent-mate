@@ -112,6 +112,33 @@ describe("a pending decision is addressed by its own id (row 141, gap 1)", () =>
   });
 });
 
+// REGRESSION (review of torrent-mate#997, finding 2): a settled decision keeps its id, so a stale
+// pending id (a double tap, another session settling first) is refused as the server refuses it.
+describe("a settled decision's id, asked to settle again", () => {
+  it("is refused 409 `decision.not_pending` by a resolve and a dismiss, the decision left settled", () => {
+    const pending = pendingOn(SWAT);
+    const pick = { provider: pending.candidates[0].provider, providerId: pending.candidates[0].id };
+    call("POST", verbOf(pending, "resolve"), {}, pick);
+
+    for (const verb of ["resolve", "dismiss"]) {
+      const answer = call("POST", verbOf(pending, verb), {}, pick);
+      expect(answer.status, verb).toBe(409);
+      expect(answer.payload.code, verb).toBe("decision.not_pending");
+    }
+    expect(decisions().settled.find((one) => one.id === pending.id)?.state).toBe("resolved");
+  });
+
+  it("is still searched, as the server searches any decision it has", () => {
+    const pending = pendingOn(SWAT);
+    call("POST", verbOf(pending, "dismiss"));
+
+    const found = call("POST", verbOf(pending, "search"), {}, { query: "" });
+
+    expect(found.status).toBe(200);
+    expect(found.payload).toEqual(pending.candidates);
+  });
+});
+
 describe("a decision names the journey its folder's tunnel is (row 141, gap 2)", () => {
   it("is declared required and nullable on a pending and a settled decision", () => {
     for (const name of ["PendingDecision", "SettledDecision"]) {

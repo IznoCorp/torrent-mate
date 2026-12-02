@@ -474,6 +474,20 @@ class TestDismiss:
         [settled] = client.get("/decisions/").json()["settled"]
         assert (settled["state"], "choice" in settled) == ("dismissed", False)
 
+    def test_a_settled_decision_is_not_dismissed(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """409 ``decision.not_pending``: the id a settled decision keeps is no pending one's (row 141)."""
+        folder, _ = _movie_folder(test_config)
+        decision_id = _resolved(test_config, folder)
+        client = v1_client(rights=_CONTROL)
+
+        response = client.post(f"/decisions/{decision_id}/dismiss")
+
+        assert _problem(response) == (409, "decision.not_pending")
+        [settled] = client.get("/decisions/").json()["settled"]
+        assert settled["state"] == "resolved"
+
     def test_without_pipeline_control_it_is_forbidden(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:
@@ -621,6 +635,25 @@ class TestSearch:
         response = v1_client(rights=_READER).post(f"/decisions/{decision_id}/search", json={"query": "Dune"})
 
         assert _problem(response) == (403, "right.missing")
+
+
+class TestSearchSettled:
+    """``searchForDecision`` on a settled decision: searched as any decision the store has (row 141)."""
+
+    def test_a_settled_decision_is_searched(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        searched: list[tuple[str, str, int | None]],
+    ) -> None:
+        """200, the candidates found: the mock answers it the same way."""
+        folder, _ = _movie_folder(test_config)
+        decision_id = _resolved(test_config, folder)
+
+        response = v1_client(rights=_CONTROL).post(f"/decisions/{decision_id}/search", json={"query": "Dune"})
+
+        assert response.status_code == 200
+        assert [one["id"] for one in response.json()] == [438631]
 
 
 class TestCandidateYear:

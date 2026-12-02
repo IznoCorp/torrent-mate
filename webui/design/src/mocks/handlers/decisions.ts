@@ -4,7 +4,7 @@ import { mockState } from "../state";
 import { refused, type MockRoute } from "../router";
 import { scenario } from "../scenario";
 import type { components } from "../../contract/types";
-import { onTheWire, type HeldCard, type HeldPendingDecision } from "../held-card";
+import { onTheWire, type HeldCard, type HeldPendingDecision, type HeldSettledDecision } from "../held-card";
 
 /** Where a decision has got to, as the contract's own enum names it. */
 type DecisionState = components["schemas"]["DecisionState"];
@@ -117,13 +117,27 @@ function pendingOf(decisionId: string): HeldPendingDecision | undefined {
 }
 
 /**
- * The refusal of an address no decision answers: the request is invalid, as the server's routes
- * answer it (they declare no 404).
+ * The settled decision an address names: a decision keeps its id once settled.
  *
+ * @param decisionId The id the decision served.
+ * @returns The decision, or undefined when none is settled under that id.
+ */
+function settledOf(decisionId: string): HeldSettledDecision | undefined {
+  return mockState().settledDecisions.find((decision) => decision.id === decisionId);
+}
+
+/**
+ * The refusal of an address no pending decision answers, as the server's routes answer it: a
+ * settled decision is no longer pending (409, review of torrent-mate#997, finding 2); an id no
+ * decision has is an invalid request (they declare no 404).
+ *
+ * @param decisionId The id asked.
  * @returns The refusal.
  */
-function noDecision() {
-  return refused(INVALID, "no decision has this id", "request.invalid");
+function noDecision(decisionId: string) {
+  return settledOf(decisionId) === undefined
+    ? refused(INVALID, "no decision has this id", "request.invalid")
+    : refused(CONFLICT, "the decision is not pending", "decision.not_pending");
 }
 
 // A resolve past its inverse's window, as the contract's status says it.
@@ -353,7 +367,7 @@ export function decisionRoutes(): MockRoute[] {
     }),
     route("resolveDecision", POST, "/decisions/{decisionId}/resolve", (request) => {
       const found = pendingOf(request.parameters.decisionId);
-      if (found === undefined) return noDecision();
+      if (found === undefined) return noDecision(request.parameters.decisionId);
       const provider = text(request.body, "provider");
       // THE CONTRACT'S `providerId` IS AN INTEGER: read as text, it was always lost, and the choice with it.
       const providerId = Number(field(request.body, "providerId"));
@@ -368,7 +382,7 @@ export function decisionRoutes(): MockRoute[] {
     }),
     route("dismissDecision", POST, "/decisions/{decisionId}/dismiss", (request) => {
       const found = pendingOf(request.parameters.decisionId);
-      return found === undefined ? noDecision() : settle(found, DISMISSED);
+      return found === undefined ? noDecision(request.parameters.decisionId) : settle(found, DISMISSED);
     }),
     route("enqueueForResolution", POST, "/staging/media/{mediaId}/enqueue", (request) =>
       enqueue(request.parameters.mediaId),
@@ -383,8 +397,9 @@ export function decisionRoutes(): MockRoute[] {
       // A manual search over data that already exists: the candidates a
       // decision was offered, filtered by what was typed. Nothing is invented,
       // which is why an empty query answers the whole offered list.
-      const found = pendingOf(request.parameters.decisionId);
-      if (found === undefined) return noDecision();
+      // ANY DECISION IS SEARCHED, settled or not, as the server's search refuses none it has.
+      const found = pendingOf(request.parameters.decisionId) ?? settledOf(request.parameters.decisionId);
+      if (found === undefined) return refused(INVALID, "no decision has this id", "request.invalid");
       const offered = found.candidates;
       const wanted = text(request.body, "query").toLowerCase();
       if (wanted === "") return offered;
