@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from personalscraper.api.tracker.c411 import C411_DESCRIPTOR
 from personalscraper.api.tracker.draupnirr import DRAUPNIRR_DESCRIPTOR
 from personalscraper.api.tracker.tr4ker import TR4KER_DESCRIPTOR
+from personalscraper.api.tracker.v3x import V3X_BASE_URL, V3xClient
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentItem
@@ -27,6 +28,7 @@ TRACKER_BASE_URLS: Final[Mapping[str, str]] = {
     C411_DESCRIPTOR.provider_name: C411_DESCRIPTOR.base_url,
     TR4KER_DESCRIPTOR.provider_name: TR4KER_DESCRIPTOR.base_url,
     DRAUPNIRR_DESCRIPTOR.provider_name: DRAUPNIRR_DESCRIPTOR.base_url,
+    V3xClient.provider_name: V3X_BASE_URL,
 }
 
 
