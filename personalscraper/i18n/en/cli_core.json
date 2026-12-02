@@ -80,7 +80,8 @@
     "started": "Supervisor started (pid {{pid}}).",
     "no_client": "No active torrent client: the watcher is idle, asked runs are still started.",
     "stopped": "Supervisor stopped; lease released.",
-    "library_unavailable": "The library database cannot be migrated: {{error}}"
+    "library_unavailable": "The library database cannot be migrated: {{error}}",
+    "library_refused": "The library database was refused and restarting cannot fix it, so the supervisor stays stopped: {{error}}"
   },
   "health_check": {
     "lookback_help": "Recent-error window.",

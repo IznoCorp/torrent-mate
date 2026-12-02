@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import signal
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import typer
 
@@ -30,6 +30,7 @@ from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.commands import watch as watch_command
 from personalscraper.conf.isolation import assert_isolated
+from personalscraper.core.sqlite import SqliteCorruptError, SqliteInvalidPathError, SqliteMigrationError
 from personalscraper.i18n import t
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.logger import get_logger
@@ -42,6 +43,10 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
 
 log = get_logger(__name__)
+
+#: Exit code of a supervisor whose library store was refused for a reason a restart cannot heal
+#: (``EX_CONFIG``). The supervisor's PM2 entries list it in ``stop_exit_codes``, so PM2 leaves the app stopped.
+LIBRARY_REFUSED_EXIT: Final = 78
 
 # Set by the SIGTERM/SIGINT handler; the loop checks it before each tick.
 _stop_requested = False
@@ -151,25 +156,39 @@ def _migrate_library(config: Config) -> None:
     standalone v1 host never opens the library, and the web boot that migrates prod is v0's. A
     store already at head costs a read-only probe and no lock.
 
-    Refuses the boot when the store cannot be brought to head (newer than this code, locked past
-    the wait, corrupt, a script that failed): a supervisor on a stale schema only fails each tunnel
-    with « no such column », one at a time. The refusal exits non-zero, so PM2 restarts the
-    process and a lock held by an index run is waited out.
+    Refuses the boot when the store cannot be brought to head, so no tunnel runs on a stale schema
+    (« no such column »). How it exits depends on whether a restart can heal it:
+
+    * the indexer's lock held past the wait (an index run holds it for minutes) exits 1, and PM2
+      starts the supervisor again until the lock is free;
+    * a failed script, a store newer than this code, a corrupt store or a bad path exits
+      :data:`LIBRARY_REFUSED_EXIT`, which the supervisor's PM2 entries list in ``stop_exit_codes``:
+      a restart would snapshot the store and restore it over the live file again at every try, with
+      the same result. PM2 leaves the app stopped, and the log event is the operator's signal.
 
     Args:
         config: Loaded configuration; ``config.indexer.db_path`` is the environment's library.
 
     Raises:
-        typer.Exit: Code 1 when the store cannot be migrated.
+        typer.Exit: Code 1 when the store may become migratable by itself, :data:`LIBRARY_REFUSED_EXIT`
+            when it will not.
     """
     db_path = config.indexer.db_path
     assert db_path is not None, "indexer.db_path must be resolved by the loaded Config"
     try:
         ensure_library_schema(db_path)
     except Exception as exc:  # whatever refused it: the boot stops with the reason, never half-migrated
-        log.error("supervisor.library_migration_failed", db_path=str(db_path), error=str(exc), exc_info=True)
-        typer.echo(t("cli_core.supervise.library_unavailable", error=str(exc)), err=True)
-        raise typer.Exit(1) from exc
+        permanent = isinstance(exc, SqliteMigrationError | SqliteCorruptError | SqliteInvalidPathError)
+        log.error(
+            "supervisor.library_migration_failed",
+            db_path=str(db_path),
+            error=str(exc),
+            restartable=not permanent,
+            exc_info=True,
+        )
+        key = "library_refused" if permanent else "library_unavailable"
+        typer.echo(t(f"cli_core.supervise.{key}", error=str(exc)), err=True)
+        raise typer.Exit(LIBRARY_REFUSED_EXIT if permanent else 1) from exc
 
 
 @command_with_telemetry("supervise", help=t("cli_core.supervise.help"))

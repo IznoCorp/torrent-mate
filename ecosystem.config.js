@@ -384,6 +384,11 @@ module.exports = {
       restart_delay: 5000,
       max_restarts: 10,
       kill_timeout: 30000,
+      // 78 = commands/supervise.py LIBRARY_REFUSED_EXIT: the library store was refused for a reason a
+      // restart cannot heal (a failed script, a newer or a corrupt store). PM2 leaves the app stopped
+      // instead of snapshotting and restoring the store at every try; exit 1 (the indexer's lock held)
+      // is still restarted.
+      stop_exit_codes: [78],
       treekill: false,
       env: {
         PYTHONUNBUFFERED: "1",

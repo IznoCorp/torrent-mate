@@ -206,9 +206,31 @@ class TestLibrarySchema:
 
         result = _invoke(cli_runner, config, leases)
 
-        assert result.exit_code != 0
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
         assert leases == []
         assert _user_version(db_path) == 9999
+
+    def test_a_failed_script_exits_with_the_code_pm2_does_not_restart(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A script that fails does not heal by restarting: its exit code is the one PM2 is told to leave stopped."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        head = _library_one_behind(db_path)
+        broken_dir = db_path.parent / "library-migrations-behind"
+        (broken_dir / f"{head:03d}_broken.sql").write_text(
+            f"BEGIN TRANSACTION;\nINSERT INTO no_such_table VALUES (1);\nPRAGMA user_version = {head};\nCOMMIT;\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(indexer_db, "MIGRATIONS_DIR", broken_dir)
+        leases: list[Lease | None] = []
+
+        result = _invoke(cli_runner, config, leases)
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        assert leases == []
+        assert _user_version(db_path) == head - 1
 
     def test_a_store_that_cannot_be_migrated_refuses_the_boot(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
@@ -293,7 +315,9 @@ class TestWatchHelpers:
 class TestCatalogue:
     """Every line the command prints exists in both languages."""
 
-    @pytest.mark.parametrize("key", ["help", "started", "no_client", "stopped", "library_unavailable"])
+    @pytest.mark.parametrize(
+        "key", ["help", "started", "no_client", "stopped", "library_unavailable", "library_refused"]
+    )
     def test_the_lines_exist_in_both_languages(self, key: str) -> None:
         """English and French differ, and neither is the key itself."""
         english = t(f"cli_core.supervise.{key}", language=Language.EN, pid=1, error="x")

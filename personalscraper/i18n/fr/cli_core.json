@@ -80,7 +80,8 @@
     "started": "Superviseur démarré (pid {{pid}}).",
     "no_client": "Aucun client torrent actif : le watcher est au repos, les exécutions demandées sont toujours lancées.",
     "stopped": "Superviseur arrêté ; bail libéré.",
-    "library_unavailable": "La base de la bibliothèque ne peut pas être migrée : {{error}}"
+    "library_unavailable": "La base de la bibliothèque ne peut pas être migrée : {{error}}",
+    "library_refused": "La base de la bibliothèque a été refusée et un redémarrage n'y changera rien : le superviseur reste arrêté : {{error}}"
   },
   "health_check": {
     "lookback_help": "Fenêtre des erreurs récentes.",
