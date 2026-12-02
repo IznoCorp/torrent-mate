@@ -1,0 +1,77 @@
+// A release whose kind nothing says draws as a film, never as a series (row 147).
+//
+// WHAT MAKES THIS NON-VACUOUS. The facts are read by `followFacts` from a queue held in the cache, and
+// the card is the one the v1 server serves for a folder dropped by hand in the ingest directory — `kind:
+// null`, no ids, no acquisition behind it. `isFilm` and `fraction` are what the panel's « Série · — épisodes »
+// and « Aucune donnée de saison » were drawn from, and the two neighbours (a card that says « show », a
+// library that says « show ») pin that only the unsaid kind moved.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../i18n";
+import type { QueueCard } from "../../lib/engine-queue";
+import type { PanelCache } from "../../ui/panel/contract";
+import { followFacts } from "./follow-facts";
+
+vi.mock("../../lib/shell-doors", () => ({
+  icons: new Proxy({}, { get: (_, name) => String(name) }),
+  bridge: { back: () => undefined },
+  panel: undefined, screens: undefined, toast: undefined, redraw: () => undefined,
+}));
+vi.mock("../../lib/store-access", () => ({
+  useUiState: () => ({ phase: "ready", scen: "" }),
+  useStoreContent: () => 0,
+  store: { read: () => ({ state: { scen: "" } }) },
+}));
+vi.mock("../../lib/queue", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/queue")>()),
+  queueKey: (scenario: string) => ["queue", scenario],
+  queueNow: () => ({ takeable: [], blocked: [], stuck: [], moving: [], settled: [], inFlight: [] }),
+}));
+vi.mock("../../lib/held-identity", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/held-identity")>()),
+  heldIdentity: () => undefined,
+}));
+
+const RELEASE = "Pluto.FRENCH.DVDRip.XviD-TMDEV";
+
+/** The card the server serves for a folder dropped by hand in the ingest directory: its kind unsaid. */
+function dropped(kind: QueueCard["kind"]): QueueCard {
+  return {
+    title: RELEASE, kind, ids: null, poster: null, season: null, episode: null, journeyId: null,
+    acquisitionId: null, mediaId: "dddddddddddddddd",
+    ladder: [{ rung: "arrived", state: "done", reason: null, at: 1 }, { rung: "identified", state: "blocked",
+      reason: "ambiguous_identification", at: null }],
+  } as unknown as QueueCard;
+}
+
+/** What the panel reads: the queue holding this card in « À traiter », no follow, a library that does not know it. */
+function cacheOf(card: QueueCard, membershipKind: "movie" | "show" | null = null): PanelCache {
+  const queue = { takeable: [], inFlight: [], blocked: [card], arrivals: [] };
+  return {
+    held: <Result,>(key: readonly unknown[]) => (key[0] === "queue" ? queue
+      : JSON.stringify(key).includes("membership") ? { inLibrary: false, kind: membershipKind }
+      : /status|season/i.test(JSON.stringify(key)) ? undefined : []) as Result,
+  } as PanelCache;
+}
+
+beforeEach(async () => {
+  await i18next.changeLanguage("fr");
+});
+
+describe("the facts of a release whose kind nothing says", () => {
+  it("reads it as a film, with no fraction to draw", () => {
+    const facts = followFacts(RELEASE, cacheOf(dropped(null)));
+    expect(facts?.follow.kind).toBe("movie");
+    expect(facts?.isFilm).toBe(true);
+    expect(facts?.fraction).toBeNull();
+  });
+
+  it("still reads a card the server says is a show as a series", () => {
+    const facts = followFacts(RELEASE, cacheOf(dropped("show")));
+    expect(facts?.isFilm).toBe(false);
+  });
+
+  it("still reads a series the library holds as one when its card says nothing", () => {
+    const facts = followFacts(RELEASE, cacheOf(dropped(null), "show"));
+    expect(facts?.isFilm).toBe(false);
+  });
+});
