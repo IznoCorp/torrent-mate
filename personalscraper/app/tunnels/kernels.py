@@ -425,7 +425,7 @@ class EngineKernels:
         Raises:
             RungRefused: No medium, or its sort failed.
         """
-        return self._sort(medium, None)
+        return self._sort(tunnel, medium, None)
 
     def sort_into(self, tunnel: Tunnel, medium: Path | None, folder: Path) -> Path | None:
         """Sort the medium into *folder* only: a real destination elsewhere moves nothing.
@@ -442,12 +442,17 @@ class EngineKernels:
             PlacementChanged: The sorter's strategy now files the medium into another folder.
             RungRefused: No medium, or its sort failed.
         """
-        return self._sort(medium, folder)
+        return self._sort(tunnel, medium, folder)
 
-    def _sort(self, medium: Path | None, folder: Path | None) -> Path | None:
+    def _sort(self, tunnel: Tunnel, medium: Path | None, folder: Path | None) -> Path | None:
         """Sort the medium out of the ingest directory, into *folder* only when one is given.
 
+        What the medium carries is read from the names of its files before they move, and told to the
+        tunnel once they have: the media folder it lands in may be shared with other releases, and
+        its own filing is the only other time its episodes are known (DESIGN § 2.8).
+
         Args:
+            tunnel: The tunnel, which learns what its release carries.
             medium: Where the medium is.
             folder: The only media folder the move may file into; ``None`` for any.
 
@@ -479,11 +484,13 @@ class EngineKernels:
             """
             return folder is None or media_root_for(destination, staging_dir) == folder
 
+        carried = _carried_by(medium)
         result = sort_one(medium, self.config, event_bus=self.event_bus, provenance=self._provenance, admit=admit)
         if result.status == "skipped" and result.message == DESTINATION_REFUSED:
             raise PlacementChanged(media_root_for(result.destination, staging_dir))
         if result.status != "moved":
             raise RungRefused(f"sort {result.status}: {result.message or result.source.name}")
+        _learn_sorted(tunnel, carried)
         return media_root_for(result.destination, staging_dir)
 
     def sort_placement(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
@@ -959,9 +966,9 @@ class EngineKernels:
 def _learn_carried(tunnel: Tunnel, media_type: str, result: DispatchResult) -> None:
     """Tell the tunnel what its release carried, from what its filing placed and left (DESIGN § 2.2).
 
-    Nothing sets a tunnel's ``kind``, ``season`` and ``episode`` when it is opened (a direct add has no
-    wanted row, and the arrival reads no release name): the filing is the first fact of them, the
-    episodes it filed plus those it left to a later choice. What the tunnel already holds is kept.
+    A tunnel that was sorted knows it already (:func:`_learn_sorted`); one found past its sort, or a
+    direct add the arrival read no name of, knows it from the filing: the episodes it filed plus
+    those it left to a later choice. What the tunnel already holds is kept.
 
     Args:
         tunnel: The tunnel, which the climb saves once the rung has passed.
@@ -971,9 +978,34 @@ def _learn_carried(tunnel: Tunnel, media_type: str, result: DispatchResult) -> N
     if media_type == "movie":
         tunnel.kind = tunnel.kind or TunnelKind.MOVIE
         return
-    carried = {*result.episodes_filed, *result.kept_newer}
+    _learn_kind(tunnel, {*result.episodes_filed, *result.kept_newer})
+
+
+def _learn_sorted(tunnel: Tunnel, carried: tuple[tuple[int, int], ...]) -> None:
+    """Tell the tunnel the episodes its medium carried when it was sorted, kept on it (DESIGN § 2.8).
+
+    Args:
+        tunnel: The tunnel, which the climb saves once the rung has passed.
+        carried: The ``(season, episode)`` pairs the file names of its medium cover; none for a film.
+    """
+    if not carried:
+        return
+    tunnel.carried = carried
+    _learn_kind(tunnel, set(carried))
+
+
+def _learn_kind(tunnel: Tunnel, carried: set[tuple[int, int]]) -> None:
+    """Set what an episodic release is, from the episodes it carries: its kind, season and episode.
+
+    Nothing sets a tunnel's ``kind``, ``season`` and ``episode`` when it is opened (a direct add has no
+    wanted row, and the arrival reads no release name). What the tunnel already holds is kept.
+
+    Args:
+        tunnel: The tunnel.
+        carried: The ``(season, episode)`` pairs it carries.
+    """
     seasons = {season for season, _ in carried}
-    if len(seasons) != 1:  # nothing filed, or a pack over several seasons: no season to name
+    if len(seasons) != 1:  # nothing carried, or a pack over several seasons: no season to name
         return
     (season,) = seasons
     if tunnel.kind is None:
@@ -982,6 +1014,24 @@ def _learn_carried(tunnel: Tunnel, media_type: str, result: DispatchResult) -> N
         tunnel.season = season
     if tunnel.episode is None and tunnel.kind is TunnelKind.EPISODE and len(carried) == 1:
         tunnel.episode = next(iter(carried))[1]
+
+
+def _carried_by(medium: Path) -> tuple[tuple[int, int], ...]:
+    """Read the episodes a medium carries from the names of its files, as the dispatch reads them.
+
+    Args:
+        medium: The medium: a release folder, or a lone file.
+
+    Returns:
+        The ``(season, episode)`` pairs, sorted; none for a film, or a medium that cannot be read.
+    """
+    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
+
+    try:
+        names = [medium.name] if medium.is_file() else [path.name for path in medium.rglob("*") if path.is_file()]
+    except OSError:
+        return ()
+    return tuple(sorted({key for name in names for key in covered_episodes(name)}))
 
 
 def _media_key(media_type: str, folder: Path) -> str | None:

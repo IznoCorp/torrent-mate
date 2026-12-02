@@ -91,6 +91,7 @@ def _blocked_tunnel(tunnel_id: str = "t-1", *, info_hash: str | None = "a" * 40)
         kind=TunnelKind.EPISODE,
         season=2,
         episode=5,
+        carried=((2, 5),),
         release_name="Show.S02E05.1080p",
         chosen_at=90,
         staging_path="/staging/001-TV Shows/Show",

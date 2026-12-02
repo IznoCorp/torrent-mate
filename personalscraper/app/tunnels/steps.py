@@ -702,16 +702,16 @@ def _held_by_sibling_filing(tunnel: Tunnel, ctx: TunnelRunContext) -> str | None
     that owns it (DESIGN § 2.8): an episode held by a newer choice stayed the copy in place and
     no record carries its tunnel, so :func:`_filed_by_sibling` finds nothing, yet its folder is
     gone too. Such a tunnel is outranked: it closes ``superseded``, the release in place its winner.
-    Only a release whose name covers episodes can be judged; a season pack, which names none,
-    is not.
+    A release is judged by the episodes its name covers, a season pack, whose name covers none, by the
+    ones its sort read from the names of its files (``carried``): a tunnel that carries none is not judged.
 
     Args:
         tunnel: The tunnel, queued or running, that never filed itself.
         ctx: The run's context.
 
     Returns:
-        The release line in place for the lowest episode the tunnel's release covers, when a tunnel
-        on its folder filed it and a later choice holds every covered episode; ``None`` otherwise.
+        The release line in place for the lowest episode the tunnel's release carries, when a tunnel
+        on its folder filed it and a later choice holds every such episode; ``None`` otherwise.
     """
     from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
 
@@ -720,7 +720,7 @@ def _held_by_sibling_filing(tunnel: Tunnel, ctx: TunnelRunContext) -> str | None
     if not isinstance(ctx.tunnels, FiledRecords):
         return None
     filing = next((other for other in ctx.tunnels.on_staging_path(tunnel.staging_path) if other.filed), None)
-    covered = covered_episodes(tunnel.release_name or "")
+    covered = covered_episodes(tunnel.release_name or "") or tunnel.carried
     if filing is None or filing.media_key is None or not covered:
         return None
     holders = [ctx.tunnels.filed(FilingUnit(filing.media_key, season, episode)) for season, episode in sorted(covered)]

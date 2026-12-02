@@ -280,6 +280,35 @@ def test_an_episode_is_placed_in_its_show_s_folder_and_filed_there(config: Confi
     assert (show / episode.name).is_file()
 
 
+def test_the_sort_tells_the_tunnel_the_episodes_its_season_pack_carries(config: Config) -> None:
+    """A pack's name covers no episode: the names of its files, read before they move, say what it carries (K4b)."""
+    pack = _folder(config, "097-TEMP", "Silo.S01.1080p.WEB")
+    (pack / "Silo.S01E01.mkv").write_bytes(b"\x00" * 1024)
+    (pack / "Silo.S01E02.mkv").write_bytes(b"\x00" * 1024)
+    (pack / "Silo.S01E02.fr.srt").write_bytes(b"\x00")
+    (pack / "sample.mkv").write_bytes(b"\x00")
+    tunnel = _tunnel()
+
+    assert _kernels(config).sort(tunnel, pack) is not None
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season, tunnel.episode) == (
+        ((1, 1), (1, 2)),
+        TunnelKind.SEASON,
+        1,
+        None,
+    )
+
+
+def test_the_sort_of_a_film_tells_the_tunnel_nothing_it_carries(config: Config) -> None:
+    """A film's files cover no episode: nothing is learned."""
+    medium = _folder(config, "097-TEMP", "Inception.2010.1080p.BluRay.x264")
+    tunnel = _tunnel()
+
+    assert _kernels(config).sort(tunnel, medium) is not None
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season) == ((), None, None)
+
+
 def test_a_held_show_folder_keeps_a_second_episode_in_the_ingest(
     config: Config, store_for_runs: tuple[AppStore, Path]
 ) -> None:
