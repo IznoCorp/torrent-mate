@@ -641,7 +641,7 @@ class TrackerHealthSubStore(Protocol):
         """Record a call the tracker answered: reachable, the run of refusals ends."""
         ...
 
-    def record_failure(self, tracker: str, at: int, kind: str, *, answered: bool = False) -> None:
+    def record_failure(self, tracker: str, at: int, kind: str, *, answered: bool) -> None:
         """Record a failed call: unreachable when unanswered, one more refusal when *kind* is ``"auth"``."""
         ...
 

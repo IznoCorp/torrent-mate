@@ -8,6 +8,7 @@ one recorded (DESIGN § 2.4).
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -157,8 +158,8 @@ class TestHealth:
         self, store: ConcreteAcquireStore
     ) -> None:
         """The second unanswered call keeps the first one's ``unreachable_since``."""
-        store.tracker_health.record_failure("c411", 100, "circuit")
-        store.tracker_health.record_failure("c411", 160, "timeout")
+        store.tracker_health.record_failure("c411", 100, "circuit", answered=False)
+        store.tracker_health.record_failure("c411", 160, "timeout", answered=False)
         row = store.tracker_health.get("c411")
         assert row is not None
         assert (row.reachable, row.unreachable_since) == (False, 100)
@@ -166,7 +167,7 @@ class TestHealth:
 
     def test_an_answer_ends_the_unreachability_and_keeps_the_last_failure(self, store: ConcreteAcquireStore) -> None:
         """``record_ok`` after a failure: reachable again, the failure's date and kind stay as history."""
-        store.tracker_health.record_failure("c411", 100, "circuit")
+        store.tracker_health.record_failure("c411", 100, "circuit", answered=False)
         store.tracker_health.record_ok("c411", 200)
         row = store.tracker_health.get("c411")
         assert row is not None
@@ -189,6 +190,56 @@ class TestHealth:
         row = store.tracker_health.get("c411")
         assert row is not None
         assert (row.auth_failures, row.first_auth_failure_at) == (0, None)
+
+    def test_the_caller_must_say_whether_the_tracker_answered(self, store: ConcreteAcquireStore) -> None:
+        """No default: a failure recorded without ``answered`` is refused, so a refusal never lands as unreachable."""
+        with pytest.raises(TypeError):
+            store.tracker_health.record_failure("c411", 100, "auth")  # type: ignore[call-arg]
+        assert store.tracker_health.get("c411") is None
+
+    def test_an_answered_failure_after_an_unanswered_one_ends_the_unreachability(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """The tracker answered with an error: reachable again, ``unreachable_since`` cleared."""
+        store.tracker_health.record_failure("c411", 100, "circuit", answered=False)
+        store.tracker_health.record_failure("c411", 160, "api", answered=True)
+        row = store.tracker_health.get("c411")
+        assert row is not None
+        assert (row.reachable, row.unreachable_since, row.last_failure_at, row.failure_kind) == (True, None, 160, "api")
+
+    def test_a_new_unreachable_run_after_an_answer_is_dated_from_its_own_first_failure(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """failure, ok, failure: the second run starts at the second failure, not at the first."""
+        store.tracker_health.record_failure("c411", 100, "circuit", answered=False)
+        store.tracker_health.record_ok("c411", 200)
+        store.tracker_health.record_failure("c411", 300, "timeout", answered=False)
+        row = store.tracker_health.get("c411")
+        assert row is not None
+        assert (row.reachable, row.unreachable_since) == (False, 300)
+
+    def test_a_non_auth_failure_keeps_the_run_of_refusals(self, store: ConcreteAcquireStore) -> None:
+        """An auth refusal then an api error: the count stays 1 and its first date is unchanged."""
+        store.tracker_health.record_failure("c411", 100, "auth", answered=True)
+        store.tracker_health.record_failure("c411", 160, "api", answered=True)
+        row = store.tracker_health.get("c411")
+        assert row is not None
+        assert (row.auth_failures, row.first_auth_failure_at, row.failure_kind) == (1, 100, "api")
+
+    def test_a_refusal_after_an_unanswered_failure_counts_and_makes_the_tracker_reachable(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """unreachable, then an auth refusal: it answered, so reachable, and the refusal is counted."""
+        store.tracker_health.record_failure("c411", 100, "circuit", answered=False)
+        store.tracker_health.record_failure("c411", 160, "auth", answered=True)
+        row = store.tracker_health.get("c411")
+        assert row is not None
+        assert (row.reachable, row.unreachable_since, row.auth_failures, row.first_auth_failure_at) == (
+            True,
+            None,
+            1,
+            160,
+        )
 
     def test_an_answered_non_auth_failure_is_not_an_unreachable_one(self, store: ConcreteAcquireStore) -> None:
         """An error the tracker answered (kind ``api``) leaves it reachable and counts no refusal."""
@@ -251,6 +302,59 @@ class TestHealth:
         cleared = store.tracker_health.get("c411")
         assert cleared is not None and cleared.ratio_alerted_at is None
 
+    def test_marking_the_alert_keeps_what_the_row_already_held(self, store: ConcreteAcquireStore) -> None:
+        """``mark_alerted`` over a populated row (answer, refusal, switch-off) changes only the alert date."""
+        store.tracker_health.record_ok("c411", 100)
+        store.tracker_health.record_failure("c411", 150, "auth", answered=True)
+        store.tracker_health.disable("c411", "identifierRefused", "refused", 160)
+        before = store.tracker_health.get("c411")
+        store.tracker_health.mark_alerted("c411", 300)
+        after = store.tracker_health.get("c411")
+        assert before is not None and after is not None
+        assert after.ratio_alerted_at == 300
+        assert after == replace(before, ratio_alerted_at=300, updated_at=300)
+        assert (after.last_ok_at, after.auth_failures, after.disabled_reason) == (100, 1, "identifierRefused")
+
+    def test_clearing_the_alert_keeps_what_the_row_already_held(self, store: ConcreteAcquireStore) -> None:
+        """``clear_alerted`` over a populated row empties only the alert date."""
+        store.tracker_health.record_ok("c411", 100)
+        store.tracker_health.record_failure("c411", 150, "auth", answered=True)
+        store.tracker_health.disable("c411", "identifierRefused", "refused", 160)
+        store.tracker_health.mark_alerted("c411", 300)
+        before = store.tracker_health.get("c411")
+        store.tracker_health.clear_alerted("c411", 400)
+        after = store.tracker_health.get("c411")
+        assert before is not None and after is not None
+        assert after == replace(before, ratio_alerted_at=None, updated_at=400)
+
+    def test_an_answer_keeps_the_alert_date(self, store: ConcreteAcquireStore) -> None:
+        """``record_ok`` over a row holding the alert leaves the alert date."""
+        store.tracker_health.mark_alerted("c411", 300)
+        store.tracker_health.record_ok("c411", 400)
+        row = store.tracker_health.get("c411")
+        assert row is not None and (row.ratio_alerted_at, row.last_ok_at) == (300, 400)
+
+    def test_an_answer_does_not_lift_a_switch_off(self, store: ConcreteAcquireStore) -> None:
+        """``record_ok`` leaves ``disabled_*`` alone: only :meth:`lift` lifts."""
+        store.tracker_health.disable("c411", "unreachable", "down", 100)
+        store.tracker_health.record_ok("c411", 200)
+        row = store.tracker_health.get("c411")
+        assert row is not None
+        assert (row.disabled_reason, row.disabled_message, row.disabled_since, row.last_ok_at) == (
+            "unreachable",
+            "down",
+            100,
+            200,
+        )
+
+    def test_disabling_for_another_reason_keeps_the_first_reason(self, store: ConcreteAcquireStore) -> None:
+        """A tracker already disabled keeps its first reason, message and date, and says it is not new."""
+        assert store.tracker_health.disable("c411", "identifierRefused", "refused", 100) is True
+        assert store.tracker_health.disable("c411", "unreachable", "down", 200) is False
+        row = store.tracker_health.get("c411")
+        assert row is not None
+        assert (row.disabled_reason, row.disabled_message, row.disabled_since) == ("identifierRefused", "refused", 100)
+
     def test_clearing_the_alert_of_an_unseen_tracker_writes_nothing(self, store: ConcreteAcquireStore) -> None:
         """No row is created by a clear."""
         store.tracker_health.clear_alerted("c411", 400)
@@ -259,6 +363,6 @@ class TestHealth:
     def test_trackers_are_independent(self, store: ConcreteAcquireStore) -> None:
         """A failure of one tracker leaves another's row alone."""
         store.tracker_health.record_ok("tr4ker", 100)
-        store.tracker_health.record_failure("c411", 200, "circuit")
+        store.tracker_health.record_failure("c411", 200, "circuit", answered=False)
         other = store.tracker_health.get("tr4ker")
         assert other is not None and (other.reachable, other.last_failure_at) == (True, None)

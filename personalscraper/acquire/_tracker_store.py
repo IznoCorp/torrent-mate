@@ -226,7 +226,7 @@ class _TrackerHealthSubStore:
                 (tracker, at, at),
             )
 
-    def record_failure(self, tracker: str, at: int, kind: str, *, answered: bool = False) -> None:
+    def record_failure(self, tracker: str, at: int, kind: str, *, answered: bool) -> None:
         """Record a call that failed.
 
         An unanswered failure (circuit open, timeout, ≥ 500) makes the tracker unreachable, dated from
@@ -238,7 +238,9 @@ class _TrackerHealthSubStore:
             tracker: The tracker's name.
             at: Unix epoch seconds of the call.
             kind: What failed (``"auth"``, ``"circuit"``, ``"timeout"``, ``"api"``…).
-            answered: Whether the tracker answered the call (with an error).
+            answered: Whether the tracker answered the call (with an error). Required, with no default: a
+                refusal of the identifier is an answer, and a caller that forgot to say so would record the
+                tracker as unreachable.
         """
         is_auth = kind == TRACKER_FAILURE_AUTH
         with self._write_tx(self._conn):
