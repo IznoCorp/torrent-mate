@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire.domain import SeedObligation
-from personalscraper.acquire.events import TorrentRemoved
+from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.app.errors import AppNotFound
@@ -428,3 +428,35 @@ def test_the_hash_is_matched_in_lower_case(
     result = _removal(client, store, bus, tmp_path).remove(_HASH_A.upper(), False, "account:1")
 
     assert result.removed == (_HASH_A,)
+
+
+def test_a_seed_obligation_released_event_is_emitted_for_each_obligation_released(
+    store: ConcreteAcquireStore,
+    journal: list[dict[str, object]],
+    tmp_path: Path,
+) -> None:
+    """The release is told (``obligation.released``): one event per obligation released, once stored."""
+    shared = _DOWNLOADS / "Release.2026.1080p"
+    client = FakeClient([_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=[SEED_PURE])])
+    _obligation(store, _HASH_A, "c411")
+    _obligation(store, _HASH_B, "tr4ker")
+    earlier = _obligation(store, _HASH_B, "c411")
+    store.seed.release(earlier, _NOW - 50, "goneFromClient")
+    bus = EventBus()
+    seen: list[SeedObligationReleased] = []
+    stored_at_emit: list[bool] = []
+
+    def _on_released(event: SeedObligationReleased) -> None:
+        seen.append(event)
+        still_running = {(row.info_hash, row.source_tracker) for row in store.seed.list_unreleased()}
+        stored_at_emit.append((event.info_hash, event.source_tracker) not in still_running)
+
+    bus.subscribe(SeedObligationReleased, _on_released)
+
+    _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert sorted((e.info_hash, e.source_tracker, e.released_by) for e in seen) == [
+        (_HASH_A, "c411", "removedHere"),
+        (_HASH_B, "tr4ker", "removedHere"),
+    ]
+    assert stored_at_emit == [True, True]

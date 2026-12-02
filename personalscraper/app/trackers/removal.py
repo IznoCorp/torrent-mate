@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
-from personalscraper.acquire.events import TorrentRemoved
+from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved
 from personalscraper.app.errors import AppNotFound
 from personalscraper.app.trackers.entry_tracker import EntryTracker
 from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
@@ -242,7 +242,8 @@ class DownloadRemoval:
             info_hash: The removed entry's lower-case hash.
 
         Returns:
-            The tracker of each obligation this call released; an obligation already released stays so.
+            The tracker of each obligation this call released, each announced by ``SeedObligationReleased``
+            once stored; an obligation already released stays so and is not announced.
         """
         now = int(self._clock())
         released: list[str] = []
@@ -251,4 +252,10 @@ class DownloadRemoval:
                 continue
             if self._store.seed.release(obligation.id, now, _REMOVED_HERE):
                 released.append(obligation.source_tracker)
+                # After the write: the push says « released » only of an obligation that is.
+                self._event_bus.emit(
+                    SeedObligationReleased(
+                        info_hash=info_hash, source_tracker=obligation.source_tracker, released_by=_REMOVED_HERE
+                    )
+                )
         return released
