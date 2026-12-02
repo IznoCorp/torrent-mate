@@ -125,3 +125,13 @@ def test_a_configured_tracker_without_a_client_class_is_skipped() -> None:
 def test_every_tracker_the_factory_builds_has_a_base_url() -> None:
     """A client added to the factory must be listed in ``TRACKER_BASE_URLS``, or its entries never match by host."""
     assert set(_TRACKER_CLASSES) == set(TRACKER_BASE_URLS)
+
+
+def test_a_digitalcore_entry_resolves_by_the_host_of_its_base_url() -> None:
+    """Digitalcore is listed in ``TRACKER_BASE_URLS``: an untagged entry announcing from its host is named after it."""
+    config = Config.model_construct(
+        tracker=TrackerConfig(providers={"digitalcore": TrackerProviderConfig(enabled=True)})
+    )
+
+    assert TRACKER_BASE_URLS["digitalcore"] == "https://digitalcore.club"
+    assert EntryTracker(config).of(_item(tracker_url="https://digitalcore.club/announce/PASSKEY")) == "digitalcore"

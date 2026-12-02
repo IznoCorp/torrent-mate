@@ -50,6 +50,7 @@ class ProviderName(str, Enum):
     TR4KER = "tr4ker"
     DRAUPNIRR = "draupnirr"
     V3X = "v3x"
+    DIGITALCORE = "digitalcore"
     TELEGRAM = "telegram"
     HEALTHCHECKS = "healthchecks"
 

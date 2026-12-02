@@ -28,6 +28,7 @@ from personalscraper.api.tracker._contracts import (
     TorrentSearchable,
 )
 from personalscraper.api.tracker.c411 import C411Client
+from personalscraper.api.tracker.digitalcore import DigitalCoreClient
 from personalscraper.api.tracker.draupnirr import DraupnirrClient
 from personalscraper.api.tracker.tr4ker import Tr4kerClient
 from personalscraper.api.tracker.v3x import V3xClient
@@ -52,6 +53,11 @@ def _draupnirr() -> DraupnirrClient:
 def _v3x() -> V3xClient:
     transport = MagicMock()
     return V3xClient(transport=transport)
+
+
+def _digitalcore() -> DigitalCoreClient:
+    transport = MagicMock()
+    return DigitalCoreClient(transport=transport)
 
 
 def test_tr4ker_client_is_torrent_searchable_isinstance() -> None:
@@ -113,17 +119,22 @@ def test_monolithic_tracker_client_protocol_dropped() -> None:
     )
 
 
-@pytest.mark.parametrize("make", [_c411, _tr4ker, _draupnirr, _v3x], ids=["c411", "tr4ker", "draupnirr", "v3x"])
+@pytest.mark.parametrize(
+    "make",
+    [_c411, _tr4ker, _draupnirr, _v3x, _digitalcore],
+    ids=["c411", "tr4ker", "draupnirr", "v3x", "digitalcore"],
+)
 def test_no_existing_client_claims_account_stats(make) -> None:
     """No client claims the capability yet: none has a captured account endpoint (NE-DOIT-PAS-1).
 
     draupnirr and v3x document ``GET /api/me`` but no capture of it exists, so their
-    clients do not claim ``AccountStatsReadable`` until that phase lands.
+    clients do not claim ``AccountStatsReadable`` until that phase lands. digitalcore has
+    no such endpoint for a normal key at all (T-1 = A): its client never claims it.
     """
     assert not isinstance(make(), AccountStatsReadable)
 
 
-@pytest.mark.parametrize("make", [_draupnirr, _v3x], ids=["draupnirr", "v3x"])
+@pytest.mark.parametrize("make", [_draupnirr, _v3x, _digitalcore], ids=["draupnirr", "v3x", "digitalcore"])
 def test_a_new_tracker_client_composes_search_and_categories_only(make) -> None:
     """A tracker of the trackers-t1 brick composes the two search capabilities and nothing else."""
     client = make()

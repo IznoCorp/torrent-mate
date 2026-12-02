@@ -698,6 +698,60 @@ class TestTrackerConstructibleConformance:
 
         assert list(registry._trackers) == ["c411"]
 
+    def test_digitalcore_resolves_through_the_real_class_map(self) -> None:
+        """Digitalcore boots end-to-end through the REAL _TRACKER_CLASSES entry.
+
+        No stub substitution: the factory imports ``DigitalCoreClient``, builds it via the
+        uniform ``from_env`` and exposes its transport to the grab seam.
+        """
+        from personalscraper.api.tracker.digitalcore import DigitalCoreClient  # noqa: PLC0415
+
+        cfg = _cfg({"c411": True, "digitalcore": True}, priority=["c411", "digitalcore"])
+
+        registry = build_tracker_registry(
+            cfg,
+            _ranking(),
+            settings=_settings(),
+            event_bus=EventBus(),
+            cb_policy=_policy(),
+            env=_env("C411_API_KEY", "DIGITALCORE_API_KEY"),
+        )
+
+        assert isinstance(registry._trackers["digitalcore"], DigitalCoreClient)
+        assert sorted(registry.transports()) == ["c411", "digitalcore"]
+
+    def test_digitalcore_enabled_without_key_fails_boot_loudly(self) -> None:
+        """An enabled digitalcore with no key is a boot ERROR naming DIGITALCORE_API_KEY, never a silent skip."""
+        cfg = _cfg({"digitalcore": True}, priority=["digitalcore"])
+
+        with pytest.raises(TrackerConfigError) as exc_info:
+            build_tracker_registry(
+                cfg,
+                _ranking(),
+                settings=_settings(),
+                event_bus=EventBus(),
+                cb_policy=_policy(),
+                env={},
+            )
+
+        assert any("DIGITALCORE_API_KEY" in i.message for i in exc_info.value.issues)
+        assert [i.code for i in exc_info.value.issues] == ["missing_credentials"]
+
+    def test_digitalcore_present_but_disabled_builds_nothing(self) -> None:
+        """Shipped inert: named in the config with its key in the env but ``enabled: false`` → not built."""
+        cfg = _cfg({"c411": True, "digitalcore": False}, priority=["c411", "digitalcore"])
+
+        registry = build_tracker_registry(
+            cfg,
+            _ranking(),
+            settings=_settings(),
+            event_bus=EventBus(),
+            cb_policy=_policy(),
+            env=_env("C411_API_KEY", "DIGITALCORE_API_KEY"),
+        )
+
+        assert list(registry._trackers) == ["c411"]
+
     def test_api_key_client_from_env_builds_instance(self) -> None:
         """C411Client.from_env builds a real client from a single API key (no network)."""
         from personalscraper.api.tracker.c411 import C411Client  # noqa: PLC0415
