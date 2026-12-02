@@ -162,7 +162,7 @@ async def main():
           %s
           const pending = window.__queries.getQueryData(['/api/v1/decisions/']).pending.find((one) => one.folder === 'Lucky');
           const kept = pending.candidates[0];
-          await fetch('/api/v1/decisions/Lucky/resolve', {method: 'POST', headers: {'Content-Type': 'application/json'},
+          await fetch(`/api/v1/decisions/${encodeURIComponent(pending.id)}/resolve`, {method: 'POST', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({provider: kept.provider, providerId: kept.id})});
           await window.__queries.refetchQueries({queryKey: ['/api/v1/decisions/']});
           window.__panel.close(); window.__panel.produce('journey', 'Lucky');

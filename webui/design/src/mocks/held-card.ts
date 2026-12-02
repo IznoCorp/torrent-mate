@@ -20,11 +20,11 @@ import { acquisitionKey } from "../lib/arrival-slots.ts";
 
 type QueueCard = components["schemas"]["QueueCard"];
 
-/** A pending decision as the layer holds it: its staged medium is given as it is served. */
-export type HeldPendingDecision = Omit<components["schemas"]["PendingDecision"], "mediaId">;
+/** A pending decision as the layer holds it: its address, its staged medium and its journey are given as they are served. */
+export type HeldPendingDecision = Omit<components["schemas"]["PendingDecision"], "id" | "mediaId" | "journeyId">;
 
-/** A settled decision as the layer holds it, its staged medium given as it is served. */
-export type HeldSettledDecision = Omit<components["schemas"]["SettledDecision"], "mediaId">;
+/** A settled decision as the layer holds it, its staged medium and its journey given as they are served. */
+export type HeldSettledDecision = Omit<components["schemas"]["SettledDecision"], "mediaId" | "journeyId">;
 
 /** A card as the layer holds it: the served card, its journey and acquisition keys not yet given, the seed's copy kept. */
 export type HeldCard = Omit<QueueCard, "journeyId" | "acquisitionId" | "mediaId"> & {

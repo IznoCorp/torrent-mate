@@ -294,6 +294,62 @@ class TestReadDecisions:
         assert pending["mediaId"] == card["mediaId"]
         assert (pending["mediaId"] is None) is gone
 
+    def test_a_pending_decision_serves_the_id_its_verbs_are_addressed_by(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Row 141: a pending decision serves its ``id``, the one it keeps once settled."""
+        client = v1_client(rights=_CONTROL)
+        folder, _ = _movie_folder(test_config)
+        decision_id = _pending(test_config, folder)
+
+        [pending] = client.get("/decisions/").json()["pending"]
+        response = client.post(f"/decisions/{pending['id']}/resolve", json={"provider": "tmdb", "providerId": 438631})
+
+        assert pending["id"] == str(decision_id)
+        assert response.status_code == 200
+        [settled] = client.get("/decisions/").json()["settled"]
+        assert settled["id"] == pending["id"]
+
+    def test_a_decision_names_the_journey_its_folder_s_card_serves(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Row 141: a decision's ``journeyId`` is its folder's tunnel, the one its staging card serves."""
+        client = v1_client(rights=_READER)
+        folder, _ = _movie_folder(test_config)
+        tunnel = _awaiting(client, folder)
+        _pending(test_config, folder)
+
+        [card] = client.get("/staging/media").json()["stuck"]
+        [pending] = client.get("/decisions/").json()["pending"]
+
+        assert pending["journeyId"] == card["journeyId"] == tunnel.id
+        assert client.get(f"/acquisition/journeys/{pending['journeyId']}").status_code == 200
+
+    def test_a_settled_decision_keeps_its_journey_once_its_folder_is_gone(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Row 141: a medium no card serves any more still names the journey that carried its folder."""
+        client = v1_client(rights=_READER)
+        folder, _ = _movie_folder(test_config)
+        tunnel = _awaiting(client, folder)
+        _resolved(test_config, folder)
+        shutil.rmtree(folder)
+
+        [settled] = client.get("/decisions/").json()["settled"]
+
+        assert (settled["mediaId"], settled["journeyId"]) == (None, tunnel.id)
+
+    def test_a_decision_no_tunnel_carries_names_no_journey(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Row 141: ``journeyId`` is ``null`` where no tunnel was opened on the folder."""
+        folder, _ = _movie_folder(test_config)
+        _pending(test_config, folder)
+
+        [pending] = v1_client(rights=_READER).get("/decisions/").json()["pending"]
+
+        assert pending["journeyId"] is None
+
     def test_without_an_acquisition_right_it_is_forbidden(self, v1_client: Callable[..., TestClient]) -> None:
         """A role holding neither ``acquisition.request`` nor ``acquisition.see.others``: 403 ``right.missing``."""
         response = v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/decisions/")
@@ -322,6 +378,39 @@ class TestResolve:
         assert store.runs.open_for_tunnel(tunnel.id) is not None
         [settled] = client.get("/decisions/").json()["settled"]
         assert (settled["id"], settled["choice"]["id"]) == (str(decision_id), 438631)
+
+    @pytest.mark.parametrize(("sent", "settled_via"), [({}, "pick"), ({"via": "search_override"}, "search_override")])
+    def test_a_resolve_records_the_route_its_candidate_was_reached_by(
+        self, v1_client: Callable[..., TestClient], test_config: Config, sent: dict[str, str], settled_via: str
+    ) -> None:
+        """Row 141: ``via`` ``search_override`` for a candidate a search found; absent, ``pick``."""
+        client = v1_client(rights=_CONTROL)
+        folder, _ = _movie_folder(test_config)
+        _awaiting(client, folder)
+        decision_id = _pending(test_config, folder)
+
+        response = client.post(
+            f"/decisions/{decision_id}/resolve", json={"provider": "tmdb", "providerId": 438631, **sent}
+        )
+
+        assert response.status_code == 200
+        [settled] = client.get("/decisions/").json()["settled"]
+        assert settled["choice"]["via"] == settled_via
+
+    def test_a_route_the_contract_does_not_name_is_an_invalid_request(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """400 ``request.invalid``, the decision still pending."""
+        client = v1_client(rights=_CONTROL)
+        folder, _ = _movie_folder(test_config)
+        decision_id = _pending(test_config, folder)
+
+        response = client.post(
+            f"/decisions/{decision_id}/resolve", json={"provider": "tmdb", "providerId": 438631, "via": "guess"}
+        )
+
+        assert _problem(response) == (400, "request.invalid")
+        assert len(client.get("/decisions/").json()["pending"]) == 1
 
     def test_a_settled_decision_is_not_resolved_again(
         self, v1_client: Callable[..., TestClient], test_config: Config
@@ -384,6 +473,20 @@ class TestDismiss:
         assert (response.status_code, response.json()) == (200, {"state": "dismissed"})
         [settled] = client.get("/decisions/").json()["settled"]
         assert (settled["state"], "choice" in settled) == ("dismissed", False)
+
+    def test_a_settled_decision_is_not_dismissed(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """409 ``decision.not_pending``: the id a settled decision keeps is no pending one's (row 141)."""
+        folder, _ = _movie_folder(test_config)
+        decision_id = _resolved(test_config, folder)
+        client = v1_client(rights=_CONTROL)
+
+        response = client.post(f"/decisions/{decision_id}/dismiss")
+
+        assert _problem(response) == (409, "decision.not_pending")
+        [settled] = client.get("/decisions/").json()["settled"]
+        assert settled["state"] == "resolved"
 
     def test_without_pipeline_control_it_is_forbidden(
         self, v1_client: Callable[..., TestClient], test_config: Config
@@ -532,6 +635,25 @@ class TestSearch:
         response = v1_client(rights=_READER).post(f"/decisions/{decision_id}/search", json={"query": "Dune"})
 
         assert _problem(response) == (403, "right.missing")
+
+
+class TestSearchSettled:
+    """``searchForDecision`` on a settled decision: searched as any decision the store has (row 141)."""
+
+    def test_a_settled_decision_is_searched(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        searched: list[tuple[str, str, int | None]],
+    ) -> None:
+        """200, the candidates found: the mock answers it the same way."""
+        folder, _ = _movie_folder(test_config)
+        decision_id = _resolved(test_config, folder)
+
+        response = v1_client(rights=_CONTROL).post(f"/decisions/{decision_id}/search", json={"query": "Dune"})
+
+        assert response.status_code == 200
+        assert [one["id"] for one in response.json()] == [438631]
 
 
 class TestCandidateYear:

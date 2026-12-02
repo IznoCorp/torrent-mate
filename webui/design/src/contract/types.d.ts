@@ -2352,10 +2352,14 @@ export interface components {
             poster: string | null;
         };
         PendingDecision: {
+            /** @description the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` address it — the same id it keeps once settled (`SettledDecision.id`). Opaque: the interface reads it off the decision and never composes it from the folder (row 141) */
+            id: string;
             /** @description the staging folder awaiting arbitration */
             folder: string;
             /** @description the STAGED MEDIUM this decision is about — the same id its folder's card serves in `QueueCard.mediaId`, derived the same way (the latest tunnel on the path; a filed tunnel names none). What « Ce n'est pas un média » (`reclassifyStagedMedia`) is addressed by. Null where the folder no longer stands in the staging. Opaque: the interface reads it off the decision and never composes it from the folder (row 126) */
             mediaId: string | null;
+            /** @description the JOURNEY this decision's folder is on — the opaque id of the latest tunnel opened on the folder's path, the key `readJourney` is addressed by, as `QueueCard.journeyId` serves it (O-1 A); a medium filed since keeps the journey that filed it. What the journey sheet opened from a decision, or from a medium no card serves (the Médiathèque, a settled decision), reads its ladder by. Null where no tunnel carries the folder. Opaque: the interface reads it off the decision and never composes it (row 141) */
+            journeyId: string | null;
             /**
              * @description whether the folder is a film or a series, in `QueueCard.kind`'s own two tokens (K4b-G7, arch § 13); the engine's `tvshow` is answered `show`
              * @enum {string}
@@ -2373,11 +2377,13 @@ export interface components {
             kept?: components["schemas"]["DecisionChoice"];
         };
         SettledDecision: {
-            /** @description the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` address it — what « Corriger » re-opens */
+            /** @description the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` addressed it while it was pending (`PendingDecision.id`) — what « Corriger » re-opens */
             id: string;
             folder: string;
             /** @description the STAGED MEDIUM this decision was about — the same id its folder's card serves in `QueueCard.mediaId`, derived the same way (the latest tunnel on the path; a filed tunnel names none). What « Corriger » (`enqueueForResolution`) is addressed by on an identification the engine made alone; with none, that act is not offered. Null where the folder no longer stands in the staging. Opaque: the interface reads it off the decision and never composes it from the folder (row 126) */
             mediaId: string | null;
+            /** @description the JOURNEY this decision's folder is on — the opaque id of the latest tunnel opened on the folder's path, the key `readJourney` is addressed by, as `QueueCard.journeyId` serves it (O-1 A); a medium filed since keeps the journey that filed it. What the journey sheet opened from a decision, or from a medium no card serves (the Médiathèque, a settled decision), reads its ladder by. Null where no tunnel carries the folder. Opaque: the interface reads it off the decision and never composes it (row 141) */
+            journeyId: string | null;
             /**
              * @description whether the folder is a film or a series, in `QueueCard.kind`'s own two tokens (K4b-G7, arch § 13); the engine's `tvshow` is answered `show`
              * @enum {string}
@@ -5399,6 +5405,7 @@ export interface operations {
                 "application/json": {
                     provider: string;
                     providerId: number;
+                    via?: components["schemas"]["DecisionRoute"];
                 };
             };
         };

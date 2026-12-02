@@ -26,7 +26,7 @@ import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { read } from "../../lib/query-client";
 import { acquisitionKey, tabHolding } from "../../lib/arrival-slots";
-import { cardOfSubject, everyCard, journeyAddress, queueKey, servedCard, type AcquisitionQueue } from "../../lib/queue";
+import { cardOfSubject, everyCard, heldRead, journeyAddress, queueKey, servedCard, type AcquisitionQueue } from "../../lib/queue";
 import { store } from "../../lib/store-access";
 import type { Schemas } from "../../lib/contract-schemas";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
@@ -127,6 +127,22 @@ function releaseOf(title: string, decisions: Decisions | undefined): string | nu
 }
 
 /**
+ * The journey a medium's decision names, for a medium no card serves (row 101).
+ *
+ * A MEDIUM OPENED FROM A DECISION — its folder, or a shelved medium the Médiathèque names — has no
+ * card in the queue or the staging, and so no `journeyId` of a card. Its decision names the journey
+ * its folder's tunnel is (row 141): the one waiting on that folder, else its latest settled decision.
+ *
+ * @param decisions The decisions read, both lists.
+ * @param subject The medium.
+ * @returns The journey's key, or null where no decision names one.
+ */
+export function decisionJourneyOf(decisions: Decisions | undefined, subject: string): string | null {
+  const pending = decisions?.pending.find((decision) => decision.title === subject || decision.folder === subject);
+  return (pending ?? settledDecisionOf(decisions, { title: subject }))?.journeyId ?? null;
+}
+
+/**
  * What « Voir la fiche » carries from a journey: the medium's identity, or nothing.
  *
  * A TITLE IS NOT AN ADDRESS (B-616). The sheet is addressed by provider identity
@@ -177,7 +193,8 @@ function identifiedDone(stages: Stage[]): boolean {
  *
  * CACHED BY THE ACQUISITION, READ BY ITS JOURNEY'S KEY (K4b-G1): the sheet is addressed by the
  * acquisition the interface names, and the read by the opaque key its card serves. A card no tunnel
- * carries yet answers its own ladder — the same list the journey would.
+ * carries yet answers its own ladder — the same list the journey would. A medium no card serves is
+ * read by the journey its decision names, and draws no rung where none does.
  *
  * @param subject The acquisition's key.
  * @returns The query.
@@ -187,8 +204,10 @@ function journeyQuery(subject: string): PanelNeed {
     queryKey: ["/api/v1/acquisition/journeys", subject],
     queryFn: async () => {
       const card = await servedCard(subject);
-      if (card?.journeyId != null) return read<Stage[]>(journeyAddress(card.journeyId));
-      return card?.ladder ?? [];
+      if (card !== undefined) return card.journeyId != null ? read<Stage[]>(journeyAddress(card.journeyId)) : card.ladder ?? [];
+      // NO CARD SERVES IT: the journey its decision names, read by that key (row 101).
+      const journeyId = decisionJourneyOf(await heldRead(DECISIONS_QUERY), subject);
+      return journeyId === null ? [] : read<Stage[]>(journeyAddress(journeyId));
     },
   };
 }

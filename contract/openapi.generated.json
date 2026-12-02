@@ -2471,7 +2471,7 @@
       },
       "PendingDecisionModel": {
         "additionalProperties": false,
-        "description": "The contract's ``PendingDecision``: a decision awaiting arbitration.\n\nAttributes:\n    folder: The staging folder it settles.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    at: When it was filed, epoch seconds.\n    candidates: What it offers.\n    year: The year, where the folder names one.\n    kept: A re-opened decision's earlier choice; left out on one never settled.",
+        "description": "The contract's ``PendingDecision``: a decision awaiting arbitration.\n\nAttributes:\n    id: The decision, as the verbs address it.\n    folder: The staging folder it settles.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    journey_id: The latest tunnel opened on its folder; ``None`` where none was.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    at: When it was filed, epoch seconds.\n    candidates: What it offers.\n    year: The year, where the folder names one.\n    kept: A re-opened decision's earlier choice; left out on one never settled.",
         "properties": {
           "at": {
             "title": "At",
@@ -2487,6 +2487,21 @@
           "folder": {
             "title": "Folder",
             "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "journeyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeyid"
           },
           "kept": {
             "anyOf": [
@@ -2538,8 +2553,10 @@
           }
         },
         "required": [
+          "id",
           "folder",
           "mediaId",
+          "journeyId",
           "kind",
           "title",
           "reason",
@@ -3854,7 +3871,7 @@
       },
       "ResolveAsk": {
         "additionalProperties": false,
-        "description": "``resolveDecision``'s ask.\n\nAttributes:\n    provider: ``tmdb`` or ``tvdb``.\n    provider_id: The provider's id of the chosen medium.",
+        "description": "``resolveDecision``'s ask.\n\nAttributes:\n    provider: ``tmdb`` or ``tvdb``.\n    provider_id: The provider's id of the chosen medium.\n    via: How the candidate was reached: ``search_override`` for one ``searchForDecision`` found,\n        ``pick`` (the default) for one the decision offered (row 141).",
         "properties": {
           "provider": {
             "title": "Provider",
@@ -3863,6 +3880,15 @@
           "providerId": {
             "title": "Providerid",
             "type": "integer"
+          },
+          "via": {
+            "default": "pick",
+            "enum": [
+              "pick",
+              "search_override"
+            ],
+            "title": "Via",
+            "type": "string"
           }
         },
         "required": [
@@ -4435,7 +4461,7 @@
       },
       "SettledDecisionModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SettledDecision``: a decision already settled.\n\nAttributes:\n    id: The decision, as the verbs address it.\n    folder: The folder it settled.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    state: ``resolved``, ``dismissed`` or ``superseded``.\n    at: When it was settled, epoch seconds.\n    year: The year, where the folder names one.\n    choice: The identity it was resolved with; left out when dismissed or superseded.\n    candidates: What it offered.\n    settled_by: ``operator`` or ``engine``.",
+        "description": "The contract's ``SettledDecision``: a decision already settled.\n\nAttributes:\n    id: The decision, as the verbs address it.\n    folder: The folder it settled.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    journey_id: The latest tunnel opened on its folder; ``None`` where none was.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    state: ``resolved``, ``dismissed`` or ``superseded``.\n    at: When it was settled, epoch seconds.\n    year: The year, where the folder names one.\n    choice: The identity it was resolved with; left out when dismissed or superseded.\n    candidates: What it offered.\n    settled_by: ``operator`` or ``engine``.",
         "properties": {
           "at": {
             "title": "At",
@@ -4465,6 +4491,17 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "journeyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeyid"
           },
           "kind": {
             "enum": [
@@ -4526,6 +4563,7 @@
           "id",
           "folder",
           "mediaId",
+          "journeyId",
           "kind",
           "title",
           "reason",
@@ -9817,7 +9855,7 @@
     },
     "/decisions/": {
       "get": {
-        "description": "The decisions awaiting arbitration and those settled, each naming its folder's staged medium.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``pending`` and ``settled``.",
+        "description": "The decisions awaiting arbitration and those settled, each naming its folder's staged medium and journey.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``pending`` and ``settled``.",
         "operationId": "readDecisions",
         "responses": {
           "200": {
@@ -10132,7 +10170,7 @@
     },
     "/decisions/{decisionId}/resolve": {
       "post": {
-        "description": "Resolve a pending decision with the candidate chosen: its folder's tunnel resumes from its scrape.\n\nArgs:\n    decision_id: The decision.\n    ask: The provider and its id of the chosen medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The decision's new state, ``resolved``.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``decisionId``.",
+        "description": "Resolve a pending decision with the candidate chosen: its folder's tunnel resumes from its scrape.\n\nArgs:\n    decision_id: The decision.\n    ask: The provider and its id of the chosen medium, and the route it was reached by.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The decision's new state, ``resolved``.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``decisionId``.",
         "operationId": "resolveDecision",
         "parameters": [
           {
