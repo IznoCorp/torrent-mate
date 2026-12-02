@@ -1749,7 +1749,9 @@ class _SharedFolder:
         kept: The episodes that stay the copy in place.
         ends: The letters of the other open tunnels whose release the filing placed (a record of the
             folder carries them): their medium left the staging with the folder, so they end ``done``.
-            The others had every episode held by a later choice; they are not run here.
+            The others had every episode held by a later choice.
+        superseded: The letters of the other open tunnels whose every episode a later choice held (no
+            record carries them), each with the release line in place: they close ``superseded`` with it.
     """
 
     releases: tuple[tuple[str, str, int], ...]
@@ -1759,6 +1761,7 @@ class _SharedFolder:
     records: dict[int, tuple[str, int]]
     kept: tuple[int, ...] = ()
     ends: tuple[str, ...] = ()
+    superseded: dict[str, str] = dataclasses.field(default_factory=dict)
 
 
 _A_EPISODE, _B_EPISODE = ("a", "Silo.S01E01.1080p.a", 100), ("b", "Silo.S01E02.1080p.b", 400)
@@ -1774,7 +1777,8 @@ _SHARED_FOLDERS = {
     ),
     # The reverse: the later release's tunnel files, and the older episode (100) must not replace the 250 copy.
     "later-tunnel-files": _SharedFolder(
-        (_A_EPISODE, _B_EPISODE), (1, 2), "b", (1,), {1: ("c", 250), 2: ("b", 400)}, kept=(1,)
+        (_A_EPISODE, _B_EPISODE), (1, 2), "b", (1,), {1: ("c", 250), 2: ("b", 400)}, kept=(1,),
+        superseded={"a": "Silo.S01E01.2160p.c"},
     ),
     # A season pack beside the filing episode (400): its episodes no name claims are judged and recorded at its 100.
     "pack-among-sharing": _SharedFolder(
@@ -1794,6 +1798,7 @@ _SHARED_FOLDERS = {
         (),
         {1: ("a", 100), 2: ("r", 500)},
         ends=("r",),
+        superseded={"b": "Silo.S01E02.REPACK.r"},
     ),
 }
 
@@ -1969,6 +1974,71 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
         assert {unit.unit.episode for unit in store.tunnels.filed_by(sibling.id)} == {
             episode for episode, (owner, _) in shared.records.items() if owner == letter
         }
+
+    # A tunnel every episode of which a later choice held has no record: it closes superseded, the release in
+    # place its winner, instead of resuming over the folder the filing took.
+    for letter, winner in shared.superseded.items():
+        sibling = by_hash[letter * 40]
+        assert not show.exists()
+        after_sort = {rung: kernel for rung, kernel in engine.by_rung().items() if rung not in (Rung.INGEST, Rung.SORT)}
+        ran = run_tunnel(sibling.id, TunnelRunContext(store.tunnels, after_sort, config.paths.data_dir, EventBus()))
+        closed = store.tunnels.get(sibling.id)
+        assert closed is not None
+        assert (ran, closed.state, closed.closure_reason, closed.closure_winner) == (
+            TunnelRunOutcome.CLOSED,
+            TunnelState.CLOSED,
+            ClosureReason.SUPERSEDED,
+            winner,
+        )
+        assert not store.tunnels.filed_by(sibling.id)
+
+
+def test_a_tunnel_whose_record_a_later_filing_replaced_still_ends_done_over_the_vanished_folder(
+    store: AppStore, config: Config
+) -> None:
+    """The sibling's record moved to the history before it ran again: its release was filed all the same.
+
+    Args:
+        store: The store.
+        config: The config.
+    """
+    sibling, later = TunnelId("t-sibling"), TunnelId("t-later")
+    vanished = str(config.paths.staging_dir / "002-TVSHOWS" / "Silo (2023)")
+    for tunnel_id in (sibling, later):
+        store.tunnels.save(
+            Tunnel(
+                id=tunnel_id,
+                created_at=1,
+                updated_at=1,
+                info_hash=tunnel_id[-1] * 40,
+                chosen_at=100,
+                staging_path=vanished,
+                state=TunnelState.QUEUED,
+            )
+        )
+    unit = FilingUnit(_SHOW_KEY, 1, 1)
+    store.tunnels.record_filed(FiledRelease(unit, sibling, "s" * 40, "Silo.S01E01.a", chosen_at=100, filed_at=150))
+    store.tunnels.record_filed(FiledRelease(unit, later, "l" * 40, "Silo.S01E01.b", chosen_at=300, filed_at=350))
+    assert not store.tunnels.filed_by(sibling)
+
+    def refuse(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """Fail the test when a rung runs over the folder the filing took.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Raises:
+            AssertionError: Always.
+        """
+        raise AssertionError("a rung ran over a folder that is gone")
+
+    kernels = {rung: refuse for rung in (Rung.CLEAN, Rung.ENFORCE, Rung.SCRAPE, Rung.VERIFY, Rung.DISPATCH)}
+    ran = run_tunnel(sibling, TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus()))
+
+    ended = store.tunnels.get(sibling)
+    assert ended is not None
+    assert (ran, ended.state, ended.block_reason) == (TunnelRunOutcome.DONE, TunnelState.DONE, None)
 
 
 # ---------------------------------------------------------------------------
