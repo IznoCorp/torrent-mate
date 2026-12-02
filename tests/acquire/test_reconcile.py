@@ -15,8 +15,8 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
-from personalscraper.acquire.domain import FollowedSeries, WantedItem
-from personalscraper.acquire.events import SeasonFellBackToEpisodes
+from personalscraper.acquire.domain import FollowedSeries, SeedObligation, WantedItem
+from personalscraper.acquire.events import SeasonFellBackToEpisodes, TorrentRemoved
 from personalscraper.acquire.reconcile import reconcile_wanted
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
@@ -1110,3 +1110,94 @@ def test_only_the_pass_that_WINS_the_transition_announces_it(store: ConcreteAcqu
     assert (first.claimed, first.reenqueued) == (True, 1)
     assert (second.claimed, second.reenqueued) == (False, 0)
     assert len(seen) == 1
+
+
+def test_a_vanished_hash_emits_one_torrent_removed_gone_from_client(store: ConcreteAcquireStore) -> None:
+    """E6: the poll that sees a hash gone says so once, though two rows carry that hash.
+
+    The obligation is NOT released here: the sweep does it after its confirmation delay.
+    """
+    bus = EventBus()
+    seen = _capture(bus, TorrentRemoved)
+    first = _grabbed(store, season=3, episode=1, info_hash="deadbeef")
+    second = _grabbed(store, season=3, episode=2, info_hash="deadbeef")
+    other = _grabbed(store, season=3, episode=3, info_hash="f00dcafe")
+    obligation_id = store.seed.add(
+        SeedObligation(
+            info_hash="deadbeef", source_tracker="c411", min_seed_time_s=259_200, min_ratio=1.0, added_at=1_750_000_000
+        )
+    )
+
+    reconcile_wanted(store, _StubOwnership(set()), client_items=_items("f00dcafe"), event_bus=bus)
+
+    assert [(e.info_hash, e.tracker, e.by) for e in seen] == [("deadbeef", "c411", "goneFromClient")]
+    assert all(store.wanted.get(i).grabbed_hash is None for i in (first, second))  # type: ignore[union-attr]
+    assert store.wanted.get(other).grabbed_hash == "f00dcafe"  # type: ignore[union-attr]
+    assert store.seed.list_unreleased()[0].id == obligation_id
+
+
+def test_a_torrent_still_in_the_client_or_blind_emits_no_torrent_removed(store: ConcreteAcquireStore) -> None:
+    """A held hash, a foreign one and a blind poll (no client read) all say nothing."""
+    bus = EventBus()
+    seen = _capture(bus, TorrentRemoved)
+    _grabbed(store, season=3, episode=1, info_hash="aaaa1111")
+    _grabbed(store, season=3, episode=2, info_hash="bbbb2222")
+
+    reconcile_wanted(store, _StubOwnership(set()), client_items=_items("aaaa1111"), event_bus=bus, foreign={"bbbb2222"})
+    reconcile_wanted(store, _StubOwnership(set()), client_items=None, event_bus=bus)
+
+    assert seen == []
+
+
+def test_a_crash_window_intent_that_never_reached_the_client_emits_no_torrent_removed(
+    store: ConcreteAcquireStore,
+) -> None:
+    """A 'searching' row's hash is an intent: nothing was removed from a client that never held it."""
+    bus = EventBus()
+    seen = _capture(bus, TorrentRemoved)
+    _crash_window(store, season=3, episode=8, info_hash="c0ffee02")
+
+    reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=bus)
+
+    assert seen == []
+
+
+class _TunnelsHoldingEverything:
+    """Tunnels that still carry every vanished release: the row keeps its hash."""
+
+    def torrent_removed(self, info_hash: str, *, owned: bool) -> bool:
+        """Say a tunnel still carries the release."""
+        return True
+
+    def files_absent(self, info_hash: str) -> bool:
+        """Say no tunnel closed ``files_absent``."""
+        return False
+
+
+def test_a_hash_a_tunnel_keeps_is_announced_gone_once_across_passes(store: ConcreteAcquireStore) -> None:
+    """The row keeps its hash while a tunnel carries it, and every pass sees it gone: one event, not one per pass."""
+    bus = EventBus()
+    seen = _capture(bus, TorrentRemoved)
+    _grabbed(store, season=3, episode=1, info_hash="deadbeef")
+
+    for _ in range(3):
+        reconcile_wanted(
+            store, _StubOwnership(set()), client_items={}, event_bus=bus, vanished=_TunnelsHoldingEverything()
+        )
+
+    assert [(e.info_hash, e.by) for e in seen] == [("deadbeef", "goneFromClient")]
+
+
+def test_a_hash_the_application_already_announced_is_not_announced_again(store: ConcreteAcquireStore) -> None:
+    """The application's removal claimed the hash: the pass that sees it gone emits nothing."""
+    bus = EventBus()
+    seen = _capture(bus, TorrentRemoved)
+    wanted_id = _grabbed(store, season=3, episode=1, info_hash="deadbeef")
+    assert store.download_marks.try_mark_gone("deadbeef") is True
+
+    summary = reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=bus)
+
+    assert seen == []
+    assert summary.requeued_missing == 1
+    row = store.wanted.get(wanted_id)
+    assert row is not None and row.grabbed_hash is None

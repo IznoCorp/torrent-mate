@@ -155,7 +155,8 @@ def test_event_registry_has_all_v1_events() -> None:
     ``TunnelProgressed``, ``TunnelBlocked``, ``TunnelResumed``, ``TunnelClosed``, ``TunnelDone``) and
     ``PipelineStateChanged`` — E4 (→ 64). The ``k5-tracker-health`` feature adds ``TrackerDisabled``
     and ``TrackerReenabled`` — a tracker switched off for a failure, and served again (E7, → 66). The
-    ``k5-download-rates`` feature adds ``DownloadRates`` — the watcher poll's batched rates, E10 (→ 67).
+    ``k5-download-rates`` feature adds ``DownloadRates`` — the watcher poll's batched rates, E10 (→ 67). The
+    ``k5-download-removal`` feature adds ``TorrentRemoved`` — a torrent left the download client, E6 (→ 68).
     The literal count guards against silent
     additions that bypass the documented event catalog in
     ``docs/production/event-bus.md``.
@@ -165,9 +166,9 @@ def test_event_registry_has_all_v1_events() -> None:
     import personalscraper.app.tunnels.events  # registers the tunnel events and PipelineStateChanged
     import personalscraper.events  # noqa: F401 — eager-import side effect
 
-    assert len(_EVENT_CLASS_REGISTRY) == 67, (
-        f"Expected 67 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
-        f"+ DownloadRates), "
+    assert len(_EVENT_CLASS_REGISTRY) == 68, (
+        f"Expected 68 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
+        f"+ DownloadRates + TorrentRemoved), "
         f"found {len(_EVENT_CLASS_REGISTRY)}: {sorted(_EVENT_CLASS_REGISTRY)}"
     )
 

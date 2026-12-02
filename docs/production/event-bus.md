@@ -157,13 +157,13 @@ long-lived breakers / orchestrators that pre-existed the run.
 
 ## Event catalog (v1)
 
-The v1 catalog defines exactly 67 production event classes, almost all
+The v1 catalog defines exactly 68 production event classes, almost all
 imported eagerly by `personalscraper.events` (plus the registry events
 re-exported via `personalscraper.api.metadata.registry`) so they
 self-register before any envelope round-trip. The count is pinned by
-`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 67`).
+`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 68`).
 
-> **Exception — `VerifyItemDone`.** Unlike the other 66 classes,
+> **Exception — `VerifyItemDone`.** Unlike the other 67 classes,
 > `VerifyItemDone` is **not** in the eager-import list of
 > `personalscraper.events.__init__`. It self-registers only when the verify
 > step is loaded — `personalscraper.verify.run` does
@@ -213,7 +213,7 @@ self-register before any envelope round-trip. The count is pinned by
 | `SeedObligationRecorded`     | `personalscraper.acquire.events`                | `info_hash: str`, `source_tracker: str`, `min_seed_time_s: int`, `dispatched_path: str \| None`                                 | acquire/ — muted until waves 4-5 (RP3 dispatch / O2)                                                                                                               |
 | `SeedObligationBreached`     | `personalscraper.acquire.events`                | `info_hash: str`, `source_tracker: str`, `dispatched_path: str \| None`                                                         | acquire/ — muted until waves 4-5 (O2)                                                                                                                              |
 | `SeedObligationSatisfied`    | `personalscraper.acquire.events`                | `info_hash: str`, `source_tracker: str`                                                                                         | acquire/ — emitted by `acquire.obligations.sweep_obligations` after it writes `satisfied_at`; NOT relayed to Telegram (O6)                                                                                                                              |
-| `SeedObligationReleased`     | `personalscraper.acquire.events`                | `info_hash: str`, `source_tracker: str`                                                                                         | acquire/ — emitted by `acquire.obligations.sweep_obligations` after it writes `released_at` (torrent gone); NOT relayed to Telegram (O6)                                                                                                                              |
+| `SeedObligationReleased`     | `personalscraper.acquire.events`                | `info_hash: str`, `source_tracker: str`                                                                                         | acquire/ — emitted by `acquire.obligations.sweep_obligations` after it writes `released_at` (torrent gone); also emitted by `DownloadRemoval.remove` per obligation released `removedHere`; NOT relayed to Telegram (O6)                                                                                                                              |
 | `PreprodPurgeCompleted`      | `personalscraper.acquire.events`                | `purged: int`, `kept: int`, `dry_run: bool`                                                                  | acquire/ — `purge_preprod_downloads` once per run (a dry run too, counting what it would purge), on the preprod's own stream; not relayed to Telegram |
 | `AccountRightsChanged`       | `personalscraper.app.accounts.events`           | `account_ids: tuple[str, ...]`, `cause: RightsChangeCause`                                                                      | app/accounts/ — E8, emitted by `AccountService.update_account` / `update_role` after the write commits, naming the accounts whose role or rights moved; never on a refused write                                                                                      |
 | `RunQueued` | `personalscraper.app.supervisor.events` | `uid: str`, `kind: RunKind`, `trigger: RunTrigger`, `joined: bool` | app/supervisor/ — a run was asked: queued as a new request, or joined to one already queued |
@@ -240,6 +240,7 @@ self-register before any envelope round-trip. The count is pinned by
 | `DownloadStarted`            | `personalscraper.acquire.events`                | `info_hash: str`, `title: str`, `provider: str`, `kind: str` (`movie`/`episode`/`season`)                                       | acquire/ — reconcile sweep (O4) on first sighting of a hash-carrying OPEN wanted with progress < 1.0; exactly-once via the `download_marks` table                   |
 | `DownloadProgressed`         | `personalscraper.acquire.events`                | `info_hash: str`, `title: str`, `progress: float`, `threshold_pct: int` (`25`/`50`/`75`)                                        | acquire/ — reconcile sweep (O4) when progress crosses a milestone; only the HIGHEST threshold crossed per pass fires (D8 anti-spam), never re-emitted on regression |
 | `DownloadCompleted`          | `personalscraper.acquire.events`                | `info_hash: str`, `title: str`, `provider: str`, `kind: str` (`movie`/`episode`/`season`)                                       | acquire/ — reconcile sweep (O4) on first observation with progress ≥ 1.0; an already-complete first sighting emits ONLY this event (no synthetic backfill)          |
+| `TorrentRemoved`             | `personalscraper.acquire.events`                | `info_hash: str`, `tracker: str \| None`, `by: str` (`removedHere`/`goneFromClient`)                                            | acquire/ — `DownloadRemoval.remove` per entry removed (`removedHere`); reconcile's vanish branch once per hash (`goneFromClient`). The seed obligation is released by the removal itself, or by the sweep |
 | `DownloadRates`              | `personalscraper.acquire.events`                | `entries: tuple[DownloadRate, ...]` — each `info_hash: str`, `download_rate: int`, `upload_rate: int` (bytes/s)                | app/supervisor — E10, `Supervisor` watcher cycle: one batched event per poll, only the entries with a non-zero rate, read off the listings the poll already made; none when nothing moves |
 
 The set is pinned by `test_every_event_has_factory` in `tests/fixtures/test_factories_registry.py`; adding a new event requires extending both the registry and the factories in the same commit. RP4 (`acquire-events`) added 10 acquisition events (catalog: 23 → 33).

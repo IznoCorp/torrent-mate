@@ -927,6 +927,10 @@ class DownloadMarksSubStore(Protocol):
         """Advance ``last_threshold`` forward-only; ``True`` iff THIS call advanced it."""
         ...
 
+    def try_mark_gone(self, info_hash: str) -> bool:
+        """Claim the ``TorrentRemoved`` emission; ``True`` iff THIS call won the transition."""
+        ...
+
     def prune_stale(self, active_hashes: Iterable[str]) -> int:
         """Delete marks whose hash is not in *active_hashes*; return the count."""
         ...

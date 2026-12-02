@@ -502,6 +502,7 @@ from personalscraper.acquire.events import (  # noqa: E402
     SeedObligationSatisfied,
     SeriesFollowed,
     SeriesUnfollowed,
+    TorrentRemoved,
     TrackerAuthFailed,
     TrackerDisabled,
     TrackerReenabled,
@@ -771,6 +772,12 @@ def make_download_completed() -> DownloadCompleted:
         provider="c411",
         kind="episode",
     )
+
+
+@register_factory(TorrentRemoved)
+def make_torrent_removed() -> TorrentRemoved:
+    """Realistic TorrentRemoved factory — an entry the operator removed from the client."""
+    return TorrentRemoved(info_hash="e" * 40, tracker="c411", by="removedHere")
 
 
 __all__ = ["EVENT_SAMPLE_FACTORIES", "register_factory"]
