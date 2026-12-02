@@ -160,6 +160,24 @@ def test_the_space_reading_holds_the_staging_and_each_disk(config: Config, monke
     assert reading.category_disks == {"movies": ("disk_a", "disk_b"), "tv_shows": ("disk_b",)}
 
 
+def test_the_space_reading_carries_the_floors_the_config_holds_now(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The lift compares the room with these floors, not with the need a block recorded when it was set."""
+    config.paths.staging_dir.mkdir(parents=True)
+    config.thresholds.min_free_space_disk_gb = 42.5
+    config.thresholds.min_free_space_staging_gb = 7
+    monkeypatch.setattr(
+        "personalscraper.dispatch.disk_scanner.get_disk_status",
+        lambda disk: DiskStatus(config=disk, free_space_gb=1.0, is_mounted=True),  # type: ignore[arg-type]
+    )
+
+    reading = _probes(config).space()
+
+    assert reading.min_free_disk_gb == 42.5
+    assert reading.min_free_staging_gb == 7
+
+
 def test_the_ratios_are_one_client_call(config: Config) -> None:
     """Every waiting torrent's ratio from one ``get_by_hashes``; a ratio never read reads 0."""
     client = MagicMock()

@@ -423,6 +423,76 @@ def test_the_library_room_is_taken_by_each_tunnel_it_lifts(store: AppStore, watc
     assert _state(store, "movie-1") is TunnelState.BLOCKED
 
 
+def test_a_library_full_block_lifts_on_the_current_floor_not_the_one_recorded_at_block_time(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """P22: blocked while the floor was 5000 GB, the floor put back to 100 GB: 3328 GB free lifts it."""
+    details: BlockDetails = {"size_gb": 0.281, "needed_gb": 5000.0, "disk": None, "category": "movies"}
+    _blocked(store, "movie-1", BlockReason.LIBRARY_FULL, details, rung=Rung.DISPATCH)
+    probes = _Probes()
+    probes.reading = SpaceReading(
+        staging_free_bytes=0,
+        disk_free_gb={"disk_a": 3328.0},
+        category_disks={"movies": ("disk_a",)},
+        min_free_disk_gb=100.0,
+    )
+
+    assert watch.tick(probes, _NOW) == ["movie-1"]
+
+
+def test_a_library_full_block_holds_while_the_current_floor_is_still_above_the_room(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """The floor raised since the block: the room the old need was met by no longer lifts it."""
+    details: BlockDetails = {"size_gb": 10.0, "needed_gb": 15.0, "disk": None, "category": "movies"}
+    _blocked(store, "movie-1", BlockReason.LIBRARY_FULL, details, rung=Rung.DISPATCH)
+    probes = _Probes()
+    probes.reading = SpaceReading(
+        staging_free_bytes=0,
+        disk_free_gb={"disk_a": 200.0},
+        category_disks={"movies": ("disk_a",)},
+        min_free_disk_gb=500.0,
+    )
+
+    assert watch.tick(probes, _NOW) == []
+    assert _state(store, "movie-1") is TunnelState.BLOCKED
+
+
+def test_a_library_full_block_needs_one_and_a_half_times_its_size_when_that_exceeds_the_floor(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """A 100 GB release over a 10 GB floor needs 150 GB: 120 GB free does not lift it, 160 GB does."""
+    details: BlockDetails = {"size_gb": 100.0, "needed_gb": 5000.0, "disk": None, "category": "movies"}
+    _blocked(store, "movie-1", BlockReason.LIBRARY_FULL, details, rung=Rung.DISPATCH)
+    probes = _Probes()
+    probes.reading = SpaceReading(
+        staging_free_bytes=0,
+        disk_free_gb={"disk_a": 120.0},
+        category_disks={"movies": ("disk_a",)},
+        min_free_disk_gb=10.0,
+    )
+
+    assert watch.tick(probes, _NOW) == []
+
+    probes.reading = SpaceReading(
+        staging_free_bytes=0,
+        disk_free_gb={"disk_a": 160.0},
+        category_disks={"movies": ("disk_a",)},
+        min_free_disk_gb=10.0,
+    )
+
+    assert watch.tick(probes, _NOW) == ["movie-1"]
+
+
+def test_an_insufficient_space_block_lifts_on_the_current_staging_floor(store: AppStore, watch: LiftWatch) -> None:
+    """Blocked while the staging floor was 500 GB, put back to 5 GB: 20 GiB free for 10 GiB lifts it."""
+    _blocked(store, "space-1", BlockReason.INSUFFICIENT_SPACE, {"size_bytes": 10 * _GIB, "min_free_gb": 500})
+    probes = _Probes()
+    probes.reading = SpaceReading(staging_free_bytes=20 * _GIB, min_free_staging_gb=5.0)
+
+    assert watch.tick(probes, _NOW) == ["space-1"]
+
+
 def test_a_raising_ratio_probe_keeps_its_blocks(store: AppStore, watch: LiftWatch) -> None:
     """The ratio read raises (no client): the torrents waiting on their floor stay blocked."""
     _blocked(store, "ratio-1", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "c411", "threshold": 1.0, "ratio": 0.5})
