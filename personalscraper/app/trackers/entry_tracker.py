@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Final
 from urllib.parse import urlsplit
 
 from personalscraper.api.tracker.c411 import C411_DESCRIPTOR
+from personalscraper.api.tracker.draupnirr import DRAUPNIRR_DESCRIPTOR
 from personalscraper.api.tracker.tr4ker import TR4KER_DESCRIPTOR
 
 if TYPE_CHECKING:
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
 TRACKER_BASE_URLS: Final[Mapping[str, str]] = {
     C411_DESCRIPTOR.provider_name: C411_DESCRIPTOR.base_url,
     TR4KER_DESCRIPTOR.provider_name: TR4KER_DESCRIPTOR.base_url,
+    DRAUPNIRR_DESCRIPTOR.provider_name: DRAUPNIRR_DESCRIPTOR.base_url,
 }
 
 
