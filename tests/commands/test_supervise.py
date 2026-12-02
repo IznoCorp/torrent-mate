@@ -698,6 +698,33 @@ class TestLiftWatch:
         assert isinstance(built["lifts"], LiftWatch)
         assert isinstance(built["lift_probes"], EngineLiftProbes)
 
+    def test_the_lift_probes_read_the_engines_tracker_health(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The supervisor's ``tracker_unreachable`` probe answers from ``tracker_health`` of its own ``acquire.db``."""
+        from personalscraper.acquire.store import build_acquire_store
+        from personalscraper.app.tunnels.model import BlockReason
+
+        config = self._config(test_config, monkeypatch, tunnels=True)
+        now = int(time.time())
+        seed = build_acquire_store(config.acquire)
+        try:
+            seed.tracker_health.record_ok("c411", now)
+            seed.tracker_health.record_failure("tr4ker", now, "timeout", answered=False)
+        finally:
+            seed.close()
+        answers: dict[str, bool] = {}
+
+        def during(supervisor: Supervisor) -> None:
+            probes = supervisor._lift_probes
+            assert probes is not None
+            for tracker in ("c411", "tr4ker", "unknown"):
+                answers[tracker] = probes.answering(BlockReason.TRACKER_UNREACHABLE, tracker)
+
+        self._boot(cli_runner, config, during)
+
+        assert answers == {"c411": True, "tr4ker": False, "unknown": False}
+
     def test_the_tunnels_off_build_no_lift_watch(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -805,3 +832,44 @@ class TestLiftWatch:
 
         assert answers is True
         assert sections.call_count >= 1
+
+
+class TestTrackerAnswering:
+    """``_tracker_answering``: the lift probes' read of ``tracker_health``, opened lazily."""
+
+    def test_no_acquire_store_reads_not_answering(self) -> None:
+        """An acquire context with no store answers ``False``, whatever the tracker."""
+        answering = supervise_command._tracker_answering(MagicMock(store=None), EventBus())
+
+        assert answering("c411") is False
+
+    def test_the_store_is_opened_at_the_first_read_not_before(self, tmp_path: Path) -> None:
+        """Building the read touches no database: the store opens when a tracker is asked about."""
+        from personalscraper.acquire.store import build_acquire_store
+        from personalscraper.conf.models.acquire import AcquireConfig
+
+        store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+        try:
+            answering = supervise_command._tracker_answering(MagicMock(store=store), EventBus())
+            assert not (tmp_path / "acquire.db").exists()
+
+            assert answering("c411") is False
+            assert (tmp_path / "acquire.db").exists()
+        finally:
+            store.close()
+
+    def test_it_answers_from_the_last_recorded_call(self, tmp_path: Path) -> None:
+        """An answered call reads ``True``, a later unanswered one ``False``, a tracker never called ``False``."""
+        from personalscraper.acquire.store import build_acquire_store
+        from personalscraper.conf.models.acquire import AcquireConfig
+
+        store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+        try:
+            answering = supervise_command._tracker_answering(MagicMock(store=store), EventBus())
+            store.tracker_health.record_ok("c411", 1_000)
+            store.tracker_health.record_ok("tr4ker", 1_000)
+            store.tracker_health.record_failure("tr4ker", 1_100, "circuit", answered=False)
+
+            assert (answering("c411"), answering("tr4ker"), answering("draupnirr")) == (True, False, False)
+        finally:
+            store.close()
