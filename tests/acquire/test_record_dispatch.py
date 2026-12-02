@@ -460,7 +460,7 @@ def test_mark_breach_fail_soft_on_store_error(store: ConcreteAcquireStore, tmp_p
     auth = build_delete_authority(store=store, event_bus=EventBus())
     from unittest.mock import patch
 
-    with patch.object(store.seed, "mark_breached_under", side_effect=RuntimeError("db locked")):
+    with patch.object(store.seed, "mark_breached_rows_under", side_effect=RuntimeError("db locked")):
         # Must NOT raise.
         auth.mark_breach(tmp_path / "D")
 
