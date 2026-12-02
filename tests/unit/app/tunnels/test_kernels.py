@@ -309,6 +309,17 @@ def test_the_sort_of_a_film_tells_the_tunnel_nothing_it_carries(config: Config) 
     assert (tunnel.carried, tunnel.kind, tunnel.season) == ((), None, None)
 
 
+def test_the_sort_of_a_film_whose_files_name_a_resolution_tells_the_tunnel_nothing(config: Config) -> None:
+    """``1920x1080`` is no season and episode: only the ``SxxExx`` marker the filing accepts is read at the sort."""
+    medium = _folder(config, "097-TEMP", "Inception.2010.BluRay")
+    (medium / "Inception.2010.1920x1080.mkv").write_bytes(b"\x00" * 1024)
+    tunnel = _tunnel()
+
+    assert _kernels(config).sort(tunnel, medium) is not None
+
+    assert (tunnel.carried, tunnel.kind, tunnel.season, tunnel.episode) == ((), None, None, None)
+
+
 def test_a_held_show_folder_keeps_a_second_episode_in_the_ingest(
     config: Config, store_for_runs: tuple[AppStore, Path]
 ) -> None:
