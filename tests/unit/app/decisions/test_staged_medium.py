@@ -286,8 +286,9 @@ JOURNEY_CASES: list[tuple[_Setup, str, str | None]] = [
     (_carried, FOLDER, "t-open"),
     (_carried, unicodedata.normalize("NFD", FOLDER.replace("Silo", "Am\u00e9lie")), None),
     (_carried_folder_gone, FOLDER, "t-open"),
+    (_filed_then_new_folder, FOLDER, None),
     (_filed_folder_gone, FOLDER, "t-filed"),
-    (_older_tunnel_on_a_later_ones_path, FOLDER, "t-later"),
+    (_older_tunnel_on_a_later_ones_path, FOLDER, None),
     (_superseded_hold, FOLDER, "t-closed"),
     (_reclassified, MOVED_TO, None),
 ]
@@ -301,19 +302,21 @@ JOURNEY_CASES: list[tuple[_Setup, str, str | None]] = [
         "carried",
         "another_folder",
         "carried_folder_gone",
+        "filed_then_new_folder",
         "filed_folder_gone",
         "older_tunnel_on_a_later_ones_path",
         "superseded_hold",
         "reclassified_new_place",
     ],
 )
-def test_a_decision_names_the_latest_tunnel_opened_on_its_folder(
+def test_a_decision_names_its_folder_s_journey(
     repository: TunnelRepository, folders: FakeFolders, setup: _Setup, path: str, expected: str | None
 ) -> None:
-    """Row 141: a decision's ``journeyId`` is the latest tunnel opened on its folder's path, filed or not.
+    """Row 141: a decision's ``journeyId`` is its folder's card's while the staging lists the folder.
 
-    A medium filed since keeps the journey that filed it, which the journey sheet opened from the
-    decision reads; ``null`` where no tunnel was ever opened on the folder.
+    A folder staged names the journey its card serves, ``null`` for a card no tunnel carries and for
+    a folder no card names — never a filed tunnel's at its old name (review of torrent-mate#997,
+    finding 1). A folder gone keeps the latest tunnel opened on its path, the one that filed it.
     """
     setup(repository, folders)
 
@@ -335,11 +338,16 @@ def test_a_decision_on_a_folder_spelt_nfd_names_the_nfc_folders_journey(
     assert served.journey_ids == {decided: "t-open"}
 
 
+@pytest.mark.parametrize(
+    "setup",
+    [_dropped_by_hand, _carried, _filed_then_new_folder, _older_tunnel_on_a_later_ones_path, _superseded_hold],
+    ids=["dropped_by_hand", "carried", "filed_then_new_folder", "older_tunnel_on_a_later_ones_path", "superseded_hold"],
+)
 def test_a_decision_s_journey_is_the_one_its_folder_s_card_serves(
-    repository: TunnelRepository, folders: FakeFolders
+    repository: TunnelRepository, folders: FakeFolders, setup: _Setup
 ) -> None:
-    """PARITY: where a staging card names the folder, the decision's journey is that card's."""
-    _carried(repository, folders)
+    """PARITY: on a staged folder, the decision's journey is the card's naming it, ``null`` with no card."""
+    setup(repository, folders)
     reads = CardReads(
         repository,
         FakeAcquisitions(),
@@ -357,12 +365,12 @@ def test_a_decision_s_journey_is_the_one_its_folder_s_card_serves(
         ceiling=InstanceCeiling(forbidden=frozenset(), read_only=False),
     )
     staging = reads.staging(owner)
-    [card] = [card for card in (*staging.stuck, *staging.moving, *staging.settled) if card.media_id == _NAMED]
+    cards = [card for card in (*staging.stuck, *staging.moving, *staging.settled) if card.media_id == _NAMED]
 
     served = DecisionMedia(repository, folders, staging_root=STAGING_ROOT).places([FOLDER])
 
-    assert served.journey_ids[FOLDER] == card.journey_id
-    assert served.media_ids[FOLDER] == card.media_id
+    assert served.journey_ids[FOLDER] == (cards[0].journey_id if cards else None)
+    assert served.media_ids[FOLDER] == (cards[0].media_id if cards else None)
 
 
 def test_the_contract_serves_a_decision_s_journey_as_a_card_s() -> None:

@@ -81,6 +81,7 @@ __all__ = [
     "StagingBuckets",
     "media_id_for",
     "named_staged_media",
+    "staged_card_journeys",
     "reclassified_places",
     "staging_media_id",
     "staged_owners",
@@ -566,6 +567,31 @@ def named_staged_media(
     Returns:
         The ids a staging card names.
     """
+    return frozenset(staged_card_journeys(tunnels, staged, reclassifications, staging_root))
+
+
+def staged_card_journeys(
+    tunnels: Sequence[Tunnel],
+    staged: Collection[str],
+    reclassifications: Sequence[Reclassification],
+    staging_root: PurePath,
+) -> dict[str, str | None]:
+    """The journey each staging card serves, by the ``mediaId`` it names (rows 126 and 141).
+
+    The rule of :func:`named_staged_media`, with the tunnel each card stands for: the open tunnel
+    carrying the folder, the ``superseded`` one still holding it, ``None`` for a folder's own card
+    no tunnel carries. A decision on a staged folder names that journey, so a decision and its card
+    agree — never a filed tunnel's at the name a new folder took.
+
+    Args:
+        tunnels: Every tunnel, the oldest opened first.
+        staged: The ``mediaId`` of every folder the staging lists.
+        reclassifications: Every standing reclassification, the oldest first.
+        staging_root: The staging root a ``mediaId`` is relative to.
+
+    Returns:
+        By ``mediaId`` a staging card names, the id of the tunnel that card serves, or ``None``.
+    """
     owners = staged_owners(tunnels, staged, staging_root)
     carried = {
         staging_media_id(tunnel.staging_path, staging_root)
@@ -575,7 +601,7 @@ def named_staged_media(
     held = superseded_holds(tunnels, staging_root)
     reclassified = reclassified_places(reclassifications, staging_root)
     by_id: dict[str, Tunnel] = {tunnel.id: tunnel for tunnel in tunnels}
-    named: set[str] = set()
+    named: dict[str, str | None] = {}
     for media_id in staged:
         if media_id in reclassified:
             continue
@@ -586,12 +612,15 @@ def named_staged_media(
         if media_id in carried:
             # Only an open tunnel's card is served.
             if owning is not None and owning.state in _OPEN:
-                named.add(media_id)
+                named[media_id] = owning.id
             continue
         closed = held.get(media_id)
-        if closed is None or closed.folder_taken_by is not None or (owning is not None and owning.id == closed.id):
-            named.add(media_id)
-    return frozenset(named)
+        if closed is None or closed.folder_taken_by is not None:
+            # The folder's own card: no tunnel carries it yet.
+            named[media_id] = None
+        elif owning is not None and owning.id == closed.id:
+            named[media_id] = closed.id
+    return named
 
 
 def _left(tunnel: Tunnel, rungs: frozenset[Rung]) -> int | None:
