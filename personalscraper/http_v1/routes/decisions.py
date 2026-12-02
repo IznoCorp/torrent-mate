@@ -1,8 +1,9 @@
 """The decisions: « Résoudre », « Corriger », the resolve's inverse, the dismiss and the search by hand (K4b P19).
 
 Each route makes ONE call to the decisions' service (``DecisionService``) and answers the contract's
-body; the read adds the staged medium each decision's folder is, read once for the whole answer
-(``DecisionMedia``, row 126), so a decision and its folder's card name the same ``mediaId``.
+body; the read adds the staged medium each decision's folder is and the journey on it, read once for
+the whole answer (``DecisionMedia``, rows 126 and 141), so a decision and its folder's card name the
+same ``mediaId`` and the same ``journeyId``.
 Product-intent § 6 (what waits on the operator), § 20 (a blocked tunnel resumes where it stopped, by
 the operator), DOIT-4; DESIGN § 2.10, rulings O-11 A and O-14 A.
 
@@ -23,6 +24,7 @@ from typing import Annotated, Final
 from fastapi import APIRouter, Body, Depends, Path
 
 from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.decisions.staged_medium import DecisionPlaces
 from personalscraper.app.errors import AppBadRequest, RefusalCode
 from personalscraper.app.services import AppServices
 from personalscraper.app.tunnels.decisions import DecisionNotFound
@@ -76,7 +78,7 @@ def read_decisions(
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
 ) -> DecisionsModel:
-    """The decisions awaiting arbitration and those settled, each naming its folder's staged medium.
+    """The decisions awaiting arbitration and those settled, each naming its folder's staged medium and journey.
 
     Args:
         signed_in: The signed-in actor.
@@ -87,8 +89,12 @@ def read_decisions(
     """
     decisions = app_services.tunnels.decisions.read(signed_in)
     folders = [one.folder for one in decisions.pending] + [one.folder for one in decisions.settled]
-    media_ids = app_services.tunnels.decision_media().media_ids(folders) if folders else {}
-    return DecisionsModel.from_decisions(decisions, media_ids)
+    places = (
+        app_services.tunnels.decision_media().places(folders)
+        if folders
+        else DecisionPlaces(media_ids={}, journey_ids={})
+    )
+    return DecisionsModel.from_decisions(decisions, places)
 
 
 @router.post(
@@ -108,7 +114,7 @@ def resolve_decision(
 
     Args:
         decision_id: The decision.
-        ask: The provider and its id of the chosen medium.
+        ask: The provider and its id of the chosen medium, and the route it was reached by.
         signed_in: The signed-in actor.
         app_services: The application services.
 
@@ -119,7 +125,7 @@ def resolve_decision(
         AppBadRequest: ``request.invalid`` naming ``decisionId``.
     """
     with _named():
-        app_services.tunnels.decisions.resolve(signed_in, decision_id, ask.provider, ask.provider_id)
+        app_services.tunnels.decisions.resolve(signed_in, decision_id, ask.provider, ask.provider_id, via=ask.via)
     return DecisionStateModel(state="resolved")
 
 

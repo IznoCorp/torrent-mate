@@ -8,14 +8,15 @@ Written from the contract's ``decisions`` operations, ``PendingDecision``, ``Set
 * ``mediaId`` is the staged medium the decision's folder is, as its staging card names it
   (:class:`~personalscraper.app.decisions.staged_medium.DecisionMedia`), ``null`` where no card names
   the folder;
-* a pending decision carries no ``id``: the contract's ``PendingDecision`` names none.
+* ``journeyId`` is the latest tunnel opened on the decision's folder, ``null`` where none was (row 141);
+* a pending decision's ``id`` is the row's key, the one it keeps once settled (row 141).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
+from personalscraper.app.decisions.staged_medium import DecisionPlaces
 from personalscraper.app.tunnels.decisions import (
     DecisionChoice,
     Decisions,
@@ -123,8 +124,10 @@ class PendingDecisionModel(ContractModel):
     """The contract's ``PendingDecision``: a decision awaiting arbitration.
 
     Attributes:
+        id: The decision, as the verbs address it.
         folder: The staging folder it settles.
         media_id: The staged medium its folder's card names; ``None`` where none does.
+        journey_id: The latest tunnel opened on its folder; ``None`` where none was.
         kind: ``movie`` or ``show``.
         title: The title read from the folder.
         reason: Why the scrape could not decide alone, as a token.
@@ -134,8 +137,10 @@ class PendingDecisionModel(ContractModel):
         kept: A re-opened decision's earlier choice; left out on one never settled.
     """
 
+    id: str
     folder: str
     media_id: str | None
+    journey_id: str | None
     kind: Literal["movie", "show"]
     title: str
     reason: str
@@ -145,19 +150,24 @@ class PendingDecisionModel(ContractModel):
     kept: DecisionChoiceModel | None = None
 
     @classmethod
-    def from_pending(cls, decision: PendingDecision, media_id: str | None) -> PendingDecisionModel:
+    def from_pending(
+        cls, decision: PendingDecision, media_id: str | None, journey_id: str | None
+    ) -> PendingDecisionModel:
         """Map one pending decision.
 
         Args:
             decision: The service's decision.
             media_id: The staged medium its folder's card names, or ``None``.
+            journey_id: The latest tunnel opened on its folder, or ``None``.
 
         Returns:
             The body; ``kept`` left out on a decision never settled.
         """
         values: dict[str, Any] = {
+            "id": str(decision.id),
             "folder": decision.folder,
             "media_id": media_id,
+            "journey_id": journey_id,
             "kind": decision.kind,
             "title": decision.title,
             "reason": decision.reason,
@@ -177,6 +187,7 @@ class SettledDecisionModel(ContractModel):
         id: The decision, as the verbs address it.
         folder: The folder it settled.
         media_id: The staged medium its folder's card names; ``None`` where none does.
+        journey_id: The latest tunnel opened on its folder; ``None`` where none was.
         kind: ``movie`` or ``show``.
         title: The title read from the folder.
         reason: Why the scrape could not decide alone, as a token.
@@ -191,6 +202,7 @@ class SettledDecisionModel(ContractModel):
     id: str
     folder: str
     media_id: str | None
+    journey_id: str | None
     kind: Literal["movie", "show"]
     title: str
     reason: str
@@ -202,12 +214,15 @@ class SettledDecisionModel(ContractModel):
     settled_by: Literal["operator", "engine"]
 
     @classmethod
-    def from_settled(cls, decision: SettledDecision, media_id: str | None) -> SettledDecisionModel:
+    def from_settled(
+        cls, decision: SettledDecision, media_id: str | None, journey_id: str | None
+    ) -> SettledDecisionModel:
         """Map one settled decision.
 
         Args:
             decision: The service's decision.
             media_id: The staged medium its folder's card names, or ``None``.
+            journey_id: The latest tunnel opened on its folder, or ``None``.
 
         Returns:
             The body; ``year`` and ``choice`` left out where the decision holds none.
@@ -216,6 +231,7 @@ class SettledDecisionModel(ContractModel):
             "id": str(decision.id),
             "folder": decision.folder,
             "media_id": media_id,
+            "journey_id": journey_id,
             "kind": decision.kind,
             "title": decision.title,
             "reason": decision.reason,
@@ -243,19 +259,26 @@ class DecisionsModel(ContractModel):
     settled: list[SettledDecisionModel]
 
     @classmethod
-    def from_decisions(cls, decisions: Decisions, media_ids: Mapping[str, str | None]) -> DecisionsModel:
+    def from_decisions(cls, decisions: Decisions, places: DecisionPlaces) -> DecisionsModel:
         """Map both lists.
 
         Args:
             decisions: The service's lists.
-            media_ids: By decision folder, the staged medium its card names.
+            places: By decision folder, the staged medium its card names and the journey on it.
 
         Returns:
             The body.
         """
+        media, journeys = places.media_ids, places.journey_ids
         return cls(
-            pending=[PendingDecisionModel.from_pending(one, media_ids.get(one.folder)) for one in decisions.pending],
-            settled=[SettledDecisionModel.from_settled(one, media_ids.get(one.folder)) for one in decisions.settled],
+            pending=[
+                PendingDecisionModel.from_pending(one, media.get(one.folder), journeys.get(one.folder))
+                for one in decisions.pending
+            ],
+            settled=[
+                SettledDecisionModel.from_settled(one, media.get(one.folder), journeys.get(one.folder))
+                for one in decisions.settled
+            ],
         )
 
 
@@ -265,10 +288,13 @@ class ResolveAsk(ContractModel):
     Attributes:
         provider: ``tmdb`` or ``tvdb``.
         provider_id: The provider's id of the chosen medium.
+        via: How the candidate was reached: ``search_override`` for one ``searchForDecision`` found,
+            ``pick`` (the default) for one the decision offered (row 141).
     """
 
     provider: str
     provider_id: int
+    via: _DecisionRoute = "pick"
 
 
 class SearchAsk(ContractModel):

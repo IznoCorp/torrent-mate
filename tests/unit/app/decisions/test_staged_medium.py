@@ -279,3 +279,98 @@ def test_the_contract_serves_a_decision_s_medium_as_the_read_answers_it() -> Non
         assert "mediaId" in schemas[name]["required"], name
         assert schemas[name]["properties"]["mediaId"]["type"] == ["string", "null"], name
     assert schemas["QueueCard"]["properties"]["mediaId"]["type"] == ["string", "null"]
+
+
+JOURNEY_CASES: list[tuple[_Setup, str, str | None]] = [
+    (_dropped_by_hand, FOLDER, None),
+    (_carried, FOLDER, "t-open"),
+    (_carried, unicodedata.normalize("NFD", FOLDER.replace("Silo", "Am\u00e9lie")), None),
+    (_carried_folder_gone, FOLDER, "t-open"),
+    (_filed_folder_gone, FOLDER, "t-filed"),
+    (_older_tunnel_on_a_later_ones_path, FOLDER, "t-later"),
+    (_superseded_hold, FOLDER, "t-closed"),
+    (_reclassified, MOVED_TO, None),
+]
+
+
+@pytest.mark.parametrize(
+    ("setup", "path", "expected"),
+    JOURNEY_CASES,
+    ids=[
+        "dropped_by_hand",
+        "carried",
+        "another_folder",
+        "carried_folder_gone",
+        "filed_folder_gone",
+        "older_tunnel_on_a_later_ones_path",
+        "superseded_hold",
+        "reclassified_new_place",
+    ],
+)
+def test_a_decision_names_the_latest_tunnel_opened_on_its_folder(
+    repository: TunnelRepository, folders: FakeFolders, setup: _Setup, path: str, expected: str | None
+) -> None:
+    """Row 141: a decision's ``journeyId`` is the latest tunnel opened on its folder's path, filed or not.
+
+    A medium filed since keeps the journey that filed it, which the journey sheet opened from the
+    decision reads; ``null`` where no tunnel was ever opened on the folder.
+    """
+    setup(repository, folders)
+
+    served = DecisionMedia(repository, folders, staging_root=STAGING_ROOT).places([path])
+
+    assert served.journey_ids == {path: expected}
+
+
+def test_a_decision_on_a_folder_spelt_nfd_names_the_nfc_folders_journey(
+    repository: TunnelRepository, folders: FakeFolders
+) -> None:
+    """The decision's path and the tunnel's may differ in their Unicode form: one journey (macOS NFD)."""
+    accented = f"{STAGING_ROOT}/001-TV Shows/Am\u00e9lie"
+    repository.save(_tunnel("t-open", state=TunnelState.RUNNING, rung=Rung.SCRAPE, staging_path=accented))
+    decided = unicodedata.normalize("NFD", accented)
+
+    served = DecisionMedia(repository, folders, staging_root=STAGING_ROOT).places([decided])
+
+    assert served.journey_ids == {decided: "t-open"}
+
+
+def test_a_decision_s_journey_is_the_one_its_folder_s_card_serves(
+    repository: TunnelRepository, folders: FakeFolders
+) -> None:
+    """PARITY: where a staging card names the folder, the decision's journey is that card's."""
+    _carried(repository, folders)
+    reads = CardReads(
+        repository,
+        FakeAcquisitions(),
+        FakeDownloads(),
+        folders,
+        owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
+        staging_root=STAGING_ROOT,
+    )
+    owner = Actor(
+        account_id=OWNER,
+        name="owner",
+        role_id=RoleId("role-member"),
+        role_kind=RoleKind.ORDINARY,
+        role_rights=frozenset({Right.ACQUISITION_REQUEST, Right.ACQUISITION_SEE_OTHERS}),
+        ceiling=InstanceCeiling(forbidden=frozenset(), read_only=False),
+    )
+    staging = reads.staging(owner)
+    [card] = [card for card in (*staging.stuck, *staging.moving, *staging.settled) if card.media_id == _NAMED]
+
+    served = DecisionMedia(repository, folders, staging_root=STAGING_ROOT).places([FOLDER])
+
+    assert served.journey_ids[FOLDER] == card.journey_id
+    assert served.media_ids[FOLDER] == card.media_id
+
+
+def test_the_contract_serves_a_decision_s_journey_as_a_card_s() -> None:
+    """Both decision shapes require ``journeyId``, a string or null — the card's own type; a pending one its ``id``."""
+    schemas = json.loads(CONTRACT.read_text(encoding="utf-8"))["components"]["schemas"]
+
+    for name in ("PendingDecision", "SettledDecision"):
+        assert "journeyId" in schemas[name]["required"], name
+        assert schemas[name]["properties"]["journeyId"]["type"] == ["string", "null"], name
+    assert schemas["QueueCard"]["properties"]["journeyId"]["type"] == ["string", "null"]
+    assert "id" in schemas["PendingDecision"]["required"]
