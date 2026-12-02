@@ -48,6 +48,7 @@ from personalscraper.app.tunnels.blocks import (
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
+    EpisodeOwner,
     FiledRelease,
     FiledReleases,
     FilingPrecedence,
@@ -869,35 +870,47 @@ class EngineKernels:
         if self.filings is None or tunnel.media_key is None or tunnel.chosen_at is None:
             return None
         bound = FilingPrecedence(self.filings).for_release(tunnel.media_key, tunnel.chosen_at)
-        bound = replace(bound, brought=self._brought_by_others(tunnel) if media_type != "movie" else {})
+        brought, otherwise = self._owners_in_folder(tunnel) if media_type != "movie" else ({}, None)
+        bound = replace(bound, brought=brought, otherwise=otherwise)
         return replace(bound, on_filed=partial(self._record_filed_soft, tunnel, bound, media_type))
 
-    def _brought_by_others(self, tunnel: Tunnel) -> dict[tuple[int, int], Tunnel]:
-        """Name the episodes of the tunnel's folder that another tunnel's release brought.
+    def _owners_in_folder(self, tunnel: Tunnel) -> tuple[dict[tuple[int, int], EpisodeOwner], EpisodeOwner]:
+        """Name who owns each episode of the folder the tunnel files, when other tunnels share it.
 
         Two tunnels share a show folder when the sort files two releases of one show into it (DESIGN
         § 2.3): whichever reaches the dispatch files the whole folder. An episode belongs to the open
-        tunnel on the folder whose release name covers it, the last chosen when several do.
+        tunnel on the folder whose release name covers it, the last chosen when several do. An episode
+        no name covers belongs to the oldest of the filing tunnel and the tunnels whose name covers no
+        episode (a season pack, a name without ``SxxExx``): the safe side, which never replaces a newer
+        copy in place.
 
         Args:
-            tunnel: The tunnel that files.
+            tunnel: The tunnel that files; its choice date is known.
 
         Returns:
-            Each such episode with the tunnel that brought it; empty when the folder is the tunnel's
-            alone or the records cannot say who shares it.
+            Each episode a name covers with its owner, and the owner of every other episode; the
+            filing tunnel's own when the records cannot say who shares the folder.
         """
         from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
 
+        assert tunnel.chosen_at is not None  # a precedence is only bound for a dated tunnel
+        own = EpisodeOwner(tunnel, tunnel.chosen_at)
         if not isinstance(self.filings, FolderTunnels) or tunnel.staging_path is None:
-            return {}
-        sharing = [other for other in self.filings.on_staging_path(tunnel.staging_path) if other.state not in _ENDED]
-        brought: dict[tuple[int, int], Tunnel] = {}
-        for other in sharing:
-            for key in covered_episodes(other.release_name or "") if other.chosen_at is not None else ():
-                held = brought.get(key)
-                if held is None or (held.chosen_at or 0) < (other.chosen_at or 0):
-                    brought[key] = other
-        return {key: other for key, other in brought.items() if other.id != tunnel.id}
+            return {}, own
+        open_here = self.filings.on_staging_path(tunnel.staging_path)
+        sharing = {other.id: other for other in open_here if other.state not in _ENDED} | {tunnel.id: tunnel}
+        brought: dict[tuple[int, int], EpisodeOwner] = {}
+        candidates = [own]
+        for other in sharing.values():
+            if other.chosen_at is None:
+                continue
+            covered = covered_episodes(other.release_name or "")
+            if not covered and other is not tunnel:
+                candidates.append(EpisodeOwner(other, other.chosen_at))
+            for key in covered:
+                if key not in brought or brought[key].chosen_at < other.chosen_at:
+                    brought[key] = EpisodeOwner(other, other.chosen_at)
+        return brought, min(candidates, key=lambda candidate: candidate.chosen_at)
 
     def _record_filed_soft(
         self, tunnel: Tunnel, precedence: ReleasePrecedence, media_type: str, result: object
@@ -933,11 +946,12 @@ class EngineKernels:
             units = [FilingUnit(precedence.media_key, season, episode) for season, episode in result.episodes_filed]
         filed_at = int(time.time())
         for unit in units:
-            # An episode another tunnel's release brought is recorded with that release (the folder is shared).
-            owner = precedence.owner_of(unit.season, unit.episode) or tunnel
-            chosen_at = precedence.chosen_at if owner.chosen_at is None else owner.chosen_at
-            release_name = owner.release_name or result.source.name
-            self.filings.record_filed(FiledRelease(unit, owner.id, owner.info_hash, release_name, chosen_at, filed_at))
+            # An episode another tunnel's release owns is recorded with that release (the folder is shared).
+            owner = precedence.owner_of(unit.season, unit.episode) or EpisodeOwner(tunnel, precedence.chosen_at)
+            release_name = owner.tunnel.release_name or result.source.name
+            self.filings.record_filed(
+                FiledRelease(unit, owner.tunnel.id, owner.tunnel.info_hash, release_name, owner.chosen_at, filed_at)
+            )
         _learn_carried(tunnel, media_type, result)
         log.info("tunnel.filed_recorded", tunnel_id=tunnel.id, units=len(units), kept_newer=list(result.kept_newer))
 

@@ -25,6 +25,7 @@ __all__ = [
     "BlockDetails",
     "BlockReason",
     "ClosureReason",
+    "EpisodeOwner",
     "FiledRelease",
     "FiledReleases",
     "FilingPrecedence",
@@ -816,6 +817,19 @@ class FilingPrecedence:
 
 
 @dataclass(frozen=True, slots=True)
+class EpisodeOwner:
+    """The tunnel whose release an episode of a shared show folder is judged and recorded with.
+
+    Attributes:
+        tunnel: The tunnel.
+        chosen_at: Its release's choice date.
+    """
+
+    tunnel: Tunnel
+    chosen_at: int
+
+
+@dataclass(frozen=True, slots=True)
 class ReleasePrecedence:
     """The last chosen wins, for one incoming release: the dispatch asks it per unit it would file.
 
@@ -825,29 +839,33 @@ class ReleasePrecedence:
         chosen_at: The incoming release's choice date.
         on_filed: Records what the dispatch filed, called under the disk's lock (the tunnel
             kernel's); ``None`` records nothing.
-        brought: The episodes of a show folder two tunnels share that another tunnel's release
-            brought, each with that tunnel: the dispatch of the folder judges and records them
-            under that release, not under the one that happens to file the whole folder. An
-            episode absent from it is this release's.
+        brought: The episodes of a show folder several tunnels share that a release name covers, each
+            with the tunnel that owns it: the dispatch of the folder judges and records them under that
+            release, not under the one that happens to file the whole folder.
+        otherwise: Who owns an episode no release name covers: the oldest of the filing tunnel and the
+            tunnels whose name covers no episode, so that episode never replaces a newer copy in
+            place. ``None`` for a film.
     """
 
     precedence: FilingPrecedence
     media_key: str
     chosen_at: int
     on_filed: Callable[[object], None] | None = None
-    brought: Mapping[tuple[int, int], Tunnel] = field(default_factory=dict)
+    brought: Mapping[tuple[int, int], EpisodeOwner] = field(default_factory=dict)
+    otherwise: EpisodeOwner | None = None
 
-    def owner_of(self, season: int | None, episode: int | None) -> Tunnel | None:
-        """Name the other tunnel whose release brought an episode of a shared folder.
+    def owner_of(self, season: int | None, episode: int | None) -> EpisodeOwner | None:
+        """Name the tunnel whose release owns an episode of a shared folder.
 
         Args:
             season: The episode's season; ``None`` for a film.
             episode: The episode; ``None`` for a film.
 
         Returns:
-            That tunnel; ``None`` when the episode is this release's own.
+            The owner and the choice date the episode is judged with; ``None`` for a film, which
+            is the filing tunnel's own.
         """
-        return None if season is None or episode is None else self.brought.get((season, episode))
+        return None if season is None or episode is None else self.brought.get((season, episode), self.otherwise)
 
     def held_by(self, season: int | None, episode: int | None) -> str | None:
         """Name the release a later choice holds a unit with.
@@ -861,7 +879,7 @@ class ReleasePrecedence:
             release files over it, or nothing is recorded (« older than anything »).
         """
         owner = self.owner_of(season, episode)
-        chosen_at = self.chosen_at if owner is None or owner.chosen_at is None else owner.chosen_at
+        chosen_at = self.chosen_at if owner is None else owner.chosen_at
         in_place = self.precedence.newer_in_place(FilingUnit(self.media_key, season, episode), chosen_at)
         return None if in_place is None else in_place.release_name
 
