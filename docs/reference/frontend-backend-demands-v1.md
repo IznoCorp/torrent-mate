@@ -26,8 +26,8 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | | |
 | --- | ---: |
 | operations the interface requires | 113 |
-| operations v1 serves | 73 |
-| required and not served | 40 |
+| operations v1 serves | 79 |
+| required and not served | 34 |
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
@@ -50,7 +50,6 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `GET /api/v1/config/schema` | `readSettings` | Every setting, by topic |
 | `GET /api/v1/config/secrets` | `readSecrets` | Which secrets are defined — never their values |
 | `GET /api/v1/config/status` | `readConfigurationStatus` | Whether a restart is owed |
-| `GET /api/v1/decisions/` | `readDecisions` | The decisions awaiting arbitration, and those already settled |
 | `GET /api/v1/maintenance/actions` | `readMaintenanceActions` | The maintenance actions, and how risky each is |
 | `GET /api/v1/maintenance/destructive-log` | `readDeletionJournal` | What has been deleted, and when |
 | `GET /api/v1/maintenance/disks` | `readDisks` | The disks, and how full each is |
@@ -66,11 +65,6 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `GET /api/v1/system/services` | `readServices` | The services, and whether each answers |
 | `GET /api/v1/trackers` | `readTrackers` | Every configured tracker, its ratio, volumes, trend, alert threshold and health |
 | `POST /api/v1/config/restart-web` | `restartWeb` | Restart the web process so a change takes |
-| `POST /api/v1/decisions/{decisionId}/dismiss` | `dismissDecision` | Leave the folder as it is |
-| `POST /api/v1/decisions/{decisionId}/reopen` | `reopenDecision` | Re-open a settled decision for arbitration, with the candidates a provider search finds |
-| `POST /api/v1/decisions/{decisionId}/resolve` | `resolveDecision` | Choose a candidate and re-scrape |
-| `POST /api/v1/decisions/{decisionId}/search` | `searchForDecision` | Search the providers by hand for one decision |
-| `POST /api/v1/decisions/{decisionId}/unresolve` | `unresolveDecision` | Undo a resolve: the decision waits again, with the candidates it offered |
 | `POST /api/v1/maintenance/actions/{actionId}/run` | `runMaintenanceAction` | Run one maintenance action |
 | `POST /api/v1/notifications/devices` | `registerPushDevice` | Register this device's push token for the signed-in account (K5) |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/search` | `searchCrossSeed` | Search a cross-seed for one torrent, on one tracker or on every eligible one |

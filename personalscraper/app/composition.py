@@ -569,6 +569,7 @@ def _build_tunnel_services(
     """
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
+    from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.decisions import DecisionService  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
@@ -644,6 +645,9 @@ def _build_tunnel_services(
             tunnels=tunnels,
             search=search,
             staging_root=config.paths.staging_dir,
+        ),
+        decision_media=lambda: DecisionMedia(
+            app_store.tunnels, StagingTree(config), staging_root=config.paths.staging_dir
         ),
     )
 

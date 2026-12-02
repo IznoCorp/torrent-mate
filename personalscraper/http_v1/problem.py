@@ -106,6 +106,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.JOURNEY_RUNNING: "This journey is running: it is abandoned once it stops.",
     RefusalCode.JOURNEY_NOT_FILED: "This journey's medium is not filed: its staged folder is discarded instead.",
     RefusalCode.JOURNEY_NOTHING_TO_CONFIRM: "Plex shows no item for this folder: there is no match to confirm.",
+    RefusalCode.TUNNEL_MEDIUM_FILED: "The tunnel's medium is filed: it left the staging.",
     RefusalCode.DECISION_NOT_FOUND: "No decision answers this id.",
     RefusalCode.DECISION_NOT_PENDING: "This decision is already settled.",
     RefusalCode.DECISION_NOT_SETTLED: "This decision is not settled so: no operator resolved it, or it still waits.",

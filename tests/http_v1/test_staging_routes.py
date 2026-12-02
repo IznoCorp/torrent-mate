@@ -27,7 +27,15 @@ from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.model import RunKind, TunnelAction, TunnelJob
 from personalscraper.app.tunnels import facts as facts_module
 from personalscraper.app.tunnels import staging as staging_module
-from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    ClosureReason,
+    MediumFiled,
+    Rung,
+    Tunnel,
+    TunnelId,
+    TunnelState,
+)
 from personalscraper.app.tunnels.read_model import media_id_for
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError
@@ -471,6 +479,36 @@ class TestContinue:
         response = v1_client(rights=_CONTROL).post(f"/staging/media/{media_id}/continue")
 
         assert _problem(response) == (409, "staging.not_in_tunnel")
+
+    def test_a_move_refused_on_a_filed_medium_is_its_own_refusal_never_the_lock(
+        self, v1_client: Callable[..., TestClient], test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Row 119: a tunnel move refused ``MediumFiled`` is 409 ``tunnel.medium_filed``, never ``library.locked``.
+
+        ``MediumFiled`` is an ``IllegalMove`` that is not a lock: the medium left the staging, no worker
+        holds it. It is matched before the generic ``IllegalMove`` arm.
+        """
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        _tunnel_on(client, folder, TunnelState.BLOCKED)
+
+        def filed(*args: Any, **kwargs: Any) -> None:
+            """Refuse the move: the tunnel filed its medium.
+
+            Args:
+                *args: The move's arguments.
+                **kwargs: Its keywords.
+
+            Raises:
+                MediumFiled: Always.
+            """
+            raise MediumFiled("its medium is filed")
+
+        monkeypatch.setattr(_services(client).tunnels.tunnels, "resume", filed)
+
+        response = client.post(f"/staging/media/{media_id}/continue")
+
+        assert _problem(response) == (409, "tunnel.medium_filed")
 
     def test_continue_of_an_unknown_id_is_not_found(self, v1_client: Callable[..., TestClient]) -> None:
         """No staged folder has the id: 404 ``media.not_found``."""

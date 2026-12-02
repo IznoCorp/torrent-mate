@@ -28,7 +28,7 @@ from personalscraper.app.errors import (
     RefusalCode,
 )
 from personalscraper.app.services import AppServices
-from personalscraper.app.tunnels.model import IllegalMove
+from personalscraper.app.tunnels.model import IllegalMove, MediumFiled
 from personalscraper.app.tunnels.staging import (
     InTunnel,
     KindRequired,
@@ -73,7 +73,8 @@ MediaIdParam = Annotated[str, Path(alias="mediaId", description="the staged item
 
 
 #: Each domain refusal of the staged verbs, in the order they are matched (a subclass before its base),
-#: and the refusal answering it: ``NotEnqueueable`` is a ``StagedMediumNotFound``, ``InTunnel`` an ``IllegalMove``.
+#: and the refusal answering it: ``NotEnqueueable`` is a ``StagedMediumNotFound``; ``InTunnel`` and ``MediumFiled`` are
+#: ``IllegalMove`` that are not a lock (row 119).
 _REFUSALS: Final[tuple[tuple[type[Exception], Callable[[], AppRefusal]], ...]] = (
     (
         NotEnqueueable,
@@ -96,6 +97,10 @@ _REFUSALS: Final[tuple[tuple[type[Exception], Callable[[], AppRefusal]], ...]] =
         lambda: AppConflict(
             "A tunnel that does not run carries the staged medium.", code=RefusalCode.STAGING_IN_TUNNEL
         ),
+    ),
+    (
+        MediumFiled,
+        lambda: AppConflict("The tunnel's medium is filed: it left the staging.", code=RefusalCode.TUNNEL_MEDIUM_FILED),
     ),
     (
         IllegalMove,
@@ -141,7 +146,8 @@ def _answered() -> Iterator[None]:
         AppNotFound: ``media.not_found``, no staged folder has the ``mediaId``.
         AppConflict: ``staging.not_enqueueable``, ``staging.not_in_tunnel``,
             ``staging.not_reclassified``, ``staging.place_taken``, ``staging.in_tunnel`` under a
-            tunnel that does not run, or ``library.locked`` while the tunnel carrying the folder runs.
+            tunnel that does not run, ``tunnel.medium_filed`` for a move a tunnel refuses because its
+            medium is filed, or ``library.locked`` while the tunnel carrying the folder runs.
         AppBadRequest: ``request.invalid`` naming ``destination`` or ``mediaKind``.
         AppForbidden: ``instance.forbidden_write``, a sandbox path outside its roots.
         AppUnavailable: ``library.unavailable``, the library or its deletion journal does not answer.

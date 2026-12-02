@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from personalscraper.app.acquisition.suggestions import Suggestions
     from personalscraper.app.acquisition.triggers import AcquisitionRuns
     from personalscraper.app.composition import LazyProviders
+    from personalscraper.app.decisions.staged_medium import DecisionMedia
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
     from personalscraper.app.library.reads import LibraryReads
@@ -89,6 +90,8 @@ class TunnelServices:
         levers: The pipeline's state and its global levers over every lane: pause, resume, kill and the
             automatic trigger.
         decisions: The decisions on the tunnel path: read, resolve, unresolve, reopen, dismiss and search.
+        decision_media: Builds the read of the staged medium each decision's folder is, as its staging card
+            names it, for one call (the store is opened by the read, never at the build).
     """
 
     tunnels: TunnelService
@@ -96,6 +99,7 @@ class TunnelServices:
     cards: Callable[[], CardReads]
     levers: PipelineLevers
     decisions: DecisionService
+    decision_media: Callable[[], DecisionMedia]
 
 
 @dataclass(frozen=True)

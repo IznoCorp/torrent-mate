@@ -9312,7 +9312,11 @@
             "type": "string"
           },
           "year": {
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the year the provider names; null where it names none"
           },
           "provider": {
             "type": "string"
@@ -12461,6 +12465,7 @@
           "journey.running",
           "journey.not_filed",
           "journey.nothing_to_confirm",
+          "tunnel.medium_filed",
           "decision.not_found",
           "decision.not_pending",
           "decision.not_settled",

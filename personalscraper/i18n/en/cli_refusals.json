@@ -116,6 +116,9 @@
     "not_filed": "This journey's medium is not filed: its staged folder is discarded instead.",
     "nothing_to_confirm": "Plex shows no item for this folder: there is no match to confirm."
   },
+  "tunnel": {
+    "medium_filed": "The tunnel's medium is filed: it left the staging."
+  },
   "decision": {
     "not_found": "No decision answers this id.",
     "not_pending": "This decision is already settled.",

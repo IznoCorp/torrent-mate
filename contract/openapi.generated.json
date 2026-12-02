@@ -505,6 +505,174 @@
         "title": "CreateRoleBody",
         "type": "object"
       },
+      "DecisionCandidateModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``DecisionCandidate``: one medium a decision offers, or a search found.\n\nAttributes:\n    title: Its title.\n    year: Its year; ``None`` where the provider names none.\n    provider: ``tmdb`` or ``tvdb``.\n    id: The provider's id.\n    score: The match score.\n    without_poster: True where the provider has no poster.\n    overview: Its overview, where the provider gives one.\n    poster: Its own poster's address, or ``None``.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "overview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overview"
+          },
+          "poster": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "withoutPoster": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withoutposter"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "title",
+          "year",
+          "provider",
+          "id",
+          "score",
+          "poster"
+        ],
+        "title": "DecisionCandidateModel",
+        "type": "object"
+      },
+      "DecisionChoiceModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``DecisionChoice``: the identity a decision was settled with, or kept.\n\nAttributes:\n    title: The chosen medium's title.\n    provider: ``tmdb`` or ``tvdb``.\n    id: The provider's id.\n    via: ``pick`` or ``search_override``.\n    poster: The chosen medium's poster, or ``None``.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "poster": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "via": {
+            "enum": [
+              "pick",
+              "search_override"
+            ],
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "provider",
+          "id",
+          "via",
+          "poster"
+        ],
+        "title": "DecisionChoiceModel",
+        "type": "object"
+      },
+      "DecisionStateModel": {
+        "additionalProperties": false,
+        "description": "``resolveDecision``'s and ``dismissDecision``'s answer: the decision's new state.\n\nAttributes:\n    state: ``resolved`` or ``dismissed``.",
+        "properties": {
+          "state": {
+            "enum": [
+              "resolved",
+              "dismissed",
+              "superseded"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "DecisionStateModel",
+        "type": "object"
+      },
+      "DecisionsModel": {
+        "additionalProperties": false,
+        "description": "``readDecisions``' answer: both lists.\n\nAttributes:\n    pending: The decisions awaiting arbitration, oldest first.\n    settled: The decisions settled, latest first.",
+        "properties": {
+          "pending": {
+            "items": {
+              "$ref": "#/components/schemas/PendingDecisionModel"
+            },
+            "title": "Pending",
+            "type": "array"
+          },
+          "settled": {
+            "items": {
+              "$ref": "#/components/schemas/SettledDecisionModel"
+            },
+            "title": "Settled",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pending",
+          "settled"
+        ],
+        "title": "DecisionsModel",
+        "type": "object"
+      },
       "DeleteLibraryItemsBody": {
         "additionalProperties": false,
         "description": "``deleteLibraryItems``'s request: the media to delete, by provider identity.\n\nAttributes:\n    media: The media, one at least.",
@@ -2301,6 +2469,86 @@
         "title": "PasswordSet",
         "type": "object"
       },
+      "PendingDecisionModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``PendingDecision``: a decision awaiting arbitration.\n\nAttributes:\n    folder: The staging folder it settles.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    at: When it was filed, epoch seconds.\n    candidates: What it offers.\n    year: The year, where the folder names one.\n    kept: A re-opened decision's earlier choice; left out on one never settled.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionCandidateModel"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "kept": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionChoiceModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mediaId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mediaid"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "folder",
+          "mediaId",
+          "kind",
+          "title",
+          "reason",
+          "at",
+          "candidates"
+        ],
+        "title": "PendingDecisionModel",
+        "type": "object"
+      },
       "Pipeline": {
         "additionalProperties": false,
         "description": "``readPipeline``'s answer (the contract's ``Pipeline``).\n\nAttributes:\n    steps: The nine engine steps.\n    last: The newest settled run; ``None`` before any.\n    watcher_enabled: Whether the automatic trigger is on.\n    watcher_down: Whether it is on while no supervisor holds a live lease.\n    state: What the pipeline does right now, over every lane.",
@@ -3399,6 +3647,7 @@
           "journey.running",
           "journey.not_filed",
           "journey.nothing_to_confirm",
+          "tunnel.medium_filed",
           "decision.not_found",
           "decision.not_pending",
           "decision.not_settled",
@@ -3481,6 +3730,31 @@
           "episode"
         ],
         "title": "ReleaseModel",
+        "type": "object"
+      },
+      "ReopenedModel": {
+        "additionalProperties": false,
+        "description": "``reopenDecision``'s answer: the decision pending again.\n\nAttributes:\n    decision_id: The decision.\n    folder: The folder the candidates screen is addressed by.\n    candidates_count: How many candidates it offers.",
+        "properties": {
+          "candidatesCount": {
+            "title": "Candidatescount",
+            "type": "integer"
+          },
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decisionId",
+          "folder",
+          "candidatesCount"
+        ],
+        "title": "ReopenedModel",
         "type": "object"
       },
       "RequesterModel": {
@@ -3576,6 +3850,26 @@
           "password"
         ],
         "title": "ResetAccountPasswordBody",
+        "type": "object"
+      },
+      "ResolveAsk": {
+        "additionalProperties": false,
+        "description": "``resolveDecision``'s ask.\n\nAttributes:\n    provider: ``tmdb`` or ``tvdb``.\n    provider_id: The provider's id of the chosen medium.",
+        "properties": {
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "providerId": {
+            "title": "Providerid",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider",
+          "providerId"
+        ],
+        "title": "ResolveAsk",
         "type": "object"
       },
       "Right": {
@@ -3736,6 +4030,21 @@
           "uid"
         ],
         "title": "RunAnswer",
+        "type": "object"
+      },
+      "SearchAsk": {
+        "additionalProperties": false,
+        "description": "``searchForDecision``'s ask.\n\nAttributes:\n    query: The title searched.",
+        "properties": {
+          "query": {
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "SearchAsk",
         "type": "object"
       },
       "SearchQueued": {
@@ -4122,6 +4431,110 @@
           "profile"
         ],
         "title": "SetQualityBody",
+        "type": "object"
+      },
+      "SettledDecisionModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SettledDecision``: a decision already settled.\n\nAttributes:\n    id: The decision, as the verbs address it.\n    folder: The folder it settled.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    state: ``resolved``, ``dismissed`` or ``superseded``.\n    at: When it was settled, epoch seconds.\n    year: The year, where the folder names one.\n    choice: The identity it was resolved with; left out when dismissed or superseded.\n    candidates: What it offered.\n    settled_by: ``operator`` or ``engine``.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionCandidateModel"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "choice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionChoiceModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mediaId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mediaid"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "settledBy": {
+            "enum": [
+              "operator",
+              "engine"
+            ],
+            "title": "Settledby",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "resolved",
+              "dismissed",
+              "superseded"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id",
+          "folder",
+          "mediaId",
+          "kind",
+          "title",
+          "reason",
+          "state",
+          "at",
+          "candidates",
+          "settledBy"
+        ],
+        "title": "SettledDecisionModel",
         "type": "object"
       },
       "SignInBody": {
@@ -9400,6 +9813,684 @@
           }
         },
         "summary": "Revoke Own Session"
+      }
+    },
+    "/decisions/": {
+      "get": {
+        "description": "The decisions awaiting arbitration and those settled, each naming its folder's staged medium.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``pending`` and ``settled``.",
+        "operationId": "readDecisions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionsModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Decisions"
+      }
+    },
+    "/decisions/{decisionId}/dismiss": {
+      "post": {
+        "description": "Leave the folder as it is: the pending decision dismissed, nothing re-scraped.\n\nArgs:\n    decision_id: The decision.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The decision's new state, ``dismissed``.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``decisionId``.",
+        "operationId": "dismissDecision",
+        "parameters": [
+          {
+            "description": "the decision",
+            "in": "path",
+            "name": "decisionId",
+            "required": true,
+            "schema": {
+              "description": "the decision",
+              "title": "Decisionid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionStateModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Dismiss Decision"
+      }
+    },
+    "/decisions/{decisionId}/reopen": {
+      "post": {
+        "description": "\u00ab Corriger \u00bb: a settled decision pending again, with fresh candidates, its choice kept (O-11 A).\n\nArgs:\n    decision_id: The settled decision.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The decision pending again, the folder it settles now and how many candidates it offers.",
+        "operationId": "reopenDecision",
+        "parameters": [
+          {
+            "description": "the settled decision",
+            "in": "path",
+            "name": "decisionId",
+            "required": true,
+            "schema": {
+              "description": "the settled decision",
+              "title": "Decisionid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReopenedModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Reopen Decision"
+      }
+    },
+    "/decisions/{decisionId}/resolve": {
+      "post": {
+        "description": "Resolve a pending decision with the candidate chosen: its folder's tunnel resumes from its scrape.\n\nArgs:\n    decision_id: The decision.\n    ask: The provider and its id of the chosen medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The decision's new state, ``resolved``.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``decisionId``.",
+        "operationId": "resolveDecision",
+        "parameters": [
+          {
+            "description": "the decision",
+            "in": "path",
+            "name": "decisionId",
+            "required": true,
+            "schema": {
+              "description": "the decision",
+              "title": "Decisionid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionStateModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Resolve Decision"
+      }
+    },
+    "/decisions/{decisionId}/search": {
+      "post": {
+        "description": "Search the providers by hand for one decision.\n\nArgs:\n    decision_id: The decision.\n    ask: The title searched.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The candidates found, scored.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``decisionId``.",
+        "operationId": "searchForDecision",
+        "parameters": [
+          {
+            "description": "the decision",
+            "in": "path",
+            "name": "decisionId",
+            "required": true,
+            "schema": {
+              "description": "the decision",
+              "title": "Decisionid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DecisionCandidateModel"
+                  },
+                  "title": "Response Searchfordecision",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Search For Decision"
+      }
+    },
+    "/decisions/{decisionId}/unresolve": {
+      "post": {
+        "description": "Undo a resolve (O-14 A): the decision waits again, its tunnel back at ``identity_pending``.\n\nArgs:\n    decision_id: The settled decision.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``decisionId``.",
+        "operationId": "unresolveDecision",
+        "parameters": [
+          {
+            "description": "the settled decision, as `SettledDecision.id` names it",
+            "in": "path",
+            "name": "decisionId",
+            "required": true,
+            "schema": {
+              "description": "the settled decision, as `SettledDecision.id` names it",
+              "title": "Decisionid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Unresolve Decision"
       }
     },
     "/library/categories": {

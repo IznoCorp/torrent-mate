@@ -116,6 +116,9 @@
     "not_filed": "Ce média n'est pas rangé dans la bibliothèque : c'est son dossier du staging qui s'écarte.",
     "nothing_to_confirm": "Plex ne montre aucun élément pour le dossier de ce parcours : il n'y a pas de match à confirmer."
   },
+  "tunnel": {
+    "medium_filed": "Le média de ce tunnel est rangé : il a quitté le staging."
+  },
   "decision": {
     "not_found": "Aucune décision ne porte cet identifiant.",
     "not_pending": "Cette décision est déjà réglée.",
