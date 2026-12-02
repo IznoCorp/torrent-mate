@@ -180,6 +180,19 @@ export async function servedCard(
 }
 
 /**
+ * One read, answered from the cache the boot made, outside React.
+ *
+ * @param query The read, as a query definition.
+ * @returns Its answer, or undefined before the cache is installed.
+ */
+export async function heldRead<Result>(query: {
+  queryKey: readonly unknown[];
+  queryFn: () => Promise<Result>;
+}): Promise<Result | undefined> {
+  return heldClient === null ? undefined : heldClient.ensureQueryData(query);
+}
+
+/**
  * The journey's key an acquisition's card serves — what `readJourney` and the journey verbs are
  * addressed by (K4b-G1).
  *
