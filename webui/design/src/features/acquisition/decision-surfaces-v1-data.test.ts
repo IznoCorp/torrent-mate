@@ -179,13 +179,24 @@ describe("« Résoudre » on a decision whose folder is the server's staging pat
 });
 
 describe("« Réglées récemment »", () => {
-  it("names each decision by its medium's title and never draws the staging path", () => {
+  it("names each decision by its folder's name in the mono face, never by the path that holds it", () => {
     held.settled = [settledDecision("/Volumes/Staging/001-MOVIES/Pluto (2024)", "Pluto")];
-    const text = screenText();
-    expect(text).toContain(i18next.t("screens.resolution.settledHeading"));
-    expect(text).not.toContain("/Volumes");
-    expect(text).not.toContain("001-MOVIES");
-    expect(text.split(i18next.t("screens.resolution.settledHeading"))[1]).toContain("Pluto");
+    const markup = renderToStaticMarkup(createElement(ResolutionScreen));
+    const settled = markup.split(i18next.t("screens.resolution.settledHeading"))[1];
+    // The folder is drawn in `<code>`, as the validated drawing has it, and its text has no separator.
+    const [, drawn] = /<code>([^<]*)<\/code>/.exec(settled) ?? [];
+    expect(drawn).toBe("Pluto (2024)");
+    expect(settled).not.toContain("/Volumes");
+    expect(settled).not.toContain("001-MOVIES");
+    expect(settled).not.toMatch(/<code>[^<]*\//);
+  });
+
+  it("leaves a folder the maquette already names by a bare name as it is", () => {
+    held.settled = [settledDecision("The Bombing of Pan Am 103", "The Bombing of Pan Am S01E03")];
+    const settled = renderToStaticMarkup(createElement(ResolutionScreen)).split(
+      i18next.t("screens.resolution.settledHeading"),
+    )[1];
+    expect(settled).toContain("<code>The Bombing of Pan Am 103</code>");
   });
 });
 
