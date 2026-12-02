@@ -582,6 +582,13 @@ class TestDisabledByFailure:
 
         assert sorted(registry._trackers) == ["c411", "tr4ker"]
 
+    def test_the_health_reaches_the_registry(self) -> None:
+        """``health`` is handed to the registry it builds too, so it asks it again at every search."""
+        health = MagicMock(return_value=False)
+
+        assert self._build(health=health)._health is health
+        assert self._build()._health is None
+
     def test_the_outcome_callback_reaches_the_registry(self) -> None:
         """``on_outcome`` is handed to the registry it builds (``None`` by default)."""
         callback = MagicMock()
