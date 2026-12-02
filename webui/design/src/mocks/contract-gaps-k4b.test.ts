@@ -93,23 +93,35 @@ describe("journeys are addressed by the opaque key their card serves (K4b-G1)", 
     expect(untunnelled.length).toBeGreaterThan(0);
   });
 
-  // NULL ON A DIRECT ADD (contract `QueueCard.acquisitionId`, review of torrent-mate#963 r2 item 1):
-  // a folder dropped in the staging area by hand was asked for by no acquisition.
-  it("serves an acquisitionId on every card but the dropped-by-hand ones, null on those", () => {
+  // NULL FOR AN ARRIVAL NO ACQUISITION ASKED FOR (contract `QueueCard.acquisitionId`, review of
+  // torrent-mate#963 r3 finding 1): a folder dropped in the staging area by hand, and a torrent added
+  // directly in the download client (`requester.via` « qbittorrent ») — the server's card has no
+  // wanted row for either. The queue's arrivals say which is which; the staging serves one medium the
+  // same answer the queue does.
+  it("serves a null acquisitionId on a direct add and on a folder dropped by hand, a string on the others", () => {
     const byHand: string[] = [];
+    const direct: string[] = [];
     for (const world of WORLDS) {
-      for (const card of everyCard(world)) {
-        if (card.droppedByHand === true) {
-          byHand.push(card.title);
+      const queue = call("GET", "/acquisition/to-handle", world).payload;
+      const answered = new Map<string, unknown>();
+      for (const card of QUEUE_BUCKETS.flatMap((bucket) => queue[bucket] as Card[])) {
+        if (card.droppedByHand === true || card.requester?.via === "qbittorrent") {
+          (card.droppedByHand === true ? byHand : direct).push(card.title);
           expect(card.acquisitionId, card.title).toBeNull();
-          continue;
+        } else {
+          expect(typeof card.acquisitionId, card.title).toBe("string");
+          expect(card.acquisitionId).not.toBe(card.title);
+          expect(card.acquisitionId).not.toBe(acquisitionKey(card as never));
         }
-        expect(typeof card.acquisitionId, card.title).toBe("string");
-        expect(card.acquisitionId).not.toBe(card.title);
-        expect(card.acquisitionId).not.toBe(acquisitionKey(card as never));
+        answered.set(card.title, card.acquisitionId);
+      }
+      const staging = call("GET", "/staging/media", world).payload;
+      for (const card of STAGING_BUCKETS.flatMap((bucket) => staging[bucket] as Card[])) {
+        if (answered.has(card.title)) expect(card.acquisitionId, card.title).toBe(answered.get(card.title));
       }
     }
     expect(byHand.length).toBeGreaterThan(0);
+    expect(direct.length).toBeGreaterThan(0);
   });
 
   it("answers a card's own ladder when its journey is asked by that key", () => {

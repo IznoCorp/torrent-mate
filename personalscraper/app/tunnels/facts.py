@@ -10,8 +10,8 @@ journeys after it):
 - :class:`SharedTorrentClient` — the download client (``DownloadFacts`` and the verbs'
   ``TorrentHolder``), borrowed from the process's one session at each call;
 - :class:`ProvenanceGrabDates` — the arrivals' grab dates (``GrabDates``), read from
-  ``acquire.db``'s ``staging_provenance``, and the staged verbs' repointing and closing of those
-  records (``GrabRecords``).
+  ``acquire.db``'s ``staging_provenance``, the acquisition a torrent was grabbed for
+  (``GrabLinks``), and the staged verbs' repointing and closing of those records (``GrabRecords``).
 
 The staging's folders are :class:`~personalscraper.app.tunnels.arrivals.StagingTree`'s.
 """
@@ -27,6 +27,7 @@ from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.torrent_session import shared_torrent_client
+from personalscraper.app.tunnels.arrivals import GrabbedFor
 from personalscraper.app.tunnels.model import TunnelKind
 from personalscraper.app.tunnels.read_model import Acquisition, CardRequester, Download, RequesterVia
 from personalscraper.core import ApiError
@@ -152,7 +153,7 @@ class AcquireFacts:
 
 
 class ProvenanceGrabDates:
-    """When the engine grabbed a release, as ``staging_provenance`` tracks it (a ``GrabDates``).
+    """When the engine grabbed a release (a ``GrabDates``), and for which acquisition (a ``GrabLinks``).
 
     Only a grab the engine made has a record, keyed by its torrent's hash; a direct add has none.
     The reads are the provenance store's own, which answers a miss when it cannot read. A folder
@@ -211,6 +212,33 @@ class ProvenanceGrabDates:
         with closing(self._open_store()) as store:
             row = store.provenance.by_hash(info_hash)
         return None if row is None else row.grabbed_at
+
+    def acquisition_of(self, info_hash: str) -> GrabbedFor | None:
+        """Read the acquisition still waiting on a torrent it grabbed (row 100).
+
+        The wanted row holds the grabbed hash until its medium is found in the library; one closed
+        meanwhile names no acquisition still asking for it.
+
+        Args:
+            info_hash: The torrent's hash, in whatever case the client spells it.
+
+        Returns:
+            The open wanted row holding that hash, the oldest of several; ``None`` for a direct add.
+        """
+        wanted = info_hash.lower()
+        with closing(self._open_store()) as store:
+            listings = (store.wanted.list_searching, store.wanted.list_available, store.wanted.list_grabbed)
+            holding = [
+                item
+                for listing in listings
+                for item in listing()
+                if item.id is not None and (item.grabbed_hash or "").lower() == wanted
+            ]
+        if not holding:
+            return None
+        first = min(holding, key=lambda item: item.id or 0)
+        assert first.id is not None  # filtered above
+        return GrabbedFor(wanted_id=first.id, followed_id=first.followed_id)
 
     def of_folder(self, folder: str) -> int | None:
         """Read when the releases still tracked in a staged folder were grabbed.

@@ -8,7 +8,7 @@ import SEARCH_RESULTS from "../seeds/search-results.json";
 import SUGGESTIONS from "../seeds/suggestions.json";
 import { DELETE, GET, PATCH, POST, field, route, text } from "./shared";
 import { launchDetection } from "./pipeline";
-import { arrivalsOf, originOf } from "./staging";
+import { arrivalsOf, directAdd, originOf } from "./staging";
 import { isVerifiedInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, withCause, type Position } from "./ladder";
 import { NO_JOURNEY, closedAcquisition, keyOfJourney, onTheWire, type HeldCard } from "../held-card";
 import { closedLadderOf } from "./posed-closure";
@@ -507,10 +507,10 @@ export function acquisitionRoutes(): MockRoute[] {
         .filter((card) => !arrivals.some((arrival) => sameItem(arrival, card)));
       // ON THE WIRE, each card carries its journey's key and its facts, never the seed's copy (K4b-G1, G2).
       return {
-        takeable: withRequesters(onTheLadder(state.takeable, TAKEABLE_AT)).map(onTheWire),
-        blocked: withRequesters(onTheLadder(state.blocked)).map(onTheWire),
-        inFlight: withRequesters(onTheLadder(inFlight)).map(onTheWire),
-        arrivals: withRequesters(arrivals).map(onTheWire),
+        takeable: withRequesters(onTheLadder(state.takeable, TAKEABLE_AT)).map((card) => onTheWire(card)),
+        blocked: withRequesters(onTheLadder(state.blocked)).map((card) => onTheWire(card)),
+        inFlight: withRequesters(onTheLadder(inFlight)).map((card) => onTheWire(card)),
+        arrivals: withRequesters(arrivals).map((card) => onTheWire(card, directAdd(card))),
       };
     }),
     // THE STAGES THE VERBS MOVE, not the seed itself. This answered the

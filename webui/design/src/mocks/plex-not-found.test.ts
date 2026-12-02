@@ -59,7 +59,8 @@ describe("a folder Plex shows no item for", () => {
   });
 
   it("refuses a correction while Plex still shows no item", () => {
-    expect(ask("plex-match", { outcome: "correct", identity: { title: FOLDER } }).status).toBe(409);
+    const identity = { title: FOLDER, ids: todoCard().ids };
+    expect(ask("plex-match", { outcome: "correct", identity }).status).toBe(409);
     expect(todoCard().plexMatch).toEqual(NOT_FOUND);
   });
 

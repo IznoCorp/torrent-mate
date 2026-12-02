@@ -27,7 +27,7 @@ import { mockState } from "../state";
 import { accountName } from "../account";
 import { refused, type MockRoute } from "../router";
 import type { components } from "../../contract/types";
-import { NO_JOURNEY, keyOfJourney, type HeldCard } from "../held-card";
+import { NO_JOURNEY, closedAcquisition, keyOfJourney, type HeldCard } from "../held-card";
 import { seasonsAnswer } from "./media";
 import { recoverSeason } from "./season-recovery";
 
@@ -66,7 +66,19 @@ const DIGITS_FILL = "0";
 // A refused ask's status and its developer line, as the server answers them.
 const CONFLICT = 409;
 const SEASON_UNKNOWN = "The episode list of that show is not known yet.";
-const NOT_ABANDONABLE = "That journey has ended, or its medium is not filed.";
+const JOURNEY_ENDED = "That journey has ended.";
+const JOURNEY_RUNNING = "That journey is running.";
+const JOURNEY_NOT_FILED = "That journey's medium is not filed.";
+
+// AN ABANDONED JOURNEY IS HELD AGAINST THE STATE it was abandoned on: a reset forgets it with
+// everything else. Its card is gone, so only this says « ended » rather than « no such card ».
+const REFUSAL_LINES = {
+  "journey.ended": JOURNEY_ENDED,
+  "journey.running": JOURNEY_RUNNING,
+  "journey.not_filed": JOURNEY_NOT_FILED,
+} as const;
+
+const abandoned = new WeakMap<ReturnType<typeof mockState>, Set<string>>();
 
 // The seeds this module derives from, named at their shapes. A handler holds no
 // data literal: what it answers traces to one of these or to the request.
@@ -214,6 +226,19 @@ function closeFiledJourney(key: string): void {
   const state = mockState();
   for (const list of SETTLED_LISTS) state[list] = state[list].filter((card) => acquisitionKey(card) !== key);
   forgetLadder(key);
+  abandoned.set(state, (abandoned.get(state) ?? new Set<string>()).add(key));
+}
+
+/**
+ * Why a journey cannot be abandoned, in the server's order: ended, then running, then not filed.
+ *
+ * @param key The key its card served.
+ * @returns The refusal's code, or null when it can be abandoned.
+ */
+function abandonRefusal(key: string): "journey.ended" | "journey.running" | "journey.not_filed" | null {
+  if (closedAcquisition(key) !== null || abandoned.get(mockState())?.has(key) === true) return "journey.ended";
+  if (stagesOf(key).some((stage) => stage.state === RUNNING_NOW)) return "journey.running";
+  return waitsOnPlex(key) ? null : "journey.not_filed";
 }
 
 /** Every route the tunnel's verbs answer. */
@@ -304,8 +329,9 @@ export function acquisitionVerbRoutes(): MockRoute[] {
         const key = keyOfJourney(request.parameters.journeyId);
         if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
         // ONLY A FILED MEDIUM: one still in the staging is abandoned by its folder (`discardStagedMedia`).
-        // The layer reads « filed, not ended » off the Plex check still waiting.
-        if (!waitsOnPlex(key)) return refused(CONFLICT, NOT_ABANDONABLE);
+        // The layer reads « filed, not ended » off the Plex check still waiting; each refusal by its code.
+        const why = abandonRefusal(key);
+        if (why !== null) return refused(CONFLICT, REFUSAL_LINES[why], why);
         closeFiledJourney(key);
         return { ok: true };
       },

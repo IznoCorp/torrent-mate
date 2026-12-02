@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path, PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -95,6 +96,8 @@ __all__ = [
     "CompletedTorrents",
     "Footprint",
     "GrabDates",
+    "GrabLinks",
+    "GrabbedFor",
     "IngestRecord",
     "StagingTree",
     "TunnelLookup",
@@ -159,6 +162,49 @@ class GrabDates(Protocol):
             The oldest of their grab epochs; ``None`` when no grab is tracked in it.
         """
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class GrabbedFor:
+    """The acquisition an engine grab was made for (row 100).
+
+    Attributes:
+        wanted_id: Its wanted row.
+        followed_id: Its follow, if it has one.
+    """
+
+    wanted_id: int
+    followed_id: int | None
+
+
+class GrabLinks(Protocol):
+    """Which acquisition grabbed a torrent (``ProvenanceGrabDates``)."""
+
+    def acquisition_of(self, info_hash: str) -> GrabbedFor | None:
+        """Read the acquisition still waiting on a torrent it grabbed.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            The open wanted row holding that hash; ``None`` for a direct add.
+        """
+        ...
+
+
+class _NoLinks:
+    """No acquisition known for any torrent: every one is a direct add."""
+
+    def acquisition_of(self, info_hash: str) -> GrabbedFor | None:
+        """Read no acquisition.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            ``None``.
+        """
+        return None
 
 
 class TunnelLookup(Protocol):
@@ -344,6 +390,7 @@ class ArrivalWatch:
         quiet: Callable[[], bool],
         new_id: Callable[[], TunnelId] = _new_tunnel_id,
         footprint_of: Callable[[str], Footprint] = footprint,
+        links: GrabLinks | None = None,
     ) -> None:
         """Hold what a tick reads; nothing is read until the first.
 
@@ -362,6 +409,7 @@ class ArrivalWatch:
                 no ``pipeline.lock``, no scrape resolve); the folders are read only then.
             new_id: Makes a tunnel's id.
             footprint_of: Reads a staged folder's footprint, compared from one tick to the next.
+            links: Which acquisition grabbed a torrent; ``None`` knows none, every torrent a direct add.
         """
         self._tunnels = tunnels
         self._service = service
@@ -375,6 +423,7 @@ class ArrivalWatch:
         self._quiet = quiet
         self._new_id = new_id
         self._footprint_of = footprint_of
+        self._links: GrabLinks = links if links is not None else _NoLinks()
         # By mediaId, the footprint each folder in no tunnel had at the last tick it was read, and the
         # epoch of the tick that first read that footprint unchanged.
         self._footprints: dict[str, tuple[Footprint, float]] = {}
@@ -423,13 +472,15 @@ class ArrivalWatch:
                 and not any_scrape_resolve_active(scrape_locks_dir_for(data_dir))
             )
 
+        grabs = ProvenanceGrabDates(lambda: build_acquire_store(config.acquire))
         return cls(
             tunnels=store.tunnels,
             service=service,
             actor=actor,
             folders=StagingTree(config),
             ingested=lambda: IngestTracker(data_dir / "ingested_torrents.json"),
-            grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
+            grabs=grabs,
+            links=grabs,
             scope=config.torrent.active_scope(),
             settle_s=settle_of(config),
             staging_root=PurePosixPath(config.paths.staging_dir),
@@ -594,17 +645,21 @@ class ArrivalWatch:
 
         Returns:
             A queued tunnel on its hash; its choice date the grab's for an engine grab, the client's
-            add date for a direct add (DESIGN § 2.8).
+            add date for a direct add (DESIGN § 2.8); the acquisition that grabbed it and its follow,
+            none for a direct add (row 100: its card names that acquisition, never the owner's add).
         """
         at = int(now)
         chosen_at = self._grabs.of_torrent(torrent.hash)
         if chosen_at is None and torrent.added_on is not None:
             chosen_at = int(torrent.added_on.timestamp())
+        grabbed_for = self._links.acquisition_of(torrent.hash)
         return Tunnel(
             id=self._new_id(),
             created_at=at,
             updated_at=at,
             info_hash=torrent.hash,
+            wanted_id=grabbed_for.wanted_id if grabbed_for is not None else None,
+            followed_id=grabbed_for.followed_id if grabbed_for is not None else None,
             release_name=torrent.name,
             chosen_at=chosen_at,
         )

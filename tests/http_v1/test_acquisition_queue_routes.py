@@ -1,0 +1,615 @@
+"""The queue and journey routes (K4b P18): each operation's answer, its refusals and its right.
+
+The services are the process's own (``build_app_services``) over the synthetic config, its ``library.db``
+migrated (the acquisitions) and its ``app.db`` (the tunnels) on ``tmp_path``. A tunnel is stored as the
+engine leaves it; no worker runs, so a request asked stays queued.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Final
+
+import pytest
+from fastapi.testclient import TestClient
+
+import personalscraper.indexer.migrations as _migrations_pkg
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
+from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right, SignedIn
+from personalscraper.app.services import AppServices
+from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.plex import CAUSE_NOT_FOUND, DETAIL_CAUSE, DETAIL_HELD_KEY, DETAIL_RATING_KEY
+from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.conf.models.config import Config
+from personalscraper.indexer.db import apply_migrations
+
+_READER: Final = frozenset({Right.ACQUISITION_SEE_OTHERS})
+_PILOT: Final = frozenset({Right.ACQUISITION_PILOT_ANY, Right.ACQUISITION_SEE_OTHERS})
+_CONTROL: Final = frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_SEE_OTHERS})
+_HASH: Final = "d" * 40
+_HELD: Final = "tmdb:603"
+
+
+@pytest.fixture
+def test_config(test_config: Config) -> Config:
+    """The synthetic config, its ``library.db`` migrated (the acquisitions the queue reads).
+
+    Args:
+        test_config: The synthetic config.
+
+    Returns:
+        The same config.
+    """
+    library = test_config.indexer.db_path
+    assert library is not None
+    library.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(library))
+    try:
+        apply_migrations(conn, Path(_migrations_pkg.__file__).parent)
+    finally:
+        conn.close()
+    return test_config
+
+
+def _services(client: TestClient) -> AppServices:
+    """The services behind a client.
+
+    Args:
+        client: The client.
+
+    Returns:
+        Its application's services.
+    """
+    return client.app.state.services  # type: ignore[attr-defined,no-any-return]
+
+
+def _stored(client: TestClient, tunnel_id: str = "tunnel-1", **fields: Any) -> Tunnel:
+    """Store a tunnel at its scrape, from a torrent: blocked on a step error unless moved after.
+
+    Args:
+        client: The client whose ``app.db`` holds it.
+        tunnel_id: Its id.
+        **fields: The tunnel's other fields (``wanted_id``, ``info_hash``…).
+
+    Returns:
+        The tunnel, saved.
+    """
+    values: dict[str, Any] = {"info_hash": _HASH, "release_name": "The.Matrix.1999.1080p", **fields}
+    tunnel = Tunnel(id=TunnelId(tunnel_id), created_at=1000, updated_at=1000, **values)
+    tunnel.advance(Rung.SCRAPE, 1100)
+    tunnel.block(BlockReason.STEP_ERROR, {"error": "boom"}, 1200)
+    _services(client).app_store.tunnels.save(tunnel)
+    return tunnel
+
+
+def _at_plex(client: TestClient, details: dict[str, Any]) -> Tunnel:
+    """Store a filed tunnel blocked on its Plex match.
+
+    Args:
+        client: The client whose ``app.db`` holds it.
+        details: The block's details.
+
+    Returns:
+        The tunnel, saved.
+    """
+    tunnel = Tunnel(id=TunnelId("tunnel-plex"), created_at=1000, updated_at=1000, info_hash=_HASH, media_key=_HELD)
+    tunnel.advance(Rung.PLEX, 1100)
+    tunnel.block(BlockReason.PLEX_MATCH, details, 1200)
+    _services(client).app_store.tunnels.save(tunnel)
+    return tunnel
+
+
+def _moved(client: TestClient, tunnel: Tunnel, move: Callable[[Tunnel], None]) -> Tunnel:
+    """Move a stored tunnel and save it again.
+
+    Args:
+        client: The client whose ``app.db`` holds it.
+        tunnel: The tunnel.
+        move: The move.
+
+    Returns:
+        The tunnel, saved.
+    """
+    move(tunnel)
+    _services(client).app_store.tunnels.save(tunnel)
+    return tunnel
+
+
+def _problem(response: Any) -> tuple[int, str]:
+    """A refusal's status and code.
+
+    Args:
+        response: The answer.
+
+    Returns:
+        ``(status, code)``.
+    """
+    return response.status_code, response.json()["code"]
+
+
+class TestReadAcquisitionQueue:
+    """``readAcquisitionQueue``: the four buckets, each card the contract's ``QueueCard``."""
+
+    def test_an_open_tunnel_is_an_arrival_card_keyed_by_its_journey(self, v1_client: Callable[..., TestClient]) -> None:
+        """A tunnel's card is in ``arrivals``, its ``journeyId`` the tunnel's id; K3's buckets stay empty."""
+        client = v1_client(rights=_READER)
+        _stored(client)
+
+        response = client.get("/acquisition/to-handle")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert (body["takeable"], body["blocked"], body["inFlight"]) == ([], [], [])
+        [card] = body["arrivals"]
+        assert (card["journeyId"], card["title"]) == ("tunnel-1", "The.Matrix.1999.1080p")
+
+    def test_a_direct_add_names_no_acquisition_and_an_engine_grab_names_its_own(
+        self, v1_client: Callable[..., TestClient]
+    ) -> None:
+        """``acquisitionId`` is null for a torrent added in the download client, the wanted row's for a grab.
+
+        The review of torrent-mate#963 r3, finding 1: a direct add has no wanted row (row 100 links a grab).
+        """
+        client = v1_client(rights=_READER)
+        _stored(client, "tunnel-direct")
+        _stored(client, "tunnel-grab", info_hash="e" * 40, wanted_id=42)
+
+        arrivals = client.get("/acquisition/to-handle").json()["arrivals"]
+
+        by_journey = {card["journeyId"]: card for card in arrivals}
+        assert by_journey["tunnel-direct"]["acquisitionId"] is None
+        assert by_journey["tunnel-direct"]["requester"]["via"] == "qbittorrent"
+        assert by_journey["tunnel-grab"]["acquisitionId"] == "42"
+
+    def test_a_closure_seen_by_the_reader_is_no_longer_served_to_them(
+        self, v1_client: Callable[..., TestClient]
+    ) -> None:
+        """Once ``dismissClosure`` answered, the reader's queue no longer carries the closed card (BK5)."""
+        client = v1_client(rights=_READER)
+        tunnel = _stored(client)
+        _moved(client, tunnel, lambda one: one.close(ClosureReason.TORRENT_REMOVED, None, 1300))
+        assert [card["closure"]["reason"] for card in client.get("/acquisition/to-handle").json()["arrivals"]] == [
+            "torrent_removed"
+        ]
+
+        assert client.post("/acquisition/journeys/tunnel-1/closure/seen").status_code == 200
+
+        assert client.get("/acquisition/to-handle").json()["arrivals"] == []
+
+    def test_the_maquette_s_dial_is_ignored(self, v1_client: Callable[..., TestClient]) -> None:
+        """``scenario`` is the maquette's data dial: v1 answers its one body of data whatever it says."""
+        client = v1_client(rights=_READER)
+        _stored(client)
+
+        assert client.get("/acquisition/to-handle", params={"scenario": "loaded"}).json() == (
+            client.get("/acquisition/to-handle").json()
+        )
+
+
+class TestReadJourney:
+    """``readJourney``: the ladder the journey's card carries."""
+
+    def test_answers_the_card_s_own_ladder(self, v1_client: Callable[..., TestClient]) -> None:
+        """The journey asked by the key its card serves is that card's ``ladder``."""
+        client = v1_client(rights=_READER)
+        _stored(client)
+        [card] = client.get("/acquisition/to-handle").json()["arrivals"]
+
+        response = client.get(f"/acquisition/journeys/{card['journeyId']}")
+
+        assert response.status_code == 200
+        assert response.json() == card["ladder"]
+        assert {"arrived", "identified"} <= {rung["rung"] for rung in response.json()}
+
+    def test_an_unknown_journey_is_an_invalid_request(self, v1_client: Callable[..., TestClient]) -> None:
+        """A key no tunnel has is 400 ``request.invalid`` naming ``journeyId``: the contract declares no 404."""
+        response = v1_client(rights=_READER).get("/acquisition/journeys/nothing")
+
+        assert _problem(response) == (400, "request.invalid")
+        assert response.json()["params"]["fields"] == ["journeyId"]
+
+    def test_a_journey_the_reader_may_not_see_answers_as_unknown(self, v1_client: Callable[..., TestClient]) -> None:
+        """Without ``acquisition.see.others``, another account's journey is answered as no journey at all."""
+        client = v1_client(rights=frozenset())
+        _stored(client, wanted_id=7)
+
+        assert _problem(client.get("/acquisition/journeys/tunnel-1")) == (400, "request.invalid")
+
+
+class TestRequeueJourney:
+    """``requeueJourney``: relaunch a tunnel from the rung it stopped on."""
+
+    def test_a_blocked_journey_is_queued_and_a_second_ask_joins_it(self, v1_client: Callable[..., TestClient]) -> None:
+        """202 ``{queued, runUid}``; asked again while queued, the same request answers (a join)."""
+        client = v1_client(rights=_PILOT)
+        _stored(client)
+
+        first = client.post("/acquisition/journeys/tunnel-1/requeue")
+        second = client.post("/acquisition/journeys/tunnel-1/requeue")
+
+        assert first.status_code == 202
+        assert first.json()["queued"] is True
+        assert isinstance(first.json()["runUid"], str)
+        assert second.status_code == 202
+        assert second.json() == first.json()
+        stored = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
+        assert stored is not None
+        assert stored.state is TunnelState.QUEUED
+
+
+@pytest.mark.parametrize("verb", ["requeue", "rescrape"])
+class TestRelaunchRefusals:
+    """``requeueJourney`` and ``rescrapeJourney`` alike: each is its own service method, gated on its own."""
+
+    def test_an_ended_journey_is_refused(self, v1_client: Callable[..., TestClient], verb: str) -> None:
+        """A closed tunnel moves no more: 409 ``journey.ended``, and no request is asked."""
+        client = v1_client(rights=_PILOT)
+        tunnel = _stored(client)
+        _moved(client, tunnel, lambda one: one.close(ClosureReason.FILES_ABSENT, None, 1300))
+
+        assert _problem(client.post(f"/acquisition/journeys/tunnel-1/{verb}")) == (409, "journey.ended")
+        assert _services(client).app_store.runs.open_for_tunnel(TunnelId("tunnel-1")) == ()
+
+    def test_an_unknown_journey_is_an_invalid_request(self, v1_client: Callable[..., TestClient], verb: str) -> None:
+        """A key no tunnel has is 400 ``request.invalid`` naming ``journeyId``, as the maquette answers."""
+        response = v1_client(rights=_PILOT).post(f"/acquisition/journeys/nothing/{verb}")
+
+        assert _problem(response) == (400, "request.invalid")
+        assert response.json()["params"]["fields"] == ["journeyId"]
+
+    def test_a_journey_not_its_own_is_refused_without_pilot_any(
+        self, v1_client: Callable[..., TestClient], verb: str
+    ) -> None:
+        """``acquisition.pilot.own`` acts on the actor's own tunnels only: 403 ``right.missing``, nothing asked."""
+        client = v1_client(rights=frozenset({Right.ACQUISITION_PILOT_OWN, Right.ACQUISITION_SEE_OTHERS}))
+        _stored(client)
+
+        assert _problem(client.post(f"/acquisition/journeys/tunnel-1/{verb}")) == (403, "right.missing")
+        assert _services(client).app_store.runs.open_for_tunnel(TunnelId("tunnel-1")) == ()
+
+    def test_an_unknown_journey_tells_pilot_own_nothing(self, v1_client: Callable[..., TestClient], verb: str) -> None:
+        """Under ``acquisition.pilot.own`` an unknown key is refused as one not its own: 403, never 400."""
+        client = v1_client(rights=frozenset({Right.ACQUISITION_PILOT_OWN, Right.ACQUISITION_SEE_OTHERS}))
+
+        assert _problem(client.post(f"/acquisition/journeys/nothing/{verb}")) == (403, "right.missing")
+
+    def test_no_pilot_right_is_refused_at_the_perimeter(self, v1_client: Callable[..., TestClient], verb: str) -> None:
+        """Without either pilot right the perimeter refuses before anything is read."""
+        client = v1_client(rights=_READER)
+        _stored(client)
+
+        assert _problem(client.post(f"/acquisition/journeys/tunnel-1/{verb}")) == (403, "right.missing")
+
+
+class TestRescrapeJourney:
+    """``rescrapeJourney``: relaunch a tunnel back from its scrape."""
+
+    def test_a_blocked_journey_is_queued_as_a_rescrape(self, v1_client: Callable[..., TestClient]) -> None:
+        """202, queued; the request asks a rescrape of that tunnel."""
+        client = v1_client(rights=_PILOT)
+        _stored(client)
+
+        response = client.post("/acquisition/journeys/tunnel-1/rescrape")
+
+        assert response.status_code == 202
+        assert response.json()["queued"] is True
+        [request] = _services(client).app_store.runs.open_for_tunnel(TunnelId("tunnel-1"))
+        assert request.uid == response.json()["runUid"]
+
+    def test_a_requeue_then_a_rescrape_is_one_request(self, v1_client: Callable[..., TestClient]) -> None:
+        """A rescrape over a queued resume takes its place: the same ``runUid``, never a second request."""
+        client = v1_client(rights=_PILOT)
+        _stored(client)
+
+        requeued = client.post("/acquisition/journeys/tunnel-1/requeue").json()
+        rescraped = client.post("/acquisition/journeys/tunnel-1/rescrape").json()
+
+        assert rescraped["runUid"] == requeued["runUid"]
+        assert len(_services(client).app_store.runs.open_for_tunnel(TunnelId("tunnel-1"))) == 1
+
+    def test_a_filed_journey_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """A filed medium left the staging: 409 ``journey.filed``."""
+        client = v1_client(rights=_PILOT)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_RATING_KEY: "77"})
+        tunnel = _services(client).app_store.tunnels.get(TunnelId("tunnel-plex"))
+        assert tunnel is not None and tunnel.filed
+
+        assert _problem(client.post("/acquisition/journeys/tunnel-plex/rescrape")) == (409, "journey.filed")
+
+
+class TestResolvePlexMatch:
+    """``resolvePlexMatch``: confirm or correct the match a filed tunnel waits on."""
+
+    def test_a_confirmation_ends_the_journey(self, v1_client: Callable[..., TestClient]) -> None:
+        """200 ``{ok, outcome: confirm}``; the tunnel is done."""
+        client = v1_client(rights=_CONTROL)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_RATING_KEY: "77"})
+
+        response = client.post("/acquisition/journeys/tunnel-plex/plex-match", json={"outcome": "confirm"})
+
+        assert response.status_code == 200
+        assert response.json() == {"ok": True, "outcome": "confirm"}
+        stored = _services(client).app_store.tunnels.get(TunnelId("tunnel-plex"))
+        assert stored is not None
+        assert stored.state is TunnelState.DONE
+
+    def test_a_confirmation_of_nothing_found_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """Plex showed no item: nothing to confirm, 409 ``journey.nothing_to_confirm`` — no correction's code."""
+        client = v1_client(rights=_CONTROL)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_CAUSE: CAUSE_NOT_FOUND})
+
+        response = client.post("/acquisition/journeys/tunnel-plex/plex-match", json={"outcome": "confirm"})
+
+        assert _problem(response) == (409, "journey.nothing_to_confirm")
+
+    def test_a_correction_tries_each_id_until_the_held_one(self, v1_client: Callable[..., TestClient]) -> None:
+        """Ids not held are passed over; the held one reaches Plex, which this process has none of.
+
+        So the answer is ``plex_unreachable``, not ``identity_not_held``: the held ``tmdb`` id was found
+        after the ``tvdb`` one was refused.
+        """
+        client = v1_client(rights=_CONTROL)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_RATING_KEY: "77"})
+        identity = {"title": "The Matrix", "ids": {"tvdb": 1, "tmdb": 603}}
+
+        response = client.post(
+            "/acquisition/journeys/tunnel-plex/plex-match", json={"outcome": "correct", "identity": identity}
+        )
+
+        assert _problem(response) == (409, "plex_correction.plex_unreachable")
+
+    def test_a_malformed_id_is_passed_over_for_the_held_one(self, v1_client: Callable[..., TestClient]) -> None:
+        """An id its provider cannot hold is skipped, as an id not held is: the held ``tmdb`` one reaches Plex."""
+        client = v1_client(rights=_CONTROL)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_RATING_KEY: "77"})
+        identity = {"title": "The Matrix", "ids": {"tvdb": "abc", "tmdb": 603}}
+
+        response = client.post(
+            "/acquisition/journeys/tunnel-plex/plex-match", json={"outcome": "correct", "identity": identity}
+        )
+
+        assert _problem(response) == (409, "plex_correction.plex_unreachable")
+
+    def test_an_identity_of_malformed_ids_only_is_an_invalid_identity(
+        self, v1_client: Callable[..., TestClient]
+    ) -> None:
+        """No id parses: 400 ``request.invalid`` naming ``identity``, the field the body carries."""
+        client = v1_client(rights=_CONTROL)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_RATING_KEY: "77"})
+        identity = {"title": "The Matrix", "ids": {"tvdb": "abc", "imdb": "603"}}
+
+        response = client.post(
+            "/acquisition/journeys/tunnel-plex/plex-match", json={"outcome": "correct", "identity": identity}
+        )
+
+        assert _problem(response) == (400, "request.invalid")
+        assert response.json()["params"]["fields"] == ["identity"]
+
+    def test_a_correction_to_another_identity_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """No id of the identity sent is the one held: 409 ``plex_correction.identity_not_held``."""
+        client = v1_client(rights=_CONTROL)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_RATING_KEY: "77"})
+        identity = {"title": "Other", "ids": {"tvdb": 1, "tmdb": 2}}
+
+        response = client.post(
+            "/acquisition/journeys/tunnel-plex/plex-match", json={"outcome": "correct", "identity": identity}
+        )
+
+        assert _problem(response) == (409, "plex_correction.identity_not_held")
+
+    @pytest.mark.parametrize("identity", [None, {"title": "The Matrix", "ids": None}])
+    def test_a_correction_with_no_identity_is_an_invalid_request(
+        self, v1_client: Callable[..., TestClient], identity: dict[str, Any] | None
+    ) -> None:
+        """A correction carries the identity held, by its ids: 400 ``request.invalid`` naming ``identity``."""
+        client = v1_client(rights=_CONTROL)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_RATING_KEY: "77"})
+        body: dict[str, Any] = (
+            {"outcome": "correct"} if identity is None else {"outcome": "correct", "identity": identity}
+        )
+
+        response = client.post("/acquisition/journeys/tunnel-plex/plex-match", json=body)
+
+        assert _problem(response) == (400, "request.invalid")
+        assert response.json()["params"]["fields"] == ["identity"]
+
+    def test_a_journey_not_at_its_plex_match_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """A tunnel blocked elsewhere waits on no match: 409 ``journey.not_at_plex``."""
+        client = v1_client(rights=_CONTROL)
+        _stored(client)
+
+        response = client.post("/acquisition/journeys/tunnel-1/plex-match", json={"outcome": "confirm"})
+
+        assert _problem(response) == (409, "journey.not_at_plex")
+
+    def test_an_ended_journey_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """A closed tunnel answers no match: 409 ``journey.ended``."""
+        client = v1_client(rights=_CONTROL)
+        tunnel = _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_RATING_KEY: "77"})
+        _moved(client, tunnel, lambda one: one.close(ClosureReason.FILES_ABSENT, None, 1300))
+
+        response = client.post("/acquisition/journeys/tunnel-plex/plex-match", json={"outcome": "confirm"})
+
+        assert _problem(response) == (409, "journey.ended")
+
+    def test_an_unknown_journey_is_an_invalid_request(self, v1_client: Callable[..., TestClient]) -> None:
+        """A key no tunnel has: 400 ``request.invalid`` naming ``journeyId``."""
+        response = v1_client(rights=_CONTROL).post(
+            "/acquisition/journeys/nothing/plex-match", json={"outcome": "confirm"}
+        )
+
+        assert _problem(response) == (400, "request.invalid")
+        assert response.json()["params"]["fields"] == ["journeyId"]
+
+    def test_it_asks_pipeline_control(self, v1_client: Callable[..., TestClient]) -> None:
+        """Without ``pipeline.control``: 403 ``right.missing``."""
+        client = v1_client(rights=_PILOT)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_RATING_KEY: "77"})
+
+        response = client.post("/acquisition/journeys/tunnel-plex/plex-match", json={"outcome": "confirm"})
+
+        assert _problem(response) == (403, "right.missing")
+
+
+class TestAbandonJourney:
+    """``abandonJourney``: end a journey whose medium is filed; nothing on disk moves."""
+
+    def test_a_filed_journey_ends(self, v1_client: Callable[..., TestClient]) -> None:
+        """200 ``{ok: true}``; the tunnel is done, its card off « À traiter »."""
+        client = v1_client(rights=_CONTROL)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_CAUSE: CAUSE_NOT_FOUND})
+
+        response = client.post("/acquisition/journeys/tunnel-plex/abandon")
+
+        assert (response.status_code, response.json()) == (200, {"ok": True})
+        stored = _services(client).app_store.tunnels.get(TunnelId("tunnel-plex"))
+        assert stored is not None
+        assert stored.state is TunnelState.DONE
+
+    def test_a_journey_not_filed_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """A medium still in the staging is abandoned by its folder: 409 ``journey.not_filed``, nothing moves."""
+        client = v1_client(rights=_CONTROL)
+        _stored(client)
+
+        response = client.post("/acquisition/journeys/tunnel-1/abandon")
+
+        assert _problem(response) == (409, "journey.not_filed")
+        stored = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
+        assert stored is not None
+        assert stored.state is TunnelState.BLOCKED
+
+    def test_a_running_journey_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """A worker is on it: 409 ``journey.running``."""
+        client = v1_client(rights=_CONTROL)
+        tunnel = Tunnel(id=TunnelId("tunnel-plex"), created_at=1000, updated_at=1000, info_hash=_HASH, media_key=_HELD)
+        tunnel.advance(Rung.PLEX, 1100)
+        _services(client).app_store.tunnels.save(tunnel)
+
+        assert _problem(client.post("/acquisition/journeys/tunnel-plex/abandon")) == (409, "journey.running")
+
+    def test_an_ended_journey_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """A closed tunnel: 409 ``journey.ended``."""
+        client = v1_client(rights=_CONTROL)
+        tunnel = _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_CAUSE: CAUSE_NOT_FOUND})
+        _moved(client, tunnel, lambda one: one.close(ClosureReason.FILES_ABSENT, None, 1300))
+
+        assert _problem(client.post("/acquisition/journeys/tunnel-plex/abandon")) == (409, "journey.ended")
+
+    def test_an_unknown_journey_is_an_invalid_request(self, v1_client: Callable[..., TestClient]) -> None:
+        """A key no tunnel has: 400 ``request.invalid`` naming ``journeyId``."""
+        response = v1_client(rights=_CONTROL).post("/acquisition/journeys/nothing/abandon")
+
+        assert _problem(response) == (400, "request.invalid")
+        assert response.json()["params"]["fields"] == ["journeyId"]
+
+    def test_it_asks_pipeline_control(self, v1_client: Callable[..., TestClient]) -> None:
+        """Its own right, not ``discardStagedMedia``'s gate borrowed: without ``pipeline.control``, 403."""
+        client = v1_client(rights=_PILOT)
+        _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_CAUSE: CAUSE_NOT_FOUND})
+
+        response = client.post("/acquisition/journeys/tunnel-plex/abandon")
+
+        assert _problem(response) == (403, "right.missing")
+        assert TunnelService.abandon_filed.__requires__ == "abandonJourney"  # type: ignore[attr-defined]
+
+
+class TestDismissClosure:
+    """``dismissClosure``: the account's own seen mark on a closed tunnel."""
+
+    def test_any_signed_in_account_marks_a_closure_seen_twice_alike(self, v1_client: Callable[..., TestClient]) -> None:
+        """A session write: no right asked; seen again, the same answer."""
+        client = v1_client(rights=frozenset())
+        tunnel = _stored(client)
+        _moved(client, tunnel, lambda one: one.close(ClosureReason.SUPERSEDED, "The.Matrix.2160p", 1300))
+
+        first = client.post("/acquisition/journeys/tunnel-1/closure/seen")
+        second = client.post("/acquisition/journeys/tunnel-1/closure/seen")
+
+        assert (first.status_code, first.json()) == (200, {"ok": True})
+        assert (second.status_code, second.json()) == (200, {"ok": True})
+
+    def test_a_journey_not_closed_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """No closure to see: 409 ``journey.not_closed``."""
+        client = v1_client(rights=frozenset())
+        _stored(client)
+
+        assert _problem(client.post("/acquisition/journeys/tunnel-1/closure/seen")) == (409, "journey.not_closed")
+
+    def test_an_unknown_journey_is_an_invalid_request(self, v1_client: Callable[..., TestClient]) -> None:
+        """A key no tunnel has: 400 ``request.invalid`` naming ``journeyId``."""
+        response = v1_client(rights=frozenset()).post("/acquisition/journeys/nothing/closure/seen")
+
+        assert _problem(response) == (400, "request.invalid")
+        assert response.json()["params"]["fields"] == ["journeyId"]
+
+
+def _closed(client: TestClient) -> Tunnel:
+    """Store a tunnel closed, its release removed: the closure a reader may mark seen.
+
+    Args:
+        client: The client whose ``app.db`` holds it.
+
+    Returns:
+        The tunnel, saved.
+    """
+    return _moved(client, _stored(client), lambda one: one.close(ClosureReason.TORRENT_REMOVED, None, 1300))
+
+
+@pytest.mark.parametrize(
+    ("verb", "pose", "body", "code", "right"),
+    [
+        ("requeue", _stored, None, "instance.forbidden_write", "acquisition.pilot.any"),
+        ("rescrape", _stored, None, "instance.forbidden_write", "acquisition.pilot.any"),
+        (
+            "plex-match",
+            lambda client: _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_RATING_KEY: "77"}),
+            {"outcome": "confirm"},
+            "instance.forbidden_write",
+            "pipeline.control",
+        ),
+        (
+            "abandon",
+            lambda client: _at_plex(client, {DETAIL_HELD_KEY: _HELD, DETAIL_CAUSE: CAUSE_NOT_FOUND}),
+            None,
+            "instance.forbidden_write",
+            "pipeline.control",
+        ),
+        ("closure/seen", _closed, None, "instance.read_only", None),
+    ],
+)
+def test_the_read_only_instance_refuses_every_journey_write_even_to_an_admin(
+    v1_client: Callable[..., TestClient],
+    verb: str,
+    pose: Callable[[TestClient], Tunnel],
+    body: dict[str, Any] | None,
+    code: str,
+    right: str | None,
+) -> None:
+    """Under the read-only ceiling: 403 under the instance's code, the journey untouched and its card still served."""
+    client = v1_client(role="admin", ceiling=InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True))
+    tunnel = pose(client)
+    before = client.get("/acquisition/to-handle").json()
+
+    response = client.post(f"/acquisition/journeys/{tunnel.id}/{verb}", json=body)
+
+    assert _problem(response) == (403, code)
+    assert response.json().get("params", {}).get("right") == right
+    stored = _services(client).app_store.tunnels.get(tunnel.id)
+    assert stored is not None
+    assert (stored.state, stored.updated_at) == (tunnel.state, tunnel.updated_at)
+    assert _services(client).app_store.runs.open_for_tunnel(tunnel.id) == ()
+    assert client.get("/acquisition/to-handle").json() == before
+
+
+def test_ask_acquisition_still_borrows_dismiss_closure_s_session_write_gate() -> None:
+    """Serving ``dismissClosure`` keeps the gate ``ask_acquisition`` borrows: a session write (DESIGN § 4).
+
+    ``RunService.ask_acquisition`` is decorated ``@requires("dismissClosure")`` for want of an id of
+    its own; a right given to ``dismissClosure`` would gate every acquisition pass behind it.
+    """
+    assert OPERATION_RIGHTS["dismissClosure"] == SignedIn(write=True)
+    assert RunService.ask_acquisition.__requires__ == "dismissClosure"  # type: ignore[attr-defined]
