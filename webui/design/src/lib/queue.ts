@@ -95,6 +95,7 @@ export function queueNow() {
     takeable: queue?.takeable ?? [],
     blocked: queue?.blocked ?? [],
     inFlight: queue?.inFlight ?? [],
+    arrivals: queue?.arrivals ?? [],
   };
 }
 

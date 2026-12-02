@@ -16,6 +16,8 @@ const verbs = vi.hoisted(() => new Map<string, (value: string, element?: HTMLEle
 const received = vi.hoisted(() => [] as unknown[][]);
 // The UI state the store holds.
 const state = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+// The stuck cards the queue's cache holds.
+const stuckCards = vi.hoisted(() => [] as { title: string; mediaId: string | null }[]);
 
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, act: (value: string, element?: HTMLElement) => void) => void verbs.set(name, act),
@@ -35,7 +37,7 @@ vi.mock("../../lib/queue", async (original) => {
   return {
     stagedMediumOf: real.stagedMediumOf,
     firstStuckFolder: () => "Severance",
-    queueNow: () => ({ takeable: [], blocked: [], stuck: [] }),
+    queueNow: () => ({ takeable: [], blocked: [], stuck: stuckCards }),
     queueActions: {
       pick: (...args: unknown[]) => void received.push(["pick", ...args]),
       leave: (...args: unknown[]) => (received.push(["leave", ...args]), true),
@@ -78,6 +80,7 @@ function openFromCard(carried: string): void {
 beforeEach(() => {
   received.length = 0;
   state.current = {};
+  stuckCards.length = 0;
 });
 
 describe("the arbitration opened from a card", () => {
@@ -133,6 +136,19 @@ describe("the arbitration opened from a decision, no card (« Corriger »)", () 
     openFromDecision(MEDIUM);
     verbs.get(verb)?.(verb === "add" ? "0" : "Severance (2022)");
     expect(received).toEqual([expected]);
+  });
+
+  it("finds the decision by its card's staged medium when its folder is the staging path (v1)", () => {
+    stuckCards.push({ title: TITLE, mediaId: MEDIUM });
+    const client = new QueryClient();
+    client.setQueryData(["/api/v1/decisions/"], {
+      pending: [{ folder: "/Volumes/Staging/001-SHOWS/Severance.S01", mediaId: MEDIUM }],
+      settled: [],
+    });
+    installDecisionLookup(client);
+    doors.screens?.resolution(TITLE);
+    verbs.get("leave")?.("");
+    expect(received).toEqual([["leave", TITLE, MEDIUM]]);
   });
 
   it("carries null where the decision names no staged medium, never its folder", () => {

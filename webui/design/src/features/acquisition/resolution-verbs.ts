@@ -75,7 +75,13 @@ registerVerb("resolution", (folder, element) =>
 export function resolveMedium(): string | null | undefined {
   const { resolveTarget, resolveMedium: carried } = store.read().state;
   if (carried !== undefined) return carried as string | null;
-  return pendingMediumOf(String(resolveTarget));
+  const lists = queueNow();
+  // The cards of every list the screen reads; a list a caller's cache does not hold is empty.
+  const cards = [
+    ...(lists.stuck ?? []), ...(lists.moving ?? []), ...(lists.settled ?? []),
+    ...(lists.arrivals ?? []), ...(lists.blocked ?? []), ...(lists.inFlight ?? []),
+  ];
+  return pendingMediumOf(String(resolveTarget), cards);
 }
 
 // A candidate picked: the folder becomes it, and the pick waits out its undo.
