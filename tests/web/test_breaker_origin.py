@@ -7,12 +7,18 @@ publishing process's origin on each entry.
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
+import fakeredis
+from fastapi.testclient import TestClient
+
 from personalscraper.app.relay import _entry_to_message, _relay_entry
+from personalscraper.conf.models.config import Config
 from personalscraper.core.circuit import (
     CircuitBreakerClosed,
     CircuitBreakerHalfOpened,
@@ -20,8 +26,11 @@ from personalscraper.core.circuit import (
 )
 from personalscraper.core.event_bus import Event, event_to_envelope
 from personalscraper.web.registry_projection import RegistryHealthProjection
+from tests.web.test_relay import STREAM_KEY, _build_app, _patch_redis_pool
 
-_T0 = datetime(2026, 12, 2, 10, 0, tzinfo=UTC)
+# Recent, so no slot has been silent for a cooldown when the tests read the projection.
+_T0 = datetime.now(UTC) - timedelta(seconds=60)
+_COOLDOWN = 300.0
 
 
 def _opened(second: int) -> CircuitBreakerOpened:
@@ -99,3 +108,110 @@ def test_an_entry_without_origin_reads_as_unknown() -> None:
     projection = RegistryHealthProjection()
     _feed(projection, None, _opened(1))
     assert projection.snapshot()["tmdb"]["circuit_state"] == "open"
+
+
+def test_two_processes_of_one_role_keep_their_own_breaker() -> None:
+    """Two workers run side by side: one's recovery never hides the other's open breaker."""
+    projection = RegistryHealthProjection()
+    _feed(projection, "worker:101", _opened(1))
+    _feed(projection, "worker:102", _opened(2))
+    _feed(projection, "worker:102", CircuitBreakerClosed(breaker="tmdb", timestamp=_T0 + timedelta(seconds=3)))
+
+    assert projection.snapshot()["tmdb"]["circuit_state"] == "open"
+
+
+def test_an_event_older_than_another_origins_newest_but_newer_than_its_own_applies() -> None:
+    """The ordering guard is per origin: the web's newer event never drops the worker's later word."""
+    projection = RegistryHealthProjection()
+    _feed(projection, "worker:1", _opened(1))
+    _feed(projection, "web:2", CircuitBreakerClosed(breaker="tmdb", timestamp=_T0 + timedelta(seconds=5)))
+    _feed(projection, "worker:1", CircuitBreakerHalfOpened(breaker="tmdb", timestamp=_T0 + timedelta(seconds=3)))
+
+    assert projection.snapshot()["tmdb"]["circuit_state"] == "half_open"
+
+
+def _aged(event: CircuitBreakerOpened, seconds_ago: float) -> CircuitBreakerOpened:
+    """Re-stamp *event* *seconds_ago* before now.
+
+    Args:
+        event: The event to copy.
+        seconds_ago: How long ago it happened.
+
+    Returns:
+        The copy.
+    """
+    return CircuitBreakerOpened(
+        breaker=event.breaker,
+        failure_count=event.failure_count,
+        last_error_class=event.last_error_class,
+        last_error_message=event.last_error_message,
+        timestamp=datetime.now(UTC) - timedelta(seconds=seconds_ago),
+    )
+
+
+def test_an_open_silent_for_a_cooldown_no_longer_counts_but_a_fresh_one_does() -> None:
+    """A process that exited with its breaker open stops pinning the provider, legacy ``unknown`` slots too."""
+    projection = RegistryHealthProjection(cooldown_seconds=_COOLDOWN)
+    _feed(projection, "worker:1", _aged(_opened(0), _COOLDOWN + 60))
+    _feed(projection, None, _aged(_opened(0), _COOLDOWN + 60))
+    _feed(projection, "web:2", CircuitBreakerClosed(breaker="tmdb", timestamp=datetime.now(UTC)))
+    assert projection.snapshot()["tmdb"]["circuit_state"] == "closed"
+    assert projection.snapshot()["tmdb"]["failure_count_recent"] == 0
+
+    _feed(projection, "worker:3", _aged(_opened(0), _COOLDOWN - 60))
+    assert projection.snapshot()["tmdb"]["circuit_state"] == "open"
+
+
+def test_the_boot_replay_keeps_each_entrys_origin(test_config: Config) -> None:
+    """The warm-up reads stamped entries: the web's close never hides the worker's open one.
+
+    Args:
+        test_config: The synthetic configuration.
+    """
+    server = fakeredis.FakeServer()
+    stream = fakeredis.FakeRedis(server=server, decode_responses=True)
+    for origin, event in (
+        ("worker:1", _opened(1)),
+        ("web:2", CircuitBreakerClosed(breaker="tmdb", timestamp=_T0 + timedelta(seconds=2))),
+    ):
+        envelope = json.dumps(event_to_envelope(event))
+        stream.xadd(STREAM_KEY, {"envelope": envelope, "type": type(event).__name__, "origin": origin})
+    app, _config = _build_app(test_config)
+
+    with _patch_redis_pool(lambda: fakeredis.FakeAsyncRedis(server=server, decode_responses=True)):
+        with TestClient(app, base_url="https://testserver"):
+            assert app.state.registry_projection.snapshot()["tmdb"]["circuit_state"] == "open"
+
+
+# Every production publisher and the role it names: a site left on the default would read ``unknown``.
+_PUBLISHER_ORIGINS = {
+    ("app/supervisor/execution.py", "pipeline"),
+    ("app/supervisor/worker.py", "worker"),
+    ("cli_helpers/__init__.py", "cli"),
+    ("commands/follow.py", "cli"),
+    ("commands/grab.py", "cli"),
+    ("commands/search.py", "cli"),
+    ("commands/supervise.py", "supervisor"),
+    ("commands/watch.py", "watch"),
+    ("commands/web.py", "web"),
+}
+
+
+def test_every_production_publisher_names_its_origin() -> None:
+    """Each ``build_redis_publisher`` call of the package passes the role its process plays."""
+    package = Path(__file__).parents[2] / "personalscraper"
+    found: set[tuple[str, str | None]] = set()
+    sites = 0
+    for path in package.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            callee = getattr(node.func, "attr", getattr(node.func, "id", "")) if isinstance(node, ast.Call) else ""
+            if callee != "build_redis_publisher":
+                continue
+            sites += 1
+            origin = next((kw.value for kw in node.keywords if kw.arg == "origin"), None)
+            found.add(
+                (path.relative_to(package).as_posix(), origin.value if isinstance(origin, ast.Constant) else None)
+            )
+
+    assert found == _PUBLISHER_ORIGINS
+    assert sites == 13

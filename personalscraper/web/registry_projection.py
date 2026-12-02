@@ -24,6 +24,9 @@ from personalscraper.subscribers.redis_stream import UNKNOWN_ORIGIN
 
 logger = get_logger(__name__)
 
+# ``CircuitBreaker``'s default cooldown, and ``thresholds.circuit_breaker_cooldown``'s.
+DEFAULT_COOLDOWN_SECONDS = 300.0
+
 
 def _parse_event_epoch(raw: Any) -> float:
     """Parse an event's ``timestamp`` into a Unix-epoch float.
@@ -66,19 +69,27 @@ class RegistryHealthProjection:
     Each process that publishes on the stream (worker, web…) runs its own breaker for a
     provider, so breaker state is kept per ``(provider, origin)`` and a provider reads ``open``
     when any origin's breaker is open, else ``half_open`` when any is, else ``closed``: one
-    process's recovery never hides another's trip.
+    process's recovery never hides another's trip.  An origin that has published nothing for
+    longer than the breaker cooldown no longer counts: its breaker would have half-opened by
+    then, and a process that exited with its breaker open must not pin the provider open.
 
     Attributes:
         _providers: Internal ``{provider_name: {circuit_state, …}}`` dict.
-        _breakers: ``{provider_name: {origin: (circuit_state, failure_count)}}``, the per-process
-            breaker states ``_providers`` aggregates.
+        _breakers: ``{provider_name: {origin: (circuit_state, failure_count, event_epoch)}}``, the
+            per-process breaker states :meth:`snapshot` aggregates.
         _last_event_ts: Newest event epoch applied per ``(provider, origin)`` (ordering guard).
+        _cooldown_seconds: Silence after which an origin's breaker slot stops counting.
     """
 
-    def __init__(self) -> None:
-        """Initialize an empty projection."""
+    def __init__(self, cooldown_seconds: float = DEFAULT_COOLDOWN_SECONDS) -> None:
+        """Initialize an empty projection.
+
+        Args:
+            cooldown_seconds: The breakers' cooldown, after which a silent origin's slot is dropped.
+        """
+        self._cooldown_seconds = cooldown_seconds
         self._providers: dict[str, dict[str, Any]] = {}
-        self._breakers: dict[str, dict[str, tuple[str, int]]] = {}
+        self._breakers: dict[str, dict[str, tuple[str, int, float]]] = {}
         self._last_event_ts: dict[tuple[str, str], float] = {}
 
     # -- Reducer ---------------------------------------------------------------
@@ -115,16 +126,18 @@ class RegistryHealthProjection:
 
         entry = self._ensure_provider(provider)
 
-        breakers = self._breakers.setdefault(provider, {})
-        failures = breakers.get(origin, ("closed", 0))[1]
+        # Slots silent for a cooldown are gone (and their process with them): drop them here, on the
+        # single writer, so a long-lived web does not collect one per worker pid.
+        breakers = self._breakers[provider] = self._live_slots(provider, time.time())
+        failures = breakers.get(origin, ("closed", 0, 0.0))[1]
         if event_type == "CircuitBreakerOpened":
-            breakers[origin] = ("open", data.get("failure_count", 0))
+            breakers[origin] = ("open", data.get("failure_count", 0), event_ts)
             entry["last_failure_at"] = event_ts
         elif event_type == "CircuitBreakerClosed":
-            breakers[origin] = ("closed", 0)
+            breakers[origin] = ("closed", 0, event_ts)
             entry["last_success_at"] = event_ts
         elif event_type == "CircuitBreakerHalfOpened":
-            breakers[origin] = ("half_open", failures)
+            breakers[origin] = ("half_open", failures, event_ts)
         elif event_type == "ProviderCallCompleted":
             entry["last_latency_ms"] = data.get("latency_ms")
             if data.get("ok"):
@@ -132,9 +145,6 @@ class RegistryHealthProjection:
             else:
                 entry["last_failure_at"] = event_ts
 
-        states = [state for state, _ in breakers.values()]
-        entry["circuit_state"] = "open" if "open" in states else "half_open" if "half_open" in states else "closed"
-        entry["failure_count_recent"] = max((count for _, count in breakers.values()), default=0)
         self._last_event_ts[(provider, origin)] = event_ts
 
     # -- Read ------------------------------------------------------------------
@@ -149,9 +159,29 @@ class RegistryHealthProjection:
             ``{provider_name: {circuit_state, failure_count_recent,
             last_success_at, last_failure_at, last_latency_ms}}``.
         """
-        return copy.deepcopy(self._providers)
+        snapshot = copy.deepcopy(self._providers)
+        now = time.time()
+        for provider, entry in snapshot.items():
+            slots = list(self._live_slots(provider, now).values())
+            states = [state for state, _, _ in slots]
+            entry["circuit_state"] = "open" if "open" in states else "half_open" if "half_open" in states else "closed"
+            entry["failure_count_recent"] = max((count for _, count, _ in slots), default=0)
+        return snapshot
 
     # -- Internal --------------------------------------------------------------
+
+    def _live_slots(self, provider: str, now: float) -> dict[str, tuple[str, int, float]]:
+        """Return *provider*'s origin slots heard from within the last cooldown.
+
+        Args:
+            provider: Provider name key.
+            now: The reading time (epoch seconds).
+
+        Returns:
+            A new ``{origin: (circuit_state, failure_count, event_epoch)}`` dict.
+        """
+        slots = self._breakers.get(provider, {})
+        return {origin: slot for origin, slot in slots.items() if now - slot[2] <= self._cooldown_seconds}
 
     def _ensure_provider(self, name: str) -> dict[str, Any]:
         """Return (and create if absent) the entry dict for *name*.

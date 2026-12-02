@@ -247,7 +247,7 @@ def create_app(
     # when it runs.
     app.state.ws_registry = ConnectionRegistry()
     app.state.redis = None
-    app.state.registry_projection = RegistryHealthProjection()
+    app.state.registry_projection = RegistryHealthProjection(config.thresholds.circuit_breaker_cooldown)
 
     # ── Public routes (no authentication required) ────────────────────
     # Health is the liveness probe — must stay public.

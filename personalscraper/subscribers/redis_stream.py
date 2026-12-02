@@ -18,6 +18,7 @@ pipeline. Queue overrun → warn once (``redis_publish_queue_full``).
 from __future__ import annotations
 
 import json
+import os
 import queue
 import threading
 from typing import TYPE_CHECKING
@@ -58,8 +59,8 @@ def build_redis_publisher(
         web_config: Web server configuration carrying the ``enabled`` flag and
             Redis connection parameters (``redis_url``, ``stream_key``,
             ``stream_maxlen``).
-        origin: Name of the process building the publisher (``"web"``, ``"worker"``,
-            ``"supervisor"``…), stamped on every stream entry.
+        origin: Role of the process building the publisher (``"web"``, ``"worker"``,
+            ``"supervisor"``…); the stream entries carry it as ``<role>:<pid>``.
 
     Returns:
         A new :class:`RedisEventPublisher` already subscribed and draining, or
@@ -97,10 +98,11 @@ class RedisEventPublisher:
             event_bus: The :class:`EventBus` to subscribe to.
             web_config: Web server configuration carrying ``redis_url``,
                 ``stream_key``, and ``stream_maxlen``.
-            origin: Name of the publishing process, stamped on every entry so a reader can tell
-                two processes' breakers for the same provider apart.
+            origin: Role of the publishing process. Every entry is stamped ``<role>:<pid>`` so a
+                reader tells two processes' breakers for the same provider apart, two workers
+                of one role included.
         """
-        self._origin = origin
+        self._origin = f"{origin}:{os.getpid()}"
         self._bus = event_bus
         self._web_config = web_config
         self._queue: queue.Queue[object] = queue.Queue(maxsize=1000)
