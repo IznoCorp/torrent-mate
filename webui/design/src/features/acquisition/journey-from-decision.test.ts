@@ -9,7 +9,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { routes } from "../../mocks/handlers";
 import { resolve, settled } from "../../mocks/router";
-import { resetMockState } from "../../mocks/state";
+import { mockState, resetMockState } from "../../mocks/state";
 
 /**
  * Answers one read from the mock layer's routes, as the interface's fetch would.
@@ -44,15 +44,20 @@ vi.mock("../../lib/store-access", () => ({
   store: { read: () => ({ state: { scen: "" } }), touch: () => undefined },
 }));
 
-const { installQueueActions } = await import("../../lib/queue");
+const { installQueueActions, servedCard } = await import("../../lib/queue");
 const { needsFor } = await import("../../ui/panel/contract");
 await import("./panel-journey");
 
-type Decision = { folder: string; journeyId: string | null };
+type Decision = { folder: string; title: string; journeyId: string | null; choice?: { title: string } };
 
 const FURIOUS_FOLDER = "Furious.S01E01.MULTi.1080p.WEB-DL";
 const ALABAMA_FOLDER = "The.Alabama.Solution.2025.1080p";
 const UNCARRIED = "Obsession (2026)";
+// A pending decision whose card stands in the loaded world only: the default world serves none.
+const BACKROOMS_FOLDER = "Backrooms.2026.MULTi.2160p.WEB-DL";
+// Settled decisions whose titles name no card: the Médiathèque opens a medium by its title.
+const TOP_CHEF_FOLDER = "Top Chef Le Concours Parallèle (2026)"; // french-ok: a seeded media folder name
+const PAN_AM_FOLDER = "The Bombing of Pan Am 103";
 
 /**
  * The stages the journey sheet reads for a subject, by its own registered need.
@@ -86,6 +91,41 @@ describe("the journey sheet opened from a decision", () => {
     const expected = answered(`/api/v1/acquisition/journeys/${encodeURIComponent(journeyId!)}`) as unknown[];
 
     const stages = await sheetStages(folder);
+
+    expect(stages.length).toBeGreaterThan(0);
+    expect(stages).toEqual(expected);
+  });
+
+  // REGRESSION (review of torrent-mate#997, finding 3): the pending branch, and a medium opened by
+  // its title, are read too.
+  it.each([
+    ["its folder", BACKROOMS_FOLDER, (one: Decision) => one.folder],
+    ["its title", BACKROOMS_FOLDER, (one: Decision) => one.title],
+  ])("draws the ladder of a pending decision's journey, opened by %s", async (_by, folder, subjectOf) => {
+    // ITS TITLE NAMES NO CARD: the seed titles it as a default-world card is, so it is retitled here.
+    mockState().pendingDecisions.find((one) => one.folder === folder)!.title = "Backrooms (2026)";
+    const decision = decisionOn(folder);
+    const subject = subjectOf(decision);
+    expect(await servedCard(subject)).toBeUndefined();
+    const expected = answered(`/api/v1/acquisition/journeys/${encodeURIComponent(decision.journeyId!)}`) as unknown[];
+
+    const stages = await sheetStages(subject);
+
+    expect(stages.length).toBeGreaterThan(0);
+    expect(stages).toEqual(expected);
+  });
+
+  it.each([
+    ["its title", TOP_CHEF_FOLDER, (one: Decision) => one.title],
+    ["its choice's title", PAN_AM_FOLDER, (one: Decision) => one.choice!.title],
+  ])("draws the ladder of a settled decision's journey, its medium opened by %s", async (_by, folder, subjectOf) => {
+    const decision = decisionOn(folder);
+    const subject = subjectOf(decision);
+    expect(subject).not.toBe(folder);
+    expect(await servedCard(subject)).toBeUndefined();
+    const expected = answered(`/api/v1/acquisition/journeys/${encodeURIComponent(decision.journeyId!)}`) as unknown[];
+
+    const stages = await sheetStages(subject);
 
     expect(stages.length).toBeGreaterThan(0);
     expect(stages).toEqual(expected);
