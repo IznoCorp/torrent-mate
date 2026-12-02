@@ -30,6 +30,7 @@ from personalscraper.api.tracker._contracts import (
 from personalscraper.api.tracker.c411 import C411Client
 from personalscraper.api.tracker.draupnirr import DraupnirrClient
 from personalscraper.api.tracker.tr4ker import Tr4kerClient
+from personalscraper.api.tracker.v3x import V3xClient
 from personalscraper.core.units import ByteSize
 
 
@@ -46,6 +47,11 @@ def _tr4ker() -> Tr4kerClient:
 def _draupnirr() -> DraupnirrClient:
     transport = MagicMock()
     return DraupnirrClient(transport=transport)
+
+
+def _v3x() -> V3xClient:
+    transport = MagicMock()
+    return V3xClient(transport=transport)
 
 
 def test_tr4ker_client_is_torrent_searchable_isinstance() -> None:
@@ -107,19 +113,19 @@ def test_monolithic_tracker_client_protocol_dropped() -> None:
     )
 
 
-@pytest.mark.parametrize("make", [_c411, _tr4ker, _draupnirr], ids=["c411", "tr4ker", "draupnirr"])
+@pytest.mark.parametrize("make", [_c411, _tr4ker, _draupnirr, _v3x], ids=["c411", "tr4ker", "draupnirr", "v3x"])
 def test_no_existing_client_claims_account_stats(make) -> None:
     """No client claims the capability yet: none has a captured account endpoint (NE-DOIT-PAS-1).
 
-    draupnirr documents ``GET /api/me`` but no capture of it exists, so its client
-    does not claim ``AccountStatsReadable`` until that phase lands.
+    draupnirr and v3x document ``GET /api/me`` but no capture of it exists, so their
+    clients do not claim ``AccountStatsReadable`` until that phase lands.
     """
     assert not isinstance(make(), AccountStatsReadable)
 
 
-@pytest.mark.parametrize("make", [_draupnirr], ids=["draupnirr"])
-def test_a_torznab_client_composes_search_and_categories_only(make) -> None:
-    """A Torznab named config composes the two search capabilities and nothing else."""
+@pytest.mark.parametrize("make", [_draupnirr, _v3x], ids=["draupnirr", "v3x"])
+def test_a_new_tracker_client_composes_search_and_categories_only(make) -> None:
+    """A tracker of the trackers-t1 brick composes the two search capabilities and nothing else."""
     client = make()
 
     assert isinstance(client, TorrentSearchable)

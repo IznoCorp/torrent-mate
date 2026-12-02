@@ -16,6 +16,7 @@ import { read, sharedQueryClient } from "../../lib/query-client";
 import { registerProducer, type Action, type FactLine, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { written } from "../../lib/byte-size";
 import { dayOf } from "./format";
+import { ratioOf } from "../../lib/tracker-figures";
 import { momentOf } from "../../lib/clock";
 import { trackersKey, type Setting, type Tracker } from "./queries";
 import { failureSentence } from "./trackers-tab";
@@ -128,6 +129,7 @@ function policyActions(tracker: string, settings: Setting[]): Action[] {
 function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
   const tracker = cache.held<Tracker[]>(trackersKey)?.find((one) => one.name === name);
   if (tracker === undefined) return null;
+  const ratio = ratioOf(tracker);
   const catalogue = cache.held<Schemas["SettingsTopic"][]>(CATALOGUE_KEY);
   const settings = (catalogue ?? []).flatMap((topic) => topic.settings);
   const facts: FactLine[] = [
@@ -140,21 +142,22 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
         ? say("panel.reachable")
         : say("panel.unreachableSince", { time: momentOf(tracker.unreachableSince) }),
     },
-    { c: say("panel.ratio"), v: tracker.ratio === null ? say("ratioUnknown") : written(tracker.ratio, 2) },
-    { c: say("panel.trend"), v: say(`trends.${tracker.trend}`) },
-    {
+    { c: say("panel.ratio"), v: ratio === null ? say("ratioUnknown") : written(ratio, 2) },
+    // AN UNKNOWN ACCOUNT HAS NO TREND AND NO VOLUMES (K5-G6): the two lines are not drawn, never zeroed.
+    ...(tracker.trend === null ? [] : [{ c: say("panel.trend"), v: say(`trends.${tracker.trend}`) }]),
+    ...(tracker.figures === null ? [] : [{
       c: say("panel.volumes"),
       v: say("volumes", {
-        downloaded: written(tracker.downloadedBytes / GIGABYTE, 1),
-        uploaded: written(tracker.uploadedBytes / GIGABYTE, 1),
+        downloaded: written(tracker.figures.downloadedBytes / GIGABYTE, 1),
+        uploaded: written(tracker.figures.uploadedBytes / GIGABYTE, 1),
       }),
-    },
+    }]),
   ];
   const policy = policyActions(tracker.name, settings);
   const broken = tracker.brokenObligations;
   return {
     title: tracker.name,
-    meta: tracker.ratio === null ? say("ratioUnknown") : say("ratio", { ratio: written(tracker.ratio, 2) }),
+    meta: ratio === null ? say("ratioUnknown") : say("ratio", { ratio: written(ratio, 2) }),
     blocs: [
       { type: "faits", lignes: facts },
       // ITS CROSS-SEED SWITCH, a row of its own beside the policy (S2) — never the activation's.

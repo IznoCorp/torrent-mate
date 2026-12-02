@@ -9,6 +9,7 @@
 import SAMPLES from "../seeds/ranking-samples.json";
 import { mockState } from "../state";
 import { trackersState } from "../trackers-state";
+import { ratioOf } from "../../lib/tracker-figures";
 import type { components } from "../../contract/types";
 
 type Schemas = components["schemas"];
@@ -43,7 +44,8 @@ function economyOf(tracker: string, suffix: string): number | undefined {
  * @returns Under its floor, under its target, comfortable — or null without a policy.
  */
 function ratioStateOf(tracker: string): RatioState {
-  const ratio = trackersState().trackers.find((one) => one.name === tracker)?.ratio;
+  const held = trackersState().trackers.find((one) => one.name === tracker);
+  const ratio = held === undefined ? undefined : ratioOf(held);
   const floor = economyOf(tracker, FLOOR_SUFFIX);
   const target = economyOf(tracker, TARGET_SUFFIX);
   if (ratio === null || ratio === undefined || floor === undefined) return null;

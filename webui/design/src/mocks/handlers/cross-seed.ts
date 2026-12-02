@@ -172,7 +172,9 @@ function endUpload(state: object, pair: Schemas["CrossSeedPair"], infoHash: stri
   if (origin !== undefined && !held.downloads.some((entry) => entry.infoHash === entryHash)) {
     held.downloads.push({
       ...structuredClone(origin), infoHash: entryHash, tracker: pair.tracker, provenance: "published", ratio: 0,
-      deadline: null, addedAt: at, uploadedBytes: 0, downloadedBytes: 0, downloadRate: null, uploadRate: null,
+      // A PUBLISHED COPY IS DEFERRED BY NOTHING: the deferral is its origin's, never inherited.
+      deadline: null, deferral: null, addedAt: at, uploadedBytes: 0, downloadedBytes: 0, downloadRate: null,
+      uploadRate: null,
     });
   }
   Object.assign(pair, {

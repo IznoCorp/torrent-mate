@@ -24,9 +24,9 @@ than a blank page.
 
 | | |
 | --- | ---: |
-| operations the interface requires | 113 |
+| operations the interface requires | 115 |
 | operations the backend has | 65 |
-| required and missing | 60 |
+| required and missing | 62 |
 | declared by both, different response shape | 53 |
 | declared by both, path parameter spelled differently | 17 |
 | declared by both, answered with a different status | 10 |
@@ -43,6 +43,7 @@ than a blank page.
 | `DELETE /api/v1/acquisition/suggestions/{suggestionId}/rejection` | `undoSuggestionRejection` | Undo a rejection |
 | `DELETE /api/v1/auth/sessions/{sessionId}` | `revokeOwnSession` | End one of the signed-in account's other sessions |
 | `DELETE /api/v1/library/items` | `deleteLibraryItems` | Delete media from the library, by provider identity |
+| `DELETE /api/v1/notifications/devices/{token}` | `unregisterPushDevice` | Remove one device's push token from the signed-in account (K5-G5) |
 | `DELETE /api/v1/roles/{roleId}` | `deleteRole` | Delete a role nobody holds |
 | `DELETE /api/v1/staging/media/{mediaId}` | `deleteStagedMedia` | Delete a staged folder from the disk |
 | `DELETE /api/v1/staging/media/{mediaId}/reclassify` | `restoreReclassifiedMedia` | Put a reclassified folder back in the staging area |
@@ -63,12 +64,13 @@ than a blank page.
 | `GET /api/v1/media/{provider}/{providerId}/seasons` | `readMediaSeasons` | The seasons of a show, and what the library holds of each |
 | `GET /api/v1/notices` | `readNotices` | The signed-in account's in-app notices |
 | `GET /api/v1/notifications/preferences` | `readNotificationPreferences` | The signed-in account's notification switches, one per type it may receive |
+| `GET /api/v1/notifications/web-config` | `readPushConfiguration` | The public Web push configuration the device needs to obtain its token (K5-G8) |
 | `GET /api/v1/staging/destinations` | `readStagingDestinations` | Where the sort files what is not a medium |
 | `GET /api/v1/staging/media/{mediaId}/copies` | `readStagedMediaCopies` | Whether a staged folder is the only copy of its files — POSED in the maquette (RULINGS 22); the backend reads the torrent's presence in qBittorrent at the gesture |
 | `GET /api/v1/system/dependencies` | `readDependencies` | The external dependencies, and whether each answers |
 | `GET /api/v1/system/errors` | `readErrors` | How many errors, out of how many runs, and the latest |
 | `GET /api/v1/system/services` | `readServices` | The services, and whether each answers |
-| `GET /api/v1/trackers` | `readTrackers` | Every configured tracker, its ratio, volumes, trend, alert threshold and health |
+| `GET /api/v1/trackers` | `readTrackers` | Every configured tracker, its figures (or UNKNOWN), trend, alert threshold and health |
 | `PATCH /api/v1/accounts/{accountId}` | `updateAccount` | Assign an account its one role |
 | `PATCH /api/v1/roles/{roleId}` | `updateRole` | Rename a role or set its rights |
 | `POST /api/v1/accounts` | `createAccount` | Create an account |
@@ -108,7 +110,7 @@ reports a difference for every optional field and drowns the real findings.
 | operation | the interface adds | the backend has and the interface does not use |
 | --- | --- | --- |
 | `DELETE /api/v1/acquisition/followed/{followedId}` (`deleteFollow`) | `ok` | — |
-| `GET /api/v1/acquisition/downloads` (`readDownloads`) | `addedAt`, `at`, `candidate`, `clientAvailable`, `crossSeed`, `crossSeedQuota`, `deadline`, `delaySeconds`, `downloadRate`, `downloadedBytes`, `entryHash`, `errorReason`, `etaSeconds`, `excluded`, `folder`, `ids`, `infoHash`, `pairs`, `perDay`, `poster`, `provenance`, `ratio`, `reason`, `searching`, `sizeBytes`, `stopCause`, `stoppedAt`, `swarmLeechers`, `swarmSeeds`, `titleExcluded`, `tracker`, `trackerReason`, `uploadRate`, `uploadedBytes`, `uploading`, `used`, `via`, `waitReason` | `client_available`, `error_reason`, `eta_seconds`, `imdb_id`, `info_hash`, `media_ref`, `size_bytes`, `tmdb_id`, `tvdb_id` |
+| `GET /api/v1/acquisition/downloads` (`readDownloads`) | `addedAt`, `at`, `candidate`, `clientAvailable`, `crossSeed`, `crossSeedQuota`, `deadline`, `deferral`, `delaySeconds`, `downloadRate`, `downloadedBytes`, `entryHash`, `errorReason`, `etaSeconds`, `excluded`, `folder`, `ids`, `infoHash`, `minimumRatio`, `pairs`, `perDay`, `poster`, `provenance`, `ratio`, `reason`, `searching`, `sizeBytes`, `stopCause`, `stoppedAt`, `swarmLeechers`, `swarmSeeds`, `titleExcluded`, `tracker`, `trackerReason`, `uploadRate`, `uploadedBytes`, `uploading`, `used`, `via`, `waitReason` | `client_available`, `error_reason`, `eta_seconds`, `imdb_id`, `info_hash`, `media_ref`, `size_bytes`, `tmdb_id`, `tvdb_id` |
 | `GET /api/v1/acquisition/followed` (`readFollows`) | `addedAt`, `aired`, `fresh`, `ids`, `name`, `nextAirDate`, `ownPaused`, `ownQuality`, `paused`, `poster`, `quality`, `requesters`, `searches`, `showStatus` | `acquiring_count`, `active`, `added_at`, `aired_count`, `announced_count`, `cadence`, `cadence_tier`, `imdb_id`, `items`, `last_search_at`, `last_search_found`, `last_search_outcome`, `media_ref`, `movie_facts`, `next_search_at`, `original_title`, `overview`, `owned_count`, `pending_count`, `poster_url`, `priming_running`, `quality_profile`, `season_count`, `series_status`, `tmdb_id`, `to_grab_count`, `tvdb_id`, `tvdb_unresolved`, `unverified_count`, `wanted_grabbed`, `wanted_pending`, `wanted_status` |
 | `GET /api/v1/acquisition/followed/{followedId}/completeness` (`readFollowCompleteness`) | `airDate`, `catalogRefreshedAt`, `followedId`, `lastSearchOutcome`, `providerCatalogEmpty` | `air_date`, `catalog_refreshed_at`, `followed_id`, `last_search_outcome`, `provider_catalog_empty` |
 | `GET /api/v1/acquisition/obligations` (`readObligations`) | `accumulatedSeedTimeSeconds`, `addedAt`, `breachedAt`, `crossSeedOf`, `dispatchedPath`, `hitAndRunCount`, `infoHash`, `media`, `minimumRatio`, `minimumSeedTimeSeconds`, `observedRatio`, `releasedAt`, `releasedBy`, `requiredRatio`, `satisfiedAt`, `satisfiedBy`, `sourceTracker` | `accumulated_seed_time_s`, `added_at`, `breached_at`, `dispatched_path`, `hnr_count`, `info_hash`, `min_ratio`, `min_seed_time_s`, `observed_ratio`, `released_at`, `satisfied_at`, `source_tracker` |

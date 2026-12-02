@@ -13,7 +13,11 @@ supervisor's own torrent client and provider registry, the mount table and the d
   at ``0``, with the disks each category may be filed on and the floors the config holds now (a
   block's lift is judged on these, not on the need the block recorded).
 
-No rung blocks on a tracker yet, and Plex has no probe without a ``PLEX_TOKEN``: those probes answer
+- a tracker answers when the engine's health record says so (``TrackerHealth.answering``, from
+  ``tracker_health``): the record is written by the real calls and by the sweep's bounded probe, so this probe
+  makes no call of its own.
+
+Plex has no probe without a ``PLEX_TOKEN``, and a tracker has none without a health record: those probes answer
 « not lifted », so such a block waits for its own probe rather than resuming blind.
 """
 
@@ -55,6 +59,7 @@ class EngineLiftProbes:
         registry: ProviderRegistry | None,
         plex: Callable[[], PlexClient] | None = None,
         mounted: Callable[[str], bool] = is_mounted,
+        tracker_answering: Callable[[str], bool] | None = None,
     ) -> None:
         """Hold what the probes read.
 
@@ -64,23 +69,26 @@ class EngineLiftProbes:
             registry: The supervisor's provider registry; ``None`` when none was built.
             plex: Builds a fresh Plex client; ``None`` without a ``PLEX_TOKEN``.
             mounted: Whether a volume is mounted.
+            tracker_answering: Whether a tracker answers, by name (``TrackerHealth.answering``); ``None`` when
+                no health record is wired, and a tracker block then never lifts.
         """
         self._config = config
         self._client = torrent_client
         self._registry = registry
         self._plex = plex
         self._mounted = mounted
+        self._tracker_answering = tracker_answering
 
     def answering(self, reason: BlockReason, subject: str | None) -> bool:
         """Say whether a service answers.
 
         Args:
             reason: The cause, naming the kind of service.
-            subject: Which provider, for ``provider_unreachable``.
+            subject: Which provider, for ``provider_unreachable``, or which tracker, for ``tracker_unreachable``.
 
         Returns:
-            Whether it answers; ``False`` for a service with no probe (a tracker; Plex without a
-            token).
+            Whether it answers; ``False`` for a service with no probe (a tracker with no health record wired;
+            Plex without a token).
         """
         from personalscraper.api.torrent import TorrentClientError  # noqa: PLC0415
 
@@ -96,6 +104,8 @@ class EngineLiftProbes:
             return bool(self._plex().sections())
         if reason is BlockReason.PROVIDER_UNREACHABLE and subject is not None:
             return self._provider_answers(subject)
+        if reason is BlockReason.TRACKER_UNREACHABLE and subject is not None and self._tracker_answering is not None:
+            return self._tracker_answering(subject)
         log.debug("tunnel.lift_probe_absent", reason=reason, subject=subject)
         return False
 

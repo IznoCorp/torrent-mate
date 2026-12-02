@@ -7,6 +7,10 @@
   // PROVIDER_CREDS (activation-gating): draupnirr → DRAUPNIRR_API_KEY — the account's
   //   announce key (profile page, settings): the site has ONE secret, sent as the Torznab
   //   `apikey=` query param. Shipped off: nothing changes until the key AND `enabled`.
+  // PROVIDER_CREDS (activation-gating): v3x → V3X_API_KEY — a scoped API key (settings,
+  //   integrations page) with the `torznab` scope, sent as the `apikey=` query param. The
+  //   announce passkey is a DIFFERENT secret and never authenticates the API. Shipped off:
+  //   nothing changes until the key AND `enabled`.
   // PROVIDER_OPTIONAL_SECRETS (non-gating, RP2): c411 → C411_PASSKEY,
   //   tr4ker → TR4KER_PASSKEY (embedded in the .torrent files, identifies the
   //   account; future RSS freeleech radar)
@@ -48,8 +52,18 @@
         //   hit_and_run_grace: "48h",
         // },
       },
+      v3x: {
+        enabled: false,
+        cross_seed: false,
+        // economy: {                 // fill from the site's rules, signed in
+        //   target_ratio: 1.0,       // wiki: aim for a ratio of at least 1
+        //   min_ratio: 0.5,          // wiki: new downloads refused below 0.5 beyond 50 GiB (warning at 0.7)
+        //   min_seed_time: "48h",    // wiki: every completed download is seeded 48 h cumulated
+        //   hit_and_run_grace: "14d", // ... within 14 days of its completion
+        // },
+      },
     },
-    priority: ["c411", "tr4ker", "draupnirr"],
+    priority: ["c411", "tr4ker", "draupnirr", "v3x"],
     priority_by_media_type: {
       // movie: ["c411", "tr4ker"],
       // tv:    ["c411", "tr4ker"],

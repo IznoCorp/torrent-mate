@@ -10,7 +10,7 @@ import TRACKERS from "./seeds/trackers.json";
 import { mockState } from "./state";
 import { forgetLadder } from "./handlers/ladder";
 import { scenario } from "./scenario";
-import { CROSS_SEED_OBLIGATIONS } from "./cross-seed-state";
+import { CROSS_SEED_OBLIGATIONS, nowSeconds } from "./cross-seed-state";
 import type { components } from "../contract/types";
 
 type Schemas = components["schemas"];
@@ -28,6 +28,11 @@ export type TrackersHeld = {
   obligations: HeldObligation[];
   /** Every removal asked for, in order: what a rule reads the request by. */
   removals: { infoHash: string; deleteFiles: boolean }[];
+};
+
+// WHAT A FIRST MEASURE STARTS FROM for an account the layer held UNKNOWN: no volume read yet.
+const NO_FIGURES: NonNullable<Schemas["Tracker"]["figures"]> = {
+  ratio: null, ratioInfinite: false, downloadedBytes: 0, uploadedBytes: 0, observedAt: 0,
 };
 
 const held = new WeakMap<object, TrackersHeld>();
@@ -253,7 +258,9 @@ export const trackerDials: TrackerDials = {
     // THE RATIO MEASURED ANEW on the server, before the event announcing it: a
     // rule then delivers `RatioMeasured` and reads what the page makes of it.
     for (const held of trackersState().trackers) {
-      if (held.name === tracker) held.ratio = ratio;
+      if (held.name !== tracker) continue;
+      // A TRACKER THE ENGINE COULD NOT READ is UNKNOWN until a measure lands: the measure gives it figures (K5-G6).
+      held.figures = { ...(held.figures ?? NO_FIGURES), ratio, ratioInfinite: false, observedAt: nowSeconds() };
     }
   },
   poseEntry: (infoHash: string, fields: Partial<Schemas["Download"]>) => {

@@ -27,6 +27,7 @@ from personalscraper.app.composition import build_app_context, build_app_service
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
+from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.tunnels.lifts import LiftWatch
 from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.cli_app import command_with_telemetry
@@ -41,11 +42,15 @@ from personalscraper.push.dispatch import build_push_channel
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.context import AcquireContext
     from personalscraper.acquire.watcher import WatcherInput, WatcherOutput, WatcherState
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
+    from personalscraper.core.event_bus import EventBus
 
 log = get_logger(__name__)
 
@@ -150,6 +155,28 @@ class WatchHelpers:
         """
         if self._store is not None:
             self._store.watch.set_last_successful_run_at(now)
+
+
+def _tracker_answering(acquire: AcquireContext, event_bus: EventBus) -> Callable[[str], bool]:
+    """Build the lift probes' « does this tracker answer » read over the engine's health record.
+
+    Lazy: ``acquire.db`` is opened at the first read, not at boot (the acquire store is inert until used).
+
+    Args:
+        acquire: The acquisition handle of the application context.
+        event_bus: The bus a :class:`TrackerHealth` is built over (a read emits nothing).
+
+    Returns:
+        ``TrackerHealth.answering`` by tracker name; ``False`` while the acquire store is not configured.
+    """
+
+    def answering(tracker: str) -> bool:
+        store = acquire.store
+        if store is None:
+            return False
+        return TrackerHealth(store.tracker_health, time.time, event_bus=event_bus).answering(tracker)
+
+    return answering
 
 
 def _tell_admins_boot_refused(config: Config, settings: Settings) -> None:
@@ -285,6 +312,7 @@ def supervise(ctx: typer.Context) -> None:
             torrent_client=app_context.torrent_client,
             registry=app_context.provider_registry,
             plex=partial(PlexClient, settings.plex_url, settings.plex_token) if settings.plex_token else None,
+            tracker_answering=_tracker_answering(acquire, app_context.event_bus) if acquire is not None else None,
         )
         supervisor = Supervisor.from_services(
             services,

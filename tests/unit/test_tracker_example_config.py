@@ -19,7 +19,7 @@ from personalscraper.conf.models.api_config import TrackerConfig
 _EXAMPLE = Path(__file__).resolve().parents[2] / "config.example" / "tracker.json5"
 
 #: The trackers of the brick that have landed, in the order the example lists them.
-_NEW_TRACKERS = ["draupnirr"]
+_NEW_TRACKERS = ["draupnirr", "v3x"]
 
 
 def _raw() -> dict[str, object]:
