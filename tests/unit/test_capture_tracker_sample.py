@@ -571,3 +571,12 @@ def test_the_command_line_asks_for_the_account_statistics(monkeypatch: pytest.Mo
     assert capture.main(["v3x", "--out", str(tmp_path)]) == 0
     assert capture.main(["v3x", "--out", str(tmp_path), "--no-account-stats"]) == 0
     assert seen == [True, False]
+
+
+def test_a_dropped_username_that_resurfaces_in_a_kept_field_refuses_the_whole_set(tmp_path: Path) -> None:
+    """The username is dropped from its own field, but echoed in the kept ``class``: the scan refuses everything."""
+    body = json.dumps({"name": USERNAME, "class": f"VIP {USERNAME}", "uploaded": 1, "downloaded": 2, "ratio": 0.5})
+    with pytest.raises(capture.RedactionLeak) as caught:
+        _capture_account("draupnirr", tmp_path, _FakeAccountTracker(body=body))
+    assert not (tmp_path / "draupnirr").exists()
+    assert USERNAME not in str(caught.value)
