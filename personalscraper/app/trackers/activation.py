@@ -23,11 +23,9 @@ from typing import Final
 
 import requests
 
-from personalscraper.api._contracts import ApiError, CircuitOpenError
-from personalscraper.api.tracker._contracts import AccountStatsReadable, CategoryListable
-from personalscraper.api.tracker._errors import TrackerConfigError
-from personalscraper.api.tracker._registry import KIND_API, KIND_AUTH, KIND_CIRCUIT, failure_kind
+from personalscraper.api.tracker import AccountStatsReadable, CategoryListable, TrackerConfigError, failure_kind
 from personalscraper.app.trackers.health import TrackerHealth
+from personalscraper.core import ApiError, CircuitOpenError
 from personalscraper.logger import get_logger
 
 __all__ = ["ProbeReport", "TrackerActivation"]
@@ -47,9 +45,9 @@ _PROBE_FAILURES: Final = (
 #: The engine's message by failure kind. Fixed text, never the exception's own: a connection error's text
 #: carries the request URL, and that URL carries the tracker's key.
 _MESSAGES: Final = {
-    KIND_AUTH: "{tracker} refused the account identifier.",
-    KIND_CIRCUIT: "{tracker} is not answering: its circuit is open.",
-    KIND_API: "{tracker} answered with an error.",
+    "auth": "{tracker} refused the account identifier.",
+    "circuit": "{tracker} is not answering: its circuit is open.",
+    "api": "{tracker} answered with an error.",
 }
 _NO_ANSWER_MESSAGE: Final = "{tracker} did not answer."
 

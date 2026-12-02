@@ -28,7 +28,6 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.acquire.domain import TRACKER_FAILURE_AUTH, TrackerDisabledReason, TrackerHealthRow
 from personalscraper.acquire.events import TrackerAuthFailed, TrackerDisabled, TrackerReenabled
 from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
-from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import TrackerHealthSubStore
@@ -41,8 +40,6 @@ __all__ = [
     "UNREACHABLE_SECONDS",
     "TrackerHealth",
 ]
-
-log = get_logger("app.trackers.health")
 
 #: Two refusals of the identifier switch the tracker off only when this far apart: two passes, not one burst.
 REFUSAL_SPAN_SECONDS: Final = 10 * 60
@@ -244,7 +241,6 @@ class TrackerHealth:
             return False
         if not self._store.disable(tracker, reason, message, now):
             return False
-        log.warning("tracker_disabled", tracker=tracker, reason=reason)
         self._bus.emit(TrackerDisabled(tracker=tracker, reason=reason, since=now))
         return True
 
@@ -275,7 +271,6 @@ class TrackerHealth:
         """
         if not self._store.lift(tracker, self._now()):
             return False
-        log.info("tracker_reenabled", tracker=tracker)
         self._bus.emit(TrackerReenabled(tracker=tracker))
         return True
 
