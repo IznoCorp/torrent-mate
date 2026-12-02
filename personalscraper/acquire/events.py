@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from personalscraper.acquire.domain import TrackerDisabledReason
 from personalscraper.core.event_bus import Event
 from personalscraper.core.identity import MediaRef
 
@@ -388,6 +389,39 @@ class TrackerAuthFailed(Event):
 
 
 @dataclass(frozen=True, kw_only=True)
+class TrackerDisabled(Event):
+    """The engine switched a tracker off for a failure (K5 DESIGN § 2.4, E7).
+
+    Emitted once by ``TrackerHealth.disable_if_persistent`` when a tracker's identifier was refused on two
+    passes at least ten minutes apart, or when it stayed unreachable for an hour. Nothing is written into
+    the operator's overlay: the state lives in ``acquire.db`` ``tracker_health``.
+
+    Attributes:
+        tracker: The tracker's configured name (e.g. ``"c411"``).
+        reason: ``"identifierRefused"`` (waits for the operator) or ``"unreachable"`` (lifts itself).
+        since: Unix epoch seconds of the switch-off.
+    """
+
+    tracker: str
+    reason: TrackerDisabledReason
+    since: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class TrackerReenabled(Event):
+    """A tracker the engine had switched off is served again (K5 DESIGN § 2.4, E7).
+
+    Emitted when an ``unreachable`` switch-off lifts on the tracker's next answer, or when the operator's
+    switch lifts an ``identifierRefused`` one after a fresh probe passed.
+
+    Attributes:
+        tracker: The tracker's configured name.
+    """
+
+    tracker: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class WatcherRunTriggered(Event):
     """Emitted when the Watcher daemon triggers a pipeline run.
 
@@ -564,6 +598,8 @@ __all__ = [
     "SeriesFollowed",
     "SeriesUnfollowed",
     "TrackerAuthFailed",
+    "TrackerDisabled",
+    "TrackerReenabled",
     "WantedAbandoned",
     "WantedEnqueued",
     "WatcherRunTriggered",

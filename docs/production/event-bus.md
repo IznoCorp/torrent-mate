@@ -157,13 +157,13 @@ long-lived breakers / orchestrators that pre-existed the run.
 
 ## Event catalog (v1)
 
-The v1 catalog defines exactly 64 production event classes, almost all
+The v1 catalog defines exactly 66 production event classes, almost all
 imported eagerly by `personalscraper.events` (plus the registry events
 re-exported via `personalscraper.api.metadata.registry`) so they
 self-register before any envelope round-trip. The count is pinned by
-`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 64`).
+`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 66`).
 
-> **Exception — `VerifyItemDone`.** Unlike the other 63 classes,
+> **Exception — `VerifyItemDone`.** Unlike the other 65 classes,
 > `VerifyItemDone` is **not** in the eager-import list of
 > `personalscraper.events.__init__`. It self-registers only when the verify
 > step is loaded — `personalscraper.verify.run` does
@@ -232,6 +232,8 @@ self-register before any envelope round-trip. The count is pinned by
 | `SeasonEscalatedAfterEpisodeFailures` | `personalscraper.acquire.events`       | `season_wanted_id: int`, `media_ref: MediaRef`, `season: int`, `trigger_outcome: str`, `starved_episode_ids: tuple[int, ...]`  | acquire/ — starvation path only (D1): a season pack was enqueued after per-episode searches provably failed (≥2 `not_found`) on a fully-aired season               |
 | `SeasonFellBackToEpisodes`   | `personalscraper.acquire.events`                | `season_wanted_id: int`, `media_ref: MediaRef`, `season: int`, `reenqueued_count: int`                                          | acquire/ — a season wanted hit its cutoff (R6): the row transitions to `fallback_episodes` and the missing episodes are re-enqueued individually                    |
 | `TrackerAuthFailed`          | `personalscraper.acquire.events`                | `tracker: str`, `http_status: int` (401/403), `media_ref: MediaRef`                                                             | acquire/ — orchestrator `except TrackerAuthError` branch when a `.torrent` download is rejected for a broken credential; the item is abandoned                      |
+| `TrackerDisabled` | `personalscraper.acquire.events` | `tracker: str`, `reason: identifierRefused \| unreachable`, `since: int` | app/trackers/ — `TrackerHealth.disable_if_persistent` (E7), once, when a tracker is switched off for a failure |
+| `TrackerReenabled` | `personalscraper.acquire.events` | `tracker: str` | app/trackers/ — `TrackerHealth` (E7), when an unreachable switch-off lifts on an answer, or the operator's switch lifts the other |
 | `WatcherRunTriggered`        | `personalscraper.acquire.events`                | `reason: str` (`completion`/`safety_net`/`manual`)                                                                              | `personalscraper run --trigger-reason <reason>` — emitted before `PipelineStarted` when the Watcher daemon triggers a run                                           |
 | `CrossSeedInjected`          | `personalscraper.acquire.events`                | `info_hash: str`, `source_tracker: str`, `source_hash: str`, `save_path: str`                                                   | acquire/ — `CrossSeedService` after a cross-seed torrent is injected + verified and its obligation record is persisted (emit-after-persist)                         |
 | `CrossSeedRejected`          | `personalscraper.acquire.events`                | `info_hash: str`, `tracker: str`, `reason: str` (closed set, e.g. `fetch_failed`/`parse_failed`/`v2_hybrid`), `source_hash: str` | acquire/ — `CrossSeedService` at each rejection point: fetch failure, magnet, parse error, structural mismatch, or recheck failure                                  |
