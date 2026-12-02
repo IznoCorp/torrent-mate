@@ -133,7 +133,8 @@ class DeleteAuthority:
         ``dispatched_path`` raising ENAMETOOLONG/EACCES on ``Path.exists()``) —
         → ALLOW (DESIGN §9).  VETO only when a positively-known unmet obligation
         exists AND the dispatched_path still exists on disk (path-exists guard
-        makes stale obligations inert).  Seed-time only; ratio is deferred to C1.
+        makes stale obligations inert).  A row the sweep marked met (``satisfied_at``) is met; an
+        unjudged one falls back to the wall-clock seed-time floor (K5 O-13).
 
         Args:
             path: Absolute path about to be deleted.
@@ -564,7 +565,9 @@ def _decide(seed: _SeedSubStore, path: Path) -> PermitDecision:
 
     VETO only when a positively-known unmet obligation exists AND its
     dispatched_path still exists on disk (the path-exists guard makes stale
-    obligations inert). Seed-time only; ratio is deferred to C1. The veto names
+    obligations inert). An obligation the sweep marked met (``satisfied_at`` set, by seed time or
+    by ratio) is met; one it has not judged yet falls back to the wall-clock seed-time floor,
+    ``added_at + min_seed_time_s`` (K5 O-13). The veto names
     the first unmet obligation and carries, as ``owed_until``, the latest moment
     any of them is met (``added_at + min_seed_time_s``).
 
@@ -594,7 +597,11 @@ def _decide(seed: _SeedSubStore, path: Path) -> PermitDecision:
             )
             continue
 
-        # Seed-time check (ratio deferred to C1).
+        # The sweep's judgement first (K5 O-13): it reads the torrent's own seed time AND ratio, so a
+        # row it marked met is met whichever rule it met, before the wall-clock floor.
+        if obligation.satisfied_at is not None:
+            continue
+        # Fallback for a row the sweep has not judged yet: the wall-clock seed-time floor.
         if now - obligation.added_at >= obligation.min_seed_time_s:
             continue
         unmet.append(obligation)
