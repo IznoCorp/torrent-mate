@@ -73,6 +73,7 @@ from personalscraper.acquire._store_rows import (
     _row_to_seed,
 )
 from personalscraper.acquire._suggestion_store import _SuggestionSubStore
+from personalscraper.acquire._tracker_store import _TrackerHealthSubStore, _TrackerObservationSubStore
 from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire._watch_store import _WatchSubStore
 from personalscraper.acquire.domain import (
@@ -81,6 +82,8 @@ from personalscraper.acquire.domain import (
     FollowedSeries,
     FollowKind,
     RatioState,
+    ReleasedBy,
+    SatisfiedBy,
     SeedObligation,
 )
 from personalscraper.acquire.errors import (
@@ -1178,23 +1181,28 @@ class _SeedSubStore:
         ).fetchall()
         return [_row_to_seed(r) for r in rows]
 
-    def mark_satisfied(self, obligation_id: int, satisfied_at: int) -> int:
-        """Set ``satisfied_at`` on an open ``seed_obligation`` row.
+    def mark_satisfied(self, obligation_id: int, satisfied_at: int, by: SatisfiedBy | None = None) -> int:
+        """Set ``satisfied_at`` (and why) on an open ``seed_obligation`` row.
 
-        Guarded so a satisfied or released row is never re-stamped.
+        Guarded so a satisfied or released row is never re-stamped: the first judgement stands.
 
         Args:
             obligation_id: Rowid of the obligation.
             satisfied_at: Unix epoch seconds.
+            by: The rule that was met, ``"seedTime"`` or ``"ratio"``; ``None`` for a caller that does not
+                say (the sweep, until it does).
 
         Returns:
             The number of rows updated (0 when the row was already closed).
+
+        Raises:
+            sqlite3.IntegrityError: If *by* is not a code the table accepts.
         """
         with _write_tx(self._conn):
             cur = self._conn.execute(
-                "UPDATE seed_obligation SET satisfied_at = ? "
+                "UPDATE seed_obligation SET satisfied_at = ?, satisfied_by = ? "
                 "WHERE id = ? AND satisfied_at IS NULL AND released_at IS NULL",
-                (satisfied_at, obligation_id),
+                (satisfied_at, by, obligation_id),
             )
             return cur.rowcount
 
@@ -1246,6 +1254,72 @@ class _SeedSubStore:
             cur = self._conn.execute(
                 "UPDATE seed_obligation SET released_at = ? WHERE id = ? AND released_at IS NULL",
                 (released_at, obligation_id),
+            )
+            return cur.rowcount
+
+    def release(self, obligation_id: int, released_at: int, by: ReleasedBy) -> int:
+        """Set ``released_at`` and why: the first release stands.
+
+        Args:
+            obligation_id: Rowid of the obligation.
+            released_at: Unix epoch seconds.
+            by: ``"removedHere"`` (an application gesture released it at the gesture) or
+                ``"goneFromClient"`` (the sweep saw the torrent gone).
+
+        Returns:
+            The number of rows updated (0 when already released).
+
+        Raises:
+            sqlite3.IntegrityError: If *by* is not a code the table accepts.
+        """
+        with _write_tx(self._conn):
+            cur = self._conn.execute(
+                "UPDATE seed_obligation SET released_at = ?, released_by = ? WHERE id = ? AND released_at IS NULL",
+                (released_at, by, obligation_id),
+            )
+            return cur.rowcount
+
+    def mark_breach_seen(self, info_hash: str, tracker: str, seen_at: int) -> int:
+        """Mark a broken obligation as seen by the operator; the row stays, only the badge leaves.
+
+        Only a breached obligation of that tracker is marked, and only the first time: the operator saw
+        it once.
+
+        Args:
+            info_hash: The torrent's hash.
+            tracker: The obligation's source tracker.
+            seen_at: Unix epoch seconds.
+
+        Returns:
+            The number of rows updated (0 when none is breached or it was already seen).
+        """
+        with _write_tx(self._conn):
+            cur = self._conn.execute(
+                "UPDATE seed_obligation SET breach_seen_at = ? "
+                "WHERE info_hash = ? AND source_tracker = ? AND breached_at IS NOT NULL AND breach_seen_at IS NULL",
+                (seen_at, info_hash, tracker),
+            )
+            return cur.rowcount
+
+    def record_observed(self, obligation_id: int, ratio: float, seed_time_s: int, observed_at: int) -> int:
+        """Keep the torrent's own figures as the sweep last read them (O-12), over the previous read.
+
+        A released obligation keeps its last figures: nothing seeds any more.
+
+        Args:
+            obligation_id: Rowid of the obligation.
+            ratio: The torrent's ratio, as the client reports it.
+            seed_time_s: The torrent's seeding time in seconds, as the client reports it.
+            observed_at: Unix epoch seconds of the read.
+
+        Returns:
+            The number of rows updated (0 when the row is released).
+        """
+        with _write_tx(self._conn):
+            cur = self._conn.execute(
+                "UPDATE seed_obligation SET observed_ratio = ?, observed_seed_time_s = ?, observed_at = ? "
+                "WHERE id = ? AND released_at IS NULL",
+                (ratio, seed_time_s, observed_at, obligation_id),
             )
             return cur.rowcount
 
@@ -1394,6 +1468,8 @@ class ConcreteAcquireStore:
         requesters: ``acquisition_requester`` sub-store (who asked for a follow, lazy).
         candidates: ``wanted_candidate`` sub-store (a wanted row's ranked candidates, lazy).
         suggestions: ``suggestion`` sub-store (the deck of titles worth following, lazy).
+        tracker_observations: ``tracker_observation`` sub-store (an account's figures per reading, lazy).
+        tracker_health: ``tracker_health`` sub-store (the outcome of the calls into a tracker, lazy).
     """
 
     def __init__(self, db_path: Path) -> None:
@@ -1420,6 +1496,8 @@ class ConcreteAcquireStore:
         self._requesters: _RequesterSubStore | None = None
         self._candidates: _CandidateSubStore | None = None
         self._suggestions: _SuggestionSubStore | None = None
+        self._tracker_observations: _TrackerObservationSubStore | None = None
+        self._tracker_health: _TrackerHealthSubStore | None = None
 
     def _ensure_open(self) -> sqlite3.Connection:
         """Open the connection and migrate the schema on first access.
@@ -1549,6 +1627,20 @@ class ConcreteAcquireStore:
         if self._suggestions is None:
             self._suggestions = _SuggestionSubStore(self._ensure_open(), _write_tx)
         return self._suggestions
+
+    @property
+    def tracker_observations(self) -> _TrackerObservationSubStore:
+        """``tracker_observation`` sub-store: an account's figures, one row per reading (ensures open)."""
+        if self._tracker_observations is None:
+            self._tracker_observations = _TrackerObservationSubStore(self._ensure_open(), _write_tx)
+        return self._tracker_observations
+
+    @property
+    def tracker_health(self) -> _TrackerHealthSubStore:
+        """``tracker_health`` sub-store: the outcome of the calls into a tracker (ensures open)."""
+        if self._tracker_health is None:
+            self._tracker_health = _TrackerHealthSubStore(self._ensure_open(), _write_tx)
+        return self._tracker_health
 
     @contextmanager
     def transaction(self) -> Generator[None, None, None]:
