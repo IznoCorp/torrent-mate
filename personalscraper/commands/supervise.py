@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import signal
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import typer
 
@@ -30,7 +30,9 @@ from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.commands import watch as watch_command
 from personalscraper.conf.isolation import assert_isolated
+from personalscraper.core.sqlite import SqliteCorruptError, SqliteInvalidPathError, SqliteMigrationError
 from personalscraper.i18n import t
+from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.logger import get_logger
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 
@@ -41,6 +43,10 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
 
 log = get_logger(__name__)
+
+#: Exit code of a supervisor whose library store was refused for a reason a restart cannot heal
+#: (``EX_CONFIG``). The supervisor's PM2 entries list it in ``stop_exit_codes``, so PM2 leaves the app stopped.
+LIBRARY_REFUSED_EXIT: Final = 78
 
 # Set by the SIGTERM/SIGINT handler; the loop checks it before each tick.
 _stop_requested = False
@@ -141,6 +147,52 @@ class WatchHelpers:
             self._store.watch.set_last_successful_run_at(now)
 
 
+def _migrate_library(config: Config) -> None:
+    """Bring ``library.db`` to the schema this code needs, before anything of the supervisor starts.
+
+    The supervisor is the process that owns the library's writes in a dev or preprod environment
+    (its workers write the decisions and the run history there), and a deploy restarts it with the
+    new code: this is the place a shipped migration is applied. Nothing else does it there: the
+    standalone v1 host never opens the library, and the web boot that migrates prod is v0's. A
+    store already at head costs a read-only probe and no lock.
+
+    Refuses the boot when the store cannot be brought to head, so no tunnel runs on a stale schema
+    (« no such column »). How it exits depends on whether a restart can heal it:
+
+    * the indexer's lock held past the wait (an index run holds it for minutes) exits 1, and PM2
+      starts the supervisor again until the lock is free;
+    * a failed script, a store newer than this code, a corrupt store or a bad path exits
+      :data:`LIBRARY_REFUSED_EXIT`, which the supervisor's PM2 entries list in ``stop_exit_codes``:
+      a restart would snapshot the store and restore it over the live file again at every try, with
+      the same result. PM2 leaves the app stopped, and the log event is the operator's signal.
+
+    Args:
+        config: Loaded configuration; ``config.indexer.db_path`` is the environment's library.
+
+    Raises:
+        typer.Exit: Code 1 when the store may become migratable by itself, :data:`LIBRARY_REFUSED_EXIT`
+            when it will not.
+    """
+    db_path = config.indexer.db_path
+    assert db_path is not None, "indexer.db_path must be resolved by the loaded Config"
+    try:
+        ensure_library_schema(db_path)
+    except Exception as exc:  # whatever refused it: the boot stops with the reason, never half-migrated
+        permanent = isinstance(exc, SqliteMigrationError | SqliteCorruptError | SqliteInvalidPathError)
+        log.error(
+            "supervisor.library_migration_failed",
+            db_path=str(db_path),
+            error=str(exc),
+            restartable=not permanent,
+            exc_info=True,
+        )
+        if permanent:
+            typer.echo(t("cli_core.supervise.library_refused", error=str(exc)), err=True)
+        else:
+            typer.echo(t("cli_core.supervise.library_unavailable", error=str(exc)), err=True)
+        raise typer.Exit(LIBRARY_REFUSED_EXIT if permanent else 1) from exc
+
+
 @command_with_telemetry("supervise", help=t("cli_core.supervise.help"))
 @handle_cli_errors
 def supervise(ctx: typer.Context) -> None:
@@ -151,6 +203,7 @@ def supervise(ctx: typer.Context) -> None:
     # other path into this command can put the lease in another environment's data directory.
     assert_isolated(config)
     settings = cli_helpers.get_settings()
+    _migrate_library(config)
 
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)

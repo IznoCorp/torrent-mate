@@ -6,7 +6,9 @@ application context is a stub (no torrent client, no provider), and no worker is
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -22,7 +24,10 @@ from personalscraper.commands import supervise as supervise_command
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.sqlite import apply_migrations, db_lock
 from personalscraper.i18n import Language, t
+from personalscraper.indexer import db as indexer_db
+from personalscraper.indexer.migrations import MIGRATIONS_DIR
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
 _PATCH_RESOLVE_PATH = "personalscraper.conf.loader.resolve_config_path"
@@ -131,6 +136,121 @@ class TestEnvironment:
         assert not list(config.paths.data_dir.glob("app*.db"))
 
 
+def _library_one_behind(db_path: Path) -> int:
+    """Create the library store as the previous deploy left it: every migration but the newest applied.
+
+    Args:
+        db_path: Where the store is created.
+
+    Returns:
+        The schema version the code needs (the newest script's number), one above the store's.
+    """
+    scripts = sorted(MIGRATIONS_DIR.glob("*.sql"))
+    behind_dir = db_path.parent / "library-migrations-behind"
+    behind_dir.mkdir(parents=True)
+    for script in scripts[:-1]:
+        (behind_dir / script.name).write_text(script.read_text(encoding="utf-8"), encoding="utf-8")
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path)
+    apply_migrations(conn, behind_dir)
+    conn.close()
+    return len(scripts)
+
+
+def _user_version(db_path: Path) -> int:
+    """Read ``PRAGMA user_version`` of *db_path*.
+
+    Args:
+        db_path: The store.
+
+    Returns:
+        Its schema version.
+    """
+    conn = sqlite3.connect(db_path)
+    try:
+        return int(conn.execute("PRAGMA user_version").fetchone()[0])
+    finally:
+        conn.close()
+
+
+class TestLibrarySchema:
+    """The supervisor owns the library's writes in its environment, so it migrates the store at start."""
+
+    def test_a_store_one_version_behind_is_migrated_at_start(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A deploy ships a migration and restarts the supervisor: the store is at head once it has started."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        head = _library_one_behind(db_path)
+        assert _user_version(db_path) == head - 1
+
+        result = _invoke(cli_runner, config, [])
+
+        assert result.exit_code == 0, result.output
+        assert _user_version(db_path) == head
+
+    def test_a_store_newer_than_the_code_refuses_the_boot(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An older code never serves nor writes a store a newer one migrated: no lease, the store untouched."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path)
+        conn.execute("PRAGMA user_version = 9999")
+        conn.close()
+        leases: list[Lease | None] = []
+
+        result = _invoke(cli_runner, config, leases)
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        assert leases == []
+        assert _user_version(db_path) == 9999
+
+    def test_a_failed_script_exits_with_the_code_pm2_does_not_restart(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A script that fails does not heal by restarting: its exit code is the one PM2 is told to leave stopped."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        head = _library_one_behind(db_path)
+        broken_dir = db_path.parent / "library-migrations-behind"
+        (broken_dir / f"{head:03d}_broken.sql").write_text(
+            f"BEGIN TRANSACTION;\nINSERT INTO no_such_table VALUES (1);\nPRAGMA user_version = {head};\nCOMMIT;\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(indexer_db, "MIGRATIONS_DIR", broken_dir)
+        leases: list[Lease | None] = []
+
+        result = _invoke(cli_runner, config, leases)
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        assert leases == []
+        assert _user_version(db_path) == head - 1
+
+    def test_a_store_that_cannot_be_migrated_refuses_the_boot(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The indexer's lock held past the wait: the supervisor does not run on a stale schema."""
+        monkeypatch.setattr(indexer_db, "_MIGRATION_LOCK_TIMEOUT_S", 0.2)
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        head = _library_one_behind(db_path)
+        leases: list[Lease | None] = []
+
+        with db_lock(db_path):
+            result = _invoke(cli_runner, config, leases)
+
+        assert result.exit_code == 1
+        assert leases == []
+        assert _user_version(db_path) == head - 1
+
+
 class TestWedged:
     """A loop that gave up ends the process non-zero, so PM2 restarts it."""
 
@@ -195,11 +315,13 @@ class TestWatchHelpers:
 class TestCatalogue:
     """Every line the command prints exists in both languages."""
 
-    @pytest.mark.parametrize("key", ["help", "started", "no_client", "stopped"])
+    @pytest.mark.parametrize(
+        "key", ["help", "started", "no_client", "stopped", "library_unavailable", "library_refused"]
+    )
     def test_the_lines_exist_in_both_languages(self, key: str) -> None:
         """English and French differ, and neither is the key itself."""
-        english = t(f"cli_core.supervise.{key}", language=Language.EN, pid=1)
-        french = t(f"cli_core.supervise.{key}", language=Language.FR, pid=1)
+        english = t(f"cli_core.supervise.{key}", language=Language.EN, pid=1, error="x")
+        french = t(f"cli_core.supervise.{key}", language=Language.FR, pid=1, error="x")
 
         assert english != french
         assert f"cli_core.supervise.{key}" not in (english, french)

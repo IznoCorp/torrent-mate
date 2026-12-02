@@ -79,7 +79,9 @@
     "help": "Start the supervisor: the one process that starts the asked pipeline runs and rescrapes.\n\nHolds the environment's lease, starts the head of the queue in a detached worker when\nnothing runs and pipeline.lock is free, settles each worker from its exit code or its\nheartbeat, and runs the watcher's poll, whose automatic runs join the same queue.\n\nRuns until SIGTERM or SIGINT; a clean stop releases the lease.",
     "started": "Supervisor started (pid {{pid}}).",
     "no_client": "No active torrent client: the watcher is idle, asked runs are still started.",
-    "stopped": "Supervisor stopped; lease released."
+    "stopped": "Supervisor stopped; lease released.",
+    "library_unavailable": "The library database cannot be migrated: {{error}}",
+    "library_refused": "The library database was refused and restarting cannot fix it, so the supervisor stays stopped: {{error}}"
   },
   "health_check": {
     "lookback_help": "Recent-error window.",
