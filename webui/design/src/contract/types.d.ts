@@ -2331,7 +2331,8 @@ export interface components {
         };
         DecisionCandidate: {
             title: string;
-            year: number;
+            /** @description the year the provider names; null where it names none */
+            year: number | null;
             provider: string;
             id: number;
             /** @description the match score */

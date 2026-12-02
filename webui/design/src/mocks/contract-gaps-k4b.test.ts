@@ -343,6 +343,17 @@ describe("a card names its staged medium, its kind when known (row 106)", () => 
   });
 });
 
+describe("a candidate's year is the provider's, or null where it names none (review of torrent-mate#996)", () => {
+  it("declares year required and nullable, and types a year-less candidate", () => {
+    expect(SCHEMAS.DecisionCandidate.required).toContain("year");
+    expect(SCHEMAS.DecisionCandidate.properties.year.type).toEqual(["integer", "null"]);
+    const yearless: Schemas["DecisionCandidate"] = {
+      title: "Dune", year: null, provider: "tmdb", id: 7, score: 0.5, poster: null,
+    };
+    expect(yearless.year).toBeNull();
+  });
+});
+
 describe("the pipeline serves facts, not copy (row 106, D-L08-5)", () => {
   it("names each step by its code alone, and declares no words for it", () => {
     const { steps } = call("GET", "/pipeline/status").payload;

@@ -9312,7 +9312,11 @@
             "type": "string"
           },
           "year": {
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the year the provider names; null where it names none"
           },
           "provider": {
             "type": "string"

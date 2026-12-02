@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
+from _repo_paths import CONTRACT
 from fastapi.testclient import TestClient
 
 import personalscraper.indexer.migrations as _migrations_pkg
@@ -531,3 +532,24 @@ class TestSearch:
         response = v1_client(rights=_READER).post(f"/decisions/{decision_id}/search", json={"query": "Dune"})
 
         assert _problem(response) == (403, "right.missing")
+
+
+class TestCandidateYear:
+    """A candidate whose provider names no year (``DecisionCandidate.year`` is optional at the providers)."""
+
+    def test_a_candidate_with_no_year_is_served_null_as_the_contract_declares(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """``year`` is served ``null``, and the contract declares it so: required, an integer or null."""
+        folder, _ = _movie_folder(test_config)
+        assert test_config.indexer.db_path is not None
+        yearless = json.dumps([{"provider": "tmdb", "provider_id": 7, "title": "Dune", "score": 0.5}])
+        DecisionWriter(test_config.indexer.db_path).upsert(folder, "movie", "Dune", None, "mid_band", yearless, "run-1")
+
+        [pending] = v1_client(rights=_READER).get("/decisions/").json()["pending"]
+
+        [candidate] = pending["candidates"]
+        assert candidate["year"] is None
+        schema = json.loads(CONTRACT.read_text(encoding="utf-8"))["components"]["schemas"]["DecisionCandidate"]
+        assert "year" in schema["required"]
+        assert schema["properties"]["year"]["type"] == ["integer", "null"]
