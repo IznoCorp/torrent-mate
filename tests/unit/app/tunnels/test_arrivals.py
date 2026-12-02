@@ -33,6 +33,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.store.store import _MIGRATIONS_DIR, AppStore
 from personalscraper.app.supervisor.model import Lane, RunTrigger, Settlement, TunnelAction
 from personalscraper.app.tunnels import arrivals
@@ -1726,6 +1727,148 @@ def test_an_engine_grab_climbing_to_its_dispatch_files_by_the_last_chosen(
         assert outcome is TunnelRunOutcome.DONE
         assert tunnel.media_key is None
         assert (in_place / f"{name}.mkv").read_bytes() != b"in-place"
+
+
+_SHOW_NFO = '<tvshow><uniqueid type="tvdb" default="true">371572</uniqueid></tvshow>'
+
+
+@pytest.mark.parametrize("between_in_place", [False, True], ids=["nothing-in-place", "episode-2-chosen-between"])
+def test_two_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_grab_that_brought_it(
+    store: AppStore, config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, between_in_place: bool
+) -> None:
+    """Episode 1 grabbed at 100 (hash a), episode 2 at 400 (hash b), both sorted into ONE staged show folder.
+
+    The tunnel that reaches the dispatch first files the whole folder; each episode is judged and
+    recorded with the release that brought it, never the filing tunnel's own: with episode 2 already in
+    place chosen at 250, the folder's filing still replaces it (400 is later) and records it chosen at
+    400, so a release chosen at 250 cannot file over it afterwards (DESIGN § 2.8, rulings O-2, O-3).
+
+    Args:
+        store: The store.
+        config: The config.
+        tmp_path: The test's directory.
+        monkeypatch: Stands in for the scrape's providers and the verification.
+        between_in_place: Whether episode 2 is already in place, chosen between the two grabs.
+    """
+    if shutil.which("rsync") is None:
+        pytest.skip("rsync not available on this system")
+    disk = tmp_path / "disk_a"
+    config = config.model_copy(
+        update={
+            "disks": [DiskConfig(id="disk_a", path=disk, categories=[CID.TV_SHOWS])],
+            "thresholds": config.thresholds.model_copy(
+                update={"min_free_space_staging_gb": 0, "min_free_space_disk_gb": 0.0}
+            ),
+        }
+    )
+    config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    name = "Silo (2023)"
+    in_place = disk / config.category(CID.TV_SHOWS).folder_name / name
+    in_place.mkdir(parents=True)
+    if between_in_place:
+        (in_place / "Season 01").mkdir()
+        (in_place / "Season 01" / "Silo.S01E02.mkv").write_bytes(b"in-place")
+        (in_place / "tvshow.nfo").write_text(_SHOW_NFO)
+        assert config.indexer.db_path is not None
+        with closing(MediaIndex(config.indexer.db_path, event_bus=EventBus())) as index:
+            index.add(
+                IndexEntry(name=name, disk="disk_a", category=CID.TV_SHOWS, path=str(in_place), media_type="tvshow")
+            )
+        holder = TunnelId("t-in-place")
+        store.tunnels.save(Tunnel(id=holder, created_at=1, updated_at=1, state=TunnelState.DONE))
+        store.tunnels.record_filed(
+            FiledRelease(
+                FilingUnit(AcquisitionKey.of(MediaRef(tvdb_id=371572), "show").wire, 1, 2),
+                holder,
+                "c" * 40,
+                "Silo.S01E02.2160p.c",
+                chosen_at=250,
+                filed_at=260,
+            )
+        )
+    with closing(build_acquire_store(config.acquire)) as acquire:
+        for letter, episode, grabbed_at in (("a", 1, 100), ("b", 2, 400)):
+            acquire.provenance.upsert_grab(
+                letter * 40,
+                followed_id=None,
+                media_ref=MediaRef(tvdb_id=371572),
+                kind="episode",
+                grabbed_at=grabbed_at,
+                season=1,
+                episode=episode,
+                release_name=f"Silo.S01E0{episode}.{letter}",
+            )
+    named = [
+        dataclasses.replace(_torrent(letter, completed_at=1000), name=f"Silo.S01E0{episode}.1080p.{letter}")
+        for letter, episode in (("a", 1), ("b", 2))
+    ]
+    opened = _environment_watch(config, store).tick(_Client(*named), 2000)
+    by_hash = {tunnel.info_hash: tunnel for tunnel in map(store.tunnels.get, opened) if tunnel is not None}
+    first, second = by_hash["a" * 40], by_hash["b" * 40]
+    assert (first.chosen_at, second.chosen_at) == (100, 400)
+
+    show = config.paths.staging_dir / "002-TVSHOWS" / name
+    (show / "Season 01").mkdir(parents=True)
+    for episode in (1, 2):
+        (show / "Season 01" / f"Silo.S01E0{episode}.mkv").write_bytes(b"\x00" * 16)
+
+    # The second release is sorted into the same folder, and waits there for the first one's dispatch.
+    second.advance(Rung.SORT, 1500)
+    second.staging_path = str(show)
+    second.pass_rung(1501)
+    store.tunnels.save(second)
+
+    def scrape_item(path: Path, ctx: object) -> ScrapeResult:
+        """Stand in for the providers: the scrape leaves the show's NFO.
+
+        Args:
+            path: The staged show.
+            ctx: The scrape context.
+
+        Returns:
+            The scraped result.
+        """
+        (path / "tvshow.nfo").write_text(_SHOW_NFO)
+        return ScrapeResult(media_path=path, media_type="tvshow", action="scraped")
+
+    monkeypatch.setattr("personalscraper.scraper.run.open_scrape_context", lambda *a, **k: nullcontext(MagicMock()))
+    monkeypatch.setattr("personalscraper.scraper.run.scrape_item", scrape_item)
+    monkeypatch.setattr(
+        "personalscraper.verify.run.verify_one",
+        lambda path, *a, **k: VerifyResult(media_path=path, media_type="tvshow", category=CID.TV_SHOWS, status="valid"),
+    )
+    engine = EngineKernels(
+        config=config,
+        settings=Settings(),
+        event_bus=EventBus(),
+        registry=MagicMock(),
+        torrent_client=None,
+        acquire=None,
+        filings=store.tunnels,
+    )
+    kernels = {
+        Rung.INGEST: lambda tunnel, medium: show,
+        Rung.SCRAPE: engine.scrape,
+        Rung.DISPATCH: engine.dispatch,
+    }
+
+    # The older grab's tunnel reaches the dispatch first and files the whole folder.
+    outcome = run_tunnel(first.id, TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus()))
+
+    assert outcome is TunnelRunOutcome.DONE
+    for episode in (1, 2):
+        assert (in_place / "Season 01" / f"Silo.S01E0{episode}.mkv").read_bytes() == b"\x00" * 16
+    filed = store.tunnels.get(first.id)
+    assert filed is not None and filed.media_key is not None
+    in_place = {(unit.unit.season, unit.unit.episode): unit for unit in store.tunnels.filed_of(filed.media_key)}
+    assert {(key, unit.info_hash, unit.chosen_at) for key, unit in in_place.items()} == {
+        ((1, 1), "a" * 40, 100),
+        ((1, 2), "b" * 40, 400),
+    }
+    # So a release chosen between the two cannot file over episode 2, and can over episode 1.
+    precedence = FilingPrecedence(store.tunnels)
+    assert precedence.files(FilingUnit(filed.media_key, 1, 1), 250) is True
+    assert precedence.files(FilingUnit(filed.media_key, 1, 2), 250) is False
 
 
 # ---------------------------------------------------------------------------
