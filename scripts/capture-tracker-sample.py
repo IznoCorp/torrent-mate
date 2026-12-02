@@ -10,7 +10,18 @@ Per tracker it calls, with raw ``requests`` and the key from ``.env``:
 
 - the capabilities document, where the tracker has one (Torznab ``t=caps``);
 - one movie search and one TV search (the queries are arguments);
-- one call with a deliberately INVALID key, to record the auth failure's shape.
+- one call with a deliberately INVALID key, to record the auth failure's shape;
+- where the tracker publishes one, the account's statistics (``GET /api/me``), written to
+  ``account-stats.json`` through an ALLOW-LIST of figures (see below).
+
+**The account's own identifiers never reach a file.** ``/api/me`` answers with the operator's
+username, id, e-mail, invites and badges next to the figures a client needs. Only the key paths
+listed per tracker (``AccountStatsSpec.kept``) are written, each by its kind — a figure (number,
+boolean, null, numeric text) or a text; every other leaf becomes ``DROPPED``, the structure staying
+visible. A deny-list misses what nobody thought of; an allow-list cannot (as ``plex-signin-probe.py``).
+A dropped text that resurfaces in the written file refuses the whole set, as a surviving key does.
+A tracker with no listed endpoint (digitalcore; C411 and tr4ker until the operator's O-1) has no
+``account_stats`` spec: it is asked nothing.
 
 **Every key and passkey is redacted** before anything is written: each secret of
 every tracker the code declares (``secret_envs``) is replaced wherever it appears,
@@ -26,6 +37,7 @@ and the refusal names no secret.
 
 Usage (his hand only):
     python scripts/capture-tracker-sample.py <tracker> [--movie "Inception"] [--tv "The Office"]
+        [--no-account-stats]
 """
 
 from __future__ import annotations
@@ -49,6 +61,16 @@ _TIMEOUT: tuple[float, float] = (5.0, 30.0)
 #: Sent instead of the real key, once, to record the auth failure.
 INVALID_KEY = "invalid-key-for-the-auth-capture"
 REDACTED = "REDACTED"
+#: Written instead of every leaf of an account answer that no allow-list entry keeps.
+DROPPED = "DROPPED"
+#: An allow-listed key path's kind: a number, a boolean, null or numeric text.
+FIGURE = "figure"
+#: An allow-listed key path's kind: a text (a user class, a date).
+TEXT = "text"
+#: A figure written as text (``"2.50"``).
+_NUMERIC_TEXT = re.compile(r"-?\d+(?:\.\d+)?")
+#: A dropped text shorter than this is too common to refuse a file over when it resurfaces.
+_MIN_DROPPED_SCAN = 4
 #: A query-parameter separator, literal, HTML-escaped or percent-encoded (``?``, ``&``, ``&amp;``, ``%3F``, ``%26``).
 _SEP = r"(?:[?&;]|&amp;|%3F|%26)"
 #: A URL query parameter whose NAME marks a secret (``apikey``, ``x-api-key``, ``torrent_pass``…), its ``=``
@@ -101,6 +123,26 @@ class Call:
     params: Mapping[str, Any]
 
 
+KeyPath = tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class AccountStatsSpec:
+    """How one tracker publishes the account's statistics, and what of it may be written.
+
+    Attributes:
+        path: The path on the tracker's base URL (``/api/me``).
+        auth_header: The header carrying the key (never a query parameter: no key in any URL).
+        auth_prefix: What precedes the key in that header (``"Bearer "``, or empty).
+        kept: The ALLOW-LIST: key path (list indices do not count) → ``FIGURE`` or ``TEXT``.
+    """
+
+    path: str
+    auth_header: str
+    auth_prefix: str
+    kept: Mapping[KeyPath, str]
+
+
 @dataclass(frozen=True)
 class TrackerSpec:
     """How one tracker is asked.
@@ -113,6 +155,8 @@ class TrackerSpec:
         extension: The fixtures' file extension (``xml`` / ``json``).
         calls: Builds the capture's calls from the movie and TV queries.
         extra_secret_envs: Other ``.env`` secrets of the tracker, redacted too (a passkey).
+        account_stats: The account-statistics endpoint T-1 gave, or None (the seam: C411 and tr4ker
+            get one once the operator's O-1 answers; digitalcore has none).
     """
 
     base_url: str
@@ -122,6 +166,7 @@ class TrackerSpec:
     extension: str
     calls: Callable[[str, str], list[Call]]
     extra_secret_envs: tuple[str, ...] = ()
+    account_stats: AccountStatsSpec | None = None
 
 
 def _torznab_calls(movie: str, tv: str) -> list[Call]:
@@ -190,9 +235,52 @@ def _digitalcore_calls(movie: str, tv: str) -> list[Call]:
     ]
 
 
+#: What a client reads of draupnirr's ``/api/me`` (``docs/reference/draupnirr-api.md``). ``name``, ``invites``, ``badges[]``
+#: and every id or e-mail are left out on purpose: they identify the account, no figure needs them.
+_DRAUPNIRR_KEPT: Mapping[KeyPath, str] = {
+    ("class",): TEXT,
+    ("credits",): FIGURE,
+    ("freeleech_until",): TEXT,
+    ("uploaded",): FIGURE,
+    ("downloaded",): FIGURE,
+    ("bonus_upload",): FIGURE,
+    ("ratio",): FIGURE,
+    ("seedtime_seconds",): FIGURE,
+    ("uploads_count",): FIGURE,
+    ("hnr_count",): FIGURE,
+}
+#: What a client reads of v3x's ``/api/me`` (``docs/reference/v3x-api.md``); ``username`` and ``invitesLeft`` stay out.
+_V3X_KEPT: Mapping[KeyPath, str] = {
+    ("uploaded",): FIGURE,
+    ("downloaded",): FIGURE,
+    ("ratio",): FIGURE,
+    ("buffer",): FIGURE,
+    ("bonusPoints",): FIGURE,
+    ("freeleechTokens",): FIGURE,
+    ("seeding",): FIGURE,
+    ("leeching",): FIGURE,
+    ("hitAndRun",): FIGURE,
+}
+
 TRACKERS: Mapping[str, TrackerSpec] = {
-    "draupnirr": TrackerSpec("https://draupnirr.xyz", "DRAUPNIRR_API_KEY", "query", "apikey", "xml", _torznab_calls),
-    "v3x": TrackerSpec("https://api.v3x.club", "V3X_API_KEY", "query", "apikey", "json", _v3x_calls),
+    "draupnirr": TrackerSpec(
+        "https://draupnirr.xyz",
+        "DRAUPNIRR_API_KEY",
+        "query",
+        "apikey",
+        "xml",
+        _torznab_calls,
+        account_stats=AccountStatsSpec("/api/me", "X-Api-Key", "", _DRAUPNIRR_KEPT),
+    ),
+    "v3x": TrackerSpec(
+        "https://api.v3x.club",
+        "V3X_API_KEY",
+        "query",
+        "apikey",
+        "json",
+        _v3x_calls,
+        account_stats=AccountStatsSpec("/api/me", "Authorization", "Bearer ", _V3X_KEPT),
+    ),
     "digitalcore": TrackerSpec(
         "https://digitalcore.club",
         "DIGITALCORE_API_KEY",
@@ -298,12 +386,100 @@ def _request(session: requests.Session, spec: TrackerSpec, call: Call, key: str)
         params[spec.auth_name] = key
     else:
         headers[spec.auth_name] = key
+    return _send(session, spec.base_url + call.path, call.path, params, headers)
+
+
+def _send(
+    session: requests.Session, url: str, path: str, params: Mapping[str, Any], headers: Mapping[str, str]
+) -> requests.Response:
+    """One GET, redirects refused, whose failure names the exception type only.
+
+    Args:
+        session: The HTTP session.
+        url: The absolute URL.
+        path: The path, for the error message.
+        params: Query parameters.
+        headers: Request headers (they may carry the key).
+
+    Returns:
+        The response.
+
+    Raises:
+        CaptureError: No answer (the key-bearing exception is not chained).
+    """
     try:
-        return session.get(
-            spec.base_url + call.path, params=params, headers=headers, timeout=_TIMEOUT, allow_redirects=False
-        )
+        return session.get(url, params=params, headers=headers, timeout=_TIMEOUT, allow_redirects=False)
     except Exception as exc:  # noqa: BLE001 — a key-bearing frame must not escape
-        raise CaptureError(f"GET {call.path} failed: {type(exc).__name__}") from None
+        raise CaptureError(f"GET {path} failed: {type(exc).__name__}") from None
+
+
+def keep_listed_figures(node: Any, kept: Mapping[KeyPath, str], dropped: set[str], path: KeyPath = ()) -> Any:
+    """Returns a JSON node reduced to its allow-listed leaves, every other leaf ``DROPPED``.
+
+    Args:
+        node: A parsed JSON value.
+        kept: The allow-list: key path (list indices do not count) → ``FIGURE`` or ``TEXT``.
+        dropped: Collects each text this walk dropped, for the final scan.
+        path: The node's key path from the body's root.
+
+    Returns:
+        The node, its structure intact: a ``FIGURE`` leaf kept when it is a number, a boolean, null
+        or numeric text, a ``TEXT`` leaf kept when it is a string, null kept anywhere (it holds
+        nothing), everything else ``DROPPED``.
+    """
+    if isinstance(node, dict):
+        return {k: keep_listed_figures(v, kept, dropped, (*path, str(k))) for k, v in node.items()}
+    if isinstance(node, list):
+        return [keep_listed_figures(v, kept, dropped, path) for v in node]
+    if node is None:
+        return None
+    kind = kept.get(path)
+    if kind == FIGURE and (
+        isinstance(node, (bool, int, float)) or (isinstance(node, str) and _NUMERIC_TEXT.fullmatch(node))
+    ):
+        return node
+    if kind == TEXT and isinstance(node, str):
+        return node
+    if isinstance(node, str) and len(node) >= _MIN_DROPPED_SCAN:
+        dropped.add(node)
+    return DROPPED
+
+
+def _account_stats(
+    session: requests.Session, spec: TrackerSpec, key: str, secrets: list[str]
+) -> tuple[str, requests.Response]:
+    """Asks the account's statistics and returns them reduced to the allow-list, as the file's text.
+
+    Args:
+        session: The HTTP session.
+        spec: The tracker, with an ``account_stats`` endpoint.
+        key: The real key, sent in a header.
+        secrets: Every secret to redact and scan for.
+
+    Returns:
+        The file's text (redacted, scanned) and the response, for the index.
+
+    Raises:
+        CaptureError: A status outside 2xx, or a body that is not a JSON object (its text is not echoed).
+        RedactionLeak: A secret, or a dropped identifier, survived.
+    """
+    endpoint = spec.account_stats
+    assert endpoint is not None
+    headers = {"Accept": "application/json", endpoint.auth_header: endpoint.auth_prefix + key}
+    response = _send(session, spec.base_url + endpoint.path, endpoint.path, {}, headers)
+    if not 200 <= response.status_code < 300:
+        raise CaptureError(f"GET {endpoint.path} answered {response.status_code}; no account statistics recorded")
+    try:
+        answer = json.loads(response.text)
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict):
+        raise CaptureError(f"GET {endpoint.path} did not answer a JSON object; no account statistics recorded")
+    dropped: set[str] = set()
+    reduced = keep_listed_figures(answer, endpoint.kept, dropped)
+    text = redact(json.dumps(reduced, indent=2, ensure_ascii=False) + "\n", secrets)
+    check(text, [*secrets, *dropped])
+    return text, response
 
 
 def capture(
@@ -315,6 +491,7 @@ def capture(
     movie: str,
     tv: str,
     say: Callable[[str], None] = print,
+    account_stats: bool = False,
 ) -> list[Path]:
     """Captures one tracker's answers and writes them redacted.
 
@@ -326,6 +503,8 @@ def capture(
         movie: The movie query.
         tv: The TV query.
         say: Progress output (never a key).
+        account_stats: Also record the account's statistics, where the tracker publishes them. Off by
+            default: the library call stays the search capture; the command line turns it on.
 
     Returns:
         The written paths.
@@ -360,6 +539,17 @@ def capture(
             "status": response.status_code,
             "content_type": response.headers.get("Content-Type", ""),
         }
+    endpoint = spec.account_stats
+    if account_stats and endpoint is not None:
+        stats_text, stats_response = _account_stats(session, spec, key, secrets)
+        rendered.append((out_dir / "account-stats.json", stats_text))
+        index["account-stats.json"] = {
+            "request": f"GET {endpoint.path}",
+            "auth": f"header {endpoint.auth_header}"
+            + (f" ({endpoint.auth_prefix.strip()})" if endpoint.auth_prefix else ""),
+            "status": stats_response.status_code,
+            "content_type": stats_response.headers.get("Content-Type", ""),
+        }
     index_text = json.dumps(index, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     check(index_text, secrets)
     rendered.append((out_dir / "index.json", index_text))
@@ -384,6 +574,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("tracker", choices=sorted(TRACKERS))
     parser.add_argument("--movie", default="Inception", help="the movie search's query")
     parser.add_argument("--tv", default="The Office", help="the TV search's query")
+    parser.add_argument("--no-account-stats", action="store_true", help="skip the account statistics call (/api/me)")
     parser.add_argument("--out", type=Path, default=None, help="fixtures directory (default: _samples/<tracker>)")
     args = parser.parse_args(argv)
     from dotenv import load_dotenv
@@ -398,6 +589,7 @@ def main(argv: list[str] | None = None) -> int:
                 out_dir=args.out or SAMPLES_ROOT / args.tracker,
                 movie=args.movie,
                 tv=args.tv,
+                account_stats=not args.no_account_stats,
             )
     except CaptureError as exc:
         print(f"capture failed: {exc}", file=sys.stderr)
