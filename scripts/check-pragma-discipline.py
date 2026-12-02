@@ -73,6 +73,9 @@ ALLOWLIST: frozenset[str] = frozenset(
         # created — still ``query_only=ON``; the retry creates the ``-wal``/``-shm`` side files (and
         # recovers a non-empty ``-wal`` a crashed writer left), nothing else.
         str(PACKAGE_ROOT / "core" / "sqlite" / "_read_only.py"),
+        # _snapshot's connection is the throwaway target of ``conn.backup``, which takes the source's
+        # pages: it must not carry the writer PRAGMA set.
+        str(PACKAGE_ROOT / "core" / "sqlite" / "_migrate.py"),
     }
 )
 
