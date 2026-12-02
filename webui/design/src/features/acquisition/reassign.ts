@@ -15,7 +15,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
 import { followKeyOfTitle } from "../../lib/follow-key";
 import { sendVerb } from "./verb-outcome";
-import { panel, toast } from "../../lib/shell-doors";
+import { icons, panel, toast } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -98,6 +98,8 @@ registerProducer("reassign", { produce: reassignPanel, needs: () => [accountsQue
 export function reassignAction(kind: "follow" | "card", title: string) {
   return {
     text: i18next.t("panels.reassign.act"),
+    // THE ACT'S ICON, like its neighbours' (the person: the move is to another account).
+    icone: icons.user,
     target: { panel: ["reassign", [kind, title].join(PART)].join(":") },
   };
 }
