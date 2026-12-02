@@ -3582,3 +3582,49 @@ class TestClientScope:
         assert svc._find_completed(PROD_HASH) is not None
         assert svc._find_completed(OTHER_CATEGORY_HASH) is not None
         assert svc._find_completed(PREPROD_HASH) is not None
+
+
+class TestCrossSeedObligationOrigin:
+    """K5: a verified injection's obligation names the torrent it was cross-seeded from."""
+
+    def test_obligation_carries_cross_seed_of(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """The injected torrent's obligation row holds the origin's hash in ``cross_seed_of``."""
+        item = _source_item()
+        source_files = [("Movie.2024.1080p.BluRay.x264-GROUP.mkv", 2_000_000_000)]
+        candidate_torrent = make_torrent_bytes(name=item.name, files=source_files, piece_length=262144)
+        injected_hash = _derive_injected_hash(candidate_torrent)
+
+        fake_client = FakeTorrentClient(completed=[item])
+        fake_client.seed_files(_SOURCE_HASH, source_files)
+        fake_client.seed_properties(_SOURCE_HASH, {"piece_size": 262144})
+        candidate_url = "https://tr4ker.example.com/dl/123"
+        fake_transport = FakeTransport(provider_name=_TRACKER_TR4KER)
+        fake_transport.seed(candidate_url, candidate_torrent)
+        fake_registry = make_registry(
+            {
+                _TRACKER_C411: FakeTracker(provider=_TRACKER_C411, results=[]),
+                _TRACKER_TR4KER: FakeTracker(
+                    provider=_TRACKER_TR4KER,
+                    transport=fake_transport,
+                    results=[_candidate_result(download_url=candidate_url)],
+                ),
+            },
+            priority=[_TRACKER_C411, _TRACKER_TR4KER],
+        )
+        cfg = make_config(
+            tmp_path,
+            tracker_providers={
+                _TRACKER_C411: _tracker_provider(),
+                _TRACKER_TR4KER: _tracker_provider(min_seed_time=86_400, min_ratio=1.5),
+            },
+            tracker_priority=[_TRACKER_C411, _TRACKER_TR4KER],
+        )
+
+        result = _build_service(cfg, store, fake_client, fake_registry, event_bus=EventBus()).check(_SOURCE_HASH)
+
+        assert result.injected == [injected_hash]
+        row = store._conn.execute(
+            "SELECT cross_seed_of FROM seed_obligation WHERE info_hash = ?", (injected_hash,)
+        ).fetchone()
+        assert row is not None
+        assert row[0] == _SOURCE_HASH

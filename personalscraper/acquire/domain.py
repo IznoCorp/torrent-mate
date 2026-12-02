@@ -387,6 +387,8 @@ class SeedObligation:
             ``None`` on a not-yet-stored obligation.
         absent_since: Unix epoch seconds of the first sweep that did not find the
             torrent in the client (nullable); cleared when the torrent is seen again.
+        cross_seed_of: For a cross-seed copy, the hash of the torrent it was cross-seeded from; ``None``
+            for every other obligation. Written at insert; the store's reads do not carry it yet.
     """
 
     info_hash: str
@@ -400,6 +402,7 @@ class SeedObligation:
     released_at: int | None = None
     id: int | None = None
     absent_since: int | None = None
+    cross_seed_of: str | None = None
 
     def __post_init__(self) -> None:
         """Enforce the non-negativity invariant on the seed-obligation floors.

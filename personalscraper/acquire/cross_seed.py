@@ -964,7 +964,8 @@ class CrossSeedService:
         (where the cross-seed was injected), ``min_seed_time_s`` /
         ``min_ratio`` are read from that tracker's
         :class:`TrackerEconomyConfig`, defaulting to 0 when absent (same
-        convention as the delete authority).
+        convention as the delete authority). ``cross_seed_of`` is the source
+        torrent's hash: the origin this copy was cross-seeded from.
 
         Args:
             injected_hash: The info-hash of the injected torrent.
@@ -988,6 +989,7 @@ class CrossSeedService:
             min_ratio=min_ratio,
             added_at=int(_time_module.time()),
             dispatched_path=dispatched_path,
+            cross_seed_of=source_item.hash,
         )
         self._store.seed.add(obligation)
 

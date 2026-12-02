@@ -208,3 +208,65 @@ class TestRecordObserved:
         oid = _add(store)
         store.seed.mark_satisfied(oid, 50, "ratio")
         assert store.seed.record_observed(oid, 2.0, 5000, 120) == 1
+
+
+class TestBreachRowsAndOrigin:
+    """K5: the breach returns the rows it marked; an obligation can carry its cross-seed origin."""
+
+    def test_the_rows_marked_come_back_and_only_those(self, store: ConcreteAcquireStore) -> None:
+        """A breached, a released and a foreign row are not returned; the marked ones are, as stamped."""
+        store.seed.add(
+            SeedObligation(
+                info_hash="in1",
+                source_tracker="c411",
+                min_seed_time_s=1,
+                min_ratio=0,
+                added_at=1,
+                dispatched_path="/lib/A/1.mkv",
+            )
+        )
+        store.seed.add(
+            SeedObligation(
+                info_hash="done",
+                source_tracker="c411",
+                min_seed_time_s=1,
+                min_ratio=0,
+                added_at=1,
+                dispatched_path="/lib/A/2.mkv",
+                breached_at=3,
+            )
+        )
+        store.seed.add(
+            SeedObligation(
+                info_hash="out",
+                source_tracker="c411",
+                min_seed_time_s=1,
+                min_ratio=0,
+                added_at=1,
+                dispatched_path="/lib/B/1.mkv",
+            )
+        )
+
+        rows = store.seed.mark_breached_rows_under(Path("/lib/A"), 50)
+
+        assert [(row.info_hash, row.source_tracker, row.dispatched_path, row.breached_at) for row in rows] == [
+            ("in1", "c411", "/lib/A/1.mkv", 50)
+        ]
+        assert store.seed.mark_breached_rows_under(Path("/lib/A"), 60) == []
+
+    def test_cross_seed_of_is_written_at_insert(self, store: ConcreteAcquireStore) -> None:
+        """The origin's hash lands in ``cross_seed_of``; an ordinary obligation leaves it null."""
+        copy = store.seed.add(
+            SeedObligation(
+                info_hash="copy",
+                source_tracker="tr4ker",
+                min_seed_time_s=1,
+                min_ratio=0,
+                added_at=1,
+                cross_seed_of="origin",
+            )
+        )
+        plain = _add(store, "plain")
+
+        assert _row(store, copy)["cross_seed_of"] == "origin"
+        assert _row(store, plain)["cross_seed_of"] is None
