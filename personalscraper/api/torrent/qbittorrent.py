@@ -923,6 +923,15 @@ def _torrent_item(t: qbittorrentapi.TorrentDictionary) -> TorrentItem:
     download_speed: int | None = (
         int(dlspeed_raw) if isinstance(dlspeed_raw, (int, float)) and dlspeed_raw >= 0 else None
     )
+    # T3 facts (K5): lifetime volumes, upload rate and leechers are counts: a negative or
+    # non-numeric value is an honest None. A genuine 0 stays 0.
+    uploaded_bytes = _non_negative_int(getattr(t, "uploaded", None))
+    downloaded_bytes = _non_negative_int(getattr(t, "downloaded", None))
+    upload_speed = _non_negative_int(getattr(t, "upspeed", None))
+    swarm_leechers = _non_negative_int(getattr(t, "num_incomplete", None))
+    # tracker: the announce URL in use, "" when none works: an empty string is None.
+    tracker_raw = getattr(t, "tracker", None)
+    tracker_url: str | None = tracker_raw if isinstance(tracker_raw, str) and tracker_raw else None
     return TorrentItem(
         hash=t.hash,
         name=t.name,
@@ -941,7 +950,26 @@ def _torrent_item(t: qbittorrentapi.TorrentDictionary) -> TorrentItem:
         eta_seconds=eta_seconds,
         download_speed=download_speed,
         seeding_time_s=seeding_time_s,
+        uploaded_bytes=uploaded_bytes,
+        downloaded_bytes=downloaded_bytes,
+        upload_speed=upload_speed,
+        swarm_leechers=swarm_leechers,
+        tracker_url=tracker_url,
     )
+
+
+def _non_negative_int(raw: object) -> int | None:
+    """Read a client count: a non-negative number as an ``int``, anything else as ``None``.
+
+    Args:
+        raw: The value the client served (possibly absent, negative, boolean or non-numeric).
+
+    Returns:
+        The count, or ``None`` when the client did not give a usable one.
+    """
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or raw < 0:
+        return None
+    return int(raw)
 
 
 def _check_lockout() -> None:

@@ -14,8 +14,8 @@ Verifies the DESIGN §7.2 contract:
 Uses :meth:`_SeedSubStore.find_active_under` (returns list) — NOT the exact-match
 singleton ``find_by_dispatched_path`` that an earlier plan draft referenced.
 The query only filters on ``released_at IS NULL`` (not ``satisfied_at``);
-seed-time satisfaction is determined by the clock-based check in
-:meth:`DeleteAuthority.may_delete`.
+satisfaction is decided in ``_decide``: a row the sweep marked met (``satisfied_at``) is met,
+an unjudged one falls back to the clock-based seed-time check (K5 O-13).
 """
 
 from __future__ import annotations
@@ -601,6 +601,82 @@ def test_strict_permit_closes_its_connection_after_each_decision(
 
     assert len(spy_connect) == 3
     assert all(conn.closed for conn in spy_connect)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# K5 O-13: the authority reads the sweep's judgement (``satisfied_at``)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _judged_by_the_sweep(store: ConcreteAcquireStore, path: Path, *, info_hash: str = "5a715f1ed001") -> None:
+    """Write an obligation far from its wall-clock floor, then mark it met the way the sweep does.
+
+    Args:
+        store: The store to write into.
+        path: The dispatched path the obligation guards.
+        info_hash: Torrent info-hash of the obligation.
+    """
+    store.seed.add(_obligation(str(path), min_seed_time_s=999_999, info_hash=info_hash))
+    (row,) = store.seed.find_active_under(path)
+    assert row.id is not None
+    assert store.seed.mark_satisfied(row.id, int(time.time()), "ratio") == 1
+
+
+def test_sweep_met_by_ratio_allows_before_the_wall_clock_floor(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """An obligation the sweep marked met by ratio ALLOWs although its seed-time floor is far off."""
+    path = tmp_path / "movie.mkv"
+    path.write_text("fake content")
+    _judged_by_the_sweep(store, path)
+
+    assert build_delete_authority(store=store, event_bus=EventBus()).may_delete(path) is ALLOW
+
+
+def test_unjudged_obligation_still_vetoes_until_its_floor(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """An obligation the sweep has not judged keeps the wall-clock arm: veto before the floor, ALLOW after."""
+    early = tmp_path / "early.mkv"
+    late = tmp_path / "late.mkv"
+    early.write_text("fake content")
+    late.write_text("fake content")
+    store.seed.add(_obligation(str(early), min_seed_time_s=999_999, info_hash="0a0a0a0a0a0a"))
+    store.seed.add(
+        _obligation(str(late), min_seed_time_s=3_600, added_at=int(time.time()) - 100_000, info_hash="0b0b0b0b0b0b")
+    )
+    authority = build_delete_authority(store=store, event_bus=EventBus())
+
+    assert authority.may_delete(early) is not ALLOW
+    assert authority.may_delete(late) is ALLOW
+
+
+def test_one_judged_one_unjudged_still_vetoes(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A folder holding a met obligation and an unjudged unmet one is still vetoed, naming the unmet one."""
+    folder = tmp_path / "Show"
+    folder.mkdir()
+    met = folder / "met.mkv"
+    owed = folder / "owed.mkv"
+    met.write_text("fake content")
+    owed.write_text("fake content")
+    _judged_by_the_sweep(store, met, info_hash="aaaa0000aaaa")
+    store.seed.add(_obligation(str(owed), min_seed_time_s=999_999, info_hash="bbbb1111bbbb"))
+
+    decision = build_delete_authority(store=store, event_bus=EventBus()).may_delete(folder)
+
+    assert decision is not ALLOW
+    assert "bbbb1111" in str(decision)
+    assert "aaaa0000" not in str(decision)
+
+
+def test_strict_permit_follows_the_sweep_judgement(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """The strict permit makes the same decision: a sweep-met obligation ALLOWs, an unjudged one vetoes."""
+    met = tmp_path / "met.mkv"
+    owed = tmp_path / "owed.mkv"
+    met.write_text("fake content")
+    owed.write_text("fake content")
+    _judged_by_the_sweep(store, met)
+    store.seed.add(_obligation(str(owed), min_seed_time_s=999_999, info_hash="cccc2222cccc"))
+    permit = StrictDeletePermit(tmp_path / "acquire.db")
+
+    assert permit.may_delete(met) is ALLOW
+    assert permit.may_delete(owed) is not ALLOW
 
 
 # ═══════════════════════════════════════════════════════════════════════════
