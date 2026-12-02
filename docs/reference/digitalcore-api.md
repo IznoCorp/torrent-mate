@@ -2,10 +2,12 @@
 
 Tracker: **digitalcore.club** (private English tracker, scene-oriented / 0-day, multi-content).
 Base URL: `https://digitalcore.club` — official proxy: `https://prxy.digitalcore.club/`.
-Client: **does not exist yet.** It is phase 4 of `docs/features/backend-bricks/trackers-t1/DESIGN.md`
-(`personalscraper/api/tracker/digitalcore.py`, a small JSON client of its own over the shared `HttpTransport`, since
-the tracker does not speak Torznab). Nothing in `personalscraper/` or `config*/` knows digitalcore today; this
-document is the reference that phase builds from.
+Client: `personalscraper/api/tracker/digitalcore.py` (`DigitalCoreClient`), a small JSON client of its own over the
+shared `HttpTransport`, since the tracker does not speak Torznab (phase 4 of
+`docs/features/backend-bricks/trackers-t1/DESIGN.md`, § 3.3). It ships **inert**: `enabled: false` in
+`config.example/tracker.json5`, and no activation without `DIGITALCORE_API_KEY`. Its tests read the captures below
+(`tests/unit/test_digitalcore_client.py`); no tracker was called to build it. It does not claim
+`AccountStatsReadable` (§ Blocked).
 Source: the tracker's rules and FAQ, read 2026-10-04 (sections « Ratio Rules », « Hit and Run », « Api », « VPNs »,
 « IRC »), plus the four redacted captures of `docs/reference/_samples/digitalcore/` recorded the same day. Facts are
 paraphrased. Where the FAQ and a capture disagree, the capture wins; where only the FAQ speaks, the fact is marked
@@ -20,7 +22,7 @@ likely the network than the key. The official proxy above exists for that case.
 
 The pipeline consumes the **JSON search** and the **`.torrent` download** only.
 
-| Capability | Endpoint                                  | Used by (planned)                                         |
+| Capability | Endpoint                                  | Used by                                                   |
 | ---------- | ----------------------------------------- | --------------------------------------------------------- |
 | Search     | `GET /api/v1/torrents`                    | `DigitalCoreClient.search()` → `list[TrackerResult]`      |
 | Download   | `GET /api/v1/torrents/download/{id}`      | `resolve_source()` for the grab and the cross-seed check  |
@@ -42,16 +44,16 @@ Two secrets exist and they are **not** interchangeable.
 
 | Item       | Value                                                                              |
 | ---------- | ---------------------------------------------------------------------------------- |
-| Activation | `PROVIDER_CREDS["digitalcore"] = ["DIGITALCORE_API_KEY"]` (planned)                |
-| Non-gating | `PROVIDER_OPTIONAL_SECRETS["digitalcore"] = ["DIGITALCORE_PASSKEY"]` (planned)     |
-| Transport  | `ApiKeyAuth(key, param="X-API-KEY", location="header")` (planned)                  |
+| Activation | `PROVIDER_CREDS["digitalcore"] = ["DIGITALCORE_API_KEY"]`                          |
+| Non-gating | `PROVIDER_OPTIONAL_SECRETS["digitalcore"] = ["DIGITALCORE_PASSKEY"]`               |
+| Transport  | `ApiKeyAuth(key, param="X-API-KEY", location="header")`                            |
 
 The key is created on the account page (« Settings → Security → Generate a new API Key »), which also shows « How to
 use it ». The tracker accepts it in **three forms**:
 
 | Form                        | Notes                                                                                     |
 | --------------------------- | ----------------------------------------------------------------------------------------- |
-| Header `X-API-KEY: <key>`   | **Used by the capture** and by the planned client. Keeps the key out of every URL.        |
+| Header `X-API-KEY: <key>`   | **Used by the capture** and by the client. Keeps the key out of every URL.        |
 | `Authorization: Bearer <key>` | Accepted (account page).                                                                |
 | Query `?apikey=<key>`       | Accepted (account page); avoid — a URL ends up in logs and in `source_url`-like fields.   |
 
@@ -70,7 +72,7 @@ downloaded `.torrent` shows the host. This document quotes no announce URL.
 | Method + path                                   | Purpose                                                                                  | Status                  |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------- |
 | `GET /api/v1/torrents`                          | Listing and search (parameters below)                                                    | **used**, captured      |
-| `GET /api/v1/torrents/download/{id}`            | The personalised `.torrent`, by the numeric `id` of a search row                          | **used**, not captured  |
+| `GET /api/v1/torrents/download/{id}`            | The personalised `.torrent`, by the numeric `id` of a search row                          | **used** (relative path, header key), not captured |
 | `POST /api/v1/torrents/upload`                  | Multipart upload: `file`, category id, `anonymousUpload`, `nfo`; optional `imdbId`, `mediainfo`, `othergenre`, `firstpic`, `reqid`, `p2p`, `unrar`, `language`, `section` (`new` \| `archive`). A duplicate answers **409** `{error: "Duplicate", torrent_id, …}` | documented, not wired (K7) |
 | `GET /api/v1/moviedata/imdb/{tt}`               | Film data by IMDb id                                                                     | documented, not wired   |
 | `GET /api/v1/moviedata/guess?name=`             | Film data guessed from a release name                                                    | documented, not wired   |
@@ -94,7 +96,7 @@ GET /api/v1/torrents?limit=100&index=0&page=search&section=all&sort=d&order=desc
 | `sort`, `order`  | `d`, `desc`          | By date, newest first                                                |
 | `dead`           | `false`              | Hide torrents with no seeder                                         |
 
-The rate limit is **not published**; the planned client uses the defensive profile of the family (15 s timeout,
+The rate limit is **not published**; the client uses the defensive profile of the family (15 s timeout,
 3 attempts, circuit 5 failures / 300 s, 0.5 req/s).
 
 ---
@@ -104,9 +106,9 @@ The rate limit is **not published**; the planned client uses the defensive profi
 A plain JSON **array**, one object per torrent (`search-movie.json`: 20 rows; `search-tv.json`: 100 rows). Fields of
 a row, as captured:
 
-| Field                         | Meaning / mapped to (planned)                                                                    |
+| Field                         | Meaning / mapped to                                                                              |
 | ----------------------------- | ------------------------------------------------------------------------------------------------ |
-| `id`                          | Numeric torrent id → `tracker_id`, and the `{id}` of the download path                           |
+| `id`                          | Numeric torrent id → `tracker_id`, and the `{id}` of the download path (read with `int()`: nothing else reaches the path) |
 | `name`                        | The release name → `title` (the shared title parser reads quality tokens from it)                |
 | `title`, `year`               | The work's title and year, as the site matched them (not the release name)                       |
 | `category`                    | Category id (§ Categories)                                                                       |
@@ -122,14 +124,16 @@ a row, as captured:
 | `p2p`, `unrar`, `3d`, `nuked`, `audioid`, `reqid`, `othergenre`, `preDate`, `comments` | Upload flags and counters; unused (`preDate` is `0000-00-00 00:00:00` when unset) |
 
 **There is no info hash** in a row, and no download URL: the client builds the **relative** path
-`/api/v1/torrents/download/{id}` itself (DESIGN § 3.3). With header auth an absolute URL read from a response would
-send the key to whatever host it names.
+`/api/v1/torrents/download/{id}` itself (DESIGN § 3.3), and `HttpTransport.get_bytes` joins it onto the base URL with
+the session's `X-API-KEY` header. With header auth an absolute URL read from a response would send the key to
+whatever host it names, so every `download_url` the client produces is relative (a unit test asserts it, hostile row
+included). The grab's hash cross-check has nothing to compare and is a no-op; the hash comes from the downloaded file.
 
 ---
 
 ## Categories
 
-Ids from the FAQ. The planned client searches the film and series sets only.
+Ids from the FAQ. The client searches the film and series sets only.
 
 | Group  | Ids                                                                                                              |
 | ------ | ---------------------------------------------------------------------------------------------------------------- |
@@ -150,8 +154,9 @@ Whether the tracker applied it is **not proven**. Every 200 answer is consistent
 rows carry only categories 4, 5, 6, 38 and the TV rows only 8, 9, 10, 12, 13 — none outside the requested sets. But a
 text search for « Inception » or « The Office » would land mostly in those categories anyway, so the capture cannot
 tell « applied » from « ignored ». Reported, not fixed: `scripts/capture-tracker-sample.py` is out of this document's
-scope. Phase 4 should send one `categories[]` per id, as the DESIGN's request shape says, and test it against a
-query that would otherwise match another category.
+scope. The client sends one `categories[]` per id, as the DESIGN's request shape says (a unit test pins the encoding on the
+wire); whether the tracker honours it against a query that would otherwise match another category is still not proven
+by a capture, and stays the operator's manual E2E.
 
 ---
 
@@ -234,6 +239,6 @@ of this tracker for a French library is its VO and MULTI releases and its cross-
 - Samples: `docs/reference/_samples/digitalcore/` — `error-auth.json`, `search-movie.json`, `search-tv.json` and the
   `index.json` listing request, status and auth of each; recorded 2026-10-04 by
   `scripts/capture-tracker-sample.py digitalcore` with the key as header `X-API-KEY` (the key never appears in a
-  URL, so nothing needed redacting there). They are the fixtures the future `test_digitalcore_client.py` will parse.
+  URL, so nothing needed redacting there). They are the fixtures `tests/unit/test_digitalcore_client.py` parses.
 - **Not captured**: the download endpoint (a `.torrent`, so the announce host stays unknown), the empty answer, and
   every endpoint other than the search.

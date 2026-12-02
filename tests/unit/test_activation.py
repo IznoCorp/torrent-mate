@@ -85,13 +85,13 @@ class TestProviderCreds:
     """PROVIDER_CREDS structure tests."""
 
     def test_has_13_entries(self) -> None:
-        """PROVIDER_CREDS has exactly 14 entries (draupnirr and v3x added after tr4ker).
+        """PROVIDER_CREDS has exactly 15 entries (draupnirr, v3x and digitalcore added after tr4ker).
 
         The two extra entries (``imdb`` and ``rotten_tomatoes``) are
         façades over the OMDb HTTP backend introduced by the
         ``provider-ids`` feature ; they share OMDb's credential.
         """
-        assert len(PROVIDER_CREDS) == 14
+        assert len(PROVIDER_CREDS) == 15
 
     def test_known_providers(self) -> None:
         """Expected provider keys are present."""
@@ -108,6 +108,7 @@ class TestProviderCreds:
             "tr4ker",
             "draupnirr",
             "v3x",
+            "digitalcore",
             "telegram",
             "healthchecks",
         }
