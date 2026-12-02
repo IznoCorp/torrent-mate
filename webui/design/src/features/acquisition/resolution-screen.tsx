@@ -44,6 +44,7 @@ import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useDecisions } from "./decision-queries";
+import { openedMedium, pendingDecisionOf } from "./pending-decision";
 import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { Candidates, DecisionCard, ReleaseCard } from "./resolution-cards";
@@ -76,33 +77,43 @@ export function ResolutionScreen() {
   const ui = useUiState();
   const scenario = String(ui.scen) === "loaded" ? "loaded" : "";
   const { data: staging } = useStaging(scenario);
-  useAcquisitionQueue(scenario);
+  const { data: queue } = useAcquisitionQueue(scenario);
   // A PLEX MATCH TO CORRECT opens this screen on the identity held — the one the
   // pipeline and Plex agreed on — never on « no medium identified »: the pick is
   // the correction, and « Chercher manuellement » names another.
   const held = staging?.settled.find((card) => card.title === folder)?.plexMatch ?? null;
   const heldCard = held ? staging?.settled.find((card) => card.title === folder) : undefined;
   const settledDecisions = decisions?.settled ?? [];
-  const decisionPending = (subject: string | null) =>
-    decisions?.pending.find((entry) => entry.folder === subject) ?? null;
+  // WHAT THE DOOR CARRIED, for this folder alone: the card it was opened from names its staged medium,
+  // and a medium left by another screen is not this one's.
+  const carried = String(ui.resolveTarget ?? "").normalize("NFC") === folder
+    ? (ui.resolveMedium as string | null | undefined)
+    : undefined;
   // A folder either HAS a pending decision or it has none, and the screen must
   // not borrow one. Showing another folder's candidates would be the worst
-  // possible lie on the one screen whose job is to name what is on disk.
-  const decision = decisionPending(folder);
+  // possible lie on the one screen whose job is to name what is on disk. The
+  // decision is joined to the folder's card by the staged medium they share:
+  // the server keys it by the folder's staging path, which is not the card's title.
+  const medium = openedMedium(folder, carried, [
+    ...(staging?.stuck ?? []),
+    ...(staging?.moving ?? []),
+    ...(staging?.settled ?? []),
+    ...(queue?.arrivals ?? []),
+    ...(queue?.blocked ?? []),
+    ...(queue?.inFlight ?? []),
+  ]);
+  const decision = pendingDecisionOf(decisions?.pending ?? [], folder, medium);
   // THE STAGED MEDIUM « Ce n'est pas un média » files: the opening card's, else the waiting
   // decision's; unsaid where neither speaks, and the verb then asks the folder's own cards. A medium
   // the door kept for another screen's target says nothing here. WHERE IT IS NAMED AS NONE, the
   // folder has nothing in the staging area, and the act is not offered.
-  const openedWith = String(ui.resolveTarget ?? "").normalize("NFC") === folder
-    ? (ui.resolveMedium as string | null | undefined)
-    : undefined;
-  const notMediaMedium = openedWith !== undefined ? openedWith : decision?.mediaId;
+  const notMediaMedium = carried !== undefined ? carried : decision?.mediaId;
   // WHEN PLEX SHOWS NO ITEM FOR IT, no way out below applies: « Laisser tel quel » would confirm a
   // match that does not exist, a search would name another identity, and the folder is filed.
   const nothingFound = !decision && plexFoundNothing(held);
   // The legacy screen picked its own subject between `decision.folder` and
   // `state.resolveTarget`; here the ROUTE PARAM is the identity, and
-  // `decisionPending` matches on that very `folder` — so the two legacy branches
+  // the decision is found through that very `folder` — so the two legacy branches
   // are one value. A target the door could not resolve at all reaches this
   // screen as the legacy's own last resort, « élément inconnu ».
   return (
