@@ -60,6 +60,9 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readNotificationPreferences: null,
   updateNotificationPreference: null,
   registerPushDevice: null,
+  // Forgetting a device and reading the public Web push configuration are the account's own acts too (K5-G5, K5-G8).
+  unregisterPushDevice: null,
+  readPushConfiguration: null,
   // The account's own in-app notices (a new sign-in): a session act, no right.
   readNotices: null,
   markNoticesRead: null,

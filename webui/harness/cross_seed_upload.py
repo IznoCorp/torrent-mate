@@ -118,8 +118,8 @@ SUM = """() => {
   const downloads = get("/api/v1/acquisition/downloads")?.downloads ?? [];
   const obligations = get("/api/v1/acquisition/obligations")?.items ?? [];
   const active = new Set(downloads.map((entry) => `${entry.infoHash}:${entry.tracker}`));
-  const under = trackers.filter((one) => one.alertThreshold !== null && one.ratio !== null
-    && one.ratio < one.alertThreshold).length;
+  const under = trackers.filter((one) => one.alertThreshold !== null && one.figures?.ratio != null
+    && one.figures.ratio < one.alertThreshold).length;
   const failed = trackers.filter((one) => one.disabled?.by === "failure").length;
   const breached = obligations.filter((one) => one.breachedAt !== null && one.satisfiedAt === null
     && one.releasedAt === null && active.has(`${one.infoHash}:${one.sourceTracker}`)).length;

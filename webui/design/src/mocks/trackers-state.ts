@@ -30,6 +30,11 @@ export type TrackersHeld = {
   removals: { infoHash: string; deleteFiles: boolean }[];
 };
 
+// WHAT A FIRST MEASURE WRITES for an account the layer held UNKNOWN: volumes unread, observed now.
+const NO_FIGURES: NonNullable<Schemas["Tracker"]["figures"]> = {
+  ratio: null, ratioInfinite: false, downloadedBytes: 0, uploadedBytes: 0, observedAt: 0,
+};
+
 const held = new WeakMap<object, TrackersHeld>();
 
 /**
@@ -253,7 +258,9 @@ export const trackerDials: TrackerDials = {
     // THE RATIO MEASURED ANEW on the server, before the event announcing it: a
     // rule then delivers `RatioMeasured` and reads what the page makes of it.
     for (const held of trackersState().trackers) {
-      if (held.name === tracker) held.ratio = ratio;
+      if (held.name !== tracker) continue;
+      // A TRACKER THE ENGINE COULD NOT READ is UNKNOWN until a measure lands: the measure gives it figures (K5-G6).
+      held.figures = { ...(held.figures ?? NO_FIGURES), ratio, ratioInfinite: false };
     }
   },
   poseEntry: (infoHash: string, fields: Partial<Schemas["Download"]>) => {

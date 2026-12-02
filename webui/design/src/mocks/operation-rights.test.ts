@@ -11,7 +11,7 @@ import CONTRACT from "../../../../contract/openapi.json";
 // account's own password: an account's own settings, not a delegable capability.
 const SESSION = new Set([
   "signIn", "signOut", "startPlexSignIn", "signInWithPlex", "changeOwnPassword", "setOwnLanguage", "revokeOwnSession", "markNoticesRead",
-  "updateNotificationPreference", "registerPushDevice", "dismissClosure",
+  "updateNotificationPreference", "registerPushDevice", "unregisterPushDevice", "dismissClosure",
 ]);
 
 describe("every operation names the right it asks for", () => {
