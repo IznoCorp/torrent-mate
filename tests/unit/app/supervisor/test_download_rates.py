@@ -18,6 +18,7 @@ from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.commands.watch import _poll
+from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import Event, EventBus
 from tests.fixtures.torrent_scope import SCOPED_TORRENT_CONFIG, UNSCOPED_TORRENT_CONFIG, torrent
@@ -154,6 +155,40 @@ class TestThePollCarriesTheRates:
 
         assert _poll_once(tmp_path, client).download_rates == ()
 
+    def test_a_rate_the_client_leaves_out_reads_zero_on_a_moving_torrent(self, tmp_path: Path) -> None:
+        """One rate served and the other ``None``: the entry is there and the missing rate is the int ``0``."""
+        client = _CountingClient(
+            [
+                _item("down-only", progress=0.5, download_speed=5, upload_speed=None),
+                _item("up-only", progress=1.0, download_speed=None, upload_speed=9),
+            ]
+        )
+
+        rates = {e.info_hash: e for e in _poll_once(tmp_path, client).download_rates}
+
+        assert rates == {
+            "down-only": DownloadRate(info_hash="down-only", download_rate=5, upload_rate=0),
+            "up-only": DownloadRate(info_hash="up-only", download_rate=0, upload_rate=9),
+        }
+        assert type(rates["down-only"].upload_rate) is int
+        assert type(rates["up-only"].download_rate) is int
+
+    def test_a_sandbox_torrent_is_not_carried(self, tmp_path: Path) -> None:
+        """An unscoped instance leaves the sandboxes' moving torrents out, a subcategory included."""
+        sandboxed = TorrentConfig(active="qbit", clients={"qbit": TorrentClientEntry(sandbox_categories=("tm-dev",))})
+        client = _CountingClient(
+            [
+                _item("sandbox", progress=1.0, upload_speed=4, category="tm-dev"),
+                _item("sandbox-sub", progress=0.5, download_speed=4, category="tm-dev/x"),
+                _item("prod", progress=1.0, upload_speed=4, category="tv"),
+                _item("plain", progress=0.5, download_speed=4, category=None),
+            ]
+        )
+
+        inp = _poll_once(tmp_path, client, sandboxed)
+
+        assert sorted(e.info_hash for e in inp.download_rates) == ["plain", "prod"]
+
     def test_a_counting_fake_client_sees_no_extra_call(self, tmp_path: Path) -> None:
         """One poll lists the completed torrents once, the hashes once and the pending ones once: as before E10."""
         client = _CountingClient(_two_active_one_idle())
@@ -175,7 +210,9 @@ class TestThePollCarriesTheRates:
         assert [e.info_hash for e in inp.download_rates] == [own.hash]
 
 
-def _supervisor(tmp_path: Path, config: Config, bus: EventBus, watcher: FakeWatcherHalf) -> Supervisor:
+def _supervisor(
+    tmp_path: Path, config: Config, bus: EventBus, watcher: FakeWatcherHalf, arrivals: _NoArrivals | None = None
+) -> Supervisor:
     """A supervisor over a fake watcher half, holding the lease.
 
     Args:
@@ -183,6 +220,7 @@ def _supervisor(tmp_path: Path, config: Config, bus: EventBus, watcher: FakeWatc
         config: The configuration, watcher enabled.
         bus: The event bus the supervisor emits on.
         watcher: The fake watcher half.
+        arrivals: The arrival watch, or ``None`` (the batch trigger stays).
 
     Returns:
         The supervisor.
@@ -200,6 +238,7 @@ def _supervisor(tmp_path: Path, config: Config, bus: EventBus, watcher: FakeWatc
         launcher=FakeWorkerLauncher(),
         watcher=watcher,
         watcher_service=_IdleEngine(),
+        arrivals=arrivals,
         clock=clock,
         pid=100,
         host=_HOST,
@@ -207,6 +246,31 @@ def _supervisor(tmp_path: Path, config: Config, bus: EventBus, watcher: FakeWatc
     )
     supervisor.tick_admission()
     return supervisor
+
+
+class _NoArrivals:
+    """An arrival watch that opens no tunnel; it counts its ticks.
+
+    Attributes:
+        ticks: How many times it was ticked.
+    """
+
+    def __init__(self) -> None:
+        """Start with no tick."""
+        self.ticks = 0
+
+    def tick(self, client: object, now: float) -> tuple[()]:
+        """Open nothing.
+
+        Args:
+            client: The torrent client (unused).
+            now: The tick's epoch (unused).
+
+        Returns:
+            No tunnel.
+        """
+        self.ticks += 1
+        return ()
 
 
 class _IdleEngine:
@@ -308,3 +372,22 @@ class TestTheSupervisorEmitsOneEventPerPoll:
         _supervisor(tmp_path, watching, bus, FakeWatcherHalf()).tick_watcher()
 
         assert seen == []
+
+    def test_the_event_flows_with_the_tunnels_on_too(self, tmp_path: Path, watching: Config) -> None:
+        """With ``pipeline.tunnels.enabled`` the arrivals replace only the batch trigger: the rates still go out."""
+        import dataclasses  # noqa: PLC0415
+
+        from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig  # noqa: PLC0415
+
+        config = watching.model_copy(update={"pipeline": PipelineConfig(tunnels=TunnelsConfig(enabled=True))})
+        bus = EventBus()
+        seen = self._seen(bus)
+        entries = (DownloadRate(info_hash="a", download_rate=5, upload_rate=0),)
+        watcher = FakeWatcherHalf()
+        watcher.inputs = [dataclasses.replace(_input(), download_rates=entries)]
+        arrivals = _NoArrivals()
+
+        _supervisor(tmp_path, config, bus, watcher, arrivals).tick_watcher()
+
+        assert arrivals.ticks == 1  # the batch=False path ran
+        assert [e.entries for e in seen if isinstance(e, DownloadRates)] == [entries]
