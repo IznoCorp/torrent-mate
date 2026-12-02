@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.sheets import MediaSheets
     from personalscraper.app.store.store import AppStore
+    from personalscraper.app.trackers.health import TrackerHealth
     from personalscraper.app.tunnels.levers import PipelineLevers
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
@@ -234,6 +235,18 @@ def _finish_app_context(
     # factory falls back to NullOwnershipChecker (always-False, fail-open).
     ownership = build_ownership_checker(config)
 
+    # K5 P11b: the tracker health reads and writes ``acquire.db``, so the store is built first (inert, no I/O) and
+    # handed to the acquisition context. The registry is then built with the health: its factory skips a tracker
+    # the engine switched off for a failure, and the registry reports each search's outcome to it. The process
+    # subscribes the health to its bus where it hears of real calls (:func:`attach_tracker_health`).
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — keeps --help / init-config network-light (see above)
+    from personalscraper.app.trackers.wiring import (  # noqa: PLC0415 — same
+        build_tracker_health,
+        fail_open,
+    )
+
+    acquire_store = build_acquire_store(config.acquire)
+    tracker_health = build_tracker_health(config, acquire_store, event_bus)
     acquire = build_acquire_context(
         config,
         settings,
@@ -241,6 +254,9 @@ def _finish_app_context(
         cb_policy=cb_policy,
         torrent_client=torrent_client,
         ownership=ownership,
+        store=acquire_store,
+        health=fail_open(tracker_health),
+        on_outcome=tracker_health.on_search_outcome,
     )
 
     # DESIGN §3.4: warn if the resolved config dir is inside an ancestor git
@@ -261,7 +277,24 @@ def _finish_app_context(
         provider_registry=provider_registry,
         torrent_client=torrent_client,
         acquire=acquire,
+        tracker_health=tracker_health,
     )
+
+
+def attach_tracker_health(health: TrackerHealth | None, event_bus: EventBus) -> None:
+    """Subscribe a process's tracker health to its bus, so the calls it hears of are recorded (K5 P11b).
+
+    Called by a long-lived process (``web``, the watcher, ``grab``) right after :func:`build_app_context`, with
+    the context's ``tracker_health`` and ``event_bus``: the grab's refused download (``TrackerAuthFailed``) and
+    the trackers' breakers then reach ``tracker_health``. The subscription lives as long as the bus, that is the
+    process, so no token is kept.
+
+    Args:
+        health: The context's tracker health; ``None`` (a legacy test fixture) leaves the bus alone.
+        event_bus: The process's bus.
+    """
+    if health is not None:
+        health.attach(event_bus)
 
 
 def _circuit_policy(config: Config) -> CircuitPolicy:
