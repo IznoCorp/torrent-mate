@@ -79,7 +79,7 @@ def follow_add(
     settings = cli_helpers.get_settings()
 
     with per_step_boundary(config, settings, build_torrent_client=False) as app_context:
-        redis_publisher = build_redis_publisher(app_context.event_bus, config.web)
+        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
         try:
             acquire = app_context.acquire
             if acquire is None or acquire.store is None:
@@ -208,7 +208,7 @@ def follow_remove(
     settings = cli_helpers.get_settings()
 
     with per_step_boundary(config, settings, build_torrent_client=False) as app_context:
-        redis_publisher = build_redis_publisher(app_context.event_bus, config.web)
+        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
         try:
             acquire = app_context.acquire
             if acquire is None or acquire.store is None:
@@ -296,7 +296,7 @@ def follow_detect(
         cli_run_row(config, "follow-detect") as run_rec,
         per_step_boundary(config, settings, build_torrent_client=False) as app_context,
     ):
-        redis_publisher = build_redis_publisher(app_context.event_bus, config.web)
+        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
         try:
             acquire = app_context.acquire
             if acquire is None or acquire.store is None:

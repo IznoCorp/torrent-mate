@@ -464,7 +464,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
             with closing(subscriber):
                 yield
 
-        redis_publisher = build_redis_publisher(context.event_bus, config.web)
+        redis_publisher = build_redis_publisher(context.event_bus, config.web, origin="worker")
         try:
             yield AcquisitionEngine(
                 detect=detect,
@@ -563,7 +563,7 @@ def _open_tunnel_events(config: Config) -> Iterator[EventBus]:
     from personalscraper.subscribers import redis_stream  # noqa: PLC0415
 
     bus = EventBus()
-    publisher = redis_stream.build_redis_publisher(bus, config.web)
+    publisher = redis_stream.build_redis_publisher(bus, config.web, origin="worker")
     try:
         yield bus
     finally:

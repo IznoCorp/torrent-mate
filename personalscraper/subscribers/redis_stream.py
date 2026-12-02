@@ -18,6 +18,7 @@ pipeline. Queue overrun → warn once (``redis_publish_queue_full``).
 from __future__ import annotations
 
 import json
+import os
 import queue
 import threading
 from typing import TYPE_CHECKING
@@ -32,6 +33,9 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
+# Origin read for a stream entry no publisher stamped (written before origins existed).
+UNKNOWN_ORIGIN = "unknown"
+
 # Sentinel value for the worker thread shutdown signalling.
 _SENTINEL = object()
 
@@ -39,6 +43,8 @@ _SENTINEL = object()
 def build_redis_publisher(
     event_bus: EventBus,
     web_config: WebConfig,
+    *,
+    origin: str = UNKNOWN_ORIGIN,
 ) -> RedisEventPublisher | None:
     """Construct a :class:`RedisEventPublisher` when ``web.enabled``, else ``None``.
 
@@ -53,6 +59,8 @@ def build_redis_publisher(
         web_config: Web server configuration carrying the ``enabled`` flag and
             Redis connection parameters (``redis_url``, ``stream_key``,
             ``stream_maxlen``).
+        origin: Role of the process building the publisher (``"web"``, ``"worker"``,
+            ``"supervisor"``…); the stream entries carry it as ``<role>:<pid>``.
 
     Returns:
         A new :class:`RedisEventPublisher` already subscribed and draining, or
@@ -61,7 +69,7 @@ def build_redis_publisher(
     if not web_config.enabled:
         return None
     try:
-        return RedisEventPublisher(event_bus, web_config)
+        return RedisEventPublisher(event_bus, web_config, origin=origin)
     except Exception:
         log.warning("redis_publisher_init_failed", exc_info=True)
         return None
@@ -83,14 +91,18 @@ class RedisEventPublisher:
 
     name = "redis_stream"
 
-    def __init__(self, event_bus: EventBus, web_config: WebConfig) -> None:
+    def __init__(self, event_bus: EventBus, web_config: WebConfig, *, origin: str = UNKNOWN_ORIGIN) -> None:
         """Subscribe to the base Event class and start the daemon worker thread.
 
         Args:
             event_bus: The :class:`EventBus` to subscribe to.
             web_config: Web server configuration carrying ``redis_url``,
                 ``stream_key``, and ``stream_maxlen``.
+            origin: Role of the publishing process. Every entry is stamped ``<role>:<pid>`` so a
+                reader tells two processes' breakers for the same provider apart, two workers
+                of one role included.
         """
+        self._origin = f"{origin}:{os.getpid()}"
         self._bus = event_bus
         self._web_config = web_config
         self._queue: queue.Queue[object] = queue.Queue(maxsize=1000)
@@ -215,6 +227,7 @@ class RedisEventPublisher:
                 {
                     "envelope": json.dumps(envelope),
                     "type": type(event).__name__,
+                    "origin": self._origin,
                 },
                 maxlen=self._web_config.stream_maxlen,
                 approximate=True,

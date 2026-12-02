@@ -138,7 +138,7 @@ def web(
     app_context = build_app_context(config, settings, build_torrent_client=False, provider_retry=ONE_ATTEMPT)
     # What a person does by hand (a resume, a requeue, an abandon) is announced on the stream like the
     # supervisor's and the workers' moves are (fail-soft: Redis down never blocks the boot).
-    redis_publisher = build_redis_publisher(app_context.event_bus, config.web)
+    redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="web")
 
     try:
         log.info("web_starting", host=bind_host, port=bind_port)
@@ -196,7 +196,7 @@ def serve_v1(
     # What a person does by hand (a resume, a requeue, an abandon) is announced on the stream like the
     # supervisor's and the workers' moves are (fail-soft: Redis down never blocks the boot).
     bus = EventBus()
-    redis_publisher = build_redis_publisher(bus, config.web)
+    redis_publisher = build_redis_publisher(bus, config.web, origin="web")
     try:
         uvicorn.run(
             build_standalone_v1_app(config, get_settings(), event_bus=bus),

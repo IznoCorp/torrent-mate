@@ -16,6 +16,7 @@ import redis.asyncio as aioredis
 
 from personalscraper.conf.models.web import WebConfig
 from personalscraper.logger import get_logger
+from personalscraper.subscribers.redis_stream import UNKNOWN_ORIGIN
 
 logger = get_logger(__name__)
 
@@ -116,7 +117,8 @@ def _entry_to_message(entry_id: str, fields: dict[str, str]) -> dict[str, Any]:
             redundant ``type`` field is used only as a fallback).
 
     Returns:
-        A message dict ``{"id", "type", "data"}``.
+        A message dict ``{"id", "type", "data", "origin"}``; ``origin`` is the publishing process's
+        name, ``"unknown"`` for an entry no publisher stamped.
 
     Raises:
         ValueError: If ``envelope`` is not valid JSON (``json.JSONDecodeError``
@@ -130,6 +132,7 @@ def _entry_to_message(entry_id: str, fields: dict[str, str]) -> dict[str, Any]:
         "id": entry_id,
         "type": event_type,
         "data": envelope["data"],
+        "origin": fields.get("origin") or UNKNOWN_ORIGIN,
     }
 
 
@@ -158,7 +161,7 @@ async def _relay_entry(
     # Feed the server-side health projection (S6 reg-health).
     if projection is not None:
         try:
-            projection.apply(msg["type"], msg["data"])
+            projection.apply(msg["type"], msg["data"], origin=msg["origin"])
         except Exception:  # noqa: BLE001 — fail-soft: never wedge the relay
             logger.warning(
                 "projection_apply_failed",
@@ -183,7 +186,7 @@ async def read_stream_loop(
     sleep — this loop **never crashes the app**.
 
     When *projection* is provided, each successfully parsed entry is reduced
-    through ``projection.apply(msg["type"], msg["data"])`` so the server-side
+    through ``projection.apply(msg["type"], msg["data"], origin=msg["origin"])`` so the server-side
     health projection stays live (S6 reg-health).  A projection error is
     logged once per entry and never wedges the loop.
 

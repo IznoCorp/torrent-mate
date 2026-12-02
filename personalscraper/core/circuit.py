@@ -50,12 +50,15 @@ class CircuitBreakerOpened(Event):
         last_error_class: ``type(exc).__name__`` of the failure that pushed
             the breaker over the threshold (or caused the reopen).
         last_error_message: ``str(exc)`` of that same failure.
+        cooldown_seconds: The breaker's own cooldown, so a reader knows when this open turns
+            half-open; ``None`` when the emitter does not say.
     """
 
     breaker: str
     failure_count: int
     last_error_class: str
     last_error_message: str
+    cooldown_seconds: float | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -282,6 +285,7 @@ class CircuitBreaker:
                 failure_count=emit_failure_count,
                 last_error_class=type(exc).__name__,
                 last_error_message=str(exc),
+                cooldown_seconds=self.cooldown_seconds,
             ),
         )
 

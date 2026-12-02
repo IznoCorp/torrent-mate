@@ -37,6 +37,6 @@ def test_the_daemon_streams_its_bus_and_closes_the_publisher_when_it_stops(test_
         result = runner.invoke(cli_app, ["web"])
 
     assert result.exit_code == 0, result.output
-    build.assert_called_once_with(context.event_bus, config.web)
+    build.assert_called_once_with(context.event_bus, config.web, origin="web")
     run.assert_called_once()
     publisher.close.assert_called_once_with()

@@ -161,7 +161,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 except (KeyError, ValueError, TypeError):
                     continue
                 try:
-                    projection.apply(msg["type"], msg["data"])
+                    projection.apply(msg["type"], msg["data"], origin=msg["origin"])
                 except Exception:  # noqa: BLE001 — per-entry fail-soft
                     logger.warning(
                         "projection_warmup_entry_failed",
@@ -247,7 +247,7 @@ def create_app(
     # when it runs.
     app.state.ws_registry = ConnectionRegistry()
     app.state.redis = None
-    app.state.registry_projection = RegistryHealthProjection()
+    app.state.registry_projection = RegistryHealthProjection(config.thresholds.circuit_breaker_cooldown)
 
     # ── Public routes (no authentication required) ────────────────────
     # Health is the liveness probe — must stay public.

@@ -708,7 +708,7 @@ def watch(ctx: typer.Context) -> None:
     # as subprocesses wire their own publisher via pipeline.py.
     redis_publisher = None
     try:
-        redis_publisher = build_redis_publisher(app_context.event_bus, config.web)
+        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="watch")
     except Exception:
         log.warning("redis_publisher_init_failed", exc_info=True)
 

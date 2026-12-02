@@ -235,3 +235,27 @@ def test_close_is_idempotent(event_bus: EventBus, web_config: WebConfig, fake_re
 
     publisher.close()
     publisher.close()  # second close must be a no-op, not an error
+
+
+def test_every_entry_is_stamped_with_the_publishers_role_and_pid(
+    event_bus: EventBus, web_config: WebConfig, fake_redis: fakeredis.FakeRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each entry carries ``<role>:<pid>``, so two processes of one role get two origins."""
+    origins = []
+    for pid in (4101, 4102):
+        monkeypatch.setattr("personalscraper.subscribers.redis_stream.os.getpid", lambda pid=pid: pid)
+        publisher = RedisEventPublisher(event_bus, web_config, origin="worker")
+        publisher._redis = fake_redis
+        try:
+            event_bus.emit(_make_event(scope="full", scanned=pid))
+            assert _poll_until(lambda: fake_redis.xlen(STREAM_KEY) == len(origins) + 1)
+            origins.append(fake_redis.xrange(STREAM_KEY, min="-", max="+")[-1][1]["origin"])
+        finally:
+            publisher.close()
+    assert origins == ["worker:4101", "worker:4102"]
+
+    unnamed = RedisEventPublisher(event_bus, web_config)
+    try:
+        assert unnamed._origin == "unknown:4102"
+    finally:
+        unnamed.close()
