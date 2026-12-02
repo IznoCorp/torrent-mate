@@ -151,6 +151,16 @@ export function ReleaseCard({
   );
 }
 
+/**
+ * The name of a folder: the last element of its path, never the path.
+ *
+ * @param folder The decision's `folder`: a bare name, or the absolute path the server serves.
+ * @returns The folder's name, without any separator.
+ */
+export function folderName(folder: string): string {
+  return folder.split(/[/\\]+/).filter(Boolean).pop() ?? folder;
+}
+
 // A DECISION is a FOLDER, and that is why it has its own card.
 //
 // The scrape could not name what is inside it, so what the operator is asked
@@ -159,11 +169,14 @@ export function ReleaseCard({
 // release candidate carries none: there is no medium here yet. Marked
 // `data-nonmedia` so the contract check tells them apart by construction.
 //
-// A settled decision shows the CHOSEN medium's poster, and it is not a button:
-// the card's subject is still the folder. One that recorded no choice
-// (« remplacée depuis », « laissée telle quelle ») shows the placeholder,
-// because nothing was chosen — the picture would be a guess, and a guess drawn
-// as a fact is the failure this interface exists to avoid.
+// A settled decision shows the CHOSEN medium's poster, and it is not a button.
+// It is named by its FOLDER, in the mono face, as the validated maquette draws it —
+// but by the folder's NAME alone, the last element of `folder`: the server serves that
+// as the folder's absolute path on the machine, which is no name and not for the
+// screen. (On the maquette's mocks `folder` already is a bare name.) One
+// that recorded no choice (« remplacée depuis », « laissée telle quelle ») shows
+// the placeholder, because nothing was chosen — the picture would be a guess, and
+// a guess drawn as a fact is the failure this interface exists to avoid.
 //
 // The legacy twin is `decisionCardHTML(decision, opts)`. Its `opts.foot`
 // variant — a `data-decision` footer button — is not carried over: no call
@@ -188,8 +201,8 @@ export function DecisionCard({ decision }: { decision: SettledDecision }) {
           <PosterArtwork artwork={artwork} />
         </CardPoster>
         <CardBody as="span">
-          <CardTitle title={decision.folder}>
-            <code>{decision.folder}</code>
+          <CardTitle title={folderName(decision.folder)}>
+            <code>{folderName(decision.folder)}</code>
           </CardTitle>
           <CardSubtitle>{dayStampOf(decision.at)}</CardSubtitle>
           {/* What was chosen is the most useful line here — it is the answer
