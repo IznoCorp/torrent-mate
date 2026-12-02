@@ -1160,3 +1160,44 @@ def test_a_crash_window_intent_that_never_reached_the_client_emits_no_torrent_re
     reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=bus)
 
     assert seen == []
+
+
+class _TunnelsHoldingEverything:
+    """Tunnels that still carry every vanished release: the row keeps its hash."""
+
+    def torrent_removed(self, info_hash: str, *, owned: bool) -> bool:
+        """Say a tunnel still carries the release."""
+        return True
+
+    def files_absent(self, info_hash: str) -> bool:
+        """Say no tunnel closed ``files_absent``."""
+        return False
+
+
+def test_a_hash_a_tunnel_keeps_is_announced_gone_once_across_passes(store: ConcreteAcquireStore) -> None:
+    """The row keeps its hash while a tunnel carries it, and every pass sees it gone: one event, not one per pass."""
+    bus = EventBus()
+    seen = _capture(bus, TorrentRemoved)
+    _grabbed(store, season=3, episode=1, info_hash="deadbeef")
+
+    for _ in range(3):
+        reconcile_wanted(
+            store, _StubOwnership(set()), client_items={}, event_bus=bus, vanished=_TunnelsHoldingEverything()
+        )
+
+    assert [(e.info_hash, e.by) for e in seen] == [("deadbeef", "goneFromClient")]
+
+
+def test_a_hash_the_application_already_announced_is_not_announced_again(store: ConcreteAcquireStore) -> None:
+    """The application's removal claimed the hash: the pass that sees it gone emits nothing."""
+    bus = EventBus()
+    seen = _capture(bus, TorrentRemoved)
+    wanted_id = _grabbed(store, season=3, episode=1, info_hash="deadbeef")
+    assert store.download_marks.try_mark_gone("deadbeef") is True
+
+    summary = reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=bus)
+
+    assert seen == []
+    assert summary.requeued_missing == 1
+    row = store.wanted.get(wanted_id)
+    assert row is not None and row.grabbed_hash is None

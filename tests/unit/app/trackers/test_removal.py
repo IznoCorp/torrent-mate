@@ -1,29 +1,36 @@
 """K5 P13 — ``DownloadRemoval.remove``: « Retirer de qBittorrent » (DESIGN § 2.6, E6).
 
-Fake client, real acquire store over a tmp ``acquire.db``, a real event bus. The journal is
-captured at the ``record_destruction`` seam: its own behaviour is tested with the journal.
+Fake client, real acquire store over a tmp ``acquire.db``, a real event bus, and a real migrated
+``library.db`` whose ``destructive_op`` rows are read back. The guard cases run on a real tree under
+``tmp_path`` (symlinks, sibling disk names, accented names).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import sqlite3
+import unicodedata
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
-from personalscraper.acquire.domain import SeedObligation
+import personalscraper.indexer.migrations as _library_migrations
+from personalscraper.acquire.domain import SeedObligation, WantedItem
 from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved
+from personalscraper.acquire.reconcile import reconcile_wanted
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.app.errors import AppNotFound
-from personalscraper.app.trackers import removal as removal_module
 from personalscraper.app.trackers.removal import DownloadNotFound, DownloadRemoval, Removal
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.core.identity import MediaRef
 from personalscraper.core.tags import SEED_PURE
+from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.destructive_journal import list_recent
 
 _NOW = 1_800_000_000
 _LIBRARY = Path("/Volumes/Library")
@@ -32,6 +39,9 @@ _HASH_A = "a" * 40
 _HASH_B = "b" * 40
 _HASH_C = "c" * 40
 _FLOOR_S = 259_200
+
+#: Reads the rows the removal journaled in the real ``library.db``, newest first.
+type Journal = Callable[[], list[dict[str, object]]]
 
 
 class FakeClient:
@@ -86,14 +96,18 @@ def _item(
     )
 
 
-def _config() -> Config:
-    """Build a Config with one library disk and the trackers ``c411`` and ``tr4ker``.
+def _config(disks: list[Path] | None = None) -> Config:
+    """Build a Config with library disks and the trackers ``c411`` and ``tr4ker``.
+
+    Args:
+        disks: The library disks' paths; ``None`` is the one disk ``/Volumes/Library``.
 
     Returns:
         A Config holding only what the removal reads.
     """
+    paths = [_LIBRARY] if disks is None else disks
     return Config.model_construct(
-        disks=[DiskConfig(id="disk_a", path=_LIBRARY, categories=["movies"])],
+        disks=[DiskConfig(id=f"disk_{n}", path=path, categories=["movies"]) for n, path in enumerate(paths)],
         tracker=TrackerConfig(
             providers={
                 "c411": TrackerProviderConfig(
@@ -116,19 +130,20 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 
 
 @pytest.fixture
-def journal(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
-    """Capture what the removal journals instead of writing a ``library.db``.
+def journal(tmp_path: Path) -> Journal:
+    """Create a migrated ``library.db`` where ``_removal`` expects it, and read its destructive journal.
+
+    Args:
+        tmp_path: The test's scratch directory.
 
     Returns:
-        The captured ``record_destruction`` calls, in order.
+        A reader of the ``destructive_op`` rows, newest first.
     """
-    calls: list[dict[str, object]] = []
-
-    def _capture(db_path: Path, *, op: str, path: Path | str, actor: str, **rest: object) -> None:
-        calls.append({"db_path": db_path, "op": op, "path": str(path), "actor": actor, **rest})
-
-    monkeypatch.setattr(removal_module, "record_destruction", _capture)
-    return calls
+    db_path = tmp_path / "library.db"
+    conn = sqlite3.connect(str(db_path))
+    apply_migrations(conn, Path(_library_migrations.__file__).parent)
+    conn.close()
+    return lambda: list_recent(db_path)
 
 
 @pytest.fixture
@@ -158,7 +173,9 @@ def _obligation(store: ConcreteAcquireStore, info_hash: str, tracker: str = "c41
     )
 
 
-def _removal(client: FakeClient, store: ConcreteAcquireStore, bus: EventBus, tmp_path: Path) -> DownloadRemoval:
+def _removal(
+    client: FakeClient, store: ConcreteAcquireStore, bus: EventBus, tmp_path: Path, disks: list[Path] | None = None
+) -> DownloadRemoval:
     """Build the service over the fakes.
 
     Args:
@@ -166,11 +183,12 @@ def _removal(client: FakeClient, store: ConcreteAcquireStore, bus: EventBus, tmp
         store: The acquire store.
         bus: The event bus.
         tmp_path: A scratch directory standing for the library index's folder.
+        disks: The library disks' paths; ``None`` is the one disk ``/Volumes/Library``.
 
     Returns:
         The service, its clock fixed.
     """
-    return DownloadRemoval(_config(), client, store, bus, library_db=tmp_path / "library.db", clock=lambda: _NOW)
+    return DownloadRemoval(_config(disks), client, store, bus, library_db=tmp_path / "library.db", clock=lambda: _NOW)
 
 
 def _released(store: ConcreteAcquireStore, obligation_id: int) -> tuple[int | None, str | None, int | None]:
@@ -191,7 +209,7 @@ def _released(store: ConcreteAcquireStore, obligation_id: int) -> tuple[int | No
 
 def test_a_cross_seed_sibling_leaves_with_the_entry(
     store: ConcreteAcquireStore,
-    journal: list[dict[str, object]],
+    journal: Journal,
     events: tuple[EventBus, list[Event]],
     tmp_path: Path,
 ) -> None:
@@ -216,7 +234,7 @@ def test_a_cross_seed_sibling_leaves_with_the_entry(
 
 def test_the_shared_files_go_once_and_are_journaled_once(
     store: ConcreteAcquireStore,
-    journal: list[dict[str, object]],
+    journal: Journal,
     events: tuple[EventBus, list[Event]],
     tmp_path: Path,
 ) -> None:
@@ -228,16 +246,13 @@ def test_the_shared_files_go_once_and_are_journaled_once(
     _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
 
     assert client.deletes == [(_HASH_B, False), (_HASH_A, True)]
-    assert len(journal) == 1
-    assert journal[0]["op"] == "delete"
-    assert journal[0]["path"] == str(shared)
-    assert journal[0]["actor"] == "account:1"
-    assert journal[0]["db_path"] == tmp_path / "library.db"
+    rows = journal()
+    assert [(row["op"], row["path"], row["actor"]) for row in rows] == [("delete", str(shared), "account:1")]
 
 
 def test_delete_files_false_keeps_every_file(
     store: ConcreteAcquireStore,
-    journal: list[dict[str, object]],
+    journal: Journal,
     events: tuple[EventBus, list[Event]],
     tmp_path: Path,
 ) -> None:
@@ -250,13 +265,13 @@ def test_delete_files_false_keeps_every_file(
 
     assert sorted(result.removed) == [_HASH_A, _HASH_B]
     assert {flag for _, flag in client.deletes} == {False}
-    assert journal == []
+    assert journal() == []
     assert result.files_kept == ()
 
 
 def test_a_sibling_under_a_library_root_keeps_its_files(
     store: ConcreteAcquireStore,
-    journal: list[dict[str, object]],
+    journal: Journal,
     events: tuple[EventBus, list[Event]],
     tmp_path: Path,
 ) -> None:
@@ -276,12 +291,12 @@ def test_a_sibling_under_a_library_root_keeps_its_files(
     assert sorted(result.removed) == [_HASH_A, _HASH_B]
     assert sorted(result.files_kept) == [_HASH_A, _HASH_B]
     assert {flag for _, flag in client.deletes} == {False}
-    assert journal == []
+    assert journal() == []
 
 
 def test_the_guard_reads_the_save_path_and_ignores_the_case(
     store: ConcreteAcquireStore,
-    journal: list[dict[str, object]],
+    journal: Journal,
     events: tuple[EventBus, list[Event]],
     tmp_path: Path,
 ) -> None:
@@ -305,7 +320,7 @@ def test_the_guard_reads_the_save_path_and_ignores_the_case(
 
 def test_a_path_that_climbs_out_of_the_download_folder_into_the_library_is_kept(
     store: ConcreteAcquireStore,
-    journal: list[dict[str, object]],
+    journal: Journal,
     events: tuple[EventBus, list[Event]],
     tmp_path: Path,
 ) -> None:
@@ -321,7 +336,7 @@ def test_a_path_that_climbs_out_of_the_download_folder_into_the_library_is_kept(
 
 def test_an_entry_with_no_known_location_keeps_its_files(
     store: ConcreteAcquireStore,
-    journal: list[dict[str, object]],
+    journal: Journal,
     events: tuple[EventBus, list[Event]],
     tmp_path: Path,
 ) -> None:
@@ -338,7 +353,7 @@ def test_an_entry_with_no_known_location_keeps_its_files(
 
 def test_each_running_obligation_is_released_removed_here_and_none_is_breached(
     store: ConcreteAcquireStore,
-    journal: list[dict[str, object]],
+    journal: Journal,
     events: tuple[EventBus, list[Event]],
     tmp_path: Path,
 ) -> None:
@@ -360,7 +375,7 @@ def test_each_running_obligation_is_released_removed_here_and_none_is_breached(
 
 def test_an_already_released_obligation_is_untouched(
     store: ConcreteAcquireStore,
-    journal: list[dict[str, object]],
+    journal: Journal,
     events: tuple[EventBus, list[Event]],
     tmp_path: Path,
 ) -> None:
@@ -378,7 +393,7 @@ def test_an_already_released_obligation_is_untouched(
 
 def test_a_torrent_removed_event_is_emitted_for_each_entry(
     store: ConcreteAcquireStore,
-    journal: list[dict[str, object]],
+    journal: Journal,
     events: tuple[EventBus, list[Event]],
     tmp_path: Path,
 ) -> None:
@@ -397,7 +412,7 @@ def test_a_torrent_removed_event_is_emitted_for_each_entry(
 
 def test_an_unknown_hash_is_not_found_and_nothing_is_touched(
     store: ConcreteAcquireStore,
-    journal: list[dict[str, object]],
+    journal: Journal,
     events: tuple[EventBus, list[Event]],
     tmp_path: Path,
 ) -> None:
@@ -417,7 +432,7 @@ def test_an_unknown_hash_is_not_found_and_nothing_is_touched(
 
 def test_the_hash_is_matched_in_lower_case(
     store: ConcreteAcquireStore,
-    journal: list[dict[str, object]],
+    journal: Journal,
     events: tuple[EventBus, list[Event]],
     tmp_path: Path,
 ) -> None:
@@ -432,7 +447,7 @@ def test_the_hash_is_matched_in_lower_case(
 
 def test_a_seed_obligation_released_event_is_emitted_for_each_obligation_released(
     store: ConcreteAcquireStore,
-    journal: list[dict[str, object]],
+    journal: Journal,
     tmp_path: Path,
 ) -> None:
     """The release is told (``obligation.released``): one event per obligation released, once stored."""
@@ -460,3 +475,197 @@ def test_a_seed_obligation_released_event_is_emitted_for_each_obligation_release
         (_HASH_B, "tr4ker", "removedHere"),
     ]
     assert stored_at_emit == [True, True]
+
+
+# -- The guard on a real tree (symlinks, sibling disk names, ancestors, accents) ------------------------------
+
+
+def _tree(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Make a staging folder and two library disks whose names share a prefix.
+
+    Args:
+        tmp_path: The test's scratch directory.
+
+    Returns:
+        The staging folder, the disk ``Disk1`` and the disk ``Disk10``, each created.
+    """
+    staging, disk1, disk10 = tmp_path / "lib" / "staging", tmp_path / "lib" / "Disk1", tmp_path / "lib" / "Disk10"
+    for folder in (staging, disk1 / "Movies" / "Film (2026)", disk10 / "Movies" / "Other (2026)"):
+        folder.mkdir(parents=True)
+    return staging, disk1, disk10
+
+
+def _remove_with_files(
+    content_path: Path,
+    disks: list[Path],
+    store: ConcreteAcquireStore,
+    tmp_path: Path,
+    *,
+    save_path: str = "",
+) -> tuple[Removal, FakeClient]:
+    """Remove one entry at *content_path* with its files, over a guard on *disks*.
+
+    Args:
+        content_path: Where the entry's content sits.
+        disks: The library disks' paths.
+        store: The acquire store.
+        tmp_path: The test's scratch directory.
+        save_path: The entry's save directory.
+
+    Returns:
+        The removal's answer and the fake client, to read its deletes.
+    """
+    client = FakeClient([_item(_HASH_A, content_path, save_path=save_path)])
+    return _removal(client, store, EventBus(), tmp_path, disks).remove(_HASH_A, True, "account:1"), client
+
+
+def test_a_symlink_into_a_library_disk_keeps_the_files(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
+) -> None:
+    """A staging link that points at library media is the library: ``resolve()`` sees through it."""
+    staging, disk1, _ = _tree(tmp_path)
+    link = staging / "Film (2026)"
+    link.symlink_to(disk1 / "Movies" / "Film (2026)", target_is_directory=True)
+
+    result, client = _remove_with_files(link, [disk1], store, tmp_path)
+
+    assert result.files_kept == (_HASH_A,)
+    assert client.deletes == [(_HASH_A, False)]
+    assert journal() == []
+
+
+def test_a_disk_whose_name_starts_like_another_is_not_the_library(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
+) -> None:
+    """With ``Disk1`` configured, a path on ``Disk10`` is outside it (a bare prefix test would keep it)."""
+    _, disk1, disk10 = _tree(tmp_path)
+
+    result, client = _remove_with_files(disk10 / "Movies" / "Other (2026)", [disk1], store, tmp_path)
+
+    assert result.files_kept == ()
+    assert client.deletes == [(_HASH_A, True)]
+
+
+def test_a_path_that_contains_a_library_disk_keeps_the_files(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
+) -> None:
+    """Deleting a folder that holds a library disk deletes the library: the ancestor is guarded too."""
+    _, disk1, _ = _tree(tmp_path)
+
+    result, client = _remove_with_files(disk1.parent, [disk1], store, tmp_path)
+
+    assert result.files_kept == (_HASH_A,)
+    assert client.deletes == [(_HASH_A, False)]
+    assert journal() == []
+
+
+def test_a_decomposed_name_matches_a_composed_disk_path(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
+) -> None:
+    """MacOS and NTFS reach one folder as a composed (NFC) or a decomposed (NFD) name: both are the library."""
+    composed = unicodedata.normalize("NFC", "Séries")
+    decomposed = unicodedata.normalize("NFD", "Séries")
+    assert composed != decomposed
+    disk = tmp_path / composed
+    (disk / "Film").mkdir(parents=True)
+
+    result, client = _remove_with_files(tmp_path / decomposed / "Film", [disk], store, tmp_path)
+
+    assert result.files_kept == (_HASH_A,)
+    assert client.deletes == [(_HASH_A, False)]
+
+
+def test_siblings_of_one_path_are_kept_together_when_any_of_them_is_under_the_library(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
+) -> None:
+    """One entry's save directory is on the library, its sibling's is not: the shared files are the library's."""
+    staging, disk1, _ = _tree(tmp_path)
+    shared = staging / "Film (2026)"
+    client = FakeClient(
+        [
+            _item(_HASH_A, shared, save_path=str(disk1 / "Movies")),
+            _item(_HASH_B, shared, save_path=str(staging)),
+        ]
+    )
+
+    result = _removal(client, store, EventBus(), tmp_path, [disk1]).remove(_HASH_A, True, "account:1")
+
+    assert sorted(result.files_kept) == [_HASH_A, _HASH_B]
+    assert {flag for _, flag in client.deletes} == {False}
+    assert journal() == []
+
+
+def test_no_configured_disk_keeps_every_file(store: ConcreteAcquireStore, journal: Journal, tmp_path: Path) -> None:
+    """An empty disk list leaves nothing to prove « outside the library »: the guard fails closed."""
+    staging, _, _ = _tree(tmp_path)
+
+    result, client = _remove_with_files(staging / "Release", [], store, tmp_path)
+
+    assert result.removed == (_HASH_A,)
+    assert result.files_kept == (_HASH_A,)
+    assert client.deletes == [(_HASH_A, False)]
+    assert journal() == []
+
+
+def test_a_disk_with_no_usable_path_keeps_every_file(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
+) -> None:
+    """A blank or relative disk path would resolve against the working directory: the guard fails closed."""
+    staging, disk1, _ = _tree(tmp_path)
+
+    for bad in (Path(""), Path("Disk1")):
+        result, client = _remove_with_files(staging / "Release", [disk1, bad], store, tmp_path)
+        assert result.files_kept == (_HASH_A,)
+        assert client.deletes == [(_HASH_A, False)]
+
+
+def test_files_outside_the_library_are_deleted_and_journaled(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
+) -> None:
+    """The counterpart of the guard cases: a release folder in staging goes with its files, once, journaled."""
+    staging, disk1, _ = _tree(tmp_path)
+    release = staging / "Release.2026.1080p"
+
+    result, client = _remove_with_files(release, [disk1], store, tmp_path)
+
+    assert result.files_kept == ()
+    assert client.deletes == [(_HASH_A, True)]
+    assert [(row["op"], row["path"]) for row in journal()] == [("delete", str(release))]
+
+
+class _OwnsNothing:
+    """Ownership stub: the library owns no medium."""
+
+    def owns(self, media_ref: MediaRef, *, kind: str, season: int | None = None, episode: int | None = None) -> bool:
+        """Say the library owns nothing."""
+        return False
+
+
+def test_a_removal_is_not_announced_again_as_gone_from_the_client_by_the_next_pass(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """The removal leaves the wanted row on its hash: the pass that then sees it gone must say nothing more."""
+    wanted_id = store.wanted.add(
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=403245),
+            kind="episode",
+            status="pending",
+            enqueued_at=1_750_000_000,
+            season=3,
+            episode=1,
+        )
+    )
+    store.wanted.mark_grabbed(wanted_id, _HASH_A)
+    _obligation(store, _HASH_A, "c411")
+    client = FakeClient([_item(_HASH_A, _DOWNLOADS / "Release", tags=["c411"])])
+    bus, seen = events
+
+    _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+    reconcile_wanted(store, _OwnsNothing(), client_items={}, event_bus=bus)
+
+    assert [(e.info_hash, e.by) for e in seen if isinstance(e, TorrentRemoved)] == [(_HASH_A, "removedHere")]
+    row = store.wanted.get(wanted_id)
+    assert row is not None and row.grabbed_hash is None

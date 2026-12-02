@@ -10,6 +10,7 @@ breached.
 from __future__ import annotations
 
 import time
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -70,32 +71,50 @@ class Removal:
 
 
 def _folded(path: Path) -> str:
-    """Return *path* made comparable to a library root: resolved and case-folded.
+    """Return *path* made comparable to a library root: resolved, Unicode-composed and case-folded.
 
-    The filesystem is case-insensitive and a guard errs towards keeping files, so two paths that differ
-    only by letter case are the same path here.
+    The filesystem is case-insensitive, macOS and NTFS reach one accented folder under a composed (NFC)
+    or a decomposed (NFD) name, and a guard errs towards keeping files: two paths that differ only by
+    letter case or by Unicode form are the same path here.
 
     Args:
         path: A path, existing or not.
 
     Returns:
-        Its resolved text, case-folded.
+        Its resolved text, composed and case-folded.
     """
-    return str(path.resolve()).casefold()
+    composed = unicodedata.normalize("NFC", str(path.resolve()))
+    return unicodedata.normalize("NFC", composed.casefold())
 
 
-def _is_under(path: Path, root: str) -> bool:
-    """Say whether *path* is *root* or sits below it.
+def _is_inside(inner: str, outer: str) -> bool:
+    """Say whether the folded path *inner* is *outer* or sits below it.
+
+    Args:
+        inner: A folded path.
+        outer: A folded path.
+
+    Returns:
+        ``True`` when *inner* is *outer* or a descendant of it.
+    """
+    return inner == outer or inner.startswith(outer.rstrip("/") + "/")
+
+
+def _overlaps(path: Path, root: str) -> bool:
+    """Say whether deleting *path* could touch the library disk *root*.
+
+    It does when the path is the root or below it (library media), and when the root is below the path
+    (a folder that holds a disk).
 
     Args:
         path: The path to place.
-        root: A resolved, case-folded library root.
+        root: A folded library root.
 
     Returns:
-        ``True`` when *path* is the root or a descendant of it.
+        ``True`` when either contains the other.
     """
     folded = _folded(path)
-    return folded == root or folded.startswith(root.rstrip("/") + "/")
+    return _is_inside(folded, root) or _is_inside(root, folded)
 
 
 class DownloadRemoval:
@@ -107,7 +126,9 @@ class DownloadRemoval:
         _event_bus: The bus ``TorrentRemoved`` is emitted on.
         _library_db: The library index, whose destructive journal records the files that went.
         _clock: The wall clock, in epoch seconds.
-        _library_roots: The configured disks' resolved, case-folded paths.
+        _library_roots: The configured disks' resolved, composed, case-folded paths.
+        _guard_usable: ``False`` when the disk list is empty or holds a path that is not absolute: every
+            entry's files are then kept.
         _entry_tracker: Resolves the tracker an entry runs on.
     """
 
@@ -137,6 +158,13 @@ class DownloadRemoval:
         self._library_db = library_db
         self._clock = clock
         self._library_roots = tuple(_folded(disk.path) for disk in config.disks)
+        # A guard with no disk to compare to, or with a disk that is no absolute path (it would resolve
+        # against the working directory), proves nothing: it fails CLOSED and keeps every file.
+        self._guard_usable = bool(config.disks) and all(
+            str(disk.path) not in ("", ".") and disk.path.is_absolute() for disk in config.disks
+        )
+        if not self._guard_usable:
+            log.error("app.trackers.removal.guard_unusable", disks=len(config.disks))
         self._entry_tracker = EntryTracker(config)
 
     def remove(self, info_hash: str, delete_files: bool, actor: str) -> Removal:
@@ -173,32 +201,31 @@ class DownloadRemoval:
         # entry still pointing at files that exist.
         ordered = [*siblings, asked]
 
-        files_kept: list[str] = []
-        carriers: dict[str, TorrentItem] = {}
-        for item in ordered:
-            if delete_files and self._under_library(item):
-                files_kept.append(item.hash.lower())
-            elif delete_files:
-                # Siblings share one path, so the last of a path carries the files; an entry with no
-                # path shares nothing.
-                carriers[str(item.content_path) if item.content_path else item.hash] = item
+        # Decided once for the shared path: the siblings are the same files, so if the files of ANY of
+        # them are the library's, none of them deletes them, and the answer says so for all.
+        keep_files = delete_files and any(self._under_library(item) for item in ordered)
+        files_kept = [item.hash.lower() for item in ordered] if keep_files else []
+        # The last entry (the asked one) carries the files, once.
+        carrier = ordered[-1] if delete_files and not keep_files else None
 
         removed: list[str] = []
         released_on: list[str] = []
-        carrying = {id(item) for item in carriers.values()}
         for item in ordered:
             item_hash = item.hash.lower()
-            self._client.delete(item.hash, delete_files=id(item) in carrying)
+            self._client.delete(item.hash, delete_files=item is carrier)
             removed.append(item_hash)
-            if id(item) in carrying and item.content_path is not None:
+            if item is carrier:
                 record_destruction(
                     self._library_db,
                     op=OP_DELETE,
-                    path=item.content_path,
+                    path=item.content_path or Path(item.save_path),
                     actor=actor,
                     detail=f"Removed from the download client with its files: {item.name}",
                 )
             released_on.extend(self._release(item_hash))
+            # The mark is claimed so the reconcile pass that later sees this hash gone does not announce
+            # it a second time, as « goneFromClient », for a removal the application made.
+            self._claim_gone(item_hash)
             self._event_bus.emit(
                 TorrentRemoved(info_hash=item_hash, tracker=self._entry_tracker.of(item), by=_REMOVED_HERE)
             )
@@ -219,8 +246,9 @@ class DownloadRemoval:
     def _under_library(self, item: TorrentItem) -> bool:
         """Say whether deleting *item*'s files could touch a library disk.
 
-        The guard keeps the files whenever it cannot prove they sit outside the library: under a library
-        root by the content path or by the save directory, or with neither known.
+        The guard keeps the files whenever it cannot prove they sit outside the library: a content path or
+        a save directory that is a library root, below one or above one, no location known, or no usable
+        disk list.
 
         Args:
             item: A client entry.
@@ -228,12 +256,25 @@ class DownloadRemoval:
         Returns:
             ``True`` when its files must be kept.
         """
+        if not self._guard_usable:
+            return True
         locations = [item.content_path] if item.content_path is not None else []
         if item.save_path:
             locations.append(Path(item.save_path))
         if not locations:
             return True
-        return any(_is_under(location, root) for location in locations for root in self._library_roots)
+        return any(_overlaps(location, root) for location in locations for root in self._library_roots)
+
+    def _claim_gone(self, info_hash: str) -> None:
+        """Mark a removed hash as announced gone, fail-soft: the removal itself is done.
+
+        Args:
+            info_hash: The removed entry's lower-case hash.
+        """
+        try:
+            self._store.download_marks.try_mark_gone(info_hash)
+        except Exception as exc:  # noqa: BLE001 — fail-soft: an advisory mark never undoes a removal
+            log.warning("app.trackers.removal.gone_mark_failed", info_hash=info_hash, error=str(exc))
 
     def _release(self, info_hash: str) -> list[str]:
         """Release the running obligations of one removed entry.
