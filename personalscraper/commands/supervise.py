@@ -186,8 +186,10 @@ def _migrate_library(config: Config) -> None:
             restartable=not permanent,
             exc_info=True,
         )
-        key = "library_refused" if permanent else "library_unavailable"
-        typer.echo(t(f"cli_core.supervise.{key}", error=str(exc)), err=True)
+        if permanent:
+            typer.echo(t("cli_core.supervise.library_refused", error=str(exc)), err=True)
+        else:
+            typer.echo(t("cli_core.supervise.library_unavailable", error=str(exc)), err=True)
         raise typer.Exit(LIBRARY_REFUSED_EXIT if permanent else 1) from exc
 
 
