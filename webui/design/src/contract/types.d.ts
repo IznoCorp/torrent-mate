@@ -189,6 +189,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications/devices/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove one device's push token from the signed-in account (K5-G5) */
+        delete: operations["unregisterPushDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/web-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The public Web push configuration the device needs to obtain its token (K5-G8) */
+        get: operations["readPushConfiguration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notices": {
         parameters: {
             query?: never;
@@ -1494,7 +1528,7 @@ export interface paths {
         post?: never;
         /**
          * Remove one entry from the download client, its files deleted or kept
-         * @description « Retirer de qBittorrent » (organisation ruling 18; round 10 Q3 = B): the operator's own gesture on a torrent's entry, replacing any release of an obligation. `deleteFiles` is checked by default in the confirmation. A running obligation the entry owed is CLOSED — its `releasedAt` set, never left reading in breach (round 10 M4).
+         * @description « Retirer de qBittorrent » (organisation ruling 18; round 10 Q3 = B): the operator's own gesture on a torrent's entry, replacing any release of an obligation. `deleteFiles` is checked by default in the confirmation. A running obligation the entry owed is CLOSED — its `releasedAt` set, never left reading in breach (round 10 M4). The answer says what the gesture did beyond « removed » (K5-G2): which trackers held a running obligation it closed, and which entries left with their files kept — files under a configured library disk are never deleted (O-14).
          */
         delete: operations["removeDownload"];
         options?: never;
@@ -1509,7 +1543,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every configured tracker, its ratio, volumes, trend, alert threshold and health */
+        /** Every configured tracker, its figures (or UNKNOWN), trend, alert threshold and health */
         get: operations["readTrackers"];
         put?: never;
         post?: never;
@@ -2746,11 +2780,11 @@ export interface components {
             requiredRatio: number;
             /** @description the seed time owed, in seconds */
             minimumSeedTimeSeconds: number;
-            /** @description the tracker's ratio as last observed, or null when never observed */
+            /** @description THE TORRENT'S OWN ratio in the download client, as the obligation sweep last judged it — the figure that decides « met » (O4: the torrent's ratio reached `requiredRatio`) — or null when the sweep never saw it (K5-G3, O-12). Never the tracker account's ratio: that is `Tracker.figures` */
             observedRatio: number | null;
-            /** @description the seed time accumulated so far, or null when never observed */
+            /** @description THE TORRENT'S OWN seed time in the download client, in seconds, as the sweep last judged it — the figure that decides « met » (O4: it reached `minimumSeedTimeSeconds`) — or null when the sweep never saw it (K5-G3, O-12). It is scoped to this torrent, never summed over the tracker */
             accumulatedSeedTimeSeconds: number | null;
-            /** @description the tracker's hit-and-run count as last observed, or null when never observed */
+            /** @description the tracker ACCOUNT's hit-and-run count as the last account read published it (not the torrent's), or null when the tracker publishes none or was never read — unknown, never 0 (K5-G3, O-12) */
             hitAndRunCount: number | null;
             /** @description when the obligation began, Unix-epoch seconds */
             addedAt: number;
@@ -2778,7 +2812,7 @@ export interface components {
             /** @description the obligations, newest first */
             items: components["schemas"]["Obligation"][];
         };
-        /** @description one qBittorrent ENTRY on one tracker — a torrent cross-seeded onto two trackers is two entries. The backend's `AcquisitionDownload` extended with the tracker it runs on, its ratio there, its deadline and where it comes from (a demand: none of the four exists) */
+        /** @description one qBittorrent ENTRY on one tracker — a torrent cross-seeded onto two trackers is two entries. The backend's `AcquisitionDownload` extended with the tracker it runs on, its ratio there, its deadline, where it comes from and why it is deferred (a demand: none of the five exists) */
         Download: {
             /** @description the entry's own hash */
             infoHash: string;
@@ -2821,6 +2855,8 @@ export interface components {
             ratio: number;
             /** @description when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed */
             deadline: number | null;
+            /** @description why the finished torrent is not taken in yet, or null when nothing defers it (K5-G1). Built from the same `classify_deferrals` as the journey's ladder, with the tracker's own floor (K4b O-15 A) */
+            deferral: components["schemas"]["DownloadDeferral"] | null;
             /** @description when the client added the entry, Unix-epoch seconds, or null when the client does not say. The backend HAS it on its client item (`TorrentItem.added_on`) and does not route it (a demand, T3) */
             addedAt: number | null;
             /** @description how many complete sources the swarm counts, or null when the client does not say — never 0 for an unknown, 0 is a dead swarm. The backend HAS it (`TorrentItem.swarm_seeds`, qBittorrent's `num_complete`) and does not route it (a demand, T3) */
@@ -2842,6 +2878,18 @@ export interface components {
             /** @description on an ORIGIN entry, its cross-seed tracker by tracker; null on a cross-seed's own entry (its origin's row carries it) */
             crossSeed: components["schemas"]["TorrentCrossSeed"] | null;
         };
+        /** @description WHY A FINISHED TORRENT IS NOT TAKEN IN (K5-G1): the engine's three deferral causes of DOIT-2, as the journey's ladder says them (`JourneyStage.reason`, `tracker`, `minimumRatio`) — the interface words them */
+        DownloadDeferral: {
+            /**
+             * @description the cause: `ratio_below_threshold`, the ratio on `tracker` is under its own floor; `insufficient_space`, the staging disk cannot receive it; `content_missing`, the volume where the client downloaded it is not readable. The same tokens as `BlockReason`
+             * @enum {string}
+             */
+            reason: "ratio_below_threshold" | "insufficient_space" | "content_missing";
+            /** @description for `ratio_below_threshold`, the tracker whose ratio is under its floor; null for the other two causes */
+            tracker: string | null;
+            /** @description for `ratio_below_threshold`, THAT tracker's own floor (its economy block's `min_ratio`), never the global `ingest.min_ratio`; null for the other two causes */
+            minimumRatio: number | null;
+        };
         /** @description every entry the download client holds */
         Downloads: {
             /** @description whether the client answered */
@@ -2861,21 +2909,17 @@ export interface components {
             /** @description whether the operator marked it seen; seen is not gone */
             seen: boolean;
         };
-        /** @description one configured tracker as its own subject — nothing in the backend answers a tracker today (a demand) */
+        /** @description one configured tracker as its own subject — nothing in the backend answers a tracker today (a demand). An account the engine cannot read is UNKNOWN, said by `figures: null`, never by a zero */
         Tracker: {
             /** @description the tracker's configured name */
             name: string;
-            /** @description the account's ratio on this tracker, never averaged with another, or null before anything was downloaded there */
-            ratio: number | null;
-            /** @description the account's Download volume on this tracker */
-            downloadedBytes: number;
-            /** @description the account's Upload volume on this tracker */
-            uploadedBytes: number;
+            /** @description the account's figures as the TRACKER ITSELF published them, or null when UNKNOWN — the engine holds no account reading for this tracker (its client does not claim the capability, or never answered): the interface says « Ratio inconnu », never a zero and never a sum of torrent ratios (K5-G6, NE-DOIT-PAS-1) */
+            figures: components["schemas"]["TrackerFigures"] | null;
             /**
-             * @description where the ratio is heading
-             * @enum {string}
+             * @description where the ratio is heading: the latest observation against the newest one at least 24 h older, `stable` within ±0.01 (O-3); null with fewer than two observations, and when `figures` is null (K5-G6)
+             * @enum {string|null}
              */
-            trend: "up" | "stable" | "down";
+            trend: "up" | "stable" | "down" | null;
             /** @description the ratio under which the tracker is in alert — its own setting, distinct from the floor and the target — or null when none is set */
             alertThreshold: number | null;
             /** @description the obligations the engine broke on this tracker, their torrent gone */
@@ -2889,6 +2933,19 @@ export interface components {
             reachable: boolean;
             /** @description since when the tracker does not answer, epoch seconds; null while it answers. A DEMAND (BK6) */
             unreachableSince: number | null;
+        };
+        /** @description ONE TRACKER ACCOUNT'S FIGURES at an instant, as the tracker published them (K5-G6) — never derived from the client's torrents (NE-DOIT-PAS-1) */
+        TrackerFigures: {
+            /** @description the account's ratio, never averaged with another tracker's; null when the tracker published none (volumes only) or the ratio is infinite — `ratioInfinite` tells the two apart. Never 0 for an unknown */
+            ratio: number | null;
+            /** @description true when the tracker says the ratio is infinite (nothing downloaded, something uploaded — draupnirr's `null`); `ratio` is then null */
+            ratioInfinite: boolean;
+            /** @description the account's Download volume on this tracker */
+            downloadedBytes: number;
+            /** @description the account's Upload volume on this tracker */
+            uploadedBytes: number;
+            /** @description when the engine read these figures from the tracker, Unix-epoch seconds */
+            observedAt: number;
         };
         /** @description a size-or-count threshold and the score it awards */
         RankingThreshold: {
@@ -3226,7 +3283,7 @@ export interface components {
          *     - `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`
          *     - `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`
          *     - `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`
-         *     - `tracker.disabled` — right `trackers.view`; raised by `TrackerAuthFailed` — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), never the operator's own switch; lands on `/trackers?list=trackers`
+         *     - `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`
          *     - `crossseed.failed` — right `trackers.view`; raised by `CrossSeedRejected` of the two FAILURE families only (OPEN 8 = A) — never a mismatch, never « sans correspondance »; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`
          *     - `acquisition.arrived` — right `acquisition.follow`; raised by `FilmAcquired`, and `ItemDispatched` of an episode or a season of a followed series — the medium reached the library; lands on `/media/<provider>/<providerId>`
          *     - `acquisition.to_handle` — right `acquisition.todo.view`; raised by an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); lands on `/acquisition?tab=todo`
@@ -3257,6 +3314,24 @@ export interface components {
              * @enum {string}
              */
             platform: "android" | "ios" | "desktop";
+        };
+        /** @description THE PUBLIC WEB PUSH CONFIGURATION (K5-G8): what a device's `getToken` needs. Public by Firebase's own statement — a `firebaseConfig` is no secret and the VAPID key is the public half; the server key and the service account never appear. */
+        PushConfiguration: {
+            /** @description the Web app's configuration, or null while the deployment's overlay holds none */
+            web: components["schemas"]["PushWebConfiguration"] | null;
+        };
+        /** @description THE WEB APP'S PUBLIC CONFIGURATION: Firebase's `firebaseConfig` and the VAPID public key. */
+        PushWebConfiguration: {
+            /** @description the Web app's `firebaseConfig`, the keys the SDK's `initializeApp` reads */
+            firebase: {
+                apiKey: string;
+                authDomain: string | null;
+                projectId: string;
+                messagingSenderId: string;
+                appId: string;
+            };
+            /** @description the public half of the Web Push certificate (VAPID) */
+            vapidKey: string;
         };
         /** @description ONE LIVE SESSION OF THE SIGNED-IN ACCOUNT, as Profil lists it (ruling Q4 A). */
         OwnSession: {
@@ -3693,6 +3768,67 @@ export interface operations {
                     "application/json": {
                         ok: boolean;
                     };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    unregisterPushDevice: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the FCM registration token to forget, as `registerPushDevice` posted it */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the token is no longer held for the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readPushConfiguration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the configuration, or none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushConfiguration"];
                 };
             };
             400: components["responses"]["Problem"];
@@ -6431,7 +6567,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description whether the entry's files leave the disk with it */
+                    /** @description whether the entry's files leave the disk with it — except files under a configured library disk, which stay and are named by `filesKept` */
                     deleteFiles: boolean;
                 };
             };
@@ -6444,8 +6580,12 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** @description the hashes of the entries that left the client */
+                        /** @description the hashes of the entries that left the client — the asked entry and every sibling sharing its files */
                         removed: string[];
+                        /** @description the trackers that held a running obligation the removal closed, each once, in the order of `removed`; empty when none was owed (K5-G2) */
+                        releasedOn: string[];
+                        /** @description the hashes, among `removed`, whose files stayed on the disk although `deleteFiles` asked for them to go — files under a configured library disk are never deleted (O-14). Empty when `deleteFiles` is false or nothing was protected (K5-G2) */
+                        filesKept: string[];
                     };
                 };
             };
