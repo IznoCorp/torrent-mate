@@ -3,13 +3,15 @@
 :class:`EngineLiftProbes` answers :class:`~personalscraper.app.tunnels.lifts.LiftProbes` over the
 supervisor's own torrent client and provider registry, the mount table and the disks:
 
-- the client answers when it lists its hashes; the ratios are one ``get_by_hashes`` call;
+- the client answers when it lists its hashes; the ratios are one ``get_by_hashes`` call, the floor
+  each is held against is read from the config (the tracker's own, else ``ingest.min_ratio``);
 - a metadata provider answers when one search of it returns — a provider whose circuit is open in
   this process refuses at once, so a dead provider costs one timeout per circuit cooldown;
 - Plex answers when a fresh client lists its sections — a client kept would answer from its cache;
 - a volume is mounted per ``is_mounted`` (``core/sqlite/_fs_probe.py``);
 - the room is the ingest directory's free bytes and each library disk's free GB, an unmounted disk
-  at ``0``, with the disks each category may be filed on.
+  at ``0``, with the disks each category may be filed on and the floors the config holds now (a
+  block's lift is judged on these, not on the need the block recorded).
 
 No rung blocks on a tracker yet, and Plex has no probe without a ``PLEX_TOKEN``: those probes answer
 « not lifted », so such a block waits for its own probe rather than resuming blind.
@@ -21,6 +23,7 @@ import shutil
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.app.tunnels.blocks import ratio_threshold
 from personalscraper.app.tunnels.lifts import SpaceReading
 from personalscraper.app.tunnels.model import BlockReason
 from personalscraper.core.sqlite import is_mounted
@@ -138,7 +141,7 @@ class EngineLiftProbes:
         return self._mounted(volume)
 
     def space(self) -> SpaceReading:
-        """Read the ingest directory's free bytes and every library disk's free GB.
+        """Read the ingest directory's free bytes, every library disk's free GB and the floors in force.
 
         Returns:
             The reading.
@@ -160,7 +163,28 @@ class EngineLiftProbes:
             staging_free_bytes=staging_free,
             disk_free_gb=free,
             category_disks={category: tuple(ids) for category, ids in category_disks.items()},
+            min_free_disk_gb=float(self._config.thresholds.min_free_space_disk_gb),
+            min_free_staging_gb=float(self._config.thresholds.min_free_space_staging_gb),
         )
+
+    def ratio_floor(self, tracker: str | None) -> float:
+        """Read the ratio floor the config holds now for a torrent of a tracker.
+
+        Args:
+            tracker: The tracker the block named; ``None`` (or one no longer configured with an economy)
+                reads the global floor.
+
+        Returns:
+            The tracker's own ``economy.min_ratio`` when it sets one, else ``ingest.min_ratio``.
+        """
+        from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415
+
+        _, floor = ratio_threshold(
+            (tracker,) if tracker is not None else (),
+            tracker_economies(self._config.tracker.providers),
+            self._config.ingest.min_ratio,
+        )
+        return floor
 
     def ratios(self, hashes: frozenset[str]) -> Mapping[str, float]:
         """Read the live ratio of some torrents in one client call.

@@ -53,6 +53,7 @@ class _Probes:
         mounted_: The volumes mounted.
         reading: What the space probe reads.
         ratios_: The live ratio of each torrent.
+        ratio_floors_: The ratio floor now in force, by tracker (``None``: no tracker's own).
         failing: The probes that raise, by name.
     """
 
@@ -63,6 +64,7 @@ class _Probes:
         self.mounted_: set[str] = set()
         self.reading = SpaceReading(staging_free_bytes=0, disk_free_gb={}, category_disks={})
         self.ratios_: dict[str, float] = {}
+        self.ratio_floors_: dict[str | None, float] = {}
         self.failing: set[str] = set()
 
     def _call(self, name: str, asked: object) -> None:
@@ -124,6 +126,17 @@ class _Probes:
         """
         self._call("ratios", hashes)
         return {h: r for h, r in self.ratios_.items() if h in hashes}
+
+    def ratio_floor(self, tracker: str | None) -> float | None:
+        """Read the ratio floor now in force for a torrent of a tracker.
+
+        Args:
+            tracker: The tracker; ``None`` for a torrent under no tracker's own floor.
+
+        Returns:
+            The floor the test set for it; ``None`` when it set none.
+        """
+        return self.ratio_floors_.get(tracker)
 
     def count(self, name: str) -> int:
         """Count the calls of one probe.
@@ -324,6 +337,32 @@ def test_the_ratios_are_read_in_one_call_each_against_its_own_threshold(store: A
     assert _state(store, "strict") is TunnelState.BLOCKED
 
 
+def test_a_ratio_block_lifts_on_the_floor_in_force_not_the_one_recorded_at_block_time(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """Blocked while ``ingest.min_ratio`` was 1.0, put back to 0.0: a ratio of 0.0 lifts it."""
+    _blocked(store, "no-tracker", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": None, "threshold": 1.0, "ratio": 0.0})
+    probes = _Probes()
+    probes.ratios_ = {"no-tracker".ljust(40, "0"): 0.0}
+    probes.ratio_floors_ = {None: 0.0}
+
+    assert watch.tick(probes, _NOW) == ["no-tracker"]
+
+
+def test_a_ratio_block_lifts_on_its_trackers_floor_now_and_holds_when_it_was_raised(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """Two torrents at 1.5, recorded floor 2.0: the tracker's floor lowered to 1.0 lifts one, raised to 3.0 holds."""
+    _blocked(store, "lowered", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "c411", "threshold": 2.0, "ratio": 1.0})
+    _blocked(store, "raised", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "tr4ker", "threshold": 1.0, "ratio": 0.5})
+    probes = _Probes()
+    probes.ratios_ = {"lowered".ljust(40, "0"): 1.5, "raised".ljust(40, "0"): 1.5}
+    probes.ratio_floors_ = {"c411": 1.0, "tr4ker": 3.0}
+
+    assert watch.tick(probes, _NOW) == ["lowered"]
+    assert _state(store, "raised") is TunnelState.BLOCKED
+
+
 def test_a_torrent_the_ratio_read_no_longer_finds_is_resumed_for_its_ingest_to_close(
     store: AppStore, watch: LiftWatch
 ) -> None:
@@ -421,6 +460,76 @@ def test_the_library_room_is_taken_by_each_tunnel_it_lifts(store: AppStore, watc
     assert watch.tick(probes, _NOW) == ["movie-2"]
     assert probes.count("space") == 1
     assert _state(store, "movie-1") is TunnelState.BLOCKED
+
+
+def test_a_library_full_block_lifts_on_the_current_floor_not_the_one_recorded_at_block_time(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """P22: blocked while the floor was 5000 GB, the floor put back to 100 GB: 3328 GB free lifts it."""
+    details: BlockDetails = {"size_gb": 0.281, "needed_gb": 5000.0, "disk": None, "category": "movies"}
+    _blocked(store, "movie-1", BlockReason.LIBRARY_FULL, details, rung=Rung.DISPATCH)
+    probes = _Probes()
+    probes.reading = SpaceReading(
+        staging_free_bytes=0,
+        disk_free_gb={"disk_a": 3328.0},
+        category_disks={"movies": ("disk_a",)},
+        min_free_disk_gb=100.0,
+    )
+
+    assert watch.tick(probes, _NOW) == ["movie-1"]
+
+
+def test_a_library_full_block_holds_while_the_current_floor_is_still_above_the_room(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """The floor raised since the block: the room the old need was met by no longer lifts it."""
+    details: BlockDetails = {"size_gb": 10.0, "needed_gb": 15.0, "disk": None, "category": "movies"}
+    _blocked(store, "movie-1", BlockReason.LIBRARY_FULL, details, rung=Rung.DISPATCH)
+    probes = _Probes()
+    probes.reading = SpaceReading(
+        staging_free_bytes=0,
+        disk_free_gb={"disk_a": 200.0},
+        category_disks={"movies": ("disk_a",)},
+        min_free_disk_gb=500.0,
+    )
+
+    assert watch.tick(probes, _NOW) == []
+    assert _state(store, "movie-1") is TunnelState.BLOCKED
+
+
+def test_a_library_full_block_needs_one_and_a_half_times_its_size_when_that_exceeds_the_floor(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """A 100 GB release over a 10 GB floor needs 150 GB: 120 GB free does not lift it, 160 GB does."""
+    details: BlockDetails = {"size_gb": 100.0, "needed_gb": 5000.0, "disk": None, "category": "movies"}
+    _blocked(store, "movie-1", BlockReason.LIBRARY_FULL, details, rung=Rung.DISPATCH)
+    probes = _Probes()
+    probes.reading = SpaceReading(
+        staging_free_bytes=0,
+        disk_free_gb={"disk_a": 120.0},
+        category_disks={"movies": ("disk_a",)},
+        min_free_disk_gb=10.0,
+    )
+
+    assert watch.tick(probes, _NOW) == []
+
+    probes.reading = SpaceReading(
+        staging_free_bytes=0,
+        disk_free_gb={"disk_a": 160.0},
+        category_disks={"movies": ("disk_a",)},
+        min_free_disk_gb=10.0,
+    )
+
+    assert watch.tick(probes, _NOW) == ["movie-1"]
+
+
+def test_an_insufficient_space_block_lifts_on_the_current_staging_floor(store: AppStore, watch: LiftWatch) -> None:
+    """Blocked while the staging floor was 500 GB, put back to 5 GB: 20 GiB free for 10 GiB lifts it."""
+    _blocked(store, "space-1", BlockReason.INSUFFICIENT_SPACE, {"size_bytes": 10 * _GIB, "min_free_gb": 500})
+    probes = _Probes()
+    probes.reading = SpaceReading(staging_free_bytes=20 * _GIB, min_free_staging_gb=5.0)
+
+    assert watch.tick(probes, _NOW) == ["space-1"]
 
 
 def test_a_raising_ratio_probe_keeps_its_blocks(store: AppStore, watch: LiftWatch) -> None:

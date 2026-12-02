@@ -8,9 +8,12 @@ tunnel):
 - a service — the torrent client, Plex, each tracker, each metadata provider — answering;
 - each volume a missing content lives on, mounted;
 - the room in the staging and on the disks, read once for every tunnel waiting on room, each
-  tunnel's need then taken from what is left, the longest blocked first;
-- the live ratio of every torrent waiting on its floor, read in one call, each held against its
-  own threshold (the tracker's, else the global one — O-15 A); a torrent the read no longer finds
+  tunnel's need then taken from what is left, the longest blocked first. The need is the one in
+  force now — the floors the reading carries, the release's size the block recorded — never the
+  figure the block recorded when it was set: a floor put back would otherwise never lift it;
+- the live ratio of every torrent waiting on its floor, read in one call, each held against the
+  floor in force now for its tracker (the tracker's own, else the global one — O-15 A), never the
+  threshold the block recorded; a torrent the read no longer finds
   left the client, and its tunnel is resumed for its ingest to close it (DESIGN § 2.6).
 
 A lifted cause resumes every tunnel it holds, and none another cause holds: each resume asks a
@@ -41,6 +44,9 @@ log = get_logger("app.tunnels.lifts")
 
 _GIB: Final = 1024**3
 
+#: The room a filing keeps beyond its own size, as dispatch computes it (``max(floor, size × margin)``).
+_FILING_MARGIN: Final = 1.5
+
 #: The services a block may wait on, and the detail that names which one (``None``: there is one).
 _SERVICES: Final[Mapping[BlockReason, str | None]] = {
     BlockReason.CLIENT_UNREACHABLE: None,
@@ -61,11 +67,17 @@ class SpaceReading:
         staging_free_bytes: The ingest disk's free bytes.
         disk_free_gb: Each library disk's free GB, an unmounted one at ``0``.
         category_disks: The disks each category may be filed on.
+        min_free_disk_gb: The library disks' floor now in force (``thresholds.min_free_space_disk_gb``);
+            ``None`` when the reading names none, and a block then keeps the need it recorded.
+        min_free_staging_gb: The staging's floor now in force (``thresholds.min_free_space_staging_gb``);
+            ``None`` likewise.
     """
 
     staging_free_bytes: int
     disk_free_gb: Mapping[str, float] = field(default_factory=dict)
     category_disks: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    min_free_disk_gb: float | None = None
+    min_free_staging_gb: float | None = None
 
 
 class LiftProbes(Protocol):
@@ -110,6 +122,17 @@ class LiftProbes(Protocol):
 
         Returns:
             The ratio of each one the client holds; one it holds no longer is left out.
+        """
+        ...
+
+    def ratio_floor(self, tracker: str | None) -> float | None:
+        """Read the ratio floor now in force for a torrent of a tracker (a read of the config, no call out).
+
+        Args:
+            tracker: The tracker the block named; ``None`` for a torrent under no tracker's own floor.
+
+        Returns:
+            The floor; ``None`` when the probes name none, and the block then keeps the one it recorded.
         """
         ...
 
@@ -279,7 +302,8 @@ def _by_ratio(tunnels: list[Tunnel], probes: LiftProbes) -> list[Tunnel]:
         probes: The probes.
 
     Returns:
-        The tunnels whose ratio reached their threshold, or whose torrent left the client.
+        The tunnels whose ratio reached the floor now in force for their tracker, or whose torrent
+        left the client.
     """
     waiting = [t for t in tunnels if t.info_hash is not None and _number(t.block_details.get("threshold")) is not None]
     if not waiting:
@@ -295,7 +319,10 @@ def _by_ratio(tunnels: list[Tunnel], probes: LiftProbes) -> list[Tunnel]:
             log.info("tunnel.lift_torrent_gone", tunnel_id=tunnel.id, info_hash=tunnel.info_hash)
             lifted.append(tunnel)
             continue
-        threshold = _number(tunnel.block_details.get("threshold"))
+        tracker = tunnel.block_details.get("tracker")
+        threshold = probes.ratio_floor(tracker if isinstance(tracker, str) else None)
+        if threshold is None:  # the probes name no floor: the one recorded at block time
+            threshold = _number(tunnel.block_details.get("threshold"))
         if threshold is not None and ratio >= threshold:
             lifted.append(tunnel)
     return lifted
@@ -323,7 +350,11 @@ def _by_room(tunnels: list[Tunnel], probes: LiftProbes) -> list[Tunnel]:
         details = tunnel.block_details
         if tunnel.block_reason is BlockReason.INSUFFICIENT_SPACE:
             size = _number(details.get("size_bytes"))
-            floor = _number(details.get("min_free_gb"))
+            floor = (
+                reading.min_free_staging_gb
+                if reading.min_free_staging_gb is not None
+                else _number(details.get("min_free_gb"))
+            )
             if size is not None and floor is not None and staging_left - size >= floor * _GIB:
                 staging_left -= int(size)
                 lifted.append(tunnel)
@@ -339,15 +370,16 @@ def _library_disk(details: Mapping[str, object], reading: SpaceReading, disks_le
     """The disk with the room a ``library_full`` block needs, if one has it.
 
     Args:
-        details: The block's details: ``needed_gb``, and the ``disk`` or the ``category``.
-        reading: The space reading (the disks each category may be filed on).
+        details: The block's details: the ``size_gb`` and the ``needed_gb`` it recorded, and the
+            ``disk`` or the ``category``.
+        reading: The space reading (the disks each category may be filed on, the floor now in force).
         disks_left: Each disk's room, what earlier lifts took already taken.
 
     Returns:
         The named disk when it has the room; else the disk of the category with the most room, when
-        it has it; ``None`` when none has it, or the block names no need.
+        it has it; ``None`` when none has it, or no need can be worked out.
     """
-    needed = _number(details.get("needed_gb"))
+    needed = _library_need(details, reading)
     if needed is None:
         return None
     disk = details.get("disk")
@@ -360,6 +392,28 @@ def _library_disk(details: Mapping[str, object], reading: SpaceReading, disks_le
     if best is None or disks_left.get(best, 0.0) < needed:
         return None
     return best
+
+
+def _library_need(details: Mapping[str, object], reading: SpaceReading) -> float | None:
+    """The room a ``library_full`` block needs now: dispatch's own rule on today's floor.
+
+    The block's ``needed_gb`` is what dispatch needed WHEN IT BLOCKED, with the floor of that moment;
+    it stays on the block as its details, but the lift asks again with the floor in force now and the
+    release's size, as dispatch will when the tunnel resumes.
+
+    Args:
+        details: The block's details (``size_gb``, ``needed_gb``).
+        reading: The space reading (the floor now in force).
+
+    Returns:
+        ``max(floor, size × margin)``; the recorded need when the reading names no floor or the
+        block no size; ``None`` when there is none either.
+    """
+    floor = reading.min_free_disk_gb
+    size = _number(details.get("size_gb"))
+    if floor is None or size is None:
+        return _number(details.get("needed_gb"))
+    return max(floor, size * _FILING_MARGIN)
 
 
 def _number(value: object) -> float | None:

@@ -227,6 +227,17 @@ class _BrokenProbes:
         self._broken()
         return {}
 
+    def ratio_floor(self, tracker: str | None) -> float | None:
+        """Name no floor, so a block keeps the one it recorded.
+
+        Args:
+            tracker: Ignored.
+
+        Returns:
+            ``None``.
+        """
+        return None
+
 
 def test_probes_raising_every_cycle_never_wedge_the_supervisor(store: AppStore, test_config: Config) -> None:
     """More watcher cycles than the wedge limit, every probe raising: the loop runs on, the blocks kept."""
