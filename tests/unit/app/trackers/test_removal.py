@@ -563,8 +563,8 @@ def test_a_decomposed_name_matches_a_composed_disk_path(
     store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
 ) -> None:
     """MacOS and NTFS reach one folder as a composed (NFC) or a decomposed (NFD) name: both are the library."""
-    composed = unicodedata.normalize("NFC", "Séries")
-    decomposed = unicodedata.normalize("NFD", "Séries")
+    composed = unicodedata.normalize("NFC", "Cafe\u0301")
+    decomposed = unicodedata.normalize("NFD", "Cafe\u0301")
     assert composed != decomposed
     disk = tmp_path / composed
     (disk / "Film").mkdir(parents=True)
@@ -575,16 +575,21 @@ def test_a_decomposed_name_matches_a_composed_disk_path(
     assert client.deletes == [(_HASH_A, False)]
 
 
+@pytest.mark.parametrize("asked_is_inside", [True, False], ids=["asked-inside", "sibling-inside"])
 def test_siblings_of_one_path_are_kept_together_when_any_of_them_is_under_the_library(
-    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path, asked_is_inside: bool
 ) -> None:
-    """One entry's save directory is on the library, its sibling's is not: the shared files are the library's."""
+    """One entry's save directory is on the library, its sibling's is not: the shared files are the library's.
+
+    Both directions: the entry on the library may be the asked one or its sibling.
+    """
     staging, disk1, _ = _tree(tmp_path)
     shared = staging / "Film (2026)"
+    inside, outside = str(disk1 / "Movies"), str(staging)
     client = FakeClient(
         [
-            _item(_HASH_A, shared, save_path=str(disk1 / "Movies")),
-            _item(_HASH_B, shared, save_path=str(staging)),
+            _item(_HASH_A, shared, save_path=inside if asked_is_inside else outside),
+            _item(_HASH_B, shared, save_path=outside if asked_is_inside else inside),
         ]
     )
 
