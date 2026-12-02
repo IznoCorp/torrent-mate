@@ -30,6 +30,7 @@ from personalscraper.core.sqlite import apply_migrations, db_lock
 from personalscraper.i18n import Language, t
 from personalscraper.indexer import db as indexer_db
 from personalscraper.indexer.migrations import MIGRATIONS_DIR
+from tests.conftest import LoggedEvents
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
 _PATCH_RESOLVE_PATH = "personalscraper.conf.loader.resolve_config_path"
@@ -263,6 +264,40 @@ class TestLibrarySchema:
             assert store.notices.notices_of("account-member", limit=10) == []
         finally:
             store.close()
+
+    @pytest.mark.parametrize("breakage", ["invalid_bytes", "store_cannot_be_built"])
+    def test_an_unusable_app_db_still_exits_with_the_refused_code(
+        self,
+        cli_runner: CliRunner,
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+        logged_events: LoggedEvents,
+        breakage: str,
+    ) -> None:
+        """The notice is a courtesy: an ``app.db`` it cannot use is logged, and the exit code stays the refused one."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path)
+        conn.execute("PRAGMA user_version = 9999")
+        conn.close()
+        if breakage == "invalid_bytes":
+            (config.paths.data_dir / "app-staging.db").write_bytes(b"this is not a sqlite database" * 100)
+        else:
+
+            def cannot_be_built(_config: Config) -> AppStore:
+                raise OSError("the data directory cannot be read")
+
+            monkeypatch.setattr(supervise_command, "build_app_store", cannot_be_built)
+
+        with logged_events() as logs:
+            result = _invoke(cli_runner, config, [])
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        events = [entry["event"] for entry in logs]
+        assert "supervisor.library_migration_failed" in events
+        assert "system_notice.boot_refused_not_written" in events
 
     def test_a_failed_script_exits_with_the_code_pm2_does_not_restart(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch

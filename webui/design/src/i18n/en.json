@@ -1231,15 +1231,15 @@
           "cancel": "Cancel"
         },
         "notices": {
-          "heading": "Recent sign-ins",
-          "loading": "Reading your sign-ins…",
-          "loadFailed": "Your sign-ins cannot be read right now.",
+          "heading": "Notices",
+          "loading": "Reading your notices…",
+          "loadFailed": "Your notices cannot be read right now.",
           "held": "Offline: the mark will go through when the network is back.",
           "new": "New",
           "markAll": "Mark all as read",
           "marking": "Marking…",
-          "markFailed": "The sign-ins could not be marked as read.",
-          "none": "No recent sign-in to report."
+          "markFailed": "The notices could not be marked as read.",
+          "none": "No notice to report."
         }
       },
       "duration": "Duration",

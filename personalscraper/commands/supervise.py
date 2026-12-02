@@ -153,17 +153,20 @@ class WatchHelpers:
 def _tell_admins_boot_refused(config: Config) -> None:
     """Leave the Admins an in-app notice that the supervisor will not start, before it exits.
 
-    Written in ``app.db``, never in the library the boot was refused for. Fail-soft: the exit code
-    and the log event do not depend on it.
+    Written in ``app.db``, never in the library the boot was refused for. Fail-soft end to end,
+    building and closing the store included: the exit code and the log event do not depend on it.
 
     Args:
         config: Loaded configuration; ``paths.data_dir`` names the environment's ``app.db``.
     """
-    store = build_app_store(config)
     try:
-        tell_admins_boot_refused(store, now=time.time())
-    finally:
-        store.close()
+        store = build_app_store(config)
+        try:
+            tell_admins_boot_refused(store, now=time.time())
+        finally:
+            store.close()
+    except Exception:  # the refusal is already logged and its exit code decided
+        log.warning("system_notice.boot_refused_not_written", exc_info=True)
 
 
 def _migrate_library(config: Config) -> None:
