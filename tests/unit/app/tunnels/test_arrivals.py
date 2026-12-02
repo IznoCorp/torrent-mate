@@ -1747,6 +1747,9 @@ class _SharedFolder:
         records: Per episode, who it is recorded with after the filing: the letter of its release
             (``c`` for the third release in place) and its choice date.
         kept: The episodes that stay the copy in place.
+        ends: The letters of the other open tunnels whose release the filing placed (a record of the
+            folder carries them): their medium left the staging with the folder, so they end ``done``.
+            The others had every episode held by a later choice; they are not run here.
     """
 
     releases: tuple[tuple[str, str, int], ...]
@@ -1755,16 +1758,19 @@ class _SharedFolder:
     in_place: tuple[int, ...]
     records: dict[int, tuple[str, int]]
     kept: tuple[int, ...] = ()
+    ends: tuple[str, ...] = ()
 
 
 _A_EPISODE, _B_EPISODE = ("a", "Silo.S01E01.1080p.a", 100), ("b", "Silo.S01E02.1080p.b", 400)
 
 _SHARED_FOLDERS = {
     # The older release's tunnel files the whole folder; each episode keeps the release that brought it.
-    "nothing-in-place": _SharedFolder((_A_EPISODE, _B_EPISODE), (1, 2), "a", (), {1: ("a", 100), 2: ("b", 400)}),
+    "nothing-in-place": _SharedFolder(
+        (_A_EPISODE, _B_EPISODE), (1, 2), "a", (), {1: ("a", 100), 2: ("b", 400)}, ends=("b",)
+    ),
     # Episode 2 is in place, chosen between the two: its own release (400) replaces it, not the filing one (100).
     "episode-2-chosen-between": _SharedFolder(
-        (_A_EPISODE, _B_EPISODE), (1, 2), "a", (2,), {1: ("a", 100), 2: ("b", 400)}
+        (_A_EPISODE, _B_EPISODE), (1, 2), "a", (2,), {1: ("a", 100), 2: ("b", 400)}, ends=("b",)
     ),
     # The reverse: the later release's tunnel files, and the older episode (100) must not replace the 250 copy.
     "later-tunnel-files": _SharedFolder(
@@ -1778,10 +1784,16 @@ _SHARED_FOLDERS = {
         (5,),
         {2: ("b", 400), 5: ("c", 250), 6: ("a", 100)},
         kept=(5,),
+        ends=("a",),
     ),
     # Two open releases cover episode 2: the later chosen (500) owns it.
     "later-of-two-open-releases": _SharedFolder(
-        (_A_EPISODE, _B_EPISODE, ("r", "Silo.S01E02.REPACK.r", 500)), (1, 2), "a", (), {1: ("a", 100), 2: ("r", 500)}
+        (_A_EPISODE, _B_EPISODE, ("r", "Silo.S01E02.REPACK.r", 500)),
+        (1, 2),
+        "a",
+        (),
+        {1: ("a", 100), 2: ("r", 500)},
+        ends=("r",),
     ),
 }
 
@@ -1943,6 +1955,20 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
         )
         for episode, (letter, chosen_at) in shared.records.items()
     }
+
+    # A tunnel whose release the filing placed resumes after its sort over a folder that is gone: nothing
+    # is left to run, its medium is in place, so it ends done and holds the episode it brought.
+    for letter in shared.ends:
+        sibling = by_hash[letter * 40]
+        assert not show.exists()
+        after_sort = {rung: kernel for rung, kernel in engine.by_rung().items() if rung not in (Rung.INGEST, Rung.SORT)}
+        ran = run_tunnel(sibling.id, TunnelRunContext(store.tunnels, after_sort, config.paths.data_dir, EventBus()))
+        ended = store.tunnels.get(sibling.id)
+        assert ended is not None
+        assert (ran, ended.state, ended.block_reason) == (TunnelRunOutcome.DONE, TunnelState.DONE, None)
+        assert {unit.unit.episode for unit in store.tunnels.filed_by(sibling.id)} == {
+            episode for episode, (owner, _) in shared.records.items() if owner == letter
+        }
 
 
 # ---------------------------------------------------------------------------
