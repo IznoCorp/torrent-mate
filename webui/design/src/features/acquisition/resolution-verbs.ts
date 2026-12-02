@@ -112,39 +112,68 @@ registerVerb("leave", () => {
 
 /**
  * The words of a release name that say how the file was made, not what it is: the source, the codec,
- * the resolution, the language track, the audio. Compared whole, in lower case, to a name's tokens.
+ * the resolution, the audio, the platform and the release's own flags. A name is cut at the first one.
+ * Compared whole, in lower case, to a name's tokens.
  */
 const RELEASE_TAGS = new Set([
-  "multi", "vostfr", "french", "truefrench", "subfrench", "vff", "vfq", "vf2", "vfi",
-  "web", "webrip", "web-dl", "webdl", "hdtv", "bluray", "bdrip", "brrip", "dvdrip", "hdrip", "remux",
-  "xvid", "divx", "x264", "x265", "h264", "h265", "avc", "hevc",
-  "aac", "ac3", "eac3", "dts",
-  "480p", "576p", "720p", "1080p", "2160p", "mkv", "mp4", "avi",
+  "web", "webrip", "web-dl", "webdl", "hdtv", "bluray", "bdrip", "brrip", "dvdrip", "hdrip", "remux", "uhd",
+  "xvid", "divx", "x264", "x265", "h264", "h265", "avc", "hevc", "10bit",
+  "aac", "ac3", "eac3", "dts", "ddp", "ddp5", "dd5", "truehd", "atmos",
+  "hdr", "hdr10", "sdr", "amzn", "nf", "dsnp", "hmax", "atvp",
+  "480p", "576p", "720p", "1080p", "2160p", "proper", "repack", "internal", "mkv", "mp4", "avi",
 ]);
+
+/**
+ * The language words of a release name. They tag a release as much as a codec does, yet they are also
+ * words of titles (« The French Dispatch »), so they never cut a name: only a trailing one is dropped.
+ */
+const LANGUAGE_TAGS = new Set([
+  "multi", "vostfr", "french", "truefrench", "subfrench", "vff", "vfq", "vf2", "vfi",
+]);
+
+/** A year, as a release names it. */
+const YEAR = /^(?:19|20)\d{2}$/;
 
 /**
  * The name to search for, from a release's folder name: its title, and the year when it names one.
  *
- * A TOKEN IS A TAG WHEN ITS FIRST PART IS ONE, so « XviD-TMDEV » and « H264-GRP » (a codec and the group
- * that released it) go as one: a provider answers nothing to a search that carries them.
+ * THE NAME IS CUT AT THE FIRST TAG, never filtered of them: a title word that is also a tag
+ * (« Web », « The French Dispatch ») stays, and so does whatever follows the first tag of a kind this
+ * list does not know — a provider answers nothing to a search that carries them, but a cut leaves the
+ * title alone. The first word is always the title's. A year ends the title when one follows it: tags
+ * before the year belong to the title (« The Avc Show 2020 »). Brackets and a lone dash are separators,
+ * and a dash-joined token is a tag when its first part is one (« XviD-TMDEV », « H264-GRP »).
  *
  * @param folder The folder's name.
- * @returns The words left, separated by one space.
+ * @returns The title's words, separated by one space.
  */
 export function searchNameOf(folder: string): string {
-  return folder
-    .split(/[._\s]+/)
-    .filter((token) => token !== "" && !RELEASE_TAGS.has(token.toLowerCase()) && !RELEASE_TAGS.has(token.split("-")[0].toLowerCase()))
-    .join(" ");
+  const tokens = folder
+    .replace(/\b([hHxX])\.(26[45])\b/g, "$1$2")
+    .split(/[._\s[\](){}]+/)
+    .filter((token) => token !== "" && !/^[-–]+$/.test(token));
+  const isTag = (token: string) => {
+    const word = token.toLowerCase();
+    return RELEASE_TAGS.has(word) || RELEASE_TAGS.has(word.split("-")[0]);
+  };
+  const year = tokens.findIndex((token, index) => index > 0 && YEAR.test(token));
+  const cut = tokens.findIndex((token, index) => index > 0 && index > year && isTag(token));
+  const title = tokens.slice(0, cut === -1 ? tokens.length : cut);
+  while (title.length > 1 && LANGUAGE_TAGS.has(title[title.length - 1].toLowerCase())) title.pop();
+  return title.join(" ");
 }
 
 // No match for the folder: a pre-filled identification search, its query the
-// folder's name without its release tags. THE FOLDER IS NAMED to the search as
+// folder's title without its release tags. THE FOLDER IS NAMED to the search as
 // the one it identifies, whatever opened the arbitration: the screen's heading
 // and the identification read it, and a screen reached by its address crossed
-// no door to write it.
+// no door to write it. Its staged medium goes with it, as the screen opener
+// writes the pair (`app/history-bridge.ts`): the one this folder's door carried,
+// and none where the door was another folder's — a medium never outlives its target.
 registerVerb("manual", (folder) => {
-  store.write({ resolveTarget: folder });
+  const { resolveTarget, resolveMedium: carried } = store.read().state;
+  const sameFolder = String(resolveTarget ?? "").normalize("NFC") === folder.normalize("NFC");
+  store.write({ resolveTarget: folder, resolveMedium: sameFolder ? carried : undefined });
   // The search STACKS over the arbitration (DECIDED 2 = A): its Retour gives
   // the arbitration back, and a pick in it gives back the list.
   screens.add(searchNameOf(folder), "identify");

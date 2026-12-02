@@ -31,7 +31,10 @@ const held = vi.hoisted(() => ({
   pending: [] as unknown[],
   settled: [] as unknown[],
   state: {} as Record<string, unknown>,
-  stuck: [] as unknown[],
+  // The cards the cache holds, by the list that holds them.
+  cards: { stuck: [], moving: [], settled: [], arrivals: [], blocked: [], inFlight: [] } as Record<string, unknown[]>,
+  // The route's `$folder`, as the router hands it.
+  param: "",
   written: [] as Record<string, unknown>[],
   added: [] as unknown[][],
 }));
@@ -56,7 +59,7 @@ vi.mock("../../lib/store-access", () => ({
   useStoreContent: () => 0,
   store: {
     read: () => ({ state: held.state }),
-    write: (patch: Record<string, unknown>) => void held.written.push(patch),
+    write: (patch: Record<string, unknown>) => (held.written.push(patch), void Object.assign(held.state, patch)),
     touch: () => undefined,
   },
 }));
@@ -66,8 +69,10 @@ vi.mock("../../lib/queue", async (original) => {
     stagedMediumOf: real.stagedMediumOf,
     queueNow: () => ({ takeable: [], blocked: [], stuck: [] }),
     queueActions: undefined,
-    useStaging: () => ({ data: { stuck: held.stuck, moving: [], settled: [] } }),
-    useAcquisitionQueue: () => ({ data: { takeable: [], inFlight: [], blocked: [], arrivals: [] } }),
+    useStaging: () => ({ data: { stuck: held.cards.stuck, moving: held.cards.moving, settled: held.cards.settled } }),
+    useAcquisitionQueue: () => ({
+      data: { takeable: [], inFlight: held.cards.inFlight, blocked: held.cards.blocked, arrivals: held.cards.arrivals },
+    }),
   };
 });
 vi.mock("./plex-verbs", () => ({ heldMatch: () => null, answerMatch: async () => undefined }));
@@ -75,9 +80,9 @@ vi.mock("./decision-queries", () => ({
   useDecisions: () => ({ data: { pending: held.pending, settled: held.settled } }),
   pendingMediumOf: () => undefined,
 }));
-vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: RELEASE }) }));
+vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: held.param }) }));
 
-await import("./resolution-verbs");
+const { searchNameOf, resolveMedium } = await import("./resolution-verbs");
 const { ResolutionScreen } = await import("./resolution-screen");
 
 /** A candidate, as the server serves one. */
@@ -106,7 +111,8 @@ beforeEach(async () => {
   held.pending = [];
   held.settled = [];
   held.state = {};
-  held.stuck = [];
+  held.cards = { stuck: [], moving: [], settled: [], arrivals: [], blocked: [], inFlight: [] };
+  held.param = RELEASE;
   held.written.length = 0;
   held.added.length = 0;
   await i18next.changeLanguage("fr");
@@ -125,7 +131,43 @@ describe("« Résoudre » on a decision whose folder is the server's staging pat
 
   it("finds the decision of a screen reached cold through the card the cache holds under that name", () => {
     held.pending = [pendingDecision()];
-    held.stuck = [{ title: RELEASE, mediaId: MEDIUM }];
+    held.cards.stuck = [{ title: RELEASE, mediaId: MEDIUM }];
+    expect(screenText()).not.toContain(none);
+  });
+
+  it.each(["stuck", "moving", "settled", "arrivals", "blocked", "inFlight"])(
+    "finds it through a card held in the cache's %s",
+    (list) => {
+      held.pending = [pendingDecision()];
+      held.cards[list] = [{ title: RELEASE, mediaId: MEDIUM }];
+      expect(screenText()).not.toContain(none);
+    },
+  );
+
+  it("offers none where two cards of that title name two different folders, never the first one's", () => {
+    held.pending = [pendingDecision()];
+    held.cards.stuck = [{ title: RELEASE, mediaId: MEDIUM }, { title: RELEASE, mediaId: "aaaaaaaaaaaaaaaa" }];
+    expect(screenText()).toContain(none);
+  });
+
+  it("ignores the staged medium a door left for another folder", () => {
+    held.pending = [{ ...pendingDecision(), mediaId: "bbbbbbbbbbbbbbbb" }];
+    held.state = { resolveTarget: "Another.Folder", resolveMedium: "bbbbbbbbbbbbbbbb" };
+    expect(screenText()).toContain(none);
+  });
+
+  it("takes the door's medium for the folder the router names in its other normal form", () => {
+    // The route's parameter and the store's target are the same name, composed differently.
+    const decomposed = "Ame\u0301lie.FRENCH.DVDRip.XviD-TMDEV";
+    held.param = decomposed;
+    held.pending = [pendingDecision()];
+    held.state = { resolveTarget: decomposed, resolveMedium: MEDIUM };
+    expect(screenText()).not.toContain(none);
+  });
+
+  it("falls back on the folder's name where the decision names no staged medium", () => {
+    held.pending = [{ ...pendingDecision(), folder: RELEASE, mediaId: null }];
+    held.cards.stuck = [{ title: RELEASE, mediaId: MEDIUM }];
     expect(screenText()).not.toContain(none);
   });
 
@@ -147,6 +189,30 @@ describe("« Réglées récemment »", () => {
   });
 });
 
+describe("the name « Chercher manuellement » searches", () => {
+  it.each([
+    ["Pluto.FRENCH.DVDRip.XviD-TMDEV", "Pluto"],
+    ["Backrooms.2026.MULTi.2160p.WEB-DL.H264-GRP", "Backrooms 2026"],
+    // A title word that is also a tag stays: the name is cut at the first tag, not filtered of them.
+    ["Web.2024.1080p", "Web 2024"],
+    ["Web-Series.2020", "Web-Series 2020"],
+    ["The.French.Dispatch.2021.1080p.WEB-DL", "The French Dispatch 2021"],
+    ["French.Kiss.1995", "French Kiss 1995"],
+    ["The.Avc.Show.2020.1080p", "The Avc Show 2020"],
+    ["Avc", "Avc"],
+    // Whatever follows the first tag goes, listed or not.
+    ["Pluto.2020.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-GRP", "Pluto 2020"],
+    ["Pluto.2020.AMZN.WEB-DL.DDP5.1.H.264-GRP", "Pluto 2020"],
+    ["Pluto.2020.PROPER.iNTERNAL.1080p.HDTV.x264-GRP", "Pluto 2020"],
+    ["Pluto.2020.UHD.BluRay.2160p.HDR.x265-GRP", "Pluto 2020"],
+    // Brackets and a lone dash separate.
+    ["Pluto - XviD-TMDEV", "Pluto"],
+    ["Pluto (2024) [1080p] x264", "Pluto 2024"],
+  ])("reads %s as %s", (folder, expected) => {
+    expect(searchNameOf(folder)).toBe(expected);
+  });
+});
+
 describe("« Chercher manuellement »", () => {
   it("searches the release's title alone, without its source, codec and group", () => {
     held.verbs.get("manual")?.(RELEASE);
@@ -160,6 +226,19 @@ describe("« Chercher manuellement »", () => {
 
   it("names the folder the search identifies, whatever opened the arbitration", () => {
     held.verbs.get("manual")?.(RELEASE);
-    expect(held.written).toContainEqual({ resolveTarget: RELEASE });
+    expect(held.state).toMatchObject({ resolveTarget: RELEASE });
+  });
+
+  it("never carries another folder's staged medium to the folder it names", () => {
+    held.state = { resolveTarget: "Other.Folder", resolveMedium: "cccccccccccccccc" };
+    held.verbs.get("manual")?.(RELEASE);
+    expect(held.state.resolveTarget).toBe(RELEASE);
+    expect(resolveMedium()).toBeUndefined();
+  });
+
+  it("keeps the staged medium its own door carried", () => {
+    held.state = { resolveTarget: RELEASE, resolveMedium: MEDIUM };
+    held.verbs.get("manual")?.(RELEASE);
+    expect(resolveMedium()).toBe(MEDIUM);
   });
 });
