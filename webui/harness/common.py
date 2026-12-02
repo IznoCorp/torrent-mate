@@ -810,6 +810,35 @@ async def open_page(browser, **kwargs):
     return ctx, pg
 
 
+# THE DOCUMENT OUT OF THE PHONE FRAME: the switch the desktop layout is read through.
+OUT_OF_FRAME = "try{localStorage.setItem('tm-desktop-switch','out-of-the-frame')}catch(e){}"
+
+
+async def open_desktop(browser, width=1440, height=900):
+    """Opens the prototype as a desktop window, out of the phone frame, pointer only.
+
+    A viewport alone is not a desktop: the phone context keeps the frame, the touch and the mobile
+    flag, and a rule reading « desktop » through it reads the phone drawn wider. This one sets the
+    frame's switch before the document loads, like `desktop_acquisition.py` does.
+
+    Args:
+        browser: A launched Playwright browser.
+        width: The window's width.
+        height: The window's height.
+
+    Returns:
+        The (context, page) pair, past the startup screen.
+    """
+    context, page = await open_page(browser, viewport={"width": width, "height": height}, is_mobile=False,
+                                    has_touch=False, device_scale_factor=1)
+    await context.add_init_script(OUT_OF_FRAME)
+    await page.reload(wait_until="load")
+    await page.evaluate("()=>window.__loadingDone?.()")
+    await page.evaluate("()=>document.querySelector('#toastx')?.click()")
+    await page.wait_for_timeout(250)
+    return context, page
+
+
 async def read_at(page, state, script, argument=None, wait=SETTLED):
     """Asks for a named state, lets it settle, and reads it.
 

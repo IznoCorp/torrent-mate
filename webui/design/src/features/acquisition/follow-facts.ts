@@ -202,10 +202,13 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     // THE KIND IS THE MEDIUM'S OWN: its acquisition card carries it — a film
     // added by hand and still in flight was drawn as a series (B-612) — else
     // the library answers it for this very title (B-581), and a series only
-    // when neither holds it.
+    // when one of them says so. A release dropped by hand in the ingest
+    // directory is served `kind: null` (nothing says it, row 106) and the
+    // library does not know it: it draws as a film — « Série · — épisodes » and
+    // « Aucune donnée de saison » were claims nothing made (row 147).
     {
       title,
-      kind: (acquisition ?? arrival)?.kind ?? membership.kind ?? "show",
+      kind: (acquisition ?? arrival)?.kind ?? membership.kind ?? "movie",
       year: "",
       status: inFlight ? "acquiring" : "up_to_date",
     };
