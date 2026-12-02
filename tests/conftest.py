@@ -302,7 +302,7 @@ def _neutralize_external_notify_creds(monkeypatch: pytest.MonkeyPatch) -> None:
     "configured" branch patch ``is_configured`` themselves, overriding this
     default.
     """
-    for _var in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL"):
+    for _var in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL", "FCM_SERVICE_ACCOUNT_FILE"):
         monkeypatch.setenv(_var, "")
 
 

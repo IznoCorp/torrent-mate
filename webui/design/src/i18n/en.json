@@ -2657,6 +2657,10 @@
       "service_down": {
         "title": "Service unreachable",
         "body": "{{service}} is no longer answering."
+      },
+      "supervisor_down": {
+        "title": "Supervisor stopped",
+        "body": "The supervisor did not start: its library was refused. See System."
       }
     },
     "account": {
@@ -2726,6 +2730,10 @@
         "service_down": {
           "label": "Service unreachable",
           "description": "A provider or a service is no longer answering."
+        },
+        "supervisor_down": {
+          "label": "Supervisor stopped",
+          "description": "The supervisor refuses to start: its library is refused and it stays stopped."
         }
       },
       "account": {

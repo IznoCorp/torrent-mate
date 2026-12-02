@@ -2657,6 +2657,10 @@
       "service_down": {
         "title": "Service injoignable",
         "body": "{{service}} ne répond plus."
+      },
+      "supervisor_down": {
+        "title": "Superviseur arrêté",
+        "body": "Le superviseur n'a pas démarré : sa bibliothèque a été refusée. Voir Système."
       }
     },
     "account": {
@@ -2726,6 +2730,10 @@
         "service_down": {
           "label": "Service injoignable",
           "description": "Un fournisseur ou un service ne répond plus."
+        },
+        "supervisor_down": {
+          "label": "Superviseur arrêté",
+          "description": "Le superviseur refuse de démarrer : sa bibliothèque est refusée et il reste arrêté."
         }
       },
       "account": {

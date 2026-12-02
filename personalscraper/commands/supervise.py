@@ -22,7 +22,7 @@ import typer
 
 from personalscraper import cli_helpers
 from personalscraper.api.plex import PlexClient
-from personalscraper.app.accounts.system_notice import tell_admins_boot_refused
+from personalscraper.app.accounts.system_notice import push_admins_boot_refused, tell_admins_boot_refused
 from personalscraper.app.composition import build_app_context, build_app_services
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
@@ -37,6 +37,7 @@ from personalscraper.core.sqlite import SqliteCorruptError, SqliteInvalidPathErr
 from personalscraper.i18n import t
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.logger import get_logger
+from personalscraper.push.dispatch import build_push_channel
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 
 if TYPE_CHECKING:
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.watcher import WatcherInput, WatcherOutput, WatcherState
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.conf.models.config import Config
+    from personalscraper.config import Settings
 
 log = get_logger(__name__)
 
@@ -150,26 +152,36 @@ class WatchHelpers:
             self._store.watch.set_last_successful_run_at(now)
 
 
-def _tell_admins_boot_refused(config: Config) -> None:
-    """Leave the Admins an in-app notice that the supervisor will not start, before it exits.
+def _tell_admins_boot_refused(config: Config, settings: Settings) -> None:
+    """Tell the Admins the supervisor will not start, in the app and by push, before it exits.
 
-    Written in ``app.db``, never in the library the boot was refused for. Fail-soft end to end,
-    building and closing the store included: the exit code and the log event do not depend on it.
+    The notice is written in ``app.db``, never in the library the boot was refused for; the push
+    goes out through FCM when the settings name a service account. Fail-soft end to end, building
+    the store and the channel and closing the store included: the exit code and the log event do
+    not depend on any of it.
 
     Args:
         config: Loaded configuration; ``paths.data_dir`` names the environment's ``app.db``.
+        settings: The credentials; ``fcm_service_account_file`` names the push's service account.
     """
     try:
         store = build_app_store(config)
         try:
-            tell_admins_boot_refused(store, now=time.time())
+            told = tell_admins_boot_refused(store, now=time.time())
+            # Apart from the notices: building or using the push channel may fail or hang, and
+            # must never cost an Admin the in-app notice already written.
+            try:
+                push = build_push_channel(store.push, settings.fcm_service_account_file)
+                push_admins_boot_refused(store, push, told)
+            except Exception:  # the notices are written, the refusal logged and its exit decided
+                log.warning("system_notice.boot_refused_push_failed", exc_info=True)
         finally:
             store.close()
     except Exception:  # the refusal is already logged and its exit code decided
         log.warning("system_notice.boot_refused_not_written", exc_info=True)
 
 
-def _migrate_library(config: Config) -> None:
+def _migrate_library(config: Config, settings: Settings) -> None:
     """Bring ``library.db`` to the schema this code needs, before anything of the supervisor starts.
 
     The supervisor is the process that owns the library's writes in a dev or preprod environment
@@ -187,10 +199,11 @@ def _migrate_library(config: Config) -> None:
       :data:`LIBRARY_REFUSED_EXIT`, which the supervisor's PM2 entries list in ``stop_exit_codes``:
       a restart would snapshot the store and restore it over the live file again at every try, with
       the same result. PM2 leaves the app stopped: the log event is written, and every Admin
-      account is left an in-app notice (:func:`tell_admins_boot_refused`) before the exit.
+      account is left an in-app notice and a push (:func:`tell_admins_boot_refused`) before the exit.
 
     Args:
         config: Loaded configuration; ``config.indexer.db_path`` is the environment's library.
+        settings: The credentials; the push's service account is read from them.
 
     Raises:
         typer.Exit: Code 1 when the store may become migratable by itself, :data:`LIBRARY_REFUSED_EXIT`
@@ -210,7 +223,7 @@ def _migrate_library(config: Config) -> None:
             exc_info=True,
         )
         if permanent:
-            _tell_admins_boot_refused(config)
+            _tell_admins_boot_refused(config, settings)
             typer.echo(t("cli_core.supervise.library_refused", error=str(exc)), err=True)
         else:
             typer.echo(t("cli_core.supervise.library_unavailable", error=str(exc)), err=True)
@@ -227,7 +240,7 @@ def supervise(ctx: typer.Context) -> None:
     # other path into this command can put the lease in another environment's data directory.
     assert_isolated(config)
     settings = cli_helpers.get_settings()
-    _migrate_library(config)
+    _migrate_library(config, settings)
 
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)

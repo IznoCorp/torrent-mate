@@ -154,8 +154,9 @@ async def main():
         context, page = await open_page(browser)
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        journal.check("the contract declares the twelve types and the right each asks, account.sign_in none",
-                      len(TYPES) == 12 and set(TYPE_RIGHTS) == set(TYPES) and OPEN_TYPES == ["account.sign_in"],
+        journal.check("the contract declares its types, each once, and the right each asks, account.sign_in none",
+                      bool(TYPES) and len(set(TYPES)) == len(TYPES) and set(TYPE_RIGHTS) == set(TYPES)
+                      and OPEN_TYPES == ["account.sign_in"],
                       f"{len(TYPES)} types, rights {TYPE_RIGHTS}")
 
         # ── R521-a: the device's line, per support ──────────────────────────

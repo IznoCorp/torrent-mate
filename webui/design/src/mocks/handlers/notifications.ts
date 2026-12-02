@@ -40,6 +40,7 @@ export const NOTIFICATION_RIGHTS: Readonly<Record<NotificationType, Right | null
   "system.run_failed": "system.view",
   "system.disk_full": "system.view",
   "system.service_down": "system.view",
+  "system.supervisor_down": "system.view",
   "account.sign_in": null,
 };
 
