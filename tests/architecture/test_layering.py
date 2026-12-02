@@ -18,7 +18,11 @@ Allow-listed exceptions (documented boundaries):
 from __future__ import annotations
 
 import ast
+import inspect
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _PACKAGE_ROOT = _REPO_ROOT / "personalscraper"
@@ -395,7 +399,7 @@ _DELETER_MODULES: list[Path] = [
 ]
 
 
-def _scan_deleters_for_acquire_import(module_dirs: list[Path]) -> list[str]:
+def _scan_deleters_for_acquire_import(module_dirs: list[Path], base: Path = _REPO_ROOT) -> list[str]:
     """Return violation strings for any ``personalscraper.acquire.*`` import.
 
     Walks every ``*.py`` under *module_dirs* and delegates to
@@ -405,6 +409,8 @@ def _scan_deleters_for_acquire_import(module_dirs: list[Path]) -> list[str]:
 
     Args:
         module_dirs: Package directories to scan recursively.
+        base: Directory the reported paths are relative to; the controls scan a ``tmp_path``
+            and pass it here.
 
     Returns:
         List of human-readable violation strings (empty if none).
@@ -414,7 +420,7 @@ def _scan_deleters_for_acquire_import(module_dirs: list[Path]) -> list[str]:
         if not module_dir.is_dir():
             continue
         for py_file in sorted(module_dir.rglob("*.py")):
-            rel = py_file.relative_to(_REPO_ROOT).as_posix()
+            rel = py_file.relative_to(base).as_posix()
             try:
                 source = py_file.read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
@@ -432,61 +438,79 @@ def test_deleters_do_not_import_acquire() -> None:
     )
 
 
-def test_deleter_acquire_import_is_flagged() -> None:
+def test_deleter_acquire_import_is_flagged(tmp_path: Path) -> None:
     """POSITIVE control: a synthetic dispatch/ file importing acquire/ IS flagged.
 
-    Creates a temporary probe file on disk inside ``personalscraper/dispatch/``,
-    runs the REAL scanner ``_scan_deleters_for_acquire_import`` over the dispatch/
-    directory, and asserts the forbidden import is detected.  The probe is
-    cleaned up in a ``finally`` block so it never persists in the tree.
+    Writes a probe file under ``tmp_path`` (never into ``personalscraper/``: see
+    ``test_deleter_controls_never_write_into_the_package_tree``), runs the REAL scanner
+    ``_scan_deleters_for_acquire_import`` over it, and asserts the forbidden import is detected.
 
     This is the non-vacuous anchor — if ``_collect_violations_from_source``
     were broken into an always-empty stub, this assertion would fail.
+
+    Args:
+        tmp_path: A per-test scratch directory holding the probe.
     """
-    probe_path = _PACKAGE_ROOT / "dispatch" / "_synthetic_acquire_probe.py"
-    assert not probe_path.exists(), (
-        f"Probe file {probe_path} already exists — "
-        "a previous test run may have leaked it. Delete it manually and re-run."
+    (tmp_path / "_synthetic_acquire_probe.py").write_text(
+        "from personalscraper.acquire.store import ConcreteAcquireStore\n",
+        encoding="utf-8",
     )
-    try:
-        probe_path.write_text(
-            "from personalscraper.acquire.store import ConcreteAcquireStore\n",
-            encoding="utf-8",
-        )
-        violations = _scan_deleters_for_acquire_import([_PACKAGE_ROOT / "dispatch"])
-        assert violations, (
-            "deleter acquire guard failed to flag a synthetic acquire import "
-            "(vacuous guard — the scanner did not detect the forbidden import)"
-        )
-        assert any("personalscraper.acquire" in v for v in violations), (
-            f"expected 'personalscraper.acquire' in violation message, got: {violations}"
-        )
-    finally:
-        if probe_path.exists():
-            probe_path.unlink()
+    violations = _scan_deleters_for_acquire_import([tmp_path], base=tmp_path)
+    assert violations, (
+        "deleter acquire guard failed to flag a synthetic acquire import "
+        "(vacuous guard — the scanner did not detect the forbidden import)"
+    )
+    assert any("personalscraper.acquire" in v for v in violations), (
+        f"expected 'personalscraper.acquire' in violation message, got: {violations}"
+    )
 
 
-def test_deleter_core_import_is_not_flagged() -> None:
+def test_deleter_core_import_is_not_flagged(tmp_path: Path) -> None:
     """NEGATIVE control: a synthetic dispatch/ file importing ``core.delete_permit`` is NOT flagged.
 
     Same tmp-file discipline as the positive control.  ``core/`` is the neutral
     leaf — deleters are allowed (and expected) to depend on the port types.
+
+    Args:
+        tmp_path: A per-test scratch directory holding the probe.
     """
-    probe_path = _PACKAGE_ROOT / "dispatch" / "_synthetic_core_probe.py"
-    assert not probe_path.exists(), (
-        f"Probe file {probe_path} already exists — "
-        "a previous test run may have leaked it. Delete it manually and re-run."
+    (tmp_path / "_synthetic_core_probe.py").write_text(
+        "from personalscraper.core.delete_permit import AllowAllPermit\n",
+        encoding="utf-8",
     )
-    try:
-        probe_path.write_text(
-            "from personalscraper.core.delete_permit import AllowAllPermit\n",
-            encoding="utf-8",
-        )
-        violations = _scan_deleters_for_acquire_import([_PACKAGE_ROOT / "dispatch"])
-        assert violations == [], f"core.delete_permit import was wrongly flagged as an acquire/ violation: {violations}"
-    finally:
-        if probe_path.exists():
-            probe_path.unlink()
+    violations = _scan_deleters_for_acquire_import([tmp_path], base=tmp_path)
+    assert violations == [], f"core.delete_permit import was wrongly flagged as an acquire/ violation: {violations}"
+
+
+def test_deleter_controls_never_write_into_the_package_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The deleter controls' probe files stay out of ``personalscraper/``.
+
+    Other architecture tests (``test_raw_store_writers``) ``rglob`` the package and read every
+    file they list. Under ``pytest -n`` a probe that exists for a moment in ``dispatch/`` is listed
+    by one worker and deleted by another before it is read: ``FileNotFoundError`` in an unrelated
+    test. The controls therefore write under ``tmp_path``.
+
+    Args:
+        tmp_path: A per-test scratch directory the controls may write into.
+        monkeypatch: Used to record every ``Path.write_text`` target.
+    """
+    written: list[Path] = []
+    real_write_text = Path.write_text
+
+    def recording_write_text(self: Path, *args: Any, **kwargs: Any) -> int:
+        written.append(self)
+        return real_write_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", recording_write_text)
+
+    for control in (test_deleter_acquire_import_is_flagged, test_deleter_core_import_is_not_flagged):
+        scratch = tmp_path / control.__name__
+        scratch.mkdir()
+        kwargs = {"tmp_path": scratch} if "tmp_path" in inspect.signature(control).parameters else {}
+        control(**kwargs)
+
+    in_tree = sorted(str(path) for path in written if _PACKAGE_ROOT in path.resolve().parents)
+    assert in_tree == []
 
 
 # ---------------------------------------------------------------------------
