@@ -13,6 +13,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import (
     MetadataConfig,
     NotifyConfig,
+    PushConfig,
     RankingConfig,
     TorrentConfig,
     TrackerConfig,
@@ -135,6 +136,7 @@ class Config(_StrictModel):
     tracker: TrackerConfig = Field(default_factory=TrackerConfig)
     ranking: RankingConfig = Field(default_factory=RankingConfig)
     notify: NotifyConfig = Field(default_factory=NotifyConfig)
+    push: PushConfig = Field(default_factory=PushConfig)
 
     providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
 

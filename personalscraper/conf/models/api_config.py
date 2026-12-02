@@ -23,6 +23,9 @@ from personalscraper.conf.models._ranking import (
 from personalscraper.core.tags import SEED_ONLY, SEED_PURE
 
 __all__ = [
+    "DEFAULT_ALERT_THRESHOLD",
+    "FcmConfig",
+    "FcmWebConfig",
     "MetadataConfig",
     "MetadataDefaults",
     "MetadataEpisodeScrapingPolicy",
@@ -31,6 +34,7 @@ __all__ = [
     "MetadataSeasonPackPolicy",
     "NotifyConfig",
     "NotifyProviderConfig",
+    "PushConfig",
     "RankingBonuses",
     "RankingConfig",
     "RankingCriterion",
@@ -41,6 +45,7 @@ __all__ = [
     "TrackerConfig",
     "TrackerEconomyConfig",
     "TrackerProviderConfig",
+    "alert_threshold_of",
 ]
 
 # ---------------------------------------------------------------------------
@@ -408,6 +413,11 @@ class TorrentConfig(_StrictModel):
 # ---------------------------------------------------------------------------
 
 
+#: Ratio under which a tracker's account raises the ratio alert, for every tracker with no
+#: custom value (DESIGN O-5 A). An explicit ``alert_threshold: null`` switches the alert off.
+DEFAULT_ALERT_THRESHOLD = 1.2
+
+
 class TrackerEconomyConfig(_StrictModel):
     """Per-tracker seeding economy. Data-carrier for Ratio C1 + Seed-Safety O2 (Vague 5).
 
@@ -417,12 +427,17 @@ class TrackerEconomyConfig(_StrictModel):
         min_seed_time: Minimum seed obligation, stored as integer seconds.
             Accepts a humanized string (e.g. "72h") or a bare int at config load.
         hit_and_run_grace: Grace seconds after download before H&R counting. Default 0.
+        alert_threshold: Account ratio under which the ratio alert fires. Default
+            :data:`DEFAULT_ALERT_THRESHOLD`; an explicit ``null`` switches the alert off (the
+            key given as ``None`` is told apart from the absent key by ``model_fields_set``).
+            Finite and >= 0 when set.
     """
 
     target_ratio: float
     min_ratio: float = 1.0
     min_seed_time: int
     hit_and_run_grace: int = 0
+    alert_threshold: float | None = DEFAULT_ALERT_THRESHOLD
 
     @field_validator("min_seed_time", "hit_and_run_grace", mode="before")
     @classmethod
@@ -460,6 +475,12 @@ class TrackerEconomyConfig(_StrictModel):
             value = getattr(self, name)
             if not math.isfinite(value):
                 raise ValueError(f"{name} must be finite, got {value}")
+        # An explicit null is legal (alert off); a value must be finite and non-negative.
+        if self.alert_threshold is not None:
+            if not math.isfinite(self.alert_threshold):
+                raise ValueError(f"alert_threshold must be finite, got {self.alert_threshold}")
+            if self.alert_threshold < 0:
+                raise ValueError(f"alert_threshold must be >= 0, got {self.alert_threshold}")
         if self.target_ratio < self.min_ratio:
             raise ValueError(f"target_ratio ({self.target_ratio}) must be >= min_ratio ({self.min_ratio})")
         for name in ("target_ratio", "min_ratio", "min_seed_time", "hit_and_run_grace"):
@@ -476,11 +497,30 @@ class TrackerProviderConfig(_StrictModel):
         economy: Optional seeding economy policy. None = activation-only mode.
         cross_seed: Allow this tracker to receive cross-seed injections.
             Defaults to False — trackers must opt in (D9).
+        accepts_uploads: Whether the operator uploads to this tracker. Defaults to False —
+            opt-in, like ``cross_seed``.
     """
 
     enabled: bool = False
     economy: TrackerEconomyConfig | None = None
     cross_seed: bool = False
+    accepts_uploads: bool = False
+
+
+def alert_threshold_of(provider_cfg: TrackerProviderConfig) -> float | None:
+    """Resolve the ratio alert threshold of one tracker (DESIGN O-5 A).
+
+    Args:
+        provider_cfg: The tracker's ``tracker.providers.<name>`` block.
+
+    Returns:
+        :data:`DEFAULT_ALERT_THRESHOLD` when the tracker has no economy block or the block has no
+        ``alert_threshold`` key; the configured value otherwise; ``None`` when the key is an
+        explicit ``null`` (the alert is off).
+    """
+    if provider_cfg.economy is None:
+        return DEFAULT_ALERT_THRESHOLD
+    return provider_cfg.economy.alert_threshold
 
 
 class TrackerConfig(_StrictModel):
@@ -558,3 +598,52 @@ class NotifyConfig(_StrictModel):
         description="Enable Telegram notifications for acquisition events (RP4+). "
         "Default False — muted until wave-4/5 producers are active.",
     )
+
+
+# ---------------------------------------------------------------------------
+# Push config (public FCM web values, K5 P6)
+# ---------------------------------------------------------------------------
+
+
+class FcmWebConfig(_StrictModel):
+    """The PWA's public Firebase web config and VAPID key.
+
+    Every value is public by design (it ships in the web app's bundle), so none is a secret;
+    the one secret of the push channel is the service-account file, kept out of config. All
+    fields are optional: the operator fills them in his own overlay.
+
+    Attributes:
+        api_key: Firebase web ``apiKey`` (public).
+        auth_domain: Firebase ``authDomain``.
+        project_id: Firebase ``projectId``.
+        messaging_sender_id: Firebase ``messagingSenderId``.
+        app_id: Firebase web ``appId``.
+        vapid_key: The public VAPID key the browser passes to ``getToken``.
+    """
+
+    api_key: str | None = None
+    auth_domain: str | None = None
+    project_id: str | None = None
+    messaging_sender_id: str | None = None
+    app_id: str | None = None
+    vapid_key: str | None = None
+
+
+class FcmConfig(_StrictModel):
+    """The ``push.fcm`` block.
+
+    Attributes:
+        web: The public web config; ``None`` while the operator has not set it.
+    """
+
+    web: FcmWebConfig | None = None
+
+
+class PushConfig(_StrictModel):
+    """The ``push`` block of the notify overlay.
+
+    Attributes:
+        fcm: The FCM settings.
+    """
+
+    fcm: FcmConfig = Field(default_factory=FcmConfig)
