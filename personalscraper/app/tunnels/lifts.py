@@ -11,8 +11,9 @@ tunnel):
   tunnel's need then taken from what is left, the longest blocked first. The need is the one in
   force now — the floors the reading carries, the release's size the block recorded — never the
   figure the block recorded when it was set: a floor put back would otherwise never lift it;
-- the live ratio of every torrent waiting on its floor, read in one call, each held against its
-  own threshold (the tracker's, else the global one — O-15 A); a torrent the read no longer finds
+- the live ratio of every torrent waiting on its floor, read in one call, each held against the
+  floor in force now for its tracker (the tracker's own, else the global one — O-15 A), never the
+  threshold the block recorded; a torrent the read no longer finds
   left the client, and its tunnel is resumed for its ingest to close it (DESIGN § 2.6).
 
 A lifted cause resumes every tunnel it holds, and none another cause holds: each resume asks a
@@ -121,6 +122,17 @@ class LiftProbes(Protocol):
 
         Returns:
             The ratio of each one the client holds; one it holds no longer is left out.
+        """
+        ...
+
+    def ratio_floor(self, tracker: str | None) -> float | None:
+        """Read the ratio floor now in force for a torrent of a tracker (a read of the config, no call out).
+
+        Args:
+            tracker: The tracker the block named; ``None`` for a torrent under no tracker's own floor.
+
+        Returns:
+            The floor; ``None`` when the probes name none, and the block then keeps the one it recorded.
         """
         ...
 
@@ -290,7 +302,8 @@ def _by_ratio(tunnels: list[Tunnel], probes: LiftProbes) -> list[Tunnel]:
         probes: The probes.
 
     Returns:
-        The tunnels whose ratio reached their threshold, or whose torrent left the client.
+        The tunnels whose ratio reached the floor now in force for their tracker, or whose torrent
+        left the client.
     """
     waiting = [t for t in tunnels if t.info_hash is not None and _number(t.block_details.get("threshold")) is not None]
     if not waiting:
@@ -306,7 +319,10 @@ def _by_ratio(tunnels: list[Tunnel], probes: LiftProbes) -> list[Tunnel]:
             log.info("tunnel.lift_torrent_gone", tunnel_id=tunnel.id, info_hash=tunnel.info_hash)
             lifted.append(tunnel)
             continue
-        threshold = _number(tunnel.block_details.get("threshold"))
+        tracker = tunnel.block_details.get("tracker")
+        threshold = probes.ratio_floor(tracker if isinstance(tracker, str) else None)
+        if threshold is None:  # the probes name no floor: the one recorded at block time
+            threshold = _number(tunnel.block_details.get("threshold"))
         if threshold is not None and ratio >= threshold:
             lifted.append(tunnel)
     return lifted

@@ -178,6 +178,37 @@ def test_the_space_reading_carries_the_floors_the_config_holds_now(
     assert reading.min_free_staging_gb == 7
 
 
+def test_the_ratio_floor_is_the_trackers_own_else_the_global_one_the_config_holds_now(tmp_path: Path) -> None:
+    """A tracker that sets its ``min_ratio`` reads it; one that sets none, or no tracker, reads ``ingest.min_ratio``."""
+    config = Config.model_validate(
+        {
+            "paths": {
+                "torrent_complete_dir": str(tmp_path / "torrents"),
+                "staging_dir": str(tmp_path / "staging"),
+                "data_dir": str(tmp_path / ".data"),
+            },
+            "disks": [{"id": "disk_a", "path": str(tmp_path / "disk_a"), "categories": ["movies"]}],
+            "staging_dirs": [s.model_dump() for s in CANONICAL_STAGING_DIRS],
+            "ingest": {"min_ratio": 0.25},
+            "tracker": {
+                "providers": {
+                    "own": {
+                        "enabled": True,
+                        "economy": {"target_ratio": 3.0, "min_ratio": 2.0, "min_seed_time": "72h"},
+                    },
+                    "default": {"enabled": True, "economy": {"target_ratio": 3.0, "min_seed_time": "72h"}},
+                }
+            },
+        }
+    )
+    probes = _probes(config)
+
+    assert probes.ratio_floor("own") == 2.0
+    assert probes.ratio_floor("default") == 0.25
+    assert probes.ratio_floor("gone") == 0.25
+    assert probes.ratio_floor(None) == 0.25
+
+
 def test_the_ratios_are_one_client_call(config: Config) -> None:
     """Every waiting torrent's ratio from one ``get_by_hashes``; a ratio never read reads 0."""
     client = MagicMock()

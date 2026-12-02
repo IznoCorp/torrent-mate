@@ -53,6 +53,7 @@ class _Probes:
         mounted_: The volumes mounted.
         reading: What the space probe reads.
         ratios_: The live ratio of each torrent.
+        ratio_floors_: The ratio floor now in force, by tracker (``None``: no tracker's own).
         failing: The probes that raise, by name.
     """
 
@@ -63,6 +64,7 @@ class _Probes:
         self.mounted_: set[str] = set()
         self.reading = SpaceReading(staging_free_bytes=0, disk_free_gb={}, category_disks={})
         self.ratios_: dict[str, float] = {}
+        self.ratio_floors_: dict[str | None, float] = {}
         self.failing: set[str] = set()
 
     def _call(self, name: str, asked: object) -> None:
@@ -124,6 +126,17 @@ class _Probes:
         """
         self._call("ratios", hashes)
         return {h: r for h, r in self.ratios_.items() if h in hashes}
+
+    def ratio_floor(self, tracker: str | None) -> float | None:
+        """Read the ratio floor now in force for a torrent of a tracker.
+
+        Args:
+            tracker: The tracker; ``None`` for a torrent under no tracker's own floor.
+
+        Returns:
+            The floor the test set for it; ``None`` when it set none.
+        """
+        return self.ratio_floors_.get(tracker)
 
     def count(self, name: str) -> int:
         """Count the calls of one probe.
@@ -322,6 +335,32 @@ def test_the_ratios_are_read_in_one_call_each_against_its_own_threshold(store: A
     assert watch.tick(probes, _NOW) == ["lenient"]
     assert probes.calls == [("ratios", frozenset({"strict".ljust(40, "0"), "lenient".ljust(40, "0")}))]
     assert _state(store, "strict") is TunnelState.BLOCKED
+
+
+def test_a_ratio_block_lifts_on_the_floor_in_force_not_the_one_recorded_at_block_time(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """Blocked while ``ingest.min_ratio`` was 1.0, put back to 0.0: a ratio of 0.0 lifts it."""
+    _blocked(store, "no-tracker", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": None, "threshold": 1.0, "ratio": 0.0})
+    probes = _Probes()
+    probes.ratios_ = {"no-tracker".ljust(40, "0"): 0.0}
+    probes.ratio_floors_ = {None: 0.0}
+
+    assert watch.tick(probes, _NOW) == ["no-tracker"]
+
+
+def test_a_ratio_block_lifts_on_its_trackers_floor_now_and_holds_when_it_was_raised(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """Two torrents at 1.5, recorded floor 2.0: the tracker's floor lowered to 1.0 lifts one, raised to 3.0 holds."""
+    _blocked(store, "lowered", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "c411", "threshold": 2.0, "ratio": 1.0})
+    _blocked(store, "raised", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "tr4ker", "threshold": 1.0, "ratio": 0.5})
+    probes = _Probes()
+    probes.ratios_ = {"lowered".ljust(40, "0"): 1.5, "raised".ljust(40, "0"): 1.5}
+    probes.ratio_floors_ = {"c411": 1.0, "tr4ker": 3.0}
+
+    assert watch.tick(probes, _NOW) == ["lowered"]
+    assert _state(store, "raised") is TunnelState.BLOCKED
 
 
 def test_a_torrent_the_ratio_read_no_longer_finds_is_resumed_for_its_ingest_to_close(

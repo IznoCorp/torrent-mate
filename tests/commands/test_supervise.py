@@ -374,6 +374,9 @@ class TestLiftWatch:
             def ratios(self, hashes: frozenset[str]) -> dict[str, float]:
                 return {}
 
+            def ratio_floor(self, tracker: str | None) -> float | None:
+                return None
+
         seen: dict[str, object] = {}
 
         def lift_one(supervisor: Supervisor) -> None:
