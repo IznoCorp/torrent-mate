@@ -141,7 +141,7 @@ class TrackerRegistry:
             return
         try:
             self._on_outcome(tracker, kind)
-        except Exception:  # noqa: BLE001 — recording health is a side effect: the search must not fail for it
+        except Exception:  # recording health is a side effect: the search must not fail for it
             log.warning("tracker_outcome_callback_failed", tracker=tracker, exc_info=True)
 
     def _priority_for(self, media_type: str | None) -> list[str]:

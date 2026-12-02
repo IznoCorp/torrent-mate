@@ -122,7 +122,7 @@ class TrackerActivation:
                     probed += 1 if ran else 0
                     failed += 1 if ran and message is not None else 0
                 self._health.disable_if_persistent(name)
-            except Exception:  # noqa: BLE001 — one tracker's fault must not stop the pass over the others
+            except Exception:  # one tracker's fault must not stop the pass over the others
                 log.warning("tracker_probe_faulted", tracker=name, exc_info=True)
         return ProbeReport(probed=probed, failed=failed)
 
@@ -173,5 +173,5 @@ def _close(client: object) -> None:
         return
     try:
         close()
-    except Exception:  # noqa: BLE001 — closing a probe's session must not change its outcome
+    except Exception:  # closing a probe's session must not change its outcome
         log.debug("tracker_probe_close_failed", exc_info=True)
