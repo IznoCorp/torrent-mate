@@ -15,7 +15,6 @@ import typer
 from rich.console import Console
 
 from personalscraper import cli_helpers
-from personalscraper.app.composition import attach_tracker_health
 from personalscraper.app.supervisor.acquisition_execution import grab_counts
 from personalscraper.app.supervisor.model import JobKind
 from personalscraper.cli_app import command_with_telemetry
@@ -82,9 +81,6 @@ def grab(
         cli_run_row(config, "grab") as run_rec,
         per_step_boundary(config, settings, build_torrent_client=not dry_run) as app_context,
     ):
-        # The grab's searches, its refused downloads and the trackers' breakers are real calls into a tracker:
-        # the tracker health hears of them (K5), so a tracker that keeps failing is switched off.
-        attach_tracker_health(app_context.tracker_health, app_context.event_bus)
         redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
         # D8 — the reconcile pass below emits DownloadCompleted; without this
         # subscriber the event had no Telegram consumer on the grab path (the

@@ -94,7 +94,11 @@ def harness(test_config, monkeypatch: pytest.MonkeyPatch) -> _Harness:
     h = _Harness(db_path)
     h.bus.subscribe(Event, h.events.append)
 
-    monkeypatch.setattr(execution, "build_app_context", lambda config, settings, **kw: SimpleNamespace(event_bus=h.bus))
+    monkeypatch.setattr(
+        execution,
+        "build_app_context",
+        lambda config, settings, **kw: SimpleNamespace(event_bus=h.bus, tracker_health=None),
+    )
     monkeypatch.setattr("personalscraper.logger.cleanup_old_logs", lambda: None)
     monkeypatch.setattr("personalscraper.api.notify.healthchecks.HealthcheckClient.is_configured", lambda s: False)
     monkeypatch.setattr("personalscraper.api.notify.telegram.TelegramNotifier.is_configured", lambda s: False)
@@ -262,3 +266,19 @@ def test_a_run_starts_when_the_active_torrent_client_is_disabled(
 
     assert _run(config) == 0
     assert seen == [None]
+
+
+def test_a_run_attaches_the_tracker_health_to_its_bus(
+    harness: _Harness, test_config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The supervised ``run`` worker subscribes the context's tracker health to the bus its run emits on (K5)."""
+    health = MagicMock()
+    monkeypatch.setattr(
+        execution,
+        "build_app_context",
+        lambda config, settings, **kw: SimpleNamespace(event_bus=harness.bus, tracker_health=health),
+    )
+
+    assert _run(test_config) == 0
+
+    health.attach.assert_called_once_with(harness.bus)

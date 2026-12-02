@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Protocol
 import structlog.contextvars
 
 from personalscraper.acquire.events import WatcherRunTriggered
-from personalscraper.app.composition import build_app_context
+from personalscraper.app.composition import attach_tracker_health, build_app_context
 from personalscraper.app.supervisor.model import (
     RunOptions as RunOptions,
 )  # re-exported: the CLI and the tests import it from here
@@ -300,6 +300,8 @@ def execute_run(
     # which consumes ctx.torrent_client, so the client is resolved + validated
     # at boot here (DESIGN D3 fail-fast for the run path).
     app_context = build_app_context(config, settings, build_torrent_client=True)
+    # The run's refused downloads and the trackers' breakers on this bus are real calls (K5).
+    attach_tracker_health(app_context.tracker_health, app_context.event_bus)
 
     # Healthcheck client (None if not configured — pings short-circuit at the call site).
     healthcheck: HealthcheckClient | None = None

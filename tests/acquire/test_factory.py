@@ -150,6 +150,68 @@ class TestBuildAcquireContext:
         )
         assert ctx.tracker_registry is fake_registry
 
+    def test_forwards_the_health_hooks_to_build_tracker_registry(self) -> None:
+        """``health`` and ``on_outcome`` are handed to the tracker registry's factory as given (K5)."""
+        from personalscraper.acquire._factory import build_acquire_context
+
+        config = self._minimal_config()
+        health = MagicMock(return_value=False)
+        on_outcome = MagicMock()
+
+        with patch("personalscraper.acquire._factory.build_tracker_registry") as mock_build:
+            mock_build.return_value = MagicMock()
+            build_acquire_context(
+                config,
+                MagicMock(),
+                event_bus=MagicMock(),
+                cb_policy=MagicMock(),
+                health=health,
+                on_outcome=on_outcome,
+            )
+
+        assert mock_build.call_args.kwargs["health"] is health
+        assert mock_build.call_args.kwargs["on_outcome"] is on_outcome
+
+    def test_forwards_no_health_hook_when_none_is_given(self) -> None:
+        """A caller with no tracker health builds the registry with the arguments it always had."""
+        from personalscraper.acquire._factory import build_acquire_context
+
+        with patch("personalscraper.acquire._factory.build_tracker_registry") as mock_build:
+            mock_build.return_value = MagicMock()
+            build_acquire_context(self._minimal_config(), MagicMock(), event_bus=MagicMock(), cb_policy=MagicMock())
+
+        assert "health" not in mock_build.call_args.kwargs
+        assert "on_outcome" not in mock_build.call_args.kwargs
+
+    def test_uses_the_store_it_is_given_for_the_context_and_its_services(self, tmp_path: Path) -> None:
+        """``store=`` is the one handle: the context holds it and the delete authority is built over it."""
+        from personalscraper.acquire._factory import build_acquire_context
+        from personalscraper.acquire.store import build_acquire_store
+
+        config = self._minimal_config(tmp_path)
+        given = build_acquire_store(config.acquire)
+
+        with (
+            patch("personalscraper.acquire._factory.build_tracker_registry", return_value=MagicMock()),
+            patch("personalscraper.acquire._factory.build_acquire_store") as built,
+        ):
+            ctx = build_acquire_context(config, MagicMock(), event_bus=MagicMock(), cb_policy=MagicMock(), store=given)
+
+        assert ctx.store is given
+        built.assert_not_called()
+        assert ctx.delete_authority is not None and ctx.delete_authority._store is given
+
+    def test_builds_its_own_store_when_none_is_given(self, tmp_path: Path) -> None:
+        """No ``store=``: the store is built from ``config.acquire``, as before."""
+        from personalscraper.acquire._factory import build_acquire_context
+
+        config = self._minimal_config(tmp_path)
+
+        with patch("personalscraper.acquire._factory.build_tracker_registry", return_value=MagicMock()):
+            ctx = build_acquire_context(config, MagicMock(), event_bus=MagicMock(), cb_policy=MagicMock())
+
+        assert isinstance(ctx.store, ConcreteAcquireStore)
+
     def test_delete_authority_is_attached(self, tmp_path: Path) -> None:
         """build_acquire_context attaches a DeleteAuthority to the context."""
         from personalscraper.acquire._factory import build_acquire_context

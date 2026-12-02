@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.acquire.events import TrackerAuthFailed
 from personalscraper.acquire.store import ConcreteAcquireStore
 from personalscraper.api.tracker._errors import TrackerConfigError
 from personalscraper.api.tracker._ranking import RankingConfig
@@ -207,3 +208,49 @@ def test_a_tracker_misconfigured_still_fails_loud(tmp_path: Path) -> None:
         pytest.raises(TrackerConfigError),
     ):
         build_app_context(config, MagicMock())
+
+
+def test_a_tracker_switched_off_after_the_boot_is_not_searched_and_its_lift_is(tmp_path: Path) -> None:
+    """The registry the composition builds asks the health at every search: no restart sees a switch-off or a lift."""
+    context = _build(_config(tmp_path))
+    registry = context.acquire.tracker_registry
+    store = context.acquire.store
+
+    store.tracker_health.disable("c411", "unreachable", "unanswered for an hour", _NOW)
+    assert registry.search_candidates("query").queried_names == ["tr4ker"]
+
+    store.tracker_health.lift("c411", _NOW + 1)
+    assert registry.search_candidates("query").queried_names == ["tr4ker", "c411"]
+    context.acquire.close()
+
+
+def test_the_health_and_the_context_share_one_store(tmp_path: Path) -> None:
+    """The store the health was built over is the one ``context.acquire`` holds (one handle, one connection)."""
+    context = _build(_config(tmp_path))
+
+    context.acquire.store.tracker_health.disable("c411", "unreachable", "unanswered for an hour", _NOW)
+
+    assert context.tracker_health.disabled("c411") is True
+    assert context.tracker_health._store._store is context.acquire.store
+    context.acquire.close()
+
+
+def test_the_per_step_boundary_attaches_the_health_once_to_the_bus_of_its_context(tmp_path: Path) -> None:
+    """A short-lived process (the supervised workers, ``search``, ``seed``, ``cross-seed``) hears of real calls.
+
+    One refused download emitted on the boundary's bus is recorded once: attached, and not twice.
+    """
+    from personalscraper.cli_helpers import per_step_boundary
+
+    config = _config(tmp_path)
+    with (
+        patch("personalscraper.api.metadata.registry.ProviderRegistry", return_value=MagicMock()),
+        patch("personalscraper.api.tracker._factory._TRACKER_CLASSES", _STUB_CLASSES),
+        patch("personalscraper.api.transport._http.HttpTransport"),
+        patch.dict("os.environ", {"TR4KER_API_KEY": "k", "C411_API_KEY": "k"}),
+        per_step_boundary(config, MagicMock()) as context,
+    ):
+        context.event_bus.emit(TrackerAuthFailed(tracker="c411", http_status=401, media_ref=MagicMock()))
+        row = context.acquire.store.tracker_health.get("c411")
+
+    assert row is not None and row.auth_failures == 1

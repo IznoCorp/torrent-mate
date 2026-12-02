@@ -1,4 +1,4 @@
-"""The web, watcher and grab processes subscribe the context's tracker health to their bus (K5 P11b).
+"""The web and watcher processes subscribe the context's tracker health to their bus (K5 P11b).
 
 ``build_app_context`` hands every process a ``TrackerHealth`` wired into its tracker registry; what it hears from
 the bus (a refused download, a tracker's breaker) is recorded only in the processes that attach it. Each test
@@ -8,8 +8,6 @@ the context's own bus; it fails when the process's ``attach_tracker_health`` cal
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -101,31 +99,4 @@ def test_watch_attaches_the_tracker_health(cli_runner: CliRunner, test_config: C
         result = cli_runner.invoke(cli_app, ["watch"])
 
     assert result.exit_code == 1, result.output  # no torrent client: the daemon stops after the wiring
-    context.tracker_health.attach.assert_called_once_with(context.event_bus)
-
-
-@pytest.mark.parametrize("dry_run", [True, False], ids=["dry-run", "run"])
-def test_grab_attaches_the_tracker_health(
-    cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch, dry_run: bool
-) -> None:
-    """``grab``, dry run or not, subscribes the health to its bus before it searches."""
-    context = _context()
-
-    @contextmanager
-    def boundary(config: Config, settings: object, *, build_torrent_client: bool = False) -> Iterator[MagicMock]:
-        yield context
-
-    monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", boundary)
-    with (
-        patch(_PATCH_RESOLVE_PATH, return_value=test_config.paths.data_dir / "fake.json5"),
-        patch(_PATCH_LOAD_CONFIG, return_value=test_config),
-        patch("personalscraper.cli.configure_logging"),
-        patch("personalscraper.commands.grab.acquisition_queue.supervised", return_value=False),
-        patch("personalscraper.commands.grab.cli_run_row"),
-        patch("personalscraper.commands.grab.build_redis_publisher", return_value=None),
-        patch("personalscraper.commands.grab._build_acq_telegram_subscriber", return_value=None),
-    ):
-        result = cli_runner.invoke(cli_app, ["grab", *(["--dry-run"] if dry_run else [])])
-
-    assert result.exit_code == 1, result.output  # no acquire handle: the pass stops after the wiring
     context.tracker_health.attach.assert_called_once_with(context.event_bus)
