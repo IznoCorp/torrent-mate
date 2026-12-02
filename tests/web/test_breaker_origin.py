@@ -31,16 +31,29 @@ from personalscraper.indexer.breaker import DiskCircuitBreaker
 from personalscraper.web.registry_projection import RegistryHealthProjection
 from tests.web.test_relay import STREAM_KEY, _build_app, _patch_redis_pool
 
-# Recent, so no slot has been silent for a cooldown when the tests read the projection.
-_T0 = datetime.now(UTC) - timedelta(seconds=60)
 _COOLDOWN = 300.0
 
 
-def _opened(second: int) -> CircuitBreakerOpened:
-    """Build a ``tmdb`` trip stamped *second* seconds after ``_T0``.
+def _at(second: int) -> datetime:
+    """Return the instant *second* seconds after a point one minute ago, read when called.
+
+    Read at call time, never at import: a long run collects its tests minutes before the late ones
+    run, and a timestamp fixed at import would be older than a breaker cooldown by then.
 
     Args:
-        second: Seconds after ``_T0``.
+        second: Seconds after the base point.
+
+    Returns:
+        A UTC-aware instant.
+    """
+    return datetime.now(UTC) - timedelta(seconds=60) + timedelta(seconds=second)
+
+
+def _opened(second: int) -> CircuitBreakerOpened:
+    """Build a ``tmdb`` trip stamped *second* seconds after the ``_at`` base point.
+
+    Args:
+        second: Seconds after the ``_at`` base point.
 
     Returns:
         The event.
@@ -50,7 +63,7 @@ def _opened(second: int) -> CircuitBreakerOpened:
         failure_count=5,
         last_error_class="ApiError",
         last_error_message="500",
-        timestamp=_T0 + timedelta(seconds=second),
+        timestamp=_at(second),
     )
 
 
@@ -73,8 +86,8 @@ def test_a_web_breaker_closing_does_not_mask_the_workers_open_one() -> None:
     projection = RegistryHealthProjection()
     _feed(projection, "worker", _opened(1))
     _feed(projection, "web", _opened(2))
-    _feed(projection, "web", CircuitBreakerHalfOpened(breaker="tmdb", timestamp=_T0 + timedelta(seconds=3)))
-    _feed(projection, "web", CircuitBreakerClosed(breaker="tmdb", timestamp=_T0 + timedelta(seconds=4)))
+    _feed(projection, "web", CircuitBreakerHalfOpened(breaker="tmdb", timestamp=_at(3)))
+    _feed(projection, "web", CircuitBreakerClosed(breaker="tmdb", timestamp=_at(4)))
 
     entry = projection.snapshot()["tmdb"]
     assert entry["circuit_state"] == "open"
@@ -86,7 +99,7 @@ def test_a_worker_breaker_closing_does_not_mask_the_webs_open_one() -> None:
     projection = RegistryHealthProjection()
     _feed(projection, "web", _opened(1))
     _feed(projection, "worker", _opened(2))
-    _feed(projection, "worker", CircuitBreakerClosed(breaker="tmdb", timestamp=_T0 + timedelta(seconds=3)))
+    _feed(projection, "worker", CircuitBreakerClosed(breaker="tmdb", timestamp=_at(3)))
 
     assert projection.snapshot()["tmdb"]["circuit_state"] == "open"
 
@@ -95,11 +108,11 @@ def test_a_provider_reads_half_open_when_no_origin_is_open_and_one_is_probing() 
     """``half_open`` outranks ``closed`` and yields to ``open``."""
     projection = RegistryHealthProjection()
     _feed(projection, "worker", _opened(1))
-    _feed(projection, "worker", CircuitBreakerHalfOpened(breaker="tmdb", timestamp=_T0 + timedelta(seconds=2)))
-    _feed(projection, "web", CircuitBreakerClosed(breaker="tmdb", timestamp=_T0 + timedelta(seconds=3)))
+    _feed(projection, "worker", CircuitBreakerHalfOpened(breaker="tmdb", timestamp=_at(2)))
+    _feed(projection, "web", CircuitBreakerClosed(breaker="tmdb", timestamp=_at(3)))
     assert projection.snapshot()["tmdb"]["circuit_state"] == "half_open"
 
-    _feed(projection, "worker", CircuitBreakerClosed(breaker="tmdb", timestamp=_T0 + timedelta(seconds=4)))
+    _feed(projection, "worker", CircuitBreakerClosed(breaker="tmdb", timestamp=_at(4)))
     assert projection.snapshot()["tmdb"]["circuit_state"] == "closed"
 
 
@@ -118,7 +131,7 @@ def test_two_processes_of_one_role_keep_their_own_breaker() -> None:
     projection = RegistryHealthProjection()
     _feed(projection, "worker:101", _opened(1))
     _feed(projection, "worker:102", _opened(2))
-    _feed(projection, "worker:102", CircuitBreakerClosed(breaker="tmdb", timestamp=_T0 + timedelta(seconds=3)))
+    _feed(projection, "worker:102", CircuitBreakerClosed(breaker="tmdb", timestamp=_at(3)))
 
     assert projection.snapshot()["tmdb"]["circuit_state"] == "open"
 
@@ -127,8 +140,8 @@ def test_an_event_older_than_another_origins_newest_but_newer_than_its_own_appli
     """The ordering guard is per origin: the web's newer event never drops the worker's later word."""
     projection = RegistryHealthProjection()
     _feed(projection, "worker:1", _opened(1))
-    _feed(projection, "web:2", CircuitBreakerClosed(breaker="tmdb", timestamp=_T0 + timedelta(seconds=5)))
-    _feed(projection, "worker:1", CircuitBreakerHalfOpened(breaker="tmdb", timestamp=_T0 + timedelta(seconds=3)))
+    _feed(projection, "web:2", CircuitBreakerClosed(breaker="tmdb", timestamp=_at(5)))
+    _feed(projection, "worker:1", CircuitBreakerHalfOpened(breaker="tmdb", timestamp=_at(3)))
 
     assert projection.snapshot()["tmdb"]["circuit_state"] == "half_open"
 
@@ -207,7 +220,7 @@ def test_the_boot_replay_keeps_each_entrys_origin(test_config: Config) -> None:
     stream = fakeredis.FakeRedis(server=server, decode_responses=True)
     for origin, event in (
         ("worker:1", _opened(1)),
-        ("web:2", CircuitBreakerClosed(breaker="tmdb", timestamp=_T0 + timedelta(seconds=2))),
+        ("web:2", CircuitBreakerClosed(breaker="tmdb", timestamp=_at(2))),
     ):
         envelope = json.dumps(event_to_envelope(event))
         stream.xadd(STREAM_KEY, {"envelope": envelope, "type": type(event).__name__, "origin": origin})
