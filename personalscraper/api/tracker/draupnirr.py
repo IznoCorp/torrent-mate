@@ -31,7 +31,7 @@ guessed, and no tracker is called to write or test this client:
 - ``caps`` lists ``cat`` among the supported parameters of ``t=search`` only, and
   not of ``t=movie`` / ``t=tvsearch``: narrowing is by ``t=`` alone, so
   ``search_categories`` stays empty (an invented ``cat=`` is exactly the kind of
-  guess that silently returns nothing — the tr4ker precedent).
+  guess that silently returns nothing, as tr4ker found).
 - Published limit: 120 requests / minute / key, with a 300 / minute per-IP bucket
   shared with the JSON surface. The 0.5 rps of the defensive profile (30 / minute)
   stays far under it (NE-DOIT-PAS-8).

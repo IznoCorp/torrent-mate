@@ -210,15 +210,19 @@ class TestDraupnirrRequests:
         assert kwargs["params"] == {"t": "caps"}
 
     def test_get_categories_reads_the_two_roots_the_pipeline_cares_about(self) -> None:
-        """The caps tree names Films 2000 and Séries 5000 (the tracker's label is ``@name``)."""
-        client = _client_returning(_load("caps.xml"))
+        """The caps tree names the film root 2000 and the series root 5000 (the label is ``@name``)."""
+        caps = _load("caps.xml")
+        labels: dict[str, str] = {}
+        for root in caps["caps"]["categories"]["category"]:
+            labels[root["@id"]] = root["@name"]
+            for sub in root.get("subcat", []):
+                labels[sub["@id"]] = sub["@name"]
 
-        categories = client.get_categories()
+        categories = _client_returning(caps).get_categories()
 
-        assert categories["Films"] == "2000"
-        assert categories["Séries"] == "5000"
-        assert categories["Film"] == "100002"
-        assert categories["Série TV"] == "100007"
+        # The labels are the tracker's own, read from the capture; these four ids have unique labels.
+        for category_id in ("2000", "5000", "100002", "100007"):
+            assert categories[labels[category_id]] == category_id
 
 
 class TestDraupnirrParsing:
