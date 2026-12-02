@@ -138,6 +138,8 @@ class Settings(BaseSettings):
         plex_token: Plex auth token; empty disables the refresh subscriber.
         plex_token_keys: Comma-separated Fernet keys sealing the Plex tokens a sign-in keeps
             in ``app.db``; the first encrypts, all decrypt; empty keeps no token.
+        fcm_service_account_file: Path to the Firebase service-account JSON the FCM push is
+            authorised with; empty sends no push (the in-app channel still tells).
         web_password_hash: scrypt-hashed password for web UI login.
         web_jwt_secret: HS256 secret key for JWT session tokens.
     """
@@ -173,6 +175,9 @@ class Settings(BaseSettings):
     plex_url: str = "http://localhost:32400"
     plex_token: str = ""
     plex_token_keys: str = ""
+
+    # FCM push (optional). The file is the one secret of the push channel: only its path is here.
+    fcm_service_account_file: str = ""
 
     # TorrentMate Web UI
     web_password_hash: str = ""

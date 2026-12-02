@@ -6,6 +6,7 @@ application context is a stub (no torrent client, no provider), and no worker is
 
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
@@ -16,8 +17,9 @@ import pytest
 from typer.testing import CliRunner
 
 from personalscraper.acquire.watcher import WatcherDecision, WatcherOutput, WatcherState
+from personalscraper.api.notify.fcm import PushMessage, PushOutcome, PushResult
 from personalscraper.app.accounts.model import Account
-from personalscraper.app.accounts.system_notice import BOOT_REFUSED_CODE
+from personalscraper.app.accounts.system_notice import BOOT_REFUSED_CODE, SUPERVISOR_DOWN_NOTIFICATION_TYPE
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import Lease
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
@@ -30,6 +32,7 @@ from personalscraper.core.sqlite import apply_migrations, db_lock
 from personalscraper.i18n import Language, t
 from personalscraper.indexer import db as indexer_db
 from personalscraper.indexer.migrations import MIGRATIONS_DIR
+from personalscraper.push.dispatch import PushDispatcher
 from tests.conftest import LoggedEvents
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
@@ -264,6 +267,49 @@ class TestLibrarySchema:
             assert store.notices.notices_of("account-member", limit=10) == []
         finally:
             store.close()
+
+    def test_a_refused_boot_pushes_the_admins_devices_that_kept_the_switch_on(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No one reads the log of a stopped app: the push reaches an Admin's devices, in the Admin's language."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path)
+        conn.execute("PRAGMA user_version = 9999")
+        conn.close()
+        store = AppStore(config.paths.data_dir / "app-staging.db")
+        try:
+            store.accounts.insert_account(dataclasses.replace(_account("account-admin", "admin"), language=Language.EN))
+            store.accounts.insert_account(_account("account-silent", "admin"))
+            store.accounts.insert_account(_account("account-member", "household"))
+            for account_id in ("account-admin", "account-silent", "account-member"):
+                store.push.upsert(
+                    account_id=account_id, token=f"token-{account_id}", platform="desktop", user_agent=None, now=1.0
+                )
+            store.preferences.set_enabled("account-silent", SUPERVISOR_DOWN_NOTIFICATION_TYPE, enabled=False, now=1.0)
+        finally:
+            store.close()
+        sent: list[tuple[str, PushMessage]] = []
+
+        class _Sender:
+            def send(self, token: str, message: PushMessage, *, validate_only: bool = False) -> PushResult:
+                sent.append((token, message))
+                return PushResult(PushOutcome.DELIVERED)
+
+        monkeypatch.setattr(
+            supervise_command,
+            "build_push_channel",
+            lambda subscriptions, _file: PushDispatcher(_Sender(), subscriptions),
+        )
+
+        result = _invoke(cli_runner, config, [])
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        assert [(token, message.code, message.link, message.language) for token, message in sent] == [
+            ("token-account-admin", "system.supervisor_down", "/system", "en")
+        ]
 
     @pytest.mark.parametrize("breakage", ["invalid_bytes", "store_cannot_be_built"])
     def test_an_unusable_app_db_still_exits_with_the_refused_code(
