@@ -35,6 +35,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from personalscraper.acquire._dedup import (
     SearchOutcome,
     dedup,
@@ -522,6 +524,30 @@ def test_rank_candidates_standing_never_keeps_an_excluded_copy() -> None:
         _STANDING_RANKING,
         exclude_hashes=frozenset({"b" * 40}),
         tracker_ratio_state_of=_STANDINGS.get,
+    )
+
+    assert [r.provider for r, _ in ranked] == ["c411"]
+
+
+@pytest.mark.parametrize(
+    ("unusable", "exclude_hashes"),
+    [
+        pytest.param(
+            _copy("tr4ker", seeders=900, is_freeleech=True, info_hash="B" * 40),
+            frozenset({"b" * 40}),
+            id="excluded-freeleech",
+        ),
+        pytest.param(_copy("tr4ker", seeders=0, is_silverleech=True), frozenset(), id="no-seeder-silverleech"),
+    ],
+)
+def test_rank_candidates_never_keeps_a_copy_rank_drops(unusable: TrackerResult, exclude_hashes: frozenset[str]) -> None:
+    """With no criterion on the standing, a copy ``rank()`` drops loses to a usable one."""
+    _, ranked = rank_candidates(
+        [unusable, _copy("c411", seeders=5, info_hash="a" * 40)],
+        QualityProfile(),
+        None,
+        RankingConfig(),
+        exclude_hashes=exclude_hashes,
     )
 
     assert [r.provider for r, _ in ranked] == ["c411"]
