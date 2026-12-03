@@ -103,10 +103,11 @@ class TrackerResult:
             tracker's own economy — ``under_floor`` (below ``min_ratio``), ``under_target``
             (below ``target_ratio``) or ``comfortable``; ``None`` when the tracker declares
             no economy or no ratio was ever observed. Never set by a tracker client: the
-            grab orchestrator fills it before ``rank()`` (``acquire/standing.py``), so a
-            ranking criterion ``{field: "tracker_ratio_state", values: {...}}`` scores it
-            the way ``provider`` is scored. ``None`` everywhere until a criterion names it
-            AND a writer of ``ratio_state`` exists (K5).
+            grab orchestrator fills it before ``dedup()`` and ``rank()``
+            (``acquire/standing.py``), so a ranking criterion
+            ``{field: "tracker_ratio_state", values: {...}}`` scores it the way
+            ``provider`` is scored. ``None`` everywhere until a criterion names it,
+            and for a tracker with no ``ratio_state`` row.
     """
 
     provider: str
