@@ -57,6 +57,7 @@ describe("an entry on no configured tracker", () => {
     const labels = factsOf(untracked, undefined).map((line) => line.c);
 
     expect(factsOf(seeded, undefined).map((line) => line.c).length).toBe(labels.length + 1);
+    expect(labels.join(" · ").toLowerCase()).not.toContain("tracker");
   });
 
   it("owes what is owed on its hash, and a broken one is in alert", () => {

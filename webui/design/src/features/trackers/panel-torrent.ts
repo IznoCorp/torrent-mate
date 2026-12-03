@@ -82,7 +82,8 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
     { c: say("sources"), v: sourcesOf(entry) },
     // THE LABEL SAYS « AJOUTÉ LE », so the value is the day alone (B-614) — the card's sentence is the card's.
     { c: say("added"), v: entry.addedAt === null ? say("unknown") : dayOf(entry.addedAt) },
-    { c: say("ratio"), v: written(entry.ratio, 2) },
+    // « SUR CE TRACKER » only where there is one.
+    { c: say(entry.tracker === null ? "ratioAlone" : "ratio"), v: written(entry.ratio, 2) },
     { c: say("obligation"), v: obligationOf(obligation) },
     ...(obligation?.crossSeedOf ? [{ c: say("crossSeedOf"), v: obligation.crossSeedOf.title }] : []),
     {

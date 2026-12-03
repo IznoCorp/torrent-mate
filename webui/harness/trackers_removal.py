@@ -88,6 +88,14 @@ WATCH_TOASTS = """() => { window.__seenToasts = [];
 TOASTS = """() => (window.__seenToasts || []).join(' | ')"""
 SIBLING = next(entry for entry in DOWNLOADS[1:] if entry["name"] == REMOVED["name"])
 
+# The room between the box and the first button below it, in pixels; the dialog's blocks are spaced so.
+BLOCK_SPACING = 8
+BOX_GAP = """() => {
+  const open = document.querySelector('[data-part="dialog"][data-open]');
+  const box = open?.querySelector('[data-part="dialog/check"]');
+  const button = open?.querySelector('[data-part="dialog/button"]');
+  return box && button ? button.getBoundingClientRect().top - box.getBoundingClientRect().bottom : null;
+}"""
 ROWS = """() => [...document.querySelectorAll('#view [data-part="torrents/row"]')]
   .map(row => `${row.dataset.entry}:${row.dataset.tracker}`)"""
 BOX = """() => {
@@ -189,6 +197,9 @@ async def main():
                       and WORDS_REMOVE.get("deleteFiles", "<no copy>") in box["text"], repr(box))
         journal.check(f"{FREE['title']} owes no running obligation, and none is named",
                       FREE["title"] in text and obligation not in text, repr(text))
+        gap = await page.evaluate(BOX_GAP)
+        journal.check("the box keeps its room above the dialog's buttons, as every block of a dialog does",
+                      gap is not None and gap >= BLOCK_SPACING, f"{gap} px")
         check = page.locator('[data-part="dialog"][data-open] [data-part="dialog/check"]')
         if await check.count():
             await check.first.tap()

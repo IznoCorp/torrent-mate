@@ -389,6 +389,7 @@
         "sources": "Popularité",
         "added": "Ajouté le",
         "ratio": "Ratio sur ce tracker",
+        "ratioAlone": "Ratio du torrent",
         "obligation": "Obligation",
         "deadline": "Échéance",
         "unknown": "inconnu",

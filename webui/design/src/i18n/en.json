@@ -389,6 +389,7 @@
         "sources": "Popularity",
         "added": "Added on",
         "ratio": "Ratio on this tracker",
+        "ratioAlone": "Torrent ratio",
         "obligation": "Obligation",
         "deadline": "Deadline",
         "unknown": "unknown",
