@@ -14,6 +14,8 @@ with ``<error code="100"/>`` — is proved through a real ``HttpTransport``.
 
 from __future__ import annotations
 
+import json
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -36,7 +38,9 @@ from personalscraper.api.tracker.c411 import C411_DESCRIPTOR
 from personalscraper.api.tracker.draupnirr import DRAUPNIRR_DESCRIPTOR, DraupnirrClient
 from personalscraper.api.transport._auth import ApiKeyAuth
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.units import ByteSize
 from personalscraper.logger import redact_secrets
+from tests.unit._account_captures import fill_dropped
 
 _SAMPLES = Path(__file__).resolve().parents[2] / "docs" / "reference" / "_samples" / "draupnirr"
 
@@ -124,13 +128,13 @@ class TestDraupnirrDescriptor:
         assert DRAUPNIRR_DESCRIPTOR.circuit == C411_DESCRIPTOR.circuit
 
     def test_class_is_pure_configuration(self) -> None:
-        """The named class adds no behaviour — only ClassVars over the generic."""
+        """The named class adds no search behaviour: its one own method is the account statistics."""
         own_callables = [
             name
             for name, value in vars(DraupnirrClient).items()
             if not name.startswith("__") and callable(getattr(value, "__func__", value))
         ]
-        assert own_callables == [], f"DraupnirrClient must stay logic-free, found {own_callables}"
+        assert own_callables == ["account_stats"], f"DraupnirrClient must add no search logic, found {own_callables}"
 
 
 class TestDraupnirrPolicy:
@@ -322,8 +326,6 @@ class TestDraupnirrAuthError:
 
     def test_the_capture_is_a_http_200(self) -> None:
         """The capture index records that very answer as status 200 — the premise of this class."""
-        import json
-
         index = json.loads(_read("index.json"))
 
         assert index["error-auth.xml"]["status"] == 200
@@ -393,9 +395,9 @@ class TestDraupnirrCapabilities:
         """Torznab has no per-torrent detail endpoint."""
         assert not isinstance(_client(), TorrentDetailsProvider)
 
-    def test_does_not_claim_account_stats_yet(self) -> None:
-        """``/api/me`` is documented but not captured: no figure is invented before phase 5 (NE-DOIT-PAS-1)."""
-        assert not isinstance(_client(), AccountStatsReadable)
+    def test_claims_account_stats(self) -> None:
+        """``/api/me`` is captured: the client reads the figures the tracker publishes (NE-DOIT-PAS-1)."""
+        assert isinstance(_client(), AccountStatsReadable)
 
 
 class TestDraupnirrActivation:
@@ -438,3 +440,111 @@ class TestDraupnirrDownloadUrlRedaction:
 
         assert "PLANTEDANNOUNCEKEY" not in str(out)
         assert str(out["url"]).startswith("https://draupnirr.xyz/torznab/download/afFcAL5twO?apikey=")
+
+
+def _account(**overrides: Any) -> dict[str, Any]:
+    """Return the captured ``/api/me`` answer, its ``DROPPED`` leaves filled, with *overrides* applied."""
+    answer = fill_dropped(json.loads(_read("account-stats.json")))
+    answer.update(overrides)
+    return cast("dict[str, Any]", answer)
+
+
+def _account_client(answer: Any) -> DraupnirrClient:
+    """Build a client whose mocked transport answers *answer* to the account call."""
+    client = _client()
+    client._transport.get_json_with_header_key.return_value = answer  # type: ignore[attr-defined]
+    return client
+
+
+class TestDraupnirrAccountStats:
+    """``account_stats()`` reads ``GET /api/me`` and derives nothing."""
+
+    def test_account_stats_are_the_captured_figures_with_an_infinite_ratio(self) -> None:
+        """The capture: nothing downloaded, ``ratio: null`` — infinite, not unknown; ``credits`` is the bonus."""
+        before = time.time()
+
+        stats = _account_client(_account()).account_stats()
+
+        assert stats.provider == "draupnirr"
+        assert stats.uploaded == ByteSize(6361921339)
+        assert stats.downloaded == ByteSize(0)
+        assert stats.ratio is None
+        assert stats.infinite is True
+        assert stats.bonus == 5510.12
+        assert before <= stats.observed_at <= time.time()
+
+    def test_account_stats_ratio_is_the_published_one_with_its_bonus_upload(self) -> None:
+        """The tracker's ratio counts ``bonus_upload``: it is reported as is, never ``uploaded / downloaded``."""
+        stats = _account_client(
+            _account(uploaded=2_000, downloaded=1_000, bonus_upload=3_000, ratio=5.0)
+        ).account_stats()
+
+        assert stats.ratio == 5.0
+        assert stats.infinite is False
+        assert stats.uploaded == ByteSize(2_000)
+
+    def test_account_stats_carry_the_published_hit_and_run_count(self) -> None:
+        """The capture's ``hnr_count`` is 0; another count is reported as published."""
+        assert _account_client(_account()).account_stats().hnr_count == 0
+        assert _account_client(_account(hnr_count=2)).account_stats().hnr_count == 2
+
+    def test_account_stats_without_a_hit_and_run_count_leaves_it_absent(self) -> None:
+        """A count the tracker does not publish is absent, never zero."""
+        answer = _account()
+        del answer["hnr_count"]
+
+        assert _account_client(answer).account_stats().hnr_count is None
+
+    @pytest.mark.parametrize("field", ["uploaded", "downloaded", "ratio"])
+    def test_account_stats_missing_field_is_shape_drift(self, field: str) -> None:
+        """A missing figure is an operational error: an absent ``ratio`` never reads as infinite."""
+        answer = _account()
+        del answer[field]
+
+        with pytest.raises(ApiError) as exc_info:
+            _account_client(answer).account_stats()
+
+        assert not isinstance(exc_info.value, TrackerAuthError)
+
+    def test_account_stats_sends_the_key_as_the_x_api_key_header_only(self) -> None:
+        """The capture's own request on the XML client: JSON ``/api/me``, ``X-Api-Key``, no key in the URL."""
+        client = DraupnirrClient.from_env(
+            env={"DRAUPNIRR_API_KEY": "secret"},
+            event_bus=EventBus(),
+            required=["DRAUPNIRR_API_KEY"],
+            provider_cfg=MagicMock(),
+        )
+        request = MagicMock(return_value=MagicMock(ok=True, status_code=200, json=lambda: _account()))
+        client._open_transport._session.request = request  # type: ignore[method-assign]
+
+        client.account_stats()
+
+        assert request.call_args.args == ("GET", "https://draupnirr.xyz/api/me")
+        assert request.call_args.kwargs["headers"] == {"X-Api-Key": "secret"}
+        assert not request.call_args.kwargs["params"]
+
+    @pytest.mark.parametrize("status", [401, 403])
+    def test_account_stats_auth_status_is_an_auth_error(self, status: int) -> None:
+        """The JSON surface refuses a wrong key with 401."""
+        client = _client()
+        client._transport.get_json_with_header_key.side_effect = ApiError(  # type: ignore[attr-defined]
+            provider="draupnirr", http_status=status, message="refused"
+        )
+
+        with pytest.raises(TrackerAuthError):
+            client.account_stats()
+
+    @pytest.mark.parametrize(
+        "failure",
+        [ApiError(provider="draupnirr", http_status=500, message="Boom"), ValueError("not JSON")],
+        ids=["server-error", "not-json"],
+    )
+    def test_account_stats_other_failures_are_api_errors(self, failure: Exception) -> None:
+        """A server error or an unreadable body is the family's ``ApiError``, not an auth failure."""
+        client = _client()
+        client._transport.get_json_with_header_key.side_effect = failure  # type: ignore[attr-defined]
+
+        with pytest.raises(ApiError) as exc_info:
+            client.account_stats()
+
+        assert not isinstance(exc_info.value, TrackerAuthError)

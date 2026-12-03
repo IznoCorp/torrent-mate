@@ -6,8 +6,7 @@ Client: `personalscraper/api/tracker/v3x.py` (`V3xClient`), a small JSON client 
 `HttpTransport` (phase 3 of `docs/features/backend-bricks/trackers-t1/DESIGN.md`, § 3.2). It ships
 **inert**: `enabled: false` in `config.example/tracker.json5`, and no activation without `V3X_API_KEY`.
 Its tests read the captures below (`tests/unit/test_v3x_client.py`); no tracker was called to build it.
-The account statistics client (`GET /api/me`, phase 5) is not built: the client does not claim
-`AccountStatsReadable`.
+The client also reads the account statistics (`GET /api/me`, phase 5) and claims `AccountStatsReadable`.
 Source: the tracker's members' wiki, read 2026-10-04 (slugs cited per section), plus one
 redacted capture of the search endpoint recorded the same day
 (`docs/reference/_samples/v3x/`). Shape follows `tr4ker-api.md`; the economy section
@@ -24,7 +23,7 @@ calls; that path is known from the capture alone.
 | Capability               | Endpoint                                         | Used by                                                  |
 | ------------------------ | ------------------------------------------------ | -------------------------------------------------------- |
 | Search (JSON)            | `GET /indexer/search`                            | `V3xClient.search()` → `list[TrackerResult]`             |
-| Account stats            | `GET /api/me`                                    | **planned** `V3xClient.account_stats()` (phase 5, not built) |
+| Account stats            | `GET /api/me`                                    | `V3xClient.account_stats()` → `TrackerAccountStats`      |
 | `.torrent` download      | `GET /torznab/download?id=<uuid>&apikey=<key>` (the row's `download` URL) | `resolve_source`, from the URL the search returned (see Download) |
 | Torznab search           | `GET /torznab/api?t=search\|movie\|tvsearch`     | documented, not wired                                    |
 | Categories tree          | `GET /api/categories`                            | documented, not wired                                    |
@@ -154,6 +153,9 @@ computed figure). `hitAndRun` is the account's unresolved H&R count: an integer 
 capture (`0`). `ratioFloor` carries the tracker's own ratio floor and warning level (values
 not captured: outside the allow-list).
 (wiki: `api`)
+
+`V3xClient.account_stats()` sends the key as `Authorization: Bearer` only and maps `uploaded`, `downloaded`,
+`ratio`, `bonusPoints` (the bonus) and `hitAndRun` (the H&R count). A `null` ratio stays absent; a missing figure is an `ApiError`.
 
 ---
 
@@ -313,5 +315,6 @@ Allowed and encouraged. (wiki: `cross-seed`, `cross-seed-autobrr`)
 - Samples: `docs/reference/_samples/v3x/` — `search-movie.json` (`q=Inception&cat=2000`, 12
   items), `search-tv.json` (`q=The Office&cat=5000`, 17 items), `error-auth.json` (bad key,
   401) and `index.json` (the requests). Recorded 2026-10-04 with
-  `scripts/capture-tracker-sample.py v3x`; every `apikey=` is `REDACTED`. Not yet
-  captured: `/api/me`, a `.torrent` download.
+  `scripts/capture-tracker-sample.py v3x`; every `apikey=` is `REDACTED`.
+  `account-stats.json` (`GET /api/me`) was recorded 2026-12-03, allow-listed figures only.
+  Not yet captured: a `.torrent` download.
