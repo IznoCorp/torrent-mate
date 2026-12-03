@@ -308,11 +308,8 @@ def test_a_runs_pushes_name_torrents_from_its_client(
 ) -> None:
     """The run's push relay is handed the context's torrent client, which names what ``acquire.db`` cannot."""
     client = object()
-    monkeypatch.setattr(
-        execution,
-        "build_app_context",
-        lambda config, settings, **kw: SimpleNamespace(event_bus=harness.bus, tracker_health=None, torrent_client=client),
-    )
+    context = SimpleNamespace(event_bus=harness.bus, tracker_health=None, torrent_client=client)
+    monkeypatch.setattr(execution, "build_app_context", lambda config, settings, **kw: context)
     handed: list[object] = []
     monkeypatch.setattr(
         execution,

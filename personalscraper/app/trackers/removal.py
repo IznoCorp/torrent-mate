@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved
-from personalscraper.app.errors import AppNotFound
+from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.app.trackers.entries import own_entries
 from personalscraper.app.trackers.entry_tracker import EntryTracker
 from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
@@ -43,10 +43,7 @@ _REMOVED_HERE: Final = "removedHere"
 
 
 class DownloadNotFound(AppNotFound):
-    """The hash is not an entry of the download client.
-
-    Carries no refusal code yet: ``removeDownload``'s route (P18) names the code it answers with.
-    """
+    """The hash is not an entry of the download client (``download.not_found``)."""
 
     def __init__(self, info_hash: str) -> None:
         """Name the hash asked.
@@ -54,7 +51,9 @@ class DownloadNotFound(AppNotFound):
         Args:
             info_hash: The hash that no entry of the client carries.
         """
-        super().__init__(f"The download client holds no entry with the hash {info_hash}.")
+        super().__init__(
+            f"The download client holds no entry with the hash {info_hash}.", code=RefusalCode.DOWNLOAD_NOT_FOUND
+        )
 
 
 @dataclass(frozen=True)
@@ -176,8 +175,9 @@ class DownloadRemoval:
     def remove(self, info_hash: str, delete_files: bool, actor: str) -> Removal:
         """Remove the entry and its siblings from the client.
 
-        Steps (DESIGN § 2.6): the siblings are every entry of this instance with the same ``content_path``;
-        the entries under a library disk, or sharing their files with another instance, keep their files; the client deletes each sibling, the shared files once and
+        Steps (DESIGN § 2.6): the siblings are every entry of this instance with the same
+        ``content_path``; the entries under a library disk, or sharing their files with another instance,
+        keep their files; the client deletes each sibling, the shared files once and
         with the asked entry, last; the files that went are journaled; each running obligation of an entry
         that left is released ``removedHere``; ``TorrentRemoved`` is emitted for each entry.
 

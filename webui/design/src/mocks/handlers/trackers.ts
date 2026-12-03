@@ -14,6 +14,9 @@ type Schemas = components["schemas"];
 // Why « Vu » is refused: the tracker holds no broken obligation on that torrent.
 const NO_BROKEN_OBLIGATION = "no broken obligation of that tracker is owed on that torrent";
 
+// Why a removal is refused: the client holds no entry on that hash.
+const NO_SUCH_ENTRY = "the download client holds no entry with that hash";
+
 // The milliseconds in a second: a removal is dated in Unix-epoch seconds.
 const MILLISECONDS_PER_SECOND = 1000;
 
@@ -121,6 +124,9 @@ export function trackerRoutes(): MockRoute[] {
       // at that moment — released, never left reading in breach.
       const held = trackersState();
       const entryHash = request.parameters.infoHash;
+      if (!held.downloads.some((entry) => entry.infoHash === entryHash)) {
+        return refused(404, NO_SUCH_ENTRY, "download.not_found");
+      }
       held.removals.push({ infoHash: entryHash, deleteFiles: field(request.body, "deleteFiles") === true });
       // EVERY ENTRY SHARING ITS FILES LEAVES WITH IT, in the same answer — a
       // cross-seed of the same content is the same files under another entry.

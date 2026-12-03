@@ -1,24 +1,41 @@
 """The trackers' acts for a signed-in actor (K5 DESIGN § 2.1; § 18, DOIT-13, NE-DOIT-PAS-1).
 
-Each method authorises its actor against its operation, then asks
-:class:`~personalscraper.app.trackers.roster.TrackerRoster`; neither calls a tracker.
+Each method authorises its actor against its operation, then asks the read models or the removal
+under it; none calls a tracker.
 """
 
 from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from contextlib import AbstractContextManager, closing
 from typing import TYPE_CHECKING
 
+from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.errors import AppNotFound, RefusalCode
+from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
+from personalscraper.app.trackers.removal import DownloadRemoval
+from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from personalscraper.app.accounts.actor import Actor
-    from personalscraper.app.trackers.model import BrokenObligation, Tracker
-    from personalscraper.app.trackers.roster import TrackerRoster
+    from pathlib import Path
 
-__all__ = ["TrackerService"]
+    from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.app.accounts.actor import Actor
+    from personalscraper.app.trackers.downloads import Downloads, DownloadsRead
+    from personalscraper.app.trackers.model import BrokenObligation, Tracker
+    from personalscraper.app.trackers.obligations import Obligation, ObligationsRead
+    from personalscraper.app.trackers.removal import Removal, _RemovableTorrentClient
+    from personalscraper.app.trackers.roster import TrackerRoster
+    from personalscraper.conf.models.config import Config
+    from personalscraper.core.event_bus import EventBus
+
+    #: Borrows the download client for a removal; yields ``None`` when none is configured.
+    type RemovalSession = Callable[[], AbstractContextManager[_RemovableTorrentClient | None]]
+
+__all__ = ["DownloadService", "TrackerService"]
+
+log = get_logger("app.trackers.service")
 
 
 class TrackerService:
@@ -68,3 +85,98 @@ class TrackerService:
                 code=RefusalCode.TRACKER_BROKEN_OBLIGATION_NOT_FOUND,
             )
         return broken
+
+
+class DownloadService:
+    """``readDownloads``, ``readObligations`` and ``removeDownload``."""
+
+    def __init__(
+        self,
+        downloads: DownloadsRead,
+        obligations: ObligationsRead,
+        *,
+        config: Config,
+        session: RemovalSession,
+        open_store: Callable[[], AcquireStore],
+        event_bus: EventBus,
+        library_db: Path,
+    ) -> None:
+        """Wire the acts.
+
+        Args:
+            downloads: Reads the client's entries.
+            obligations: Reads the seed obligations.
+            config: The loaded configuration, which the removal guards the library by.
+            session: Borrows the download client for one removal.
+            open_store: Opens ``acquire.db`` for one removal; the store is closed after it.
+            event_bus: The bus the removal's events are emitted on.
+            library_db: Absolute path of ``library.db``, whose destructive journal records the deletions.
+        """
+        self._downloads = downloads
+        self._obligations = obligations
+        self._config = config
+        self._session = session
+        self._open_store = open_store
+        self._event_bus = event_bus
+        self._library_db = library_db
+
+    @requires("readDownloads")
+    def read(self, actor: Actor) -> Downloads:
+        """Read every entry of the download client.
+
+        Args:
+            actor: Who asks; needs ``trackers.view``.
+
+        Returns:
+            The entries, ``client_available`` false and none when no client answers.
+        """
+        return self._downloads.read()
+
+    @requires("readObligations")
+    def read_obligations(self, actor: Actor) -> tuple[Obligation, ...]:
+        """Read every seed obligation.
+
+        Args:
+            actor: Who asks; needs ``trackers.view``.
+
+        Returns:
+            The obligations, newest first.
+        """
+        return self._obligations.read()
+
+    @requires("removeDownload")
+    def remove(self, actor: Actor, info_hash: str, delete_files: bool) -> Removal:
+        """Remove an entry and its siblings from the download client.
+
+        Args:
+            actor: Who asks; needs ``trackers.control``.
+            info_hash: The entry's hash.
+            delete_files: Whether the files leave the disk with it.
+
+        Returns:
+            What the removal did.
+
+        Raises:
+            DownloadNotFound: ``download.not_found``, no entry of this instance holds that hash.
+            AppUnavailable: ``download.client_unavailable``, no client is configured or it does not answer.
+        """
+        try:
+            with self._session() as client:
+                if client is None:
+                    raise _client_unavailable()
+                with closing(self._open_store()) as store:
+                    removal = DownloadRemoval(self._config, client, store, self._event_bus, library_db=self._library_db)
+                    return removal.remove(info_hash, delete_files, f"web:{actor.account_id}")
+        except TORRENT_LISTING_ERRORS as exc:
+            # The type only: a connection error's text carries the client's URL.
+            log.warning("app.trackers.service.client_unavailable", error=type(exc).__name__)
+            raise _client_unavailable() from None
+
+
+def _client_unavailable() -> AppUnavailable:
+    """Build the refusal of a removal no download client can carry out.
+
+    Returns:
+        ``download.client_unavailable``.
+    """
+    return AppUnavailable("The download client did not answer.", code=RefusalCode.DOWNLOAD_CLIENT_UNAVAILABLE)

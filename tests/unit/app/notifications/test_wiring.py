@@ -121,7 +121,7 @@ def test_a_process_pushes_what_its_bus_carries(test_config: Config, push: _Push)
     assert push.built_with == ["/k/sa.json"]
 
 
-def test_a_torrent_acquire_db_names_nothing_of_is_named_by_the_processs_client(test_config: Config, push: _Push) -> None:
+def test_a_torrent_acquire_db_cannot_name_is_named_by_the_processs_client(test_config: Config, push: _Push) -> None:
     """The client handed to ``attach_push_relay`` reaches the relay's title lookup (the push of a released one)."""
     _add_admin(test_config)
     bus = EventBus()

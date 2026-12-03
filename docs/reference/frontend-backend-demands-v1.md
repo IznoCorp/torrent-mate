@@ -26,8 +26,8 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | | |
 | --- | ---: |
 | operations the interface requires | 115 |
-| operations v1 serves | 81 |
-| required and not served | 34 |
+| operations v1 serves | 84 |
+| required and not served | 31 |
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
@@ -41,11 +41,8 @@ the contract field by field — enums, required sets, request bodies, refusals a
 
 | operation | operationId | what it is for |
 | --- | --- | --- |
-| `DELETE /api/v1/acquisition/downloads/{infoHash}` | `removeDownload` | Remove one entry from the download client, its files deleted or kept |
 | `DELETE /api/v1/notifications/devices/{token}` | `unregisterPushDevice` | Remove one device's push token from the signed-in account (K5-G5) |
 | `DELETE /api/v1/torrents/{infoHash}/cross-seed/exclusions` | `undoCrossSeedExclusion` | Lift an exclusion, of one pair or of a whole title |
-| `GET /api/v1/acquisition/downloads` | `readDownloads` | Every entry the download client holds, one per tracker it is active on |
-| `GET /api/v1/acquisition/obligations` | `readObligations` | Every seeding obligation, open or ended |
 | `GET /api/v1/config/files` | `readConfigurationFiles` | The configuration files, and which have pending edits |
 | `GET /api/v1/config/files/{name}` | `readConfigurationFile` | Read one configuration file's content |
 | `GET /api/v1/config/schema` | `readSettings` | Every setting, by topic |

@@ -2589,6 +2589,10 @@
     },
     "tracker": {
       "broken_obligation_not_found": "Rien n'a été changé : ce tracker ne porte aucune obligation rompue sur ce torrent."
+    },
+    "download": {
+      "not_found": "Rien n'a été retiré : qBittorrent ne tient plus ce torrent.",
+      "client_unavailable": "Le retrait n'a pas abouti : qBittorrent ne répond pas."
     }
   },
   "push": {

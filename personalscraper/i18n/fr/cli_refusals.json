@@ -129,5 +129,9 @@
   },
   "tracker": {
     "broken_obligation_not_found": "Ce tracker ne porte aucune obligation rompue sur ce torrent."
+  },
+  "download": {
+    "not_found": "Le client de téléchargement ne tient aucune entrée de ce hash.",
+    "client_unavailable": "Le client de téléchargement ne répond pas."
   }
 }
