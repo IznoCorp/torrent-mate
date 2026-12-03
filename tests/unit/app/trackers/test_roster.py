@@ -194,6 +194,21 @@ def test_a_broken_obligation_is_breached_and_absent_and_stays_once_seen(test_con
     ]
 
 
+def test_several_breaches_of_one_torrent_are_one_dated_by_the_latest_and_seen_only_whole(
+    test_config: Config, stores: Stores
+) -> None:
+    """A breach after « Vu » reads unseen again, and dates the one broken obligation of the torrent."""
+    first = stores.obligation(HASH_A)
+    stores.seeding.seed.mark_breached(first, NOW - 10)
+    stores.seeding.seed.mark_breach_seen(HASH_A, "c411", NOW - 8)
+    second = stores.obligation(HASH_A)
+    stores.seeding.seed.mark_breached(second, NOW - 5)
+
+    broken = _read(config_with(test_config), stores)["c411"].broken_obligations
+
+    assert broken == (BrokenObligation(info_hash=HASH_A, title=HASH_A, broken_at=NOW - 5, seen=False),)
+
+
 def test_with_the_client_down_a_broken_obligation_is_the_sweeps_own_absence(
     test_config: Config, stores: Stores
 ) -> None:

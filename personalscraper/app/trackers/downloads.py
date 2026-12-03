@@ -457,7 +457,7 @@ def _kind_of_name(name: str) -> tuple[DownloadKind, int | None, int | None]:
 
     Returns:
         ``(kind, season, episode)``: an episode when one season and one episode are numbered, a
-        season pack when only a season is, else a film.
+        season pack when only a season is (of no one season when several are), else a film.
     """
     from guessit import guessit  # noqa: PLC0415 — local import keeps module load light
 
@@ -467,6 +467,8 @@ def _kind_of_name(name: str) -> tuple[DownloadKind, int | None, int | None]:
         return "movie", None, None
     season = guessed.get("season")
     episode = guessed.get("episode")
+    if isinstance(season, list):
+        return "season", None, None
     if not isinstance(season, int):
         return "movie", None, None
     if isinstance(episode, int):

@@ -20,6 +20,7 @@ from personalscraper.app.trackers.downloads import (
 )
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.repository import TunnelRepository
+from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
 from personalscraper.conf.staging import find_ingest_dir, staging_path
@@ -208,6 +209,64 @@ def test_else_the_tunnels_with_its_staging_folder(config: Config, stores: Stores
     assert row.folder == "/staging/002-TVSHOWS/American Dad"
 
 
+@pytest.mark.parametrize(
+    "gone",
+    [
+        {"filed_path": "/library/Show"},
+        {"folder_left_at": NOW},
+        {"folder_taken_by": "tvdb:1"},
+    ],
+    ids=["filed", "left", "taken"],
+)
+def test_a_tunnel_whose_folder_is_gone_serves_none(
+    config: Config, stores: Stores, tunnels: TunnelRepository, gone: dict[str, object]
+) -> None:
+    """A filed tunnel, or one whose folder left or was taken, no longer holds its staging folder."""
+    tunnels.save(
+        Tunnel(
+            id=TunnelId("t-1"),
+            created_at=NOW,
+            updated_at=NOW,
+            info_hash=HASH_A,
+            staging_path="/staging/002-TVSHOWS/Show",
+            **gone,  # type: ignore[arg-type]
+        )
+    )
+
+    row = _read(config, stores, tunnels, FakeClient([entry(HASH_A)])).downloads[0]
+
+    assert row.folder is None
+
+
+def test_with_no_tunnel_the_folder_is_the_grab_records_until_dispatch(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """The grab's record names the folder while the medium is in the staging, none once dispatched."""
+    for info_hash in (HASH_A, HASH_B):
+        stores.seeding.provenance.upsert_grab(info_hash, followed_id=None, media_ref=None, kind="movie", grabbed_at=NOW)
+        stores.seeding.provenance.set_current_path(info_hash, path=f"/staging/001-MOVIES/{info_hash[:4]}")
+    stores.seeding.provenance.set_dispatch(HASH_B, dispatch_path="/library/Movie", dispatched_at=NOW)
+
+    rows = _read(config, stores, tunnels, FakeClient([entry(HASH_A), entry(HASH_B)])).downloads
+
+    assert [row.folder for row in rows] == [f"/staging/001-MOVIES/{HASH_A[:4]}", None]
+
+
+def test_a_hash_several_rows_hold_reads_as_the_season_else_the_oldest(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """A pack's season row wins over an older episode row; with no season row, the oldest row names it."""
+    followed = stores.follow("The Show")
+    stores.grabbed(HASH_A, followed, kind="episode", season=3, episode=1)
+    stores.grabbed(HASH_A, followed, kind="season", season=3, episode=None)
+    stores.grabbed(HASH_B, followed, kind="episode", season=4, episode=1)
+    stores.grabbed(HASH_B, followed, kind="episode", season=4, episode=2)
+
+    rows = _read(config, stores, tunnels, FakeClient([entry(HASH_A), entry(HASH_B)])).downloads
+
+    assert [(row.kind, row.season, row.episode) for row in rows] == [("season", 3, None), ("episode", 4, 1)]
+
+
 def test_else_the_torrents_name(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
     """An entry nothing knows is named by its torrent; its kind is read from the name."""
     client = FakeClient(
@@ -230,6 +289,23 @@ def test_else_the_torrents_name(config: Config, stores: Stores, tunnels: TunnelR
     assert rows[0].folder is None
 
 
+def test_a_pack_of_several_seasons_is_a_season_pack_numbering_none(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """A name numbering several seasons is not a film: it is a season pack, of no one season."""
+    client = FakeClient(
+        [
+            entry(HASH_A, name="Show.S01-S03.COMPLETE.1080p.WEB"),
+            entry(HASH_B, name="Show.S01S02.1080p"),
+            entry(HASH_C, name="Show.INTEGRALE.S01.S05.FRENCH"),
+        ]
+    )
+
+    rows = _read(config, stores, tunnels, client).downloads
+
+    assert [(row.kind, row.season, row.episode) for row in rows] == [("season", None, None)] * 3
+
+
 def test_a_ratio_deferral_carries_its_tracker_and_that_trackers_own_floor(
     config: Config, stores: Stores, tunnels: TunnelRepository, tmp_path: Path
 ) -> None:
@@ -246,6 +322,32 @@ def test_a_ratio_deferral_carries_its_tracker_and_that_trackers_own_floor(
 
     assert rows[0].deferral == DownloadDeferral(reason="ratio_below_threshold", tracker="c411", minimum_ratio=1.0)
     assert rows[1].deferral is None
+
+
+def test_the_global_floor_is_never_served_as_a_trackers_minimum(
+    config: Config, stores: Stores, tunnels: TunnelRepository, tmp_path: Path
+) -> None:
+    """Under ``ingest.min_ratio``, a tracker declaring no floor of its own and an untagged entry serve none."""
+    no_floor = TrackerProviderConfig(
+        enabled=True, economy=TrackerEconomyConfig(target_ratio=2.0, min_seed_time=FLOOR_S)
+    )
+    config = config.model_copy(
+        update={
+            "tracker": TrackerConfig(providers={"v3x": no_floor}),
+            "ingest": config.ingest.model_copy(update={"min_ratio": 0.8}),
+        }
+    )
+    path = _content(tmp_path, "a.mkv")
+    client = FakeClient(
+        [entry(HASH_A, tags=["v3x"], ratio=0.5, content_path=path), entry(HASH_B, ratio=0.5, content_path=path)]
+    )
+
+    rows = _read(config, stores, tunnels, client).downloads
+
+    assert [row.deferral for row in rows] == [
+        DownloadDeferral(reason="ratio_below_threshold", tracker="v3x", minimum_ratio=None),
+        DownloadDeferral(reason="ratio_below_threshold", tracker=None, minimum_ratio=None),
+    ]
 
 
 def test_the_other_deferral_causes_name_no_tracker(
@@ -312,6 +414,21 @@ def test_the_deadline_is_the_seed_time_still_owed(config: Config, stores: Stores
     rows = _read(config, stores, tunnels, client).downloads
 
     assert [row.deadline for row in rows] == [NOW + FLOOR_S - 1_000, None, None]
+
+
+def test_a_broken_obligation_owes_no_deadline_and_the_longest_unmet_one_wins(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """A breached obligation has no deadline left; of two unmet ones, the one owing the most dates it."""
+    broken = stores.obligation(HASH_A)
+    stores.seeding.seed.mark_breached(broken, NOW)
+    stores.obligation(HASH_B, min_seed_time_s=2 * FLOOR_S)
+    stores.obligation(HASH_B, "v3x", min_seed_time_s=FLOOR_S)
+    client = FakeClient([entry(HASH_A, seeding_time_s=1_000), entry(HASH_B, seeding_time_s=1_000)])
+
+    rows = _read(config, stores, tunnels, client).downloads
+
+    assert [row.deadline for row in rows] == [None, NOW + 2 * FLOOR_S - 1_000]
 
 
 def test_an_unreachable_client_is_said_and_the_quota_still_served(
