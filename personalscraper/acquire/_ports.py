@@ -491,7 +491,7 @@ class SeedSubStore(Protocol):
 
 @runtime_checkable
 class RatioSubStore(Protocol):
-    """Reader + upsert for the ``ratio_state`` table (data-carrier; Ratio C1)."""
+    """Reader + writer for the ``ratio_state`` table."""
 
     def get(self, tracker_name: str) -> RatioState | None:
         """Return the :class:`RatioState` for *tracker_name*, or ``None``."""
@@ -499,6 +499,10 @@ class RatioSubStore(Protocol):
 
     def upsert(self, state: RatioState) -> None:
         """Insert or replace the ``ratio_state`` row keyed on ``tracker_name``."""
+        ...
+
+    def delete(self, tracker_name: str) -> None:
+        """Remove the tracker's ``ratio_state`` row; nothing happens when there is none."""
         ...
 
 

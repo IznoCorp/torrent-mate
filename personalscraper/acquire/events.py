@@ -353,12 +353,14 @@ class PreprodPurgeCompleted(Event):
 class RatioMeasured(Event):
     """A tracker ratio measurement was recorded.
 
-    Emitted by Ratio C1 after each ratio poll cycle.
+    Emitted by the account-statistics poll (``app/trackers/stats_poll.py``) for each tracker whose
+    finite ratio it read.
 
     Attributes:
         tracker: Tracker identifier string (e.g. ``"c411"``).
         observed_ratio: Latest measured upload/download ratio.
-        target_ratio: Configured minimum ratio threshold.
+        target_ratio: The tracker's ``economy.target_ratio``; the default alert threshold for a
+            tracker with no economy block.
     """
 
     tracker: str

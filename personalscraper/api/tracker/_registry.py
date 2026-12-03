@@ -175,6 +175,17 @@ class TrackerRegistry:
             return self._priority
         return self._priority_by_media_type.get(media_type, self._priority)
 
+    def clients(self) -> dict[str, TorrentSearchable]:
+        """Return the enabled trackers' clients the engine does not hold off for a failure right now.
+
+        For a caller that reads a capability other than search (the account-statistics poll): the same
+        clients, so the same rate limits and circuits, as a search uses.
+
+        Returns:
+            Tracker name → its client.
+        """
+        return {name: client for name, client in self._trackers.items() if not self._held_off(name)}
+
     def queryable_for(self, media_type: str) -> set[str]:
         """Return the set of tracker names queryable for *media_type*.
 

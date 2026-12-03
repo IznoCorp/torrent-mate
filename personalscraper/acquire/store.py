@@ -1401,7 +1401,7 @@ class _SeedSubStore:
 
 
 class _RatioSubStore:
-    """Reader + upsert for the ``ratio_state`` table (data-carrier; Ratio C1)."""
+    """Reader + writer for the ``ratio_state`` table."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         """Initialise with the shared connection.
@@ -1458,6 +1458,15 @@ class _RatioSubStore:
                     state.updated_at,
                 ),
             )
+
+    def delete(self, tracker_name: str) -> None:
+        """Remove the tracker's ``ratio_state`` row; nothing happens when there is none.
+
+        Args:
+            tracker_name: The tracker primary key.
+        """
+        with _write_tx(self._conn):
+            self._conn.execute("DELETE FROM ratio_state WHERE tracker_name = ?", (tracker_name,))
 
 
 # ---------------------------------------------------------------------------
