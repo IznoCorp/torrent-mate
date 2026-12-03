@@ -394,7 +394,9 @@ def _dropped_resurfacing(node: Any, dropped: set[str], path: KeyPath = ()) -> st
     """
     if isinstance(node, dict):
         for k, v in node.items():
-            if any(d in view for d in dropped for view in _views(str(k))):
+            # A key is a field name: it refuses only when it IS a dropped text (an id used as a map key), never
+            # when it merely contains one (a dropped role ``"user"`` inside the key ``username``).
+            if dropped & _views(str(k)):
                 return "a key under /" + "/".join(path)
             found = _dropped_resurfacing(v, dropped, (*path, str(k)))
             if found:
