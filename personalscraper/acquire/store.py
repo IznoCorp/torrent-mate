@@ -1060,6 +1060,30 @@ class _SeedSubStore:
         ).fetchone()
         return _row_to_seed(row) if row is not None else None
 
+    def latest_dispatched_path(self, info_hash: str) -> str | None:
+        """Return where the torrent's files went, whether its obligation is still active or released.
+
+        What a message about a released obligation names the medium by: the active reads skip the row
+        the message is about. An active row is preferred to a released one, then the newest.
+
+        Args:
+            info_hash: Torrent info-hash (hex string), in any letter case.
+
+        Returns:
+            The ``dispatched_path``, or ``None`` when no obligation of that hash holds one.
+        """
+        row = self._conn.execute(
+            """
+            SELECT dispatched_path
+            FROM seed_obligation
+            WHERE lower(info_hash) = ? AND dispatched_path IS NOT NULL
+            ORDER BY released_at IS NOT NULL, added_at DESC
+            LIMIT 1
+            """,
+            (info_hash.lower(),),
+        ).fetchone()
+        return str(row[0]) if row is not None else None
+
     def set_dispatched_path(self, info_hash: str, path: str) -> int:
         """Backfill ``dispatched_path`` on the active obligations for *info_hash*.
 

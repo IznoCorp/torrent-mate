@@ -282,3 +282,22 @@ def test_a_run_attaches_the_tracker_health_to_its_bus(
     assert _run(test_config) == 0
 
     health.attach.assert_called_once_with(harness.bus)
+
+
+def test_a_runs_events_are_pushed_and_the_relay_is_closed_after_the_run(
+    harness: _Harness, test_config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run's bus carries the push relay (K5), closed once the run ends, a failing run included."""
+    attached: list[object] = []
+    handle = _closeable(harness, "push_relay")
+    monkeypatch.setattr(
+        execution, "attach_push_relay", lambda config, settings, bus, **kw: attached.append(bus) or handle
+    )
+
+    _run(test_config)
+    harness.run_raises = RuntimeError("a step broke")
+    with pytest.raises(RuntimeError):
+        _run(test_config)
+
+    assert attached == [harness.bus, harness.bus]
+    assert harness.closed == ["push_relay", "push_relay"]

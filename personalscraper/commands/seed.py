@@ -25,7 +25,7 @@ import dataclasses
 import json
 import time
 from collections.abc import Callable
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -41,7 +41,9 @@ from personalscraper.api._activation import resolve_active
 from personalscraper.api.torrent._base import scoped
 from personalscraper.api.torrent._errors import TorrentClientError
 from personalscraper.api.tracker._factory import build_tracker_client
+from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.app.trackers.activation import TrackerActivation
+from personalscraper.app.trackers.alert import RatioAlert
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.trackers.stats_poll import AccountStatsPoll
 from personalscraper.cli_app import app as _root_app
@@ -214,6 +216,8 @@ def _poll_account_stats(
 ) -> dict[str, int]:
     """Read the claiming trackers' account statistics at the sweep's pass, one call each.
 
+    The ratios it measures raise the ratio alert (:class:`RatioAlert`) on the same bus.
+
     Fail-soft: the poll is a side job of the sweep. A poll that raises is logged, adds no count to the
     report line and leaves the exit code alone.
 
@@ -221,13 +225,14 @@ def _poll_account_stats(
         config: Loaded configuration (the trackers' economy blocks).
         acquire: The acquisition context holding the tracker registry.
         store: The acquire store the figures are kept in.
-        event_bus: Where ``RatioMeasured`` and T2's events are emitted.
+        event_bus: Where ``RatioMeasured``, ``RatioAlertRaised`` and T2's events are emitted.
 
     Returns:
         The report line's ``observed`` / ``unknown`` / ``failed`` counts, empty when the poll raised.
     """
     try:
         assert acquire is not None  # noqa: S101 — the store the caller checked comes from it
+        RatioAlert(store.tracker_health, config.tracker, event_bus=event_bus).subscribe()
         poll = AccountStatsPoll(
             acquire.tracker_registry,
             store,
@@ -253,7 +258,9 @@ def seed_sweep(ctx: typer.Context) -> None:
     (one call each, its ``observed`` / ``unknown`` / ``failed`` counts added to
     the line) and looks after the trackers' health (one bounded probe per idle
     tracker, T2's switch-off and lift); neither changes the sweep's own figures
-    or the exit code. Meant to run under ``personalscraper schedule`` (hourly).
+    or the exit code. A ratio under its tracker's threshold raises the ratio
+    alert, and the pass's events are pushed to the accounts that receive them.
+    Meant to run under ``personalscraper schedule`` (hourly).
 
     Args:
         ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.
@@ -267,6 +274,9 @@ def seed_sweep(ctx: typer.Context) -> None:
     with (
         cli_run_row(config, "seed-sweep") as run_rec,
         per_step_boundary(config, settings, build_torrent_client=True) as app_context,
+        closing(
+            attach_push_relay(config, settings, app_context.event_bus, torrent_client=app_context.torrent_client)
+        ) as relay,
     ):
         store = app_context.acquire.store if app_context.acquire is not None else None
         if app_context.torrent_client is None or store is None:
@@ -293,6 +303,8 @@ def seed_sweep(ctx: typer.Context) -> None:
         # Before the probe: a tracker the poll just called is no longer idle, so it is called once per pass.
         polled = _poll_account_stats(config, app_context.acquire, store, app_context.event_bus)
         _probe_trackers(config, store, app_context.event_bus)
+        # Drained here: the pass's pushes are sent, and nothing the relay logs follows the report line.
+        relay.close()
         typer.echo(json.dumps({**dataclasses.asdict(report), **polled}))
         if report.client_error:
             raise typer.Exit(code=1)

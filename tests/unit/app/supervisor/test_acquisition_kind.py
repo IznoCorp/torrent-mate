@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -1199,3 +1199,23 @@ class TestOpenEngine:
     def test_the_default_bodies_run_acquisition_through_this_opener(self) -> None:
         """``Bodies()`` carries an acquisition body: a request of that kind is never run by the pipeline body."""
         assert worker.Bodies().acquisition is not worker.Bodies().pipeline
+
+
+def test_the_engines_events_are_pushed_while_it_is_open(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The acquisition worker's bus carries the push relay (K5), closed with the engine."""
+    context = _Context(_Acquire(grab=_GrabCore()))
+    attached: list[object] = []
+    handle = MagicMock()
+    monkeypatch.setattr(worker, "attach_push_relay", lambda config, settings, bus, **kw: attached.append(bus) or handle)
+
+    @contextmanager
+    def _boundary(config: object, settings: object, **kwargs: object) -> Iterator[_Context]:
+        yield context
+
+    monkeypatch.setattr("personalscraper.cli_helpers.per_step_boundary", _boundary)
+
+    with worker.open_engine(test_config, None, _GRAB_7):  # type: ignore[arg-type]
+        assert attached == [context.event_bus]
+        handle.close.assert_not_called()
+
+    handle.close.assert_called_once_with()

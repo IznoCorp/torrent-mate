@@ -26,6 +26,7 @@ from personalscraper.app.accounts.sign_in_notice import SignInNotifier
 from personalscraper.app.accounts.token_vault import MalformedTokenKey, TokenVault
 from personalscraper.app.build_info import BUILD_INFO
 from personalscraper.app.idempotency.service import IdempotencyService, fingerprint_key_path, load_or_make_key
+from personalscraper.app.notifications.wiring import build_push_relay, push_channel_of
 from personalscraper.app.services import AcquisitionServices, AppServices, TrackerServices, TunnelServices
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.requesters import AcquireRequesters
@@ -36,7 +37,6 @@ from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.ownership import NullOwnershipChecker
 from personalscraper.logger import get_logger
-from personalscraper.push.dispatch import UnconfiguredPush
 from personalscraper.verify.config_home import check_config_home
 
 log = get_logger("app.composition")
@@ -524,9 +524,14 @@ def build_app_services(
     accounts = RosterService(app_store, event_bus)
     roles = RoleService(app_store, event_bus)
     credentials = CredentialService(app_store, sessions)
-    # No FCM sender is configured yet: the in-app notice is written, the push is logged unsent.
-    sign_in_notifier = SignInNotifier(app_store, UnconfiguredPush())
+    # The channel the setting names: without a service account the in-app notice is written and the push is
+    # logged unsent. It is built at the first send, so ``app.db`` is not opened here.
+    push_channel = push_channel_of(app_store, settings.fcm_service_account_file)
+    sign_in_notifier = SignInNotifier(app_store, push_channel)
     sign_in_notifier.subscribe(event_bus)
+    # The trackers' and obligations' events of this process's bus (the web's, the supervisor's) are pushed.
+    push_relay = build_push_relay(config, app_store, push_channel)
+    push_relay.subscribe(event_bus)
     acquisition = _build_acquisition_services(config, settings, app_store, runs, credentials, view, event_bus)
     return AppServices(
         event_bus=event_bus,
@@ -553,6 +558,7 @@ def build_app_services(
         trackers=_build_tracker_services(config),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
+        push_relay=push_relay,
     )
 
 
