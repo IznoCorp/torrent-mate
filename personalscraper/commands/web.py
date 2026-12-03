@@ -24,7 +24,7 @@ import typer
 import uvicorn
 
 from personalscraper.app.accounts.passwords import hash_password
-from personalscraper.app.composition import ONE_ATTEMPT, build_app_context
+from personalscraper.app.composition import ONE_ATTEMPT, attach_tracker_health, build_app_context
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.cli_telemetry import cli_telemetry
 from personalscraper.conf.envfile import write_env_keys
@@ -136,6 +136,9 @@ def web(
     # registry are the process's: v1 is handed them, so its provider calls
     # make one attempt (D1).
     app_context = build_app_context(config, settings, build_torrent_client=False, provider_retry=ONE_ATTEMPT)
+    # A search made from a request, and the breakers of the trackers it queries, are real calls into a tracker:
+    # the process's tracker health hears of them (K5), so a tracker that keeps failing is switched off here too.
+    attach_tracker_health(app_context.tracker_health, app_context.event_bus)
     # What a person does by hand (a resume, a requeue, an abandon) is announced on the stream like the
     # supervisor's and the workers' moves are (fail-soft: Redis down never blocks the boot).
     redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="web")

@@ -87,6 +87,7 @@ class TrackerRegistry:
         ranking: RankingConfig,
         priority_by_media_type: dict[str, list[str]] | None = None,
         on_outcome: OutcomeCallback | None = None,
+        health: Callable[[str], bool] | None = None,
     ) -> None:
         """Initialize the registry.
 
@@ -105,7 +106,12 @@ class TrackerRegistry:
                 and ``None`` when it answered or the failure kind when it did not (K5 health recording; the
                 seam ``TrackerHealth.on_search_outcome`` plugs into). ``None`` (the default) is today's
                 behaviour. A callback that raises is logged and never breaks the search.
+            health: Answers ``True`` for a tracker the engine switched off for a failure
+                (``TrackerHealth.disabled``); asked at every search, so a process that built the registry once
+                sees a later switch-off and a lift without a restart. Such a tracker is not queried, not counted
+                as queried and reports no outcome. ``None`` (the default) skips nothing.
         """
+        self._health = health
         self._on_outcome = on_outcome
         self._trackers = trackers
         self._priority = priority
@@ -144,6 +150,20 @@ class TrackerRegistry:
         except Exception:  # recording health is a side effect: the search must not fail for it
             log.warning("tracker_outcome_callback_failed", tracker=tracker, exc_info=True)
 
+    def _held_off(self, tracker: str) -> bool:
+        """Say whether the engine holds the tracker off for a failure right now.
+
+        Args:
+            tracker: The tracker's name.
+
+        Returns:
+            ``True`` when ``health`` is set and answers so; the tracker is then left out of the search.
+        """
+        if self._health is not None and self._health(tracker):
+            log.info("tracker_skipped_disabled_by_failure", tracker=tracker)
+            return True
+        return False
+
     def _priority_for(self, media_type: str | None) -> list[str]:
         """Return the tracker order to use for the given ``media_type``.
 
@@ -173,7 +193,7 @@ class TrackerRegistry:
             media type.
         """
         priority = self._priority_for(media_type)
-        return {name for name in priority if self._trackers.get(name) is not None}
+        return {name for name in priority if self._trackers.get(name) is not None and not self._held_off(name)}
 
     def search_all(
         self,
@@ -198,7 +218,7 @@ class TrackerRegistry:
         results: list[TrackerResult] = []
         for name in self._priority_for(str(media_type)):
             client = self._trackers.get(name)
-            if client is None:
+            if client is None or self._held_off(name):
                 continue
             try:
                 results.extend(client.search(query, media_type, year))
@@ -288,6 +308,8 @@ class TrackerRegistry:
             client = self._trackers.get(name)
             if client is None:
                 log.warning("tracker_unavailable", tracker=name)
+                continue
+            if self._held_off(name):
                 continue
             queried += 1
             queried_names.append(name)

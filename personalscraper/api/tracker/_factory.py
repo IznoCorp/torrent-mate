@@ -186,8 +186,8 @@ def build_tracker_registry(
         env: Credential source. Defaults to ``os.environ``; injectable for tests.
         health: Answers ``True`` for a tracker the engine switched off for a failure
             (``TrackerHealth.disabled``, from ``tracker_health``); such a tracker is skipped like one with
-            ``enabled: false``, before its credentials are looked at. ``None`` (the default) is today's
-            path: nothing is skipped for a failure.
+            ``enabled: false``, before its credentials are looked at; the registry is given the same callable and
+            asks it again at every search. ``None`` (the default) is today's path: nothing is skipped for a failure.
         on_outcome: The registry's per-search outcome callback (``TrackerHealth.on_search_outcome``);
             ``None`` records nothing.
 
@@ -265,6 +265,7 @@ def build_tracker_registry(
         ranking=ranking,
         priority_by_media_type=tracker_config.priority_by_media_type or None,
         on_outcome=on_outcome,
+        health=health,
     )
 
 
