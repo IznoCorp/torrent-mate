@@ -286,6 +286,9 @@ def rank_candidates(
 ) -> tuple[list[TrackerResult], list[tuple[TrackerResult, int]]]:
     """Run the hard-filter → dedup → rank tail of the grab chain (DESIGN §15).
 
+    The dedup keeps, of each release, a copy ``rank()`` would keep
+    (``min_seeders``, ``exclude_hashes``) over any it would drop.
+
     Shared by :meth:`GrabOrchestrator.grab` (the real acquisition path) and the
     ``grab --dry-run`` preview so both consume the SAME ranked result — F4: a
     preview that ranks differently from the run is a lie (a lying preview once
@@ -318,11 +321,12 @@ def rank_candidates(
             ``_search_chain`` from the wanted item's ``.kind`` field.
         tracker_ratio_state_of: Resolves a tracker's name to its ratio standing
             (:class:`personalscraper.acquire.standing.RatioStanding`), or ``None``
-            for no standing. When set, every deduped candidate carries its
-            tracker's standing in ``tracker_ratio_state`` when ``rank()`` runs, so
-            a criterion naming that field scores it. Ignored (not even called)
-            when no criterion of ``ranking`` names the field. ``None`` (default)
-            leaves the field ``None`` and ``rank()`` byte-identical to before K3 P10.
+            for no standing. When set, every hard-filter survivor carries its
+            tracker's standing in ``tracker_ratio_state`` before ``dedup()``, so
+            the dedup keeps a copy off an ``under_floor`` tracker and a
+            criterion naming that field scores it. Ignored (not even called) when no
+            criterion of ``ranking`` names the field. ``None`` (default) leaves the
+            field ``None``, and the dedup and ``rank()`` ignore the standing.
 
     Returns:
         ``(representatives, ranked)`` — the deduped post-hard-filter survivors
@@ -330,11 +334,18 @@ def rank_candidates(
         ``(result, score)`` list (highest score first).
     """
     survivors = apply_hard_filters(results, profile, media_ref)
-    representatives = dedup(survivors)
     # Read the standings only when a criterion scores them: with none configured (the shipped
     # template, every prod config) the store is not touched and the results are not copied.
+    # Before dedup: the copy it keeps of a release must already know its tracker's standing.
     if tracker_ratio_state_of is not None and any(c.field == "tracker_ratio_state" for c in ranking.criteria):
-        representatives = _with_ratio_standing(representatives, tracker_ratio_state_of)
+        survivors = _with_ratio_standing(survivors, tracker_ratio_state_of)
+
+    # The two drops of rank(): dedup must not keep a copy rank() then drops.
+    def eligible(result: TrackerResult) -> bool:
+        excluded = result.info_hash is not None and result.info_hash.lower() in exclude_hashes
+        return result.seeders >= ranking.min_seeders and not excluded
+
+    representatives = dedup(survivors, eligible=eligible)
     ranked = rank(representatives, ranking, exclude_hashes=exclude_hashes, media_kind=media_kind)
     return representatives, ranked
 
