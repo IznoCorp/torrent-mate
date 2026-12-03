@@ -23,16 +23,23 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.app.errors import AppNotFound
 from personalscraper.app.trackers.removal import DownloadNotFound, DownloadRemoval, Removal
+from personalscraper.conf import sandbox_guard
 from personalscraper.conf.models.acquire import AcquireConfig
-from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
+from personalscraper.conf.models.api_config import (
+    TorrentScope,
+    TrackerConfig,
+    TrackerEconomyConfig,
+    TrackerProviderConfig,
+)
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
+from personalscraper.conf.models.paths import PathConfig
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.tags import SEED_PURE
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.destructive_journal import list_recent
-from tests.fixtures.torrent_scope import SCOPED_TORRENT_CONFIG
+from tests.fixtures.torrent_scope import SCOPED_TORRENT_CONFIG, UNSCOPED_TORRENT_CONFIG
 from tests.fixtures.torrent_scope import torrent as scoped_torrent
 
 _NOW = 1_800_000_000
@@ -735,3 +742,383 @@ def test_files_another_instance_holds_stay_and_its_entry_with_them(
     assert result.removed == (_HASH_A,)
     assert result.files_kept == (_HASH_A,)
     assert journal() == []
+
+
+# -- Correction round 1 of torrent-mate#1042 ------------------------------------------------------------------
+
+
+class ListingClient(FakeClient):
+    """A fake client that also lists each entry's files, as qBittorrent's ``torrents/files`` does."""
+
+    def __init__(self, items: list[TorrentItem], files: dict[str, list[str]]) -> None:
+        """Hold the entries and their files.
+
+        Args:
+            items: The torrents the client holds.
+            files: Each hash's files, relative to its save path.
+        """
+        super().__init__(items)
+        self.files = files
+
+    def list_files(self, info_hash: str) -> list[tuple[str, int]]:
+        """Return the entry's files, each one byte."""
+        return [(name, 1) for name in self.files[info_hash]]
+
+
+class FailingClient(FakeClient):
+    """A fake client whose ``delete`` of one hash fails as an unreachable client does."""
+
+    def __init__(self, items: list[TorrentItem], failing: str) -> None:
+        """Hold the entries and the hash whose delete fails.
+
+        Args:
+            items: The torrents the client holds.
+            failing: The hash whose delete raises.
+        """
+        super().__init__(items)
+        self.failing = failing
+
+    def delete(self, hash: str, *, delete_files: bool = False) -> None:
+        """Fail on the failing hash, else record the call."""
+        if hash == self.failing:
+            raise ConnectionError("the client stopped answering")
+        super().delete(hash, delete_files=delete_files)
+
+
+@pytest.mark.parametrize(
+    "foreign",
+    [
+        _DOWNLOADS / "Release.2026.1080p" / "E01.mkv",
+        _DOWNLOADS,
+        Path(str(_DOWNLOADS / "Release.2026.1080p").lower()),
+    ],
+    ids=["nested-inside", "parent", "letter-case"],
+)
+def test_files_another_instance_holds_under_any_spelling_or_nesting_stay(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+    foreign: Path,
+) -> None:
+    """Review 1042 r1 finding 1: another instance's entry inside, above or case-equal to our files keeps them."""
+    shared = _DOWNLOADS / "Release.2026.1080p"
+    client = FakeClient(
+        [
+            replace(scoped_torrent(_HASH_A, "tm-preprod"), content_path=shared),
+            replace(scoped_torrent(_HASH_B, None), content_path=foreign),
+        ]
+    )
+    bus, _ = events
+
+    result = _scoped_removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
+
+    assert client.deletes == [(_HASH_A, False)]
+    assert result.files_kept == (_HASH_A,)
+    assert result.files_kept_because == ("shared",)
+    assert journal() == []
+
+
+def test_unrelated_rootless_torrents_of_one_save_folder_are_no_siblings(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """Review 1042 r1 finding 2: a rootless entry's content path is its save folder; B shares it, not A's files."""
+    folder = _DOWNLOADS / "Packs"
+    client = FakeClient(
+        [
+            _item(_HASH_A, folder, tags=["c411"], save_path=str(folder)),
+            _item(_HASH_B, folder, tags=["tr4ker"], save_path=str(folder)),
+        ]
+    )
+    obligation_b = _obligation(store, _HASH_B, "tr4ker")
+    bus, _ = events
+
+    result = _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
+
+    assert result.removed == (_HASH_A,)
+    assert [item.hash for item in client.items] == [_HASH_B]
+    assert _released(store, obligation_b) == (None, None, None)
+    # The fake lists no files: nothing proves A's files are not B's, so they stay.
+    assert client.deletes == [(_HASH_A, False)]
+    assert result.files_kept_because == ("shared",)
+
+
+@pytest.mark.parametrize(
+    ("files_b", "deleted"), [(["b1.mkv"], True), (["a1.mkv", "b1.mkv"], False)], ids=["disjoint", "overlapping"]
+)
+def test_a_rootless_entry_keeps_its_files_only_when_another_lists_one_of_them(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+    files_b: list[str],
+    deleted: bool,
+) -> None:
+    """Review 1042 r1 finding 2: the file lists decide, when the client serves them."""
+    folder = _DOWNLOADS / "Packs"
+    client = ListingClient(
+        [_item(_HASH_A, folder, save_path=str(folder)), _item(_HASH_B, folder, save_path=str(folder))],
+        files={_HASH_A: ["a1.mkv", "a2.mkv"], _HASH_B: files_b},
+    )
+    bus, _ = events
+
+    result = _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
+
+    assert client.deletes == [(_HASH_A, deleted)]
+    assert result.files_kept == (() if deleted else (_HASH_A,))
+
+
+@pytest.mark.parametrize("ended", ["satisfied", "breached"])
+def test_an_obligation_already_met_or_broken_is_released_but_not_named(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+    ended: str,
+) -> None:
+    """Review 1042 r1 finding 6: ``releasedOn`` names only an obligation still running."""
+    obligation_id = _obligation(store, _HASH_A, "c411")
+    if ended == "satisfied":
+        store.seed.mark_satisfied(obligation_id, _NOW - 10)
+    else:
+        store.seed.mark_breached(obligation_id, _NOW - 10)
+    client = FakeClient([_item(_HASH_A, _DOWNLOADS / "Release", tags=["c411"])])
+    bus, _ = events
+
+    result = _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert result.released_on == ()
+    assert _released(store, obligation_id)[1] == "removedHere"
+
+
+def test_a_failing_release_still_announces_the_removal(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 1042 r1 finding 7: the entry has left; a store fault after it neither hides it nor fails the answer."""
+    client = FakeClient([_item(_HASH_A, _DOWNLOADS / "Release", tags=["c411"])])
+    bus, seen = events
+
+    def broken() -> list[SeedObligation]:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store.seed, "list_unreleased", broken)
+
+    result = _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
+
+    assert result.removed == (_HASH_A,)
+    assert [(e.info_hash, e.by) for e in seen if isinstance(e, TorrentRemoved)] == [(_HASH_A, "removedHere")]
+
+
+def test_a_client_failure_after_a_sibling_left_answers_what_left(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """Review 1042 r1 finding 7: the sibling that left is answered, the asked entry absent from ``removed``."""
+    shared = _DOWNLOADS / "Release.2026.1080p"
+    _obligation(store, _HASH_B, "tr4ker")
+    client = FailingClient([_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=["tr4ker"])], _HASH_A)
+    bus, seen = events
+
+    result = _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
+
+    assert result.removed == (_HASH_B,)
+    assert result.released_on == ("tr4ker",)
+    assert [e.info_hash for e in seen if isinstance(e, TorrentRemoved)] == [_HASH_B]
+
+
+def test_a_client_failure_before_anything_left_is_raised(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """Review 1042 r1 finding 7: nothing left, so the client's failure is the answer."""
+    client = FailingClient([_item(_HASH_A, _DOWNLOADS / "Release")], _HASH_A)
+    bus, _ = events
+
+    with pytest.raises(ConnectionError):
+        _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
+
+
+def _sandbox_removal(
+    client: FakeClient, store: ConcreteAcquireStore, bus: EventBus, tmp_path: Path, downloads: Path
+) -> DownloadRemoval:
+    """Build the service of preprod, scoped to ``tm-preprod`` with *downloads* as its download root.
+
+    Args:
+        client: The fake shared client.
+        store: The acquire store.
+        bus: The event bus.
+        tmp_path: The test's scratch directory: its ``preprod`` folder is the library disk.
+        downloads: The scope's download root.
+
+    Returns:
+        The service, its clock fixed.
+    """
+    torrent = SCOPED_TORRENT_CONFIG.model_copy(
+        update={
+            "clients": {
+                "qbit": SCOPED_TORRENT_CONFIG.clients["qbit"].model_copy(
+                    update={"scope": replace_scope_root(downloads)}
+                )
+            }
+        }
+    )
+    config = _config([tmp_path / "preprod" / "disk"]).model_copy(
+        update={"torrent": torrent, "paths": _paths(tmp_path / "preprod" / "staging")}
+    )
+    return DownloadRemoval(config, client, store, bus, library_db=tmp_path / "library.db", clock=lambda: _NOW)
+
+
+def replace_scope_root(downloads: Path) -> TorrentScope:
+    """Return the shared scope with *downloads* as its download root.
+
+    Args:
+        downloads: The download root.
+
+    Returns:
+        The scope.
+    """
+    return SCOPED_TORRENT_CONFIG.clients["qbit"].scope.model_copy(update={"download_root": downloads})  # type: ignore[union-attr]
+
+
+def _paths(staging: Path) -> PathConfig:
+    """Return a paths section whose staging folder is *staging*.
+
+    Args:
+        staging: The staging folder.
+
+    Returns:
+        The section.
+    """
+    return PathConfig.model_construct(staging_dir=staging)
+
+
+@pytest.mark.parametrize("inside", [True, False], ids=["under-its-root", "outside-its-roots"])
+def test_a_sandbox_deletes_only_files_under_its_own_marked_roots(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    inside: bool,
+) -> None:
+    """Review 1042 r1 finding 8: in preprod, files outside its marked roots stay, and the answer says why."""
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+    monkeypatch.setattr(sandbox_guard, "is_mounted", lambda path: True)
+    downloads = tmp_path / "preprod" / "downloads"
+    downloads.mkdir(parents=True)
+    (downloads / ".tm-preprod-root").touch()
+    content = (downloads if inside else tmp_path / "prod" / "downloads") / "Release.2026.1080p"
+    content.mkdir(parents=True)
+    client = FakeClient([replace(scoped_torrent(_HASH_A, "tm-preprod"), content_path=content)])
+    bus, _ = events
+
+    result = _sandbox_removal(client, store, bus, tmp_path, downloads).remove(_HASH_A, True, "account:1")
+
+    assert client.deletes == [(_HASH_A, inside)]
+    assert result.files_kept_because == (() if inside else ("outsideSandbox",))
+
+
+def _unscoped_removal(
+    client: FakeClient, store: ConcreteAcquireStore, bus: EventBus, tmp_path: Path
+) -> DownloadRemoval:
+    """Build the service of prod, unscoped, sharing the client with the ``tm-preprod`` sandbox.
+
+    Args:
+        client: The fake shared client.
+        store: The acquire store.
+        bus: The event bus.
+        tmp_path: A scratch directory standing for the library index's folder.
+
+    Returns:
+        The service, its clock fixed.
+    """
+    entry = UNSCOPED_TORRENT_CONFIG.clients["qbit"].model_copy(update={"sandbox_categories": ("tm-preprod",)})
+    torrent = UNSCOPED_TORRENT_CONFIG.model_copy(update={"clients": {"qbit": entry}})
+    config = _config().model_copy(update={"torrent": torrent})
+    return DownloadRemoval(config, client, store, bus, library_db=tmp_path / "library.db", clock=lambda: _NOW)
+
+
+def test_prod_does_not_find_a_sandbox_entry(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """Review 1042 r1 finding 10: an unscoped instance leaves a sandbox's entry alone — 404, nothing deleted."""
+    client = FakeClient([replace(scoped_torrent(_HASH_A, "tm-preprod"), content_path=_DOWNLOADS / "Release")])
+    bus, _ = events
+
+    with pytest.raises(DownloadNotFound):
+        _unscoped_removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
+
+    assert client.deletes == []
+
+
+def test_prod_keeps_the_files_a_sandbox_entry_also_holds(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """Review 1042 r1 finding 10: prod's entry leaves; the sandbox's entry on the same files keeps them."""
+    shared = _DOWNLOADS / "Release.2026.1080p"
+    client = FakeClient(
+        [
+            replace(scoped_torrent(_HASH_A, None), content_path=shared),
+            replace(scoped_torrent(_HASH_B, "tm-preprod"), content_path=shared),
+        ]
+    )
+    bus, _ = events
+
+    result = _unscoped_removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
+
+    assert client.deletes == [(_HASH_A, False)]
+    assert result.files_kept == (_HASH_A,)
+
+
+def test_every_reason_files_were_kept_for_is_said(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """Review 1042 r1 finding 3: library files another instance also holds are kept for both reasons, each once."""
+    filed = _LIBRARY / "Movies" / "Film (2026)"
+    client = FakeClient(
+        [
+            replace(scoped_torrent(_HASH_A, "tm-preprod"), content_path=filed),
+            replace(scoped_torrent(_HASH_B, None), content_path=filed),
+        ]
+    )
+    bus, _ = events
+
+    result = _scoped_removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
+
+    assert client.deletes == [(_HASH_A, False)]
+    assert result.files_kept_because == ("library", "shared")
+
+
+def test_nothing_kept_says_no_reason(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """Review 1042 r1 finding 3: files that went, or deletion not asked, carry no reason."""
+    client = FakeClient([_item(_HASH_A, _DOWNLOADS / "Release"), _item(_HASH_B, _LIBRARY / "Film")])
+    bus, _ = events
+    removal = _removal(client, store, bus, tmp_path)
+
+    assert removal.remove(_HASH_A, True, "account:1").files_kept_because == ()
+    assert removal.remove(_HASH_B, False, "account:1").files_kept_because == ()

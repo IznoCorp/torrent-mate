@@ -1,27 +1,32 @@
 """« Retirer de qBittorrent »: remove a client entry and its siblings (K5 DESIGN § 2.6, E6).
 
 The operator's own gesture on a torrent's entry. A cross-seed is the same files under another entry, so
-the entries sharing the asked entry's ``content_path`` leave together. No file under a configured
-library disk is ever deleted (O-14 A): such an entry leaves with its files kept, and the answer says so.
-In a shared client only this instance's entries are removed; files another instance's entry also
-holds stay.
-Each running seed obligation of the entries that left is released ``removedHere`` at the gesture, never
-breached.
+the entries sharing the asked entry's ``content_path`` leave together; a multi-file torrent with no root
+folder has its save folder for content path, which unrelated torrents share, so it leaves alone. The
+files stay, and the answer says why, when they sit under a configured library disk (O-14 A), when an
+entry that stays in the client (of this instance or another) holds any of them, or, in a sandbox, when
+they are outside its own marked roots. In a shared client only this instance's entries are removed.
+Each obligation of the entries that left is released ``removedHere`` at the gesture, never breached; the
+answer names the trackers whose obligation was still running.
 """
 
 from __future__ import annotations
 
+import os
 import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved
+from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.app.trackers.entries import own_entries
 from personalscraper.app.trackers.entry_tracker import EntryTracker
+from personalscraper.conf.environment import EnvironmentSettingError, current_environment, is_sandboxed
+from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox, sandbox_roots
 from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
 from personalscraper.logger import get_logger
 
@@ -40,6 +45,16 @@ log = get_logger("app.trackers.removal")
 
 #: The reason the released obligations and the emitted events carry.
 _REMOVED_HERE: Final = "removedHere"
+
+#: Why files were kept although deletion was asked: under a library disk (O-14 A), held by an entry that
+#: stays in the client, or outside a sandbox's own marked roots.
+type KeptBecause = Literal["library", "shared", "outsideSandbox"]
+
+#: The order the reasons are said in.
+_REASONS: Final[tuple[KeptBecause, ...]] = ("library", "shared", "outsideSandbox")
+
+#: A footprint no location bounds: it overlaps every other.
+_ANYWHERE: Final = ("/",)
 
 
 class DownloadNotFound(AppNotFound):
@@ -63,14 +78,16 @@ class Removal:
     Attributes:
         removed: The hashes of the entries that left the client, the asked entry's and its siblings'.
         released_on: The trackers whose running obligation the removal released, each once.
-        files_kept: The hashes of the entries whose files were NOT deleted although deletion was asked,
-            because they sit under a library disk (O-14 A), or another instance's entry holds them too.
+        files_kept: The hashes of the entries whose files were NOT deleted although deletion was asked.
             Empty when deletion was not asked.
+        files_kept_because: Every reason the files were kept, each once, in :data:`_REASONS`' order;
+            empty exactly when ``files_kept`` is.
     """
 
     removed: tuple[str, ...]
     released_on: tuple[str, ...]
     files_kept: tuple[str, ...]
+    files_kept_because: tuple[KeptBecause, ...] = ()
 
 
 def _folded(path: Path) -> str:
@@ -120,6 +137,35 @@ def _overlaps(path: Path, root: str) -> bool:
     return _is_inside(folded, root) or _is_inside(root, folded)
 
 
+def _overlap(one: Sequence[str], other: Sequence[str]) -> bool:
+    """Say whether two footprints share a path: one of either is the other's, inside it, or above it.
+
+    Args:
+        one: Folded paths.
+        other: Folded paths.
+
+    Returns:
+        ``True`` when deleting the one could touch the other.
+    """
+    return any(_is_inside(a, b) or _is_inside(b, a) for a in one for b in other)
+
+
+def _is_rootless(item: TorrentItem) -> bool:
+    """Say whether a torrent's content path is its save folder (a multi-file torrent with no root folder).
+
+    Args:
+        item: A client entry.
+
+    Returns:
+        ``True`` when the content path, folded, is the save path.
+    """
+    return (
+        item.content_path is not None
+        and bool(item.save_path)
+        and _folded(item.content_path) == _folded(Path(item.save_path))
+    )
+
+
 class DownloadRemoval:
     """Removes a client entry and its siblings, keeping every file under a library disk.
 
@@ -161,6 +207,7 @@ class DownloadRemoval:
         self._event_bus = event_bus
         self._library_db = library_db
         self._clock = clock
+        self._config = config
         self._torrent = config.torrent
         self._library_roots = tuple(_folded(disk.path) for disk in config.disks)
         # A guard with no disk to compare to, or with a disk that is no absolute path (it would resolve
@@ -175,11 +222,12 @@ class DownloadRemoval:
     def remove(self, info_hash: str, delete_files: bool, actor: str) -> Removal:
         """Remove the entry and its siblings from the client.
 
-        Steps (DESIGN § 2.6): the siblings are every entry of this instance with the same
-        ``content_path``; the entries under a library disk, or sharing their files with another instance,
-        keep their files; the client deletes each sibling, the shared files once and
-        with the asked entry, last; the files that went are journaled; each running obligation of an entry
-        that left is released ``removedHere``; ``TorrentRemoved`` is emitted for each entry.
+        Steps (DESIGN § 2.6): the siblings are every entry of this instance with the same rooted
+        ``content_path``; the files stay for each reason of :meth:`_kept_because`; the client deletes each
+        sibling, the shared files once and with the asked entry, last; the files that went are journaled;
+        each obligation of an entry that left is released ``removedHere``; ``TorrentRemoved`` is emitted for
+        each entry. A client failure once a sibling has left ends the loop: the answer names what left, the
+        asked entry absent from ``removed``.
 
         Args:
             info_hash: The asked entry's hash, in any letter case.
@@ -191,6 +239,7 @@ class DownloadRemoval:
 
         Raises:
             DownloadNotFound: When the client holds no entry of this instance with that hash.
+            ApiError: Or another of ``TORRENT_LISTING_ERRORS``, when the client fails before any entry left.
         """
         wanted = info_hash.lower()
         listed = self._client.get_by_hashes(self._client.get_all_hashes())
@@ -199,31 +248,43 @@ class DownloadRemoval:
         if asked is None:
             raise DownloadNotFound(wanted)
 
-        siblings = [
-            item
-            for hash_, item in entries.items()
-            if hash_ != wanted and asked.content_path is not None and item.content_path == asked.content_path
-        ]
+        # A rootless entry's content path is its save folder, which unrelated torrents share: it has no
+        # sibling by path. Neither is a rootless entry anyone else's sibling.
+        siblings = (
+            []
+            if asked.content_path is None or _is_rootless(asked)
+            else [
+                item
+                for hash_, item in entries.items()
+                if hash_ != wanted and item.content_path == asked.content_path and not _is_rootless(item)
+            ]
+        )
         # The asked entry goes last: it carries the shared files, so a failure before it leaves every
         # entry still pointing at files that exist.
         ordered = [*siblings, asked]
 
-        # Decided once for the shared path: the siblings are the same files, so if the files of ANY of
-        # them are the library's, none of them deletes them, and the answer says so for all. The same
-        # when an entry of another instance holds that path: it stays in the client, its files with it.
-        shared_outside = asked.content_path is not None and any(
-            item.content_path == asked.content_path and item.hash.lower() not in entries for item in listed
-        )
-        keep_files = delete_files and (shared_outside or any(self._under_library(item) for item in ordered))
-        files_kept = [item.hash.lower() for item in ordered] if keep_files else []
+        # Decided once for the shared files: the siblings are the same files, so whatever keeps them for
+        # one keeps them for all, and the answer says so for all.
+        because = self._kept_because(asked, ordered, listed) if delete_files else ()
+        files_kept = [item.hash.lower() for item in ordered] if because else []
         # The last entry (the asked one) carries the files, once.
-        carrier = ordered[-1] if delete_files and not keep_files else None
+        carrier = ordered[-1] if delete_files and not because else None
 
         removed: list[str] = []
         released_on: list[str] = []
         for item in ordered:
             item_hash = item.hash.lower()
-            self._client.delete(item.hash, delete_files=item is carrier)
+            try:
+                self._client.delete(item.hash, delete_files=item is carrier)
+            except TORRENT_LISTING_ERRORS as exc:
+                if not removed:
+                    raise
+                # Siblings have left: the answer names them, the asked entry absent from it, rather than a
+                # refusal that hides what was done. The type only: a connection error's text carries the URL.
+                log.error(
+                    "app.trackers.removal.partial", info_hash=wanted, removed=len(removed), error=type(exc).__name__
+                )
+                break
             removed.append(item_hash)
             if item is carrier:
                 record_destruction(
@@ -241,18 +302,119 @@ class DownloadRemoval:
                 TorrentRemoved(info_hash=item_hash, tracker=self._entry_tracker.of(item), by=_REMOVED_HERE)
             )
 
+        kept = [hash_ for hash_ in files_kept if hash_ in removed]
         log.info(
             "app.trackers.removal.removed",
             info_hash=wanted,
             removed=len(removed),
-            files_kept=len(files_kept),
+            files_kept=len(kept),
+            kept_because=list(because),
             released_on=sorted(set(released_on)),
         )
         return Removal(
             removed=tuple(removed),
             released_on=tuple(dict.fromkeys(released_on)),
-            files_kept=tuple(files_kept),
+            files_kept=tuple(kept),
+            files_kept_because=because if kept else (),
         )
+
+    def _kept_because(
+        self, asked: TorrentItem, ordered: Sequence[TorrentItem], listed: Sequence[TorrentItem]
+    ) -> tuple[KeptBecause, ...]:
+        """Name every reason the leaving entries' files must stay.
+
+        Args:
+            asked: The asked entry, whose files are the ones deletion would take.
+            ordered: Every entry leaving.
+            listed: Every entry the client holds, whoever's.
+
+        Returns:
+            The reasons, each once, in :data:`_REASONS`' order; empty when the files may go.
+        """
+        reasons: set[KeptBecause] = set()
+        if any(self._under_library(item) for item in ordered):
+            reasons.add("library")
+        leaving = {item.hash.lower() for item in ordered}
+        footprint = self._footprint(asked)
+        # The client lists a rootless entry's files only when its folder could touch ours: one call each.
+        if any(
+            _overlap(footprint, self._footprint(item, listing=False)) and _overlap(footprint, self._footprint(item))
+            for item in listed
+            if item.hash.lower() not in leaving
+        ):
+            reasons.add("shared")
+        if self._outside_sandbox(asked):
+            reasons.add("outsideSandbox")
+        return tuple(reason for reason in _REASONS if reason in reasons)
+
+    def _footprint(self, item: TorrentItem, *, listing: bool = True) -> tuple[str, ...]:
+        """Return the folded paths deleting *item*'s files would touch.
+
+        A rooted entry's content path; a rootless one's own files, listed by the client when it can, else
+        its whole save folder; an entry with no known location, everywhere. Unsure is wide: wider keeps.
+
+        Args:
+            item: A client entry.
+            listing: ``False`` takes a rootless entry's whole folder without asking the client its files.
+
+        Returns:
+            Folded paths.
+        """
+        if item.content_path is None:
+            return (_folded(Path(item.save_path)),) if item.save_path else _ANYWHERE
+        if not _is_rootless(item):
+            return (_folded(item.content_path),)
+        folder = Path(item.save_path)
+        names = self._files_of(item.hash) if listing else []
+        if not names:
+            return (_folded(folder),)
+        return tuple(_folded(folder / name) for name in names)
+
+    def _files_of(self, info_hash: str) -> list[str]:
+        """List an entry's files, relative to its save folder, when the client can say them.
+
+        Args:
+            info_hash: The entry's hash.
+
+        Returns:
+            The relative paths; empty when the client lists no files or does not answer.
+        """
+        list_files = getattr(self._client, "list_files", None)
+        if list_files is None:
+            return []
+        try:
+            return [name for name, _size in list_files(info_hash)]
+        except Exception as exc:  # noqa: BLE001 — fail-safe: an unlisted entry counts as its whole folder
+            log.warning("app.trackers.removal.files_unlisted", info_hash=info_hash, error=type(exc).__name__)
+            return []
+
+    def _outside_sandbox(self, item: TorrentItem) -> bool:
+        """Say whether, in a sandbox, *item*'s files are outside its own marked roots (a no-op in prod).
+
+        As the preprod purge's guard: under a marked, mounted root, and not a root itself. An unknown
+        environment or location fails closed.
+
+        Args:
+            item: The entry whose files deletion would take.
+
+        Returns:
+            ``True`` when the files must stay.
+        """
+        try:
+            env = current_environment()
+            if not is_sandboxed(env):
+                return False
+            location = item.content_path or (Path(item.save_path) if item.save_path else None)
+            if location is None:
+                raise SandboxGuardError("no location known")
+            assert_within_sandbox(self._config, location, env)
+            real = Path(os.path.realpath(location))
+            if any(real == Path(os.path.realpath(root)) for root in sandbox_roots(self._config)):
+                raise SandboxGuardError(f"{location} is a sandbox root itself")
+        except (EnvironmentSettingError, SandboxGuardError, OSError) as exc:
+            log.warning("app.trackers.removal.outside_sandbox", info_hash=item.hash, reason=str(exc))
+            return True
+        return False
 
     def _under_library(self, item: TorrentItem) -> bool:
         """Say whether deleting *item*'s files could touch a library disk.
@@ -288,14 +450,33 @@ class DownloadRemoval:
             log.warning("app.trackers.removal.gone_mark_failed", info_hash=info_hash, error=str(exc))
 
     def _release(self, info_hash: str) -> list[str]:
-        """Release the running obligations of one removed entry.
+        """Release the obligations of one removed entry, fail-soft.
+
+        The entry has left: a store fault is logged, and the sweep releases ``goneFromClient`` what this
+        could not.
 
         Args:
             info_hash: The removed entry's lower-case hash.
 
         Returns:
-            The tracker of each obligation this call released, each announced by ``SeedObligationReleased``
-            once stored; an obligation already released stays so and is not announced.
+            The tracker of each obligation this call released while it was still running (neither met nor
+            broken). Each one released is announced by ``SeedObligationReleased`` once stored; an
+            obligation already released stays so and is not announced.
+        """
+        try:
+            return self._release_unsafe(info_hash)
+        except Exception as exc:  # noqa: BLE001 — fail-soft: the removal is done; the sweep is the fallback
+            log.error("app.trackers.removal.release_failed", info_hash=info_hash, error=str(exc))
+            return []
+
+    def _release_unsafe(self, info_hash: str) -> list[str]:
+        """Release the obligations of one removed entry, letting a store fault through.
+
+        Args:
+            info_hash: The removed entry's lower-case hash.
+
+        Returns:
+            The trackers of the running obligations released.
         """
         now = int(self._clock())
         released: list[str] = []
@@ -303,7 +484,8 @@ class DownloadRemoval:
             if obligation.info_hash.lower() != info_hash or obligation.id is None:
                 continue
             if self._store.seed.release(obligation.id, now, _REMOVED_HERE):
-                released.append(obligation.source_tracker)
+                if obligation.satisfied_at is None and obligation.breached_at is None:
+                    released.append(obligation.source_tracker)
                 # After the write: the push says « released » only of an obligation that is.
                 self._event_bus.emit(
                     SeedObligationReleased(

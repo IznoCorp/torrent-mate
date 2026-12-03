@@ -2251,6 +2251,14 @@
         "title": "JourneyStageModel",
         "type": "object"
       },
+      "KeptBecause": {
+        "enum": [
+          "library",
+          "shared",
+          "outsideSandbox"
+        ],
+        "type": "string"
+      },
       "KeptReason": {
         "description": "Why a medium was kept (operator ruling R2): the first that holds, in this order.",
         "enum": [
@@ -4808,13 +4816,20 @@
       },
       "RemovedDownloadModel": {
         "additionalProperties": false,
-        "description": "What ``removeDownload`` did (K5-G2).\n\nAttributes:\n    removed: The hashes of the entries that left the client.\n    released_on: The trackers whose running obligation it closed.\n    files_kept: The hashes whose files stayed although deletion was asked.",
+        "description": "What ``removeDownload`` did (K5-G2).\n\nAttributes:\n    removed: The hashes of the entries that left the client.\n    released_on: The trackers whose running obligation it closed.\n    files_kept: The hashes whose files stayed although deletion was asked.\n    files_kept_because: Every reason they stayed, each once; empty exactly when ``files_kept`` is.",
         "properties": {
           "filesKept": {
             "items": {
               "type": "string"
             },
             "title": "Fileskept",
+            "type": "array"
+          },
+          "filesKeptBecause": {
+            "items": {
+              "$ref": "#/components/schemas/KeptBecause"
+            },
+            "title": "Fileskeptbecause",
             "type": "array"
           },
           "releasedOn": {
@@ -4835,7 +4850,8 @@
         "required": [
           "removed",
           "releasedOn",
-          "filesKept"
+          "filesKept",
+          "filesKeptBecause"
         ],
         "title": "RemovedDownloadModel",
         "type": "object"

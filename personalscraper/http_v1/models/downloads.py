@@ -17,7 +17,7 @@ from personalscraper.app.trackers.downloads import (
     DownloadState,
 )
 from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation
-from personalscraper.app.trackers.removal import Removal
+from personalscraper.app.trackers.removal import KeptBecause, Removal
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 
@@ -427,11 +427,13 @@ class RemovedDownloadModel(ContractModel):
         removed: The hashes of the entries that left the client.
         released_on: The trackers whose running obligation it closed.
         files_kept: The hashes whose files stayed although deletion was asked.
+        files_kept_because: Every reason they stayed, each once; empty exactly when ``files_kept`` is.
     """
 
     removed: list[str]
     released_on: list[str]
     files_kept: list[str]
+    files_kept_because: list[KeptBecause]
 
     @classmethod
     def from_removal(cls, removal: Removal) -> RemovedDownloadModel:
@@ -447,4 +449,5 @@ class RemovedDownloadModel(ContractModel):
             removed=list(removal.removed),
             released_on=list(removal.released_on),
             files_kept=list(removal.files_kept),
+            files_kept_because=list(removal.files_kept_because),
         )

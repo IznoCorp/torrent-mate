@@ -11,19 +11,38 @@ holding fixed entries and recording every delete. No tracker, client or provider
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+import personalscraper.indexer.migrations as _library_migrations
 from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.events import TorrentRemoved
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app import torrent_session
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
+from personalscraper.app.composition import build_app_services
+from personalscraper.app.services import AppServices
+from personalscraper.app.trackers.downloads import (
+    CrossSeedQuota,
+    Download,
+    DownloadDeferral,
+    Downloads,
+    DownloadState,
+)
+from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation
+from personalscraper.app.trackers.service import DownloadService
 from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
+from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.core.identity import MediaRef
 from personalscraper.core.tags import SEED_PURE
+from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.destructive_journal import list_recent
 from tests.unit.app.trackers.read_fixtures import (
     FLOOR_S,
     HASH_A,
@@ -62,6 +81,44 @@ class DeletingClient(FakeClient):
         """
         self.deletes.append((hash, delete_files))
         self.items = [item for item in self.items if item.hash != hash]
+
+
+@pytest.fixture
+def bus() -> EventBus:
+    """The process's bus the services below are built with.
+
+    Returns:
+        The bus.
+    """
+    return EventBus()
+
+
+@pytest.fixture
+def make_v1_services(test_config: Config, bus: EventBus) -> Iterator[Callable[[], AppServices]]:
+    """The services factory of ``conftest``, built on :func:`bus` so a test can listen to the process's bus.
+
+    Args:
+        test_config: The configuration.
+        bus: The process's bus.
+
+    Yields:
+        A callable returning ``build_app_services``'s services.
+    """
+    built: list[AppServices] = []
+
+    def _make() -> AppServices:
+        """Build the services.
+
+        Returns:
+            The services, inert until first use.
+        """
+        services = build_app_services(test_config, Settings(_env_file=None), event_bus=bus)  # type: ignore[call-arg]
+        built.append(services)
+        return services
+
+    yield _make
+    for services in built:
+        services.close()
 
 
 @pytest.fixture
@@ -363,7 +420,12 @@ class TestRemoveDownload:
         response = _remove(v1_client(rights=CONTROL), HASH_A, True)
 
         assert response.status_code == 200, response.text
-        assert response.json() == {"removed": [HASH_A], "releasedOn": [], "filesKept": [HASH_A]}
+        assert response.json() == {
+            "removed": [HASH_A],
+            "releasedOn": [],
+            "filesKept": [HASH_A],
+            "filesKeptBecause": ["library"],
+        }
         assert client.deletes == [(HASH_A, False)]
 
     def test_a_replay_with_the_same_key_answers_the_same_and_removes_nothing_again(
@@ -430,3 +492,172 @@ class TestRemoveDownload:
 
         assert (response.status_code, response.json()["code"]) == (400, "request.invalid")
         assert client_holds.deletes == []
+
+    def test_delete_files_false_never_asks_the_client_to_delete_a_file(
+        self, v1_client: Callable[..., TestClient], client_holds: DeletingClient
+    ) -> None:
+        """Review 1042 r1 finding 9: ``deleteFiles: false`` reaches the client as no file deleted, sibling included."""
+        response = _remove(v1_client(rights=CONTROL), HASH_A, False)
+
+        assert response.status_code == 200, response.text
+        assert sorted(client_holds.deletes) == [(HASH_A, False), (HASH_B, False)]
+        assert response.json()["filesKept"] == []
+        assert response.json()["filesKeptBecause"] == []
+
+    def test_a_removal_reaches_the_process_bus_and_the_destructive_journal_with_its_actor(
+        self,
+        v1_client: Callable[..., TestClient],
+        bus: EventBus,
+        test_config: Config,
+        client_holds: DeletingClient,
+        content: Path,
+    ) -> None:
+        """Review 1042 r1 finding 11: the app's own bus carries ``TorrentRemoved``; the journal names the account."""
+        library_db = test_config.indexer.db_path
+        assert library_db is not None
+        library_db.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(library_db))
+        apply_migrations(conn, Path(_library_migrations.__file__).parent)
+        conn.close()
+        seen: list[Event] = []
+        bus.subscribe(TorrentRemoved, seen.append)
+        client = v1_client(rights=CONTROL)
+        account = client.get("/auth/me").json()["id"]
+
+        response = _remove(client, HASH_A, True)
+
+        assert response.status_code == 200, response.text
+        assert sorted(e.info_hash for e in seen if isinstance(e, TorrentRemoved)) == [HASH_A, HASH_B]
+        assert [(row["op"], row["path"], row["actor"]) for row in list_recent(library_db)] == [
+            ("delete", str(content), f"web:{account}")
+        ]
+
+
+class TestServedWhole:
+    """Review 1042 r1 finding 12: every optional field of an entry and an obligation, held, is served."""
+
+    def test_an_entry_with_every_field_held_is_served_whole(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No held value is dropped on the way to the body."""
+        download = Download(
+            info_hash=HASH_A,
+            name="Show.S01E02.1080p",
+            title="Show",
+            kind="episode",
+            season=1,
+            episode=2,
+            state=DownloadState.SEEDING,
+            progress=1.0,
+            size_bytes=1_000,
+            eta_seconds=60,
+            error_reason="tracker said no",
+            ids=MediaRef(tvdb_id=81189, tmdb_id=1396, imdb_id="tt0903747"),
+            tracker="c411",
+            provenance="crossSeed",
+            ratio=0.5,
+            deadline=NOW + 3_600,
+            deferral=DownloadDeferral(reason="ratio_below_threshold", tracker="c411", minimum_ratio=0.8),
+            added_at=NOW - 60.0,
+            swarm_seeds=5,
+            swarm_leechers=6,
+            downloaded_bytes=20,
+            uploaded_bytes=10,
+            download_rate=40,
+            upload_rate=30,
+            poster="https://image.test/poster.jpg",
+            folder="Show (2008)",
+        )
+        held = Downloads(
+            client_available=True,
+            downloads=(download,),
+            cross_seed_quota=CrossSeedQuota(used=1, per_day=2, delay_seconds=3),
+        )
+        monkeypatch.setattr(DownloadService, "read", lambda self, actor: held)
+
+        response = v1_client(rights=VIEW).get("/acquisition/downloads")
+
+        assert response.status_code == 200, response.text
+        [served] = response.json()["downloads"]
+        assert served == {
+            "infoHash": HASH_A,
+            "name": "Show.S01E02.1080p",
+            "title": "Show",
+            "kind": "episode",
+            "season": 1,
+            "episode": 2,
+            "state": "seeding",
+            "progress": 1.0,
+            "sizeBytes": 1_000,
+            "etaSeconds": 60,
+            "errorReason": "tracker said no",
+            "ids": {"tvdb": 81189, "tmdb": 1396, "imdb": "tt0903747"},
+            "tracker": "c411",
+            "provenance": "crossSeed",
+            "ratio": 0.5,
+            "deadline": NOW + 3_600,
+            "deferral": {"reason": "ratio_below_threshold", "tracker": "c411", "minimumRatio": 0.8},
+            "addedAt": NOW - 60.0,
+            "swarmSeeds": 5,
+            "swarmLeechers": 6,
+            "downloadedBytes": 20,
+            "uploadedBytes": 10,
+            "downloadRate": 40,
+            "uploadRate": 30,
+            "poster": "https://image.test/poster.jpg",
+            "folder": "Show (2008)",
+            "crossSeed": None,
+        }
+        assert response.json()["crossSeedQuota"] == {"used": 1, "perDay": 2, "delaySeconds": 3}
+
+    def test_an_obligation_with_every_field_held_is_served_whole(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No held value is dropped on the way to the body."""
+        obligation = Obligation(
+            info_hash=HASH_B,
+            source_tracker="v3x",
+            title="Show",
+            dispatched_path="/library/Show (2008)",
+            minimum_ratio=1.0,
+            required_ratio=1.1,
+            minimum_seed_time_seconds=FLOOR_S,
+            observed_ratio=1.3,
+            accumulated_seed_time_s=FLOOR_S + 5,
+            hit_and_run_count=2,
+            added_at=NOW - 1_000,
+            satisfied_at=NOW - 500,
+            satisfied_by="ratio",
+            breached_at=NOW - 400,
+            released_at=NOW - 300,
+            released_by="removedHere",
+            cross_seed_of=CrossSeedOrigin(info_hash=HASH_A, title="Show", media=MediaRef(tvdb_id=81189)),
+        )
+        monkeypatch.setattr(DownloadService, "read_obligations", lambda self, actor: (obligation,))
+
+        response = v1_client(rights=VIEW).get("/acquisition/obligations")
+
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "items": [
+                {
+                    "infoHash": HASH_B,
+                    "sourceTracker": "v3x",
+                    "title": "Show",
+                    "dispatchedPath": "/library/Show (2008)",
+                    "minimumRatio": 1.0,
+                    "requiredRatio": 1.1,
+                    "minimumSeedTimeSeconds": FLOOR_S,
+                    "observedRatio": 1.3,
+                    "accumulatedSeedTimeSeconds": FLOOR_S + 5,
+                    "hitAndRunCount": 2,
+                    "addedAt": NOW - 1_000,
+                    "satisfiedAt": NOW - 500,
+                    "satisfiedBy": "ratio",
+                    "breachedAt": NOW - 400,
+                    "releasedAt": NOW - 300,
+                    "releasedBy": "removedHere",
+                    "crossSeedOf": {"infoHash": HASH_A, "title": "Show", "media": {"tvdb": 81189}},
+                }
+            ]
+        }

@@ -1528,7 +1528,7 @@ export interface paths {
         post?: never;
         /**
          * Remove one entry from the download client, its files deleted or kept
-         * @description « Retirer de qBittorrent » (organisation ruling 18; round 10 Q3 = B): the operator's own gesture on a torrent's entry, replacing any release of an obligation. `deleteFiles` is checked by default in the confirmation. A running obligation the entry owed is CLOSED — its `releasedAt` set, never left reading in breach (round 10 M4). The answer says what the gesture did beyond « removed » (K5-G2): which trackers held a running obligation it closed, and which entries left with their files kept — files under a configured library disk are never deleted (O-14).
+         * @description « Retirer de qBittorrent » (organisation ruling 18; round 10 Q3 = B): the operator's own gesture on a torrent's entry, replacing any release of an obligation. `deleteFiles` is checked by default in the confirmation. A running obligation the entry owed is CLOSED — its `releasedAt` set, never left reading in breach (round 10 M4). The answer says what the gesture did beyond « removed » (K5-G2): which trackers held a running obligation it closed, and which entries left with their files kept and why — files under a configured library disk are never deleted (O-14).
          */
         delete: operations["removeDownload"];
         options?: never;
@@ -6580,12 +6580,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** @description the hashes of the entries that left the client — the asked entry and every sibling sharing its files */
+                        /** @description the hashes of the entries that left the client — the asked entry and every sibling sharing its files. A client that fails once a sibling has left ends the removal there: the siblings that left are named, the asked entry absent from the list */
                         removed: string[];
-                        /** @description the trackers that held a running obligation the removal closed, each once, in the order of `removed`; empty when none was owed (K5-G2) */
+                        /** @description the trackers that held a running obligation (neither met nor broken) the removal closed, each once, in the order of `removed`; empty when none was owed (K5-G2) */
                         releasedOn: string[];
                         /** @description the hashes, among `removed`, whose files stayed on the disk although `deleteFiles` asked for them to go — files under a configured library disk are never deleted (O-14). Empty when `deleteFiles` is false or nothing was protected (K5-G2) */
                         filesKept: string[];
+                        /** @description every reason the files in `filesKept` stayed, each once: `library`, they sit under a configured library disk (O-14 A, « Fichiers conservés : ils sont dans la bibliothèque »); `shared`, an entry that stays in the client, of this instance or another, holds some of them; `outsideSandbox`, a sandbox instance found them outside its own marked roots. Empty exactly when `filesKept` is */
+                        filesKeptBecause: ("library" | "shared" | "outsideSandbox")[];
                     };
                 };
             };
