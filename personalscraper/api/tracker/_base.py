@@ -149,6 +149,7 @@ class TrackerAccountStats:
         observed_at: When the tracker answered (epoch seconds, ``time.time()``).
         infinite: ``True`` when the tracker published an infinite ratio (draupnirr's ``null``):
             ``ratio`` is then ``None``, and it is not an unknown one.
+        hnr_count: The account's hit-and-run count, when published.
     """
 
     provider: str
@@ -158,6 +159,7 @@ class TrackerAccountStats:
     bonus: float | None
     observed_at: float
     infinite: bool = False
+    hnr_count: int | None = None
 
 
 # NOTE — provider-ids feature, sub-phase 11.1 :

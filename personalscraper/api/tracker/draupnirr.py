@@ -92,10 +92,11 @@ def _parse_account(body: Mapping[str, Any]) -> TrackerAccountStats:
         body: The decoded JSON object.
 
     Returns:
-        The tracker's own volumes (bytes), ratio and credit balance, stamped now.
+        The tracker's own volumes (bytes), ratio, credit balance and hit-and-run count, stamped now.
     """
     ratio = body["ratio"]
     credit = body.get("credits")
+    hnr = body.get("hnr_count")
     return TrackerAccountStats(
         provider=ProviderName.DRAUPNIRR.value,
         uploaded=ByteSize.parse(int(body["uploaded"])),
@@ -104,6 +105,7 @@ def _parse_account(body: Mapping[str, Any]) -> TrackerAccountStats:
         bonus=None if credit is None else float(credit),
         observed_at=time.time(),
         infinite=ratio is None,
+        hnr_count=None if hnr is None else int(hnr),
     )
 
 
@@ -135,7 +137,7 @@ class DraupnirrClient(TorznabClient, AccountStatsReadable):
         """Read the account's standing from ``GET /api/me`` (``X-Api-Key``).
 
         Returns:
-            The volumes, ratio and credit balance as the tracker publishes them.
+            The volumes, ratio, credit balance and hit-and-run count as the tracker publishes them.
 
         Raises:
             TrackerAuthError: The tracker answered 401 or 403.

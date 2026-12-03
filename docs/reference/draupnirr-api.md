@@ -110,7 +110,7 @@ a type), and the answer also carries
 | `badges[]`           | Badges held                                                                |
 
 `DraupnirrClient.account_stats()` sends the key in `X-Api-Key` only, as the capture did, and maps `uploaded`,
-`downloaded`, `ratio` and `credits` (the bonus). Two traps it avoids: the ratio is **not** `uploaded / downloaded` (it
+`downloaded`, `ratio`, `credits` (the bonus) and `hnr_count`. Two traps it avoids: the ratio is **not** `uploaded / downloaded` (it
 includes `bonus_upload`), so the tracker's own figure is reported and never recomputed; and `null` is a valid ratio
 meaning infinite (`ratio=None`, `infinite=True`), not "unknown". A missing figure is an `ApiError`.
 

@@ -128,13 +128,13 @@ class TestDraupnirrDescriptor:
         assert DRAUPNIRR_DESCRIPTOR.circuit == C411_DESCRIPTOR.circuit
 
     def test_class_is_pure_configuration(self) -> None:
-        """The named class adds no behaviour — only ClassVars over the generic."""
+        """The named class adds no search behaviour: its one own method is the account statistics."""
         own_callables = [
             name
             for name, value in vars(DraupnirrClient).items()
             if not name.startswith("__") and callable(getattr(value, "__func__", value))
         ]
-        assert own_callables == [], f"DraupnirrClient must stay logic-free, found {own_callables}"
+        assert own_callables == ["account_stats"], f"DraupnirrClient must add no search logic, found {own_callables}"
 
 
 class TestDraupnirrPolicy:
@@ -482,6 +482,18 @@ class TestDraupnirrAccountStats:
         assert stats.ratio == 5.0
         assert stats.infinite is False
         assert stats.uploaded == ByteSize(2_000)
+
+    def test_account_stats_carry_the_published_hit_and_run_count(self) -> None:
+        """The capture's ``hnr_count`` is 0; another count is reported as published."""
+        assert _account_client(_account()).account_stats().hnr_count == 0
+        assert _account_client(_account(hnr_count=2)).account_stats().hnr_count == 2
+
+    def test_account_stats_without_a_hit_and_run_count_leaves_it_absent(self) -> None:
+        """A count the tracker does not publish is absent, never zero."""
+        answer = _account()
+        del answer["hnr_count"]
+
+        assert _account_client(answer).account_stats().hnr_count is None
 
     @pytest.mark.parametrize("field", ["uploaded", "downloaded", "ratio"])
     def test_account_stats_missing_field_is_shape_drift(self, field: str) -> None:

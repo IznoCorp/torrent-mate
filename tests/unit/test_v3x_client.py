@@ -453,6 +453,18 @@ class TestV3xAccountStats:
         assert stats.ratio is None
         assert stats.infinite is False
 
+    def test_account_stats_carry_the_published_hit_and_run_count(self) -> None:
+        """The capture's ``hitAndRun`` is 0; another count is reported as published."""
+        assert _account_client(_account()).account_stats().hnr_count == 0
+        assert _account_client(_account(hitAndRun=2)).account_stats().hnr_count == 2
+
+    def test_account_stats_without_a_hit_and_run_count_leaves_it_absent(self) -> None:
+        """A count the tracker does not publish is absent, never zero."""
+        answer = _account()
+        del answer["hitAndRun"]
+
+        assert _account_client(answer).account_stats().hnr_count is None
+
     @pytest.mark.parametrize("field", ["uploaded", "downloaded", "ratio"])
     def test_account_stats_missing_field_is_shape_drift(self, field: str) -> None:
         """A renamed figure is an operational error, never a zero."""

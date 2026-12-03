@@ -191,10 +191,11 @@ def _parse_account(body: Mapping[str, Any]) -> TrackerAccountStats:
         body: The decoded JSON object.
 
     Returns:
-        The tracker's own volumes (bytes), ratio and bonus points, stamped now.
+        The tracker's own volumes (bytes), ratio, bonus points and hit-and-run count, stamped now.
     """
     ratio = body["ratio"]
     bonus = body.get("bonusPoints")
+    hnr = body.get("hitAndRun")
     return TrackerAccountStats(
         provider=ProviderName.V3X.value,
         uploaded=ByteSize.parse(int(body["uploaded"])),
@@ -202,6 +203,7 @@ def _parse_account(body: Mapping[str, Any]) -> TrackerAccountStats:
         ratio=None if ratio is None else float(ratio),
         bonus=None if bonus is None else float(bonus),
         observed_at=time.time(),
+        hnr_count=None if hnr is None else int(hnr),
     )
 
 
@@ -340,7 +342,7 @@ class V3xClient(TorrentSearchable, CategoryListable, AccountStatsReadable):
         """Read the account's standing from ``GET /api/me`` (Bearer).
 
         Returns:
-            The volumes, ratio and bonus points as the tracker publishes them.
+            The volumes, ratio, bonus points and hit-and-run count as the tracker publishes them.
 
         Raises:
             TrackerAuthError: The tracker answered 401 or 403.

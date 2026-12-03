@@ -155,7 +155,7 @@ not captured: outside the allow-list).
 (wiki: `api`)
 
 `V3xClient.account_stats()` sends the key as `Authorization: Bearer` only and maps `uploaded`, `downloaded`,
-`ratio` and `bonusPoints` (the bonus). A `null` ratio stays absent; a missing figure is an `ApiError`.
+`ratio`, `bonusPoints` (the bonus) and `hitAndRun` (the H&R count). A `null` ratio stays absent; a missing figure is an `ApiError`.
 
 ---
 
