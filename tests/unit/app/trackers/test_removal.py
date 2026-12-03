@@ -50,21 +50,32 @@ _HASH_B = "b" * 40
 _HASH_C = "c" * 40
 _FLOOR_S = 259_200
 
+#: The files a cross-seed lists the same as its origin: siblings are entries listing these under one path.
+_SAME_FILES: dict[str, list[str]] = {hash_: ["Release/e01.mkv"] for hash_ in ("a" * 40, "b" * 40, "c" * 40)}
+
 #: Reads the rows the removal journaled in the real ``library.db``, newest first.
 type Journal = Callable[[], list[dict[str, object]]]
 
 
 class FakeClient:
-    """A torrent client holding fixed entries and recording every ``delete``."""
+    """A torrent client holding fixed entries, listing their files, and recording every ``delete``."""
 
-    def __init__(self, items: list[TorrentItem]) -> None:
+    def __init__(self, items: list[TorrentItem], files: dict[str, list[str]] | None = None) -> None:
         """Store the entries the client holds.
 
         Args:
             items: The torrents the client holds.
+            files: Each hash's files, as ``torrents/files`` lists them; a hash it does not hold lists none.
         """
         self.items = list(items)
+        self.files = files or {}
         self.deletes: list[tuple[str, bool]] = []
+
+    def list_files(self, info_hash: str) -> list[tuple[str, int]]:
+        """Return the entry's files, each one byte; refuse an entry with none, as an unknown hash is."""
+        if info_hash not in self.files:
+            raise LookupError(info_hash)
+        return [(name, 1) for name in self.files[info_hash]]
 
     def get_all_hashes(self) -> set[str]:
         """Return every hash the client holds."""
@@ -230,7 +241,8 @@ def test_a_cross_seed_sibling_leaves_with_the_entry(
             _item(_HASH_A, shared, tags=["c411"]),
             _item(_HASH_B, shared, tags=[SEED_PURE]),
             _item(_HASH_C, _DOWNLOADS / "Other.Release"),
-        ]
+        ],
+        files=_SAME_FILES,
     )
     bus, _ = events
 
@@ -250,7 +262,9 @@ def test_the_shared_files_go_once_and_are_journaled_once(
 ) -> None:
     """One delete carries the files, the asked entry's, last; the journal holds one row for the shared path."""
     shared = _DOWNLOADS / "Release.2026.1080p"
-    client = FakeClient([_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=[SEED_PURE])])
+    client = FakeClient(
+        [_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=[SEED_PURE])], files=_SAME_FILES
+    )
     bus, _ = events
 
     _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
@@ -268,7 +282,7 @@ def test_delete_files_false_keeps_every_file(
 ) -> None:
     """Without ``deleteFiles`` no delete carries files, nothing is journaled, nothing is « kept » against the ask."""
     shared = _DOWNLOADS / "Release.2026.1080p"
-    client = FakeClient([_item(_HASH_A, shared), _item(_HASH_B, shared)])
+    client = FakeClient([_item(_HASH_A, shared), _item(_HASH_B, shared)], files=_SAME_FILES)
     bus, _ = events
 
     result = _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
@@ -292,7 +306,8 @@ def test_a_sibling_under_a_library_root_keeps_its_files(
             _item(_HASH_A, library_folder, tags=["c411"]),
             _item(_HASH_B, library_folder, tags=[SEED_PURE]),
             _item(_HASH_C, _DOWNLOADS / "Other.Release"),
-        ]
+        ],
+        files=_SAME_FILES,
     )
     bus, _ = events
 
@@ -369,7 +384,9 @@ def test_each_running_obligation_is_released_removed_here_and_none_is_breached(
 ) -> None:
     """The siblings' running obligations close ``removedHere`` at the gesture; ``released_on`` names their trackers."""
     shared = _DOWNLOADS / "Release.2026.1080p"
-    client = FakeClient([_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=[SEED_PURE])])
+    client = FakeClient(
+        [_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=[SEED_PURE])], files=_SAME_FILES
+    )
     on_a = _obligation(store, _HASH_A, "c411")
     on_b = _obligation(store, _HASH_B, "tr4ker")
     elsewhere = _obligation(store, _HASH_C, "c411")
@@ -409,7 +426,9 @@ def test_a_torrent_removed_event_is_emitted_for_each_entry(
 ) -> None:
     """E6: one ``TorrentRemoved(removedHere)`` per entry that left, naming its tracker."""
     shared = _DOWNLOADS / "Release.2026.1080p"
-    client = FakeClient([_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=[SEED_PURE])])
+    client = FakeClient(
+        [_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=[SEED_PURE])], files=_SAME_FILES
+    )
     bus, seen = events
 
     _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
@@ -462,7 +481,9 @@ def test_a_seed_obligation_released_event_is_emitted_for_each_obligation_release
 ) -> None:
     """The release is told (``obligation.released``): one event per obligation released, once stored."""
     shared = _DOWNLOADS / "Release.2026.1080p"
-    client = FakeClient([_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=[SEED_PURE])])
+    client = FakeClient(
+        [_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=[SEED_PURE])], files=_SAME_FILES
+    )
     _obligation(store, _HASH_A, "c411")
     _obligation(store, _HASH_B, "tr4ker")
     earlier = _obligation(store, _HASH_B, "c411")
@@ -600,7 +621,8 @@ def test_siblings_of_one_path_are_kept_together_when_any_of_them_is_under_the_li
         [
             _item(_HASH_A, shared, save_path=inside if asked_is_inside else outside),
             _item(_HASH_B, shared, save_path=outside if asked_is_inside else inside),
-        ]
+        ],
+        files=_SAME_FILES,
     )
 
     result = _removal(client, store, EventBus(), tmp_path, [disk1]).remove(_HASH_A, True, "account:1")
@@ -768,14 +790,15 @@ class ListingClient(FakeClient):
 class FailingClient(FakeClient):
     """A fake client whose ``delete`` of one hash fails as an unreachable client does."""
 
-    def __init__(self, items: list[TorrentItem], failing: str) -> None:
+    def __init__(self, items: list[TorrentItem], failing: str, files: dict[str, list[str]] | None = None) -> None:
         """Hold the entries and the hash whose delete fails.
 
         Args:
             items: The torrents the client holds.
             failing: The hash whose delete raises.
+            files: Each hash's files.
         """
-        super().__init__(items)
+        super().__init__(items, files)
         self.failing = failing
 
     def delete(self, hash: str, *, delete_files: bool = False) -> None:
@@ -925,7 +948,9 @@ def test_a_client_failure_after_a_sibling_left_answers_what_left(
     """Review 1042 r1 finding 7: the sibling that left is answered, the asked entry absent from ``removed``."""
     shared = _DOWNLOADS / "Release.2026.1080p"
     _obligation(store, _HASH_B, "tr4ker")
-    client = FailingClient([_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=["tr4ker"])], _HASH_A)
+    client = FailingClient(
+        [_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=["tr4ker"])], _HASH_A, files=_SAME_FILES
+    )
     bus, seen = events
 
     result = _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
@@ -1122,3 +1147,120 @@ def test_nothing_kept_says_no_reason(
 
     assert removal.remove(_HASH_A, True, "account:1").files_kept_because == ()
     assert removal.remove(_HASH_B, False, "account:1").files_kept_because == ()
+
+
+# -- Correction round 2 of torrent-mate#1042 ------------------------------------------------------------------
+
+_TEMP = Path("/Volumes/SSD/incomplete")
+
+
+def test_downloading_rootless_torrents_of_the_temp_folder_are_no_siblings(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """Review 1042 c1 finding 1: while downloading, a rootless torrent's content path is the temp folder.
+
+    Two unrelated torrents share it; with no file list to prove they are the same files, the asked one
+    leaves alone: B stays, B's obligation is untouched, nothing of B is journaled.
+    """
+    client = FakeClient(
+        [
+            _item(_HASH_A, _TEMP, tags=["c411"], save_path=str(_DOWNLOADS / "Packs")),
+            _item(_HASH_B, _TEMP, tags=["tr4ker"], save_path=str(_DOWNLOADS / "Other")),
+        ]
+    )
+    obligation_b = _obligation(store, _HASH_B, "tr4ker")
+    bus, _ = events
+
+    result = _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
+
+    assert result.removed == (_HASH_A,)
+    assert [item.hash for item in client.items] == [_HASH_B]
+    assert _released(store, obligation_b) == (None, None, None)
+    assert journal() == []
+
+
+@pytest.mark.parametrize(
+    ("files_b", "sibling"), [(["Show/e01.mkv"], True), (["Other/x.mkv"], False)], ids=["same-files", "other-files"]
+)
+def test_a_sibling_is_an_entry_listing_the_same_files_under_the_same_path(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+    files_b: list[str],
+    sibling: bool,
+) -> None:
+    """Review 1042 c1 finding 1: the same content path is not enough, the client's file lists decide."""
+    shared = _DOWNLOADS / "Show"
+    client = ListingClient(
+        [_item(_HASH_A, shared, save_path=str(_DOWNLOADS)), _item(_HASH_B, shared, save_path=str(_DOWNLOADS))],
+        files={_HASH_A: ["Show/e01.mkv"], _HASH_B: files_b},
+    )
+    bus, _ = events
+
+    result = _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert sorted(result.removed) == sorted([_HASH_A, _HASH_B] if sibling else [_HASH_A])
+
+
+def test_a_rootless_entry_in_the_asked_root_folder_is_no_sibling(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """Review 1042 c1 finding 2: asked rooted at /dl/X; a rootless entry saved in /dl/X lists alike, stays."""
+    folder = _DOWNLOADS / "X"
+    client = ListingClient(
+        [_item(_HASH_A, folder, save_path=str(_DOWNLOADS)), _item(_HASH_B, folder, save_path=str(folder))],
+        files={_HASH_A: ["X/a.mkv"], _HASH_B: ["X/a.mkv"]},
+    )
+    bus, _ = events
+
+    result = _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert result.removed == (_HASH_A,)
+
+
+def test_a_rootless_asked_entry_takes_no_rooted_sibling(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """Review 1042 c1 finding 2: asked rootless in /dl/X; a rooted entry whose root is /dl/X lists alike, stays."""
+    folder = _DOWNLOADS / "X"
+    client = ListingClient(
+        [_item(_HASH_A, folder, save_path=str(folder)), _item(_HASH_B, folder, save_path=str(_DOWNLOADS))],
+        files={_HASH_A: ["X/a.mkv"], _HASH_B: ["X/a.mkv"]},
+    )
+    bus, _ = events
+
+    result = _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert result.removed == (_HASH_A,)
+
+
+def test_a_sandbox_never_deletes_its_own_root(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 1042 c1 finding 3: an entry whose location is the marked download root itself keeps its files."""
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+    monkeypatch.setattr(sandbox_guard, "is_mounted", lambda path: True)
+    downloads = tmp_path / "preprod" / "downloads"
+    downloads.mkdir(parents=True)
+    (downloads / ".tm-preprod-root").touch()
+    client = FakeClient([replace(scoped_torrent(_HASH_A, "tm-preprod"), content_path=downloads)])
+    bus, _ = events
+
+    result = _sandbox_removal(client, store, bus, tmp_path, downloads).remove(_HASH_A, True, "account:1")
+
+    assert client.deletes == [(_HASH_A, False)]
+    assert result.files_kept_because == ("outsideSandbox",)

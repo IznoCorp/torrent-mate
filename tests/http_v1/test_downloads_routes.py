@@ -63,14 +63,32 @@ CONTROL = frozenset({Right.TRACKERS_VIEW, Right.TRACKERS_CONTROL})
 class DeletingClient(FakeClient):
     """The fake client that also deletes, recording every call."""
 
-    def __init__(self, items: list[object]) -> None:
-        """Hold the entries.
+    def __init__(self, items: list[object], files: dict[str, list[str]] | None = None) -> None:
+        """Hold the entries and their files.
 
         Args:
             items: The torrents the client holds.
+            files: Each hash's files, as ``torrents/files`` lists them; a hash it does not hold lists none.
         """
         super().__init__(items)  # type: ignore[arg-type]
+        self.files = files or {}
         self.deletes: list[tuple[str, bool]] = []
+
+    def list_files(self, info_hash: str) -> list[tuple[str, int]]:
+        """Return the entry's files, each one byte; refuse an entry with none, as an unknown hash is.
+
+        Args:
+            info_hash: The entry's hash.
+
+        Returns:
+            Its files.
+
+        Raises:
+            LookupError: The entry lists no files here.
+        """
+        if info_hash not in self.files:
+            raise LookupError(info_hash)
+        return [(name, 1) for name in self.files[info_hash]]
 
     def delete(self, hash: str, *, delete_files: bool = False) -> None:
         """Record the call and drop the entry.
@@ -379,7 +397,9 @@ class TestRemoveDownload:
                 entry(HASH_A, tags=["c411"], content_path=content),
                 entry(HASH_B, tags=[SEED_PURE], tracker_url="https://v3x.example/announce", content_path=content),
                 entry(HASH_C, content_path=content.parent / "Other.Release"),
-            ]
+            ],
+            # THE CROSS-SEED LISTS THE SAME FILES as its origin: that, under one path, makes them siblings.
+            files={HASH_A: ["Release/e01.mkv"], HASH_B: ["Release/e01.mkv"], HASH_C: ["Other/x.mkv"]},
         )
         _lend(monkeypatch, client)
         return client

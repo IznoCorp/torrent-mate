@@ -1,8 +1,9 @@
 """« Retirer de qBittorrent »: remove a client entry and its siblings (K5 DESIGN § 2.6, E6).
 
 The operator's own gesture on a torrent's entry. A cross-seed is the same files under another entry, so
-the entries sharing the asked entry's ``content_path`` leave together; a multi-file torrent with no root
-folder has its save folder for content path, which unrelated torrents share, so it leaves alone. The
+the entries the client lists with the same files under the asked entry's ``content_path`` leave together.
+A shared path alone proves nothing (a multi-file torrent with no root folder has its save folder, or the
+client's temp folder while it downloads, for content path), so when the lists are unknown it leaves alone. The
 files stay, and the answer says why, when they sit under a configured library disk (O-14 A), when an
 entry that stays in the client (of this instance or another) holds any of them, or, in a sandbox, when
 they are outside its own marked roots. In a shared client only this instance's entries are removed.
@@ -180,6 +181,7 @@ class DownloadRemoval:
         _guard_usable: ``False`` when the disk list is empty or holds a path that is not absolute: every
             entry's files are then kept.
         _entry_tracker: Resolves the tracker an entry runs on.
+        _listings: The files the client listed for each entry, asked once per removal.
     """
 
     def __init__(
@@ -218,13 +220,15 @@ class DownloadRemoval:
         if not self._guard_usable:
             log.error("app.trackers.removal.guard_unusable", disks=len(config.disks))
         self._entry_tracker = EntryTracker(config)
+        self._listings: dict[str, tuple[tuple[str, int], ...]] = {}
 
     def remove(self, info_hash: str, delete_files: bool, actor: str) -> Removal:
         """Remove the entry and its siblings from the client.
 
         Steps (DESIGN § 2.6): the siblings are every entry of this instance with the same rooted
-        ``content_path``; the files stay for each reason of :meth:`_kept_because`; the client deletes each
-        sibling, the shared files once and with the asked entry, last; the files that went are journaled;
+        ``content_path`` that the client lists with the same files; the files stay for each reason of
+        :meth:`_kept_because`; the client deletes each sibling, the shared files once and with the asked
+        entry, last; the files that went are journaled;
         each obligation of an entry that left is released ``removedHere``; ``TorrentRemoved`` is emitted for
         each entry. A client failure once a sibling has left ends the loop: the answer names what left, the
         asked entry absent from ``removed``.
@@ -242,6 +246,7 @@ class DownloadRemoval:
             ApiError: Or another of ``TORRENT_LISTING_ERRORS``, when the client fails before any entry left.
         """
         wanted = info_hash.lower()
+        self._listings = {}
         listed = self._client.get_by_hashes(self._client.get_all_hashes())
         entries = {item.hash.lower(): item for item in own_entries(listed, self._torrent)}
         asked = entries.get(wanted)
@@ -249,14 +254,19 @@ class DownloadRemoval:
             raise DownloadNotFound(wanted)
 
         # A rootless entry's content path is its save folder, which unrelated torrents share: it has no
-        # sibling by path. Neither is a rootless entry anyone else's sibling.
+        # sibling by path. Neither is a rootless entry anyone else's sibling. And a shared content path
+        # alone proves nothing: a rootless torrent still downloading has the client's temp folder for
+        # content path. A sibling lists the same files; unsure, the asked entry leaves alone.
         siblings = (
             []
             if asked.content_path is None or _is_rootless(asked)
             else [
                 item
                 for hash_, item in entries.items()
-                if hash_ != wanted and item.content_path == asked.content_path and not _is_rootless(item)
+                if hash_ != wanted
+                and item.content_path == asked.content_path
+                and not _is_rootless(item)
+                and self._same_files(asked, item)
             ]
         )
         # The asked entry goes last: it carries the shared files, so a failure before it leaves every
@@ -370,6 +380,19 @@ class DownloadRemoval:
             return (_folded(folder),)
         return tuple(_folded(folder / name) for name in names)
 
+    def _same_files(self, one: TorrentItem, other: TorrentItem) -> bool:
+        """Say whether the client lists the same files, of the same sizes, for two entries.
+
+        Args:
+            one: A client entry.
+            other: Another.
+
+        Returns:
+            ``True`` only when both lists are known, non-empty and equal.
+        """
+        listed = self._listing(one.hash)
+        return bool(listed) and listed == self._listing(other.hash)
+
     def _files_of(self, info_hash: str) -> list[str]:
         """List an entry's files, relative to its save folder, when the client can say them.
 
@@ -379,14 +402,40 @@ class DownloadRemoval:
         Returns:
             The relative paths; empty when the client lists no files or does not answer.
         """
+        return [name for name, _size in self._listing(info_hash)]
+
+    def _listing(self, info_hash: str) -> tuple[tuple[str, int], ...]:
+        """Ask the client an entry's files once per removal, through its ``list_files`` when it has one.
+
+        Args:
+            info_hash: The entry's hash.
+
+        Returns:
+            Its ``(relative path, size)`` pairs, sorted; empty when the client lists no files or does not
+            answer.
+        """
+        key = info_hash.lower()
+        if key not in self._listings:
+            self._listings[key] = self._ask_files(info_hash)
+        return self._listings[key]
+
+    def _ask_files(self, info_hash: str) -> tuple[tuple[str, int], ...]:
+        """Ask the client an entry's files.
+
+        Args:
+            info_hash: The entry's hash.
+
+        Returns:
+            The sorted ``(relative path, size)`` pairs; empty when the client lists none or does not answer.
+        """
         list_files = getattr(self._client, "list_files", None)
         if list_files is None:
-            return []
+            return ()
         try:
-            return [name for name, _size in list_files(info_hash)]
-        except Exception as exc:  # noqa: BLE001 — fail-safe: an unlisted entry counts as its whole folder
+            return tuple(sorted((str(name), int(size)) for name, size in list_files(info_hash)))
+        except Exception as exc:  # noqa: BLE001 — fail-safe: an unlisted entry is judged as unknown
             log.warning("app.trackers.removal.files_unlisted", info_hash=info_hash, error=type(exc).__name__)
-            return []
+            return ()
 
     def _outside_sandbox(self, item: TorrentItem) -> bool:
         """Say whether, in a sandbox, *item*'s files are outside its own marked roots (a no-op in prod).
