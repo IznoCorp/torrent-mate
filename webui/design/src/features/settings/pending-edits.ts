@@ -52,17 +52,19 @@ function sameValue(first: unknown, second: unknown): boolean {
  *
  * A value equal to the file's is not a pending change: it is no change, and
  * leaving it in the map would make the save bar name a file it would write
- * identically.
+ * identically — unless the caller asks it kept: the engine may hold a setting
+ * off that the file reads on, and writing the same value is how it is asked back.
  *
  * Args:
  *     identifier: `<file>:<key>`, as the row and the address spell it.
  *     value: The value to file.
+ *     kept: Whether the edit stays pending although the file reads that value.
  */
-export function changeSetting(identifier: string, value: unknown): void {
+export function changeSetting(identifier: string, value: unknown, kept = false): void {
   const setting = heldSettings().find((one) => settingIdentifier(one) === identifier);
   if (setting === undefined) return;
   const pending = SETTINGS_STATE.modifs;
-  if (sameValue(value, setting.raw)) pending.delete(identifier);
+  if (!kept && sameValue(value, setting.raw)) pending.delete(identifier);
   else pending.set(identifier, value);
   store.touch();
 }

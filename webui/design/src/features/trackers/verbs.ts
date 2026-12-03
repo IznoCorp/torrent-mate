@@ -8,6 +8,7 @@ import { quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/que
 import { store } from "../../lib/store-access";
 import { trackersKey, type Tracker } from "./queries";
 import { pendingEdits } from "../../lib/pending-edits-door";
+import { switchEdit } from "./activation";
 import { activationSetting } from "./trackers-tab";
 import { onEditsWritten } from "../../lib/pending-edits-door";
 import { tabMemory } from "../../lib/tab-memory";
@@ -81,9 +82,8 @@ registerVerb("tracker-switch", (tracker) => {
   if (door === undefined) return;
   const identity = activationSetting(tracker);
   const served = sharedQueryClient?.getQueryData<Tracker[]>(trackersKey)?.find((one) => one.name === tracker);
-  const pending = door.pending(identity);
-  const on = pending === undefined ? served?.enabled === true : pending.value === true;
-  door.file(identity, !on);
+  const edit = switchEdit(served, door.pending(identity));
+  door.file(identity, edit.value, edit.kept);
 });
 
 /* A SETTING SAVED, from Réglages or from this page: the trackers' summary carries

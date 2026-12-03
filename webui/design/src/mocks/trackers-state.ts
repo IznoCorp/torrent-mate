@@ -70,6 +70,7 @@ export type TrackerDials = {
   poseExternalRemoval: (infoHash: string) => void;
   poseAlertThreshold: (tracker: string, threshold: number) => void;
   poseIdentifierRefused: (tracker: string) => void;
+  poseSwitchedOffByEngine: (tracker: string) => void;
   poseRecovered: (tracker: string) => void;
   poseOneTracker: (tracker: string) => void;
   setObligationBreached: (infoHash: string) => void;
@@ -134,6 +135,19 @@ const DAY_SECONDS = 86400;
 // A download complete: its files are all there, and the client seeds it.
 const DOWNLOAD_DONE = "seeding";
 const COMPLETE = 1;
+
+/**
+ * Marks one tracker's identifier refused since the layer's frozen now.
+ *
+ * @param tracker The tracker's configured name.
+ */
+function refuseIdentifier(tracker: string): void {
+  const since = Math.floor(Date.parse(scenario().now) / MILLISECONDS_PER_SECOND);
+  for (const held of trackersState().trackers) {
+    if (held.name !== tracker) continue;
+    held.disabled = { by: "failure", reason: "identifierRefused", message: IDENTIFIER_REFUSED, since };
+  }
+}
 
 /** Those dials, over the trackers' subject. */
 export const trackerDials: TrackerDials = {
@@ -211,12 +225,13 @@ export const trackerDials: TrackerDials = {
     // A DERIVATION, SHOWN AS ONE: the tracker refuses the configured identifier
     // since the layer's frozen now, and the engine switches it off for it — its
     // setting turned off where the settings write puts it. No real tracker refuses it.
-    const since = Math.floor(Date.parse(scenario().now) / MILLISECONDS_PER_SECOND);
-    for (const held of trackersState().trackers) {
-      if (held.name !== tracker) continue;
-      held.disabled = { by: "failure", reason: "identifierRefused", message: IDENTIFIER_REFUSED, since };
-    }
+    refuseIdentifier(tracker);
     setEnabled(tracker, false);
+  },
+  poseSwitchedOffByEngine: (tracker: string) => {
+    // THE SAME REFUSAL AS v1 ANSWERS IT: the engine holds the tracker off and
+    // leaves its setting as the operator wrote it, on.
+    refuseIdentifier(tracker);
   },
   poseOneTracker: (tracker: string) => {
     // ONE TRACKER LEFT IN THE CONFIGURATION, a seeded one: the roster at its smallest.
