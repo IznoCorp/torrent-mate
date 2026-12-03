@@ -775,6 +775,21 @@
         "title": "DetectionLaunched",
         "type": "object"
       },
+      "DeviceAcknowledged": {
+        "additionalProperties": false,
+        "description": "The answer of a device's registration and removal.\n\nAttributes:\n    ok: Always true: a refusal is a ``Problem``.",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "DeviceAcknowledged",
+        "type": "object"
+      },
       "DiscardedModel": {
         "additionalProperties": false,
         "description": "``discardStagedMedia``'s answer: the folder in the quarantine.\n\nAttributes:\n    ok: True.\n    journaled: Whether the move was read back from the deletion journal.\n    quarantine_path: Where the folder was put (snake_case on the wire, as the contract spells it).",
@@ -2425,6 +2440,78 @@
         "title": "NoticesModel",
         "type": "object"
       },
+      "NotificationPreferenceModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``NotificationPreference``: one type's switch.\n\nAttributes:\n    type: The type.\n    enabled: Whether its pushes reach the account's devices.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "type": {
+            "$ref": "#/components/schemas/NotificationType"
+          }
+        },
+        "required": [
+          "type",
+          "enabled"
+        ],
+        "title": "NotificationPreferenceModel",
+        "type": "object"
+      },
+      "NotificationPreferencesModel": {
+        "additionalProperties": false,
+        "description": "``readNotificationPreferences``'s answer: the switches of the types the account receives.\n\nAttributes:\n    preferences: The switches, in ``NotificationType``'s order.",
+        "properties": {
+          "preferences": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationPreferenceModel"
+            },
+            "title": "Preferences",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preferences"
+        ],
+        "title": "NotificationPreferencesModel",
+        "type": "object"
+      },
+      "NotificationSwitchBody": {
+        "additionalProperties": false,
+        "description": "``updateNotificationPreference``'s body.\n\nAttributes:\n    enabled: Whether the type reaches the account's devices.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "NotificationSwitchBody",
+        "type": "object"
+      },
+      "NotificationType": {
+        "description": "One push type, the unit an account switches on or off; members in the contract's order.",
+        "enum": [
+          "obligation.met",
+          "obligation.released",
+          "obligation.breached",
+          "tracker.ratio_low",
+          "tracker.disabled",
+          "crossseed.failed",
+          "acquisition.arrived",
+          "acquisition.to_handle",
+          "system.run_failed",
+          "system.disk_full",
+          "system.service_down",
+          "system.supervisor_down",
+          "account.sign_in"
+        ],
+        "title": "NotificationType",
+        "type": "string"
+      },
       "OwnSessionModel": {
         "additionalProperties": false,
         "description": "The contract's ``OwnSession``: one live session of the signed-in account.\n\nAttributes:\n    id: Its key, the one ``revokeOwnSession`` takes.\n    device: The browser and system its user agent names; ``None`` when it names neither.\n    created_at: When it was opened (epoch seconds).\n    last_seen_at: Its last renewal (epoch seconds).\n    current: Whether it is the session the request was made with.",
@@ -3004,6 +3091,115 @@
         ],
         "title": "Provider",
         "type": "string"
+      },
+      "PushConfigurationModel": {
+        "additionalProperties": false,
+        "description": "``readPushConfiguration``'s answer.\n\nAttributes:\n    web: The configuration, or null while the deployment's overlay holds none.",
+        "properties": {
+          "web": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PushWebConfigurationModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "web"
+        ],
+        "title": "PushConfigurationModel",
+        "type": "object"
+      },
+      "PushDeviceBody": {
+        "additionalProperties": false,
+        "description": "The contract's ``PushDevice``: one device's push registration.\n\nAttributes:\n    token: The FCM registration token, as the SDK's ``getToken`` returns it.\n    platform: The device's family.",
+        "properties": {
+          "platform": {
+            "enum": [
+              "android",
+              "ios",
+              "desktop"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "platform"
+        ],
+        "title": "PushDeviceBody",
+        "type": "object"
+      },
+      "PushFirebaseModel": {
+        "additionalProperties": false,
+        "description": "The Web app's ``firebaseConfig``, the keys the SDK's ``initializeApp`` reads.\n\nAttributes:\n    api_key: ``apiKey``.\n    auth_domain: ``authDomain``, null when the deployment names none.\n    project_id: ``projectId``.\n    messaging_sender_id: ``messagingSenderId``.\n    app_id: ``appId``.",
+        "properties": {
+          "apiKey": {
+            "title": "Apikey",
+            "type": "string"
+          },
+          "appId": {
+            "title": "Appid",
+            "type": "string"
+          },
+          "authDomain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authdomain"
+          },
+          "messagingSenderId": {
+            "title": "Messagingsenderid",
+            "type": "string"
+          },
+          "projectId": {
+            "title": "Projectid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "apiKey",
+          "authDomain",
+          "projectId",
+          "messagingSenderId",
+          "appId"
+        ],
+        "title": "PushFirebaseModel",
+        "type": "object"
+      },
+      "PushWebConfigurationModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``PushWebConfiguration``.\n\nAttributes:\n    firebase: The Web app's ``firebaseConfig``.\n    vapid_key: The public half of the Web Push certificate.",
+        "properties": {
+          "firebase": {
+            "$ref": "#/components/schemas/PushFirebaseModel"
+          },
+          "vapidKey": {
+            "title": "Vapidkey",
+            "type": "string"
+          }
+        },
+        "required": [
+          "firebase",
+          "vapidKey"
+        ],
+        "title": "PushWebConfigurationModel",
+        "type": "object"
       },
       "QueueCardModel": {
         "additionalProperties": false,
@@ -3651,6 +3847,7 @@
           "right.unknown",
           "session.unknown",
           "session.current",
+          "device.unknown",
           "password.required",
           "password.too_short",
           "password.too_weak",
@@ -12097,6 +12294,517 @@
           }
         },
         "summary": "Mark Notices Read"
+      }
+    },
+    "/notifications/devices": {
+      "post": {
+        "description": "Keep this device's push token for the signed-in account.\n\nArgs:\n    body: The token and the device's family.\n    request: The incoming request, whose user agent is kept with the device.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.",
+        "operationId": "registerPushDevice",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushDeviceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceAcknowledged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Register Push Device"
+      }
+    },
+    "/notifications/devices/{token}": {
+      "delete": {
+        "description": "Forget one device of the signed-in account: no push is sent to it again.\n\nArgs:\n    token: The FCM registration token, as it was registered.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.",
+        "operationId": "unregisterPushDevice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceAcknowledged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Unregister Push Device"
+      }
+    },
+    "/notifications/preferences": {
+      "get": {
+        "description": "The signed-in account's switches, one per type it receives.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Its switches.",
+        "operationId": "readNotificationPreferences",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferencesModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Notification Preferences"
+      }
+    },
+    "/notifications/preferences/{type}": {
+      "put": {
+        "description": "Switch one notification type on or off for the signed-in account.\n\nArgs:\n    notification_type: The type switched.\n    body: Whether it reaches the account's devices.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The switch as now held.",
+        "operationId": "updateNotificationPreference",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NotificationType"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationSwitchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferenceModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Update Notification Preference"
+      }
+    },
+    "/notifications/web-config": {
+      "get": {
+        "description": "The public Web push configuration a device obtains its token with.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The configuration, or ``web: null`` while the deployment holds none.",
+        "operationId": "readPushConfiguration",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushConfigurationModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Push Configuration"
       }
     },
     "/pipeline/kill": {

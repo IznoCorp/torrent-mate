@@ -99,6 +99,9 @@
     "unknown": "Aucune session de ce compte ne porte cet identifiant.",
     "current": "La session en cours se termine en se déconnectant, pas depuis cette liste."
   },
+  "device": {
+    "unknown": "Aucun appareil de ce compte ne porte ce jeton."
+  },
   "plex_correction": {
     "no_match": "Plex ne montre aucun élément à corriger.",
     "plex_unreachable": "Plex n'a pas répondu à la correction.",

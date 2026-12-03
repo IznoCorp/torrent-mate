@@ -59,6 +59,7 @@ class RefusalCode(StrEnum):
     RIGHT_UNKNOWN = "right.unknown"
     SESSION_UNKNOWN = "session.unknown"
     SESSION_CURRENT = "session.current"
+    DEVICE_UNKNOWN = "device.unknown"
     PASSWORD_REQUIRED = "password.required"
     PASSWORD_TOO_SHORT = "password.too_short"
     PASSWORD_TOO_WEAK = "password.too_weak"
