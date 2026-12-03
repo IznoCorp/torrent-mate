@@ -20,14 +20,19 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.app import torrent_session
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
+from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.watch_seed import CrossSeedConfig
+from personalscraper.core.tags import SEED_PURE
 from tests.unit.app.trackers.read_fixtures import (
     HASH_A,
     HASH_B,
+    HASH_C,
     NOW,
     FakeClient,
     Session,
     config_with,
+    entry,
 )
 
 #: The roster's trackers with a client, in the configuration's order (``read_fixtures.trackers_config``).
@@ -52,6 +57,17 @@ def test_config(test_config: Config) -> Config:
     return config_with(test_config)
 
 
+def _client_holds(monkeypatch: pytest.MonkeyPatch, *items: object) -> None:
+    """Make the download client answer with these entries.
+
+    Args:
+        monkeypatch: Pytest's monkeypatch fixture.
+        *items: The client's torrents.
+    """
+    session = Session(FakeClient(list(items)))  # type: ignore[arg-type]
+    monkeypatch.setattr(torrent_session, "shared_torrent_client", lambda torrent: session())
+
+
 @pytest.fixture(autouse=True)
 def _client(monkeypatch: pytest.MonkeyPatch) -> None:
     """A production instance whose download client answers and holds nothing.
@@ -61,8 +77,7 @@ def _client(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.delenv("PERSONALSCRAPER_WEB_ROLE", raising=False)
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
-    session = Session(FakeClient([]))
-    monkeypatch.setattr(torrent_session, "shared_torrent_client", lambda torrent: session())
+    _client_holds(monkeypatch)
 
 
 @pytest.fixture
@@ -204,6 +219,153 @@ class TestReadTrackers:
         assert response.json()["code"] == "right.missing"
 
 
+class TestEveryServedField:
+    """Each field of a tracker's body carries its own value: a constant or a swap would show."""
+
+    @pytest.fixture
+    def test_config(self, test_config: Config) -> Config:
+        """Trackers whose thresholds and cross-seed switches all differ, the engine's cross-seed on.
+
+        Args:
+            test_config: The module's configuration.
+
+        Returns:
+            The configuration.
+        """
+        economy = {"target_ratio": 2.0, "min_ratio": 1.0, "min_seed_time": 259_200}
+        providers = {
+            "c411": TrackerProviderConfig(
+                enabled=True,
+                cross_seed=True,
+                accepts_uploads=False,
+                economy=TrackerEconomyConfig(**economy, alert_threshold=1.7),
+            ),
+            "tr4ker": TrackerProviderConfig(enabled=True, accepts_uploads=False),
+            "v3x": TrackerProviderConfig(
+                enabled=True,
+                cross_seed=False,
+                accepts_uploads=True,
+                economy=TrackerEconomyConfig(**economy, alert_threshold=None),
+            ),
+        }
+        return test_config.model_copy(
+            update={"tracker": TrackerConfig(providers=providers), "cross_seed": CrossSeedConfig(enabled=True)}
+        )
+
+    def test_each_tracker_is_served_whole(
+        self,
+        v1_client: Callable[..., TestClient],
+        store: ConcreteAcquireStore,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Figures, trend, threshold, broken row, switches, counts and health, tracker by tracker."""
+        day_before = NOW - 90_000
+        for tracker, observed_at, uploaded, downloaded, ratio, infinite in (
+            ("c411", day_before, 1_000, 900, 1.0, False),
+            ("c411", NOW, 5_000, 2_000, 2.5, False),
+            ("tr4ker", day_before, 600, 300, 2.0, False),
+            ("tr4ker", NOW - 10, 700, 800, 0.9, False),
+            ("v3x", NOW - 20, 40, 0, None, True),
+        ):
+            store.tracker_observations.append(
+                TrackerObservation(
+                    tracker=tracker,
+                    observed_at=observed_at,
+                    uploaded_bytes=uploaded,
+                    downloaded_bytes=downloaded,
+                    ratio=ratio,
+                    ratio_infinite=infinite,
+                )
+            )
+        store.tracker_health.record_failure("tr4ker", NOW - 30, "timeout", answered=False)
+        _broken(store, HASH_A)
+        _client_holds(
+            monkeypatch,
+            entry(HASH_B, tags=[SEED_PURE, "c411"]),
+            entry(HASH_C, tags=[SEED_PURE, "c411"]),
+        )
+
+        response = v1_client(rights=VIEW).get("/trackers")
+
+        assert response.status_code == 200, response.text
+        c411, tr4ker, v3x = response.json()
+        assert c411 == {
+            "name": "c411",
+            "figures": {
+                "ratio": 2.5,
+                "ratioInfinite": False,
+                "downloadedBytes": 2_000,
+                "uploadedBytes": 5_000,
+                "observedAt": NOW,
+            },
+            "trend": "up",
+            "alertThreshold": 1.7,
+            "brokenObligations": [{"infoHash": HASH_A, "title": "episode", "brokenAt": NOW - 500, "seen": False}],
+            "enabled": True,
+            "disabled": None,
+            "crossSeed": {
+                "enabled": True,
+                "acceptsUploads": False,
+                "engineEnabled": True,
+                "active": 2,
+                "failed": 0,
+                "lastInjectedAt": None,
+            },
+            "reachable": True,
+            "unreachableSince": None,
+        }
+        assert tr4ker == {
+            "name": "tr4ker",
+            "figures": {
+                "ratio": 0.9,
+                "ratioInfinite": False,
+                "downloadedBytes": 800,
+                "uploadedBytes": 700,
+                "observedAt": NOW - 10,
+            },
+            "trend": "down",
+            "alertThreshold": 1.2,
+            "brokenObligations": [],
+            "enabled": True,
+            "disabled": None,
+            "crossSeed": {
+                "enabled": False,
+                "acceptsUploads": False,
+                "engineEnabled": True,
+                "active": 0,
+                "failed": 0,
+                "lastInjectedAt": None,
+            },
+            "reachable": False,
+            "unreachableSince": NOW - 30,
+        }
+        assert v3x == {
+            "name": "v3x",
+            "figures": {
+                "ratio": None,
+                "ratioInfinite": True,
+                "downloadedBytes": 0,
+                "uploadedBytes": 40,
+                "observedAt": NOW - 20,
+            },
+            "trend": None,
+            "alertThreshold": None,
+            "brokenObligations": [],
+            "enabled": True,
+            "disabled": None,
+            "crossSeed": {
+                "enabled": False,
+                "acceptsUploads": True,
+                "engineEnabled": True,
+                "active": 0,
+                "failed": 0,
+                "lastInjectedAt": None,
+            },
+            "reachable": True,
+            "unreachableSince": None,
+        }
+
+
 class TestMarkBrokenObligationSeen:
     """``POST /trackers/{tracker}/broken-obligations/{infoHash}/seen`` — ``markBrokenObligationSeen``."""
 
@@ -268,6 +430,22 @@ class TestMarkBrokenObligationSeen:
         _broken(store, HASH_A)
 
         response = v1_client(rights=CONTROL).post(path)
+
+        assert response.status_code == 404, response.text
+        assert response.json()["code"] == "tracker.broken_obligation_not_found"
+        assert store.seed.list_records()[0].breach_seen_at is None
+
+    def test_a_torrent_still_in_the_client_is_404(
+        self,
+        v1_client: Callable[..., TestClient],
+        store: ConcreteAcquireStore,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Breached but still held: not yet a broken obligation, and nothing is marked."""
+        _broken(store, HASH_A)
+        _client_holds(monkeypatch, entry(HASH_A))
+
+        response = v1_client(rights=CONTROL).post(SEEN)
 
         assert response.status_code == 404, response.text
         assert response.json()["code"] == "tracker.broken_obligation_not_found"

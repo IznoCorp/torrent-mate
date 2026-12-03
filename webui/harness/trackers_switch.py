@@ -40,6 +40,14 @@ R-L16bis-i — the design system is reused:
 RE-AIMED OUT LOUD: `trackers_roster.py`'s « two entries » is six now; the refused
 identifier of R-L16-d (`trackers_alert.py`) is read on `disabled.reason`, folded.
 
+A TRACKER THE ENGINE SWITCHED OFF OVER A SETTING READING ON (v1's answer, posed
+by `poseSwitchedOffByEngine`):
+11. its row reads off while Réglages' setting reads on;
+12. a finger on its switch leaves the setting pending at `true`, though the file
+    already reads it, and a second finger leaves no pending edit — red with the
+    pending edit's `kept` dropped, the ask being deleted as no change;
+13. its cross-seed search is refused (409), as on any tracker off.
+
 Red before the move: no row carries a switch, the roster holds two trackers, and
 the feature draws with its own variants.
 """
@@ -60,6 +68,14 @@ OFF_BY_FAILURE = "lacale"
 REFUSING = "digitalcore.club"
 # How long a refusal must stay drawn to be more than a toast.
 STAYS = 3000
+# A tracker the engine switches off over a setting reading on, and the seeded pair
+# a cross-seed search is asked on for another.
+ENGINE_OFF = "c411"
+PAIRED = "v3x.club"
+ORIGIN = "e5c6f4e9bc5d619c15aa476ec0e278f2267bf0bb"
+PENDING = """(id) => window.SETTINGS_STATE.modifs.has(id) ? {value: window.SETTINGS_STATE.modifs.get(id)} : null"""
+SEARCH = """async ([hash, tracker]) => (await fetch(`/api/v1/torrents/${hash}/cross-seed/search`,
+  {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({tracker})})).status"""
 
 
 def setting(tracker):
@@ -213,6 +229,32 @@ async def main():
                       # RE-AIMED OUT LOUD (L17): the cross-seed's failures join the badge beside them.
                       len(failed) == 2 and badge == str(len(failed) + sum(one["crossSeedFailed"] for one in served)),
                       f"badge {badge!r} · served {served}")
+
+        # ── off by the engine while the setting reads on ─────────────────────
+        await enter(page, "trackers-roster")
+        await page.evaluate(f"()=>window.__mocks.poseSwitchedOffByEngine({json.dumps(ENGINE_OFF)})")
+        await page.evaluate("()=>window.__queries.invalidateQueries({queryKey: ['/api/v1/trackers']})")
+        await page.wait_for_timeout(SETTLED)
+        row = await page.evaluate(ROW, ENGINE_OFF)
+        raw = await page.evaluate(CATALOGUE, f"tracker.providers.{ENGINE_OFF}.enabled")
+        journal.check(f"{ENGINE_OFF}, switched off by the engine over a setting reading on, is drawn off",
+                      row is not None and row["switch"] is False and not row["served"] and row["disabled"] is not None
+                      and row["disabled"]["tone"] == "danger" and raw is True, f"{row!r} · Réglages {raw!r}")
+        await tap(page, f'#view [data-tracker-switch="{ENGINE_OFF}"]')
+        row = await page.evaluate(ROW, ENGINE_OFF)
+        pending = await page.evaluate(PENDING, setting(ENGINE_OFF))
+        journal.check("a finger asks it on: the setting pending at true, though the file already reads it",
+                      pending == {"value": True} and row is not None and row["switch"] is True
+                      and await page.evaluate(SAVE_BAR) is not None, f"pending {pending!r} · {row!r}")
+        await tap(page, f'#view [data-tracker-switch="{ENGINE_OFF}"]')
+        row = await page.evaluate(ROW, ENGINE_OFF)
+        pending = await page.evaluate(PENDING, setting(ENGINE_OFF))
+        journal.check("a second finger takes the ask back: no pending edit",
+                      pending is None and row is not None and row["switch"] is False, f"pending {pending!r} · {row!r}")
+        await page.evaluate(f"()=>window.__mocks.poseSwitchedOffByEngine({json.dumps(PAIRED)})")
+        status = await page.evaluate(SEARCH, [ORIGIN, PAIRED])
+        journal.check(f"a cross-seed search on {PAIRED}, off by the engine, is refused",
+                      status == 409, f"status {status}")
 
         # ── c: the legend on « Trackers » ────────────────────────────────────
         for state in ("trackers-roster", "trackers-legend"):
