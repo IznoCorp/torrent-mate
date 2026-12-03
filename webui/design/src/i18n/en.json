@@ -1295,6 +1295,11 @@
             "value": "Not supported",
             "line": "This browser does not receive notifications: your choices apply to your other devices."
           },
+          "unavailable": {
+            "value": "Unavailable",
+            "line": "This server has no notification configuration yet: no device can turn them on for now."
+          },
+          "unread": "The notification configuration could not be read: reload the page.",
           "enable": "Turn on for this device",
           "enabling": "Turning on…",
           "failed": "Turning on did not go through: try again in a moment."

@@ -1,33 +1,45 @@
 // This device and the push channel, as Profil's « Notifications » section says it (F-3).
 //
-// THE DEVICE'S LINE NAMES ONE OF FIVE SUPPORTS, read off `pushSupport`: granted here, not yet
-// asked (`unasked` — the browser's `default` permission, renamed so no source reads like a
-// comparison with the Default role; the one support « Activer » is offered on, since a browser
-// never asks twice),
+// THE DEVICE'S LINE NAMES ONE OF SIX SUPPORTS. `unavailable` comes first and from the server: the
+// deployment holds no Web push configuration, so no device can obtain a token here. The other five
+// are read off `pushSupport`: granted here, not yet asked (`unasked` — the browser's `default`
+// permission, renamed so no source reads like a comparison with the Default role; the one support
+// « Activer » is offered on, since a browser never asks twice),
 // refused, an iPhone that must install the application first, a browser with no push at all.
 //
 // « ACTIVER » IS THE PERMISSION FLOW OF `lib/push-registration.ts`, unchanged: the permission is
 // asked first, inside the press (iOS), then the token is obtained and handed to
-// `registerPushDevice` (K5). The prototype has no Firebase project: the token comes from
-// `PROTOTYPE_SDK`, and the switchover hands `registerPush` the real configuration and SDK.
+// `registerPushDevice`. The configuration is the one `readPushConfiguration` serves, read before the
+// line offers the press — a read made inside it would lose the gesture — and the token is Firebase's.
+// Where the mocks answer there is no Firebase project behind the configuration: the stand-in SDK
+// obtains it there, and in no build that reaches a server.
 //
 // A NAMED STATE POSES THE DEVICE — its environment and the answer its permission prompt gives —
-// because a headless browser has one device only, and the five supports are five devices.
+// because a headless browser has one device only, and its supports are as many devices.
 import { send } from "../../lib/query-client";
 import {
+  applicationRegistration,
   currentEnvironment,
+  firebaseSdk,
   pushSupport,
   registerPush,
   type FcmWebConfig,
   type MessagingSdk,
+  type PushDeps,
   type PushEnvironment,
 } from "../../lib/push-registration";
 import type { components } from "../../contract/types";
 
 /** What the device's line says. */
-export type DeviceSupport = "granted" | "unasked" | "denied" | "needs-install" | "unsupported";
+export type DeviceSupport = "granted" | "unasked" | "denied" | "needs-install" | "unsupported" | "unavailable";
 
 type Platform = components["schemas"]["PushDevice"]["platform"];
+
+/** The Web push configuration as `readPushConfiguration` serves it. */
+export type ServedPushConfiguration = components["schemas"]["PushWebConfiguration"];
+
+/** What obtains a device's token: the SDK, and the worker registration it is bound to. */
+export type PushChannel = Pick<PushDeps, "sdk" | "registration">;
 
 /** A device a named state poses: its environment, and what its permission prompt answers. */
 export type PosedDevice = { environment: PushEnvironment; answer: NotificationPermission };
@@ -84,6 +96,18 @@ export function deviceSupport(env: PushEnvironment = environment()): DeviceSuppo
 }
 
 /**
+ * What the device's line says under the served configuration: with none, notifications are
+ * unavailable whatever the device can do — a permission granted here reaches no push.
+ *
+ * @param web The served configuration, or null while the deployment holds none.
+ * @param device What the device itself can do.
+ * @returns The line's support.
+ */
+export function lineSupport(web: ServedPushConfiguration | null, device: DeviceSupport = deviceSupport()): DeviceSupport {
+  return web === null ? "unavailable" : device;
+}
+
+/**
  * The device's family, as the registration names it.
  *
  * @param env The device's environment.
@@ -95,37 +119,60 @@ export function platformOf(env: PushEnvironment): Platform {
   return "desktop";
 }
 
-// THE PROTOTYPE'S STAND-IN for the Firebase SDK: a token per device family, the same at every
-// press, as the real SDK returns the token it already holds.
-const PROTOTYPE_SDK: MessagingSdk = {
-  token: async () => `prototype-token-${platformOf(environment())}`,
-  forget: async () => undefined,
+// THE PROTOTYPE'S STAND-IN for the Firebase SDK, for the mocks alone: a token per device family,
+// the same at every press, as the real SDK returns the token it already holds. Its registration is
+// empty, because the harness's host serves no worker.
+const PROTOTYPE_CHANNEL: PushChannel = {
+  sdk: {
+    token: async () => `prototype-token-${platformOf(environment())}`,
+    forget: async () => undefined,
+  } satisfies MessagingSdk,
+  registration: async () => ({}) as ServiceWorkerRegistration,
 };
 
-// The configuration the real SDK needs; the stand-in reads none of it.
-const PROTOTYPE_CONFIG: FcmWebConfig = {
-  firebase: { apiKey: "", projectId: "", messagingSenderId: "", appId: "" },
-  vapidKey: "",
-};
+/**
+ * What obtains this build's token: Firebase through the application's own worker, or the
+ * prototype's stand-in where the mocks answer the registration. The design host builds the mocks
+ * in and still sends the registration to v1, so it is not one of them.
+ *
+ * @param mocked Whether the mocks answer the notification operations.
+ * @returns The channel.
+ */
+export function pushChannel(mocked: boolean = !__DESIGN_HOST__): PushChannel {
+  if (__MOCKS_BUILT_IN__ && mocked) return PROTOTYPE_CHANNEL;
+  return { sdk: firebaseSdk, registration: applicationRegistration };
+}
+
+/**
+ * The served configuration as the SDK reads it.
+ *
+ * @param served The configuration `readPushConfiguration` answered.
+ * @returns The same, an absent `authDomain` left out.
+ */
+function sdkConfiguration(served: ServedPushConfiguration): FcmWebConfig {
+  const { authDomain, ...firebase } = served.firebase;
+  return { firebase: authDomain ? { ...firebase, authDomain } : firebase, vapidKey: served.vapidKey };
+}
 
 /**
  * « Activer sur cet appareil »: asks the permission — called from the press itself — and,
  * granted, registers the device's token for the account.
  *
+ * @param web The served configuration, already read.
+ * @param channel What obtains the token.
  * @returns The device's support once the flow has ended.
- * @throws The registration's refusal, when the server does not take the token.
+ * @throws The SDK's failure to obtain a token, or the server's refusal of it.
  */
-export async function enablePush(): Promise<DeviceSupport> {
+export async function enablePush(web: ServedPushConfiguration, channel: PushChannel = pushChannel()): Promise<DeviceSupport> {
   const env = environment();
   const outcome = await registerPush(
-    PROTOTYPE_CONFIG,
+    sdkConfiguration(web),
     async (token) => {
       await send("POST", "/api/v1/notifications/devices", { token, platform: platformOf(env) });
     },
     {
+      ...channel,
       requestPermission: () => (posed ? Promise.resolve(posed.answer) : Notification.requestPermission()),
-      registration: async () => ({}) as ServiceWorkerRegistration,
-      sdk: PROTOTYPE_SDK,
       permission: () => (posed ? posed.answer : Notification.permission),
       environment,
     },

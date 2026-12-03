@@ -1,15 +1,24 @@
-"""Profil › Notifications: the account's switches and this device, written to and read back from v1."""
+"""Profil › Notifications: the account's switches and this device, written to and read back from v1.
+
+The server holds a made-up Web push configuration, and the client obtains the token with Firebase's own SDK. No
+test reaches Firebase: its two endpoints are answered here, and the browser's push subscription is a stand-in.
+"""
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Final
 
 import pytest
 
+from personalscraper.conf.models.api_config import FcmConfig, FcmWebConfig, PushConfig
+from personalscraper.conf.models.config import Config
 from tests.app_e2e.conftest import AppServer, assert_the_app_document
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Page
+    from pathlib import Path
+
+    from playwright.sync_api import Page, Route
 
 pytestmark = pytest.mark.app_e2e
 
@@ -26,6 +35,33 @@ _ASKABLE_PERMISSION: Final = """
 })();
 """
 
+#: Headless Chromium has no push service to subscribe to: the subscription Firebase's SDK reads is this one.
+_PUSH_SUBSCRIPTION: Final = """
+(() => {
+  const held = {
+    endpoint: "https://push.invalid/lane",
+    expirationTime: null,
+    options: {},
+    getKey: (name) => new Uint8Array(name === "auth" ? 16 : 65).buffer,
+    unsubscribe: async () => true,
+  };
+  PushManager.prototype.getSubscription = async () => null;
+  PushManager.prototype.subscribe = async () => held;
+})();
+"""
+
+#: The token the faked FCM registration answers.
+_FCM_TOKEN: Final = "lane-fcm-registration-token"
+
+#: A made-up Web app: nothing here names a Firebase project.
+_WEB_PUSH: Final = FcmWebConfig(
+    api_key="lane-api-key",
+    project_id="lane-project",
+    messaging_sender_id="000000000000",
+    app_id="1:000000000000:web:lane",
+    vapid_key="B" * 87,
+)
+
 #: Asks v1 to remove one device, with the page's own session and origin; answers the status and the refusal code.
 _REMOVE_DEVICE: Final = """
 async (token) => {
@@ -34,6 +70,39 @@ async (token) => {
   return [answer.status, body.code ?? null];
 }
 """
+
+
+@pytest.fixture
+def test_config(request: pytest.FixtureRequest, test_config: Config) -> Config:
+    """The lane's configuration, holding a Web push configuration unless the test asks for none.
+
+    Args:
+        request: The test's request; an indirect parameter ``False`` leaves the configuration without one.
+        test_config: The synthetic configuration.
+
+    Returns:
+        The configuration the server is built on.
+    """
+    if not getattr(request, "param", True):
+        return test_config
+    return test_config.model_copy(update={"push": PushConfig(fcm=FcmConfig(web=_WEB_PUSH))})
+
+
+def _answer_as_firebase(route: Route) -> None:
+    """Answer Firebase's installation and registration calls, so neither leaves the machine.
+
+    Args:
+        route: The intercepted request.
+    """
+    headers = {"access-control-allow-origin": "*", "access-control-allow-headers": "*"}
+    if "firebaseinstallations" in route.request.url:
+        body: dict[str, object] = {
+            "refreshToken": "lane-refresh",
+            "authToken": {"token": "lane-installation", "expiresIn": "604800s"},
+        }
+    else:
+        body = {"token": _FCM_TOKEN}
+    route.fulfill(json=body, headers=headers)
 
 
 def test_a_switch_written_is_read_back_after_a_reload(app_server: AppServer, signed_in_page: Page) -> None:
@@ -62,16 +131,63 @@ def test_a_switch_written_is_read_back_after_a_reload(app_server: AppServer, sig
 def test_a_device_registered_is_removed_and_then_unknown(app_server: AppServer, signed_in_page: Page) -> None:
     """« Activer » registers this device's token; v1 forgets it once, then answers ``device.unknown``."""
     page = signed_in_page
+    page.context.route(re.compile(r"https://[a-z]+\.googleapis\.com/"), _answer_as_firebase)
     page.add_init_script(_ASKABLE_PERMISSION)
+    page.add_init_script(_PUSH_SUBSCRIPTION)
     page.goto(app_server.origin + "/account")
+    # The lane's server answers the document for `boot/`, so the page's own registration of its worker never
+    # runs here; the SDK is given that worker, as on a deployment.
+    page.evaluate("() => navigator.serviceWorker.register('/sw.js')")
 
     with page.expect_response(lambda response: response.url.endswith("/api/v1/notifications/devices")) as registered:
         page.locator('[data-part="profile/push-enable"]').click()
     assert registered.value.status == 200
     token = registered.value.request.post_data_json["token"]
+    assert token == _FCM_TOKEN
     page.locator('[data-part="profile/push-device"][data-support="granted"]').wait_for()
 
     # The page draws no removal yet: the browser asks v1 itself.
     assert page.evaluate(_REMOVE_DEVICE, token) == [200, None]
     assert page.evaluate(_REMOVE_DEVICE, token) == [404, "device.unknown"]
     assert_the_app_document(page)
+
+
+def test_a_failed_registration_keeps_the_press_offered(app_server: AppServer, signed_in_page: Page) -> None:
+    """Firebase refusing the device is said, the line claims no notifications and the press can be made again."""
+    page = signed_in_page
+    page.context.route(re.compile(r"https://[a-z]+\.googleapis\.com/"), lambda route: route.fulfill(status=500))
+    page.add_init_script(_ASKABLE_PERMISSION)
+    page.add_init_script(_PUSH_SUBSCRIPTION)
+    page.goto(app_server.origin + "/account")
+    page.evaluate("() => navigator.serviceWorker.register('/sw.js')")
+
+    page.locator('[data-part="profile/push-enable"]').click()
+    page.get_by_text("Turning on did not go through").wait_for()
+    assert page.locator('[data-part="profile/push-device"]').get_attribute("data-support") == "unasked"
+    assert page.locator('[data-part="profile/push-enable"]').is_enabled()
+
+
+@pytest.mark.parametrize("test_config", [False], indirect=True)
+def test_without_a_web_configuration_the_device_line_says_unavailable(
+    app_server: AppServer, signed_in_page: Page
+) -> None:
+    """While the deployment holds none, the line says so and offers no press that would register a device."""
+    page = signed_in_page
+    page.add_init_script(_ASKABLE_PERMISSION)
+    page.goto(app_server.origin + "/account")
+    page.locator('[data-part="profile/push-device"][data-support="unavailable"]').wait_for()
+    assert page.locator('[data-part="profile/push-enable"]').count() == 0
+    assert_the_app_document(page)
+
+
+def test_the_worker_precaches_no_firebase_chunk(built_client: Path) -> None:
+    """Firebase is loaded by the device that turns notifications on, never by every install."""
+    worker = (built_client / "sw.js").read_text(encoding="utf-8")
+    listed = re.search(r"^const SHELL = (.*);$", worker, re.MULTILINE)
+    assert listed is not None
+    marker = "firebaseinstallations.googleapis.com"
+    firebase = {f"/vite/{one.name}" for one in (built_client / "vite").glob("*.js") if marker in one.read_text("utf-8")}
+    assert firebase, "the build holds no Firebase chunk to keep out"
+    precached = set(re.findall(r'"([^"]+)"', listed.group(1)))
+    assert len(precached) > 1
+    assert not precached & firebase

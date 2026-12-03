@@ -19,6 +19,9 @@
 //
 // THE DEVICE'S LINE COMES FIRST because it says whether the switches below reach THIS device;
 // they are drawn whatever it says, since a choice holds on the account's other devices.
+//
+// IT WAITS FOR THE SERVED PUSH CONFIGURATION before it names a support or offers « Activer »: with
+// none it says notifications are unavailable, and a read that fails is SAID.
 import { useState, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -28,13 +31,14 @@ import { Switch } from "../../ui/switch";
 import { actionButton, factsPanel, guidance, keyValueRow, qualityHint, section, sectionHeading, settingRow } from "../../ui/variants";
 import { chipTone } from "../../ui/fact-rows";
 import { Chip } from "../../ui/chip";
-import { deviceSupport, enablePush, poseGeneration, type DeviceSupport } from "./push-device";
+import { deviceSupport, enablePush, lineSupport, poseGeneration, type DeviceSupport, type ServedPushConfiguration } from "./push-device";
 import type { components } from "../../contract/types";
 
 type Preferences = components["schemas"]["NotificationPreferences"];
 type NotificationType = components["schemas"]["NotificationType"];
 
 const PREFERENCES_KEY = ["/api/v1/notifications/preferences"];
+const PUSH_CONFIGURATION_KEY = ["/api/v1/notifications/web-config"];
 
 /**
  * The account's switches, read from the server.
@@ -45,6 +49,18 @@ function usePreferences() {
   return useQuery({
     queryKey: PREFERENCES_KEY,
     queryFn: () => read<Preferences>("/api/v1/notifications/preferences"),
+  });
+}
+
+/**
+ * The deployment's public Web push configuration, read from the server.
+ *
+ * @returns The query.
+ */
+function usePushConfiguration() {
+  return useQuery({
+    queryKey: PUSH_CONFIGURATION_KEY,
+    queryFn: () => read<components["schemas"]["PushConfiguration"]>("/api/v1/notifications/web-config"),
   });
 }
 
@@ -65,37 +81,49 @@ function typeKey(type: NotificationType): string {
  */
 function DeviceLine(): ReactElement {
   const { t } = useTranslation();
-  const [support, setSupport] = useState<DeviceSupport>(() => deviceSupport());
+  const configuration = usePushConfiguration();
+  // THE DEVICE'S SUPPORT AS THE LINE OPENED, replaced by what a press ends on — never read again on a
+  // draw: a press whose permission was granted and whose token failed leaves the line as it was, with
+  // « Activer » to press again.
+  const [device, setDevice] = useState<DeviceSupport>(() => deviceSupport());
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const words = `screens.accountPage.notifications.device`;
+  const web = configuration.data?.web;
+  const support = web === undefined ? null : lineSupport(web, device);
 
-  function enable(): void {
+  function enable(served: ServedPushConfiguration): void {
     setPending(true);
     setFailed(false);
     // CALLED FROM THE PRESS, before any await: iOS grants the permission only inside the gesture.
-    enablePush()
-      .then(setSupport)
+    enablePush(served)
+      .then(setDevice)
       .catch(() => setFailed(true))
       .finally(() => setPending(false));
   }
 
+  function said(): string | null {
+    if (failed) return t(`${words}.failed`);
+    if (support) return t(`${words}.${support}.line`);
+    return configuration.isError ? t(`${words}.unread`) : null;
+  }
+
   return (
-    <div className={`${keyValueRow()} ${settingRow()}`} data-part="profile/push-device" data-support={support}>
+    <div className={`${keyValueRow()} ${settingRow()}`} data-part="profile/push-device" data-support={support ?? undefined}>
       <div className="min-w-0">
         <div className="font-semibold">{t(`${words}.label`)}</div>
         {/* THE SUPPORT UNDER THE LABEL, never beside it: its words are longer than a chip's
             room beside a phone's row, and the row's right side is the action's. */}
-        {support === "unasked" ? null : (
+        {support === null || support === "unasked" ? null : (
           <div className="my-1 flex">
             <Chip tone={chipTone(support === "granted" ? "success" : "neutral")} label={t(`${words}.${support}.value`)} />
           </div>
         )}
-        <div className={qualityHint()}>{t(failed ? `${words}.failed` : `${words}.${support}.line`)}</div>
+        <div className={qualityHint()}>{said()}</div>
       </div>
-      {support === "unasked" ? (
+      {support === "unasked" && web ? (
         <button className={actionButton({ kind: "panelAction" })} data-part="profile/push-enable" disabled={pending}
-          onClick={enable}>
+          onClick={() => enable(web)}>
           {t(pending ? `${words}.enabling` : `${words}.enable`)}
         </button>
       ) : null}

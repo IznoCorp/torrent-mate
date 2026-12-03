@@ -121,7 +121,7 @@ export const firebaseSdk: MessagingSdk = {
 };
 
 /** The application's OWN worker registration — never a new one. */
-function applicationRegistration(): Promise<ServiceWorkerRegistration> {
+export function applicationRegistration(): Promise<ServiceWorkerRegistration> {
   return navigator.serviceWorker.ready;
 }
 
