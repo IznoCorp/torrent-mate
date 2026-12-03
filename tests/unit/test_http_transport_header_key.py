@@ -46,6 +46,8 @@ def test_the_key_travels_in_the_header_and_the_body_is_json() -> None:
     assert request.call_args.kwargs["headers"] == {"Authorization": "Bearer k"}  # type: ignore[attr-defined]
     assert not request.call_args.kwargs["params"]  # type: ignore[attr-defined]
     assert "Authorization" not in transport._session.headers
+    # A redirect would carry the header to wherever it points.
+    assert request.call_args.kwargs["allow_redirects"] is False  # type: ignore[attr-defined]
 
 
 def test_a_refusal_keeps_its_status() -> None:

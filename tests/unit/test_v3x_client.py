@@ -475,6 +475,7 @@ class TestV3xAccountStats:
             _account_client(answer).account_stats()
 
         assert not isinstance(exc_info.value, TrackerAuthError)
+        assert "search" not in exc_info.value.message
 
     def test_account_stats_sends_the_key_as_a_bearer_header_only(self) -> None:
         """The capture's own request: ``GET /api/me`` with ``Authorization: Bearer``, no key in the URL."""

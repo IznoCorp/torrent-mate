@@ -50,7 +50,7 @@ def wrap_parser_drift(provider: str, parse: Callable[[], T]) -> T:
         raise ApiError(
             provider=provider,
             http_status=0,
-            message=f"{provider} response shape drift while parsing search response: {exc!r}",
+            message=f"{provider} response shape drift while parsing the response: {exc!r}",
         ) from exc
 
 

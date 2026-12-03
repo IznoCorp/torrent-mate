@@ -131,7 +131,7 @@ class HttpTransport:
         For an endpoint of the same provider that authenticates and answers differently from the
         rest of its surface: the key leaves the query string for ``header``, and the body is JSON
         whatever ``policy.response_format`` says. Circuit, rate limit, retry and error
-        classification are those of :meth:`get`.
+        classification are those of :meth:`get`. A redirect is not followed.
 
         Args:
             path: URL path appended to the base URL.
@@ -453,6 +453,8 @@ class HttpTransport:
             params=merged_params,
             json=data,
             headers=headers,
+            # Per-request headers carry a credential: a redirect would take it to wherever it points.
+            allow_redirects=headers is None,
             timeout=self._policy.timeout_seconds,
             stream=stream,
         )
