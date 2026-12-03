@@ -89,7 +89,8 @@ Notes:
 
 Answers the T-1 question of the DESIGN for draupnirr. Authenticated by `?apikey=` or `X-Api-Key`. All volumes are in
 **bytes**. Captured 2026-12-03 in `_samples/draupnirr/account-stats.json`: `ratio` is `null` while `downloaded` is `0`
-(no ratio yet, not zero), `invites` and `buffer` are not plain figures (written `DROPPED`), and the answer also carries
+(the infinite case below), the leaves outside the capture's allow-list are written `DROPPED` (a redaction marker, not
+a type), and the answer also carries
 `source_tag`, `site_url`, `bonus_upload`, `seedtime_seconds`, `seedtime_cumulative_seconds`, `uploads_count`,
 `hnr_count`, `freeleech_global` and `badges[{slug, name, awarded_at}]`.
 
