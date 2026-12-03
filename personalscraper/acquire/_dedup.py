@@ -329,11 +329,11 @@ def _provenance_sort_key(
 
     Priority order, all max-wins:
 
-    1. freeleech (``is_freeleech``) — free traffic beats anything.
-    2. silverleech (``is_silverleech``) — partial-free next.
-    3. eligibility (``eligible``) — a copy the ranking would keep over one it
-       would drop, so the standing below never trades a grabbable copy for one
-       that is not, which would lose the release.
+    1. eligibility (``eligible``) — a copy the ranking would keep over one it
+       would drop, ahead of every other term: keeping a copy it then drops would
+       lose the release.
+    2. freeleech (``is_freeleech``) — free traffic next.
+    3. silverleech (``is_silverleech``) — then partial-free.
     4. standing — a tracker not ``under_floor`` (``tracker_ratio_state``) over
        one that is: a download there costs a ratio already below its floor. The
        caller fills the field only when a ranking criterion names it, so with
@@ -346,16 +346,16 @@ def _provenance_sort_key(
 
     Args:
         result: The :class:`TrackerResult` to score.
-        eligible: Whether the ranking would keep a result; ``None`` (no standing
-            attached) leaves every result equal on this term.
+        eligible: Whether the ranking would keep a result; ``None`` leaves every
+            result equal on this term.
 
     Returns:
         A 5-tuple ranked descending by ``max``.
     """
     return (
+        int(eligible is None or eligible(result)),
         int(result.is_freeleech),
         int(result.is_silverleech),
-        int(eligible is None or eligible(result)),
         int(result.tracker_ratio_state != "under_floor"),
         result.seeders,
     )
@@ -364,7 +364,7 @@ def _provenance_sort_key(
 def _best_provenance(group: list[TrackerResult], eligible: Callable[[TrackerResult], bool] | None) -> TrackerResult:
     """Pick the best representative from a group of duplicate results.
 
-    Uses :func:`_provenance_sort_key` (freeleech > silverleech > eligibility >
+    Uses :func:`_provenance_sort_key` (eligibility > freeleech > silverleech >
     standing > seeders).
     ``max`` is stable on ties — the first element wins — so the input order
     (tracker priority) is the final, deterministic tie-break.
@@ -438,8 +438,7 @@ def dedup(
         results: Raw :class:`TrackerResult` list from one or more trackers,
             in tracker-priority order.
         eligible: Whether the ranking would keep a result; such a copy is
-            preferred below freeleech and silverleech. Passed only when the
-            results carry their tracker's standing.
+            preferred over every one it would drop.
 
     Returns:
         Deduplicated list — one best-provenance representative per detected
