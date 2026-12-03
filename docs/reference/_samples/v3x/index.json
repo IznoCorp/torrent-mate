@@ -1,4 +1,10 @@
 {
+  "account-stats.json": {
+    "auth": "header Authorization (Bearer)",
+    "content_type": "application/json; charset=utf-8",
+    "request": "GET /api/me",
+    "status": 200
+  },
   "error-auth.json": {
     "auth": "query apikey",
     "content_type": "application/json; charset=utf-8",

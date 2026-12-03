@@ -1,4 +1,10 @@
 {
+  "account-stats.json": {
+    "auth": "header X-Api-Key",
+    "content_type": "application/json",
+    "request": "GET /api/me",
+    "status": 200
+  },
   "caps.xml": {
     "auth": "query apikey",
     "content_type": "application/xml; charset=utf-8",

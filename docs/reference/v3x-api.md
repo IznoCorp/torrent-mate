@@ -13,9 +13,8 @@ redacted capture of the search endpoint recorded the same day
 (`docs/reference/_samples/v3x/`). Shape follows `tr4ker-api.md`; the economy section
 follows `c411-api.md`.
 
-**Capture gaps.** `GET /api/me` has **no capture yet** — the wiki's example is the only
-evidence of its shape. Owed: a `me` call in `scripts/capture-tracker-sample.py`, added at
-phase 3. The wiki documents Torznab, not the `/indexer/search` path the capture script
+**Captures.** `GET /api/me` is captured in `_samples/v3x/account-stats.json` (2026-12-03,
+allow-listed figures only). The wiki documents Torznab, not the `/indexer/search` path the capture script
 calls; that path is known from the capture alone.
 
 ---
@@ -140,17 +139,20 @@ through TMDB; both ids are exposed per result). In Prowlarr the Generic Torznab 
 GET https://api.v3x.club/api/me
 ```
 
-Wiki example shape (no capture yet):
-
-```
-{ username, uploaded, downloaded, ratio, buffer, bonusPoints,
-  freeleechTokens, invitesLeft, seeding, leeching, hitAndRun }
-```
+Captured shape (`_samples/v3x/account-stats.json`; leaves outside the allow-list are written
+`DROPPED`, and one key holding a dropped text is written `DROPPED_KEY16`): a flat object with the
+wiki's `uploaded`, `downloaded`, `ratio`, `buffer`, `bonusPoints`, `freeleechTokens`,
+`invitesLeft`, `seeding`, `leeching`, `hitAndRun`, plus fields the wiki does not show: `id`,
+`role`, `createdAt`, `lastLoginAt`, `lastVisitDay`, `downloadedReal`, `pointsPerHour`,
+`seedTimeSeconds`, `level`, `xp`, `nextLevelXp`, `prestige`, `hitAndRunMax`, `hitAndRunExempt`,
+`ratioFloor{floor, warnAt, level}`, `warnings`, `freeleech`, `freeleechUntil`,
+`globalFreeleech`, `globalFreeleechUntil`, `releaseFreeleech[]`, `appearance{theme, accent}`.
 
 Volumes (`uploaded`, `downloaded`, `buffer`) are in **bytes**. `ratio` is the figure the
 tracker recognises, which is what the Trackers page needs (NE-DOIT-PAS-1: never a locally
-computed figure). `hitAndRun` is the account's unresolved H&R state — its exact type
-(count or list) is not shown by the wiki example and must be read from the capture.
+computed figure). `hitAndRun` is the account's unresolved H&R count: an integer in the
+capture (`0`). `ratioFloor` carries the tracker's own ratio floor and warning level (values
+not captured: outside the allow-list).
 (wiki: `api`)
 
 ---
