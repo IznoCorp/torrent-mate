@@ -24,7 +24,9 @@ import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { Chip } from "../../ui/chip";
 import { Switch } from "../../ui/switch";
 import type { Schemas } from "../../lib/contract-schemas";
-import { actionButton, sheetActions, factActions, factDetail, factList, factName, factRow, factRowBody } from "../../ui/variants";
+import {
+  actionButton, sheetActions, sheetFacts, factActions, factDetail, factList, factName, factRow, factRowBody,
+} from "../../ui/variants";
 import { dayOf } from "./format";
 import { useDownloads, useTrackers } from "./queries";
 import { useRights } from "../../lib/account";
@@ -368,7 +370,8 @@ function CrossSeedSwitchBlock({ block: posed }: { block: { type: "crossSeedSwitc
     ? (block.summary.engineEnabled ? "onDetail" : "onEngineOffDetail")
     : (block.switched === "offStopped" ? "offStoppedDetail" : "offDetail");
   return (
-    <section data-part="tracker/cross-seed" data-tracker={block.tracker}>
+    // ITS OWN SPACE BELOW, as a facts block takes: the note that follows has none above.
+    <section className={sheetFacts()} data-part="tracker/cross-seed" data-tracker={block.tracker}>
       {block.summary.engineEnabled ? null : (
         <p className={factDetail()} data-part="tracker/cross-seed-engine-off"><b>{say("engineOff")}</b></p>
       )}
