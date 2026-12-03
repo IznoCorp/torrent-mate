@@ -40,6 +40,7 @@ from personalscraper.http_v1.routes import (
     pipeline,
     staging,
     system,
+    trackers,
 )
 from personalscraper.http_v1.security_headers import SecurityHeaders
 from personalscraper.http_v1.session_cookie import SessionActorResolver, SessionRenewalCookie
@@ -188,6 +189,7 @@ def create_v1_app(
     include_v1_router(app, acquisition_queue.router)
     include_v1_router(app, staging.router)
     include_v1_router(app, decisions.router)
+    include_v1_router(app, trackers.router)
     return app
 
 

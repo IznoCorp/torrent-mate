@@ -2586,6 +2586,9 @@
       "started": "Trop tard pour annuler : le scrape a commencé. Utilisez « Corriger ».",
       "folder_taken": "La correction n'a pas été faite : une autre décision tient déjà le dossier de ce média dans la bibliothèque.",
       "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans le staging ni porté par un tunnel."
+    },
+    "tracker": {
+      "broken_obligation_not_found": "Rien n'a été changé : ce tracker ne porte aucune obligation rompue sur ce torrent."
     }
   },
   "push": {

@@ -242,6 +242,36 @@
         "title": "AcquisitionStatusModel",
         "type": "object"
       },
+      "BrokenObligationModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``BrokenObligation``: an obligation broken whose torrent left the client.\n\nAttributes:\n    info_hash: The torrent it was owed on.\n    title: The title the engine composes for it.\n    broken_at: When it was broken (epoch seconds).\n    seen: Whether the operator marked it seen; seen is not gone.",
+        "properties": {
+          "brokenAt": {
+            "title": "Brokenat",
+            "type": "number"
+          },
+          "infoHash": {
+            "title": "Infohash",
+            "type": "string"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "infoHash",
+          "title",
+          "brokenAt",
+          "seen"
+        ],
+        "title": "BrokenObligationModel",
+        "type": "object"
+      },
       "CardAccountModel": {
         "additionalProperties": false,
         "description": "The contract's ``AccountRef``, as a card's ``requesters`` names an account.\n\nAttributes:\n    id: The account's key.\n    name: Its display name.",
@@ -3671,7 +3701,8 @@
           "decision.not_settled",
           "decision.started",
           "decision.folder_taken",
-          "decision.medium_gone"
+          "decision.medium_gone",
+          "tracker.broken_obligation_not_found"
         ],
         "title": "RefusalCode",
         "type": "string"
@@ -4863,6 +4894,241 @@
           "count"
         ],
         "title": "SuggestionReasonModel",
+        "type": "object"
+      },
+      "TrackerCrossSeedModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``TrackerCrossSeed``: one tracker's cross-seed at rest.\n\nAttributes:\n    enabled: The tracker's own cross-seed switch.\n    accepts_uploads: The tracker's own \u00ab accepte les uploads \u00bb switch.\n    engine_enabled: The engine's cross-seed switch.\n    active: The client's cross-seed entries on this tracker now.\n    failed: Pairs in error.\n    last_injected_at: The last injection (epoch seconds); ``None`` when none.",
+        "properties": {
+          "acceptsUploads": {
+            "title": "Acceptsuploads",
+            "type": "boolean"
+          },
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "engineEnabled": {
+            "title": "Engineenabled",
+            "type": "boolean"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "lastInjectedAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastinjectedat"
+          }
+        },
+        "required": [
+          "enabled",
+          "acceptsUploads",
+          "engineEnabled",
+          "active",
+          "failed",
+          "lastInjectedAt"
+        ],
+        "title": "TrackerCrossSeedModel",
+        "type": "object"
+      },
+      "TrackerDisabledModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``TrackerDisabled``: who switched a tracker off, and why.\n\nAttributes:\n    by: The operator or a failure.\n    reason: The failure's kind; ``None`` for the operator.\n    message: The engine's sentence for the failure; ``None`` for the operator.\n    since: Since when it is off by failure (epoch seconds); ``None`` for the operator.",
+        "properties": {
+          "by": {
+            "enum": [
+              "operator",
+              "failure"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "reason": {
+            "enum": [
+              "identifierRefused",
+              "unreachable",
+              "other",
+              null
+            ],
+            "title": "Reason"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          }
+        },
+        "required": [
+          "by",
+          "reason",
+          "message",
+          "since"
+        ],
+        "title": "TrackerDisabledModel",
+        "type": "object"
+      },
+      "TrackerFiguresModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``TrackerFigures``: an account's figures, as the tracker published them.\n\nAttributes:\n    ratio: The account's ratio; ``None`` when none was published, or it is infinite.\n    ratio_infinite: The tracker says the ratio is infinite.\n    downloaded_bytes: The account's Download volume.\n    uploaded_bytes: The account's Upload volume.\n    observed_at: When the engine read them (epoch seconds).",
+        "properties": {
+          "downloadedBytes": {
+            "title": "Downloadedbytes",
+            "type": "integer"
+          },
+          "observedAt": {
+            "title": "Observedat",
+            "type": "number"
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio"
+          },
+          "ratioInfinite": {
+            "title": "Ratioinfinite",
+            "type": "boolean"
+          },
+          "uploadedBytes": {
+            "title": "Uploadedbytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ratio",
+          "ratioInfinite",
+          "downloadedBytes",
+          "uploadedBytes",
+          "observedAt"
+        ],
+        "title": "TrackerFiguresModel",
+        "type": "object"
+      },
+      "TrackerModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``Tracker``: one configured tracker as its own subject.\n\nAttributes:\n    name: Its configured name.\n    figures: The account's latest figures; ``None`` when unknown.\n    trend: Where the ratio heads; ``None`` with too little history.\n    alert_threshold: The ratio under which it is in alert; ``None`` when the alert is off.\n    broken_obligations: Its broken obligations whose torrent left the client.\n    enabled: The tracker's ``enabled`` setting.\n    disabled: ``None`` while on; who switched it off and why otherwise.\n    cross_seed: Its cross-seed at rest.\n    reachable: Whether it answers.\n    unreachable_since: Since when it does not (epoch seconds).",
+        "properties": {
+          "alertThreshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alertthreshold"
+          },
+          "brokenObligations": {
+            "items": {
+              "$ref": "#/components/schemas/BrokenObligationModel"
+            },
+            "title": "Brokenobligations",
+            "type": "array"
+          },
+          "crossSeed": {
+            "$ref": "#/components/schemas/TrackerCrossSeedModel"
+          },
+          "disabled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackerDisabledModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "figures": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackerFiguresModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reachable": {
+            "title": "Reachable",
+            "type": "boolean"
+          },
+          "trend": {
+            "enum": [
+              "up",
+              "stable",
+              "down",
+              null
+            ],
+            "title": "Trend"
+          },
+          "unreachableSince": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unreachablesince"
+          }
+        },
+        "required": [
+          "name",
+          "figures",
+          "trend",
+          "alertThreshold",
+          "brokenObligations",
+          "enabled",
+          "disabled",
+          "crossSeed",
+          "reachable",
+          "unreachableSince"
+        ],
+        "title": "TrackerModel",
         "type": "object"
       },
       "TrailerModel": {
@@ -13854,6 +14120,213 @@
           }
         },
         "summary": "Reclassify Staged Media"
+      }
+    },
+    "/trackers": {
+      "get": {
+        "description": "Every configured tracker: figures (or unknown), trend, alert threshold and health.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The trackers, in the configuration's order.",
+        "operationId": "readTrackers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TrackerModel"
+                  },
+                  "title": "Response Readtrackers",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Trackers"
+      }
+    },
+    "/trackers/{tracker}/broken-obligations/{infoHash}/seen": {
+      "post": {
+        "description": "Mark one broken obligation of a tracker seen: it leaves the alert's count and stays listed.\n\nArgs:\n    tracker: The tracker's configured name.\n    info_hash: The torrent the obligation was owed on.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The broken obligation as it now reads.\n\nRaises:\n    AppNotFound: ``tracker.broken_obligation_not_found``.",
+        "operationId": "markBrokenObligationSeen",
+        "parameters": [
+          {
+            "description": "the tracker's configured name",
+            "in": "path",
+            "name": "tracker",
+            "required": true,
+            "schema": {
+              "description": "the tracker's configured name",
+              "title": "Tracker",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the torrent the obligation was owed on",
+            "in": "path",
+            "name": "infoHash",
+            "required": true,
+            "schema": {
+              "description": "the torrent the obligation was owed on",
+              "title": "Infohash",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrokenObligationModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Mark Broken Obligation Seen"
       }
     },
     "/version": {

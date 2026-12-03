@@ -110,6 +110,7 @@ class RefusalCode(StrEnum):
     DECISION_STARTED = "decision.started"
     DECISION_FOLDER_TAKEN = "decision.folder_taken"
     DECISION_MEDIUM_GONE = "decision.medium_gone"
+    TRACKER_BROKEN_OBLIGATION_NOT_FOUND = "tracker.broken_obligation_not_found"
 
 
 class AppRefusal(Exception):

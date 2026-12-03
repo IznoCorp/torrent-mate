@@ -113,6 +113,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.DECISION_STARTED: "The tunnel carrying this decision's medium has started its scrape.",
     RefusalCode.DECISION_FOLDER_TAKEN: "The medium's library folder is another decision's.",
     RefusalCode.DECISION_MEDIUM_GONE: "No tunnel and no staged folder carries this decision's medium.",
+    RefusalCode.TRACKER_BROKEN_OBLIGATION_NOT_FOUND: "That tracker has no broken obligation on that torrent.",
 }
 
 _INTERNAL_DETAIL: Final[str] = "An unexpected error occurred."

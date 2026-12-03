@@ -52,13 +52,16 @@ function enabledOf(tracker: string): boolean {
 /**
  * Why a tracker is off: its failure when one holds, the operator's choice otherwise.
  *
+ * A FAILURE HOLDS WHATEVER THE SETTING READS, as v1 answers it: the engine
+ * switches a tracker off without writing `enabled`.
+ *
  * @param tracker The tracker as the layer holds it.
  * @param enabled Whether its setting is on.
  * @returns Null while it is on.
  */
 function disabledOf(tracker: Omit<Schemas["Tracker"], "crossSeed">, enabled: boolean): Schemas["Tracker"]["disabled"] {
-  if (enabled) return null;
   if (tracker.disabled?.by === "failure") return tracker.disabled;
+  if (enabled) return null;
   return { by: "operator", reason: null, message: null, since: null };
 }
 
@@ -93,7 +96,7 @@ export function trackerRoutes(): MockRoute[] {
       // SEEN IS NOT GONE: the row stays on its tracker, and leaves the alert's count.
       const tracker = trackersState().trackers.find((one) => one.name === request.parameters.tracker);
       const broken = tracker?.brokenObligations.find((row) => row.infoHash === request.parameters.infoHash);
-      if (broken === undefined) return refused(404, NO_BROKEN_OBLIGATION);
+      if (broken === undefined) return refused(404, NO_BROKEN_OBLIGATION, "tracker.broken_obligation_not_found");
       broken.seen = true;
       return broken;
     }),
