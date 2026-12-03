@@ -121,7 +121,7 @@ export function notificationRoutes(): MockRoute[] {
       // THE DEVICE IS FORGOTTEN: a token the layer does not hold is a 404, not a silent success.
       const devices = mockState().pushDevices;
       const index = devices.findIndex((one) => one.token === request.parameters.token);
-      if (index < 0) return refused(NOT_FOUND, "no device of the account holds that token");
+      if (index < 0) return refused(NOT_FOUND, "no device of the account holds that token", "device.unknown");
       devices.splice(index, 1);
       return { ok: true };
     }),

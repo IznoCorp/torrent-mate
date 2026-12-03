@@ -91,6 +91,10 @@ class PushSubscriptionStore(Protocol):
         """Stops sending to a token (a no-op when unknown or already revoked)."""
         ...
 
+    def unregister(self, *, account_id: str, token: str, now: float) -> bool:
+        """Revokes an account's own live token; False when the account holds no such one."""
+        ...
+
     def record(self, token: str, result: PushResult, *, now: float) -> None:
         """Records one send's outcome on the token's subscription."""
         ...
@@ -212,6 +216,29 @@ class SqlitePushSubscriptionStore:
                 "WHERE token = ? AND revoked_at IS NULL",
                 (now, reason, token),
             )
+
+    @serialised
+    def unregister(self, *, account_id: str, token: str, now: float) -> bool:
+        """Revokes, as ``unregistered``, a live token the account holds.
+
+        The ownership is part of the write: a token that moved to another account in the meantime
+        is left alone.
+
+        Args:
+            account_id: The account asking.
+            token: The registration token.
+            now: Epoch seconds.
+
+        Returns:
+            True when it was revoked; False when the account holds no such live token.
+        """
+        with self._conn:
+            cursor = self._conn.execute(
+                "UPDATE push_subscription SET revoked_at = ?, revoked_reason = 'unregistered' "
+                "WHERE token = ? AND account_id = ? AND revoked_at IS NULL",
+                (now, token, account_id),
+            )
+        return cursor.rowcount > 0
 
     @serialised
     def record(self, token: str, result: PushResult, *, now: float) -> None:
