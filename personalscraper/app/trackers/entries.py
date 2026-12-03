@@ -8,7 +8,7 @@ holds.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.conf.models.api_config import TorrentConfig, TorrentScope
 
-__all__ = ["ClientEntries", "ClientSession", "is_cross_seed", "read_client"]
+__all__ = ["ClientEntries", "ClientSession", "is_cross_seed", "own_entries", "read_client"]
 
 log = get_logger("app.trackers.entries")
 
@@ -64,9 +64,23 @@ def read_client(torrent: TorrentConfig, session: ClientSession) -> ClientEntries
         # The type only: a connection error's text carries the client's URL.
         log.warning("app.trackers.entries.client_unavailable", error=type(exc).__name__)
         return None
+    return ClientEntries(entries=own_entries(items, torrent), held=frozenset(item.hash.lower() for item in items))
+
+
+def own_entries(items: Iterable[TorrentItem], torrent: TorrentConfig) -> tuple[TorrentItem, ...]:
+    """Keep the entries this instance owns in a shared client.
+
+    A scoped instance owns its category; an unscoped one the whole client but the sandboxes' categories.
+
+    Args:
+        items: Torrents as the client lists them.
+        torrent: The ``torrent`` section: the instance's scope and its sandboxes.
+
+    Returns:
+        This instance's entries, in the client's order.
+    """
     sandboxes = torrent.active_sandbox_categories()
-    own = tuple(item for item in scoped(items, torrent.active_scope()) if not in_sandbox(item.category, sandboxes))
-    return ClientEntries(entries=own, held=frozenset(item.hash.lower() for item in items))
+    return tuple(item for item in scoped(items, torrent.active_scope()) if not in_sandbox(item.category, sandboxes))
 
 
 def is_cross_seed(item: TorrentItem, scope: TorrentScope | None) -> bool:

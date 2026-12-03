@@ -10,6 +10,7 @@ from __future__ import annotations
 import sqlite3
 import unicodedata
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,8 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.core.tags import SEED_PURE
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.destructive_journal import list_recent
+from tests.fixtures.torrent_scope import SCOPED_TORRENT_CONFIG
+from tests.fixtures.torrent_scope import torrent as scoped_torrent
 
 _NOW = 1_800_000_000
 _LIBRARY = Path("/Volumes/Library")
@@ -674,3 +677,61 @@ def test_a_removal_is_not_announced_again_as_gone_from_the_client_by_the_next_pa
     assert [(e.info_hash, e.by) for e in seen if isinstance(e, TorrentRemoved)] == [(_HASH_A, "removedHere")]
     row = store.wanted.get(wanted_id)
     assert row is not None and row.grabbed_hash is None
+
+
+def _scoped_removal(client: FakeClient, store: ConcreteAcquireStore, bus: EventBus, tmp_path: Path) -> DownloadRemoval:
+    """Build the service of an instance scoped to the ``tm-preprod`` category of a shared client.
+
+    Args:
+        client: The fake shared client.
+        store: The acquire store.
+        bus: The event bus.
+        tmp_path: A scratch directory standing for the library index's folder.
+
+    Returns:
+        The service, its clock fixed.
+    """
+    config = _config().model_copy(update={"torrent": SCOPED_TORRENT_CONFIG})
+    return DownloadRemoval(config, client, store, bus, library_db=tmp_path / "library.db", clock=lambda: _NOW)
+
+
+def test_an_entry_of_another_instance_is_not_found_and_not_touched(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """Under a scope the entry another instance holds is none of ours: 404, nothing deleted."""
+    shared = _DOWNLOADS / "Release.2026.1080p"
+    client = FakeClient([replace(scoped_torrent(_HASH_A, None), content_path=shared)])
+    bus, seen = events
+
+    with pytest.raises(DownloadNotFound):
+        _scoped_removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
+
+    assert client.deletes == []
+    assert seen == []
+
+
+def test_files_another_instance_holds_stay_and_its_entry_with_them(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """Our entry leaves; the other instance's entry on the same files stays, and so do the files."""
+    shared = _DOWNLOADS / "Release.2026.1080p"
+    client = FakeClient(
+        [
+            replace(scoped_torrent(_HASH_A, "tm-preprod"), content_path=shared),
+            replace(scoped_torrent(_HASH_B, None), content_path=shared),
+        ]
+    )
+    bus, _ = events
+
+    result = _scoped_removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
+
+    assert client.deletes == [(_HASH_A, False)]
+    assert result.removed == (_HASH_A,)
+    assert result.files_kept == (_HASH_A,)
+    assert journal() == []

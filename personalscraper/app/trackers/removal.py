@@ -3,6 +3,8 @@
 The operator's own gesture on a torrent's entry. A cross-seed is the same files under another entry, so
 the entries sharing the asked entry's ``content_path`` leave together. No file under a configured
 library disk is ever deleted (O-14 A): such an entry leaves with its files kept, and the answer says so.
+In a shared client only this instance's entries are removed; files another instance's entry also
+holds stay.
 Each running seed obligation of the entries that left is released ``removedHere`` at the gesture, never
 breached.
 """
@@ -18,6 +20,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved
 from personalscraper.app.errors import AppNotFound
+from personalscraper.app.trackers.entries import own_entries
 from personalscraper.app.trackers.entry_tracker import EntryTracker
 from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
 from personalscraper.logger import get_logger
@@ -62,7 +65,8 @@ class Removal:
         removed: The hashes of the entries that left the client, the asked entry's and its siblings'.
         released_on: The trackers whose running obligation the removal released, each once.
         files_kept: The hashes of the entries whose files were NOT deleted although deletion was asked,
-            because they sit under a library disk (O-14 A). Empty when deletion was not asked.
+            because they sit under a library disk (O-14 A), or another instance's entry holds them too.
+            Empty when deletion was not asked.
     """
 
     removed: tuple[str, ...]
@@ -126,6 +130,7 @@ class DownloadRemoval:
         _event_bus: The bus ``TorrentRemoved`` is emitted on.
         _library_db: The library index, whose destructive journal records the files that went.
         _clock: The wall clock, in epoch seconds.
+        _torrent: The ``torrent`` section: which entries of a shared client are this instance's.
         _library_roots: The configured disks' resolved, composed, case-folded paths.
         _guard_usable: ``False`` when the disk list is empty or holds a path that is not absolute: every
             entry's files are then kept.
@@ -157,6 +162,7 @@ class DownloadRemoval:
         self._event_bus = event_bus
         self._library_db = library_db
         self._clock = clock
+        self._torrent = config.torrent
         self._library_roots = tuple(_folded(disk.path) for disk in config.disks)
         # A guard with no disk to compare to, or with a disk that is no absolute path (it would resolve
         # against the working directory), proves nothing: it fails CLOSED and keeps every file.
@@ -170,8 +176,8 @@ class DownloadRemoval:
     def remove(self, info_hash: str, delete_files: bool, actor: str) -> Removal:
         """Remove the entry and its siblings from the client.
 
-        Steps (DESIGN § 2.6): the siblings are every entry with the same ``content_path``; the entries
-        under a library disk keep their files; the client deletes each sibling, the shared files once and
+        Steps (DESIGN § 2.6): the siblings are every entry of this instance with the same ``content_path``;
+        the entries under a library disk, or sharing their files with another instance, keep their files; the client deletes each sibling, the shared files once and
         with the asked entry, last; the files that went are journaled; each running obligation of an entry
         that left is released ``removedHere``; ``TorrentRemoved`` is emitted for each entry.
 
@@ -184,10 +190,11 @@ class DownloadRemoval:
             The entries that left, the trackers released, the entries whose files were kept.
 
         Raises:
-            DownloadNotFound: When the client holds no entry with that hash.
+            DownloadNotFound: When the client holds no entry of this instance with that hash.
         """
         wanted = info_hash.lower()
-        entries = {item.hash.lower(): item for item in self._client.get_by_hashes(self._client.get_all_hashes())}
+        listed = self._client.get_by_hashes(self._client.get_all_hashes())
+        entries = {item.hash.lower(): item for item in own_entries(listed, self._torrent)}
         asked = entries.get(wanted)
         if asked is None:
             raise DownloadNotFound(wanted)
@@ -202,8 +209,12 @@ class DownloadRemoval:
         ordered = [*siblings, asked]
 
         # Decided once for the shared path: the siblings are the same files, so if the files of ANY of
-        # them are the library's, none of them deletes them, and the answer says so for all.
-        keep_files = delete_files and any(self._under_library(item) for item in ordered)
+        # them are the library's, none of them deletes them, and the answer says so for all. The same
+        # when an entry of another instance holds that path: it stays in the client, its files with it.
+        shared_outside = asked.content_path is not None and any(
+            item.content_path == asked.content_path and item.hash.lower() not in entries for item in listed
+        )
+        keep_files = delete_files and (shared_outside or any(self._under_library(item) for item in ordered))
         files_kept = [item.hash.lower() for item in ordered] if keep_files else []
         # The last entry (the asked one) carries the files, once.
         carrier = ordered[-1] if delete_files and not keep_files else None
