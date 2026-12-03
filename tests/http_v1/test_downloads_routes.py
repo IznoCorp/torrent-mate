@@ -132,14 +132,14 @@ def content(tmp_path: Path) -> Path:
     return folder
 
 
-def _owe(store: ConcreteAcquireStore, info_hash: str, tracker: str = "c411", *, cross_seed_of: str | None = None) -> int:
+def _owe(store: ConcreteAcquireStore, info_hash: str, tracker: str = "c411", origin: str | None = None) -> int:
     """Add a running obligation.
 
     Args:
         store: The seeding store.
         info_hash: The torrent's hash.
         tracker: Who it is owed to.
-        cross_seed_of: The origin, for a cross-seed's obligation.
+        origin: The origin, for a cross-seed's obligation.
 
     Returns:
         The row id.
@@ -151,7 +151,7 @@ def _owe(store: ConcreteAcquireStore, info_hash: str, tracker: str = "c411", *, 
             min_seed_time_s=FLOOR_S,
             min_ratio=1.0,
             added_at=NOW - 1_000,
-            cross_seed_of=cross_seed_of,
+            cross_seed_of=origin,
         )
     )
 
@@ -255,7 +255,7 @@ class TestReadObligations:
         self, v1_client: Callable[..., TestClient], store: ConcreteAcquireStore
     ) -> None:
         """Every field of the contract, a cross-seed's origin among them; an origin nothing names is its hash."""
-        _owe(store, HASH_B, "v3x", cross_seed_of=HASH_A)
+        _owe(store, HASH_B, "v3x", HASH_A)
 
         response = v1_client(rights=VIEW).get("/acquisition/obligations")
 
