@@ -1401,7 +1401,7 @@ class _SeedSubStore:
 
 
 class _RatioSubStore:
-    """Reader + upsert for the ``ratio_state`` table (data-carrier; Ratio C1)."""
+    """Reader + upsert for the ``ratio_state`` table."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         """Initialise with the shared connection.

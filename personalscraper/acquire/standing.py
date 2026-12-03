@@ -3,12 +3,12 @@
 One derivation, read by the grab orchestrator (it fills ``TrackerResult.tracker_ratio_state``
 before ``rank()``) and by the ranking preview, so the preview can never show a state the engine
 would not score. The standing is derived from facts the engine already holds — the observed ratio
-in ``ratio_state`` and the tracker's ``economy`` block — never fetched, never computed from the
-tracker's account statistics (those are K5's).
+in ``ratio_state`` and the tracker's ``economy`` block — never fetched and never computed here.
 
-Dormant until K5 (O-8 A): nothing writes ``ratio_state`` yet, so every tracker's standing reads
-``None`` and no ranking score moves. Even once a ratio is written, a score moves only when the
-operator names ``tracker_ratio_state`` in a ranking criterion; no default criterion ships.
+``ratio_state`` is written by the account-statistics poll (``app/trackers/stats_poll.py``), for the
+trackers whose client publishes a finite ratio; every other tracker's standing reads ``None``. A
+score moves only when the operator names ``tracker_ratio_state`` in a ranking criterion; no default
+criterion ships.
 
 Import direction: ``acquire/`` imports ``conf/`` downward only.
 """

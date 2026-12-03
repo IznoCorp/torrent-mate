@@ -826,8 +826,8 @@ def ratio_standing_of(
 
     The ONE derivation :class:`~personalscraper.acquire.standing.RatioStanding` is, over a store
     opened for the call, so a ratio written after boot is seen by the next one; a tracker that
-    declares no economy opens nothing. Dormant until K5 writes ``ratio_state`` (O-8 A): every
-    standing then reads ``None``.
+    declares no economy opens nothing. A tracker with no ``ratio_state`` row (its client publishes
+    no account statistics, or its ratio is infinite or absent) reads ``None``.
 
     Args:
         open_store: Opens the acquire store for one call (closed after it).

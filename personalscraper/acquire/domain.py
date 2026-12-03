@@ -425,9 +425,10 @@ class SeedObligation:
 
 @dataclass(frozen=True)
 class RatioState:
-    """Per-tracker ratio state (DORMANT — writer arrives with Ratio C1, Vague 5).
+    """Per-tracker ratio state: the latest finite ratio the tracker published.
 
-    Table is created now as a data-carrier; no RP3 code writes to it.
+    Written by the account-statistics poll (``app/trackers/stats_poll.py``); the history of readings
+    is ``tracker_observation``.
 
     Attributes:
         tracker_name: Tracker identifier (PK).
