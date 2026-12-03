@@ -647,6 +647,19 @@ export function trackersStates(): NamedState[] {
       },
     ],
     [
+      "torrent-card-no-tracker",
+      "Torrents — une entrée sur aucun des trackers configurés (POSÉ) : aucun tracker nommé sur la carte",
+      () => oneCard(SEEDING_ENTRY, { ...FIGURES, tracker: null }),
+    ],
+    [
+      "torrent-panel-no-tracker",
+      "Torrents — son panneau : pas de ligne « Tracker », « Retirer » toujours offert",
+      () => {
+        oneCard(SEEDING_ENTRY, { ...FIGURES, tracker: null });
+        openTorrentPanel(SEEDING_ENTRY, "");
+      },
+    ],
+    [
       "torrent-panel-unlinked",
       "Torrents — le panneau d'une entrée sans média, POSÉE : « Identifier » mène au dossier Backrooms",
       () => {

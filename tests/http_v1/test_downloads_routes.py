@@ -229,6 +229,18 @@ class TestReadDownloads:
             }
         ]
 
+    def test_an_entry_on_no_configured_tracker_is_served_with_a_null_tracker(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An unknown announce host names none: ``tracker`` is null, never ``""``, and the entry is listed."""
+        _lend(monkeypatch, DeletingClient([entry(HASH_A, tracker_url="https://elsewhere.test/announce")]))
+
+        response = v1_client(rights=VIEW).get("/acquisition/downloads")
+
+        assert response.status_code == 200, response.text
+        [download] = response.json()["downloads"]
+        assert download["tracker"] is None
+
     def test_a_client_that_does_not_answer_is_said(
         self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
     ) -> None:

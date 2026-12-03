@@ -11,7 +11,7 @@ import { Markup, emptyNoteMarkup } from "../../ui/markup";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { useUiState } from "../../lib/store-access";
 import { emptyNote, section } from "../../ui/variants";
-import { alertOf, useDownloads, useObligations, useTrackers } from "./queries";
+import { alertOf, bindsEntry, useDownloads, useObligations, useTrackers } from "./queries";
 import { codesOf, legendOf, owedBy, torrentItemMarkup } from "./torrent-card";
 import { Legend } from "../../ui/legend";
 
@@ -59,7 +59,9 @@ export function TorrentsTab(): ReactElement {
       <Markup className={emptyNote()} data-part="empty-state" html={emptyNoteMarkup(title, body)} />
     );
   }
-  const breachedOf = (entry: (typeof entries)[number]) => alert.breached.has(`${entry.infoHash}:${entry.tracker}`);
+  const breachedOf = (entry: (typeof entries)[number]) => obligations.items.some(
+    (obligation) => bindsEntry(obligation, entry) && alert.breached.has(`${obligation.infoHash}:${obligation.sourceTracker}`),
+  );
   // THE PAIR'S OWN TRACKER, ITS STATE AND ITS SWITCH (§ 17 point 1): the summary this tab already reads.
   const trackerOf = (name: string) => (trackers ?? []).find((one) => one.name === name);
   // THE LEGEND READS THE CODES THE CARDS DRAW, only those present on the list shown.

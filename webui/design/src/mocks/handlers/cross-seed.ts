@@ -198,7 +198,7 @@ function mediaCrossSeed(provider: string, providerId: string): Schemas["MediaCro
     .filter((entry) => entry.provenance === "downloaded" && String(entry.ids?.[provider] ?? "") === providerId)
     .flatMap((entry) => {
       const crossSeed = crossSeedOfEntry(entry);
-      return crossSeed === null ? [] : [{
+      return crossSeed === null || entry.tracker === null ? [] : [{
         infoHash: entry.infoHash, name: entry.name, tracker: entry.tracker,
         pairs: crossSeed.pairs, titleExcluded: crossSeed.titleExcluded,
       }];

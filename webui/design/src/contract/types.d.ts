@@ -2844,8 +2844,8 @@ export interface components {
             errorReason: string | null;
             /** @description the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it */
             ids: components["schemas"]["ProviderIds"] | null;
-            /** @description the tracker this entry is active on */
-            tracker: string;
+            /** @description the tracker this entry is active on, or null when it runs on none of the configured trackers */
+            tracker: string | null;
             /**
              * @description where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »). Its ratio is computed like any entry's, on its own size
              * @enum {string}

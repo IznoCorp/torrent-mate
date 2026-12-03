@@ -2249,6 +2249,8 @@
       "remove": {
         "heading": "Retirer de qBittorrent ?",
         "bodyOn": " quitte qBittorrent sur ",
+        "body": " quitte qBittorrent",
+        "sharedElsewhere": "Les mêmes fichiers sont partagés par un autre torrent : ce partage prend fin aussi.",
         "bodyFiles": ".",
         "deleteFiles": "Supprimer les fichiers",
         "shared": "Les mêmes fichiers sont partagés sur {{trackers}} : ce partage prend fin aussi.",

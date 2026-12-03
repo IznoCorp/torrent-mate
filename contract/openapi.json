@@ -11033,8 +11033,11 @@
             "description": "the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it"
           },
           "tracker": {
-            "type": "string",
-            "description": "the tracker this entry is active on"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the tracker this entry is active on, or null when it runs on none of the configured trackers"
           },
           "provenance": {
             "type": "string",

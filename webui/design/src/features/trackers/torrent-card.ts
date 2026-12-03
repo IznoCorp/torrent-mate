@@ -24,7 +24,7 @@ import type { LegendEntry } from "../../ui/legend";
 import { swipeAction, type ChipTone, type LegendTone } from "../../ui/variants";
 import { rateOf, sizeOf, written } from "../../lib/byte-size";
 import { dayOf } from "./format";
-import type { Download, Obligation, Tracker } from "./queries";
+import { bindsEntry, entryKey, type Download, type Obligation, type Tracker } from "./queries";
 import { isComplete, isSearchable, trackerOffBy } from "./cross-seed-state";
 
 /** The tone each of the client's states wears — the legend reads the same map. */
@@ -68,9 +68,7 @@ export type Transfer = { mode: "downloading" | "uploading" | "volumes"; text: st
  * @returns The obligation, or undefined when the entry owes none.
  */
 export function owedBy(entry: Download, obligations: Obligation[]): Obligation | undefined {
-  return obligations.find(
-    (obligation) => obligation.infoHash === entry.infoHash && obligation.sourceTracker === entry.tracker,
-  );
+  return obligations.find((obligation) => bindsEntry(obligation, entry));
 }
 
 /**
@@ -139,13 +137,13 @@ export function addedOf(entry: Download): string {
 }
 
 /**
- * The panel address of one entry: its hash and the tracker it runs on.
+ * The panel address of one entry: its hash and the tracker it runs on, if any.
  *
  * @param entry The download client's entry.
  * @returns The address the body and the folder open.
  */
 export function torrentPanelAddress(entry: Download): string {
-  return `torrent:${entry.infoHash}:${entry.tracker}`;
+  return `torrent:${entryKey(entry)}`;
 }
 
 /**
@@ -170,7 +168,8 @@ function marksOf(entry: Download, obligation: Obligation | undefined, breached: 
       dot: origin.tone,
       attributes: { "data-part": "torrents/origin", "data-origin": origin.value },
     },
-    { label: entry.tracker, attributes: { "data-part": "torrents/tracker" } },
+    // NO TRACKER, NO MARK: an entry on none of the configured ones names none.
+    ...(entry.tracker === null ? [] : [{ label: entry.tracker, attributes: { "data-part": "torrents/tracker" } }]),
   ];
   if (running) {
     marks.push({ label: say("obligationOpen"), tone: "info", attributes: { "data-part": "torrents/obligation-open" } });
@@ -306,7 +305,7 @@ export function torrentItemMarkup(
     ],
     marks: marksOf(entry, obligation, breached),
   });
-  const remove = `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="remove" data-torrent-remove="${escapeMarkup(`${entry.infoHash}:${entry.tracker}`)}">${svgIcon(icons.trash)}${escapeMarkup(say("swipeRemove"))}</button>`;
+  const remove = `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="remove" data-torrent-remove="${escapeMarkup(entryKey(entry))}">${svgIcon(icons.trash)}${escapeMarkup(say("swipeRemove"))}</button>`;
   // THE LEFT DRAWER IS THE ROW'S ONE « FOR » ACTION (L16-bis § 1.6): a cross-seed
   // search on an origin, over every pair the engine would act on — drawn only
   // when there is one; nothing is drawn that does nothing.
@@ -322,5 +321,5 @@ export function torrentItemMarkup(
   // THE SWIPE REMOVES AND SEARCHES, both writes, so it is offered to an account
   // that may (`trackers.control`).
   const row = heldRights().holds("trackers.control") ? swipeRowMarkup(card, remove, search) : card;
-  return `<div data-part="torrents/row" data-entry="${escapeMarkup(entry.infoHash)}" data-tracker="${escapeMarkup(entry.tracker)}">${row}</div>`;
+  return `<div data-part="torrents/row" data-entry="${escapeMarkup(entry.infoHash)}" data-tracker="${escapeMarkup(entry.tracker ?? "")}">${row}</div>`;
 }

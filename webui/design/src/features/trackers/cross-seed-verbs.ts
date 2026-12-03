@@ -187,15 +187,21 @@ registerVerb("cross-seed-switch", (tracker) => {
   else void writeSwitch(tracker, true, false);
 });
 
+/** An origin entry: on its tracker, holding its pairs. */
+type Origin = Schemas["Download"] & { tracker: string };
+
 /**
  * An origin entry and its pairs, as held.
  *
  * @param downloads The client's entries.
  * @param infoHash The origin's hash.
- * @returns The origin, or undefined when the client no longer holds it.
+ * @returns The origin, or undefined when the client no longer holds it. An origin
+ *     runs on a tracker: an entry on none has no pair.
  */
-function originOf(downloads: Schemas["Downloads"], infoHash: string): Schemas["Download"] | undefined {
-  return downloads.downloads.find((entry) => entry.infoHash === infoHash && entry.crossSeed !== null);
+function originOf(downloads: Schemas["Downloads"], infoHash: string): Origin | undefined {
+  return downloads.downloads.find(
+    (entry): entry is Origin => entry.infoHash === infoHash && entry.crossSeed !== null && entry.tracker !== null,
+  );
 }
 
 /**

@@ -4,14 +4,15 @@
 // entry leaves the client, its files deleted by default, and a running
 // obligation it owed is closed by the server as released. Nothing is destroyed
 // without consent (NE-DOIT-PAS-6): the tap opens a confirmation that NAMES the
-// torrent and its tracker, and only the confirmation calls the operation.
+// torrent and its tracker, when it runs on one, and only the confirmation calls
+// the operation.
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { dialog, toast } from "../../lib/shell-doors";
 import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
-import { downloadsKey, obligationsKey } from "./queries";
+import { bindsEntry, downloadsKey, entryKey, obligationsKey } from "./queries";
 
 /** The two reads a removal moves: the client's entries, and their obligations. */
 const REFRESHED = [downloadsKey, obligationsKey];
@@ -52,7 +53,7 @@ async function removeEntry(entry: Schemas["Download"], deleteFiles: boolean): Pr
  * client holds now. A read the cache's reset cancels opens nothing.
  *
  * @param infoHash The entry's hash.
- * @param tracker The tracker the entry runs on.
+ * @param tracker The tracker the entry runs on, empty when it runs on none.
  */
 export function openRemoveConfirm(infoHash: string, tracker: string): void {
   const client = sharedQueryClient;
@@ -63,22 +64,24 @@ export function openRemoveConfirm(infoHash: string, tracker: string): void {
     held<Schemas["Downloads"]>("/api/v1/acquisition/downloads"),
     held<Schemas["Obligations"]>("/api/v1/acquisition/obligations"),
   ]).then(([downloads, obligations]) => {
-    const entry = downloads.downloads.find((one) => one.infoHash === infoHash && one.tracker === tracker);
+    const entry = downloads.downloads.find((one) => entryKey(one) === `${infoHash}:${tracker}`);
     if (entry !== undefined) openConfirm(entry, downloads.downloads, obligations.items);
   }, quietWhenCancelled);
 }
 
 /**
- * Whether an entry owes a running obligation on its own tracker.
+ * The running obligation an entry owes.
  *
  * @param entry The entry.
  * @param obligations Every obligation.
- * @returns True while one is neither met, broken nor released — a BROKEN
+ * @returns One neither met, broken nor released, or undefined — a BROKEN
  *     obligation is not running, and is never announced as one.
  */
-function hasRunningObligation(entry: Schemas["Download"], obligations: Schemas["Obligation"][]): boolean {
-  return obligations.some(
-    (obligation) => obligation.infoHash === entry.infoHash && obligation.sourceTracker === entry.tracker
+function runningObligation(
+  entry: Schemas["Download"], obligations: Schemas["Obligation"][],
+): Schemas["Obligation"] | undefined {
+  return obligations.find(
+    (obligation) => bindsEntry(obligation, entry)
       && obligation.satisfiedAt === null && obligation.breachedAt === null && obligation.releasedAt === null,
   );
 }
@@ -100,26 +103,30 @@ function openConfirm(
   const body: DialogBlock[] = [
     {
       type: "paragraph",
+      // AN ENTRY ON NO CONFIGURED TRACKER is named alone.
       runs: [
         { text: entry.title, strong: true },
-        { text: say("bodyOn") },
-        { text: tracker, strong: true },
+        ...(tracker === null ? [{ text: say("body") }] : [{ text: say("bodyOn") }, { text: tracker, strong: true }]),
         { text: say("bodyFiles") },
       ],
     },
   ];
   if (sameFiles.length > 0) {
-    const trackers = [...new Set(sameFiles.map((one) => one.tracker))].join(", ");
-    body.push({ type: "paragraph", runs: [{ text: say("shared", { trackers }) }] });
+    const trackers = [...new Set(sameFiles.flatMap((one) => one.tracker ?? []))].join(", ");
+    const shared = trackers === "" ? say("sharedElsewhere") : say("shared", { trackers });
+    body.push({ type: "paragraph", runs: [{ text: shared }] });
   }
   // A RUNNING OBLIGATION IS NAMED, on every tracker the removal ends a share on:
   // removing now closes it before it is met. A PARAGRAPH, not the warning box:
   // the box's bold line fails contrast in the light theme, a debt this
   // confirmation must not add to.
-  for (const bound of [entry, ...sameFiles].filter((one) => hasRunningObligation(one, obligations))) {
+  for (const bound of [entry, ...sameFiles].flatMap((one) => runningObligation(one, obligations) ?? [])) {
     body.push({
       type: "paragraph",
-      runs: [{ text: say("obligation", { tracker: bound.tracker }), strong: true }, { text: say("obligationBody") }],
+      runs: [
+        { text: say("obligation", { tracker: bound.sourceTracker }), strong: true },
+        { text: say("obligationBody") },
+      ],
     });
   }
   // THE FILES GO BY DEFAULT, and the box is where the operator keeps them.
@@ -142,8 +149,8 @@ function openConfirm(
   });
 }
 
-/* THE ROW SAYS WHICH ENTRY: its hash, and the tracker it runs on. */
+/* THE ROW SAYS WHICH ENTRY: its hash, and the tracker it runs on, empty for none. */
 registerVerb("torrent-remove", (value) => {
   const [infoHash, tracker] = value.split(":");
-  if (infoHash && tracker) openRemoveConfirm(infoHash, tracker);
+  if (infoHash && tracker !== undefined) openRemoveConfirm(infoHash, tracker);
 });
