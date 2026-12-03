@@ -2,175 +2,7 @@
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/" xmlns:torznab="http://torznab.com/schemas/2015/feed">
     <channel>
         <title>Draupnirr</title>
-        <newznab:response offset="0" total="10"/>
-        <item>
-            <title>The.Office.US.S09.MULTi.VFF.1080p.Bluray.10bits.AC3.5.1.x265-NOTAG</title>
-            <guid isPermaLink="false">ygrasil-e7682aa2f9053d26af5879999852a5541c1c3f57</guid>
-            <link>https://draupnirr.xyz/torznab/download/Gmt7rj3kXd?apikey=REDACTED</link>
-            <comments>https://draupnirr.xyz/torrents/Gmt7rj3kXd</comments>
-            <pubDate>Tue, 17 Nov 2026 21:11:48 +0000</pubDate>
-            <size>12482687740</size>
-            <files>23</files>
-            <grabs>9</grabs>
-            <enclosure url="https://draupnirr.xyz/torznab/download/Gmt7rj3kXd?apikey=REDACTED" length="12482687740" type="application/x-bittorrent"/>
-            <torznab:attr name="category" value="5040"/>
-            <torznab:attr name="category" value="5000"/>
-            <torznab:attr name="category" value="100006"/>
-            <torznab:attr name="seeders" value="10"/>
-            <torznab:attr name="leechers" value="0"/>
-            <torznab:attr name="peers" value="10"/>
-            <torznab:attr name="grabs" value="9"/>
-            <torznab:attr name="files" value="23"/>
-            <torznab:attr name="infohash" value="e7682aa2f9053d26af5879999852a5541c1c3f57"/>
-            <torznab:attr name="downloadvolumefactor" value="0"/>
-            <torznab:attr name="uploadvolumefactor" value="1"/>
-            <torznab:attr name="minimumseedtime" value="172800"/>
-            <torznab:attr name="tmdbid" value="2316"/>
-        </item>
-        <item>
-            <title>The.Office.US.S04.VFF.1080p.WEB.DL.AAC.2.0.H264-NOTAG</title>
-            <guid isPermaLink="false">ygrasil-a3ccdf6edfa15a5eb5ddff8af1d9b1f74cd3b610</guid>
-            <link>https://draupnirr.xyz/torznab/download/8YH4W9g1dN?apikey=REDACTED</link>
-            <comments>https://draupnirr.xyz/torrents/8YH4W9g1dN</comments>
-            <pubDate>Tue, 17 Nov 2026 20:41:28 +0000</pubDate>
-            <size>12520298221</size>
-            <files>19</files>
-            <grabs>6</grabs>
-            <enclosure url="https://draupnirr.xyz/torznab/download/8YH4W9g1dN?apikey=REDACTED" length="12520298221" type="application/x-bittorrent"/>
-            <torznab:attr name="category" value="5040"/>
-            <torznab:attr name="category" value="5000"/>
-            <torznab:attr name="category" value="100006"/>
-            <torznab:attr name="seeders" value="5"/>
-            <torznab:attr name="leechers" value="0"/>
-            <torznab:attr name="peers" value="5"/>
-            <torznab:attr name="grabs" value="6"/>
-            <torznab:attr name="files" value="19"/>
-            <torznab:attr name="infohash" value="a3ccdf6edfa15a5eb5ddff8af1d9b1f74cd3b610"/>
-            <torznab:attr name="downloadvolumefactor" value="0"/>
-            <torznab:attr name="uploadvolumefactor" value="1"/>
-            <torznab:attr name="minimumseedtime" value="172800"/>
-            <torznab:attr name="tmdbid" value="2316"/>
-        </item>
-        <item>
-            <title>The.Office.US.S08.VFF.1080p.WEB.DL.AAC.2.0.H264-NOTAG</title>
-            <guid isPermaLink="false">ygrasil-e04a8950357ed09841e54d258c1deadc59302324</guid>
-            <link>https://draupnirr.xyz/torznab/download/wlxfHYZgf6?apikey=REDACTED</link>
-            <comments>https://draupnirr.xyz/torrents/wlxfHYZgf6</comments>
-            <pubDate>Tue, 17 Nov 2026 02:38:09 +0000</pubDate>
-            <size>13744310196</size>
-            <files>24</files>
-            <grabs>5</grabs>
-            <enclosure url="https://draupnirr.xyz/torznab/download/wlxfHYZgf6?apikey=REDACTED" length="13744310196" type="application/x-bittorrent"/>
-            <torznab:attr name="category" value="5040"/>
-            <torznab:attr name="category" value="5000"/>
-            <torznab:attr name="category" value="100006"/>
-            <torznab:attr name="seeders" value="5"/>
-            <torznab:attr name="leechers" value="0"/>
-            <torznab:attr name="peers" value="5"/>
-            <torznab:attr name="grabs" value="5"/>
-            <torznab:attr name="files" value="24"/>
-            <torznab:attr name="infohash" value="e04a8950357ed09841e54d258c1deadc59302324"/>
-            <torznab:attr name="downloadvolumefactor" value="0"/>
-            <torznab:attr name="uploadvolumefactor" value="1"/>
-            <torznab:attr name="minimumseedtime" value="172800"/>
-            <torznab:attr name="tmdbid" value="2316"/>
-        </item>
-        <item>
-            <title>The.Office.US.S05.VFF.1080p.WEB.DL.AAC.2.0.H264-NOTAG</title>
-            <guid isPermaLink="false">ygrasil-f00c482e83b4a17f450491df84d990bc20b2ec7c</guid>
-            <link>https://draupnirr.xyz/torznab/download/10bTkhjY3a?apikey=REDACTED</link>
-            <comments>https://draupnirr.xyz/torrents/10bTkhjY3a</comments>
-            <pubDate>Tue, 17 Nov 2026 00:31:48 +0000</pubDate>
-            <size>14340614926</size>
-            <files>26</files>
-            <grabs>3</grabs>
-            <enclosure url="https://draupnirr.xyz/torznab/download/10bTkhjY3a?apikey=REDACTED" length="14340614926" type="application/x-bittorrent"/>
-            <torznab:attr name="category" value="5040"/>
-            <torznab:attr name="category" value="5000"/>
-            <torznab:attr name="category" value="100006"/>
-            <torznab:attr name="seeders" value="3"/>
-            <torznab:attr name="leechers" value="0"/>
-            <torznab:attr name="peers" value="3"/>
-            <torznab:attr name="grabs" value="3"/>
-            <torznab:attr name="files" value="26"/>
-            <torznab:attr name="infohash" value="f00c482e83b4a17f450491df84d990bc20b2ec7c"/>
-            <torznab:attr name="downloadvolumefactor" value="0"/>
-            <torznab:attr name="uploadvolumefactor" value="1"/>
-            <torznab:attr name="minimumseedtime" value="172800"/>
-            <torznab:attr name="tmdbid" value="2316"/>
-        </item>
-        <item>
-            <title>The.Office.US.S07.VFF.1080p.WEB.DL.AAC.2.0.H264-NOTAG</title>
-            <guid isPermaLink="false">ygrasil-7cf32ff2a793f53b7b7369882d8fa741076107c3</guid>
-            <link>https://draupnirr.xyz/torznab/download/ScAxAyBoWn?apikey=REDACTED</link>
-            <comments>https://draupnirr.xyz/torrents/ScAxAyBoWn</comments>
-            <pubDate>Mon, 16 Nov 2026 23:08:02 +0000</pubDate>
-            <size>14645507177</size>
-            <files>26</files>
-            <grabs>8</grabs>
-            <enclosure url="https://draupnirr.xyz/torznab/download/ScAxAyBoWn?apikey=REDACTED" length="14645507177" type="application/x-bittorrent"/>
-            <torznab:attr name="category" value="5040"/>
-            <torznab:attr name="category" value="5000"/>
-            <torznab:attr name="category" value="100006"/>
-            <torznab:attr name="seeders" value="3"/>
-            <torznab:attr name="leechers" value="0"/>
-            <torznab:attr name="peers" value="3"/>
-            <torznab:attr name="grabs" value="8"/>
-            <torznab:attr name="files" value="26"/>
-            <torznab:attr name="infohash" value="7cf32ff2a793f53b7b7369882d8fa741076107c3"/>
-            <torznab:attr name="downloadvolumefactor" value="0"/>
-            <torznab:attr name="uploadvolumefactor" value="1"/>
-            <torznab:attr name="minimumseedtime" value="172800"/>
-            <torznab:attr name="tmdbid" value="2316"/>
-        </item>
-        <item>
-            <title>The.Office.US.S06.VFF.1080p.WEB.DL.AAC.2.0.H264-NOTAG</title>
-            <guid isPermaLink="false">ygrasil-3735eb036d0510707c8f183ed28d86fcc59d30b4</guid>
-            <link>https://draupnirr.xyz/torznab/download/d75NEqW5lN?apikey=REDACTED</link>
-            <comments>https://draupnirr.xyz/torrents/d75NEqW5lN</comments>
-            <pubDate>Mon, 16 Nov 2026 21:48:15 +0000</pubDate>
-            <size>15026991859</size>
-            <files>26</files>
-            <grabs>6</grabs>
-            <enclosure url="https://draupnirr.xyz/torznab/download/d75NEqW5lN?apikey=REDACTED" length="15026991859" type="application/x-bittorrent"/>
-            <torznab:attr name="category" value="5040"/>
-            <torznab:attr name="category" value="5000"/>
-            <torznab:attr name="category" value="100006"/>
-            <torznab:attr name="seeders" value="3"/>
-            <torznab:attr name="leechers" value="0"/>
-            <torznab:attr name="peers" value="3"/>
-            <torznab:attr name="grabs" value="6"/>
-            <torznab:attr name="files" value="26"/>
-            <torznab:attr name="infohash" value="3735eb036d0510707c8f183ed28d86fcc59d30b4"/>
-            <torznab:attr name="downloadvolumefactor" value="0"/>
-            <torznab:attr name="uploadvolumefactor" value="1"/>
-            <torznab:attr name="minimumseedtime" value="172800"/>
-            <torznab:attr name="tmdbid" value="2316"/>
-        </item>
-        <item>
-            <title>The.Office.INTEGRALE.MULTi.1080p.WEB.EAC3.5.1.x264-FW</title>
-            <guid isPermaLink="false">ygrasil-2dee577f3e5f662414efce15cce78db35aacf087</guid>
-            <link>https://draupnirr.xyz/torznab/download/6Mq0OMju2p?apikey=REDACTED</link>
-            <comments>https://draupnirr.xyz/torrents/6Mq0OMju2p</comments>
-            <pubDate>Wed, 07 Oct 2026 11:45:07 +0000</pubDate>
-            <size>213768599020</size>
-            <files>202</files>
-            <grabs>0</grabs>
-            <enclosure url="https://draupnirr.xyz/torznab/download/6Mq0OMju2p?apikey=REDACTED" length="213768599020" type="application/x-bittorrent"/>
-            <torznab:attr name="category" value="5040"/>
-            <torznab:attr name="category" value="5000"/>
-            <torznab:attr name="category" value="100007"/>
-            <torznab:attr name="seeders" value="1"/>
-            <torznab:attr name="leechers" value="0"/>
-            <torznab:attr name="peers" value="1"/>
-            <torznab:attr name="grabs" value="0"/>
-            <torznab:attr name="files" value="202"/>
-            <torznab:attr name="infohash" value="2dee577f3e5f662414efce15cce78db35aacf087"/>
-            <torznab:attr name="downloadvolumefactor" value="0"/>
-            <torznab:attr name="uploadvolumefactor" value="1"/>
-            <torznab:attr name="minimumseedtime" value="172800"/>
-            <torznab:attr name="tmdbid" value="2316"/>
-        </item>
+        <newznab:response offset="0" total="4"/>
         <item>
             <title>The.Office.MULTi.1080p.WEB.DL.EAC3.2.0.H265-FTMVHD</title>
             <guid isPermaLink="false">ygrasil-d123ced4bade7d0dca7c2e62557f44f0c1797b3c</guid>
@@ -220,28 +52,50 @@
             <torznab:attr name="tmdbid" value="2316"/>
         </item>
         <item>
-            <title>The.Office.INTEGRALE.MULTi.1080p.WEB.DL.EAC3.2.0.H265-FTMVHD</title>
+            <title>The Office.2005.INTEGRALE.MULTI.1080p.WEB-DL.H265-FTMVHD</title>
             <guid isPermaLink="false">ygrasil-6d65eddb9f2b3cf5803f69d57ab4bff0e0d83c8f</guid>
             <link>https://draupnirr.xyz/torznab/download/EDLp7B86Lq?apikey=REDACTED</link>
             <comments>https://draupnirr.xyz/torrents/EDLp7B86Lq</comments>
             <pubDate>Thu, 27 Aug 2026 18:58:36 +0000</pubDate>
             <size>102768837348</size>
             <files>204</files>
-            <grabs>1</grabs>
+            <grabs>0</grabs>
             <enclosure url="https://draupnirr.xyz/torznab/download/EDLp7B86Lq?apikey=REDACTED" length="102768837348" type="application/x-bittorrent"/>
             <torznab:attr name="category" value="5040"/>
             <torznab:attr name="category" value="5000"/>
             <torznab:attr name="category" value="100006"/>
-            <torznab:attr name="seeders" value="3"/>
+            <torznab:attr name="seeders" value="5"/>
             <torznab:attr name="leechers" value="0"/>
-            <torznab:attr name="peers" value="3"/>
-            <torznab:attr name="grabs" value="1"/>
+            <torznab:attr name="peers" value="5"/>
+            <torznab:attr name="grabs" value="0"/>
             <torznab:attr name="files" value="204"/>
             <torznab:attr name="infohash" value="6d65eddb9f2b3cf5803f69d57ab4bff0e0d83c8f"/>
             <torznab:attr name="downloadvolumefactor" value="0"/>
             <torznab:attr name="uploadvolumefactor" value="1"/>
             <torznab:attr name="minimumseedtime" value="172800"/>
             <torznab:attr name="tmdbid" value="2316"/>
+        </item>
+        <item>
+            <title>The Office US</title>
+            <guid isPermaLink="false">ygrasil-49e9b1da729edb60169890c964a655520ea8c66a</guid>
+            <link>https://draupnirr.xyz/torznab/download/FZ7E17HXiy?apikey=REDACTED</link>
+            <comments>https://draupnirr.xyz/torrents/FZ7E17HXiy</comments>
+            <pubDate>Mon, 24 Aug 2026 13:01:03 +0000</pubDate>
+            <size>97781150454</size>
+            <files>188</files>
+            <grabs>0</grabs>
+            <enclosure url="https://draupnirr.xyz/torznab/download/FZ7E17HXiy?apikey=REDACTED" length="97781150454" type="application/x-bittorrent"/>
+            <torznab:attr name="category" value="5000"/>
+            <torznab:attr name="category" value="100006"/>
+            <torznab:attr name="seeders" value="1"/>
+            <torznab:attr name="leechers" value="0"/>
+            <torznab:attr name="peers" value="1"/>
+            <torznab:attr name="grabs" value="0"/>
+            <torznab:attr name="files" value="188"/>
+            <torznab:attr name="infohash" value="49e9b1da729edb60169890c964a655520ea8c66a"/>
+            <torznab:attr name="downloadvolumefactor" value="0"/>
+            <torznab:attr name="uploadvolumefactor" value="1"/>
+            <torznab:attr name="minimumseedtime" value="172800"/>
         </item>
     </channel>
 </rss>
