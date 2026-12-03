@@ -381,12 +381,14 @@ def _copy(
     standing: str | None = None,
     is_freeleech: bool = False,
     is_silverleech: bool = False,
+    info_hash: str | None = None,
 ) -> TrackerResult:
     """One tracker's copy of the same release, carrying that tracker's ratio standing."""
     return _make_result(
         provider,
         "Movie 2020 MULTi VFF 2160p BluRay x265 GRP",
         2_000_000_000,
+        info_hash=info_hash,
         seeders=seeders,
         resolution="2160p",
         is_freeleech=is_freeleech,
@@ -488,3 +490,38 @@ def test_rank_candidates_without_the_criterion_dedups_on_seeders() -> None:
 
     assert [r.provider for r in representatives] == ["c411"]
     assert asked == []
+
+
+_STANDING_RANKING = RankingConfig(
+    criteria=[RankingCriterion(field="tracker_ratio_state", values={"under_floor": -50, "comfortable": 10})],
+)
+
+
+def test_rank_candidates_standing_never_keeps_a_copy_below_min_seeders() -> None:
+    """The copy off the floor has too few seeders to rank: the ``under_floor`` copy is the one kept."""
+    _, ranked = rank_candidates(
+        [_copy("c411", seeders=900), _copy("tr4ker", seeders=0)],
+        QualityProfile(),
+        None,
+        _STANDING_RANKING,
+        tracker_ratio_state_of=_STANDINGS.get,
+    )
+
+    assert [r.provider for r, _ in ranked] == ["c411"]
+
+
+def test_rank_candidates_standing_never_keeps_an_excluded_copy() -> None:
+    """The copy off the floor already failed for this item: the ``under_floor`` copy is the one kept."""
+    _, ranked = rank_candidates(
+        [
+            _copy("c411", seeders=900, info_hash="a" * 40),
+            _copy("tr4ker", seeders=1, info_hash="B" * 40),
+        ],
+        QualityProfile(),
+        None,
+        _STANDING_RANKING,
+        exclude_hashes=frozenset({"b" * 40}),
+        tracker_ratio_state_of=_STANDINGS.get,
+    )
+
+    assert [r.provider for r, _ in ranked] == ["c411"]

@@ -26,6 +26,7 @@ stdlib-pure), and stdlib.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from personalscraper.acquire.desired import Resolution
@@ -321,18 +322,23 @@ def _fuzzy_key(result: TrackerResult) -> tuple[frozenset[str], int | None, int]:
     return (core, year, tier)
 
 
-def _provenance_sort_key(result: TrackerResult) -> tuple[int, int, int, int]:
+def _provenance_sort_key(
+    result: TrackerResult, eligible: Callable[[TrackerResult], bool] | None = None
+) -> tuple[int, int, int, int, int]:
     """Deterministic best-provenance ranking key (higher tuple wins).
 
     Priority order, all max-wins:
 
     1. freeleech (``is_freeleech``) — free traffic beats anything.
     2. silverleech (``is_silverleech``) — partial-free next.
-    3. standing — a tracker not ``under_floor`` (``tracker_ratio_state``) over
+    3. eligibility (``eligible``) — a copy the ranking would keep over one it
+       would drop, so the standing below never trades a grabbable copy for one
+       that is not, which would lose the release.
+    4. standing — a tracker not ``under_floor`` (``tracker_ratio_state``) over
        one that is: a download there costs a ratio already below its floor. The
        caller fills the field only when a ranking criterion names it, so with
        none every result reads ``None`` and this term never decides.
-    4. seeders — more seeders = healthier swarm.
+    5. seeders — more seeders = healthier swarm.
 
     Tracker priority is applied by the caller via stable ordering of the input
     list (the registry already yields results in tracker-priority order), so a
@@ -340,32 +346,37 @@ def _provenance_sort_key(result: TrackerResult) -> tuple[int, int, int, int]:
 
     Args:
         result: The :class:`TrackerResult` to score.
+        eligible: Whether the ranking would keep a result; ``None`` (no standing
+            attached) leaves every result equal on this term.
 
     Returns:
-        A 4-tuple ranked descending by ``max``.
+        A 5-tuple ranked descending by ``max``.
     """
     return (
         int(result.is_freeleech),
         int(result.is_silverleech),
+        int(eligible is None or eligible(result)),
         int(result.tracker_ratio_state != "under_floor"),
         result.seeders,
     )
 
 
-def _best_provenance(group: list[TrackerResult]) -> TrackerResult:
+def _best_provenance(group: list[TrackerResult], eligible: Callable[[TrackerResult], bool] | None) -> TrackerResult:
     """Pick the best representative from a group of duplicate results.
 
-    Uses :func:`_provenance_sort_key` (freeleech > silverleech > standing > seeders).
+    Uses :func:`_provenance_sort_key` (freeleech > silverleech > eligibility >
+    standing > seeders).
     ``max`` is stable on ties — the first element wins — so the input order
     (tracker priority) is the final, deterministic tie-break.
 
     Args:
         group: Non-empty list of results sharing a dedup key.
+        eligible: Passed to :func:`_provenance_sort_key`.
 
     Returns:
         The best-provenance :class:`TrackerResult`.
     """
-    return max(group, key=_provenance_sort_key)
+    return max(group, key=lambda result: _provenance_sort_key(result, eligible))
 
 
 def _cluster_by_size(group: list[TrackerResult]) -> list[list[TrackerResult]]:
@@ -402,7 +413,9 @@ def _cluster_by_size(group: list[TrackerResult]) -> list[list[TrackerResult]]:
 # ---------------------------------------------------------------------------
 
 
-def dedup(results: list[TrackerResult]) -> list[TrackerResult]:
+def dedup(
+    results: list[TrackerResult], *, eligible: Callable[[TrackerResult], bool] | None = None
+) -> list[TrackerResult]:
     """Collapse exact-hash and fuzzy duplicates; return best-provenance survivors.
 
     **Pass 1 — info_hash primary key.** Results sharing the same non-empty,
@@ -424,6 +437,9 @@ def dedup(results: list[TrackerResult]) -> list[TrackerResult]:
     Args:
         results: Raw :class:`TrackerResult` list from one or more trackers,
             in tracker-priority order.
+        eligible: Whether the ranking would keep a result; such a copy is
+            preferred below freeleech and silverleech. Passed only when the
+            results carry their tracker's standing.
 
     Returns:
         Deduplicated list — one best-provenance representative per detected
@@ -443,7 +459,7 @@ def dedup(results: list[TrackerResult]) -> list[TrackerResult]:
         else:
             no_hash.append(r)
 
-    pass1: list[TrackerResult] = [_best_provenance(hash_groups[h]) for h in hash_order]
+    pass1: list[TrackerResult] = [_best_provenance(hash_groups[h], eligible) for h in hash_order]
 
     # --- Pass 2: fuzzy key + size-tolerance sub-clustering ------------------
     fuzzy_pool = pass1 + no_hash
@@ -459,7 +475,7 @@ def dedup(results: list[TrackerResult]) -> list[TrackerResult]:
     survivors: list[TrackerResult] = []
     for key in fuzzy_order:
         for cluster in _cluster_by_size(fuzzy_groups[key]):
-            survivors.append(_best_provenance(cluster))
+            survivors.append(_best_provenance(cluster, eligible))
 
     log.debug(
         "dedup_complete",
