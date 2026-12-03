@@ -9,6 +9,16 @@ import { removeEntry, removedWords, type Removed } from "./remove-verb";
 
 const [entry] = DOWNLOADS as unknown as Download[];
 
+// THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
+const LEFT = `« ${entry.title} » a quitté qBittorrent.`; // french-ok: the done sentence the toast must show
+const LEFT_TAIL = "a quitté qBittorrent."; // french-ok: the done sentence a partial removal must NOT show
+const IN_LIBRARY = "Fichiers conservés : ils sont dans la bibliothèque"; // french-ok: the operator's words, O-14 A
+const SHARED = "un autre torrent les partage encore"; // french-ok: the shared reason's sentence
+const OUTSIDE = "hors des dossiers de cet environnement"; // french-ok: the sandbox reason's sentence
+const LIBRARY = "bibliothèque"; // french-ok: the library a non-library reason must never name
+const PARTIAL = "Retrait incomplet"; // french-ok: the partial removal's sentence
+const UNAVAILABLE = "Le retrait n'a pas abouti : qBittorrent ne répond pas."; // french-ok: the 503 refusal's sentence
+
 const shown = vi.hoisted(() => ({
   toasts: [] as string[],
   invalidated: [] as unknown[],
@@ -50,8 +60,8 @@ describe("the removal's answer, said", () => {
   it("says the library kept the files in the operator's words (O-14 A)", () => {
     const words = removedWords(entry, answer({ filesKept: [entry.infoHash], filesKeptBecause: ["library"] }));
 
-    expect(words).toContain(`« ${entry.title} » a quitté qBittorrent.`);
-    expect(words).toContain("Fichiers conservés : ils sont dans la bibliothèque");
+    expect(words).toContain(LEFT);
+    expect(words).toContain(IN_LIBRARY);
   });
 
   it("says every reason the files were kept, and no library where none holds them", () => {
@@ -59,20 +69,20 @@ describe("the removal's answer, said", () => {
       entry, answer({ filesKept: [entry.infoHash], filesKeptBecause: ["shared", "outsideSandbox"] }),
     );
 
-    expect(words).toContain("un autre torrent les partage encore");
-    expect(words).toContain("hors des dossiers de cet environnement");
-    expect(words).not.toContain("bibliothèque");
+    expect(words).toContain(SHARED);
+    expect(words).toContain(OUTSIDE);
+    expect(words).not.toContain(LIBRARY);
   });
 
   it("says nothing was kept when the files went", () => {
-    expect(removedWords(entry, answer({}))).toBe(`« ${entry.title} » a quitté qBittorrent.`);
+    expect(removedWords(entry, answer({}))).toBe(LEFT);
   });
 
   it("never says the entry left when the answer does not name it", () => {
     const words = removedWords(entry, answer({ removed: ["f".repeat(40)] }));
 
-    expect(words).toContain("Retrait incomplet");
-    expect(words).not.toContain("a quitté qBittorrent.");
+    expect(words).toContain(PARTIAL);
+    expect(words).not.toContain(LEFT_TAIL);
   });
 
   it("toasts the server's answer once both reads are asked again", async () => {
@@ -89,7 +99,7 @@ describe("the removal's answer, said", () => {
 
     await removeEntry(entry, true);
 
-    expect(shown.toasts).toEqual(["Le retrait n'a pas abouti : qBittorrent ne répond pas."]);
+    expect(shown.toasts).toEqual([UNAVAILABLE]);
     expect(shown.invalidated).toHaveLength(2);
   });
 });
