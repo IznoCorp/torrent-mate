@@ -455,6 +455,35 @@ class _WantedSubStore:
         ).fetchall()
         return {row["h"] for row in rows}
 
+    def list_by_grabbed_hashes(self, hashes: Iterable[str]) -> list[WantedItem]:
+        """Return the rows of any status holding one of *hashes*, oldest first.
+
+        A seeding torrent's acquisition is usually closed, so no status is filtered out.
+
+        Args:
+            hashes: Info hashes, in any letter case.
+
+        Returns:
+            The matching :class:`WantedItem` rows by id; empty for no hash.
+        """
+        wanted = sorted({info_hash.lower() for info_hash in hashes})
+        if not wanted:
+            return []
+        placeholders = ", ".join("?" for _ in wanted)
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            f"""
+            SELECT id, followed_id, media_ref_json, kind, season, episode,
+                   status, criteria_json, enqueued_at, last_search_at, attempts,
+                   grabbed_hash, last_search_outcome, last_search_found, absorbed_by, trigger
+            FROM wanted
+            WHERE lower(grabbed_hash) IN ({placeholders})
+            ORDER BY id
+            """,  # noqa: S608 — only placeholders are interpolated
+            wanted,
+        ).fetchall()
+        return [_row_to_wanted(row) for row in rows]
+
     def mark_grabbed(self, wanted_id: int, info_hash: str) -> None:
         """Persist ``status='grabbed'`` AND the ``info_hash`` (idempotence guard).
 

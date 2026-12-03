@@ -424,6 +424,27 @@ class SeedObligation:
 
 
 @dataclass(frozen=True)
+class ObligationRecord:
+    """A ``seed_obligation`` row with every fact it holds, as the obligations read model needs it.
+
+    Attributes:
+        obligation: The obligation itself, ``cross_seed_of`` included.
+        satisfied_by: Why it was met; ``None`` when unmet, or met before migration 029.
+        released_by: How it ended; ``None`` while running, or released with no cause recorded.
+        breach_seen_at: When the operator marked its breach seen (nullable).
+        observed_ratio: The torrent's own ratio at the last sweep (nullable).
+        observed_seed_time_s: The torrent's own seed time at the last sweep (nullable).
+    """
+
+    obligation: SeedObligation
+    satisfied_by: SatisfiedBy | None = None
+    released_by: ReleasedBy | None = None
+    breach_seen_at: int | None = None
+    observed_ratio: float | None = None
+    observed_seed_time_s: int | None = None
+
+
+@dataclass(frozen=True)
 class RatioState:
     """Per-tracker ratio state: the latest finite ratio the tracker published.
 
@@ -672,6 +693,7 @@ __all__ = [
     "FollowRequester",
     "FollowScope",
     "FollowedSeries",
+    "ObligationRecord",
     "RatioState",
     "ReleasedBy",
     "RequesterVia",

@@ -43,6 +43,7 @@ from personalscraper.acquire.domain import (
     FollowKind,
     FollowRequester,
     FollowScope,
+    ObligationRecord,
     RatioState,
     ReleasedBy,
     SatisfiedBy,
@@ -289,6 +290,10 @@ class WantedSubStore(Protocol):
         """Return the lowercase hashes of every OPEN row carrying one (probe set)."""
         ...
 
+    def list_by_grabbed_hashes(self, hashes: Iterable[str]) -> list[WantedItem]:
+        """Return the rows of any status holding one of *hashes* (any letter case), oldest first."""
+        ...
+
     def mark_grabbed(self, wanted_id: int, info_hash: str) -> None:
         """Persist ``status='grabbed'`` + ``info_hash`` — the confirmation half of the two-phase claim (D2)."""
         ...
@@ -437,6 +442,10 @@ class SeedSubStore(Protocol):
 
     def list_unreleased(self) -> list[SeedObligation]:
         """Return every obligation not yet released, satisfied or not."""
+        ...
+
+    def list_records(self) -> list[ObligationRecord]:
+        """Return every obligation with every fact it holds, newest first."""
         ...
 
     def mark_satisfied(self, obligation_id: int, satisfied_at: int, by: SatisfiedBy | None = None) -> int:

@@ -1,0 +1,134 @@
+"""K5 P14 — ``ObligationsRead.read``: every seed obligation with its facts, newest first (DESIGN § 2.3, O-12 A)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from personalscraper.acquire.domain import TrackerObservation
+from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation, ObligationsRead
+from personalscraper.core.identity import MediaRef
+from tests.unit.app.trackers.read_fixtures import HASH_A, HASH_B, HASH_C, HASH_D, NOW, Stores
+
+
+@pytest.fixture
+def stores(tmp_path: Path) -> Iterator[Stores]:
+    """``acquire.db`` on the test's directory.
+
+    Args:
+        tmp_path: The test's directory.
+
+    Yields:
+        The stores.
+    """
+    built = Stores(tmp_path)
+    try:
+        yield built
+    finally:
+        built.close()
+
+
+def _read(stores: Stores) -> dict[str, Obligation]:
+    """Read the obligations by hash.
+
+    Args:
+        stores: The stores.
+
+    Returns:
+        Hash to obligation.
+    """
+    return {row.info_hash: row for row in ObligationsRead(stores.open).read()}
+
+
+def test_every_obligation_newest_first(stores: Stores) -> None:
+    """Released and met obligations are listed too, the newest first."""
+    stores.obligation(HASH_A, added_at=NOW - 300)
+    newest = stores.obligation(HASH_B, added_at=NOW - 100)
+    stores.obligation(HASH_C, added_at=NOW - 200)
+    stores.seeding.seed.release(newest, NOW, "removedHere")
+
+    rows = ObligationsRead(stores.open).read()
+
+    assert [row.info_hash for row in rows] == [HASH_B, HASH_C, HASH_A]
+
+
+def test_the_required_ratio_is_the_floor_plus_the_margin(stores: Stores) -> None:
+    """C411's 1.0 is met at 1.1; a 0.7 floor at 0.8, with no float noise."""
+    stores.obligation(HASH_A, min_ratio=1.0)
+    stores.obligation(HASH_B, min_ratio=0.7)
+
+    rows = _read(stores)
+
+    assert (rows[HASH_A].minimum_ratio, rows[HASH_A].required_ratio) == (1.0, 1.1)
+    assert rows[HASH_B].required_ratio == 0.8
+
+
+def test_why_it_was_met_and_ended_and_what_the_sweep_saw(stores: Stores) -> None:
+    """``satisfiedBy``, ``releasedBy`` and the torrent's own observed figures are served."""
+    met = stores.obligation(HASH_A)
+    stores.seeding.seed.record_observed(met, 1.3, 4_000, NOW - 20)
+    stores.seeding.seed.mark_satisfied(met, NOW - 20, "ratio")
+    stores.seeding.seed.release(met, NOW - 10, "goneFromClient")
+    broken = stores.obligation(HASH_B)
+    stores.seeding.seed.mark_breached(broken, NOW - 5)
+
+    rows = _read(stores)
+
+    first = rows[HASH_A]
+    assert (first.satisfied_at, first.satisfied_by) == (NOW - 20, "ratio")
+    assert (first.released_at, first.released_by) == (NOW - 10, "goneFromClient")
+    assert (first.observed_ratio, first.accumulated_seed_time_s) == (1.3, 4_000)
+    second = rows[HASH_B]
+    assert (second.breached_at, second.satisfied_by, second.released_by) == (NOW - 5, None, None)
+    assert (second.observed_ratio, second.accumulated_seed_time_s) == (None, None)
+
+
+def test_the_hit_and_run_count_is_the_accounts_latest_or_unknown(stores: Stores) -> None:
+    """The account's count from the latest reading; a tracker never read says unknown, never 0."""
+    for observed_at, count in ((NOW - 100, 3), (NOW - 10, 1)):
+        stores.seeding.tracker_observations.append(
+            TrackerObservation(
+                tracker="v3x", observed_at=observed_at, uploaded_bytes=1, downloaded_bytes=1, hnr_count=count
+            )
+        )
+    stores.obligation(HASH_A, "v3x")
+    stores.obligation(HASH_B, "c411")
+
+    rows = _read(stores)
+
+    assert (rows[HASH_A].hit_and_run_count, rows[HASH_B].hit_and_run_count) == (1, None)
+
+
+def test_the_title_is_composed_from_the_wanted_row_else_the_filed_path(stores: Stores) -> None:
+    """``President Curtis S01E10``; else the dispatched file's name without its extension; else none."""
+    followed = stores.follow("President Curtis")
+    stores.grabbed(HASH_A, followed)
+    stores.grabbed(HASH_D, followed, kind="season", season=22, episode=None)
+    stores.obligation(HASH_A)
+    stores.obligation(HASH_B, dispatched_path="/library/Movie (2020)/Movie (2020).mkv")
+    stores.obligation(HASH_C)
+    stores.obligation(HASH_D)
+
+    rows = _read(stores)
+
+    assert rows[HASH_A].title == "President Curtis S01E10"
+    assert rows[HASH_B].title == "Movie (2020)"
+    assert rows[HASH_C].title is None
+    assert rows[HASH_D].title == "President Curtis S22"
+
+
+def test_a_cross_seed_obligation_names_its_origin(stores: Stores) -> None:
+    """``crossSeedOf`` carries the origin's hash, title and ids from its wanted row; others carry none."""
+    followed = stores.follow("The Show", ref=MediaRef(tvdb_id=5))
+    stores.grabbed(HASH_A, followed, ref=MediaRef(tvdb_id=5))
+    stores.obligation(HASH_A)
+    stores.obligation(HASH_B, "v3x", cross_seed_of=HASH_A.upper())
+    stores.obligation(HASH_C, "v3x", cross_seed_of=HASH_D)
+
+    rows = _read(stores)
+
+    assert rows[HASH_A].cross_seed_of is None
+    assert rows[HASH_B].cross_seed_of == CrossSeedOrigin(info_hash=HASH_A, title="The Show", media=MediaRef(tvdb_id=5))
+    assert rows[HASH_C].cross_seed_of == CrossSeedOrigin(info_hash=HASH_D, title=HASH_D, media=None)

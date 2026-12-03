@@ -1,0 +1,512 @@
+"""``readDownloads``: one row per client entry, with DESIGN § 2.5's fields (T3).
+
+The client is listed once. Each entry's medium comes from the acquisition that grabbed it, else its
+tunnel, else its name; its tracker from its tag, else its announce host. A finished torrent the
+ingest leaves says why, by the ingest's own predicate (``classify_deferrals``) and the floor the
+tunnel applies (``ratio_threshold``). ``cross_seed`` is ``None`` on every entry until K6 keeps the
+per-pair state (O-15 A); the quota is served from the configuration and ``cross_seed_quota``.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Sequence
+from contextlib import closing
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING, Final, Literal, Protocol
+
+from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.errors import AppBadRequest
+from personalscraper.app.trackers.entries import ClientSession, is_cross_seed, read_client
+from personalscraper.app.trackers.entry_tracker import EntryTracker
+from personalscraper.app.trackers.media import follow_title, wanted_by_hash
+from personalscraper.app.tunnels.blocks import ratio_threshold
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.domain import SeedObligation, WantedItem
+    from personalscraper.api.torrent._base import TorrentItem
+    from personalscraper.app.tunnels.model import Tunnel
+    from personalscraper.conf.models.config import Config
+    from personalscraper.core.identity import MediaRef
+
+__all__ = ["CrossSeedQuota", "Download", "DownloadDeferral", "DownloadState", "Downloads", "DownloadsRead"]
+
+log = get_logger("app.trackers.downloads")
+
+#: The kinds a download carries (the contract's ``Download.kind``).
+type DownloadKind = Literal["movie", "episode", "season"]
+
+
+class DownloadState(StrEnum):
+    """The client's state, in the backend's own tokens (the contract's ``Download.state``)."""
+
+    DOWNLOADING = "downloading"
+    STALLED = "stalled"
+    SEEDING = "seeding"
+    PAUSED = "paused"
+    QUEUED = "queued"
+    IN_CLIENT = "in_client"
+    MISSING = "missing"
+    ERRORED = "errored"
+
+
+#: Raw qBittorrent / Transmission states (lower-cased) → :class:`DownloadState`; v0's table
+#: (``web/acquisition/downloads.py``), duplicated: v1 never imports ``web/``.
+_STATES: Final = {
+    "downloading": DownloadState.DOWNLOADING,
+    "forceddl": DownloadState.DOWNLOADING,
+    "metadl": DownloadState.DOWNLOADING,
+    "checkingdl": DownloadState.DOWNLOADING,
+    "download": DownloadState.DOWNLOADING,
+    "download pending": DownloadState.QUEUED,
+    "stalleddl": DownloadState.STALLED,
+    "uploading": DownloadState.SEEDING,
+    "stalledup": DownloadState.SEEDING,
+    "forcedup": DownloadState.SEEDING,
+    "queuedup": DownloadState.SEEDING,
+    "checkingup": DownloadState.SEEDING,
+    "seeding": DownloadState.SEEDING,
+    "seed_pending": DownloadState.SEEDING,
+    "seed pending": DownloadState.SEEDING,
+    "pauseddl": DownloadState.PAUSED,
+    "pausedup": DownloadState.PAUSED,
+    "paused": DownloadState.PAUSED,
+    "stopped": DownloadState.PAUSED,
+    "queueddl": DownloadState.QUEUED,
+    "queued": DownloadState.QUEUED,
+    "check pending": DownloadState.QUEUED,
+}
+
+
+@dataclass(frozen=True)
+class DownloadDeferral:
+    """Why a finished torrent is not taken in yet (the contract's ``DownloadDeferral``).
+
+    Attributes:
+        reason: ``ratio_below_threshold``, ``content_missing`` or ``insufficient_space``.
+        tracker: For the ratio, the tracker whose floor it is under; ``None`` otherwise.
+        minimum_ratio: For the ratio, that tracker's own ``economy.min_ratio``; ``None`` otherwise,
+            and when the floor applied is the global one.
+    """
+
+    reason: str
+    tracker: str | None
+    minimum_ratio: float | None
+
+
+@dataclass(frozen=True)
+class Download:
+    """One client entry (the contract's ``Download``).
+
+    Attributes:
+        info_hash: The entry's hash, lower-case.
+        name: The torrent's name.
+        title: The medium's title, else the name.
+        kind: Film, episode or season pack.
+        season: The season, ``None`` for a film.
+        episode: The episode, ``None`` for a film or a pack.
+        state: The client's state.
+        progress: ``0.0`` to ``1.0``.
+        size_bytes: The size.
+        eta_seconds: Time left, ``None`` when none runs.
+        error_reason: Why the client refuses it.
+        ids: The medium's provider ids, ``None`` when unidentified.
+        tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.
+        provenance: ``"crossSeed"`` or ``"downloaded"`` (``published`` comes with K7).
+        ratio: The entry's own ratio, the client's.
+        deadline: When its obligation is met by seed time, ``None`` when none is owed or it is met.
+        deferral: Why the finished torrent is not taken in, ``None`` when nothing defers it.
+        added_at: When the client added it.
+        swarm_seeds: Complete sources, ``None`` when unknown.
+        swarm_leechers: Incomplete peers, ``None`` when unknown.
+        downloaded_bytes: Received, ``None`` when unknown.
+        uploaded_bytes: Sent, ``None`` when unknown.
+        download_rate: Bytes per second, ``None`` when unknown.
+        upload_rate: Bytes per second, ``None`` when unknown.
+        poster: The medium's poster, ``None`` when none is held.
+        folder: The staging folder the engine holds for it, ``None`` when none.
+        cross_seed: The origin's cross-seed, tracker by tracker: ``None`` until K6 (O-15 A).
+    """
+
+    info_hash: str
+    name: str
+    title: str
+    kind: DownloadKind
+    season: int | None
+    episode: int | None
+    state: DownloadState
+    progress: float
+    size_bytes: int
+    eta_seconds: int | None
+    error_reason: str | None
+    ids: MediaRef | None
+    tracker: str | None
+    provenance: Literal["downloaded", "crossSeed"]
+    ratio: float
+    deadline: int | None
+    deferral: DownloadDeferral | None
+    added_at: float | None
+    swarm_seeds: int | None
+    swarm_leechers: int | None
+    downloaded_bytes: int | None
+    uploaded_bytes: int | None
+    download_rate: int | None
+    upload_rate: int | None
+    poster: str | None
+    folder: str | None
+    cross_seed: None = None
+
+
+@dataclass(frozen=True)
+class CrossSeedQuota:
+    """The engine's bounds on a cross-seed search (the contract's ``CrossSeedQuota``).
+
+    Attributes:
+        used: Searches spent today.
+        per_day: ``cross_seed.max_searches_per_day``.
+        delay_seconds: ``cross_seed.min_delay_between_searches_s``.
+    """
+
+    used: int
+    per_day: int
+    delay_seconds: int
+
+
+@dataclass(frozen=True)
+class Downloads:
+    """Every entry the download client holds (the contract's ``Downloads``).
+
+    Attributes:
+        client_available: Whether the client answered.
+        downloads: One per entry, none folded.
+        cross_seed_quota: The search bounds.
+    """
+
+    client_available: bool
+    downloads: tuple[Download, ...]
+    cross_seed_quota: CrossSeedQuota
+
+
+class _TunnelsByHash(Protocol):
+    """The slice of the tunnel repository the read needs."""
+
+    def by_hash(self, info_hash: str) -> Tunnel | None:
+        """Return a torrent's tunnel, or ``None``."""
+        ...
+
+
+@dataclass(frozen=True)
+class _Medium:
+    """What the engine knows of the medium an entry carries.
+
+    Attributes:
+        title: The medium's title, else the torrent's name.
+        kind: Film, episode or season pack.
+        season: The season, if any.
+        episode: The episode, if any.
+        ids: The provider ids, if identified.
+        poster: The follow card's poster, if any.
+        folder: The staging folder held for it, if any.
+    """
+
+    title: str
+    kind: DownloadKind
+    season: int | None
+    episode: int | None
+    ids: MediaRef | None
+    poster: str | None
+    folder: str | None
+
+
+class DownloadsRead:
+    """The download client's entries, each with what the engine knows of it."""
+
+    def __init__(
+        self,
+        config: Config,
+        open_store: Callable[[], AcquireStore],
+        tunnels: _TunnelsByHash,
+        session: ClientSession,
+        *,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        """Wire the read.
+
+        Args:
+            config: The loaded configuration.
+            open_store: Opens ``acquire.db`` for one read; the store is closed after it.
+            tunnels: The tunnels, read by torrent hash.
+            session: Borrows the download client for one listing.
+            clock: Unix epoch seconds now.
+        """
+        self._config = config
+        self._open_store = open_store
+        self._tunnels = tunnels
+        self._session = session
+        self._clock = clock
+        self._entry_tracker = EntryTracker(config)
+
+    def read(self) -> Downloads:
+        """Read every entry of the client.
+
+        Returns:
+            The entries, ``client_available`` false and none when no client answers; the quota
+            is served either way.
+        """
+        client = read_client(self._config.torrent, self._session)
+        with closing(self._open_store()) as store:
+            quota = self._quota(store)
+            if client is None:
+                return Downloads(client_available=False, downloads=(), cross_seed_quota=quota)
+            deferrals = self._deferrals(client.entries)
+            wanted = wanted_by_hash(store, [item.hash for item in client.entries])
+            owed: dict[str, list[SeedObligation]] = {}
+            for obligation in store.seed.list_unreleased():
+                owed.setdefault(obligation.info_hash.lower(), []).append(obligation)
+            rows = tuple(
+                self._download(store, item, wanted.get(item.hash.lower()), owed, deferrals) for item in client.entries
+            )
+        return Downloads(client_available=True, downloads=rows, cross_seed_quota=quota)
+
+    def _quota(self, store: AcquireStore) -> CrossSeedQuota:
+        """Read today's cross-seed search count against the configured bounds.
+
+        Args:
+            store: The open store.
+
+        Returns:
+            The quota; ``used`` never above ``per_day``.
+        """
+        config = self._config.cross_seed
+        remaining = store.cross_seed.daily_searches_remaining(config.max_searches_per_day)
+        return CrossSeedQuota(
+            used=config.max_searches_per_day - remaining,
+            per_day=config.max_searches_per_day,
+            delay_seconds=config.min_delay_between_searches_s,
+        )
+
+    def _download(
+        self,
+        store: AcquireStore,
+        item: TorrentItem,
+        wanted: WantedItem | None,
+        owed: dict[str, list[SeedObligation]],
+        deferrals: dict[str, DownloadDeferral],
+    ) -> Download:
+        """Build one entry's row.
+
+        Args:
+            store: The open store.
+            item: The client's entry.
+            wanted: The acquisition that grabbed it, if any.
+            owed: The unreleased obligations by hash.
+            deferrals: The deferrals by hash.
+
+        Returns:
+            The row.
+        """
+        info_hash = item.hash.lower()
+        medium = self._medium(store, item, wanted)
+        return Download(
+            info_hash=info_hash,
+            name=item.name,
+            title=medium.title,
+            kind=medium.kind,
+            season=medium.season,
+            episode=medium.episode,
+            state=DownloadState.ERRORED
+            if item.error_reason
+            else _STATES.get(item.state.strip().lower(), DownloadState.IN_CLIENT),
+            progress=item.progress,
+            size_bytes=item.size_bytes,
+            eta_seconds=item.eta_seconds,
+            error_reason=item.error_reason or None,
+            ids=medium.ids,
+            tracker=self._entry_tracker.of(item),
+            provenance="crossSeed" if is_cross_seed(item, self._config.torrent.active_scope()) else "downloaded",
+            ratio=item.ratio,
+            deadline=self._deadline(item, owed.get(info_hash, [])),
+            deferral=deferrals.get(info_hash),
+            added_at=None if item.added_on is None else item.added_on.timestamp(),
+            swarm_seeds=item.swarm_seeds,
+            swarm_leechers=item.swarm_leechers,
+            downloaded_bytes=item.downloaded_bytes,
+            uploaded_bytes=item.uploaded_bytes,
+            download_rate=item.download_speed,
+            upload_rate=item.upload_speed,
+            poster=medium.poster,
+            folder=medium.folder,
+        )
+
+    def _medium(self, store: AcquireStore, item: TorrentItem, wanted: WantedItem | None) -> _Medium:
+        """Name the medium an entry carries: its wanted row's, else its tunnel's, else its name's.
+
+        Args:
+            store: The open store.
+            item: The client's entry.
+            wanted: The acquisition that grabbed it, if any.
+
+        Returns:
+            What is known of it.
+        """
+        tunnel = self._tunnels.by_hash(item.hash.lower())
+        followed_id = wanted.followed_id if wanted is not None else tunnel.followed_id if tunnel else None
+        title = follow_title(store, followed_id) or item.name
+        card = store.follow.card(followed_id) if followed_id is not None else None
+        kind: DownloadKind
+        season: int | None
+        episode: int | None
+        ids: MediaRef | None
+        if wanted is not None:
+            kind, season, episode, ids = wanted.kind, wanted.season, wanted.episode, wanted.media_ref
+        elif tunnel is not None and tunnel.kind is not None:
+            kind, season, episode = tunnel.kind.value, tunnel.season, tunnel.episode
+            ids = _ids_of(tunnel.media_key)
+        else:
+            kind, season, episode = _kind_of_name(item.name)
+            ids = _ids_of(tunnel.media_key) if tunnel is not None else None
+        return _Medium(
+            title=title,
+            kind=kind,
+            season=season,
+            episode=episode,
+            ids=ids,
+            poster=None if card is None else card.poster_url,
+            folder=_folder_of(store, item.hash.lower(), tunnel),
+        )
+
+    def _deadline(self, item: TorrentItem, obligations: Sequence[SeedObligation]) -> int | None:
+        """Say when the entry's obligation is met by seed time.
+
+        Args:
+            item: The client's entry.
+            obligations: Its unreleased obligations.
+
+        Returns:
+            ``now`` plus the seed time still owed, the longest of the unmet ones; ``None`` when none
+            is unmet or the client reports no seed time.
+        """
+        seeded = item.seeding_time_s
+        unmet = [row for row in obligations if row.satisfied_at is None and row.breached_at is None]
+        if seeded is None or not unmet:
+            return None
+        return int(self._clock()) + max(max(0, row.min_seed_time_s - seeded) for row in unmet)
+
+    def _deferrals(self, entries: Sequence[TorrentItem]) -> dict[str, DownloadDeferral]:
+        """Classify the finished entries the ingest leaves for later.
+
+        The ingest never takes an entry already ingested or one its triage skips (a cross-seed),
+        so neither waits on anything. The ratio floor is each torrent's tracker's own, else the
+        global one (``ratio_threshold``, K4b O-15 A). A staging layout that cannot be resolved
+        defers nothing, as the watcher's poll does.
+
+        Args:
+            entries: This instance's entries.
+
+        Returns:
+            Lower-case hash → its deferral.
+        """
+        from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415 — the acquisition tree
+        from personalscraper.api.torrent import triage_skip_reason  # noqa: PLC0415
+        from personalscraper.ingest.deferral import classify_deferrals, deferral_probe_dirs  # noqa: PLC0415
+        from personalscraper.ingest.tracker import TRACKER_FILE_NAME, IngestTracker  # noqa: PLC0415
+
+        completed = [item for item in entries if item.progress >= 1.0]
+        if not completed:
+            return {}
+        try:
+            dirs = deferral_probe_dirs(self._config)
+        except Exception:  # a staging layout that cannot be resolved must not fail the read
+            log.warning("app.trackers.downloads.deferral_dirs_unavailable", exc_info=True)
+            return {}
+        ingested = frozenset(IngestTracker(tracker_path=self._config.paths.data_dir / TRACKER_FILE_NAME).load())
+        scope = self._config.torrent.active_scope()
+        skipped = frozenset(item.hash for item in completed if triage_skip_reason(item, scope) is not None)
+        economies = tracker_economies(self._config.tracker.providers)
+        found: dict[str, DownloadDeferral] = {}
+        for item in completed:
+            tracker, threshold = ratio_threshold(item.tags, economies, self._config.ingest.min_ratio)
+            reason = classify_deferrals(
+                [item],
+                min_ratio=threshold,
+                ingest_dir=dirs[-1],
+                min_free_gb=self._config.thresholds.min_free_space_staging_gb,
+                staging_probe_dirs=dirs,
+                exclude_hashes=ingested | skipped,
+            ).get(item.hash)
+            if reason is None:
+                continue
+            ratio = reason == "ratio_below_threshold"
+            own = tracker is not None and "min_ratio" in economies[tracker].model_fields_set
+            found[item.hash.lower()] = DownloadDeferral(
+                reason=reason,
+                tracker=tracker if ratio else None,
+                minimum_ratio=threshold if ratio and own else None,
+            )
+        return found
+
+
+def _kind_of_name(name: str) -> tuple[DownloadKind, int | None, int | None]:
+    """Read from a torrent's name what it carries.
+
+    Args:
+        name: The torrent's name.
+
+    Returns:
+        ``(kind, season, episode)``: an episode when one season and one episode are numbered, a
+        season pack when only a season is (of no one season when several are), else a film.
+    """
+    from guessit import guessit  # noqa: PLC0415 — local import keeps module load light
+
+    try:
+        guessed = guessit(name)
+    except Exception:  # noqa: BLE001 — guessit's failures are many; an unreadable name numbers nothing
+        return "movie", None, None
+    season = guessed.get("season")
+    episode = guessed.get("episode")
+    if isinstance(season, list):
+        return "season", None, None
+    if not isinstance(season, int):
+        return "movie", None, None
+    if isinstance(episode, int):
+        return "episode", season, episode
+    return "season", season, None
+
+
+def _ids_of(media_key: str | None) -> MediaRef | None:
+    """Read the provider ids a tunnel's key names.
+
+    Args:
+        media_key: The ``<provider>:<id>`` wire key, if any.
+
+    Returns:
+        The reference, ``None`` with no key or one that names no provider id.
+    """
+    if media_key is None:
+        return None
+    try:
+        return AcquisitionKey.parse(media_key).ref()
+    except AppBadRequest:
+        return None
+
+
+def _folder_of(store: AcquireStore, info_hash: str, tunnel: Tunnel | None) -> str | None:
+    """Find the staging folder the engine holds for a torrent.
+
+    Args:
+        store: The open store.
+        info_hash: The torrent's hash.
+        tunnel: Its tunnel, if any.
+
+    Returns:
+        The folder the tunnel carries while its medium is not filed, else the folder its grab's
+        record is in while it is not dispatched; ``None`` otherwise.
+    """
+    if tunnel is not None and not tunnel.filed and tunnel.folder_left_at is None and tunnel.folder_taken_by is None:
+        if tunnel.staging_path is not None:
+            return tunnel.staging_path
+    row = store.provenance.by_hash(info_hash)
+    return row.current_path if row is not None and row.dispatched_at is None else None
