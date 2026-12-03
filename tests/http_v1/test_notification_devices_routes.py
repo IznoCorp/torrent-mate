@@ -369,16 +369,27 @@ class TestReadPushConfiguration:
             None,
             FcmWebConfig(),
             FcmWebConfig(api_key="", auth_domain="", project_id="", messaging_sender_id="", app_id="", vapid_key=""),
-            _WEB.model_copy(update={"vapid_key": ""}),
-            _WEB.model_copy(update={"app_id": None}),
         ],
-        ids=["absent", "unset", "the example's blanks", "no vapid key", "no app id"],
+        ids=["absent", "unset", "the example's blanks"],
     )
     def test_a_configuration_that_cannot_obtain_a_token_is_null(
         self, v1_client: Callable[..., TestClient], test_config: Config, web: FcmWebConfig | None
     ) -> None:
         """``web: null``, so the device says unavailable rather than a half configuration."""
         test_config.push = PushConfig(fcm=FcmConfig(web=web))
+
+        response = v1_client(role="household").get("/notifications/web-config")
+
+        assert response.status_code == 200
+        assert response.json() == {"web": None}
+
+    @pytest.mark.parametrize("missing", [None, ""], ids=["unset", "blank"])
+    @pytest.mark.parametrize("field", ["api_key", "project_id", "messaging_sender_id", "app_id", "vapid_key"])
+    def test_any_one_required_value_missing_is_null(
+        self, v1_client: Callable[..., TestClient], test_config: Config, field: str, missing: str | None
+    ) -> None:
+        """A token cannot be obtained without any one of the five: the others being set changes nothing."""
+        test_config.push = PushConfig(fcm=FcmConfig(web=self._WEB.model_copy(update={field: missing})))
 
         response = v1_client(role="household").get("/notifications/web-config")
 
