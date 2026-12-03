@@ -492,6 +492,7 @@ from personalscraper.acquire.events import (  # noqa: E402
     GrabReswitched,
     GrabSucceeded,
     PreprodPurgeCompleted,
+    RatioAlertRaised,
     RatioMeasured,
     SeasonAbsorbedEpisodes,
     SeasonEscalatedAfterEpisodeFailures,
@@ -614,6 +615,12 @@ def make_seed_obligation_satisfied() -> SeedObligationSatisfied:
         info_hash="b" * 40,
         source_tracker="c411",
     )
+
+
+@register_factory(RatioAlertRaised)
+def make_ratio_alert_raised() -> RatioAlertRaised:
+    """Realistic RatioAlertRaised factory."""
+    return RatioAlertRaised(tracker="c411", ratio=1.12, threshold=1.2)
 
 
 @register_factory(DownloadRates)

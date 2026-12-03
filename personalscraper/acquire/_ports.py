@@ -423,6 +423,10 @@ class SeedSubStore(Protocol):
         """Return the first active obligation carrying *info_hash*, or ``None``."""
         ...
 
+    def latest_dispatched_path(self, info_hash: str) -> str | None:
+        """Return where the torrent's files went, from an active obligation or a released one."""
+        ...
+
     def set_dispatched_path(self, info_hash: str, path: str) -> int:
         """Backfill ``dispatched_path`` on the active obligations for *info_hash*."""
         ...

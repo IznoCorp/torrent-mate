@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from rich.console import Console
 
+from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.app.store.store import AppStore, build_app_store
 from personalscraper.app.supervisor.acquisition_execution import (
     NEEDS_TORRENT_CLIENT,
@@ -398,7 +399,15 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
     from personalscraper.commands import acquisition_surroundings as surroundings  # noqa: PLC0415
     from personalscraper.subscribers.redis_stream import build_redis_publisher  # noqa: PLC0415
 
-    with per_step_boundary(config, settings, build_torrent_client=job.kind in NEEDS_TORRENT_CLIENT) as context:
+    with (
+        per_step_boundary(config, settings, build_torrent_client=job.kind in NEEDS_TORRENT_CLIENT) as context,
+        # A tracker switched off during the pass is pushed to the accounts that receive it (K5).
+        closing(
+            attach_push_relay(
+                config, settings, context.event_bus, torrent_client=getattr(context, "torrent_client", None)
+            )
+        ),
+    ):
         acquire = context.acquire
         if acquire is None or acquire.store is None:
             raise AcquisitionUnavailable("the acquisition store is not wired")

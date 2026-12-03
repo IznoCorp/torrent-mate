@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.sheets import MediaSheets
+    from personalscraper.app.notifications.push_events import PushRelay
     from personalscraper.app.tunnels.decisions import DecisionService
     from personalscraper.app.tunnels.levers import PipelineLevers
     from personalscraper.app.tunnels.read_model import CardReads
@@ -126,6 +127,7 @@ class AppServices:
         notices: The signed-in account's in-app notices.
         runs: The in-process enqueue of a run or an item rescrape.
         sign_in_notifier: The Plex sign-in notifier, whose pending pushes ``close`` drains.
+        push_relay: The relay of the trackers' events, whose pending pushes ``close`` drains.
         idempotency: The v1 writes' idempotency keys and their first answers.
         acquisition: The acquisition's services (K3).
         tunnels: The tunnels' services (K4b).
@@ -154,6 +156,7 @@ class AppServices:
     tunnels: TunnelServices
     owned_providers: LazyProviders | None = None
     sign_in_notifier: SignInNotifier | None = None
+    push_relay: PushRelay | None = None
 
     def close(self) -> None:
         """Release what the services hold: the catalogue view, ``app.db`` and their own registry, if opened.
@@ -164,6 +167,8 @@ class AppServices:
         # First: a push still pending is sent before the store goes, not lost on restart.
         if self.sign_in_notifier is not None:
             self.sign_in_notifier.close()
+        if self.push_relay is not None:
+            self.push_relay.close()
         self.catalogue_view.close()
         self.app_store.close()
         if self.owned_providers is not None:

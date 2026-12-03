@@ -369,6 +369,24 @@ class RatioMeasured(Event):
 
 
 @dataclass(frozen=True, kw_only=True)
+class RatioAlertRaised(Event):
+    """A tracker's ratio crossed under its alert threshold (K5 DESIGN § 2.7, O-4 A).
+
+    Emitted once per crossing by ``app/trackers/alert.py``; it is re-armed once the ratio is back at
+    the threshold plus 0.05. Pushed to the accounts that see the trackers; not relayed to Telegram.
+
+    Attributes:
+        tracker: The tracker's configured name.
+        ratio: The ratio the tracker published, under *threshold*.
+        threshold: The tracker's alert threshold.
+    """
+
+    tracker: str
+    ratio: float
+    threshold: float
+
+
+@dataclass(frozen=True, kw_only=True)
 class TrackerAuthFailed(Event):
     """A tracker rejected the grab with an auth error (HTTP 401/403).
 
@@ -645,6 +663,7 @@ __all__ = [
     "GrabFailed",
     "GrabSucceeded",
     "PreprodPurgeCompleted",
+    "RatioAlertRaised",
     "RatioMeasured",
     "SeasonAbsorbedEpisodes",
     "SeasonEscalatedAfterEpisodeFailures",
