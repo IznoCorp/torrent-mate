@@ -19,7 +19,7 @@ username, id, e-mail, invites and badges next to the figures a client needs. Onl
 listed per tracker (``AccountStatsSpec.kept``) are written, each by its kind — a figure (number,
 boolean, null, numeric text) or a text; every other leaf becomes ``DROPPED``, the structure staying
 visible. A deny-list misses what nobody thought of; an allow-list cannot (as ``plex-signin-probe.py``).
-A dropped text that resurfaces in the written file refuses the whole set, as a surviving key does.
+A dropped text that resurfaces in a key or a kept text, as written or encoded, refuses the whole set, as a surviving key does.
 A tracker with no listed endpoint (digitalcore; C411 and tr4ker until the operator's O-1) has no
 ``account_stats`` spec: it is asked nothing.
 
@@ -350,19 +350,61 @@ def redact(text: str, secrets: list[str]) -> str:
     return _URL.sub(_strip_opaque_segments, text)
 
 
-def check(text: str, secrets: list[str]) -> None:
+def check(text: str, secrets: list[str], where: str = "a file") -> None:
     """Refuses a text in which a known secret remains, as written or once decoded.
 
     Args:
         text: A file's full text as it would be written.
         secrets: The secrets read from the environment.
+        where: The file's name, for the message — so a refusal says which answer to look at.
 
     Raises:
         RedactionLeak: A secret survived (the secret itself is not in the message).
     """
     views = {text, unquote(text), unquote_plus(text), html.unescape(text), unquote(unquote(text))}
     if any(secret and secret in view for secret in secrets for view in views):
-        raise RedactionLeak("a key survived redaction; nothing written")
+        raise RedactionLeak(f"a key survived redaction in {where}; nothing written")
+
+
+def _views(text: str) -> set[str]:
+    """Returns a text as written and once decoded, the forms ``check`` scans.
+
+    Args:
+        text: A key or a kept leaf.
+
+    Returns:
+        The raw, percent-decoded, form-decoded, HTML-unescaped and twice percent-decoded forms.
+    """
+    return {text, unquote(text), unquote_plus(text), html.unescape(text), unquote(unquote(text))}
+
+
+def _dropped_resurfacing(node: Any, dropped: set[str], path: KeyPath = ()) -> str | None:
+    """Finds where a dropped text reappears: in a key, or in a kept text leaf.
+
+    A key or a text is scanned as written and once decoded, as ``check`` scans a secret. A number is never scanned: a dropped id's digits inside a kept figure (``10234`` in ``1023411``)
+    are a coincidence, not an identifier — the substring scan of the whole text refused such files.
+
+    Args:
+        node: The reduced answer.
+        dropped: The texts the allow-list walk dropped.
+        path: The node's key path.
+
+    Returns:
+        The key path where one reappears (a key that is itself the culprit is not written), or None.
+    """
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if any(d in view for d in dropped for view in _views(str(k))):
+                return "a key under /" + "/".join(path)
+            found = _dropped_resurfacing(v, dropped, (*path, str(k)))
+            if found:
+                return found
+    elif isinstance(node, list):
+        return next((f for f in (_dropped_resurfacing(v, dropped, path) for v in node) if f), None)
+    elif isinstance(node, str) and node != DROPPED and not _NUMERIC_TEXT.fullmatch(node):
+        if any(d in view for d in dropped for view in _views(node)):
+            return "/" + "/".join(path)
+    return None
 
 
 def _request(session: requests.Session, spec: TrackerSpec, call: Call, key: str) -> requests.Response:
@@ -478,7 +520,10 @@ def _account_stats(
     dropped: set[str] = set()
     reduced = keep_listed_figures(answer, endpoint.kept, dropped)
     text = redact(json.dumps(reduced, indent=2, ensure_ascii=False) + "\n", secrets)
-    check(text, [*secrets, *dropped])
+    check(text, secrets, "account-stats.json")
+    where = _dropped_resurfacing(reduced, dropped)
+    if where:
+        raise RedactionLeak(f"a dropped account value reappears at {where} in account-stats.json; nothing written")
     return text, response
 
 
@@ -531,7 +576,7 @@ def capture(
     for name, call, response in answers:
         file_name = f"{name}.{spec.extension}"
         body = redact(response.text, secrets)
-        check(body, secrets)
+        check(body, secrets, file_name)
         rendered.append((out_dir / file_name, body))
         index[file_name] = {
             "request": redact(f"GET {call.path}?" + "&".join(f"{k}={v}" for k, v in call.params.items()), secrets),
@@ -551,7 +596,7 @@ def capture(
             "content_type": stats_response.headers.get("Content-Type", ""),
         }
     index_text = json.dumps(index, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
-    check(index_text, secrets)
+    check(index_text, secrets, "index.json")
     rendered.append((out_dir / "index.json", index_text))
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -570,16 +615,19 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         The exit code.
     """
+    global _TIMEOUT  # noqa: PLW0603 — one capture per process; a slow tracker needs a longer read
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("tracker", choices=sorted(TRACKERS))
     parser.add_argument("--movie", default="Inception", help="the movie search's query")
     parser.add_argument("--tv", default="The Office", help="the TV search's query")
     parser.add_argument("--no-account-stats", action="store_true", help="skip the account statistics call (/api/me)")
+    parser.add_argument("--timeout", type=float, default=_TIMEOUT[1], help="seconds to wait for each answer")
     parser.add_argument("--out", type=Path, default=None, help="fixtures directory (default: _samples/<tracker>)")
     args = parser.parse_args(argv)
     from dotenv import load_dotenv
 
     load_dotenv()
+    _TIMEOUT = (_TIMEOUT[0], args.timeout)
     try:
         with requests.Session() as session:
             capture(

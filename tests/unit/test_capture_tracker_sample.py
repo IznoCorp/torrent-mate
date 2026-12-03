@@ -580,3 +580,48 @@ def test_a_dropped_username_that_resurfaces_in_a_kept_field_refuses_the_whole_se
         _capture_account("draupnirr", tmp_path, _FakeAccountTracker(body=body))
     assert not (tmp_path / "draupnirr").exists()
     assert USERNAME not in str(caught.value)
+
+
+def test_a_dropped_id_s_digits_inside_a_kept_figure_are_not_a_leak(tmp_path: Path) -> None:
+    """Regression: a dropped id ``"10234"`` inside the kept ``uploaded`` 1023411 refused the whole set."""
+    body = json.dumps({"id": "10234", "uploaded": 1023411, "downloaded": 2, "ratio": 0.5})
+    files = _capture_account("draupnirr", tmp_path, _FakeAccountTracker(body=body))
+    stats = json.loads(files["account-stats.json"])
+    assert stats["uploaded"] == 1023411 and stats["id"] == "DROPPED"
+
+
+def test_a_resurfacing_dropped_text_names_its_field_but_not_its_value(tmp_path: Path) -> None:
+    """The refusal says where to look — the kept ``class`` — so the operator can tell a leak from a coincidence."""
+    body = json.dumps({"name": USERNAME, "class": f"VIP {USERNAME}", "uploaded": 1, "downloaded": 2, "ratio": 0.5})
+    with pytest.raises(capture.RedactionLeak) as caught:
+        _capture_account("draupnirr", tmp_path, _FakeAccountTracker(body=body))
+    assert "/class" in str(caught.value) and USERNAME not in str(caught.value)
+
+
+def test_a_surviving_key_names_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A refusal names the answer it came from, never the key."""
+    monkeypatch.setattr(capture, "redact", lambda text, secrets: text)
+    with pytest.raises(capture.RedactionLeak) as caught:
+        _capture("v3x", tmp_path)
+    assert "search-movie.json" in str(caught.value) and KEY not in str(caught.value)
+
+
+def test_the_command_line_sets_the_read_timeout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """``--timeout`` lengthens the wait for a slow tracker (draupnirr's Torznab search timed out at 30 s)."""
+    seen: list[tuple[float, float]] = []
+    monkeypatch.setattr(capture, "capture", lambda *a, **k: seen.append(capture._TIMEOUT) or [])
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr(capture, "_TIMEOUT", capture._TIMEOUT)
+    assert capture.main(["draupnirr", "--out", str(tmp_path), "--timeout", "120"]) == 0
+    assert seen == [(5.0, 120.0)]
+
+
+@pytest.mark.parametrize("echo", ["VIP plantedUser%20Name", "VIP plantedUser+Name", "VIP plantedUser&amp;Name"])
+def test_a_dropped_text_that_resurfaces_encoded_still_refuses(tmp_path: Path, echo: str) -> None:
+    """Percent-encoded, form-encoded or HTML-escaped, a dropped text in a kept field refuses the set, value unnamed."""
+    dropped = "plantedUser&Name" if "&amp;" in echo else "plantedUser Name"
+    body = json.dumps({"name": dropped, "class": echo, "uploaded": 1, "downloaded": 2, "ratio": 0.5})
+    with pytest.raises(capture.RedactionLeak) as caught:
+        _capture_account("draupnirr", tmp_path, _FakeAccountTracker(body=body))
+    assert not (tmp_path / "draupnirr").exists()
+    assert "/class" in str(caught.value) and "plantedUser" not in str(caught.value)
