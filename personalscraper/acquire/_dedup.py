@@ -321,14 +321,18 @@ def _fuzzy_key(result: TrackerResult) -> tuple[frozenset[str], int | None, int]:
     return (core, year, tier)
 
 
-def _provenance_sort_key(result: TrackerResult) -> tuple[int, int, int]:
+def _provenance_sort_key(result: TrackerResult) -> tuple[int, int, int, int]:
     """Deterministic best-provenance ranking key (higher tuple wins).
 
     Priority order, all max-wins:
 
     1. freeleech (``is_freeleech``) — free traffic beats anything.
     2. silverleech (``is_silverleech``) — partial-free next.
-    3. seeders — more seeders = healthier swarm.
+    3. standing — a tracker not ``under_floor`` (``tracker_ratio_state``) over
+       one that is: a download there costs a ratio already below its floor. The
+       caller fills the field only when a ranking criterion names it, so with
+       none every result reads ``None`` and this term never decides.
+    4. seeders — more seeders = healthier swarm.
 
     Tracker priority is applied by the caller via stable ordering of the input
     list (the registry already yields results in tracker-priority order), so a
@@ -338,15 +342,20 @@ def _provenance_sort_key(result: TrackerResult) -> tuple[int, int, int]:
         result: The :class:`TrackerResult` to score.
 
     Returns:
-        A 3-tuple ranked descending by ``max``.
+        A 4-tuple ranked descending by ``max``.
     """
-    return (int(result.is_freeleech), int(result.is_silverleech), result.seeders)
+    return (
+        int(result.is_freeleech),
+        int(result.is_silverleech),
+        int(result.tracker_ratio_state != "under_floor"),
+        result.seeders,
+    )
 
 
 def _best_provenance(group: list[TrackerResult]) -> TrackerResult:
     """Pick the best representative from a group of duplicate results.
 
-    Uses :func:`_provenance_sort_key` (freeleech > silverleech > seeders).
+    Uses :func:`_provenance_sort_key` (freeleech > silverleech > standing > seeders).
     ``max`` is stable on ties — the first element wins — so the input order
     (tracker priority) is the final, deterministic tie-break.
 

@@ -40,9 +40,11 @@ from personalscraper.acquire._dedup import (
     dedup,
     normalize_title_core,
 )
+from personalscraper.acquire.desired import QualityProfile
+from personalscraper.acquire.orchestrator import rank_candidates
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.tracker._base import TrackerResult
-from personalscraper.api.tracker._ranking import RankingConfig
+from personalscraper.api.tracker._ranking import RankingConfig, RankingCriterion
 from personalscraper.api.tracker._registry import TrackerRegistry
 from personalscraper.core.units import ByteSize
 
@@ -66,6 +68,7 @@ def _make_result(
     resolution: str | None = None,
     is_freeleech: bool = False,
     is_silverleech: bool = False,
+    tracker_ratio_state: str | None = None,
 ) -> TrackerResult:
     """Construct a TrackerResult with the fields the dedup engine reads."""
     return TrackerResult(
@@ -79,6 +82,7 @@ def _make_result(
         resolution=resolution,
         is_freeleech=is_freeleech,
         is_silverleech=is_silverleech,
+        tracker_ratio_state=tracker_ratio_state,
     )
 
 
@@ -363,3 +367,124 @@ def test_dedup_best_provenance_freeleech_beats_seeders() -> None:
     assert len(survivors) == 1
     assert survivors[0].is_freeleech
     assert survivors[0].provider == "tr4ker"
+
+
+# ---------------------------------------------------------------------------
+# Provenance and the tracker's ratio standing (K5 P24, O-11 B)
+# ---------------------------------------------------------------------------
+
+
+def _copy(
+    provider: str,
+    *,
+    seeders: int,
+    standing: str | None = None,
+    is_freeleech: bool = False,
+    is_silverleech: bool = False,
+) -> TrackerResult:
+    """One tracker's copy of the same release, carrying that tracker's ratio standing."""
+    return _make_result(
+        provider,
+        "Movie 2020 MULTi VFF 2160p BluRay x265 GRP",
+        2_000_000_000,
+        seeders=seeders,
+        resolution="2160p",
+        is_freeleech=is_freeleech,
+        is_silverleech=is_silverleech,
+        tracker_ratio_state=standing,
+    )
+
+
+def test_dedup_standing_under_floor_loses_to_the_other_copy_despite_more_seeders() -> None:
+    """A copy on an ``under_floor`` tracker is dropped for the other copy, seeders notwithstanding."""
+    under = _copy("c411", seeders=900, standing="under_floor")
+    other = _copy("tr4ker", seeders=1, standing="comfortable")
+
+    survivors = dedup([under, other])
+
+    assert [r.provider for r in survivors] == ["tr4ker"]
+
+
+def test_dedup_standing_unknown_beats_under_floor() -> None:
+    """A tracker with no standing is not under its floor."""
+    under = _copy("c411", seeders=900, standing="under_floor")
+    unknown = _copy("tr4ker", seeders=1)
+
+    survivors = dedup([under, unknown])
+
+    assert [r.provider for r in survivors] == ["tr4ker"]
+
+
+def test_dedup_standing_freeleech_on_under_floor_still_wins() -> None:
+    """Freeleech ranks above the standing: a free download costs the ratio nothing."""
+    free_under = _copy("c411", seeders=1, standing="under_floor", is_freeleech=True)
+    other = _copy("tr4ker", seeders=900, standing="comfortable")
+
+    survivors = dedup([other, free_under])
+
+    assert [r.provider for r in survivors] == ["c411"]
+
+
+def test_dedup_standing_silverleech_on_under_floor_still_wins() -> None:
+    """Silverleech ranks above the standing too."""
+    silver_under = _copy("c411", seeders=1, standing="under_floor", is_silverleech=True)
+    other = _copy("tr4ker", seeders=900, standing="comfortable")
+
+    survivors = dedup([other, silver_under])
+
+    assert [r.provider for r in survivors] == ["c411"]
+
+
+def test_dedup_standing_above_the_floor_leaves_the_seeders_to_decide() -> None:
+    """``under_target``, ``comfortable`` and no standing are equals: only the floor counts."""
+    copies = [
+        _copy("c411", seeders=5, standing="comfortable"),
+        _copy("tr4ker", seeders=50, standing="under_target"),
+        _copy("v3x", seeders=20),
+    ]
+
+    survivors = dedup(copies)
+
+    assert [r.provider for r in survivors] == ["tr4ker"]
+
+
+_STANDINGS = {"c411": "under_floor", "tr4ker": "comfortable"}
+
+
+def test_rank_candidates_attaches_the_standing_before_dedup() -> None:
+    """With a criterion on the standing, the kept copy is the one off the ``under_floor`` tracker."""
+    ranking = RankingConfig(
+        criteria=[RankingCriterion(field="tracker_ratio_state", values={"under_floor": -50, "comfortable": 10})],
+        min_seeders=0,
+    )
+
+    representatives, ranked = rank_candidates(
+        [_copy("c411", seeders=900), _copy("tr4ker", seeders=1)],
+        QualityProfile(),
+        None,
+        ranking,
+        tracker_ratio_state_of=_STANDINGS.get,
+    )
+
+    assert [(r.provider, r.tracker_ratio_state) for r in representatives] == [("tr4ker", "comfortable")]
+    assert [r.provider for r, _ in ranked] == ["tr4ker"]
+
+
+def test_rank_candidates_without_the_criterion_dedups_on_seeders() -> None:
+    """No criterion names the standing: the resolver is never read and the dedup is unchanged."""
+    asked: list[str] = []
+
+    def standing_of(tracker: str) -> str | None:
+        asked.append(tracker)
+        return _STANDINGS.get(tracker)
+
+    representatives, _ = rank_candidates(
+        [_copy("c411", seeders=900), _copy("tr4ker", seeders=1)],
+        QualityProfile(),
+        None,
+        RankingConfig(min_seeders=0),
+        tracker_ratio_state_of=standing_of,
+    )
+
+    assert [r.provider for r in representatives] == ["c411"]
+    assert asked == []
