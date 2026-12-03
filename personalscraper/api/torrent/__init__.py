@@ -9,6 +9,7 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from personalscraper.api.torrent._base import in_sandbox as in_sandbox
     from personalscraper.api.torrent._base import scoped as scoped
     from personalscraper.api.torrent._base import triage_skip_reason as triage_skip_reason
     from personalscraper.api.torrent._contracts import TorrentAdder as TorrentAdder
@@ -25,6 +26,7 @@ _LAZY: dict[str, str] = {
     "TorrentClientError": "personalscraper.api.torrent._errors",
     "TorrentUnreachableError": "personalscraper.api.torrent._errors",
     "build_active_torrent_client": "personalscraper.api.torrent._factory",
+    "in_sandbox": "personalscraper.api.torrent._base",
     "scoped": "personalscraper.api.torrent._base",
     "triage_skip_reason": "personalscraper.api.torrent._base",
 }
@@ -35,6 +37,7 @@ __all__ = [
     "TorrentClientError",
     "TorrentUnreachableError",
     "build_active_torrent_client",
+    "in_sandbox",
     "scoped",
     "triage_skip_reason",
 ]

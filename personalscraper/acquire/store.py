@@ -69,6 +69,7 @@ from personalscraper.acquire._requester_store import _RequesterSubStore
 from personalscraper.acquire._store_rows import (
     _media_ref_to_json,
     _row_to_followed,
+    _row_to_obligation_record,
     _row_to_ratio,
     _row_to_seed,
 )
@@ -81,6 +82,7 @@ from personalscraper.acquire.domain import (
     FollowCard,
     FollowedSeries,
     FollowKind,
+    ObligationRecord,
     RatioState,
     ReleasedBy,
     SatisfiedBy,
@@ -1181,6 +1183,28 @@ class _SeedSubStore:
             """
         ).fetchall()
         return [_row_to_seed(r) for r in rows]
+
+    def list_records(self) -> list[ObligationRecord]:
+        """Return every obligation with every fact it holds, newest first.
+
+        Released, met and breached rows are all in it: the obligations read model lists them all.
+
+        Returns:
+            The :class:`ObligationRecord` rows by ``added_at`` descending (then id descending).
+        """
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            """
+            SELECT id, info_hash, source_tracker, dispatched_path,
+                   min_seed_time_s, min_ratio, added_at,
+                   satisfied_at, breached_at, released_at, absent_since,
+                   cross_seed_of, satisfied_by, released_by, breach_seen_at,
+                   observed_ratio, observed_seed_time_s
+            FROM seed_obligation
+            ORDER BY added_at DESC, id DESC
+            """
+        ).fetchall()
+        return [_row_to_obligation_record(r) for r in rows]
 
     def mark_satisfied(self, obligation_id: int, satisfied_at: int, by: SatisfiedBy | None = None) -> int:
         """Set ``satisfied_at`` (and why) on an open ``seed_obligation`` row.

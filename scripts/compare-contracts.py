@@ -552,6 +552,12 @@ V1_VALUE_GAPS = (
      "every outcome resumes the tunnel; a picked title is logged "
      "`http_v1.staging.choice_not_applied`, not applied",
      "no verb applies a picked title to a staged medium yet"),
+    ("GET /acquisition/downloads", "readDownloads", "`Download.crossSeed`",
+     "`null` on every entry",
+     "the per-pair cross-seed state is K6's (K5 O-15 A)"),
+    ("GET /trackers", "readTrackers", "`TrackerCrossSeed.failed`, `TrackerCrossSeed.lastInjectedAt`",
+     "`0` and `null` on every tracker",
+     "no pair state or injection date is kept before K6 (K5 O-15 A)"),
 )
 
 
