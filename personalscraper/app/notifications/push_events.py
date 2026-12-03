@@ -1,0 +1,325 @@
+"""The push relay: the engine's tracker events pushed to the accounts that receive them (K5 DESIGN § 2.7).
+
+:class:`PushRelay` maps five events to their notification type, push code, parameters and link
+(``contract/openapi.json`` ``NotificationType`` / ``PushCode``; the device's worker words them):
+
+- ``SeedObligationSatisfied`` → ``obligation.met``;
+- ``SeedObligationReleased`` → ``obligation.released``;
+- ``SeedObligationBreached`` → ``obligation.breached``;
+- ``RatioAlertRaised`` → ``tracker.ratio_low``;
+- ``TrackerDisabled`` → ``tracker.disabled``.
+
+All are of the right ``trackers.view``: a push goes to every account that holds it, may sign in and has not
+switched the type off, in the account's language. The sends run on a worker of the relay's own, so an
+emitter (a dispatch, a sweep) never waits on FCM; ``close`` drains them. Nothing here raises into the
+emitter: a fault is logged.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from typing import TYPE_CHECKING, Final, Protocol
+
+from personalscraper.acquire.events import (
+    RatioAlertRaised,
+    SeedObligationBreached,
+    SeedObligationReleased,
+    SeedObligationSatisfied,
+    TrackerDisabled,
+)
+from personalscraper.api.notify.fcm import PushMessage
+from personalscraper.app.accounts.rights import Right
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.app.accounts.model import Account
+    from personalscraper.app.store.store import AppStore
+    from personalscraper.core.event_bus import EventBus, SubscriptionToken
+    from personalscraper.push.dispatch import PushChannel
+
+__all__ = ["AppStoreAccounts", "AppStoreSwitches", "PushAccounts", "PushRelay", "PushSwitches"]
+
+log = get_logger("app.notifications.push_events")
+
+#: The notification types, as the contract's ``NotificationType`` names them.
+_MET: Final = "obligation.met"
+_RELEASED: Final = "obligation.released"
+_BREACHED: Final = "obligation.breached"
+_RATIO_LOW: Final = "tracker.ratio_low"
+_DISABLED: Final = "tracker.disabled"
+
+#: The variant of a satisfied obligation's code, by the arm that met it.
+_MET_VARIANTS: Final = {"seedTime": "seed_time", "ratio": "ratio"}
+
+#: The variant of a released obligation's code, by why it ended.
+_RELEASED_VARIANTS: Final = {"removedHere": "removed_here", "goneFromClient": "gone_from_client"}
+
+#: Where a tracker's push lands.
+_TRACKERS_LINK: Final = "/trackers?list=trackers"
+
+
+class PushAccounts(Protocol):
+    """The accounts a type may reach."""
+
+    def holding(self, right: Right) -> Sequence[Account]:
+        """The accounts that hold *right* and may sign in."""
+        ...
+
+
+class PushSwitches(Protocol):
+    """The accounts' push switches; :class:`~personalscraper.app.accounts.notice_repository.PreferenceRepository`."""
+
+    def enabled(self, account_id: str, notification_type: str) -> bool:
+        """Whether a push type reaches an account's devices."""
+        ...
+
+
+class AppStoreAccounts:
+    """:class:`PushAccounts` over the environment's ``app.db``, opened at the first read."""
+
+    def __init__(self, store: AppStore) -> None:
+        """Hold the store without opening it.
+
+        Args:
+            store: The environment's ``app.db``.
+        """
+        self._store = store
+
+    def holding(self, right: Right) -> list[Account]:
+        """Return the accounts that hold *right*, read now.
+
+        An account whose access was cut is left out: its devices are told nothing more.
+
+        Args:
+            right: The right.
+
+        Returns:
+            The accounts that may sign in and whose role is Admin or carries the right.
+        """
+        found: list[Account] = []
+        for account in self._store.accounts.accounts():
+            role = self._store.roles.role(account.role_id)
+            if account.sign_in_allowed and role is not None and (role.is_admin or right in role.rights):
+                found.append(account)
+        return found
+
+
+class AppStoreSwitches:
+    """:class:`PushSwitches` over the environment's ``app.db``, opened at the first read."""
+
+    def __init__(self, store: AppStore) -> None:
+        """Hold the store without opening it.
+
+        Args:
+            store: The environment's ``app.db``.
+        """
+        self._store = store
+
+    def enabled(self, account_id: str, notification_type: str) -> bool:
+        """Whether a push type reaches an account's devices.
+
+        Args:
+            account_id: The account.
+            notification_type: The type.
+
+        Returns:
+            The account's choice; ``True`` when it never made one.
+        """
+        return self._store.preferences.enabled(account_id, notification_type)
+
+
+def _short_title(info_hash: str, dispatched_path: str | None) -> str:
+    """Name a torrent by its short hash, for a relay given no title lookup.
+
+    Args:
+        info_hash: The torrent's hash.
+        dispatched_path: Unused.
+
+    Returns:
+        The first twelve characters of the hash.
+    """
+    return info_hash[:12]
+
+
+class PushRelay:
+    """Pushes the trackers' and obligations' events to the accounts that receive them."""
+
+    def __init__(
+        self,
+        accounts: PushAccounts,
+        preferences: PushSwitches,
+        channel: PushChannel,
+        *,
+        title_of: Callable[[str, str | None], str] = _short_title,
+        defer: Callable[[Callable[[], None]], None] | None = None,
+    ) -> None:
+        """Build the relay; nothing is read until the first event.
+
+        Args:
+            accounts: The accounts a type may reach.
+            preferences: Their switches.
+            channel: The push channel.
+            title_of: Names the medium of an obligation's torrent, from its hash and the path the event
+                carries; it never raises.
+            defer: Runs the sends apart from the emitter; by default a single worker thread of the
+                relay's own. A test passes a direct call to read the pushes at once.
+        """
+        self._accounts = accounts
+        self._preferences = preferences
+        self._channel = channel
+        self._title_of = title_of
+        self._executor: ThreadPoolExecutor | None = None
+        self._defer = defer if defer is not None else self._submit
+        self._bus: EventBus | None = None
+        self._tokens: tuple[SubscriptionToken, ...] = ()
+
+    def subscribe(self, bus: EventBus) -> None:
+        """Listen for the five events on a bus.
+
+        Args:
+            bus: The process's bus.
+        """
+        self._bus = bus
+        self._tokens = (
+            bus.subscribe(SeedObligationSatisfied, self.on_obligation_satisfied),
+            bus.subscribe(SeedObligationReleased, self.on_obligation_released),
+            bus.subscribe(SeedObligationBreached, self.on_obligation_breached),
+            bus.subscribe(RatioAlertRaised, self.on_ratio_alert_raised),
+            bus.subscribe(TrackerDisabled, self.on_tracker_disabled),
+        )
+
+    def close(self) -> None:
+        """Stop listening, wait for the sends already asked, then release the worker; idempotent."""
+        if self._bus is not None:
+            for token in self._tokens:
+                self._bus.unsubscribe(token)
+            self._tokens = ()
+        if self._executor is not None:
+            self._executor.shutdown(wait=True)
+            self._executor = None
+
+    def on_obligation_satisfied(self, event: SeedObligationSatisfied) -> None:
+        """Push ``obligation.met``, worded by the arm that met it.
+
+        Args:
+            event: The satisfied obligation; one that does not say which arm is not pushed.
+        """
+        variant = _MET_VARIANTS.get(event.satisfied_by or "")
+        if variant is None:
+            log.warning("push_relay.reason_unsaid", type=_MET, tracker=event.source_tracker)
+            return
+        self._relay_obligation(_MET, f"{_MET}.{variant}", event.info_hash, event.source_tracker, None)
+
+    def on_obligation_released(self, event: SeedObligationReleased) -> None:
+        """Push ``obligation.released``, worded by why it ended.
+
+        Args:
+            event: The released obligation; one that does not say why is not pushed.
+        """
+        variant = _RELEASED_VARIANTS.get(event.released_by or "")
+        if variant is None:
+            log.warning("push_relay.reason_unsaid", type=_RELEASED, tracker=event.source_tracker)
+            return
+        self._relay_obligation(_RELEASED, f"{_RELEASED}.{variant}", event.info_hash, event.source_tracker, None)
+
+    def on_obligation_breached(self, event: SeedObligationBreached) -> None:
+        """Push ``obligation.breached``.
+
+        Args:
+            event: The breached obligation.
+        """
+        self._relay_obligation(_BREACHED, _BREACHED, event.info_hash, event.source_tracker, event.dispatched_path)
+
+    def on_ratio_alert_raised(self, event: RatioAlertRaised) -> None:
+        """Push ``tracker.ratio_low``.
+
+        Args:
+            event: The crossing.
+        """
+        params: dict[str, str | float] = {"tracker": event.tracker, "ratio": event.ratio, "threshold": event.threshold}
+        self._relay(_RATIO_LOW, _RATIO_LOW, lambda: params, _TRACKERS_LINK)
+
+    def on_tracker_disabled(self, event: TrackerDisabled) -> None:
+        """Push ``tracker.disabled``.
+
+        Args:
+            event: The switch-off.
+        """
+        self._relay(_DISABLED, _DISABLED, lambda: {"tracker": event.tracker}, _TRACKERS_LINK)
+
+    def _relay_obligation(
+        self, notification_type: str, code: str, info_hash: str, tracker: str, dispatched_path: str | None
+    ) -> None:
+        """Push an obligation's event: its medium's title and its tracker, the tap on the torrent's panel.
+
+        Args:
+            notification_type: The type the accounts switch.
+            code: The push code.
+            info_hash: The obligation's torrent.
+            tracker: Its tracker.
+            dispatched_path: Where the event says the files went, if it says.
+        """
+        lower = info_hash.lower()
+        self._relay(
+            notification_type,
+            code,
+            lambda: {"title": self._title_of(lower, dispatched_path), "tracker": tracker},
+            f"/trackers?panel=torrent:{lower}:{tracker}",
+        )
+
+    def _relay(
+        self,
+        notification_type: str,
+        code: str,
+        params_of: Callable[[], Mapping[str, str | float]],
+        link: str,
+    ) -> None:
+        """Find who receives the type, then push each of them; never raises.
+
+        The accounts and the parameters are read on the emitter's thread, the sends are deferred.
+
+        Args:
+            notification_type: The type the accounts switch.
+            code: The push code.
+            params_of: The code's parameters, read only when somebody receives it.
+            link: The page the tap opens.
+        """
+        try:
+            recipients = [
+                (account.id, account.language.value)
+                for account in self._accounts.holding(Right.TRACKERS_VIEW)
+                if self._preferences.enabled(account.id, notification_type)
+            ]
+            if not recipients:
+                return
+            params = params_of()
+
+            def send_all() -> None:
+                """Push each account in turn, each failure logged on its own."""
+                for account_id, language in recipients:
+                    try:
+                        message = PushMessage(code=code, params=params, link=link, language=language)
+                        self._channel.notify_account(account_id, message)
+                    except Exception as exc:  # one account's push must not cost the next its own
+                        log.warning(
+                            "push_relay.send_failed",
+                            code=code,
+                            account_id=account_id,
+                            error=type(exc).__name__,
+                            exc_info=True,
+                        )
+
+            self._defer(send_all)
+        except Exception as exc:  # the relay is a side signal: the emitter's work goes on
+            log.warning("push_relay.failed", code=code, error=type(exc).__name__, exc_info=True)
+
+    def _submit(self, send: Callable[[], None]) -> None:
+        """Run a send on the relay's worker, started on first use.
+
+        Args:
+            send: The send; it logs its own failure and never raises.
+        """
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="relay-push")
+        self._executor.submit(send)

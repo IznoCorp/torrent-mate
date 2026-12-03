@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cache, partial
 from pathlib import Path
@@ -1170,9 +1170,14 @@ def open_engine_kernels(
     Yields:
         The kernel of each rung the engine runs.
     """
+    from personalscraper.app.notifications.wiring import attach_push_relay  # noqa: PLC0415 — loads only for a tunnel
     from personalscraper.cli_helpers import per_step_boundary  # noqa: PLC0415 — the command layer loads only here
 
-    with per_step_boundary(config, settings, build_torrent_client=True, stream_events=True) as app:
+    with (
+        per_step_boundary(config, settings, build_torrent_client=True, stream_events=True) as app,
+        # The dispatch rung's breaches are pushed to the accounts that receive them (K5).
+        closing(attach_push_relay(config, settings, app.event_bus)),
+    ):
         kernels = EngineKernels(
             config=app.config,
             settings=app.settings,

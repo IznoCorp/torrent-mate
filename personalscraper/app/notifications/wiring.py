@@ -1,0 +1,146 @@
+"""The processes' push wiring: the channel the setting names, and the relay on the process's bus.
+
+The web and the supervisor build their relay with their services (``app/composition.py``); the sweep and the
+supervisor's workers, which have no services, attach one to their own bus with :func:`attach_push_relay`.
+Nothing is opened before an event is relayed: ``app.db``, ``acquire.db`` and the FCM service account are read
+at the first push.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from functools import partial
+from typing import TYPE_CHECKING
+
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
+from personalscraper.app.notifications.titles import medium_title
+from personalscraper.app.store.store import build_app_store
+from personalscraper.logger import get_logger
+from personalscraper.push.dispatch import PushChannel, UnconfiguredPush, build_push_channel
+
+if TYPE_CHECKING:
+    from personalscraper.api.notify.fcm import PushMessage
+    from personalscraper.app.store.store import AppStore
+    from personalscraper.conf.models.config import Config
+    from personalscraper.config import Settings
+    from personalscraper.core.event_bus import EventBus
+    from personalscraper.push.dispatch import DispatchReport
+
+__all__ = ["AttachedRelay", "attach_push_relay", "build_push_relay", "push_channel_of"]
+
+log = get_logger("app.notifications.wiring")
+
+
+class _LazyPush:
+    """The FCM channel, built at its first send: ``app.db`` and the service account are not read before."""
+
+    def __init__(self, store: AppStore, service_account_file: str) -> None:
+        """Hold what the channel is built from.
+
+        Args:
+            store: The environment's ``app.db``, whose subscriptions are sent to.
+            service_account_file: The ``FCM_SERVICE_ACCOUNT_FILE`` setting.
+        """
+        self._store = store
+        self._service_account_file = service_account_file
+        self._channel: PushChannel | None = None
+
+    def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+        """Send one message to every live device of an account, through :func:`build_push_channel`.
+
+        Args:
+            account_id: The account.
+            message: The message.
+
+        Returns:
+            The channel's report.
+        """
+        if self._channel is None:
+            self._channel = build_push_channel(self._store.push, self._service_account_file)
+        return self._channel.notify_account(account_id, message)
+
+
+def push_channel_of(store: AppStore, service_account_file: str) -> PushChannel:
+    """Give a process its push channel from the setting.
+
+    Args:
+        store: The environment's ``app.db``.
+        service_account_file: The ``FCM_SERVICE_ACCOUNT_FILE`` setting; empty means no FCM.
+
+    Returns:
+        :class:`UnconfiguredPush` without the setting; else the FCM channel, built at its first send.
+    """
+    if not service_account_file:
+        return UnconfiguredPush()
+    return _LazyPush(store, service_account_file)
+
+
+def build_push_relay(config: Config, store: AppStore, channel: PushChannel) -> PushRelay:
+    """Build the relay over the environment's accounts, naming media from its ``acquire.db``.
+
+    Args:
+        config: The typed configuration; ``config.acquire`` names ``acquire.db``.
+        store: The environment's ``app.db``: the accounts and their switches.
+        channel: The push channel.
+
+    Returns:
+        The relay, not yet subscribed.
+    """
+    return PushRelay(
+        AppStoreAccounts(store),
+        AppStoreSwitches(store),
+        channel,
+        title_of=partial(medium_title, lambda: build_acquire_store(config.acquire)),
+    )
+
+
+class AttachedRelay:
+    """A process's relay and the ``app.db`` it holds, closed together."""
+
+    def __init__(self, close: Callable[[], None] | None) -> None:
+        """Hold the teardown.
+
+        Args:
+            close: Drains and releases the relay; ``None`` when none could be attached.
+        """
+        self._close = close
+
+    def close(self) -> None:
+        """Wait for the pushes already asked, stop listening and close ``app.db``; never raises."""
+        close, self._close = self._close, None
+        if close is None:
+            return
+        try:
+            close()
+        except Exception:  # the process's own work is done: a teardown fault costs nothing but its log
+            log.warning("push_relay_close_failed", exc_info=True)
+
+
+def attach_push_relay(config: Config, settings: Settings, event_bus: EventBus) -> AttachedRelay:
+    """Push what a process's bus carries, until the handle is closed.
+
+    Fail-soft: a relay that cannot be built is logged, and the process runs on without pushes.
+
+    Args:
+        config: The typed configuration.
+        settings: The env-var settings; ``fcm_service_account_file`` names the push's service account.
+        event_bus: The process's bus.
+
+    Returns:
+        The handle to close once the process's work is done.
+    """
+    try:
+        store = build_app_store(config)
+        relay = build_push_relay(config, store, push_channel_of(store, settings.fcm_service_account_file))
+        relay.subscribe(event_bus)
+    except Exception:
+        log.warning("push_relay_not_attached", exc_info=True)
+        return AttachedRelay(None)
+
+    def close() -> None:
+        """Drain the relay, then close its store."""
+        relay.close()
+        store.close()
+
+    return AttachedRelay(close)
