@@ -12,10 +12,22 @@ import { dialog, toast } from "../../lib/shell-doors";
 import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
+import { refusalWords } from "../../lib/refusal";
 import { bindsEntry, downloadsKey, entryKey, obligationsKey } from "./queries";
 
 /** The two reads a removal moves: the client's entries, and their obligations. */
 const REFRESHED = [downloadsKey, obligationsKey];
+
+/** Why the files deletion asked for stayed, in the order the answer says them. */
+type KeptBecause = "library" | "shared" | "outsideSandbox";
+
+/** What `removeDownload` answers: the entries that left, the trackers released, the files kept and why. */
+export type Removed = {
+  removed: string[];
+  releasedOn: string[];
+  filesKept: string[];
+  filesKeptBecause: KeptBecause[];
+};
 
 /**
  * The words of the confirmation, in the interface's language.
@@ -29,20 +41,55 @@ function say(key: string, values: Record<string, string> = {}): string {
 }
 
 /**
- * Removes one entry, its files with it or not, then says it is gone.
+ * What the removal did, said from the server's answer — never assumed.
+ *
+ * THE ASKED ENTRY LEAVES LAST: absent from `removed`, the client failed after
+ * the entries sharing its files left, and it is still there. Each reason the
+ * files stayed is said, the library's in the operator's words (O-14 A).
+ *
+ * @param entry The entry asked.
+ * @param answer The server's answer.
+ * @returns The toast's words.
+ */
+export function removedWords(entry: Schemas["Download"], answer: Removed): string {
+  const left = answer.removed.includes(entry.infoHash);
+  const head = left ? say("done", { title: entry.title }) : say("partial", { title: entry.title });
+  const kept = left ? answer.filesKeptBecause.map((reason) => say(`kept.${reason}`)) : [];
+  return [head, ...kept].join(" ");
+}
+
+/** Asks both reads again together, so the rows move with the answer. */
+async function refresh(): Promise<void> {
+  await Promise.all(REFRESHED.map((queryKey) => sharedQueryClient?.invalidateQueries({ queryKey })));
+}
+
+/**
+ * Removes one entry, its files with it or not, then says what the server did.
  *
  * @param entry The entry.
  * @param deleteFiles Whether its files leave the disk with it.
  */
-async function removeEntry(entry: Schemas["Download"], deleteFiles: boolean): Promise<void> {
-  const answered = await send("DELETE", `/api/v1/acquisition/downloads/${encodeURIComponent(entry.infoHash)}`, { deleteFiles });
+export async function removeEntry(entry: Schemas["Download"], deleteFiles: boolean): Promise<void> {
+  let answered: Removed | undefined | typeof HELD;
+  try {
+    answered = await send<Removed>(
+      "DELETE", `/api/v1/acquisition/downloads/${encodeURIComponent(entry.infoHash)}`, { deleteFiles },
+    );
+  } catch (failure) {
+    // A REFUSAL IS SAID, in its code's words (NE-DOIT-PAS-5), and both reads
+    // are asked again: the client may have moved before it refused.
+    toast?.show({ message: refusalWords(failure, "verbs.trackers.remove.refused") });
+    await refresh();
+    return;
+  }
   // HELD IS NOT DONE: the outbox keeps the removal and says so; the entry has
   // not left qBittorrent, and asking the reads again offline would replace the
   // tab with a failure. Nothing more is said until it departs.
   if (answered === HELD) return;
-  // BOTH READS ASKED AGAIN TOGETHER, so the row leaves with the answer.
-  await Promise.all(REFRESHED.map((queryKey) => sharedQueryClient?.invalidateQueries({ queryKey })));
-  toast?.show({ message: say("done", { title: entry.title }) });
+  await refresh();
+  toast?.show({
+    message: answered === undefined ? say("done", { title: entry.title }) : removedWords(entry, answered),
+  });
 }
 
 /**

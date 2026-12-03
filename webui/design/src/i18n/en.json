@@ -345,6 +345,8 @@
       "emptyBody": "A torrent appears here as soon as the client downloads or shares it.",
       "emptyFiltered": "Nothing in progress on this tracker.",
       "emptyFilteredBody": "Other trackers may have some: “All trackers” lifts the filter.",
+      "clientUnavailable": "qBittorrent is not answering.",
+      "clientUnavailableBody": "Its torrents cannot be read for now; they come back as soon as it answers.",
       "remove": "Remove from qBittorrent",
       "states": {
         "downloading": "Downloading",
@@ -2259,7 +2261,14 @@
         "obligationBody": " Removing it now closes it before it is fulfilled.",
         "confirm": "Remove",
         "cancel": "Cancel",
-        "done": "“{{title}}” left qBittorrent."
+        "done": "“{{title}}” left qBittorrent.",
+        "partial": "Removal incomplete: the torrents sharing its files left qBittorrent, “{{title}}” is still there.",
+        "refused": "The removal did not go through.",
+        "kept": {
+          "library": "Files kept: they are in the library.",
+          "shared": "Files kept: another torrent still shares them.",
+          "outsideSandbox": "Files kept: they are outside this environment's folders."
+        }
       }
     },
     "reassign": {

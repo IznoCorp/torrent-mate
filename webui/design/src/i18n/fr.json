@@ -345,6 +345,8 @@
       "emptyBody": "Un torrent apparaît ici dès que le client le télécharge ou le partage.",
       "emptyFiltered": "Rien en cours sur ce tracker.",
       "emptyFilteredBody": "D'autres trackers peuvent en avoir : « Tous les trackers » lève le filtre.",
+      "clientUnavailable": "qBittorrent ne répond pas.",
+      "clientUnavailableBody": "Ses torrents ne peuvent pas être lus pour l'instant ; ils reviennent dès qu'il répond.",
       "remove": "Retirer de qBittorrent",
       "states": {
         "downloading": "En téléchargement",
@@ -2259,7 +2261,14 @@
         "obligationBody": " La retirer maintenant la clôt avant qu'elle soit remplie.",
         "confirm": "Retirer",
         "cancel": "Annuler",
-        "done": "« {{title}} » a quitté qBittorrent."
+        "done": "« {{title}} » a quitté qBittorrent.",
+        "partial": "Retrait incomplet : les torrents qui partageaient ses fichiers ont quitté qBittorrent, « {{title}} » y est encore.",
+        "refused": "Le retrait n'a pas abouti.",
+        "kept": {
+          "library": "Fichiers conservés : ils sont dans la bibliothèque.",
+          "shared": "Fichiers conservés : un autre torrent les partage encore.",
+          "outsideSandbox": "Fichiers conservés : ils sont hors des dossiers de cet environnement."
+        }
       }
     },
     "reassign": {

@@ -6,7 +6,7 @@ import "../../i18n";
 import "../../lib/unit-words";
 import DOWNLOADS from "../../mocks/seeds/downloads.json";
 import { factsOf } from "./panel-torrent";
-import { alertOf, type Download, type Obligation } from "./queries";
+import { alertOf, bindsEntry, type Download, type Obligation } from "./queries";
 import { openRemoveConfirm } from "./remove-verb";
 import { owedBy, torrentItemMarkup, torrentPanelAddress } from "./torrent-card";
 
@@ -77,5 +77,24 @@ describe("an entry on no configured tracker", () => {
     const words = JSON.stringify(shown.dialogs[0]);
     expect(words).not.toContain("null");
     expect(words).toContain("c411");
+  });
+});
+
+describe("one hash on two trackers", () => {
+  // REVIEW 1042 R1 FINDING 13: an entry binds its own tracker's obligation, never its twin's.
+  const onC411: Download = { ...seeded, tracker: "c411", crossSeed: null };
+  const onTr4ker: Download = { ...seeded, tracker: "tr4ker", crossSeed: null };
+
+  it("binds the obligation to the entry on its tracker alone", () => {
+    expect(bindsEntry(owed, onC411)).toBe(true);
+    expect(bindsEntry(owed, onTr4ker)).toBe(false);
+    expect(owedBy(onTr4ker, [owed])).toBeUndefined();
+  });
+
+  it("marks the breach on the entry on its tracker alone", () => {
+    const broken = { ...owed, breachedAt: 1790900000 };
+
+    expect([...alertOf([], [onTr4ker], [broken]).breached]).toEqual([]);
+    expect([...alertOf([], [onC411, onTr4ker], [broken]).breached]).toEqual([`${owed.infoHash}:c411`]);
   });
 });
