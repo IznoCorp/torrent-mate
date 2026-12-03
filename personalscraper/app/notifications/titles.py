@@ -2,7 +2,9 @@
 
 The events of an obligation carry its torrent's hash, never a title. :func:`medium_title` reads it from
 ``acquire.db``, most telling first: the follow the grab served (with its season and episode), the release
-that was grabbed, then the folder or file the media went to, and last the short hash. Never invented.
+that was grabbed, then the folder or file the media went to. A torrent ``acquire.db`` says nothing of is
+named as the process's torrent client knows it. Nothing is invented and a hash is never a title: with no
+source it answers ``None``, and the relay words a neutral label in the recipient's language.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire.store import ConcreteAcquireStore
+    from personalscraper.api.torrent._contracts import TorrentLister
 
 __all__ = ["medium_title"]
 
@@ -64,13 +67,35 @@ def _stored_title(store: ConcreteAcquireStore, info_hash: str, dispatched_path: 
     if row is not None and row.release_name:
         return row.release_name
     named = _path_title(dispatched_path) or (_path_title(row.dispatch_path) if row is not None else None)
-    if named:
-        return named
-    obligation = store.seed.find_active_by_hash(info_hash)
-    return _path_title(obligation.dispatched_path) if obligation is not None else None
+    return named or _path_title(store.seed.latest_dispatched_path(info_hash))
 
 
-def medium_title(open_store: Callable[[], ConcreteAcquireStore], info_hash: str, dispatched_path: str | None) -> str:
+def _client_name(torrent_client: TorrentLister | None, info_hash: str) -> str | None:
+    """Read the torrent's name from the client, fail-soft.
+
+    Args:
+        torrent_client: The process's client, or ``None`` when it holds none.
+        info_hash: The torrent's hash, lower case.
+
+    Returns:
+        The name, ``None`` when there is no client, it no longer holds the torrent, or it cannot be asked.
+    """
+    if torrent_client is None:
+        return None
+    try:
+        return next((item.name for item in torrent_client.get_by_hashes({info_hash}) if item.name), None)
+    except Exception:  # an unreachable client must not cost the push its send
+        log.warning("push_title_client_unreadable", exc_info=True)
+        return None
+
+
+def medium_title(
+    open_store: Callable[[], ConcreteAcquireStore],
+    info_hash: str,
+    dispatched_path: str | None,
+    *,
+    torrent_client: TorrentLister | None = None,
+) -> str | None:
     """Name the medium of a torrent, fail-soft.
 
     Args:
@@ -78,9 +103,11 @@ def medium_title(open_store: Callable[[], ConcreteAcquireStore], info_hash: str,
             thread, and a connection belongs to the thread that opened it.
         info_hash: The torrent's hash, in any letter case.
         dispatched_path: Where the event says the files went, if it says.
+        torrent_client: The process's torrent client, asked only when ``acquire.db`` names nothing.
 
     Returns:
-        The title; the dispatched folder's name, then the short hash, when ``acquire.db`` cannot be read.
+        The title, ``None`` when nothing names the torrent. When ``acquire.db`` cannot be read, the
+        event's path then the client still name it.
     """
     lower = info_hash.lower()
     try:
@@ -92,4 +119,4 @@ def medium_title(open_store: Callable[[], ConcreteAcquireStore], info_hash: str,
     except Exception:  # an unreadable store must not cost the push its send
         log.warning("push_title_unreadable", exc_info=True)
         title = _path_title(dispatched_path)
-    return title or lower[:12]
+    return title or _client_name(torrent_client, lower)

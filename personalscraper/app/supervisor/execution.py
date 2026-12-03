@@ -304,7 +304,9 @@ def execute_run(
     # The run's refused downloads and the trackers' breakers on this bus are real calls (K5).
     attach_tracker_health(app_context.tracker_health, app_context.event_bus)
     # The run's breaches and switch-offs are pushed to the accounts that receive them (K5).
-    push_relay = attach_push_relay(config, settings, app_context.event_bus)
+    push_relay = attach_push_relay(
+        config, settings, app_context.event_bus, torrent_client=getattr(app_context, "torrent_client", None)
+    )
 
     # Healthcheck client (None if not configured — pings short-circuit at the call site).
     healthcheck: HealthcheckClient | None = None

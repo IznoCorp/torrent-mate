@@ -1206,7 +1206,7 @@ def test_the_engines_events_are_pushed_while_it_is_open(test_config: Config, mon
     context = _Context(_Acquire(grab=_GrabCore()))
     attached: list[object] = []
     handle = MagicMock()
-    monkeypatch.setattr(worker, "attach_push_relay", lambda config, settings, bus: attached.append(bus) or handle)
+    monkeypatch.setattr(worker, "attach_push_relay", lambda config, settings, bus, **kw: attached.append(bus) or handle)
 
     @contextmanager
     def _boundary(config: object, settings: object, **kwargs: object) -> Iterator[_Context]:

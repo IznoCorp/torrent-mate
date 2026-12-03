@@ -9,6 +9,7 @@ import pytest
 from personalscraper.acquire.events import TrackerDisabled
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
+from personalscraper.app.accounts.events import PlexSessionOpened
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.composition import build_app_services
 from personalscraper.app.notifications import wiring
@@ -158,3 +159,15 @@ def test_the_services_push_through_the_setting_channel(test_config: Config, push
 
     assert [(account, m.code) for account, m in push.sent] == [("account-admin", "tracker.disabled")]
     assert push.built_with == ["/k/sa.json"]
+
+
+def test_the_services_push_a_new_session_through_the_setting_channel(test_config: Config, push: _Push) -> None:
+    """The sign-in notifier is given the channel the setting names, not the unconfigured one."""
+    _add_admin(test_config)
+    bus = EventBus()
+    services = build_app_services(test_config, _settings(fcm_service_account_file="/k/sa.json"), event_bus=bus)
+
+    bus.emit(PlexSessionOpened(account_id="account-admin", device="Firefox · macOS"))
+    services.close()
+
+    assert [(account, m.code) for account, m in push.sent] == [("account-admin", "account.sign_in.device")]

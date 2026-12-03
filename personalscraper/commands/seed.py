@@ -274,7 +274,9 @@ def seed_sweep(ctx: typer.Context) -> None:
     with (
         cli_run_row(config, "seed-sweep") as run_rec,
         per_step_boundary(config, settings, build_torrent_client=True) as app_context,
-        closing(attach_push_relay(config, settings, app_context.event_bus)) as relay,
+        closing(
+            attach_push_relay(config, settings, app_context.event_bus, torrent_client=app_context.torrent_client)
+        ) as relay,
     ):
         store = app_context.acquire.store if app_context.acquire is not None else None
         if app_context.torrent_client is None or store is None:

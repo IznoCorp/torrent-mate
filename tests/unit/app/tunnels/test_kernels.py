@@ -1136,19 +1136,20 @@ def test_the_dispatch_keeps_the_folder_it_filed_into(config: Config, monkeypatch
 
 def test_the_kernels_events_are_pushed_while_they_are_open(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     """The tunnel worker's bus carries the push relay (K5), closed with the kernels."""
+    client = MagicMock()
     app = SimpleNamespace(
         config=config,
         settings=Settings(),
         event_bus=EventBus(),
         provider_registry=MagicMock(),
-        torrent_client=None,
+        torrent_client=client,
         acquire=None,
     )
     attached: list[object] = []
     handle = MagicMock()
     monkeypatch.setattr(
         "personalscraper.app.notifications.wiring.attach_push_relay",
-        lambda config, settings, bus: attached.append(bus) or handle,
+        lambda config, settings, bus, **kw: attached.append((bus, kw["torrent_client"])) or handle,
     )
 
     @contextmanager
@@ -1158,7 +1159,7 @@ def test_the_kernels_events_are_pushed_while_they_are_open(config: Config, monke
     monkeypatch.setattr("personalscraper.cli_helpers.per_step_boundary", _boundary)
 
     with open_engine_kernels(config, Settings()):
-        assert attached == [app.event_bus]
+        assert attached == [(app.event_bus, client)]
         handle.close.assert_not_called()
 
     handle.close.assert_called_once_with()

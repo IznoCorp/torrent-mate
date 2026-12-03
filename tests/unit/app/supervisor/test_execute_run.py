@@ -290,7 +290,9 @@ def test_a_runs_events_are_pushed_and_the_relay_is_closed_after_the_run(
     """The run's bus carries the push relay (K5), closed once the run ends, a failing run included."""
     attached: list[object] = []
     handle = _closeable(harness, "push_relay")
-    monkeypatch.setattr(execution, "attach_push_relay", lambda config, settings, bus: attached.append(bus) or handle)
+    monkeypatch.setattr(
+        execution, "attach_push_relay", lambda config, settings, bus, **kw: attached.append(bus) or handle
+    )
 
     _run(test_config)
     harness.run_raises = RuntimeError("a step broke")

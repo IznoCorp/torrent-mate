@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -295,14 +296,70 @@ def test_an_event_that_does_not_say_why_is_not_pushed(bus: EventBus, push: _Push
     assert push.sent == []
 
 
-def test_a_send_is_deferred_off_the_emitter_and_drained_by_close(store: AppStore, push: _Push) -> None:
-    """By default the sends run on the relay's own worker; ``close`` waits for them and stops listening."""
+class _SlowPush(_Push):
+    """A channel whose send waits for :attr:`answer`, as one waiting on FCM does.
+
+    Attributes:
+        answer: Set to let the pending send go on.
+    """
+
+    def __init__(self) -> None:
+        """Start with the answer withheld."""
+        super().__init__()
+        self.answer = threading.Event()
+
+    def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+        """Wait for the answer, then record the fan-out.
+
+        Args:
+            account_id: The account.
+            message: The message.
+
+        Returns:
+            An empty report.
+        """
+        # Bounded, so a send made on the emitter's thread fails the test instead of hanging it.
+        self.answer.wait(timeout=2.0)
+        return super().notify_account(account_id, message)
+
+
+def test_a_send_is_deferred_off_the_emitter_and_drained_by_close(store: AppStore) -> None:
+    """The emitter does not wait for the channel; ``close`` does, and then stops listening."""
+    push = _SlowPush()
     event_bus = EventBus()
     relay = PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), push)
     relay.subscribe(event_bus)
 
     event_bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+    sent_when_emit_returned = list(push.sent)
+    answer = threading.Timer(0.2, push.answer.set)
+    answer.start()
     relay.close()
+    sent_when_close_returned = [m.params["ratio"] for _, m in push.sent]
+    answer.join()
     event_bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.0, threshold=1.2))
 
-    assert [m.params["ratio"] for _, m in push.sent] == [1.1]
+    assert sent_when_emit_returned == []
+    assert sent_when_close_returned == [1.1]
+    assert len(push.sent) == 1
+
+
+@pytest.mark.parametrize(("language", "label"), [(Language.FR, "Un torrent"), (Language.EN, "A torrent")])
+def test_a_torrent_nothing_names_is_labelled_in_the_accounts_language(
+    store: AppStore, push: _Push, language: Language, label: str
+) -> None:
+    """No title known: a neutral label in the recipient's language, never a hash."""
+    store.accounts.set_language(_VIEWER, language, now=2.0)
+    event_bus = EventBus()
+    relay = PushRelay(
+        AppStoreAccounts(store),
+        AppStoreSwitches(store),
+        push,
+        title_of=lambda info_hash, dispatched_path: None,
+        defer=lambda send: send(),
+    )
+    relay.subscribe(event_bus)
+
+    event_bus.emit(SeedObligationReleased(info_hash=_HASH, source_tracker="c411", released_by="goneFromClient"))
+
+    assert [dict(m.params) for _, m in push.sent] == [{"title": label, "tracker": "c411"}]

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -44,17 +46,32 @@ def store(config: AcquireConfig) -> Iterator[ConcreteAcquireStore]:
     built.close()
 
 
-def _title(config: AcquireConfig, dispatched_path: str | None = None) -> str:
+def _client(name: str | None) -> MagicMock:
+    """A torrent client knowing :data:`_HASH` under *name*, or not at all.
+
+    Args:
+        name: The torrent's name, ``None`` when the client no longer holds it.
+
+    Returns:
+        The client.
+    """
+    client = MagicMock()
+    client.get_by_hashes.return_value = [] if name is None else [SimpleNamespace(hash=_HASH, name=name)]
+    return client
+
+
+def _title(config: AcquireConfig, dispatched_path: str | None = None, client: MagicMock | None = None) -> str | None:
     """Ask the title of :data:`_HASH` over a fresh handle, as a process does.
 
     Args:
         config: Where ``acquire.db`` is.
         dispatched_path: The path the event carries.
+        client: The process's torrent client, if it has one.
 
     Returns:
-        The title.
+        The title, ``None`` when nothing names the torrent.
     """
-    return medium_title(lambda: build_acquire_store(config), _HASH.upper(), dispatched_path)
+    return medium_title(lambda: build_acquire_store(config), _HASH.upper(), dispatched_path, torrent_client=client)
 
 
 @pytest.mark.parametrize(
@@ -108,16 +125,44 @@ def test_with_no_event_path_the_obligations_names_it(config: AcquireConfig, stor
     assert _title(config) == "Heat (1995)"
 
 
-def test_with_nothing_known_the_short_hash_stands(config: AcquireConfig) -> None:
-    """Never an invented title."""
-    assert _title(config) == _HASH[:12]
+def test_a_released_obligations_path_still_names_it(config: AcquireConfig, store: ConcreteAcquireStore) -> None:
+    """``obligation.released`` is emitted once the row is released: its path must still be read."""
+    obligation_id = store.seed.add(
+        SeedObligation(_HASH, "c411", 3600, 1.0, 5, dispatched_path="/Volumes/Disk1/Movies/Heat (1995)")
+    )
+    store.seed.release(obligation_id, 10, "goneFromClient")
+
+    assert _title(config) == "Heat (1995)"
 
 
-def test_an_unreadable_store_falls_back_to_the_path() -> None:
+def test_with_nothing_stored_the_clients_torrent_name_names_it(config: AcquireConfig) -> None:
+    """A torrent with no grab record and no path: the name the client knows it by."""
+    client = _client("Heat.1995.1080p-GRP")
+
+    assert _title(config, client=client) == "Heat.1995.1080p-GRP"
+    client.get_by_hashes.assert_called_once_with({_HASH})
+
+
+def test_with_nothing_known_there_is_no_title_and_never_a_hash(config: AcquireConfig) -> None:
+    """No record, no path, a client that no longer holds it: nothing is invented."""
+    assert _title(config) is None
+    assert _title(config, client=_client(None)) is None
+
+
+def test_a_failing_client_costs_the_name_only(config: AcquireConfig) -> None:
+    """The client read is fail-soft."""
+    client = MagicMock()
+    client.get_by_hashes.side_effect = RuntimeError("client down")
+
+    assert _title(config, client=client) is None
+
+
+def test_an_unreadable_store_falls_back_to_the_path_then_the_client() -> None:
     """The title is fail-soft: a push still goes."""
 
     def _broken() -> ConcreteAcquireStore:
         raise RuntimeError("acquire.db locked")
 
     assert medium_title(_broken, _HASH, "/x/Dune (2024)") == "Dune (2024)"
-    assert medium_title(_broken, _HASH, None) == _HASH[:12]
+    assert medium_title(_broken, _HASH, None, torrent_client=_client("Dune.2024-GRP")) == "Dune.2024-GRP"
+    assert medium_title(_broken, _HASH, None) is None

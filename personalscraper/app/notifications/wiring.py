@@ -21,6 +21,7 @@ from personalscraper.push.dispatch import PushChannel, UnconfiguredPush, build_p
 
 if TYPE_CHECKING:
     from personalscraper.api.notify.fcm import PushMessage
+    from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.app.store.store import AppStore
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
@@ -76,13 +77,17 @@ def push_channel_of(store: AppStore, service_account_file: str) -> PushChannel:
     return _LazyPush(store, service_account_file)
 
 
-def build_push_relay(config: Config, store: AppStore, channel: PushChannel) -> PushRelay:
+def build_push_relay(
+    config: Config, store: AppStore, channel: PushChannel, *, torrent_client: TorrentLister | None = None
+) -> PushRelay:
     """Build the relay over the environment's accounts, naming media from its ``acquire.db``.
 
     Args:
         config: The typed configuration; ``config.acquire`` names ``acquire.db``.
         store: The environment's ``app.db``: the accounts and their switches.
         channel: The push channel.
+        torrent_client: The process's torrent client, which names a torrent ``acquire.db`` says nothing of;
+            ``None`` in a process that holds none.
 
     Returns:
         The relay, not yet subscribed.
@@ -91,7 +96,7 @@ def build_push_relay(config: Config, store: AppStore, channel: PushChannel) -> P
         AppStoreAccounts(store),
         AppStoreSwitches(store),
         channel,
-        title_of=partial(medium_title, lambda: build_acquire_store(config.acquire)),
+        title_of=partial(medium_title, lambda: build_acquire_store(config.acquire), torrent_client=torrent_client),
     )
 
 
@@ -117,7 +122,9 @@ class AttachedRelay:
             log.warning("push_relay_close_failed", exc_info=True)
 
 
-def attach_push_relay(config: Config, settings: Settings, event_bus: EventBus) -> AttachedRelay:
+def attach_push_relay(
+    config: Config, settings: Settings, event_bus: EventBus, *, torrent_client: TorrentLister | None = None
+) -> AttachedRelay:
     """Push what a process's bus carries, until the handle is closed.
 
     Fail-soft: a relay that cannot be built is logged, and the process runs on without pushes.
@@ -126,13 +133,15 @@ def attach_push_relay(config: Config, settings: Settings, event_bus: EventBus) -
         config: The typed configuration.
         settings: The env-var settings; ``fcm_service_account_file`` names the push's service account.
         event_bus: The process's bus.
+        torrent_client: The process's torrent client, if it holds one.
 
     Returns:
         The handle to close once the process's work is done.
     """
     try:
         store = build_app_store(config)
-        relay = build_push_relay(config, store, push_channel_of(store, settings.fcm_service_account_file))
+        channel = push_channel_of(store, settings.fcm_service_account_file)
+        relay = build_push_relay(config, store, channel, torrent_client=torrent_client)
         relay.subscribe(event_bus)
     except Exception:
         log.warning("push_relay_not_attached", exc_info=True)

@@ -402,7 +402,11 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
     with (
         per_step_boundary(config, settings, build_torrent_client=job.kind in NEEDS_TORRENT_CLIENT) as context,
         # A tracker switched off during the pass is pushed to the accounts that receive it (K5).
-        closing(attach_push_relay(config, settings, context.event_bus)),
+        closing(
+            attach_push_relay(
+                config, settings, context.event_bus, torrent_client=getattr(context, "torrent_client", None)
+            )
+        ),
     ):
         acquire = context.acquire
         if acquire is None or acquire.store is None:

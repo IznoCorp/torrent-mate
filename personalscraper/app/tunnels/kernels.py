@@ -1176,7 +1176,7 @@ def open_engine_kernels(
     with (
         per_step_boundary(config, settings, build_torrent_client=True, stream_events=True) as app,
         # The dispatch rung's breaches are pushed to the accounts that receive them (K5).
-        closing(attach_push_relay(config, settings, app.event_bus)),
+        closing(attach_push_relay(config, settings, app.event_bus, torrent_client=app.torrent_client)),
     ):
         kernels = EngineKernels(
             config=app.config,

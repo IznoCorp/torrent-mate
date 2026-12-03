@@ -30,6 +30,7 @@ from personalscraper.acquire.events import (
 )
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.rights import Right
+from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -129,17 +130,14 @@ class AppStoreSwitches:
         return self._store.preferences.enabled(account_id, notification_type)
 
 
-def _short_title(info_hash: str, dispatched_path: str | None) -> str:
-    """Name a torrent by its short hash, for a relay given no title lookup.
+def _no_title(info_hash: str, dispatched_path: str | None) -> None:
+    """Name nothing, for a relay given no title lookup.
 
     Args:
-        info_hash: The torrent's hash.
+        info_hash: Unused.
         dispatched_path: Unused.
-
-    Returns:
-        The first twelve characters of the hash.
     """
-    return info_hash[:12]
+    return None
 
 
 class PushRelay:
@@ -151,7 +149,7 @@ class PushRelay:
         preferences: PushSwitches,
         channel: PushChannel,
         *,
-        title_of: Callable[[str, str | None], str] = _short_title,
+        title_of: Callable[[str, str | None], str | None] = _no_title,
         defer: Callable[[Callable[[], None]], None] | None = None,
     ) -> None:
         """Build the relay; nothing is read until the first event.
@@ -161,7 +159,7 @@ class PushRelay:
             preferences: Their switches.
             channel: The push channel.
             title_of: Names the medium of an obligation's torrent, from its hash and the path the event
-                carries; it never raises.
+                carries, ``None`` when nothing names it; it never raises.
             defer: Runs the sends apart from the emitter; by default a single worker thread of the
                 relay's own. A test passes a direct call to read the pushes at once.
         """
@@ -261,18 +259,22 @@ class PushRelay:
             dispatched_path: Where the event says the files went, if it says.
         """
         lower = info_hash.lower()
-        self._relay(
-            notification_type,
-            code,
-            lambda: {"title": self._title_of(lower, dispatched_path), "tracker": tracker},
-            f"/trackers?panel=torrent:{lower}:{tracker}",
-        )
+
+        def params() -> dict[str, str | None]:
+            """Read the title once for every recipient.
+
+            Returns:
+                The code's parameters; a ``None`` title is worded per recipient.
+            """
+            return {"title": self._title_of(lower, dispatched_path), "tracker": tracker}
+
+        self._relay(notification_type, code, params, f"/trackers?panel=torrent:{lower}:{tracker}")
 
     def _relay(
         self,
         notification_type: str,
         code: str,
-        params_of: Callable[[], Mapping[str, str | float]],
+        params_of: Callable[[], Mapping[str, str | float | None]],
         link: str,
     ) -> None:
         """Find who receives the type, then push each of them; never raises.
@@ -282,12 +284,13 @@ class PushRelay:
         Args:
             notification_type: The type the accounts switch.
             code: The push code.
-            params_of: The code's parameters, read only when somebody receives it.
+            params_of: The code's parameters, read only when somebody receives it. A ``None`` one is a
+                title nothing named: each recipient gets the neutral label in its language.
             link: The page the tap opens.
         """
         try:
             recipients = [
-                (account.id, account.language.value)
+                (account.id, account.language)
                 for account in self._accounts.holding(Right.TRACKERS_VIEW)
                 if self._preferences.enabled(account.id, notification_type)
             ]
@@ -299,7 +302,11 @@ class PushRelay:
                 """Push each account in turn, each failure logged on its own."""
                 for account_id, language in recipients:
                     try:
-                        message = PushMessage(code=code, params=params, link=link, language=language)
+                        worded = {
+                            name: t("push_relay.unnamed_torrent", language=language) if value is None else value
+                            for name, value in params.items()
+                        }
+                        message = PushMessage(code=code, params=worded, link=link, language=language.value)
                         self._channel.notify_account(account_id, message)
                     except Exception as exc:  # one account's push must not cost the next its own
                         log.warning(
