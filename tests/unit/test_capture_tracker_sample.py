@@ -614,3 +614,14 @@ def test_the_command_line_sets_the_read_timeout(monkeypatch: pytest.MonkeyPatch,
     monkeypatch.setattr(capture, "_TIMEOUT", capture._TIMEOUT)
     assert capture.main(["draupnirr", "--out", str(tmp_path), "--timeout", "120"]) == 0
     assert seen == [(5.0, 120.0)]
+
+
+@pytest.mark.parametrize("echo", ["VIP plantedUser%20Name", "VIP plantedUser+Name", "VIP plantedUser&amp;Name"])
+def test_a_dropped_text_that_resurfaces_encoded_still_refuses(tmp_path: Path, echo: str) -> None:
+    """Percent-encoded, form-encoded or HTML-escaped, a dropped text in a kept field refuses the set, value unnamed."""
+    dropped = "plantedUser&Name" if "&amp;" in echo else "plantedUser Name"
+    body = json.dumps({"name": dropped, "class": echo, "uploaded": 1, "downloaded": 2, "ratio": 0.5})
+    with pytest.raises(capture.RedactionLeak) as caught:
+        _capture_account("draupnirr", tmp_path, _FakeAccountTracker(body=body))
+    assert not (tmp_path / "draupnirr").exists()
+    assert "/class" in str(caught.value) and "plantedUser" not in str(caught.value)

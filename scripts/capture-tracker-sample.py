@@ -19,7 +19,7 @@ username, id, e-mail, invites and badges next to the figures a client needs. Onl
 listed per tracker (``AccountStatsSpec.kept``) are written, each by its kind — a figure (number,
 boolean, null, numeric text) or a text; every other leaf becomes ``DROPPED``, the structure staying
 visible. A deny-list misses what nobody thought of; an allow-list cannot (as ``plex-signin-probe.py``).
-A dropped text that resurfaces in the written file refuses the whole set, as a surviving key does.
+A dropped text that resurfaces in a key or a kept text, as written or encoded, refuses the whole set, as a surviving key does.
 A tracker with no listed endpoint (digitalcore; C411 and tr4ker until the operator's O-1) has no
 ``account_stats`` spec: it is asked nothing.
 
@@ -366,10 +366,22 @@ def check(text: str, secrets: list[str], where: str = "a file") -> None:
         raise RedactionLeak(f"a key survived redaction in {where}; nothing written")
 
 
+def _views(text: str) -> set[str]:
+    """Returns a text as written and once decoded, the forms ``check`` scans.
+
+    Args:
+        text: A key or a kept leaf.
+
+    Returns:
+        The raw, percent-decoded, form-decoded, HTML-unescaped and twice percent-decoded forms.
+    """
+    return {text, unquote(text), unquote_plus(text), html.unescape(text), unquote(unquote(text))}
+
+
 def _dropped_resurfacing(node: Any, dropped: set[str], path: KeyPath = ()) -> str | None:
     """Finds where a dropped text reappears: in a key, or in a kept text leaf.
 
-    A number is never scanned: a dropped id's digits inside a kept figure (``10234`` in ``1023411``)
+    A key or a text is scanned as written and once decoded, as ``check`` scans a secret. A number is never scanned: a dropped id's digits inside a kept figure (``10234`` in ``1023411``)
     are a coincidence, not an identifier — the substring scan of the whole text refused such files.
 
     Args:
@@ -382,7 +394,7 @@ def _dropped_resurfacing(node: Any, dropped: set[str], path: KeyPath = ()) -> st
     """
     if isinstance(node, dict):
         for k, v in node.items():
-            if any(d in str(k) for d in dropped):
+            if any(d in view for d in dropped for view in _views(str(k))):
                 return "a key under /" + "/".join(path)
             found = _dropped_resurfacing(v, dropped, (*path, str(k)))
             if found:
@@ -390,7 +402,7 @@ def _dropped_resurfacing(node: Any, dropped: set[str], path: KeyPath = ()) -> st
     elif isinstance(node, list):
         return next((f for f in (_dropped_resurfacing(v, dropped, path) for v in node) if f), None)
     elif isinstance(node, str) and node != DROPPED and not _NUMERIC_TEXT.fullmatch(node):
-        if any(d in node for d in dropped):
+        if any(d in view for d in dropped for view in _views(node)):
             return "/" + "/".join(path)
     return None
 
