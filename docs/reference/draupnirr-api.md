@@ -5,8 +5,8 @@ Base URL: `https://draupnirr.xyz`
 Client: `personalscraper/api/tracker/draupnirr.py` — a **named config of the generic Torznab client**
 `api/tracker/torznab.py`, like `tr4ker` (phase 2 of `docs/features/backend-bricks/trackers-t1/DESIGN.md`). It ships
 **inert**: `enabled: false` in `config.example/tracker.json5`, and no activation without `DRAUPNIRR_API_KEY`. Its tests
-read the captures below (`tests/unit/test_draupnirr_client.py`); no tracker was called to build it. The account
-statistics client (`GET /api/me`, phase 5) is not built: the client does not claim `AccountStatsReadable`.
+read the captures below (`tests/unit/test_draupnirr_client.py`); no tracker was called to build it. The client also
+reads the account statistics (`GET /api/me`, phase 5) and claims `AccountStatsReadable`.
 Source: the tracker's members' wiki, read 2026-10-04 (slugs `a-propos`, `api`, `clients-annonce`, `hit-and-run`,
 `ratio-economie`, `regles-generales`, `creer-son-torrent`), plus the five redacted captures of
 `docs/reference/_samples/draupnirr/` recorded the same day. Facts are paraphrased. Where the wiki and a capture
@@ -25,7 +25,7 @@ draupnirr is natively Torznab, like tr4ker, and also serves a JSON API. The clie
 | TV search       | `GET /torznab/api?t=tvsearch`    | idem (`media_type="tv"`)                               |
 | Categories      | `GET /torznab/api?t=caps`        | `get_categories()`                                     |
 | Grab            | `GET /torznab/download/{id}`     | the `enclosure` URL of each result, via `resolve_source` |
-| Account stats   | `GET /api/me`                    | `account_stats()` (T-1, phase 5, **not built**) — captured |
+| Account stats   | `GET /api/me`                    | `DraupnirrClient.account_stats()` → `TrackerAccountStats` |
 
 Everything else in the Endpoints section is **documented, not wired**.
 
@@ -108,10 +108,10 @@ Answers the T-1 question of the DESIGN for draupnirr. Authenticated by `?apikey=
 | `hnr_count`          | Torrents currently marked HIT AND RUN                                      |
 | `badges[]`           | Badges held                                                                |
 
-Two traps for the future `account_stats()`: the ratio is **not** `uploaded / downloaded` (it includes
-`bonus_upload`), and `null` is a valid ratio meaning infinite — it must not be read as "unknown". The tracker's own
-`ratio` is the figure to report; never recompute it locally. **No capture of this endpoint exists yet**; it is owed
-at phase 5, so the field list above is the wiki's, unverified against a real answer.
+`DraupnirrClient.account_stats()` sends the key in `X-Api-Key` only, as the capture did, and maps `uploaded`,
+`downloaded`, `ratio` and `credits` (the bonus). Two traps it avoids: the ratio is **not** `uploaded / downloaded` (it
+includes `bonus_upload`), so the tracker's own figure is reported and never recomputed; and `null` is a valid ratio
+meaning infinite (`ratio=None`, `infinite=True`), not "unknown". A missing figure is an `ApiError`.
 
 ---
 
@@ -282,4 +282,5 @@ For the config's `economy` block (DESIGN T-4): `min_seed_time` = 48 h and a rati
   and the `index.json` listing request, status and auth of each; recorded 2026-10-04 by
   `scripts/capture-tracker-sample.py draupnirr`, every `apikey=` replaced by `REDACTED`. They are the fixtures
   `tests/unit/test_draupnirr_client.py` parses, and the evidence behind the quirk verdicts above.
-- **Not captured yet**: `GET /api/me` (owed at phase 5 of the DESIGN) and every JSON endpoint other than that.
+- `account-stats.json`: `GET /api/me`, recorded 2026-12-03, allow-listed figures only.
+- **Not captured yet**: every JSON endpoint other than `GET /api/me`.

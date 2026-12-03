@@ -110,7 +110,7 @@ class AccountStatsReadable(Protocol):
     """Capability — read the account's standing from the tracker itself.
 
     Composed by a client ONLY where the tracker documents a statistics
-    endpoint; no client implements it today. Raises the family's existing
+    endpoint and a capture of it exists (``DraupnirrClient``, ``V3xClient``). Raises the family's existing
     errors (``TrackerAuthError`` on 401/403, ``ApiError`` otherwise,
     ``CircuitOpenError``) — never a locally computed fallback.
     """

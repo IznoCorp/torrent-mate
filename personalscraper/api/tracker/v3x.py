@@ -33,19 +33,21 @@ this client:
 - Published quota: 200 requests / 10 s on the Torznab surface, 200 / min on the general
   API, counted per key. The 0.5 rps of the defensive profile stays far under both
   (NE-DOIT-PAS-8).
-- Account statistics (``GET /api/me``, Bearer) are documented but not captured yet:
-  this client does NOT claim ``AccountStatsReadable`` until that phase lands.
+- Account statistics: ``GET /api/me`` with ``Authorization: Bearer <key>``, volumes in
+  bytes (capture of 2026-12-03). :meth:`V3xClient.account_stats` reports the tracker's
+  own figures and derives none.
 """
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from personalscraper.api._contracts import ApiError, MediaType, ProviderName
-from personalscraper.api.tracker._base import TrackerResult, wrap_parser_drift
-from personalscraper.api.tracker._contracts import CategoryListable, TorrentSearchable
-from personalscraper.api.tracker._errors import AUTH_HTTP_STATUSES, TrackerAuthError
+from personalscraper.api.tracker._base import TrackerAccountStats, TrackerResult, wrap_parser_drift
+from personalscraper.api.tracker._contracts import AccountStatsReadable, CategoryListable, TorrentSearchable
+from personalscraper.api.tracker._errors import AUTH_HTTP_STATUSES, TrackerAuthError, raising_auth_error
 from personalscraper.api.tracker._quality import parse_title_quality
 from personalscraper.api.tracker.torznab import _build_q
 from personalscraper.api.transport._auth import ApiKeyAuth
@@ -69,6 +71,9 @@ V3X_BASE_URL = "https://api.v3x.club"
 
 #: Path of the search endpoint — known from the capture only, the wiki does not document it.
 V3X_SEARCH_PATH = "/indexer/search"
+
+#: Path of the account statistics endpoint.
+V3X_ACCOUNT_PATH = "/api/me"
 
 #: Rows requested per search: the capture's own ``limit``.
 V3X_SEARCH_LIMIT = 100
@@ -176,19 +181,41 @@ def _parse_result(row: Mapping[str, Any]) -> TrackerResult:
     )
 
 
-class V3xClient(TorrentSearchable, CategoryListable):
+def _parse_account(body: Mapping[str, Any]) -> TrackerAccountStats:
+    """Map the ``/api/me`` answer to :class:`TrackerAccountStats`.
+
+    A missing figure raises ``KeyError`` — the caller wraps the call in
+    :func:`~personalscraper.api.tracker._base.wrap_parser_drift`.
+
+    Args:
+        body: The decoded JSON object.
+
+    Returns:
+        The tracker's own volumes (bytes), ratio and bonus points, stamped now.
+    """
+    ratio = body["ratio"]
+    bonus = body.get("bonusPoints")
+    return TrackerAccountStats(
+        provider=ProviderName.V3X.value,
+        uploaded=ByteSize.parse(int(body["uploaded"])),
+        downloaded=ByteSize.parse(int(body["downloaded"])),
+        ratio=None if ratio is None else float(ratio),
+        bonus=None if bonus is None else float(bonus),
+        observed_at=time.time(),
+    )
+
+
+class V3xClient(TorrentSearchable, CategoryListable, AccountStatsReadable):
     """v3x.club over its JSON indexer API.
 
     Composes
-    :class:`~personalscraper.api.tracker._contracts.TorrentSearchable`
-    and
-    :class:`~personalscraper.api.tracker._contracts.CategoryListable`, and
+    :class:`~personalscraper.api.tracker._contracts.TorrentSearchable`,
+    :class:`~personalscraper.api.tracker._contracts.CategoryListable` and
+    :class:`~personalscraper.api.tracker._contracts.AccountStatsReadable`, and
     deliberately not
-    :class:`~personalscraper.api.tracker._contracts.FreeleechAware`,
-    :class:`~personalscraper.api.tracker._contracts.TorrentDetailsProvider` nor
-    :class:`~personalscraper.api.tracker._contracts.AccountStatsReadable` (no freeleech
-    re-check nor detail endpoint is wired, and the account endpoint has no capture yet —
-    nothing is computed locally in its place).
+    :class:`~personalscraper.api.tracker._contracts.FreeleechAware` nor
+    :class:`~personalscraper.api.tracker._contracts.TorrentDetailsProvider` (no freeleech
+    re-check nor detail endpoint is wired).
 
     ``REQUIRED_CREDS`` lists ``V3X_API_KEY`` — the scoped API key the transport sends as
     the ``apikey=`` query param. The announce passkey is a different secret that
@@ -309,6 +336,30 @@ class V3xClient(TorrentSearchable, CategoryListable):
         """
         return dict(_CATEGORY_NAMES)
 
+    def account_stats(self) -> TrackerAccountStats:
+        """Read the account's standing from ``GET /api/me`` (Bearer).
+
+        Returns:
+            The volumes, ratio and bonus points as the tracker publishes them.
+
+        Raises:
+            TrackerAuthError: The tracker answered 401 or 403.
+            ApiError: Any other HTTP failure, a body that is not JSON, or a shape that drifted.
+            CircuitOpenError: The circuit is OPEN.
+        """
+        provider = ProviderName.V3X.value
+        return wrap_parser_drift(
+            provider,
+            lambda: _parse_account(
+                raising_auth_error(
+                    provider,
+                    lambda: self._transport.get_json_with_header_key(
+                        V3X_ACCOUNT_PATH, header="Authorization", prefix="Bearer "
+                    ),
+                )
+            ),
+        )
+
     def _request(self, params: dict[str, Any]) -> Any:  # transport's own return type
         """Call the indexer, classifying an HTTP auth failure as such.
 
@@ -341,6 +392,7 @@ class V3xClient(TorrentSearchable, CategoryListable):
 
 
 __all__ = [
+    "V3X_ACCOUNT_PATH",
     "V3X_BASE_URL",
     "V3X_CATEGORIES",
     "V3X_SEARCH_LIMIT",

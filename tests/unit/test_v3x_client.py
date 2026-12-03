@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -43,7 +44,9 @@ from personalscraper.api.tracker.v3x import (
 )
 from personalscraper.api.transport._auth import ApiKeyAuth
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.units import ByteSize
 from personalscraper.logger import redact_secrets
+from tests.unit._account_captures import fill_dropped
 
 _SAMPLES = Path(__file__).resolve().parents[2] / "docs" / "reference" / "_samples" / "v3x"
 
@@ -403,9 +406,103 @@ class TestV3xCapabilities:
         """No per-torrent detail endpoint is wired."""
         assert not isinstance(_client(), TorrentDetailsProvider)
 
-    def test_does_not_claim_account_stats_yet(self) -> None:
-        """``/api/me`` is documented but not captured: no figure is invented before that phase (NE-DOIT-PAS-1)."""
-        assert not isinstance(_client(), AccountStatsReadable)
+    def test_claims_account_stats(self) -> None:
+        """``/api/me`` is captured: the client reads the figures the tracker publishes (NE-DOIT-PAS-1)."""
+        assert isinstance(_client(), AccountStatsReadable)
+
+
+def _account(**overrides: Any) -> dict[str, Any]:
+    """Return the captured ``/api/me`` answer, its ``DROPPED`` leaves filled, with *overrides* applied."""
+    answer = fill_dropped(_load("account-stats.json"))
+    answer.update(overrides)
+    return cast("dict[str, Any]", answer)
+
+
+def _account_client(answer: Any) -> V3xClient:
+    """Build a client whose mocked transport answers *answer* to the account call."""
+    client = _client()
+    client._transport.get_json_with_header_key.return_value = answer  # type: ignore[attr-defined]
+    return client
+
+
+class TestV3xAccountStats:
+    """``account_stats()`` reads ``GET /api/me`` and derives nothing."""
+
+    def test_account_stats_are_the_captured_figures_in_bytes(self) -> None:
+        """Volumes in bytes, the published ratio, ``bonusPoints`` as the bonus."""
+        before = time.time()
+
+        stats = _account_client(_account()).account_stats()
+
+        assert stats.provider == "v3x"
+        assert stats.uploaded == ByteSize(161567723079)
+        assert stats.downloaded == ByteSize(6607195732)
+        assert stats.ratio == 24.453
+        assert stats.infinite is False
+        assert stats.bonus == 1422.0
+        assert before <= stats.observed_at <= time.time()
+
+    def test_account_stats_ratio_is_the_published_one_never_recomputed(self) -> None:
+        """A ratio the volumes do not give is still the one reported."""
+        assert _account_client(_account(ratio=3.5)).account_stats().ratio == 3.5
+
+    def test_account_stats_null_ratio_stays_absent_and_is_not_infinite(self) -> None:
+        """v3x says nothing of a ``null`` ratio: it stays absent."""
+        stats = _account_client(_account(ratio=None)).account_stats()
+
+        assert stats.ratio is None
+        assert stats.infinite is False
+
+    @pytest.mark.parametrize("field", ["uploaded", "downloaded", "ratio"])
+    def test_account_stats_missing_field_is_shape_drift(self, field: str) -> None:
+        """A renamed figure is an operational error, never a zero."""
+        answer = _account()
+        del answer[field]
+
+        with pytest.raises(ApiError) as exc_info:
+            _account_client(answer).account_stats()
+
+        assert not isinstance(exc_info.value, TrackerAuthError)
+
+    def test_account_stats_sends_the_key_as_a_bearer_header_only(self) -> None:
+        """The capture's own request: ``GET /api/me`` with ``Authorization: Bearer``, no key in the URL."""
+        client = V3xClient.from_env(
+            env={"V3X_API_KEY": "secret"}, event_bus=EventBus(), required=["V3X_API_KEY"], provider_cfg=MagicMock()
+        )
+        request = MagicMock(return_value=MagicMock(ok=True, status_code=200, json=lambda: _account()))
+        client._open_transport._session.request = request  # type: ignore[method-assign]
+
+        client.account_stats()
+
+        assert request.call_args.args == ("GET", "https://api.v3x.club/api/me")
+        assert request.call_args.kwargs["headers"] == {"Authorization": "Bearer secret"}
+        assert not request.call_args.kwargs["params"]
+
+    @pytest.mark.parametrize("status", [401, 403])
+    def test_account_stats_auth_status_is_an_auth_error(self, status: int) -> None:
+        """A refused key is an auth failure."""
+        client = _client()
+        client._transport.get_json_with_header_key.side_effect = ApiError(  # type: ignore[attr-defined]
+            provider="v3x", http_status=status, message="refused"
+        )
+
+        with pytest.raises(TrackerAuthError):
+            client.account_stats()
+
+    @pytest.mark.parametrize(
+        "failure",
+        [ApiError(provider="v3x", http_status=500, message="Boom"), ValueError("not JSON")],
+        ids=["server-error", "not-json"],
+    )
+    def test_account_stats_other_failures_are_api_errors(self, failure: Exception) -> None:
+        """A server error or an unreadable body is the family's ``ApiError``, not an auth failure."""
+        client = _client()
+        client._transport.get_json_with_header_key.side_effect = failure  # type: ignore[attr-defined]
+
+        with pytest.raises(ApiError) as exc_info:
+            client.account_stats()
+
+        assert not isinstance(exc_info.value, TrackerAuthError)
 
 
 class TestV3xActivation:

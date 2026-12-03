@@ -147,6 +147,8 @@ class TrackerAccountStats:
             no ratio — an absent figure stays absent, nothing divides the volumes.
         bonus: The tracker's bonus points / credits, when published.
         observed_at: When the tracker answered (epoch seconds, ``time.time()``).
+        infinite: ``True`` when the tracker published an infinite ratio (draupnirr's ``null``):
+            ``ratio`` is then ``None``, and it is not an unknown one.
     """
 
     provider: str
@@ -155,6 +157,7 @@ class TrackerAccountStats:
     ratio: float | None
     bonus: float | None
     observed_at: float
+    infinite: bool = False
 
 
 # NOTE — provider-ids feature, sub-phase 11.1 :
