@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.sheets import MediaSheets
+    from personalscraper.app.notifications.devices import PushDevices
     from personalscraper.app.notifications.push_events import PushRelay
     from personalscraper.app.tunnels.decisions import DecisionService
     from personalscraper.app.tunnels.levers import PipelineLevers
@@ -104,6 +105,17 @@ class TunnelServices:
 
 
 @dataclass(frozen=True)
+class NotificationServices:
+    """The push notifications' services (K5 DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
+
+    Attributes:
+        devices: The signed-in account's push devices and switches, and the public web push config.
+    """
+
+    devices: PushDevices
+
+
+@dataclass(frozen=True)
 class AppServices:
     """The application services of one process.
 
@@ -131,6 +143,7 @@ class AppServices:
         idempotency: The v1 writes' idempotency keys and their first answers.
         acquisition: The acquisition's services (K3).
         tunnels: The tunnels' services (K4b).
+        notifications: The push notifications' services (K5).
         owned_providers: The provider registry these services built for themselves, closed
             with them; ``None`` when the process handed its own over, which its owner closes.
     """
@@ -154,6 +167,7 @@ class AppServices:
     idempotency: IdempotencyService
     acquisition: AcquisitionServices
     tunnels: TunnelServices
+    notifications: NotificationServices
     owned_providers: LazyProviders | None = None
     sign_in_notifier: SignInNotifier | None = None
     push_relay: PushRelay | None = None

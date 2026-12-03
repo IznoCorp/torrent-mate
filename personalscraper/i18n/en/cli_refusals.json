@@ -99,6 +99,9 @@
     "unknown": "No session of this account holds that id.",
     "current": "The current session is ended by signing out, not from this list."
   },
+  "device": {
+    "unknown": "No device of this account holds that token."
+  },
   "plex_correction": {
     "no_match": "Plex shows no item to correct.",
     "plex_unreachable": "Plex did not answer the correction.",

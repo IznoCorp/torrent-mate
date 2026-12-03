@@ -1,13 +1,18 @@
-"""The ``notifications`` tag's bodies: the account's in-app notices."""
+"""The ``notifications`` tag's bodies: the account's in-app notices, push devices, switches and web config."""
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import Field
 
 from personalscraper.app.accounts.notices import NoticeView
+from personalscraper.app.notifications.devices import NotificationSwitch, WebPushConfiguration
+from personalscraper.app.notifications.types import NotificationType
 from personalscraper.http_v1.contract import SQLITE_MAX_INTEGER, ContractModel
+
+#: The longest FCM registration token accepted; Firebase's are a few hundred characters.
+PUSH_TOKEN_MAX_LENGTH: Final = 4096
 
 
 class NoticeModel(ContractModel):
@@ -70,3 +75,130 @@ class NoticesMarkedRead(ContractModel):
     """
 
     marked: int
+
+
+class PushDeviceBody(ContractModel):
+    """The contract's ``PushDevice``: one device's push registration.
+
+    Attributes:
+        token: The FCM registration token, as the SDK's ``getToken`` returns it.
+        platform: The device's family.
+    """
+
+    token: str = Field(min_length=1, max_length=PUSH_TOKEN_MAX_LENGTH)
+    platform: Literal["android", "ios", "desktop"]
+
+
+class DeviceAcknowledged(ContractModel):
+    """The answer of a device's registration and removal.
+
+    Attributes:
+        ok: Always true: a refusal is a ``Problem``.
+    """
+
+    ok: bool
+
+
+class NotificationPreferenceModel(ContractModel):
+    """The contract's ``NotificationPreference``: one type's switch.
+
+    Attributes:
+        type: The type.
+        enabled: Whether its pushes reach the account's devices.
+    """
+
+    type: NotificationType
+    enabled: bool
+
+    @classmethod
+    def from_view(cls, view: NotificationSwitch) -> NotificationPreferenceModel:
+        """Map a switch.
+
+        Args:
+            view: The service's switch.
+
+        Returns:
+            The body.
+        """
+        return cls(type=view.type, enabled=view.enabled)
+
+
+class NotificationPreferencesModel(ContractModel):
+    """``readNotificationPreferences``'s answer: the switches of the types the account receives.
+
+    Attributes:
+        preferences: The switches, in ``NotificationType``'s order.
+    """
+
+    preferences: list[NotificationPreferenceModel]
+
+
+class NotificationSwitchBody(ContractModel):
+    """``updateNotificationPreference``'s body.
+
+    Attributes:
+        enabled: Whether the type reaches the account's devices.
+    """
+
+    enabled: bool
+
+
+class PushFirebaseModel(ContractModel):
+    """The Web app's ``firebaseConfig``, the keys the SDK's ``initializeApp`` reads.
+
+    Attributes:
+        api_key: ``apiKey``.
+        auth_domain: ``authDomain``, null when the deployment names none.
+        project_id: ``projectId``.
+        messaging_sender_id: ``messagingSenderId``.
+        app_id: ``appId``.
+    """
+
+    api_key: str
+    auth_domain: str | None
+    project_id: str
+    messaging_sender_id: str
+    app_id: str
+
+
+class PushWebConfigurationModel(ContractModel):
+    """The contract's ``PushWebConfiguration``.
+
+    Attributes:
+        firebase: The Web app's ``firebaseConfig``.
+        vapid_key: The public half of the Web Push certificate.
+    """
+
+    firebase: PushFirebaseModel
+    vapid_key: str
+
+
+class PushConfigurationModel(ContractModel):
+    """``readPushConfiguration``'s answer.
+
+    Attributes:
+        web: The configuration, or null while the deployment's overlay holds none.
+    """
+
+    web: PushWebConfigurationModel | None
+
+    @classmethod
+    def from_view(cls, view: WebPushConfiguration | None) -> PushConfigurationModel:
+        """Map the deployment's configuration.
+
+        Args:
+            view: The service's view, or ``None``.
+
+        Returns:
+            The body.
+        """
+        if view is None:
+            return cls(web=None)
+        firebase = PushFirebaseModel(
+            api_key=view.api_key,
+            auth_domain=view.auth_domain,
+            project_id=view.project_id,
+            messaging_sender_id=view.messaging_sender_id,
+            app_id=view.app_id,
+        )
+        return cls(web=PushWebConfigurationModel(firebase=firebase, vapid_key=view.vapid_key))
