@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.sheets import MediaSheets
     from personalscraper.app.notifications.devices import PushDevices
     from personalscraper.app.notifications.push_events import PushRelay
+    from personalscraper.app.trackers.service import TrackerService
     from personalscraper.app.tunnels.decisions import DecisionService
     from personalscraper.app.tunnels.levers import PipelineLevers
     from personalscraper.app.tunnels.read_model import CardReads
@@ -105,6 +106,17 @@ class TunnelServices:
 
 
 @dataclass(frozen=True)
+class TrackerServices:
+    """The trackers' services (K5 DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
+
+    Attributes:
+        roster: The configured trackers, and a broken obligation marked seen.
+    """
+
+    roster: TrackerService
+
+
+@dataclass(frozen=True)
 class NotificationServices:
     """The push notifications' services (K5 DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
 
@@ -143,6 +155,7 @@ class AppServices:
         idempotency: The v1 writes' idempotency keys and their first answers.
         acquisition: The acquisition's services (K3).
         tunnels: The tunnels' services (K4b).
+        trackers: The trackers' services (K5).
         notifications: The push notifications' services (K5).
         owned_providers: The provider registry these services built for themselves, closed
             with them; ``None`` when the process handed its own over, which its owner closes.
@@ -167,6 +180,7 @@ class AppServices:
     idempotency: IdempotencyService
     acquisition: AcquisitionServices
     tunnels: TunnelServices
+    trackers: TrackerServices
     notifications: NotificationServices
     owned_providers: LazyProviders | None = None
     sign_in_notifier: SignInNotifier | None = None

@@ -31,6 +31,7 @@ import { dayOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { legendOf, type Code } from "./torrent-card";
 import { rosterLine } from "./cross-seed-state";
+import { isOn } from "./activation";
 import { alertOf, useDownloads, useObligations, useSettingsCatalogue, useTrackers, type Alert, type Tracker } from "./queries";
 
 // The status of a write the engine refuses: the value will not be taken.
@@ -138,7 +139,7 @@ function TrackerRow({ tracker, alert }: { tracker: Tracker; alert: Alert }): Rea
   const identity = activationSetting(tracker.name);
   // THE SWITCH DRAWS THE PENDING VALUE when an edit waits, the served one otherwise.
   const pending = pendingEdits()?.pending(identity);
-  const on = pending === undefined ? tracker.enabled : pending.value === true;
+  const on = pending === undefined ? isOn(tracker) : pending.value === true;
   const refusal = pendingEdits()?.refusal(identity);
   const control = useRights().holds("trackers.control");
   const marks = rosterMarks(tracker, alert);
@@ -147,19 +148,19 @@ function TrackerRow({ tracker, alert }: { tracker: Tracker; alert: Alert }): Rea
   const { figures, trend } = tracker;
   return (
     <li className={factRow({ withControl: true })} data-part="trackers/entry" data-tracker={tracker.name}
-      data-enabled={String(tracker.enabled)}>
+      data-enabled={String(isOn(tracker))}>
       {/* THE NAME AND THE RATIO ON ONE LINE of the body's grid, as a fact row is designed. */}
       <button className={factRowBody({ withTarget: true })} data-part="trackers/body" data-tracker-open={tracker.name}>
         <span className={factName()} data-part="trackers/name">{tracker.name}</span>
         <span className={factValue()} data-part="trackers/ratio">
           {ratio === null ? t("screens.trackers.ratioUnknown") : t("screens.trackers.ratio", { ratio: written(ratio, 2) })}
         </span>
-        {tracker.enabled && trend !== null ? (
+        {isOn(tracker) && trend !== null ? (
           <span className={factDetail()} data-part="trackers/trend">
             {t("screens.trackers.trend", { trend: t(`screens.trackers.trends.${trend}`) })}
           </span>
         ) : null}
-        {tracker.enabled && figures !== null ? (
+        {isOn(tracker) && figures !== null ? (
           <span className={factDetail()} data-part="trackers/volumes">
             {t("screens.trackers.volumes", {
               downloaded: written(figures.downloadedBytes / GIGABYTE, 1),

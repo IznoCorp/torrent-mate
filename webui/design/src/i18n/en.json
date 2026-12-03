@@ -2589,6 +2589,9 @@
       "started": "Too late to take it back: the scrape has started. Use Correct instead.",
       "folder_taken": "The correction was not made: another decision already holds this medium's library folder.",
       "medium_gone": "Nothing was done: this decision's medium is no longer in the staging nor carried by a tunnel."
+    },
+    "tracker": {
+      "broken_obligation_not_found": "Nothing was changed: this tracker has no broken obligation on this torrent."
     }
   },
   "push": {

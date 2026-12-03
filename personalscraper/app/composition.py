@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import closing
+from contextlib import closing, nullcontext
 from functools import partial
 from typing import TYPE_CHECKING, Final, cast
 
@@ -28,7 +28,13 @@ from personalscraper.app.build_info import BUILD_INFO
 from personalscraper.app.idempotency.service import IdempotencyService, fingerprint_key_path, load_or_make_key
 from personalscraper.app.notifications.devices import PushDevices
 from personalscraper.app.notifications.wiring import build_push_relay, push_channel_of
-from personalscraper.app.services import AcquisitionServices, AppServices, NotificationServices, TunnelServices
+from personalscraper.app.services import (
+    AcquisitionServices,
+    AppServices,
+    NotificationServices,
+    TrackerServices,
+    TunnelServices,
+)
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
@@ -556,6 +562,7 @@ def build_app_services(
         ),
         acquisition=acquisition,
         tunnels=_build_tunnel_services(config, settings, app_store, credentials, event_bus, plex),
+        trackers=_build_tracker_services(config),
         notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web)),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
@@ -706,6 +713,31 @@ class _NoDownloads:
             ``None``.
         """
         return None
+
+
+def _build_tracker_services(config: Config) -> TrackerServices:
+    """Build the trackers' services (K5), inert: ``acquire.db`` and the client are opened at each call.
+
+    No tracker is called by them: every figure is what ``acquire.db`` holds.
+
+    Args:
+        config: The typed configuration; ``acquire.db_path`` is resolved.
+
+    Returns:
+        The bundle.
+    """
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+    from personalscraper.app import torrent_session  # noqa: PLC0415 — loads the torrent clients
+    from personalscraper.app.trackers.roster import TrackerRoster  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.service import TrackerService  # noqa: PLC0415 — idem
+
+    active = config.torrent.active and not config.torrent.active_client_disabled()
+    roster = TrackerRoster(
+        config,
+        lambda: build_acquire_store(config.acquire),
+        (lambda: torrent_session.shared_torrent_client(config.torrent)) if active else (lambda: nullcontext(None)),
+    )
+    return TrackerServices(roster=TrackerService(roster))
 
 
 def _build_acquisition_services(

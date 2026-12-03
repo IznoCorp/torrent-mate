@@ -54,7 +54,7 @@ const DUPLICATE_UPLOAD = "an upload is already queued for that pair";
  * @returns True while it is on.
  */
 function trackerOn(tracker: string): boolean {
-  return switchOf(enabledKey(tracker));
+  return switchOf(enabledKey(tracker)) && trackersState().trackers.find((one) => one.name === tracker)?.disabled?.by !== "failure";
 }
 
 /**

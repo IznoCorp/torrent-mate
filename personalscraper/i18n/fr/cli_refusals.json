@@ -129,5 +129,8 @@
     "started": "Le tunnel qui porte le média de cette décision a commencé son scrape.",
     "folder_taken": "Le dossier du média dans la bibliothèque est celui d'une autre décision.",
     "medium_gone": "Aucun tunnel ni dossier du staging ne porte le média de cette décision."
+  },
+  "tracker": {
+    "broken_obligation_not_found": "Ce tracker ne porte aucune obligation rompue sur ce torrent."
   }
 }
