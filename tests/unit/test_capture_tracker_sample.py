@@ -634,9 +634,18 @@ def test_a_dropped_word_inside_a_field_name_is_not_a_leak(tmp_path: Path) -> Non
     assert json.loads(files["account-stats.json"])["uploaded"] == 1
 
 
-def test_an_id_used_as_a_map_key_still_refuses(tmp_path: Path) -> None:
-    """A key that IS a dropped text (an invite code keying a map) refuses the set, the key unnamed."""
+def test_an_id_used_as_a_map_key_is_hidden(tmp_path: Path) -> None:
+    """A key that is a dropped text (an invite code keying a map) is not written; its value's structure stays."""
     body = json.dumps({"code": "INVITE42xyz", "invites": {"INVITE42xyz": 1}, "uploaded": 1, "ratio": 0.5})
-    with pytest.raises(capture.RedactionLeak) as caught:
-        _capture_account("v3x", tmp_path, _FakeAccountTracker(body=body))
-    assert "INVITE42xyz" not in str(caught.value) and not (tmp_path / "v3x").exists()
+    files = _capture_account("v3x", tmp_path, _FakeAccountTracker(body=body))
+    assert "INVITE42xyz" not in files["account-stats.json"]
+    assert json.loads(files["account-stats.json"])["invites"] == {"DROPPED_KEY0": "DROPPED"}
+
+
+def test_a_dropped_identifier_inside_a_key_is_hidden(tmp_path: Path) -> None:
+    """A username inside a key (``plantedUserNameStats``) never reaches the file; the allow-listed keys stay."""
+    body = json.dumps({"name": USERNAME, f"{USERNAME}Stats": 1, "uploaded": 1, "ratio": 0.5})
+    files = _capture_account("v3x", tmp_path, _FakeAccountTracker(body=body))
+    assert USERNAME not in files["account-stats.json"]
+    stats = json.loads(files["account-stats.json"])
+    assert stats["uploaded"] == 1 and stats["ratio"] == 0.5 and "DROPPED_KEY1" in stats

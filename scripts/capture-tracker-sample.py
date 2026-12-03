@@ -19,7 +19,8 @@ username, id, e-mail, invites and badges next to the figures a client needs. Onl
 listed per tracker (``AccountStatsSpec.kept``) are written, each by its kind — a figure (number,
 boolean, null, numeric text) or a text; every other leaf becomes ``DROPPED``, the structure staying
 visible. A deny-list misses what nobody thought of; an allow-list cannot (as ``plex-signin-probe.py``).
-A dropped text that resurfaces in a key or a kept text, as written or encoded, refuses the whole set, as a surviving key does.
+A key holding a dropped text is renamed ``DROPPED_KEY<n>``; a kept text holding one, as written or encoded,
+refuses the whole set, as a surviving key does.
 A tracker with no listed endpoint (digitalcore; C411 and tr4ker until the operator's O-1) has no
 ``account_stats`` spec: it is asked nothing.
 
@@ -379,7 +380,7 @@ def _views(text: str) -> set[str]:
 
 
 def _dropped_resurfacing(node: Any, dropped: set[str], path: KeyPath = ()) -> str | None:
-    """Finds where a dropped text reappears: in a key, or in a kept text leaf.
+    """Finds where a dropped text reappears in a kept text leaf (keys went through ``_hide_keys``).
 
     A key or a text is scanned as written and once decoded, as ``check`` scans a secret. A number is never scanned: a dropped id's digits inside a kept figure (``10234`` in ``1023411``)
     are a coincidence, not an identifier — the substring scan of the whole text refused such files.
@@ -390,14 +391,10 @@ def _dropped_resurfacing(node: Any, dropped: set[str], path: KeyPath = ()) -> st
         path: The node's key path.
 
     Returns:
-        The key path where one reappears (a key that is itself the culprit is not written), or None.
+        The key path where one reappears, or None.
     """
     if isinstance(node, dict):
         for k, v in node.items():
-            # A key is a field name: it refuses only when it IS a dropped text (an id used as a map key), never
-            # when it merely contains one (a dropped role ``"user"`` inside the key ``username``).
-            if dropped & _views(str(k)):
-                return "a key under /" + "/".join(path)
             found = _dropped_resurfacing(v, dropped, (*path, str(k)))
             if found:
                 return found
@@ -407,6 +404,36 @@ def _dropped_resurfacing(node: Any, dropped: set[str], path: KeyPath = ()) -> st
         if any(d in view for d in dropped for view in _views(node)):
             return "/" + "/".join(path)
     return None
+
+
+def _hide_keys(node: Any, dropped: set[str], listed: set[KeyPath], path: KeyPath = ()) -> Any:
+    """Renames each key holding a dropped text, as written or decoded, unless an allow-listed path runs through it.
+
+    A key is not refused but hidden: a field name often holds a dropped word by chance (a role ``"user"`` in
+    ``username``), and refusing the set over it made the capture impossible; an identifier used in a key
+    (``plantedUserStats``, an invite code keying a map) is not written either way.
+
+    Args:
+        node: The reduced answer.
+        dropped: The texts the allow-list walk dropped.
+        listed: Every allow-listed key path and each of its prefixes — names this script wrote itself.
+        path: The node's key path.
+
+    Returns:
+        The node, each such key ``DROPPED_KEY<n>``.
+    """
+    if isinstance(node, dict):
+        out: dict[str, Any] = {}
+        for k, v in node.items():
+            child = (*path, str(k))
+            name = str(k)
+            if child not in listed and any(d in view for d in dropped for view in _views(name)):
+                name = f"DROPPED_KEY{len(out)}"
+            out[name] = _hide_keys(v, dropped, listed, child)
+        return out
+    if isinstance(node, list):
+        return [_hide_keys(v, dropped, listed, path) for v in node]
+    return node
 
 
 def _request(session: requests.Session, spec: TrackerSpec, call: Call, key: str) -> requests.Response:
@@ -521,6 +548,8 @@ def _account_stats(
         raise CaptureError(f"GET {endpoint.path} did not answer a JSON object; no account statistics recorded")
     dropped: set[str] = set()
     reduced = keep_listed_figures(answer, endpoint.kept, dropped)
+    listed = {kept[:n] for kept in endpoint.kept for n in range(1, len(kept) + 1)}
+    reduced = _hide_keys(reduced, dropped, listed)
     text = redact(json.dumps(reduced, indent=2, ensure_ascii=False) + "\n", secrets)
     check(text, secrets, "account-stats.json")
     where = _dropped_resurfacing(reduced, dropped)
