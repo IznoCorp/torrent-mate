@@ -1,9 +1,9 @@
 """The ratio standing: where a tracker's ratio stands against its own economy (K3 DESIGN § 2.10).
 
 One derivation, read by the grab orchestrator (it fills ``TrackerResult.tracker_ratio_state``
-before ``rank()``) and by the ranking preview, so the preview can never show a state the engine
-would not score. The standing is derived from facts the engine already holds — the observed ratio
-in ``ratio_state`` and the tracker's ``economy`` block — never fetched and never computed here.
+before ``dedup()`` and ``rank()``) and by the ranking preview, so the preview can never show a state
+the engine would not score. The standing is derived from facts the engine already holds — the observed
+ratio in ``ratio_state`` and the tracker's ``economy`` block — never fetched and never computed here.
 
 ``ratio_state`` is written by the account-statistics poll (``app/trackers/stats_poll.py``), for the
 trackers whose client publishes a finite ratio; every other tracker's standing reads ``None``. A

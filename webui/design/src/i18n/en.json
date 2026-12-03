@@ -2557,6 +2557,9 @@
       "not_enqueueable": "This folder is not waiting to be identified: it cannot be sent to arbitration.",
       "in_tunnel": "A run waiting or blocked carries this folder: resume or abandon it before reclassifying it."
     },
+    "device": {
+      "unknown": "This device is no longer registered to your account."
+    },
     "session": {
       "unknown": "This session no longer exists or is not yours.",
       "current": "This is the session you are using: sign out to close it."

@@ -734,7 +734,7 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-unseeded": "invented, K5-G5 (fcm-push DESIGN § 2.2 « remove one »): Profil's « Désactiver sur cet appareil » forgets the token on the device and asks the server to forget it too, so no push is sent to a device that turned notifications off. 404 when the account holds no such token; one account's token is never removed by another. The server also revokes a token on its own when the push service answers `token_dead`, with no operation. Asks no right: the account's own settings, a session act like signing out (the operator, 2026-10-03). The read-only instance still refuses it, by its own server (`require_not_staging`), not by a right."
+        "x-unseeded": "invented, K5-G5 (fcm-push DESIGN § 2.2 « remove one »): Profil's « Désactiver sur cet appareil » forgets the token on the device and asks the server to forget it too, so no push is sent to a device that turned notifications off. 404 `device.unknown` when the account holds no such token; one account's token is never removed by another. The server also revokes a token on its own when the push service answers `token_dead`, with no operation. Asks no right: the account's own settings, a session act like signing out (the operator, 2026-10-03). The read-only instance still refuses it, by its own server (`require_not_staging`), not by a right."
       }
     },
     "/notifications/web-config": {
@@ -12726,6 +12726,7 @@
           "plex.pin_expired",
           "session.unknown",
           "session.current",
+          "device.unknown",
           "password.current_wrong",
           "password.required",
           "password.too_short",

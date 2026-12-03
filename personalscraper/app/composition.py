@@ -26,8 +26,15 @@ from personalscraper.app.accounts.sign_in_notice import SignInNotifier
 from personalscraper.app.accounts.token_vault import MalformedTokenKey, TokenVault
 from personalscraper.app.build_info import BUILD_INFO
 from personalscraper.app.idempotency.service import IdempotencyService, fingerprint_key_path, load_or_make_key
+from personalscraper.app.notifications.devices import PushDevices
 from personalscraper.app.notifications.wiring import build_push_relay, push_channel_of
-from personalscraper.app.services import AcquisitionServices, AppServices, TrackerServices, TunnelServices
+from personalscraper.app.services import (
+    AcquisitionServices,
+    AppServices,
+    NotificationServices,
+    TrackerServices,
+    TunnelServices,
+)
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
@@ -559,6 +566,7 @@ def build_app_services(
         acquisition=acquisition,
         tunnels=_build_tunnel_services(config, settings, app_store, credentials, event_bus, plex),
         trackers=_build_tracker_services(config, app_store, event_bus),
+        notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web)),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
         push_relay=push_relay,

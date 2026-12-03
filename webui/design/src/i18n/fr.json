@@ -2557,6 +2557,9 @@
       "not_enqueueable": "Ce dossier n'attend pas d'identification : il ne s'envoie pas à l'arbitrage.",
       "in_tunnel": "Un traitement en attente ou bloqué porte ce dossier : reprenez-le ou abandonnez-le avant de le reclasser."
     },
+    "device": {
+      "unknown": "Cet appareil n'est plus inscrit à votre compte."
+    },
     "session": {
       "unknown": "Cette session n'existe plus ou n'est pas la vôtre.",
       "current": "Cette session est celle que vous utilisez : déconnectez-vous pour la fermer."
