@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
-from personalscraper.acquire.events import TrackerDisabled
+from personalscraper.acquire.events import SeedObligationReleased, TrackerDisabled
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
 from personalscraper.app.accounts.events import PlexSessionOpened
@@ -117,6 +119,23 @@ def test_a_process_pushes_what_its_bus_carries(test_config: Config, push: _Push)
 
     assert [(account, m.code) for account, m in push.sent] == [("account-admin", "tracker.disabled")]
     assert push.built_with == ["/k/sa.json"]
+
+
+def test_a_torrent_acquire_db_names_nothing_of_is_named_by_the_processs_client(test_config: Config, push: _Push) -> None:
+    """The client handed to ``attach_push_relay`` reaches the relay's title lookup (the push of a released one)."""
+    _add_admin(test_config)
+    bus = EventBus()
+    client = MagicMock()
+    client.get_by_hashes.return_value = [SimpleNamespace(name="Show.S01.MULTi.1080p")]
+
+    handle = wiring.attach_push_relay(
+        test_config, _settings(fcm_service_account_file="/k/sa.json"), bus, torrent_client=client
+    )
+    bus.emit(SeedObligationReleased(info_hash="A" * 40, source_tracker="v3x", released_by="removedHere"))
+    handle.close()
+
+    assert [m.params["title"] for _account, m in push.sent] == ["Show.S01.MULTi.1080p"]
+    client.get_by_hashes.assert_called_once_with({"a" * 40})
 
 
 def test_attaching_and_closing_open_nothing(test_config: Config, push: _Push) -> None:
