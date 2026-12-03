@@ -625,3 +625,27 @@ def test_a_dropped_text_that_resurfaces_encoded_still_refuses(tmp_path: Path, ec
         _capture_account("draupnirr", tmp_path, _FakeAccountTracker(body=body))
     assert not (tmp_path / "draupnirr").exists()
     assert "/class" in str(caught.value) and "plantedUser" not in str(caught.value)
+
+
+def test_a_dropped_word_inside_a_field_name_is_not_a_leak(tmp_path: Path) -> None:
+    """Regression: a dropped role ``"user"`` inside the key ``username`` refused v3x's whole set."""
+    body = json.dumps({"username": "member", "memberSince": "2024", "role": "user", "uploaded": 1, "ratio": 0.5})
+    files = _capture_account("v3x", tmp_path, _FakeAccountTracker(body=body))
+    assert json.loads(files["account-stats.json"])["uploaded"] == 1
+
+
+def test_an_id_used_as_a_map_key_is_hidden(tmp_path: Path) -> None:
+    """A key that is a dropped text (an invite code keying a map) is not written; its value's structure stays."""
+    body = json.dumps({"code": "INVITE42xyz", "invites": {"INVITE42xyz": 1}, "uploaded": 1, "ratio": 0.5})
+    files = _capture_account("v3x", tmp_path, _FakeAccountTracker(body=body))
+    assert "INVITE42xyz" not in files["account-stats.json"]
+    assert json.loads(files["account-stats.json"])["invites"] == {"DROPPED_KEY0": "DROPPED"}
+
+
+def test_a_dropped_identifier_inside_a_key_is_hidden(tmp_path: Path) -> None:
+    """A username inside a key (``plantedUserNameStats``) never reaches the file; the allow-listed keys stay."""
+    body = json.dumps({"name": USERNAME, f"{USERNAME}Stats": 1, "uploaded": 1, "ratio": 0.5})
+    files = _capture_account("v3x", tmp_path, _FakeAccountTracker(body=body))
+    assert USERNAME not in files["account-stats.json"]
+    stats = json.loads(files["account-stats.json"])
+    assert stats["uploaded"] == 1 and stats["ratio"] == 0.5 and "DROPPED_KEY1" in stats
