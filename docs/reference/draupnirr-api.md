@@ -25,7 +25,7 @@ draupnirr is natively Torznab, like tr4ker, and also serves a JSON API. The clie
 | TV search       | `GET /torznab/api?t=tvsearch`    | idem (`media_type="tv"`)                               |
 | Categories      | `GET /torznab/api?t=caps`        | `get_categories()`                                     |
 | Grab            | `GET /torznab/download/{id}`     | the `enclosure` URL of each result, via `resolve_source` |
-| Account stats   | `GET /api/me`                    | `account_stats()` (T-1, phase 5, **not built**) — no capture yet |
+| Account stats   | `GET /api/me`                    | `account_stats()` (T-1, phase 5, **not built**) — captured |
 
 Everything else in the Endpoints section is **documented, not wired**.
 
@@ -68,7 +68,7 @@ the JSON surface answers **401**. The Torznab one is captured; the JSON one is w
 | `GET /torznab/api?t=search\|tvsearch\|movie`   | Torznab search (`q`, `cat`, `limit` ≤ 100 default 50, `offset`)      | **used**        |
 | `GET /torznab/api?t=music\|book`               | Torznab search, music / books                                        | not wired       |
 | `GET /torznab/download/{id}?apikey=`           | Personalised `.torrent` (the item's `enclosure`)                     | **used**        |
-| `GET /api/me`                                  | Account statistics — see below                                       | **used** (phase 5), no capture yet |
+| `GET /api/me`                                  | Account statistics — see below                                       | **used** (phase 5), captured in `_samples/draupnirr/account-stats.json` |
 | `GET /api/me/missions`, `GET /api/me/badges`   | Missions and badges                                                  | documented, not wired |
 | `GET /api/shop`                                | Credit shop                                                          | documented, not wired |
 | `GET /api/categories`                          | `[{slug, name, requires_moderation}]` — the upload category slugs    | documented, not wired |
@@ -88,7 +88,10 @@ Notes:
 ### `GET /api/me` — account statistics (T-1)
 
 Answers the T-1 question of the DESIGN for draupnirr. Authenticated by `?apikey=` or `X-Api-Key`. All volumes are in
-**bytes**.
+**bytes**. Captured 2026-12-03 in `_samples/draupnirr/account-stats.json`: `ratio` is `null` while `downloaded` is `0`
+(no ratio yet, not zero), `invites` and `buffer` are not plain figures (written `DROPPED`), and the answer also carries
+`source_tag`, `site_url`, `bonus_upload`, `seedtime_seconds`, `seedtime_cumulative_seconds`, `uploads_count`,
+`hnr_count`, `freeleech_global` and `badges[{slug, name, awarded_at}]`.
 
 | Field                | Meaning                                                                    |
 | -------------------- | -------------------------------------------------------------------------- |

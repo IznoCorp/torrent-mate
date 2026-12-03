@@ -2,7 +2,127 @@
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/" xmlns:torznab="http://torznab.com/schemas/2015/feed">
     <channel>
         <title>Draupnirr</title>
-        <newznab:response offset="0" total="3"/>
+        <newznab:response offset="0" total="8"/>
+        <item>
+            <title>Inception.2010.MULTi.VF2.1080p.WEB.EAC3.5.1.H265-Monsterjp</title>
+            <guid isPermaLink="false">ygrasil-ca4df026f9048f81c97d415537881c2a240a792a</guid>
+            <link>https://draupnirr.xyz/torznab/download/3glySMUVz2?apikey=REDACTED</link>
+            <comments>https://draupnirr.xyz/torrents/3glySMUVz2</comments>
+            <pubDate>Mon, 16 Nov 2026 09:04:21 +0000</pubDate>
+            <size>5172294766</size>
+            <files>1</files>
+            <grabs>9</grabs>
+            <enclosure url="https://draupnirr.xyz/torznab/download/3glySMUVz2?apikey=REDACTED" length="5172294766" type="application/x-bittorrent"/>
+            <torznab:attr name="category" value="2040"/>
+            <torznab:attr name="category" value="2000"/>
+            <torznab:attr name="category" value="100002"/>
+            <torznab:attr name="seeders" value="6"/>
+            <torznab:attr name="leechers" value="0"/>
+            <torznab:attr name="peers" value="6"/>
+            <torznab:attr name="grabs" value="9"/>
+            <torznab:attr name="files" value="1"/>
+            <torznab:attr name="infohash" value="ca4df026f9048f81c97d415537881c2a240a792a"/>
+            <torznab:attr name="downloadvolumefactor" value="0"/>
+            <torznab:attr name="uploadvolumefactor" value="1"/>
+            <torznab:attr name="minimumseedtime" value="172800"/>
+            <torznab:attr name="tmdbid" value="27205"/>
+        </item>
+        <item>
+            <title>Inception.2010.MULTi.VF2.1080p.Bluray.Remux.DTS.HD.MA.5.1.VC1-HYPERION</title>
+            <guid isPermaLink="false">ygrasil-8e08ac703176423d5d5dff7b21159dee090825f8</guid>
+            <link>https://draupnirr.xyz/torznab/download/02nPS4fMAC?apikey=REDACTED</link>
+            <comments>https://draupnirr.xyz/torrents/02nPS4fMAC</comments>
+            <pubDate>Tue, 27 Oct 2026 13:08:28 +0000</pubDate>
+            <size>34035446489</size>
+            <files>1</files>
+            <grabs>1</grabs>
+            <enclosure url="https://draupnirr.xyz/torznab/download/02nPS4fMAC?apikey=REDACTED" length="34035446489" type="application/x-bittorrent"/>
+            <torznab:attr name="category" value="2040"/>
+            <torznab:attr name="category" value="2000"/>
+            <torznab:attr name="category" value="100002"/>
+            <torznab:attr name="seeders" value="1"/>
+            <torznab:attr name="leechers" value="0"/>
+            <torznab:attr name="peers" value="1"/>
+            <torznab:attr name="grabs" value="1"/>
+            <torznab:attr name="files" value="1"/>
+            <torznab:attr name="infohash" value="8e08ac703176423d5d5dff7b21159dee090825f8"/>
+            <torznab:attr name="downloadvolumefactor" value="0"/>
+            <torznab:attr name="uploadvolumefactor" value="1"/>
+            <torznab:attr name="minimumseedtime" value="172800"/>
+            <torznab:attr name="tmdbid" value="27205"/>
+        </item>
+        <item>
+            <title>Inception.2010.MULTi.1080p.Bluray.DTS.5.1.x264-THENiGHTMAREiNHD</title>
+            <guid isPermaLink="false">ygrasil-cedd7daca5f22f3b595602e56f628f4c0468bee4</guid>
+            <link>https://draupnirr.xyz/torznab/download/P59WELzUKF?apikey=REDACTED</link>
+            <comments>https://draupnirr.xyz/torrents/P59WELzUKF</comments>
+            <pubDate>Sat, 24 Oct 2026 09:19:05 +0000</pubDate>
+            <size>11737845842</size>
+            <files>1</files>
+            <grabs>3</grabs>
+            <enclosure url="https://draupnirr.xyz/torznab/download/P59WELzUKF?apikey=REDACTED" length="11737845842" type="application/x-bittorrent"/>
+            <torznab:attr name="category" value="2040"/>
+            <torznab:attr name="category" value="2000"/>
+            <torznab:attr name="category" value="100002"/>
+            <torznab:attr name="seeders" value="2"/>
+            <torznab:attr name="leechers" value="0"/>
+            <torznab:attr name="peers" value="2"/>
+            <torznab:attr name="grabs" value="3"/>
+            <torznab:attr name="files" value="1"/>
+            <torznab:attr name="infohash" value="cedd7daca5f22f3b595602e56f628f4c0468bee4"/>
+            <torznab:attr name="downloadvolumefactor" value="0"/>
+            <torznab:attr name="uploadvolumefactor" value="1"/>
+            <torznab:attr name="minimumseedtime" value="172800"/>
+            <torznab:attr name="tmdbid" value="27205"/>
+        </item>
+        <item>
+            <title>Inception.2010.MULTi.VFF.2160p.Bluray.10bits.HDR10.AAC.5.1.x265-QTZ</title>
+            <guid isPermaLink="false">ygrasil-530ee3561374a4d3e7bb2762273b61cfdab300e7</guid>
+            <link>https://draupnirr.xyz/torznab/download/P59WqacUKF?apikey=REDACTED</link>
+            <comments>https://draupnirr.xyz/torrents/P59WqacUKF</comments>
+            <pubDate>Sat, 10 Oct 2026 11:34:24 +0000</pubDate>
+            <size>4677887384</size>
+            <files>1</files>
+            <grabs>8</grabs>
+            <enclosure url="https://draupnirr.xyz/torznab/download/P59WqacUKF?apikey=REDACTED" length="4677887384" type="application/x-bittorrent"/>
+            <torznab:attr name="category" value="2045"/>
+            <torznab:attr name="category" value="2000"/>
+            <torznab:attr name="category" value="100002"/>
+            <torznab:attr name="seeders" value="20"/>
+            <torznab:attr name="leechers" value="0"/>
+            <torznab:attr name="peers" value="20"/>
+            <torznab:attr name="grabs" value="8"/>
+            <torznab:attr name="files" value="1"/>
+            <torznab:attr name="infohash" value="530ee3561374a4d3e7bb2762273b61cfdab300e7"/>
+            <torznab:attr name="downloadvolumefactor" value="0"/>
+            <torznab:attr name="uploadvolumefactor" value="1"/>
+            <torznab:attr name="minimumseedtime" value="172800"/>
+            <torznab:attr name="tmdbid" value="27205"/>
+        </item>
+        <item>
+            <title>Inception.2010.MULTi.1080p.Bluray.10bits.AC3.5.1.x265-SN2P</title>
+            <guid isPermaLink="false">ygrasil-9e5768251eb38e7258318c0cc021f19f0341165c</guid>
+            <link>https://draupnirr.xyz/torznab/download/hAvGaz73lB?apikey=REDACTED</link>
+            <comments>https://draupnirr.xyz/torrents/hAvGaz73lB</comments>
+            <pubDate>Fri, 09 Oct 2026 03:31:45 +0000</pubDate>
+            <size>2256442477</size>
+            <files>1</files>
+            <grabs>5</grabs>
+            <enclosure url="https://draupnirr.xyz/torznab/download/hAvGaz73lB?apikey=REDACTED" length="2256442477" type="application/x-bittorrent"/>
+            <torznab:attr name="category" value="2040"/>
+            <torznab:attr name="category" value="2000"/>
+            <torznab:attr name="category" value="100002"/>
+            <torznab:attr name="seeders" value="13"/>
+            <torznab:attr name="leechers" value="0"/>
+            <torznab:attr name="peers" value="13"/>
+            <torznab:attr name="grabs" value="5"/>
+            <torznab:attr name="files" value="1"/>
+            <torznab:attr name="infohash" value="9e5768251eb38e7258318c0cc021f19f0341165c"/>
+            <torznab:attr name="downloadvolumefactor" value="0"/>
+            <torznab:attr name="uploadvolumefactor" value="1"/>
+            <torznab:attr name="minimumseedtime" value="172800"/>
+            <torznab:attr name="tmdbid" value="27205"/>
+        </item>
         <item>
             <title>Inception.2010.HYBRID.VOSTFR.1080p.Bluray.10bits.DV.HDR10.EAC3.5.1.x265-HiDt</title>
             <guid isPermaLink="false">ygrasil-b9e291bf94e4e76572cb99a938b0ab7dc45cd76a</guid>
@@ -16,9 +136,9 @@
             <torznab:attr name="category" value="2040"/>
             <torznab:attr name="category" value="2000"/>
             <torznab:attr name="category" value="100002"/>
-            <torznab:attr name="seeders" value="1"/>
+            <torznab:attr name="seeders" value="0"/>
             <torznab:attr name="leechers" value="0"/>
-            <torznab:attr name="peers" value="1"/>
+            <torznab:attr name="peers" value="0"/>
             <torznab:attr name="grabs" value="0"/>
             <torznab:attr name="files" value="1"/>
             <torznab:attr name="infohash" value="b9e291bf94e4e76572cb99a938b0ab7dc45cd76a"/>
@@ -28,22 +148,22 @@
             <torznab:attr name="tmdbid" value="27205"/>
         </item>
         <item>
-            <title>Inception.2010.Custom.MULTi.2160p.UHD.Hybrid.DV.x265-FLOP.mkv</title>
+            <title>Inception.2010.CUSTOM.HYBRID.MULTi.2160p.10bits.DV.HDR10.DTS.HD.MA.5.1.x265-FLOP</title>
             <guid isPermaLink="false">ygrasil-1cf530138db7c99cec6de248aa656f9a946b2787</guid>
             <link>https://draupnirr.xyz/torznab/download/rspHVh7ykt?apikey=REDACTED</link>
             <comments>https://draupnirr.xyz/torrents/rspHVh7ykt</comments>
             <pubDate>Thu, 27 Aug 2026 15:27:31 +0000</pubDate>
             <size>30695029944</size>
             <files>1</files>
-            <grabs>1</grabs>
+            <grabs>3</grabs>
             <enclosure url="https://draupnirr.xyz/torznab/download/rspHVh7ykt?apikey=REDACTED" length="30695029944" type="application/x-bittorrent"/>
             <torznab:attr name="category" value="2045"/>
             <torznab:attr name="category" value="2000"/>
             <torznab:attr name="category" value="100001"/>
-            <torznab:attr name="seeders" value="4"/>
+            <torznab:attr name="seeders" value="11"/>
             <torznab:attr name="leechers" value="0"/>
-            <torznab:attr name="peers" value="4"/>
-            <torznab:attr name="grabs" value="1"/>
+            <torznab:attr name="peers" value="11"/>
+            <torznab:attr name="grabs" value="3"/>
             <torznab:attr name="files" value="1"/>
             <torznab:attr name="infohash" value="1cf530138db7c99cec6de248aa656f9a946b2787"/>
             <torznab:attr name="downloadvolumefactor" value="0"/>
@@ -53,22 +173,22 @@
             <torznab:attr name="tmdbid" value="27205"/>
         </item>
         <item>
-            <title>Inception (2010) MULTi VFF 2160p 10bit 4KLight HDR BluRay x265 DTS 5.1 - QTZ.mkv</title>
+            <title>Inception.2010.MULTi.VFF.2160p.HDLight.10bits.HDR10.DTS.5.1.x265</title>
             <guid isPermaLink="false">ygrasil-415b0cd8fed6160dfc27ba96719d0e5930e8ea56</guid>
             <link>https://draupnirr.xyz/torznab/download/02nPc3MACr?apikey=REDACTED</link>
             <comments>https://draupnirr.xyz/torrents/02nPc3MACr</comments>
             <pubDate>Mon, 24 Aug 2026 10:25:17 +0000</pubDate>
             <size>7352098468</size>
             <files>1</files>
-            <grabs>1</grabs>
+            <grabs>5</grabs>
             <enclosure url="https://draupnirr.xyz/torznab/download/02nPc3MACr?apikey=REDACTED" length="7352098468" type="application/x-bittorrent"/>
             <torznab:attr name="category" value="2045"/>
             <torznab:attr name="category" value="2000"/>
             <torznab:attr name="category" value="100001"/>
-            <torznab:attr name="seeders" value="15"/>
+            <torznab:attr name="seeders" value="30"/>
             <torznab:attr name="leechers" value="0"/>
-            <torznab:attr name="peers" value="15"/>
-            <torznab:attr name="grabs" value="1"/>
+            <torznab:attr name="peers" value="30"/>
+            <torznab:attr name="grabs" value="5"/>
             <torznab:attr name="files" value="1"/>
             <torznab:attr name="infohash" value="415b0cd8fed6160dfc27ba96719d0e5930e8ea56"/>
             <torznab:attr name="downloadvolumefactor" value="0"/>

@@ -1,0 +1,42 @@
+{
+  "id": "DROPPED",
+  "role": "DROPPED",
+  "createdAt": "DROPPED",
+  "lastLoginAt": "DROPPED",
+  "lastVisitDay": "DROPPED",
+  "downloadedReal": "DROPPED",
+  "pointsPerHour": "DROPPED",
+  "seedTimeSeconds": "DROPPED",
+  "level": "DROPPED",
+  "xp": "DROPPED",
+  "nextLevelXp": "DROPPED",
+  "prestige": "DROPPED",
+  "hitAndRunMax": "DROPPED",
+  "hitAndRunExempt": "DROPPED",
+  "ratioFloor": {
+    "floor": "DROPPED",
+    "warnAt": "DROPPED",
+    "level": "DROPPED"
+  },
+  "warnings": "DROPPED",
+  "DROPPED_KEY16": "DROPPED",
+  "uploaded": 161567723079,
+  "downloaded": 6607195732,
+  "ratio": 24.453,
+  "buffer": 154960527347,
+  "bonusPoints": 1422,
+  "freeleechTokens": 0,
+  "invitesLeft": "DROPPED",
+  "seeding": 1,
+  "leeching": 0,
+  "hitAndRun": 0,
+  "freeleech": "DROPPED",
+  "freeleechUntil": null,
+  "globalFreeleech": "DROPPED",
+  "globalFreeleechUntil": null,
+  "releaseFreeleech": [],
+  "appearance": {
+    "theme": null,
+    "accent": null
+  }
+}
