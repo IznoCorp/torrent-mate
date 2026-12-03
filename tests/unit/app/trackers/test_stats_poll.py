@@ -318,6 +318,27 @@ def test_volumes_without_a_ratio_are_observed_and_nothing_divides_them(store: Co
     assert events == []
 
 
+@pytest.mark.parametrize("infinite", [True, False], ids=["infinite", "absent"])
+def test_a_finite_ratio_followed_by_none_leaves_no_ratio_row(store: ConcreteAcquireStore, infinite: bool) -> None:
+    """The latest reading has no finite ratio: the earlier one is stale, and the standing is unknown again."""
+    store.ratio.upsert(RatioState("tr4ker", 3.0, 0, 0, _NOW))
+    _poll({"v3x": _Claiming(_stats())}, store)
+
+    _poll({"v3x": _Claiming(_stats(ratio=None, infinite=infinite, observed_at=_NOW + 3600))}, store, now=_NOW + 3600)
+
+    assert store.ratio.get("v3x") is None
+    assert store.ratio.get("tr4ker") is not None
+
+
+def test_a_failed_call_keeps_the_ratio_row(store: ConcreteAcquireStore) -> None:
+    """A failure says nothing of the ratio: the last published one stays."""
+    _poll({"v3x": _Claiming(_stats())}, store)
+
+    _poll({"v3x": _Claiming(ApiError(provider="v3x", http_status=503, message="down"))}, store, now=_NOW + 3600)
+
+    assert store.ratio.get("v3x") == RatioState("v3x", 1.5, 0, 2, _NOW)
+
+
 def test_one_trackers_unexpected_fault_does_not_stop_the_others(store: ConcreteAcquireStore) -> None:
     """A bug in one client is counted and logged; the next tracker is still read."""
     clients = {"v3x": _Claiming(RuntimeError("bug")), "draupnirr": _Claiming(_stats("draupnirr"))}

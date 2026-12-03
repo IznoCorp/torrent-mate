@@ -5,7 +5,8 @@
 client's own transport, then:
 
 - keeps the reading in ``tracker_observation``;
-- keeps a finite ratio as the latest in ``ratio_state`` and emits ``RatioMeasured``;
+- keeps a finite ratio as the latest in ``ratio_state`` and emits ``RatioMeasured``, and removes the tracker's
+  row when the ratio it published is infinite or absent;
 - records the call's outcome in the tracker's health, a failure writing no figure.
 
 A tracker whose client does not claim the capability is UNKNOWN: nothing is derived, read or written for it
@@ -151,7 +152,9 @@ class AccountStatsPoll:
             )
         )
         if ratio is None:
-            # ``ratio_state.observed_ratio`` is NOT NULL: an infinite or absent ratio has no row to be.
+            # ``ratio_state.observed_ratio`` is NOT NULL: an infinite or absent ratio has no row to be, and an
+            # earlier finite one is no longer the tracker's figure, so the standing reads unknown again.
+            self._store.ratio.delete(name)
             return True
         self._store.ratio.upsert(
             RatioState(
