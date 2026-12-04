@@ -56,6 +56,7 @@ from personalscraper.core.tags import SEED_PURE
 from personalscraper.i18n import t
 from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
 from personalscraper.logger import get_logger
+from personalscraper.subscribers.redis_stream import build_redis_publisher
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
@@ -259,8 +260,8 @@ def seed_sweep(ctx: typer.Context) -> None:
     the line) and looks after the trackers' health (one bounded probe per idle
     tracker, T2's switch-off and lift); neither changes the sweep's own figures
     or the exit code. A ratio under its tracker's threshold raises the ratio
-    alert, and the pass's events are pushed to the accounts that receive them.
-    Meant to run under ``personalscraper schedule`` (hourly).
+    alert, and the pass's events are pushed to the accounts that receive them
+    and published on the web's live stream. Meant to run under ``personalscraper schedule`` (hourly).
 
     Args:
         ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.
@@ -292,17 +293,23 @@ def seed_sweep(ctx: typer.Context) -> None:
                 + t("cli_acquisition.seed.sweep.not_configured")
             )
             raise typer.Exit(code=1)
-        report = sweep_obligations(
-            store,
-            app_context.torrent_client,
-            now=int(time.time()),
-            rule=DEFAULT_SEED_RULE,
-            event_bus=app_context.event_bus,
-            scope=config.torrent.active_scope(),
-        )
-        # Before the probe: a tracker the poll just called is no longer idle, so it is called once per pass.
-        polled = _poll_account_stats(config, app_context.acquire, store, app_context.event_bus)
-        _probe_trackers(config, store, app_context.event_bus)
+        # Built by hand, not through the boundary's ``stream_events``: it is flushed before the report line.
+        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
+        try:
+            report = sweep_obligations(
+                store,
+                app_context.torrent_client,
+                now=int(time.time()),
+                rule=DEFAULT_SEED_RULE,
+                event_bus=app_context.event_bus,
+                scope=config.torrent.active_scope(),
+            )
+            # Before the probe: a tracker the poll just called is no longer idle, so it is called once per pass.
+            polled = _poll_account_stats(config, app_context.acquire, store, app_context.event_bus)
+            _probe_trackers(config, store, app_context.event_bus)
+        finally:
+            if redis_publisher is not None:
+                redis_publisher.close()
         # Drained here: the pass's pushes are sent, and nothing the relay logs follows the report line.
         relay.close()
         typer.echo(json.dumps({**dataclasses.asdict(report), **polled}))

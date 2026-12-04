@@ -54,7 +54,7 @@ const DUPLICATE_UPLOAD = "an upload is already queued for that pair";
  * @returns True while it is on.
  */
 function trackerOn(tracker: string): boolean {
-  return switchOf(enabledKey(tracker));
+  return switchOf(enabledKey(tracker)) && trackersState().trackers.find((one) => one.name === tracker)?.disabled?.by !== "failure";
 }
 
 /**
@@ -198,7 +198,7 @@ function mediaCrossSeed(provider: string, providerId: string): Schemas["MediaCro
     .filter((entry) => entry.provenance === "downloaded" && String(entry.ids?.[provider] ?? "") === providerId)
     .flatMap((entry) => {
       const crossSeed = crossSeedOfEntry(entry);
-      return crossSeed === null ? [] : [{
+      return crossSeed === null || entry.tracker === null ? [] : [{
         infoHash: entry.infoHash, name: entry.name, tracker: entry.tracker,
         pairs: crossSeed.pairs, titleExcluded: crossSeed.titleExcluded,
       }];

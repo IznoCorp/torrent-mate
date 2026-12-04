@@ -301,3 +301,22 @@ def test_a_runs_events_are_pushed_and_the_relay_is_closed_after_the_run(
 
     assert attached == [harness.bus, harness.bus]
     assert harness.closed == ["push_relay", "push_relay"]
+
+
+def test_a_runs_pushes_name_torrents_from_its_client(
+    harness: _Harness, test_config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run's push relay is handed the context's torrent client, which names what ``acquire.db`` cannot."""
+    client = object()
+    context = SimpleNamespace(event_bus=harness.bus, tracker_health=None, torrent_client=client)
+    monkeypatch.setattr(execution, "build_app_context", lambda config, settings, **kw: context)
+    handed: list[object] = []
+    monkeypatch.setattr(
+        execution,
+        "attach_push_relay",
+        lambda config, settings, bus, **kw: handed.append(kw["torrent_client"]) or _closeable(harness, "push_relay"),
+    )
+
+    assert _run(test_config) == 0
+
+    assert handed == [client]

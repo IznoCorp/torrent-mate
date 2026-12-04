@@ -111,6 +111,9 @@ class RefusalCode(StrEnum):
     DECISION_STARTED = "decision.started"
     DECISION_FOLDER_TAKEN = "decision.folder_taken"
     DECISION_MEDIUM_GONE = "decision.medium_gone"
+    TRACKER_BROKEN_OBLIGATION_NOT_FOUND = "tracker.broken_obligation_not_found"
+    DOWNLOAD_NOT_FOUND = "download.not_found"
+    DOWNLOAD_CLIENT_UNAVAILABLE = "download.client_unavailable"
 
 
 class AppRefusal(Exception):

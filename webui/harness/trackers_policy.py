@@ -29,7 +29,10 @@ left waiting where the operator cannot see it (NE-DOIT-PAS-2).
 8. while the settings catalogue is being read, the policy says so — never
    « Aucune politique réglée », which is an answer, not a wait;
 9. when that read failed, the policy says it failed, naming what — never
-   « Aucune politique réglée » either.
+   « Aucune politique réglée » either;
+10. the policy's note stands clear of the cross-seed card above it, with a
+    policy and without one — red while « Aucune politique réglée » touched the
+    bottom of the « Accepte les uploads » card.
 
 RE-AIMED OUT LOUD (L16-bis, the operator's Q3 — a tracker's row opens a bottom
 panel, like a torrent's card): the policy rows, the guidance, « Voir les
@@ -82,6 +85,13 @@ POLICY = """(name) => {
   const notes = [...sheet.querySelectorAll('p')].map(note => note.textContent.trim());
   return {notes, unset: notes.includes(UNSET)};
 }""".replace("UNSET", json.dumps(WORDS.get("policyUnset")))
+# The least room between the cross-seed card and the note under it, in pixels.
+CLEAR = 8
+ROOM = """() => {
+  const card = document.querySelector('#sheet[data-open] [data-part="tracker/cross-seed"] ol');
+  const note = document.querySelector('#sheet[data-open] .rulenote');
+  return card && note ? Math.round(note.getBoundingClientRect().top - card.getBoundingClientRect().bottom) : null;
+}"""
 # A floor no seed carries, so what is read back can only be what was typed.
 TYPED = "1.7"
 
@@ -161,6 +171,9 @@ async def main():
                           answered is not None and answered["shown"] in row["text"], f"{row} · {answered}")
         journal.check("a guidance line says what the floor is, and « Voir les torrents » is offered",
                       seen["guidance"] == WORDS.get("floorGuidance") and seen["see"], str(seen))
+        room = await page.evaluate(ROOM)
+        journal.check("the guidance stands clear of the cross-seed card above it",
+                      room is not None and room >= CLEAR, f"{room} px")
 
         answer = await enter(page, "trackers-policy-unset")
         journal.check("the named state trackers-policy-unset exists", answer is None, answer or "")
@@ -168,6 +181,9 @@ async def main():
         journal.check(f"{WITHOUT_POLICY}, with no policy, says so and draws no row",
                       unset["open"] and unset["rows"] == [] and unset["unset"] == WORDS.get("policyUnset"),
                       str(unset))
+        room = await page.evaluate(ROOM)
+        journal.check(f"« {WORDS.get('policyUnset')} » stands clear of the cross-seed card above it",
+                      room is not None and room >= CLEAR, f"{room} px")
 
         await enter(page, "trackers-roster")
         before = await page.evaluate(OPEN, WITH_POLICY)

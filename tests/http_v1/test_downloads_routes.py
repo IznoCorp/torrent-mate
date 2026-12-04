@@ -1,0 +1,683 @@
+"""``readDownloads``, ``readObligations`` and ``removeDownload`` over HTTP (K5 P18; § 18, NE-DOIT-PAS-5, 6).
+
+The reads ask ``trackers.view``, the removal ``trackers.control``, which a read-only instance refuses.
+A removal takes the entry's siblings with it, releases the running obligations ``removedHere``, keeps
+the files under a library disk and says which; a replay of its ``Idempotency-Key`` answers the same
+and removes nothing again.
+
+``acquire.db`` is the synthetic configuration's, on the test's directory; the download client is a fake
+holding fixed entries and recording every delete. No tracker, client or provider is reached.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+import personalscraper.indexer.migrations as _library_migrations
+from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.events import TorrentRemoved
+from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.app import torrent_session
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
+from personalscraper.app.composition import build_app_services
+from personalscraper.app.services import AppServices
+from personalscraper.app.trackers.downloads import (
+    CrossSeedQuota,
+    Download,
+    DownloadDeferral,
+    Downloads,
+    DownloadState,
+)
+from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation
+from personalscraper.app.trackers.service import DownloadService
+from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
+from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.core.identity import MediaRef
+from personalscraper.core.tags import SEED_PURE
+from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.destructive_journal import list_recent
+from tests.unit.app.trackers.read_fixtures import (
+    FLOOR_S,
+    HASH_A,
+    HASH_B,
+    HASH_C,
+    NOW,
+    FakeClient,
+    Session,
+    UnreachableClient,
+    config_with,
+    entry,
+)
+
+VIEW = frozenset({Right.TRACKERS_VIEW})
+CONTROL = frozenset({Right.TRACKERS_VIEW, Right.TRACKERS_CONTROL})
+
+
+class DeletingClient(FakeClient):
+    """The fake client that also deletes, recording every call."""
+
+    def __init__(self, items: list[object], files: dict[str, list[str]] | None = None) -> None:
+        """Hold the entries and their files.
+
+        Args:
+            items: The torrents the client holds.
+            files: Each hash's files, as ``torrents/files`` lists them; a hash it does not hold lists none.
+        """
+        super().__init__(items)  # type: ignore[arg-type]
+        self.files = files or {}
+        self.deletes: list[tuple[str, bool]] = []
+
+    def list_files(self, info_hash: str) -> list[tuple[str, int]]:
+        """Return the entry's files, each one byte; refuse an entry with none, as an unknown hash is.
+
+        Args:
+            info_hash: The entry's hash.
+
+        Returns:
+            Its files.
+
+        Raises:
+            LookupError: The entry lists no files here.
+        """
+        if info_hash not in self.files:
+            raise LookupError(info_hash)
+        return [(name, 1) for name in self.files[info_hash]]
+
+    def delete(self, hash: str, *, delete_files: bool = False) -> None:
+        """Record the call and drop the entry.
+
+        Args:
+            hash: The entry's hash.
+            delete_files: Whether its files go.
+        """
+        self.deletes.append((hash, delete_files))
+        self.items = [item for item in self.items if item.hash != hash]
+
+
+@pytest.fixture
+def bus() -> EventBus:
+    """The process's bus the services below are built with.
+
+    Returns:
+        The bus.
+    """
+    return EventBus()
+
+
+@pytest.fixture
+def make_v1_services(test_config: Config, bus: EventBus) -> Iterator[Callable[[], AppServices]]:
+    """The services factory of ``conftest``, built on :func:`bus` so a test can listen to the process's bus.
+
+    Args:
+        test_config: The configuration.
+        bus: The process's bus.
+
+    Yields:
+        A callable returning ``build_app_services``'s services.
+    """
+    built: list[AppServices] = []
+
+    def _make() -> AppServices:
+        """Build the services.
+
+        Returns:
+            The services, inert until first use.
+        """
+        services = build_app_services(test_config, Settings(_env_file=None), event_bus=bus)  # type: ignore[call-arg]
+        built.append(services)
+        return services
+
+    yield _make
+    for services in built:
+        services.close()
+
+
+@pytest.fixture
+def test_config(test_config: Config) -> Config:
+    """The synthetic configuration with the trackers and a torrent client.
+
+    Args:
+        test_config: Synthetic ``Config`` fixture from ``tests/fixtures/config.py``.
+
+    Returns:
+        The configuration every service below is built over.
+    """
+    return config_with(test_config)
+
+
+def _lend(monkeypatch: pytest.MonkeyPatch, client: FakeClient | None) -> None:
+    """Make the download client session lend this client.
+
+    Args:
+        monkeypatch: Pytest's monkeypatch fixture.
+        client: The client, ``None`` for none configured.
+    """
+    session = Session(client)
+    monkeypatch.setattr(torrent_session, "shared_torrent_client", lambda torrent: session())
+
+
+@pytest.fixture(autouse=True)
+def _prod(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A production instance whose download client answers and holds nothing.
+
+    Args:
+        monkeypatch: Pytest's monkeypatch fixture.
+    """
+    monkeypatch.delenv("PERSONALSCRAPER_WEB_ROLE", raising=False)
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
+    _lend(monkeypatch, DeletingClient([]))
+
+
+@pytest.fixture
+def store(test_config: Config) -> Iterator[ConcreteAcquireStore]:
+    """The configuration's ``acquire.db``, to seed and to read back.
+
+    Args:
+        test_config: The configuration.
+
+    Yields:
+        The store.
+    """
+    seeding = build_acquire_store(test_config.acquire)
+    try:
+        yield seeding
+    finally:
+        seeding.close()
+
+
+@pytest.fixture
+def content(tmp_path: Path) -> Path:
+    """A downloaded folder outside every library disk.
+
+    Args:
+        tmp_path: The test's directory.
+
+    Returns:
+        The folder.
+    """
+    folder = tmp_path / "torrents" / "Release.2026.1080p"
+    folder.mkdir(parents=True)
+    return folder
+
+
+def _owe(store: ConcreteAcquireStore, info_hash: str, tracker: str = "c411", origin: str | None = None) -> int:
+    """Add a running obligation.
+
+    Args:
+        store: The seeding store.
+        info_hash: The torrent's hash.
+        tracker: Who it is owed to.
+        origin: The origin, for a cross-seed's obligation.
+
+    Returns:
+        The row id.
+    """
+    return store.seed.add(
+        SeedObligation(
+            info_hash=info_hash,
+            source_tracker=tracker,
+            min_seed_time_s=FLOOR_S,
+            min_ratio=1.0,
+            added_at=NOW - 1_000,
+            cross_seed_of=origin,
+        )
+    )
+
+
+def _remove(client: TestClient, info_hash: str, delete_files: bool, key: str | None = None) -> object:
+    """Send ``removeDownload``.
+
+    Args:
+        client: A signed-in client.
+        info_hash: The entry's hash.
+        delete_files: The body's ``deleteFiles``.
+        key: The ``Idempotency-Key``, if any.
+
+    Returns:
+        The response.
+    """
+    return client.request(
+        "DELETE",
+        f"/acquisition/downloads/{info_hash}",
+        json={"deleteFiles": delete_files},
+        headers={} if key is None else {"Idempotency-Key": key},
+    )
+
+
+class TestReadDownloads:
+    """``GET /acquisition/downloads`` — ``readDownloads``."""
+
+    def test_an_entry_is_served_whole(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch, content: Path
+    ) -> None:
+        """Every field of the contract, the client's own figures among them."""
+        item = entry(HASH_A, name="Release.2026.1080p", tags=["c411"], ratio=0.42, progress=0.5, state="stalledDL")
+        item.content_path = content
+        item.uploaded_bytes, item.downloaded_bytes = 10, 20
+        item.upload_speed, item.download_speed = 30, 40
+        item.swarm_seeds, item.swarm_leechers = 5, 6
+        item.eta_seconds = 70
+        _lend(monkeypatch, DeletingClient([item]))
+
+        response = v1_client(rights=VIEW).get("/acquisition/downloads")
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["clientAvailable"] is True
+        assert body["crossSeedQuota"] == {"used": 0, "perDay": 250, "delaySeconds": 30}
+        assert body["downloads"] == [
+            {
+                "infoHash": HASH_A,
+                "name": "Release.2026.1080p",
+                "title": "Release.2026.1080p",
+                "kind": "movie",
+                "season": None,
+                "episode": None,
+                "state": "stalled",
+                "progress": 0.5,
+                "sizeBytes": 1_000,
+                "etaSeconds": 70,
+                "errorReason": None,
+                "ids": None,
+                "tracker": "c411",
+                "provenance": "downloaded",
+                "ratio": 0.42,
+                "deadline": None,
+                "deferral": None,
+                "addedAt": None,
+                "swarmSeeds": 5,
+                "swarmLeechers": 6,
+                "downloadedBytes": 20,
+                "uploadedBytes": 10,
+                "downloadRate": 40,
+                "uploadRate": 30,
+                "poster": None,
+                "folder": None,
+                "crossSeed": None,
+            }
+        ]
+
+    def test_an_entry_on_no_configured_tracker_is_served_with_a_null_tracker(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An unknown announce host names none: ``tracker`` is null, never ``""``, and the entry is listed."""
+        _lend(monkeypatch, DeletingClient([entry(HASH_A, tracker_url="https://elsewhere.test/announce")]))
+
+        response = v1_client(rights=VIEW).get("/acquisition/downloads")
+
+        assert response.status_code == 200, response.text
+        [download] = response.json()["downloads"]
+        assert download["tracker"] is None
+
+    def test_a_client_that_does_not_answer_is_said(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No client answer: ``clientAvailable`` false and no entry, never a refusal."""
+        _lend(monkeypatch, UnreachableClient([]))
+
+        response = v1_client(rights=VIEW).get("/acquisition/downloads")
+
+        assert response.status_code == 200, response.text
+        assert response.json()["clientAvailable"] is False
+        assert response.json()["downloads"] == []
+
+    def test_without_trackers_view_it_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """403 ``right.missing``."""
+        response = v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/acquisition/downloads")
+
+        assert (response.status_code, response.json()["code"]) == (403, "right.missing")
+
+
+class TestReadObligations:
+    """``GET /acquisition/obligations`` — ``readObligations``."""
+
+    def test_an_obligation_is_served_whole(
+        self, v1_client: Callable[..., TestClient], store: ConcreteAcquireStore
+    ) -> None:
+        """Every field of the contract, a cross-seed's origin among them; an origin nothing names is its hash."""
+        _owe(store, HASH_B, "v3x", HASH_A)
+
+        response = v1_client(rights=VIEW).get("/acquisition/obligations")
+
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "items": [
+                {
+                    "infoHash": HASH_B,
+                    "sourceTracker": "v3x",
+                    "title": None,
+                    "dispatchedPath": None,
+                    "minimumRatio": 1.0,
+                    "requiredRatio": 1.1,
+                    "minimumSeedTimeSeconds": FLOOR_S,
+                    "observedRatio": None,
+                    "accumulatedSeedTimeSeconds": None,
+                    "hitAndRunCount": None,
+                    "addedAt": NOW - 1_000,
+                    "satisfiedAt": None,
+                    "satisfiedBy": None,
+                    "breachedAt": None,
+                    "releasedAt": None,
+                    "releasedBy": None,
+                    "crossSeedOf": {"infoHash": HASH_A, "title": HASH_A, "media": None},
+                }
+            ]
+        }
+
+    def test_without_trackers_view_it_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """403 ``right.missing``."""
+        response = v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/acquisition/obligations")
+
+        assert (response.status_code, response.json()["code"]) == (403, "right.missing")
+
+
+class TestRemoveDownload:
+    """``DELETE /acquisition/downloads/{infoHash}`` — ``removeDownload``."""
+
+    @pytest.fixture
+    def client_holds(self, monkeypatch: pytest.MonkeyPatch, content: Path) -> DeletingClient:
+        """An entry and its cross-seed sharing the same files, and an unrelated entry.
+
+        Args:
+            monkeypatch: Pytest's monkeypatch fixture.
+            content: The shared folder.
+
+        Returns:
+            The client.
+        """
+        client = DeletingClient(
+            [
+                entry(HASH_A, tags=["c411"], content_path=content),
+                entry(HASH_B, tags=[SEED_PURE], tracker_url="https://v3x.example/announce", content_path=content),
+                entry(HASH_C, content_path=content.parent / "Other.Release"),
+            ],
+            # THE CROSS-SEED LISTS THE SAME FILES as its origin: that, under one path, makes them siblings.
+            files={HASH_A: ["Release/e01.mkv"], HASH_B: ["Release/e01.mkv"], HASH_C: ["Other/x.mkv"]},
+        )
+        _lend(monkeypatch, client)
+        return client
+
+    def test_a_removal_answers_its_siblings_and_releases_what_was_owed(
+        self,
+        v1_client: Callable[..., TestClient],
+        store: ConcreteAcquireStore,
+        client_holds: DeletingClient,
+    ) -> None:
+        """The sibling leaves too; each running obligation reads ``removedHere``, none breached."""
+        _owe(store, HASH_A)
+        client = v1_client(rights=CONTROL)
+
+        response = _remove(client, HASH_A, True)
+
+        assert response.status_code == 200, response.text
+        assert sorted(response.json()["removed"]) == [HASH_A, HASH_B]
+        assert response.json()["releasedOn"] == ["c411"]
+        assert response.json()["filesKept"] == []
+        assert [item.hash for item in client_holds.items] == [HASH_C]
+        [obligation] = client.get("/acquisition/obligations").json()["items"]
+        assert obligation["releasedBy"] == "removedHere"
+        assert obligation["releasedAt"] is not None
+        assert obligation["breachedAt"] is None
+
+    def test_files_under_a_library_disk_are_kept_and_named(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The entry leaves, its files stay, and ``filesKept`` says it."""
+        filed = test_config.disks[0].path / "cat_movies" / "Movie (2026)"
+        client = DeletingClient([entry(HASH_A, tags=["c411"], content_path=filed)])
+        _lend(monkeypatch, client)
+
+        response = _remove(v1_client(rights=CONTROL), HASH_A, True)
+
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "removed": [HASH_A],
+            "releasedOn": [],
+            "filesKept": [HASH_A],
+            "filesKeptBecause": ["library"],
+        }
+        assert client.deletes == [(HASH_A, False)]
+
+    def test_a_replay_with_the_same_key_answers_the_same_and_removes_nothing_again(
+        self, v1_client: Callable[..., TestClient], client_holds: DeletingClient
+    ) -> None:
+        """The first answer is answered again; the client is asked to delete once per entry."""
+        client = v1_client(rights=CONTROL)
+
+        first = _remove(client, HASH_A, False, key="remove-1")
+        again = _remove(client, HASH_A, False, key="remove-1")
+
+        assert first.status_code == 200, first.text
+        assert (again.status_code, again.json()) == (200, first.json())
+        assert len(client_holds.deletes) == 2
+
+    def test_a_hash_the_client_does_not_hold_is_404(
+        self, v1_client: Callable[..., TestClient], client_holds: DeletingClient
+    ) -> None:
+        """404 ``download.not_found``; nothing is deleted."""
+        response = _remove(v1_client(rights=CONTROL), "f" * 40, True)
+
+        assert (response.status_code, response.json()["code"]) == (404, "download.not_found")
+        assert client_holds.deletes == []
+
+    @pytest.mark.parametrize("client", [None, UnreachableClient([])], ids=["not_configured", "unreachable"])
+    def test_without_a_client_that_answers_it_is_503(
+        self,
+        v1_client: Callable[..., TestClient],
+        monkeypatch: pytest.MonkeyPatch,
+        client: FakeClient | None,
+    ) -> None:
+        """503 ``download.client_unavailable``, never an ``internal`` defect."""
+        _lend(monkeypatch, client)
+
+        response = _remove(v1_client(rights=CONTROL), HASH_A, True)
+
+        assert (response.status_code, response.json()["code"]) == (503, "download.client_unavailable")
+
+    def test_without_trackers_control_it_is_refused(
+        self, v1_client: Callable[..., TestClient], client_holds: DeletingClient
+    ) -> None:
+        """403 for an account that may only see the trackers; nothing is deleted."""
+        response = _remove(v1_client(rights=VIEW), HASH_A, True)
+
+        assert (response.status_code, response.json()["code"]) == (403, "right.missing")
+        assert client_holds.deletes == []
+
+    def test_a_read_only_instance_refuses_the_write(
+        self, v1_client: Callable[..., TestClient], client_holds: DeletingClient
+    ) -> None:
+        """Staging's role: 403 ``instance.forbidden_write``; nothing is deleted."""
+        client = v1_client(rights=CONTROL, ceiling=InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True))
+
+        response = _remove(client, HASH_A, True)
+
+        assert (response.status_code, response.json()["code"]) == (403, "instance.forbidden_write")
+        assert client_holds.deletes == []
+
+    def test_a_removal_without_delete_files_in_the_body_is_refused(
+        self, v1_client: Callable[..., TestClient], client_holds: DeletingClient
+    ) -> None:
+        """``deleteFiles`` is required: 400, nothing deleted."""
+        response = v1_client(rights=CONTROL).request("DELETE", f"/acquisition/downloads/{HASH_A}", json={})
+
+        assert (response.status_code, response.json()["code"]) == (400, "request.invalid")
+        assert client_holds.deletes == []
+
+    def test_delete_files_false_never_asks_the_client_to_delete_a_file(
+        self, v1_client: Callable[..., TestClient], client_holds: DeletingClient
+    ) -> None:
+        """Review 1042 r1 finding 9: ``deleteFiles: false`` reaches the client as no file deleted, sibling included."""
+        response = _remove(v1_client(rights=CONTROL), HASH_A, False)
+
+        assert response.status_code == 200, response.text
+        assert sorted(client_holds.deletes) == [(HASH_A, False), (HASH_B, False)]
+        assert response.json()["filesKept"] == []
+        assert response.json()["filesKeptBecause"] == []
+
+    def test_a_removal_reaches_the_process_bus_and_the_destructive_journal_with_its_actor(
+        self,
+        v1_client: Callable[..., TestClient],
+        bus: EventBus,
+        test_config: Config,
+        client_holds: DeletingClient,
+        content: Path,
+    ) -> None:
+        """Review 1042 r1 finding 11: the app's own bus carries ``TorrentRemoved``; the journal names the account."""
+        library_db = test_config.indexer.db_path
+        assert library_db is not None
+        library_db.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(library_db))
+        apply_migrations(conn, Path(_library_migrations.__file__).parent)
+        conn.close()
+        seen: list[Event] = []
+        bus.subscribe(TorrentRemoved, seen.append)
+        client = v1_client(rights=CONTROL)
+        account = client.get("/auth/me").json()["id"]
+
+        response = _remove(client, HASH_A, True)
+
+        assert response.status_code == 200, response.text
+        assert sorted(e.info_hash for e in seen if isinstance(e, TorrentRemoved)) == [HASH_A, HASH_B]
+        assert [(row["op"], row["path"], row["actor"]) for row in list_recent(library_db)] == [
+            ("delete", str(content), f"web:{account}")
+        ]
+
+
+class TestServedWhole:
+    """Review 1042 r1 finding 12: every optional field of an entry and an obligation, held, is served."""
+
+    def test_an_entry_with_every_field_held_is_served_whole(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No held value is dropped on the way to the body."""
+        download = Download(
+            info_hash=HASH_A,
+            name="Show.S01E02.1080p",
+            title="Show",
+            kind="episode",
+            season=1,
+            episode=2,
+            state=DownloadState.SEEDING,
+            progress=1.0,
+            size_bytes=1_000,
+            eta_seconds=60,
+            error_reason="tracker said no",
+            ids=MediaRef(tvdb_id=81189, tmdb_id=1396, imdb_id="tt0903747"),
+            tracker="c411",
+            provenance="crossSeed",
+            ratio=0.5,
+            deadline=NOW + 3_600,
+            deferral=DownloadDeferral(reason="ratio_below_threshold", tracker="c411", minimum_ratio=0.8),
+            added_at=NOW - 60.0,
+            swarm_seeds=5,
+            swarm_leechers=6,
+            downloaded_bytes=20,
+            uploaded_bytes=10,
+            download_rate=40,
+            upload_rate=30,
+            poster="https://image.test/poster.jpg",
+            folder="Show (2008)",
+        )
+        held = Downloads(
+            client_available=True,
+            downloads=(download,),
+            cross_seed_quota=CrossSeedQuota(used=1, per_day=2, delay_seconds=3),
+        )
+        monkeypatch.setattr(DownloadService, "read", lambda self, actor: held)
+
+        response = v1_client(rights=VIEW).get("/acquisition/downloads")
+
+        assert response.status_code == 200, response.text
+        [served] = response.json()["downloads"]
+        assert served == {
+            "infoHash": HASH_A,
+            "name": "Show.S01E02.1080p",
+            "title": "Show",
+            "kind": "episode",
+            "season": 1,
+            "episode": 2,
+            "state": "seeding",
+            "progress": 1.0,
+            "sizeBytes": 1_000,
+            "etaSeconds": 60,
+            "errorReason": "tracker said no",
+            "ids": {"tvdb": 81189, "tmdb": 1396, "imdb": "tt0903747"},
+            "tracker": "c411",
+            "provenance": "crossSeed",
+            "ratio": 0.5,
+            "deadline": NOW + 3_600,
+            "deferral": {"reason": "ratio_below_threshold", "tracker": "c411", "minimumRatio": 0.8},
+            "addedAt": NOW - 60.0,
+            "swarmSeeds": 5,
+            "swarmLeechers": 6,
+            "downloadedBytes": 20,
+            "uploadedBytes": 10,
+            "downloadRate": 40,
+            "uploadRate": 30,
+            "poster": "https://image.test/poster.jpg",
+            "folder": "Show (2008)",
+            "crossSeed": None,
+        }
+        assert response.json()["crossSeedQuota"] == {"used": 1, "perDay": 2, "delaySeconds": 3}
+
+    def test_an_obligation_with_every_field_held_is_served_whole(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No held value is dropped on the way to the body."""
+        obligation = Obligation(
+            info_hash=HASH_B,
+            source_tracker="v3x",
+            title="Show",
+            dispatched_path="/library/Show (2008)",
+            minimum_ratio=1.0,
+            required_ratio=1.1,
+            minimum_seed_time_seconds=FLOOR_S,
+            observed_ratio=1.3,
+            accumulated_seed_time_s=FLOOR_S + 5,
+            hit_and_run_count=2,
+            added_at=NOW - 1_000,
+            satisfied_at=NOW - 500,
+            satisfied_by="ratio",
+            breached_at=NOW - 400,
+            released_at=NOW - 300,
+            released_by="removedHere",
+            cross_seed_of=CrossSeedOrigin(info_hash=HASH_A, title="Show", media=MediaRef(tvdb_id=81189)),
+        )
+        monkeypatch.setattr(DownloadService, "read_obligations", lambda self, actor: (obligation,))
+
+        response = v1_client(rights=VIEW).get("/acquisition/obligations")
+
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "items": [
+                {
+                    "infoHash": HASH_B,
+                    "sourceTracker": "v3x",
+                    "title": "Show",
+                    "dispatchedPath": "/library/Show (2008)",
+                    "minimumRatio": 1.0,
+                    "requiredRatio": 1.1,
+                    "minimumSeedTimeSeconds": FLOOR_S,
+                    "observedRatio": 1.3,
+                    "accumulatedSeedTimeSeconds": FLOOR_S + 5,
+                    "hitAndRunCount": 2,
+                    "addedAt": NOW - 1_000,
+                    "satisfiedAt": NOW - 500,
+                    "satisfiedBy": "ratio",
+                    "breachedAt": NOW - 400,
+                    "releasedAt": NOW - 300,
+                    "releasedBy": "removedHere",
+                    "crossSeedOf": {"infoHash": HASH_A, "title": "Show", "media": {"tvdb": 81189}},
+                }
+            ]
+        }

@@ -26,8 +26,8 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | | |
 | --- | ---: |
 | operations the interface requires | 115 |
-| operations v1 serves | 84 |
-| required and not served | 31 |
+| operations v1 serves | 89 |
+| required and not served | 26 |
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
@@ -41,10 +41,7 @@ the contract field by field — enums, required sets, request bodies, refusals a
 
 | operation | operationId | what it is for |
 | --- | --- | --- |
-| `DELETE /api/v1/acquisition/downloads/{infoHash}` | `removeDownload` | Remove one entry from the download client, its files deleted or kept |
 | `DELETE /api/v1/torrents/{infoHash}/cross-seed/exclusions` | `undoCrossSeedExclusion` | Lift an exclusion, of one pair or of a whole title |
-| `GET /api/v1/acquisition/downloads` | `readDownloads` | Every entry the download client holds, one per tracker it is active on |
-| `GET /api/v1/acquisition/obligations` | `readObligations` | Every seeding obligation, open or ended |
 | `GET /api/v1/config/files` | `readConfigurationFiles` | The configuration files, and which have pending edits |
 | `GET /api/v1/config/files/{name}` | `readConfigurationFile` | Read one configuration file's content |
 | `GET /api/v1/config/schema` | `readSettings` | Every setting, by topic |
@@ -62,13 +59,11 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `GET /api/v1/system/dependencies` | `readDependencies` | The external dependencies, and whether each answers |
 | `GET /api/v1/system/errors` | `readErrors` | How many errors, out of how many runs, and the latest |
 | `GET /api/v1/system/services` | `readServices` | The services, and whether each answers |
-| `GET /api/v1/trackers` | `readTrackers` | Every configured tracker, its figures (or UNKNOWN), trend, alert threshold and health |
 | `POST /api/v1/config/restart-web` | `restartWeb` | Restart the web process so a change takes |
 | `POST /api/v1/maintenance/actions/{actionId}/run` | `runMaintenanceAction` | Run one maintenance action |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/search` | `searchCrossSeed` | Search a cross-seed for one torrent, on one tracker or on every eligible one |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/cut` | `cutCrossSeed` | Cut one torrent's cross-seed on one tracker |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload` | `uploadCrossSeed` | Create a torrent from one origin's files and publish it on one tracker |
-| `POST /api/v1/trackers/{tracker}/broken-obligations/{infoHash}/seen` | `markBrokenObligationSeen` | Mark one broken obligation of a tracker seen |
 | `PUT /api/v1/config/files/{name}` | `updateConfigurationFile` | Write one configuration file |
 | `PUT /api/v1/config/secrets` | `updateSecrets` | Set secret values |
 | `PUT /api/v1/torrents/{infoHash}/cross-seed/exclusions` | `writeCrossSeedExclusion` | Exclude one pair, or a whole title, from the engine's future cross-seed passes |

@@ -33,8 +33,9 @@ export type WriteRefusal = Pick<RequestFailure, "status" | "detail" | "code" | "
 export type PendingEditsDoor = {
   /** The value a setting will be written as, when an edit of it is pending. */
   pending: (identifier: string) => { value: unknown } | undefined;
-  /** Files an edit of one setting — the same edit Réglages files. */
-  file: (identifier: string, value: unknown) => void;
+  /** Files an edit of one setting — the same edit Réglages files. `kept` leaves it
+   * pending although the file already reads that value, so the write is made. */
+  file: (identifier: string, value: unknown, kept?: boolean) => void;
   /** The failure the last write of a setting earned — its status, its code and the
    * layer's words — until it is written again. */
   refusal: (identifier: string) => WriteRefusal | undefined;

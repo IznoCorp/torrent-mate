@@ -14,6 +14,9 @@ type Schemas = components["schemas"];
 // Why « Vu » is refused: the tracker holds no broken obligation on that torrent.
 const NO_BROKEN_OBLIGATION = "no broken obligation of that tracker is owed on that torrent";
 
+// Why a removal is refused: the client holds no entry on that hash.
+const NO_SUCH_ENTRY = "the download client holds no entry with that hash";
+
 // The milliseconds in a second: a removal is dated in Unix-epoch seconds.
 const MILLISECONDS_PER_SECOND = 1000;
 
@@ -52,13 +55,16 @@ function enabledOf(tracker: string): boolean {
 /**
  * Why a tracker is off: its failure when one holds, the operator's choice otherwise.
  *
+ * A FAILURE HOLDS WHATEVER THE SETTING READS, as v1 answers it: the engine
+ * switches a tracker off without writing `enabled`.
+ *
  * @param tracker The tracker as the layer holds it.
  * @param enabled Whether its setting is on.
  * @returns Null while it is on.
  */
 function disabledOf(tracker: Omit<Schemas["Tracker"], "crossSeed">, enabled: boolean): Schemas["Tracker"]["disabled"] {
-  if (enabled) return null;
   if (tracker.disabled?.by === "failure") return tracker.disabled;
+  if (enabled) return null;
   return { by: "operator", reason: null, message: null, since: null };
 }
 
@@ -93,7 +99,7 @@ export function trackerRoutes(): MockRoute[] {
       // SEEN IS NOT GONE: the row stays on its tracker, and leaves the alert's count.
       const tracker = trackersState().trackers.find((one) => one.name === request.parameters.tracker);
       const broken = tracker?.brokenObligations.find((row) => row.infoHash === request.parameters.infoHash);
-      if (broken === undefined) return refused(404, NO_BROKEN_OBLIGATION);
+      if (broken === undefined) return refused(404, NO_BROKEN_OBLIGATION, "tracker.broken_obligation_not_found");
       broken.seen = true;
       return broken;
     }),
@@ -102,9 +108,12 @@ export function trackerRoutes(): MockRoute[] {
     route("previewRanking", POST, "/acquisition/ranking/preview",
           (request) => previewOf(request.body as Schemas["RankingConfig"])),
     route("readDownloads", GET, "/acquisition/downloads", (): Schemas["Downloads"] => ({
-      clientAvailable: true,
+      clientAvailable: trackersState().clientAvailable,
       // THE MARK'S PAIRS FOLDED INTO THE SAME ANSWER (R-L17-k): no second read for them.
-      downloads: trackersState().downloads.map((entry) => ({ ...entry, crossSeed: crossSeedOfEntry(entry) })),
+      // A CLIENT THAT DOES NOT ANSWER serves no entry, as the server does.
+      downloads: trackersState().clientAvailable
+        ? trackersState().downloads.map((entry) => ({ ...entry, crossSeed: crossSeedOfEntry(entry) }))
+        : [],
       crossSeedQuota: crossSeedState().quota,
     })),
     route("readObligations", GET, "/acquisition/obligations", (): Schemas["Obligations"] => ({
@@ -118,6 +127,9 @@ export function trackerRoutes(): MockRoute[] {
       // at that moment — released, never left reading in breach.
       const held = trackersState();
       const entryHash = request.parameters.infoHash;
+      if (!held.downloads.some((entry) => entry.infoHash === entryHash)) {
+        return refused(404, NO_SUCH_ENTRY, "download.not_found");
+      }
       held.removals.push({ infoHash: entryHash, deleteFiles: field(request.body, "deleteFiles") === true });
       // EVERY ENTRY SHARING ITS FILES LEAVES WITH IT, in the same answer — a
       // cross-seed of the same content is the same files under another entry.
@@ -131,16 +143,21 @@ export function trackerRoutes(): MockRoute[] {
         // RELEASED HERE: the in-app message says the torrent left by this gesture.
         if (leaving.has(obligation.infoHash) && obligation.releasedAt === null) {
           Object.assign(obligation, { releasedAt: now, releasedBy: "removedHere" });
-          // THE TRACKERS THAT HELD A RUNNING OBLIGATION the gesture closed, each once (K5-G2).
-          releasedOn.add(obligation.sourceTracker);
+          // THE TRACKERS THAT HELD A RUNNING OBLIGATION the gesture closed, each once (K5-G2): one
+          // already met or broken is released too, but was not running.
+          if (obligation.satisfiedAt === null && obligation.breachedAt === null) releasedOn.add(obligation.sourceTracker);
         }
       }
       // THE LIBRARY GUARD (O-14), as the layer stands it in: an entry the dispatch already filed into the
       // library (its obligation names where) leaves with its files kept, whatever `deleteFiles` asked.
       const filed = new Set(held.obligations.filter((obligation) => obligation.dispatchedPath !== null)
         .map((obligation) => obligation.infoHash));
-      const filesKept = field(request.body, "deleteFiles") === true ? removed.filter((hash) => filed.has(hash)) : [];
-      return { removed, releasedOn: [...releasedOn], filesKept };
+      const deleteFiles = field(request.body, "deleteFiles") === true;
+      const posed = held.keptBecause;
+      // THE FILES STAY FOR ALL OF THEM, as the server decides it once for the shared files.
+      const filesKept = !deleteFiles ? [] : posed !== null ? removed : removed.filter((hash) => filed.has(hash));
+      const filesKeptBecause = filesKept.length === 0 ? [] : posed ?? ["library"];
+      return { removed, releasedOn: [...releasedOn], filesKept, filesKeptBecause };
     }),
   ];
 }

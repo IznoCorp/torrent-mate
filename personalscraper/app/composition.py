@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import closing
+from contextlib import AbstractContextManager, closing, nullcontext
 from functools import partial
 from typing import TYPE_CHECKING, Final, cast
 
@@ -28,7 +28,13 @@ from personalscraper.app.build_info import BUILD_INFO
 from personalscraper.app.idempotency.service import IdempotencyService, fingerprint_key_path, load_or_make_key
 from personalscraper.app.notifications.devices import PushDevices
 from personalscraper.app.notifications.wiring import build_push_relay, push_channel_of
-from personalscraper.app.services import AcquisitionServices, AppServices, NotificationServices, TunnelServices
+from personalscraper.app.services import (
+    AcquisitionServices,
+    AppServices,
+    NotificationServices,
+    TrackerServices,
+    TunnelServices,
+)
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
@@ -52,6 +58,8 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import FollowedSeries, FollowKind
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.api.torrent.qbittorrent import QBitClient
+    from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
@@ -61,6 +69,7 @@ if TYPE_CHECKING:
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.trackers.health import TrackerHealth
     from personalscraper.app.tunnels.levers import PipelineLevers
+    from personalscraper.app.tunnels.model import Tunnel
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
     from personalscraper.conf.models.providers import ProvidersConfig
@@ -556,6 +565,7 @@ def build_app_services(
         ),
         acquisition=acquisition,
         tunnels=_build_tunnel_services(config, settings, app_store, credentials, event_bus, plex),
+        trackers=_build_tracker_services(config, app_store, event_bus),
         notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web)),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
@@ -706,6 +716,82 @@ class _NoDownloads:
             ``None``.
         """
         return None
+
+
+class _AppTunnels:
+    """The tunnels of ``app.db`` as the downloads read takes them, opening the store on first use."""
+
+    def __init__(self, app_store: AppStore) -> None:
+        """Hold the store without touching it.
+
+        Args:
+            app_store: The environment's ``app.db``.
+        """
+        self._app_store = app_store
+
+    def by_hash(self, info_hash: str) -> Tunnel | None:
+        """Return a torrent's tunnel.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            The tunnel, or ``None``.
+        """
+        return self._app_store.tunnels.by_hash(info_hash)
+
+
+def _build_tracker_services(config: Config, app_store: AppStore, event_bus: EventBus) -> TrackerServices:
+    """Build the trackers' services (K5), inert: ``acquire.db`` and the client are opened at each call.
+
+    No tracker is called by them: every figure is what ``acquire.db`` holds.
+
+    Args:
+        config: The typed configuration; ``acquire.db_path`` and ``indexer.db_path`` are resolved.
+        app_store: The environment's ``app.db``, whose tunnels name an entry's medium.
+        event_bus: The process's bus, where a removal's events are emitted.
+
+    Returns:
+        The bundle.
+    """
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+    from personalscraper.app import torrent_session  # noqa: PLC0415 — loads the torrent clients
+    from personalscraper.app.trackers.downloads import DownloadsRead  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.roster import TrackerRoster  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.service import DownloadService, TrackerService  # noqa: PLC0415 — idem
+
+    active = config.torrent.active and not config.torrent.active_client_disabled()
+
+    def session() -> AbstractContextManager[QBitClient | TransmissionClient | None]:
+        """Borrow the process's download client.
+
+        Returns:
+            The borrowing, yielding ``None`` when no client is configured.
+        """
+        return torrent_session.shared_torrent_client(config.torrent) if active else nullcontext(None)
+
+    def open_store() -> ConcreteAcquireStore:
+        """Open ``acquire.db`` for one call.
+
+        Returns:
+            The store.
+        """
+        return build_acquire_store(config.acquire)
+
+    index_db = config.indexer.db_path
+    assert index_db is not None  # resolved by the config loader
+    roster = TrackerRoster(config, open_store, session)
+    downloads = DownloadService(
+        DownloadsRead(config, open_store, _AppTunnels(app_store), session),
+        ObligationsRead(open_store),
+        config=config,
+        session=session,
+        open_store=open_store,
+        event_bus=event_bus,
+        library_db=index_db,
+    )
+    return TrackerServices(roster=TrackerService(roster), downloads=downloads)
 
 
 def _build_acquisition_services(

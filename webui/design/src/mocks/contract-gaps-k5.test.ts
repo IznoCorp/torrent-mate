@@ -66,9 +66,21 @@ describe("a removal says what it did (K5-G2)", () => {
   const answerProps = () =>
     CONTRACT.paths["/acquisition/downloads/{infoHash}"].delete.responses["200"].content["application/json"].schema;
 
-  it("declares the three lists, all required", () => {
-    expect(Object.keys(answerProps().properties).sort()).toEqual(["filesKept", "releasedOn", "removed"]);
-    expect(answerProps().required.sort()).toEqual(["filesKept", "releasedOn", "removed"]);
+  it("declares the four lists, all required", () => {
+    expect(Object.keys(answerProps().properties).sort())
+      .toEqual(["filesKept", "filesKeptBecause", "releasedOn", "removed"]);
+    expect(answerProps().required.sort()).toEqual(["filesKept", "filesKeptBecause", "releasedOn", "removed"]);
+  });
+
+  it("says why it kept the files: the library's for an entry filed there, none when nothing was kept", () => {
+    const held = trackersState();
+    const target = held.downloads[0]!;
+    for (const o of held.obligations) if (o.infoHash === target.infoHash) o.dispatchedPath = "/library/Show";
+    expect(call("DELETE", `/acquisition/downloads/${target.infoHash}`, { deleteFiles: true }).payload.filesKeptBecause)
+      .toEqual(["library"]);
+    const other = held.downloads[0]!;
+    expect(call("DELETE", `/acquisition/downloads/${other.infoHash}`, { deleteFiles: false }).payload.filesKeptBecause)
+      .toEqual([]);
   });
 
   it("names the trackers whose running obligation it closed, each once", () => {

@@ -1219,3 +1219,26 @@ def test_the_engines_events_are_pushed_while_it_is_open(test_config: Config, mon
         handle.close.assert_not_called()
 
     handle.close.assert_called_once_with()
+
+
+def test_the_engines_pushes_name_torrents_from_its_client(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The acquisition worker's push relay is handed the context's torrent client."""
+    context = _Context(_Acquire(grab=_GrabCore()))
+    context.torrent_client = client = object()  # type: ignore[attr-defined]
+    handed: list[object] = []
+    monkeypatch.setattr(
+        worker,
+        "attach_push_relay",
+        lambda config, settings, bus, **kw: handed.append(kw["torrent_client"]) or MagicMock(),
+    )
+
+    @contextmanager
+    def _boundary(config: object, settings: object, **kwargs: object) -> Iterator[_Context]:
+        yield context
+
+    monkeypatch.setattr("personalscraper.cli_helpers.per_step_boundary", _boundary)
+
+    with worker.open_engine(test_config, None, _GRAB_7):  # type: ignore[arg-type]
+        pass
+
+    assert handed == [client]

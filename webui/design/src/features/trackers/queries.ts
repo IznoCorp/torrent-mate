@@ -34,6 +34,30 @@ export type Download = Schemas["Download"];
 /** One seeding obligation an entry owes its tracker. */
 export type Obligation = Schemas["Obligation"];
 
+/**
+ * How an entry is addressed among the client's: its hash, and the tracker it
+ * runs on — EMPTY for an entry on none of the configured trackers.
+ *
+ * @param entry The download client's entry.
+ * @returns `<hash>:<tracker>`.
+ */
+export function entryKey(entry: Download): string {
+  return `${entry.infoHash}:${entry.tracker ?? ""}`;
+}
+
+/**
+ * Whether an obligation is the one an entry owes: on its hash and its tracker.
+ * An entry naming no tracker owes whatever is owed on its hash.
+ *
+ * @param obligation A seeding obligation.
+ * @param entry The download client's entry.
+ * @returns True when the entry owes it.
+ */
+export function bindsEntry(obligation: Obligation, entry: Download): boolean {
+  return obligation.infoHash === entry.infoHash
+    && (entry.tracker === null || obligation.sourceTracker === entry.tracker);
+}
+
 /** The key of the download client's entries. */
 export const downloadsKey = ["/api/v1/acquisition/downloads"];
 
@@ -136,7 +160,6 @@ export type Alert = {
  * @returns What is in alert.
  */
 export function alertOf(trackers: Tracker[], downloads: Download[], obligations: Obligation[]): Alert {
-  const active = new Set(downloads.map((entry) => `${entry.infoHash}:${entry.tracker}`));
   return {
     // AN UNKNOWN ACCOUNT IS NEVER UNDER A THRESHOLD (K5-G6): no figure, no alert — and not a zero under it.
     under: new Set(trackers.filter((tracker) => {
@@ -147,9 +170,8 @@ export function alertOf(trackers: Tracker[], downloads: Download[], obligations:
       .map((tracker) => tracker.name)),
     breached: new Set(obligations
       .filter((obligation) => obligation.breachedAt !== null && obligation.satisfiedAt === null
-        && obligation.releasedAt === null)
-      .map((obligation) => `${obligation.infoHash}:${obligation.sourceTracker}`)
-      .filter((key) => active.has(key))),
+        && obligation.releasedAt === null && downloads.some((entry) => bindsEntry(obligation, entry)))
+      .map((obligation) => `${obligation.infoHash}:${obligation.sourceTracker}`)),
     unseen: new Map(trackers.map((tracker) => [
       tracker.name, tracker.brokenObligations.filter((row) => !row.seen).length,
     ])),

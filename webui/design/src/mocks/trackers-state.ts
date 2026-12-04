@@ -28,7 +28,14 @@ export type TrackersHeld = {
   obligations: HeldObligation[];
   /** Every removal asked for, in order: what a rule reads the request by. */
   removals: { infoHash: string; deleteFiles: boolean }[];
+  /** Whether the download client answers: `false` serves no entry and says so. */
+  clientAvailable: boolean;
+  /** The reasons a removal that keeps files answers, when a state poses them; else the library guard's. */
+  keptBecause: KeptBecause[] | null;
 };
+
+/** Why a removal kept the files deletion asked for (the contract's `filesKeptBecause`). */
+export type KeptBecause = "library" | "shared" | "outsideSandbox";
 
 // WHAT A FIRST MEASURE STARTS FROM for an account the layer held UNKNOWN: no volume read yet.
 const NO_FIGURES: NonNullable<Schemas["Tracker"]["figures"]> = {
@@ -52,6 +59,8 @@ export function trackersState(): TrackersHeld {
       // THE OBLIGATIONS A CROSS-SEED CREATED, invented (L17 § 2.3), beside the real ones.
       obligations: structuredClone([...OBLIGATIONS, ...CROSS_SEED_OBLIGATIONS]) as HeldObligation[],
       removals: [],
+      clientAvailable: true,
+      keptBecause: null,
     };
     held.set(owner, subject);
   }
@@ -62,6 +71,8 @@ export function trackersState(): TrackersHeld {
 export type TrackerDials = {
   setTrackersEmpty: (empty: boolean) => void;
   setDownloadsEmpty: (empty: boolean) => void;
+  setClientUnavailable: (unavailable: boolean) => void;
+  poseKeptBecause: (reasons: KeptBecause[]) => void;
   setTrackerIdle: (tracker: string) => void;
   setObligationSatisfied: (infoHash: string) => void;
   poseObligationMetByRatio: (infoHash: string) => void;
@@ -70,6 +81,7 @@ export type TrackerDials = {
   poseExternalRemoval: (infoHash: string) => void;
   poseAlertThreshold: (tracker: string, threshold: number) => void;
   poseIdentifierRefused: (tracker: string) => void;
+  poseSwitchedOffByEngine: (tracker: string) => void;
   poseRecovered: (tracker: string) => void;
   poseOneTracker: (tracker: string) => void;
   setObligationBreached: (infoHash: string) => void;
@@ -135,6 +147,19 @@ const DAY_SECONDS = 86400;
 const DOWNLOAD_DONE = "seeding";
 const COMPLETE = 1;
 
+/**
+ * Marks one tracker's identifier refused since the layer's frozen now.
+ *
+ * @param tracker The tracker's configured name.
+ */
+function refuseIdentifier(tracker: string): void {
+  const since = Math.floor(Date.parse(scenario().now) / MILLISECONDS_PER_SECOND);
+  for (const held of trackersState().trackers) {
+    if (held.name !== tracker) continue;
+    held.disabled = { by: "failure", reason: "identifierRefused", message: IDENTIFIER_REFUSED, since };
+  }
+}
+
 /** Those dials, over the trackers' subject. */
 export const trackerDials: TrackerDials = {
   setTrackersEmpty: (empty: boolean) => {
@@ -144,6 +169,15 @@ export const trackerDials: TrackerDials = {
   setDownloadsEmpty: (empty: boolean) => {
     // NOTHING ACTIVE ANYWHERE, the client reachable: a real answer, empty.
     trackersState().downloads = empty ? [] : (structuredClone(DOWNLOADS) as unknown as HeldDownload[]);
+  },
+  setClientUnavailable: (unavailable: boolean) => {
+    // THE DOWNLOAD CLIENT DOES NOT ANSWER: the server says so, and serves no entry.
+    trackersState().clientAvailable = !unavailable;
+  },
+  poseKeptBecause: (reasons: KeptBecause[]) => {
+    // A DERIVATION, SHOWN AS ONE: the reasons the next removal keeping files answers — a shared entry
+    // and a sandbox's bounds are the server's to judge, from what the layer does not hold.
+    trackersState().keptBecause = reasons;
   },
   setTrackerIdle: (tracker: string) => {
     // ONE TRACKER WITH NOTHING ACTIVE, the others unchanged.
@@ -211,12 +245,13 @@ export const trackerDials: TrackerDials = {
     // A DERIVATION, SHOWN AS ONE: the tracker refuses the configured identifier
     // since the layer's frozen now, and the engine switches it off for it — its
     // setting turned off where the settings write puts it. No real tracker refuses it.
-    const since = Math.floor(Date.parse(scenario().now) / MILLISECONDS_PER_SECOND);
-    for (const held of trackersState().trackers) {
-      if (held.name !== tracker) continue;
-      held.disabled = { by: "failure", reason: "identifierRefused", message: IDENTIFIER_REFUSED, since };
-    }
+    refuseIdentifier(tracker);
     setEnabled(tracker, false);
+  },
+  poseSwitchedOffByEngine: (tracker: string) => {
+    // THE SAME REFUSAL AS v1 ANSWERS IT: the engine holds the tracker off and
+    // leaves its setting as the operator wrote it, on.
+    refuseIdentifier(tracker);
   },
   poseOneTracker: (tracker: string) => {
     // ONE TRACKER LEFT IN THE CONFIGURATION, a seeded one: the roster at its smallest.

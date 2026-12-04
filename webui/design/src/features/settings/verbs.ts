@@ -108,9 +108,9 @@ registerVerb("qsettings", (query) => {
 fillPendingEditsDoor({
   pending: (identifier) =>
     SETTINGS_STATE.modifs.has(identifier) ? { value: SETTINGS_STATE.modifs.get(identifier) } : undefined,
-  file: (identifier, value) => {
+  file: (identifier, value, kept) => {
     SETTINGS_STATE.refused.delete(identifier);
-    changeSetting(identifier, value);
+    changeSetting(identifier, value, kept);
   },
   refusal: (identifier) => SETTINGS_STATE.refused.get(identifier),
   waiting: () => SETTINGS_STATE.modifs.size,

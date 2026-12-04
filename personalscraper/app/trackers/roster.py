@@ -1,5 +1,8 @@
 """``readTrackers``: one :class:`~personalscraper.app.trackers.model.Tracker` per configured tracker (K5 DESIGN § 2).
 
+``markBrokenObligationSeen`` is here too (DESIGN § 2.3): « broken » is the read's own derivation, so the
+mark is given to exactly the rows the roster lists.
+
 A configured tracker with no client (no base URL in the engine) cannot be switched on and is not
 listed (O-17 A). Every figure is the tracker's own latest reading, or UNKNOWN (NE-DOIT-PAS-1): the
 read makes no tracker call, one client listing, and reads ``acquire.db``.
@@ -9,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from contextlib import closing
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from personalscraper.app.trackers.entries import ClientEntries, ClientSession, is_cross_seed, read_client
@@ -68,6 +72,36 @@ class TrackerRoster:
                 for name, provider in providers.items()
                 if name in TRACKER_BASE_URLS
             )
+
+    def mark_seen(self, tracker: str, info_hash: str, seen_at: int) -> BrokenObligation | None:
+        """Mark a tracker's broken obligation on a torrent seen: seen is not gone, it stays listed.
+
+        Args:
+            tracker: The tracker the obligation is owed to.
+            info_hash: The torrent it was owed on, in any letter case.
+            seen_at: Unix epoch seconds; a row already seen keeps its first date.
+
+        Returns:
+            The broken obligation as it now reads, or ``None`` when the roster lists no broken
+            obligation of that tracker on that torrent.
+        """
+        if tracker not in self._config.tracker.providers or tracker not in TRACKER_BASE_URLS:
+            return None
+        client = read_client(self._config.torrent, self._session)
+        asked = info_hash.lower()
+        with closing(self._open_store()) as store:
+            rows = [
+                record
+                for record in _broken_records(store, client).get(tracker, [])
+                if record.obligation.info_hash.lower() == asked
+            ]
+            if not rows:
+                return None
+            # The store matches the hash as it was written, which the asked one may not spell.
+            for written in {record.obligation.info_hash for record in rows}:
+                store.seed.mark_breach_seen(written, tracker, seen_at)
+            (broken,) = _broken_obligations(store, rows)
+        return replace(broken, seen=True)
 
     def _tracker(
         self,

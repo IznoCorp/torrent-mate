@@ -131,6 +131,7 @@ markers = [
     "darwin_only: macOS-only smoke tests (skipped on Linux/Windows CI runners)",
     "multifs: filesystem-capability tests using faked mount/stat fixtures (no real disks required)",
     "real_mount_check: keep the real mount reading (tests that prove a folder on the system disk is not a mounted disk)",
+    "real_redis: keep the real Redis client constructors (tests that prove behaviour against a real connection)",
     "integration: cross-module characterization / integration tests (not unit; may build a temp library FS)",
     "app_e2e: the built client against a seeded v1 server in a browser (needs `npm run build:app` and Playwright)",
 ]
