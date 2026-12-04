@@ -168,6 +168,16 @@ describe("refreshPush", () => {
       expect(d.sdk.token).not.toHaveBeenCalled();
     }
   });
+
+  it("never reaches getToken under denied, nor under default without a subscription", async () => {
+    const denied = deps("denied", { ...ANDROID, permission: "denied" }, true);
+    for (const d of [deps("default", ANDROID, false), denied]) {
+      const submit = vi.fn(async () => undefined);
+      await refreshPush(CONFIG, submit, d.value);
+      expect(d.sdk.token).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+    }
+  });
 });
 
 describe("unregisterPush", () => {

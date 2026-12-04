@@ -164,13 +164,17 @@ export async function registerPush(
  * subscription (the SDK's `deleteToken`) and leaves the permission granted, so a device turned off
  * stays off; and iOS may read the permission as `default` after a reload while the subscription is
  * still there (firebase-js-sdk#8269), so the token is re-sent all the same. Never asks.
+ * `default` with a subscription is accepted because a subscription exists only where the permission
+ * was granted once: it is #8269's false `default`, where the `requestPermission()` the SDK's
+ * `getToken` makes answers with no prompt. Under `denied` the SDK is never reached.
  */
 export async function refreshPush(
   config: FcmWebConfig,
   submit: (token: string) => Promise<void>,
   deps: PushDeps = browserDeps(),
 ): Promise<void> {
-  if (pushSupport(deps.environment()).kind !== "available") return;
+  const support = pushSupport(deps.environment());
+  if (support.kind !== "available" || support.permission === "denied") return;
   const registration = await deps.registration();
   if ((await registration.pushManager.getSubscription()) === null) return;
   await submit(await deps.sdk.token(config, registration));
