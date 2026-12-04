@@ -22,8 +22,9 @@
 //
 // IT WAITS FOR THE SERVED PUSH CONFIGURATION before it names a support or offers « Activer »: with
 // none it says notifications are unavailable, and a read that fails is SAID. With one it waits for the
-// account too, since a registration is the account's (`push-device.ts`).
-import { useState, type ReactElement } from "react";
+// account too, since a registration is the account's (`push-device.ts`). On a granted permission it also
+// waits for the registration to be checked: it names no support from a memory not yet confirmed.
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { read, send } from "../../lib/query-client";
@@ -37,7 +38,10 @@ import {
   enablePush,
   lineSupport,
   poseGeneration,
+  refreshes,
+  refreshRegistration,
   registeredHere,
+  watchPermission,
   type DeviceSupport,
   type ServedPushConfiguration,
 } from "./push-device";
@@ -101,14 +105,46 @@ function DeviceLine(): ReactElement {
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  // WHETHER THE REGISTRATION HAS BEEN CHECKED since the line opened or the permission last moved.
+  const [checked, setChecked] = useState(() => !refreshes());
+  const [moves, setMoves] = useState(0);
+  const pressing = useRef(false);
   const words = `screens.accountPage.notifications.device`;
   const web = configuration.data?.web;
-  const support = web === undefined || (web !== null && account === undefined)
+  const unchecked = device === "granted" && !checked && !confirmed;
+  const support = web === undefined || (web !== null && (account === undefined || unchecked))
     ? null
     : lineSupport(web, device, confirmed || (account !== undefined && registeredHere(account)));
   const offered = support === "unasked" || support === "unregistered";
 
+  useEffect(() => {
+    if (!refreshes()) return undefined;
+    return watchPermission(() => {
+      // The press's own prompt moves the permission too: the press says what it ends on.
+      if (pressing.current) return;
+      setDevice(deviceSupport());
+      setConfirmed(false);
+      setChecked(false);
+      setMoves((count) => count + 1);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!web || account === undefined || !refreshes()) return undefined;
+    let current = true;
+    refreshRegistration(web, account)
+      // Nothing to say here: the memory is cleared, and the line offers the press.
+      .catch(() => undefined)
+      .finally(() => {
+        if (current) setChecked(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [web, account, moves]);
+
   function enable(served: ServedPushConfiguration, holder: string): void {
+    pressing.current = true;
     setPending(true);
     setFailed(false);
     // CALLED FROM THE PRESS, before any await: iOS grants the permission only inside the gesture.
@@ -118,7 +154,10 @@ function DeviceLine(): ReactElement {
         setConfirmed(outcome === "granted");
       })
       .catch(() => setFailed(true))
-      .finally(() => setPending(false));
+      .finally(() => {
+        pressing.current = false;
+        setPending(false);
+      });
   }
 
   function said(): string | null {
