@@ -1,6 +1,15 @@
 // What the device's line says, from what the device can do, and which SDK obtains its token.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deviceSupport, enablePush, lineSupport, platformOf, poseDevice, pushChannel, registeredHere } from "./push-device";
+import {
+  deviceSupport,
+  enablePush,
+  lineSupport,
+  platformOf,
+  poseDevice,
+  pushChannel,
+  refreshRegistration,
+  registeredHere,
+} from "./push-device";
 import { firebaseSdk, type MessagingSdk, type PushEnvironment } from "../../lib/push-registration";
 import type { components } from "../../contract/types";
 
@@ -106,7 +115,11 @@ describe("pushChannel by default", () => {
 /** A `localStorage` of this test's own: the suite runs with no browser. */
 function storage(): Storage {
   const held = new Map<string, string>();
-  return { getItem: (key: string) => held.get(key) ?? null, setItem: (key: string, value: string) => void held.set(key, value) } as Storage;
+  return {
+    getItem: (key: string) => held.get(key) ?? null,
+    setItem: (key: string, value: string) => void held.set(key, value),
+    removeItem: (key: string) => void held.delete(key),
+  } as Storage;
 }
 
 describe("registeredHere", () => {
@@ -190,5 +203,46 @@ describe("enablePush", () => {
       vapidKey: "served-vapid",
     });
     expect(posted).toEqual([{ token: "fcm-token", platform: "android" }]);
+  });
+});
+
+describe("refreshRegistration", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /**
+   * One load's check, on a granted device already marked as registered.
+   *
+   * @param subscribed Whether the browser still holds a push subscription.
+   * @param fetching What the network answers.
+   * @returns The check.
+   */
+  function check(subscribed: boolean, fetching: () => Promise<Response>) {
+    vi.stubGlobal("localStorage", storage());
+    localStorage.setItem("tm-push-registered", "account-1");
+    vi.stubGlobal("fetch", fetching);
+    const registration = { pushManager: { getSubscription: async () => (subscribed ? {} : null) } };
+    const channel = {
+      sdk: { token: async () => "fcm-token", forget: async () => undefined },
+      registration: async () => registration as unknown as ServiceWorkerRegistration,
+    };
+    return refreshRegistration(SERVED, "account-1", channel, () => ({ ...ANDROID, permission: "granted" }));
+  }
+
+  const taken = async () => new Response(JSON.stringify({ ok: true }), { status: 200 });
+
+  it("keeps the memory once the server took the token again", async () => {
+    await check(true, taken);
+    expect(registeredHere("account-1")).toBe(true);
+  });
+
+  it("clears it where the subscription is gone", async () => {
+    await check(false, taken);
+    expect(registeredHere("account-1")).toBe(false);
+  });
+
+  it("clears it where the request is only held for a later send", async () => {
+    held.holdBack.mockResolvedValueOnce(true);
+    await expect(check(true, async () => Promise.reject(new TypeError("Failed to fetch")))).rejects.toThrow("held");
+    expect(registeredHere("account-1")).toBe(false);
   });
 });

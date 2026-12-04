@@ -10,8 +10,13 @@
 // A PERMISSION IS NOT A REGISTRATION. The browser grants before the token is obtained and posted, and
 // either can fail: the line says « granted » only where a registration SUCCEEDED, remembered on this
 // browser with the account it was made for — a token moves to the account that registers it last, so
-// another account reads `unregistered` and is offered the press. Pressed with the permission held,
-// it asks nothing and registers.
+// another account reads `unregistered` until its own registration is taken: by the press, or by the
+// check below on a browser still subscribed. Pressed with the permission held, it asks nothing and
+// registers.
+//
+// THE MEMORY IS CHECKED, NOT TRUSTED. Profil re-sends a subscribed device's token when it loads and when
+// the permission moves (`refreshRegistration`): taken, the mark is written again; with no subscription,
+// no token or no answer from the server, it is cleared and the press is offered.
 //
 // « ACTIVER » IS THE PERMISSION FLOW OF `lib/push-registration.ts`, unchanged: the permission is
 // asked first, inside the press (iOS), then the token is obtained and handed to
@@ -28,6 +33,7 @@ import {
   currentEnvironment,
   firebaseSdk,
   pushSupport,
+  refreshPush,
   registerPush,
   type FcmWebConfig,
   type MessagingSdk,
@@ -142,6 +148,29 @@ function rememberRegistration(account: string): void {
   }
 }
 
+/** Forgets the registration: nothing says any more that the server holds this device's token. */
+function forgetRegistration(): void {
+  try {
+    localStorage.removeItem(REGISTERED_KEY);
+  } catch {
+    // Storage refused: nothing could be read back from it either.
+  }
+}
+
+/**
+ * Hands one token to the server for the account, and remembers it once taken.
+ *
+ * @param token The device's token.
+ * @param account The signed-in account's id.
+ * @param env The device's environment.
+ * @throws The server's refusal, or an Error when the request could not leave and was only held.
+ */
+async function submitToken(token: string, account: string, env: PushEnvironment): Promise<void> {
+  const answer = await send("POST", "/api/v1/notifications/devices", { token, platform: platformOf(env) });
+  if (answer === HELD) throw new Error("the registration is held, not yet taken by the server");
+  rememberRegistration(account);
+}
+
 /**
  * What the device's line says under the served configuration: with none, notifications are
  * unavailable whatever the device can do — a permission granted here reaches no push — and a
@@ -223,11 +252,7 @@ export async function enablePush(
   const env = environment();
   const outcome = await registerPush(
     sdkConfiguration(web),
-    async (token) => {
-      const answer = await send("POST", "/api/v1/notifications/devices", { token, platform: platformOf(env) });
-      if (answer === HELD) throw new Error("the registration is held, not yet taken by the server");
-      rememberRegistration(account);
-    },
+    (token) => submitToken(token, account, env),
     {
       ...channel,
       requestPermission: () => (posed ? Promise.resolve(posed.answer) : Notification.requestPermission()),
@@ -236,4 +261,76 @@ export async function enablePush(
     },
   );
   return outcome === "on" ? "granted" : "denied";
+}
+
+/**
+ * Whether there is a registration to check: a posed device is what its state says, and the
+ * prototype's stand-in holds no subscription.
+ *
+ * @param channel What obtains the token.
+ * @returns True on a real device with a real channel.
+ */
+export function refreshes(channel: PushChannel = pushChannel()): boolean {
+  return posed === null && channel !== PROTOTYPE_CHANNEL;
+}
+
+/**
+ * Re-sends a subscribed device's token for the account, never asking the permission. Anything short
+ * of the server taking it clears the memory of the registration.
+ *
+ * @param web The served configuration.
+ * @param account The signed-in account's id.
+ * @param channel What obtains the token.
+ * @param device Reads the device's environment.
+ * @throws The SDK's failure to obtain a token, the server's refusal of it, or an Error when the
+ *     request could not leave and was only held.
+ */
+export async function refreshRegistration(
+  web: ServedPushConfiguration,
+  account: string,
+  channel: PushChannel = pushChannel(),
+  device: () => PushEnvironment = environment,
+): Promise<void> {
+  if (!refreshes(channel)) return;
+  let taken = false;
+  try {
+    await refreshPush(
+      sdkConfiguration(web),
+      async (token) => {
+        await submitToken(token, account, device());
+        taken = true;
+      },
+      {
+        ...channel,
+        requestPermission: () => Notification.requestPermission(),
+        permission: () => device().permission,
+        environment: device,
+      },
+    );
+  } finally {
+    if (!taken) forgetRegistration();
+  }
+}
+
+/**
+ * Calls back whenever the browser says the notification permission moved.
+ *
+ * @param changed Called at each change.
+ * @returns Stops listening. A browser that reports no change is never called back.
+ */
+export function watchPermission(changed: () => void): () => void {
+  let status: PermissionStatus | undefined;
+  let stopped = false;
+  navigator.permissions
+    ?.query({ name: "notifications" })
+    .then((found) => {
+      if (stopped) return;
+      status = found;
+      status.addEventListener("change", changed);
+    })
+    .catch(() => undefined);
+  return () => {
+    stopped = true;
+    status?.removeEventListener("change", changed);
+  };
 }

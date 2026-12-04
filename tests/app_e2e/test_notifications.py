@@ -36,6 +36,7 @@ _ASKABLE_PERMISSION: Final = """
 """
 
 #: Headless Chromium has no push service to subscribe to: the subscription Firebase's SDK reads is this one.
+#: As a browser's, it is held once subscribed, across reloads, until the test drops it.
 _PUSH_SUBSCRIPTION: Final = """
 (() => {
   const held = {
@@ -45,8 +46,20 @@ _PUSH_SUBSCRIPTION: Final = """
     getKey: (name) => new Uint8Array(name === "auth" ? 16 : 65).buffer,
     unsubscribe: async () => true,
   };
-  PushManager.prototype.getSubscription = async () => null;
-  PushManager.prototype.subscribe = async () => held;
+  PushManager.prototype.getSubscription = async () => (sessionStorage.getItem("lane-subscribed") ? held : null);
+  PushManager.prototype.subscribe = async () => {
+    sessionStorage.setItem("lane-subscribed", "1");
+    return held;
+  };
+})();
+"""
+
+#: The browser's own report of a permission that moved, raised by the test.
+_PERMISSION_CHANGES: Final = """
+(() => {
+  const status = new EventTarget();
+  navigator.permissions.query = async () => status;
+  window.lanePermissionChanged = () => status.dispatchEvent(new Event("change"));
 })();
 """
 
@@ -207,6 +220,80 @@ def test_a_failed_registration_never_reads_as_enabled_after_a_reload(
     page.reload()
     page.locator('[data-part="profile/push-device"][data-support="granted"]').wait_for()
     assert page.locator('[data-part="profile/push-enable"]').count() == 0
+
+
+def _registered_page(app_server: AppServer, page: Page, *scripts: str) -> None:
+    """Open Profil and turn notifications on, on a device that grants and subscribes.
+
+    Args:
+        app_server: The running server.
+        page: The signed-in page.
+        scripts: Further stand-ins the browser starts with.
+    """
+    page.context.route(re.compile(r"https://[a-z]+\.googleapis\.com/"), _answer_as_firebase)
+    for script in (_REMEMBERED_PERMISSION, _PUSH_SUBSCRIPTION, *scripts):
+        page.add_init_script(script)
+    page.goto(app_server.origin + "/account")
+    page.evaluate("() => navigator.serviceWorker.register('/sw.js')")
+    page.locator('[data-part="profile/push-enable"]').click()
+    page.locator('[data-part="profile/push-device"][data-support="granted"]').wait_for()
+
+
+def test_a_load_sends_the_token_again_and_never_reads_a_lost_registration_as_enabled(
+    app_server: AppServer, signed_in_page: Page
+) -> None:
+    """Profil re-sends a subscribed device's token; refused, or unsubscribed, it offers the press again."""
+    page = signed_in_page
+    _registered_page(app_server, page)
+    devices = "**/api/v1/notifications/devices"
+    enabled = page.locator('[data-part="profile/push-device"][data-support="granted"]')
+    unregistered = page.locator('[data-part="profile/push-device"][data-support="unregistered"]')
+
+    with page.expect_response(lambda response: response.url.endswith("/api/v1/notifications/devices")) as again:
+        page.reload()
+    assert again.value.status == 200
+    assert again.value.request.post_data_json["token"] == _FCM_TOKEN
+    enabled.wait_for()
+
+    held: list[Route] = []
+    page.route(devices, lambda route: held.append(route))
+    page.reload()
+    line = page.locator('[data-part="profile/push-device"]')
+    line.wait_for()
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    # Unanswered, the line claims nothing from the memory of the last registration.
+    assert line.get_attribute("data-support") is None
+    held[0].fulfill(status=403, json={"code": "instance.read_only"})
+    unregistered.wait_for()
+
+    page.unroute(devices)
+    page.reload()
+    enabled.wait_for()
+
+    # Revoking the permission removes the subscription; allowed again, nothing is registered.
+    page.evaluate("() => sessionStorage.removeItem('lane-subscribed')")
+    page.reload()
+    unregistered.wait_for()
+    assert page.locator('[data-part="profile/push-enable"]').is_enabled()
+
+
+def test_a_permission_change_is_read_without_a_reload(app_server: AppServer, signed_in_page: Page) -> None:
+    """The permission refused while Profil is open, then allowed again: the line follows, and claims nothing lost."""
+    page = signed_in_page
+    _registered_page(app_server, page, _PERMISSION_CHANGES)
+    line = '[data-part="profile/push-device"]'
+
+    page.evaluate(
+        "() => { sessionStorage.setItem('lane-answer', 'denied'); sessionStorage.removeItem('lane-subscribed');"
+        " window.lanePermissionChanged(); }"
+    )
+    page.locator(f'{line}[data-support="denied"]').wait_for()
+
+    page.evaluate("() => { sessionStorage.setItem('lane-answer', 'granted'); window.lanePermissionChanged(); }")
+    page.locator(f'{line}[data-support="unregistered"]').wait_for()
 
 
 @pytest.mark.parametrize("test_config", [False], indirect=True)
