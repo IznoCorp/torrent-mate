@@ -115,6 +115,8 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.DECISION_FOLDER_TAKEN: "The medium's library folder is another decision's.",
     RefusalCode.DECISION_MEDIUM_GONE: "No tunnel and no staged folder carries this decision's medium.",
     RefusalCode.TRACKER_BROKEN_OBLIGATION_NOT_FOUND: "That tracker has no broken obligation on that torrent.",
+    RefusalCode.DOWNLOAD_NOT_FOUND: "The download client holds no such entry.",
+    RefusalCode.DOWNLOAD_CLIENT_UNAVAILABLE: "The download client did not answer.",
 }
 
 _INTERNAL_DETAIL: Final[str] = "An unexpected error occurred."

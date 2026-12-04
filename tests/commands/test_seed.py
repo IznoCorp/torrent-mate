@@ -308,6 +308,18 @@ def test_seed_sweep_under_a_scope_leaves_another_instances_torrent_alone(tmp_pat
         store.close()
 
 
+def test_seed_sweep_hands_its_client_to_the_push_relay(tmp_path, test_config):
+    """The sweep's push relay names torrents from the sweep's own client, which ``acquire.db`` cannot always."""
+    _seed_one_obligation(tmp_path)
+    with patch("personalscraper.commands.seed.attach_push_relay") as attach:
+        result, store, _, _ = _invoke_sweep(tmp_path, test_config, [])
+    store.close()
+
+    assert result.exit_code == 0, result.output
+    # The object handed over is the very one the sweep listed its obligation with.
+    assert attach.call_args.kwargs["torrent_client"].get_by_hashes.called
+
+
 def test_seed_sweep_no_client_exits_nonzero(tmp_path, test_config):
     """``seed sweep`` exits 1 when no torrent client is configured."""
     result, store, _, _ = _invoke_sweep(tmp_path, test_config, [], torrent_client=None)

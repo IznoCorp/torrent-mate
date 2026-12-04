@@ -185,7 +185,8 @@ export function isFailure(pair: Schemas["CrossSeedPair"]): boolean {
  * @returns Its pairs on an origin, null on a cross-seed's own entry.
  */
 export function crossSeedOfEntry(entry: Omit<Schemas["Download"], "crossSeed">): Schemas["TorrentCrossSeed"] | null {
-  if (entry.provenance !== "downloaded") return null;
+  // A PAIR IS ONE TRACKER'S COPY OF ANOTHER'S: an entry on no configured tracker has none.
+  if (entry.provenance !== "downloaded" || entry.tracker === null) return null;
   return crossSeedState().torrents[entry.infoHash] ?? { pairs: [], titleExcluded: false };
 }
 

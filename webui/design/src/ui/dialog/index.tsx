@@ -50,7 +50,8 @@ function CheckBlock({ block }: { block: Extract<DialogBlock, { type: "check" }> 
   return (
     <button
       type="button"
-      className={`${option()} check`}
+      // SPACED LIKE EVERY BLOCK OF THE DIALOG: the choice carries its own room above the buttons.
+      className={`${option()} check mb-5`}
       data-part="dialog/check"
       role="checkbox"
       aria-checked={checked}

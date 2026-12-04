@@ -33,11 +33,11 @@ export const trackersLiveRules: readonly LiveRule[] = [
       + "volumes, and whether it has crossed its own alert threshold",
   },
   {
-    types: ["SeedObligationRecorded", "SeedObligationSatisfied"],
+    types: ["SeedObligationRecorded", "SeedObligationSatisfied", "SeedObligationReleased"],
     keys: [OBLIGATIONS_KEY],
     because:
-      "an obligation recorded or met changes the mark a torrent's row wears, "
-      + "and nothing the tracker's summary carries",
+      "an obligation recorded, met or released changes the mark a torrent's row "
+      + "wears, and nothing the tracker's summary carries",
   },
   {
     types: ["SeedObligationBreached"],
@@ -54,6 +54,24 @@ export const trackersLiveRules: readonly LiveRule[] = [
       "an entry added, advanced or finished is the download client's list "
       + "moving — the « Torrents » tab's rows, and which breach is still on an "
       + "active entry",
+  },
+  {
+    types: ["TorrentRemoved"],
+    keys: [DOWNLOADS_KEY, OBLIGATIONS_KEY, TRACKERS_KEY, MEDIA_CROSS_SEED_KEY],
+    because:
+      "an entry that left the client, by this application's gesture or outside "
+      + "it, leaves the list and its medium's cross-seed block, releases what it "
+      + "owed, and moves its tracker's counts and broken obligations",
+  },
+  {
+    types: ["DownloadRates"],
+    keys: [DOWNLOADS_KEY],
+    because: "the rates of the entries moving bytes are read on their rows",
+  },
+  {
+    types: ["TrackerDisabled", "TrackerReenabled"],
+    keys: [TRACKERS_KEY],
+    because: "a tracker the engine switched off, or back on, says so on its own entry",
   },
   {
     types: ["CrossSeedInjected"],

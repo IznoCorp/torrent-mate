@@ -345,6 +345,8 @@
       "emptyBody": "Un torrent apparaît ici dès que le client le télécharge ou le partage.",
       "emptyFiltered": "Rien en cours sur ce tracker.",
       "emptyFilteredBody": "D'autres trackers peuvent en avoir : « Tous les trackers » lève le filtre.",
+      "clientUnavailable": "qBittorrent ne répond pas.",
+      "clientUnavailableBody": "Ses torrents ne peuvent pas être lus pour l'instant ; ils reviennent dès qu'il répond.",
       "remove": "Retirer de qBittorrent",
       "states": {
         "downloading": "En téléchargement",
@@ -389,6 +391,7 @@
         "sources": "Popularité",
         "added": "Ajouté le",
         "ratio": "Ratio sur ce tracker",
+        "ratioAlone": "Ratio du torrent",
         "obligation": "Obligation",
         "deadline": "Échéance",
         "unknown": "inconnu",
@@ -2249,6 +2252,8 @@
       "remove": {
         "heading": "Retirer de qBittorrent ?",
         "bodyOn": " quitte qBittorrent sur ",
+        "body": " quitte qBittorrent",
+        "sharedElsewhere": "Les mêmes fichiers sont partagés par un autre torrent : ce partage prend fin aussi.",
         "bodyFiles": ".",
         "deleteFiles": "Supprimer les fichiers",
         "shared": "Les mêmes fichiers sont partagés sur {{trackers}} : ce partage prend fin aussi.",
@@ -2256,7 +2261,14 @@
         "obligationBody": " La retirer maintenant la clôt avant qu'elle soit remplie.",
         "confirm": "Retirer",
         "cancel": "Annuler",
-        "done": "« {{title}} » a quitté qBittorrent."
+        "done": "« {{title}} » a quitté qBittorrent.",
+        "partial": "Retrait incomplet : les torrents qui partageaient ses fichiers ont quitté qBittorrent, « {{title}} » y est encore.",
+        "refused": "Le retrait n'a pas abouti.",
+        "kept": {
+          "library": "Fichiers conservés : ils sont dans la bibliothèque.",
+          "shared": "Fichiers conservés : un autre torrent les partage encore.",
+          "outsideSandbox": "Fichiers conservés : ils sont hors des dossiers de cet environnement."
+        }
       }
     },
     "reassign": {
@@ -2592,6 +2604,10 @@
     },
     "tracker": {
       "broken_obligation_not_found": "Rien n'a été changé : ce tracker ne porte aucune obligation rompue sur ce torrent."
+    },
+    "download": {
+      "not_found": "Rien n'a été retiré : qBittorrent ne tient plus ce torrent.",
+      "client_unavailable": "Le retrait n'a pas abouti : qBittorrent ne répond pas."
     }
   },
   "push": {
