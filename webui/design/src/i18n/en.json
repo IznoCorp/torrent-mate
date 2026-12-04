@@ -1282,6 +1282,9 @@
             "value": "Notifications on",
             "line": "The types ticked below arrive on this device."
           },
+          "unregistered": {
+            "line": "This browser has given its permission, but this device is not registered: the ticked types do not reach it until you turn it on."
+          },
           "unasked": {
             "value": "Not turned on yet",
             "line": "This browser has not given its permission yet: the ticked types arrive on your other devices, not on this one."
@@ -1298,6 +1301,11 @@
             "value": "Not supported",
             "line": "This browser does not receive notifications: your choices apply to your other devices."
           },
+          "unavailable": {
+            "value": "Unavailable",
+            "line": "This server has no notification configuration yet: no device can turn them on for now."
+          },
+          "unread": "The notification configuration could not be read: reload the page.",
           "enable": "Turn on for this device",
           "enabling": "Turning on…",
           "failed": "Turning on did not go through: try again in a moment."

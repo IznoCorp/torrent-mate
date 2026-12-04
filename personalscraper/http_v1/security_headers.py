@@ -23,11 +23,14 @@ SECURITY_HEADERS: Final[dict[str, str]] = {
 
 #: The policy of v1 and of the design host: the origin alone, plus the closed list of what the
 #: interface shows from elsewhere — posters (TMDB, TVDB), avatars (plex.tv, which redirects to
-#: assets.plex.tv, and Gravatar) and the trailer embed (YouTube). No ``style-src`` or ``script-src``
-#: of its own: no ``'unsafe-inline'`` anywhere, so a React ``style`` prop or a CSSOM assignment is
-#: allowed and an inline ``<style>``, ``<script>`` or ``style=""`` is not.
+#: assets.plex.tv, and Gravatar) and the trailer embed (YouTube); and the two Firebase addresses
+#: a device obtains its push token from, the only hosts the page connects to besides its own
+#: (``connect-src``). No ``style-src`` or ``script-src`` of its own: no ``'unsafe-inline'``
+#: anywhere, so a React ``style`` prop or a CSSOM assignment is allowed and an inline ``<style>``,
+#: ``<script>`` or ``style=""`` is not.
 CONTENT_SECURITY_POLICY: Final[str] = (
     "default-src 'self'; "
+    "connect-src 'self' https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com; "
     "img-src 'self' https://image.tmdb.org https://artworks.thetvdb.com https://plex.tv "
     "https://assets.plex.tv https://www.gravatar.com; "
     "frame-src https://www.youtube.com; "

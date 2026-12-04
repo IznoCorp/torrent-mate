@@ -1,7 +1,17 @@
-// What the device's line says, from what the device can do.
-import { describe, expect, it } from "vitest";
-import { deviceSupport, platformOf } from "./push-device";
-import type { PushEnvironment } from "../../lib/push-registration";
+// What the device's line says, from what the device can do, and which SDK obtains its token.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { deviceSupport, enablePush, lineSupport, platformOf, poseDevice, pushChannel, registeredHere } from "./push-device";
+import { firebaseSdk, type MessagingSdk, type PushEnvironment } from "../../lib/push-registration";
+import type { components } from "../../contract/types";
+
+// THE OUTBOX KEEPS IN INDEXEDDB, which the suite does not have: a test that needs a request HELD says the
+// envelope was kept, and every other call goes to the real `holdBack`.
+const held = vi.hoisted(() => ({ holdBack: vi.fn() }));
+vi.mock("../../app/outbox", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../app/outbox")>();
+  held.holdBack.mockImplementation(actual.holdBack);
+  return { ...actual, holdBack: held.holdBack };
+});
 
 const ANDROID: PushEnvironment = {
   userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile",
@@ -43,5 +53,142 @@ describe("platformOf", () => {
     expect(platformOf({ ...ANDROID, userAgent: "Mozilla/5.0 (Macintosh)", platform: "MacIntel", maxTouchPoints: 5 }))
       .toBe("ios");
     expect(platformOf({ ...ANDROID, userAgent: "Mozilla/5.0 (X11; Linux x86_64)", maxTouchPoints: 0 })).toBe("desktop");
+  });
+});
+
+const SERVED: components["schemas"]["PushWebConfiguration"] = {
+  firebase: { apiKey: "served-key", authDomain: null, projectId: "served-project", messagingSenderId: "42", appId: "served-app" },
+  vapidKey: "served-vapid",
+};
+
+describe("lineSupport", () => {
+  it("says unavailable while the deployment holds no web configuration, whatever the device can do", () => {
+    expect(lineSupport(null, "granted", true)).toBe("unavailable");
+    expect(lineSupport(null, "unasked", false)).toBe("unavailable");
+    expect(lineSupport(null, "needs-install", false)).toBe("unavailable");
+  });
+
+  it("says the device's own support once a configuration is served", () => {
+    expect(lineSupport(SERVED, deviceSupport(ANDROID), false)).toBe("unasked");
+    expect(lineSupport(SERVED, deviceSupport(IPHONE_TAB), false)).toBe("needs-install");
+  });
+
+  it("says a granted permission is enabled only once this device is registered", () => {
+    expect(lineSupport(SERVED, "granted", false)).toBe("unregistered");
+    expect(lineSupport(SERVED, "granted", true)).toBe("granted");
+  });
+});
+
+describe("pushChannel", () => {
+  it("is Firebase's own SDK outside the mocks", () => {
+    expect(pushChannel(false).sdk).toBe(firebaseSdk);
+  });
+
+  it("is the stand-in where the mocks answer", () => {
+    expect(pushChannel(true).sdk).not.toBe(firebaseSdk);
+  });
+});
+
+describe("pushChannel by default", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is Firebase's own SDK on the design host, which sends the registration to v1", () => {
+    vi.stubGlobal("__DESIGN_HOST__", true);
+    expect(pushChannel().sdk).toBe(firebaseSdk);
+  });
+
+  it("is the stand-in in the other builds holding the mocks", () => {
+    vi.stubGlobal("__DESIGN_HOST__", false);
+    expect(pushChannel().sdk).not.toBe(firebaseSdk);
+  });
+});
+
+/** A `localStorage` of this test's own: the suite runs with no browser. */
+function storage(): Storage {
+  const held = new Map<string, string>();
+  return { getItem: (key: string) => held.get(key) ?? null, setItem: (key: string, value: string) => void held.set(key, value) } as Storage;
+}
+
+describe("registeredHere", () => {
+  const channel = (token: MessagingSdk["token"]) => ({
+    sdk: { token, forget: async () => undefined },
+    registration: async () => ({}) as ServiceWorkerRegistration,
+  });
+
+  /**
+   * One press on a device that grants, the server answering one status.
+   *
+   * @param status The status `registerPushDevice` answers.
+   * @param token What the SDK does.
+   * @returns The press's outcome.
+   */
+  function press(status: number, token: MessagingSdk["token"] = async () => "fcm-token") {
+    poseDevice({ environment: ANDROID, answer: "granted" });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ok: status === 200 }), { status }));
+    const pressed = enablePush(SERVED, "account-1", channel(token));
+    return pressed.finally(() => poseDevice(null));
+  }
+
+  afterEach(() => {
+    poseDevice(null);
+    vi.unstubAllGlobals();
+  });
+
+  it("holds for the account whose registration succeeded, and for no other", async () => {
+    vi.stubGlobal("localStorage", storage());
+    expect(registeredHere("account-1")).toBe(false);
+    await press(200);
+    expect(registeredHere("account-1")).toBe(true);
+    expect(registeredHere("account-2")).toBe(false);
+  });
+
+  it("does not hold when the SDK gives no token", async () => {
+    vi.stubGlobal("localStorage", storage());
+    await expect(press(200, async () => Promise.reject(new Error("no token")))).rejects.toThrow("no token");
+    expect(registeredHere("account-1")).toBe(false);
+  });
+
+  it("does not hold when the server refuses the token", async () => {
+    vi.stubGlobal("localStorage", storage());
+    await expect(press(403)).rejects.toBeDefined();
+    expect(registeredHere("account-1")).toBe(false);
+  });
+
+  it("does not hold while the request is only held for a later send", async () => {
+    vi.stubGlobal("localStorage", storage());
+    poseDevice({ environment: ANDROID, answer: "granted" });
+    // A network that does not answer, and an outbox that keeps the envelope: `send` answers `HELD`.
+    vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch")));
+    held.holdBack.mockResolvedValueOnce(true);
+    await expect(enablePush(SERVED, "account-1", channel(async () => "fcm-token"))).rejects.toThrow("held");
+    expect(held.holdBack).toHaveBeenCalledOnce();
+    poseDevice(null);
+    expect(registeredHere("account-1")).toBe(false);
+  });
+});
+
+describe("enablePush", () => {
+  afterEach(() => {
+    poseDevice(null);
+    vi.unstubAllGlobals();
+  });
+
+  it("hands the served configuration to the SDK and registers the token it answers", async () => {
+    poseDevice({ environment: ANDROID, answer: "granted" });
+    const posted: unknown[] = [];
+    vi.stubGlobal("fetch", async (_input: unknown, options?: RequestInit) => {
+      posted.push(JSON.parse(String(options?.body)));
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    const token = vi.fn<MessagingSdk["token"]>(async () => "fcm-token");
+    const channel = { sdk: { token, forget: async () => undefined }, registration: async () => ({}) as ServiceWorkerRegistration };
+
+    await expect(enablePush(SERVED, "account-1", channel)).resolves.toBe("granted");
+
+    expect(token.mock.calls[0][0]).toEqual({
+      firebase: { apiKey: "served-key", projectId: "served-project", messagingSenderId: "42", appId: "served-app" },
+      vapidKey: "served-vapid",
+    });
+    expect(posted).toEqual([{ token: "fcm-token", platform: "android" }]);
   });
 });
