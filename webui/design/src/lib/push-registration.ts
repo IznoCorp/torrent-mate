@@ -23,6 +23,7 @@
 //
 // The SDK is imported lazily: it is loaded on the device that turns notifications on, never
 // in the bundle every page pays for.
+import { refusalCode } from "./refusal";
 
 /** The Web app's public configuration — not secrets (Firebase's own statement). */
 export interface FcmWebConfig {
@@ -142,6 +143,28 @@ const browserDeps = (): PushDeps => ({
 });
 
 /**
+ * Hands the device's token to `submit`. The SDK keeps the token it holds, so it can hand back one
+ * the push service has declared dead; refused `device.token_dead`, the push subscription is dropped
+ * — the SDK mints a new token for a new subscription — and that one is handed over, once. The
+ * subscription and not `deleteToken`: it first asks the service to delete the dead token and, refused,
+ * throws and keeps it.
+ */
+async function handOver(
+  config: FcmWebConfig,
+  registration: ServiceWorkerRegistration,
+  submit: (token: string) => Promise<void>,
+  sdk: MessagingSdk,
+): Promise<void> {
+  try {
+    await submit(await sdk.token(config, registration));
+  } catch (refused) {
+    if (refusalCode(refused) !== "device.token_dead") throw refused;
+    await (await registration.pushManager.getSubscription())?.unsubscribe();
+    await submit(await sdk.token(config, registration));
+  }
+}
+
+/**
  * Asks the permission — MUST be called inside a user gesture (iOS) — and hands the FCM token,
  * obtained through the application's own worker registration, to `submit`.
  */
@@ -153,8 +176,7 @@ export async function registerPush(
   // First, before any await: the gesture's grant does not survive one.
   const asked = deps.requestPermission();
   if ((await asked) !== "granted") return "denied";
-  const token = await deps.sdk.token(config, await deps.registration());
-  await submit(token);
+  await handOver(config, await deps.registration(), submit, deps.sdk);
   return "on";
 }
 
@@ -177,7 +199,7 @@ export async function refreshPush(
   if (support.kind !== "available" || support.permission === "denied") return;
   const registration = await deps.registration();
   if ((await registration.pushManager.getSubscription()) === null) return;
-  await submit(await deps.sdk.token(config, registration));
+  await handOver(config, registration, submit, deps.sdk);
 }
 
 /**

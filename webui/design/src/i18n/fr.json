@@ -2576,7 +2576,8 @@
       "in_tunnel": "Un traitement en attente ou bloqué porte ce dossier : reprenez-le ou abandonnez-le avant de le reclasser."
     },
     "device": {
-      "unknown": "Cet appareil n'est plus inscrit à votre compte."
+      "unknown": "Cet appareil n'est plus inscrit à votre compte.",
+      "token_dead": "L'inscription de cet appareil n'est plus valable."
     },
     "session": {
       "unknown": "Cette session n'existe plus ou n'est pas la vôtre.",
