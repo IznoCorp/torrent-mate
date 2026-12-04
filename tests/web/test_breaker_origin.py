@@ -239,6 +239,7 @@ _PUBLISHER_ORIGINS = {
     ("commands/follow.py", "cli"),
     ("commands/grab.py", "cli"),
     ("commands/search.py", "cli"),
+    ("commands/seed.py", "cli"),
     ("commands/supervise.py", "supervisor"),
     ("commands/watch.py", "watch"),
     ("commands/web.py", "web"),
