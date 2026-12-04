@@ -27,9 +27,9 @@ permissions:
   pull-requests: read
 
 # A label event (labeled/unlabeled) runs in a group of its own: it re-reads the label set
-# but never cancels the run of a push, and no push cancels it. Its jobs run in full rather
-# than skip, so a label run cannot hide an earlier red behind « skipped » (which a required
-# check reads as passing).
+# but never cancels the run of a push, and no push cancels it (a Ready/Not Ready label used
+# to cancel a green run). On a ready pull request its jobs run in full; on a draft they
+# follow the draft gate like any other event.
 concurrency:
   group: harness-full-${{ github.event.pull_request.number || github.ref }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
