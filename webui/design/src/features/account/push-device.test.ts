@@ -4,6 +4,15 @@ import { deviceSupport, enablePush, lineSupport, platformOf, poseDevice, pushCha
 import { firebaseSdk, type MessagingSdk, type PushEnvironment } from "../../lib/push-registration";
 import type { components } from "../../contract/types";
 
+// THE OUTBOX KEEPS IN INDEXEDDB, which the suite does not have: a test that needs a request HELD says the
+// envelope was kept, and every other call goes to the real `holdBack`.
+const held = vi.hoisted(() => ({ holdBack: vi.fn() }));
+vi.mock("../../app/outbox", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../app/outbox")>();
+  held.holdBack.mockImplementation(actual.holdBack);
+  return { ...actual, holdBack: held.holdBack };
+});
+
 const ANDROID: PushEnvironment = {
   userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile",
   platform: "Linux armv8l",
@@ -142,6 +151,18 @@ describe("registeredHere", () => {
   it("does not hold when the server refuses the token", async () => {
     vi.stubGlobal("localStorage", storage());
     await expect(press(403)).rejects.toBeDefined();
+    expect(registeredHere("account-1")).toBe(false);
+  });
+
+  it("does not hold while the request is only held for a later send", async () => {
+    vi.stubGlobal("localStorage", storage());
+    poseDevice({ environment: ANDROID, answer: "granted" });
+    // A network that does not answer, and an outbox that keeps the envelope: `send` answers `HELD`.
+    vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch")));
+    held.holdBack.mockResolvedValueOnce(true);
+    await expect(enablePush(SERVED, "account-1", channel(async () => "fcm-token"))).rejects.toThrow("held");
+    expect(held.holdBack).toHaveBeenCalledOnce();
+    poseDevice(null);
     expect(registeredHere("account-1")).toBe(false);
   });
 });
