@@ -255,8 +255,18 @@ def test_a_load_sends_the_token_again_and_never_reads_a_lost_registration_as_ena
     assert again.value.request.post_data_json["token"] == _FCM_TOKEN
     enabled.wait_for()
 
-    page.route(devices, lambda route: route.fulfill(status=403, json={"code": "instance.read_only"}))
+    held: list[Route] = []
+    page.route(devices, lambda route: held.append(route))
     page.reload()
+    line = page.locator('[data-part="profile/push-device"]')
+    line.wait_for()
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    # Unanswered, the line claims nothing from the memory of the last registration.
+    assert line.get_attribute("data-support") is None
+    held[0].fulfill(status=403, json={"code": "instance.read_only"})
     unregistered.wait_for()
 
     page.unroute(devices)
