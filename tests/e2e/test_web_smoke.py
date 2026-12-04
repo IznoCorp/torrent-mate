@@ -99,6 +99,7 @@ def _redis_reachable() -> bool:
 
 
 @pytest.mark.e2e
+@pytest.mark.real_redis
 def test_web_e2e_smoke_boot_login_ws_event(test_config: Any) -> None:
     """Boot web app → login 204 → WS hello → XADD → event received.
 

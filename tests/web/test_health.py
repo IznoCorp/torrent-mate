@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from personalscraper.conf.models.web import WebConfig
@@ -25,6 +26,7 @@ class TestHealthRoute:
         assert "redis" in data
         assert "db" in data
 
+    @pytest.mark.real_redis
     def test_redis_false_when_port_closed(self, test_config, make_web_client) -> None:
         """A closed port on localhost → instant connection refusal → redis: false.
 
