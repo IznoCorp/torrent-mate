@@ -180,6 +180,31 @@ describe("refreshPush", () => {
   });
 });
 
+describe("a token the server declares dead", () => {
+  it("drops the subscription, takes a fresh token and re-sends once", async () => {
+    const d = deps("granted");
+    // As the SDK does: it keeps one token per push subscription, and a new one is made once it is dropped.
+    let made = 0;
+    let subscription: PushSubscription | null = null;
+    const unsubscribe = vi.fn(async () => { subscription = null; return true; });
+    const subscribe = () => { made += 1; subscription = { unsubscribe } as unknown as PushSubscription; };
+    subscribe();
+    vi.mocked(d.registration.pushManager.getSubscription).mockImplementation(async () => subscription);
+    d.sdk.token.mockImplementation(async () => {
+      if (!subscription) subscribe();
+      return `fcm-token-${made}`;
+    });
+    // Every token is refused, so that a second re-send would show.
+    const refusal = { status: 409, title: "dead", detail: "dead", code: "device.token_dead" };
+    const submit = vi.fn(async (_token: string) => { throw refusal; });
+
+    await expect(refreshPush(CONFIG, submit, d.value)).rejects.toBe(refusal);
+
+    expect(submit.mock.calls).toEqual([["fcm-token-1"], ["fcm-token-2"]]);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("unregisterPush", () => {
   it("has the server forget the token before the SDK deletes it", async () => {
     const d = deps("granted");

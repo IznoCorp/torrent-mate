@@ -2576,7 +2576,8 @@
       "in_tunnel": "A run waiting or blocked carries this folder: resume or abandon it before reclassifying it."
     },
     "device": {
-      "unknown": "This device is no longer registered to your account."
+      "unknown": "This device is no longer registered to your account.",
+      "token_dead": "This device's registration is no longer valid."
     },
     "session": {
       "unknown": "This session no longer exists or is not yours.",

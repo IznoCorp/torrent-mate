@@ -4667,6 +4667,7 @@
           "session.unknown",
           "session.current",
           "device.unknown",
+          "device.token_dead",
           "password.required",
           "password.too_short",
           "password.too_weak",

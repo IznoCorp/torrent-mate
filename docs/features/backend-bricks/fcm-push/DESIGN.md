@@ -72,8 +72,9 @@ and no Google endpoint was called — the facts below are Firebase's and WebKit'
   HOME SCREEN with `display: standalone` (or `fullscreen`); the permission asked from a DIRECT user gesture; no Apple
   developer account; delivery through `*.push.apple.com`. Every push must SHOW a notification (no silent push).
   Known: on an iOS PWA the permission may read `default` after a reload (`firebase-js-sdk#8269`), so the client
-  re-sends its token at every start while the push subscription exists, whatever the permission reads, and the
-  server UPSERTS. The EU's iOS 17.4 removal of home-screen apps (Feb. 2024) was
+  re-sends its token at every start while the push subscription exists, unless the permission reads `denied`
+  (`default` with a subscription is kept: it is that false `default`), and the server UPSERTS — except a token FCM
+  declared dead (§ 3.3). The EU's iOS 17.4 removal of home-screen apps (Feb. 2024) was
   reverted before release.
 - **Server library** (PyPI): `firebase-admin` 7.x pulls gRPC, Firestore and Storage; `google-auth` 2.x (+
   `cryptography`, `pyasn1-modules`) mints the access token, and the send is one HTTP call — Firebase's own Python
@@ -213,7 +214,9 @@ CREATE INDEX push_subscription_account ON push_subscription(account_id) WHERE re
 class PushSubscriptionStore(Protocol):
     def upsert(self, *, account_id: str, token: str, platform: PushPlatform,
                user_agent: str | None, now: float) -> PushSubscription: ...
-        # a known token moves to the account presenting it (one browser, one owner) and is un-revoked
+        # a known token moves to the account presenting it (one browser, one owner) and is un-revoked;
+        # one revoked as token_dead is refused (DeadTokenError → 409 device.token_dead), whoever presents it:
+        # the device drops its push subscription, so the SDK mints a new token, and posts that one
     def live_for(self, account_id: str) -> list[PushSubscription]: ...
     def revoke(self, token: str, *, reason: RevokeReason, now: float) -> None: ...
     def record(self, token: str, result: PushResult, *, now: float) -> None: ...
@@ -278,8 +281,9 @@ export function pushSupport(): PushSupport;
 /** Asks the permission — MUST be called inside a user gesture (iOS) — and returns the FCM token, obtained through
  *  the application's OWN worker registration (no second worker). */
 export function registerPush(config: FcmWebConfig, submit: (token: string) => Promise<void>): Promise<"on" | "denied">;
-/** Re-sends the current token at every start while this device's push subscription exists, whatever the permission
- *  reads — iOS may read `default` (#8269), and `unregisterPush` leaves it granted (Firebase's refresh). */
+/** Re-sends the current token at every start while this device's push subscription exists (Firebase's refresh),
+ *  unless the permission reads `denied`: iOS may read `default` (#8269), which is kept, and `unregisterPush` leaves
+ *  the permission granted, so the subscription decides. Without a subscription nothing is sent. */
 export function refreshPush(config: FcmWebConfig, submit: (token: string) => Promise<void>): Promise<void>;
 export function unregisterPush(revoke: (token: string) => Promise<void>): Promise<void>;
 ```

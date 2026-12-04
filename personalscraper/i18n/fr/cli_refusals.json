@@ -100,7 +100,8 @@
     "current": "La session en cours se termine en se déconnectant, pas depuis cette liste."
   },
   "device": {
-    "unknown": "Aucun appareil de ce compte ne porte ce jeton."
+    "unknown": "Aucun appareil de ce compte ne porte ce jeton.",
+    "token_dead": "Le service de notification a déclaré ce jeton mort."
   },
   "plex_correction": {
     "no_match": "Plex ne montre aucun élément à corriger.",

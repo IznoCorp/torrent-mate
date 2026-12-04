@@ -14,11 +14,11 @@ from dataclasses import dataclass
 
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.errors import AppForbidden, AppNotFound, RefusalCode
+from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, RefusalCode
 from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, NotificationType
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.api_config import FcmWebConfig
-from personalscraper.push.store import PushPlatform
+from personalscraper.push.store import DeadTokenError, PushPlatform
 
 __all__ = ["NotificationSwitch", "PushDevices", "WebPushConfiguration"]
 
@@ -98,10 +98,16 @@ class PushDevices:
 
         Raises:
             AppForbidden: ``instance.read_only`` (``@requires``, before anything is written).
+            AppConflict: ``device.token_dead`` — FCM declared the token dead: the device obtains a new one.
         """
-        self._store.push.upsert(
-            account_id=actor.account_id, token=token, platform=platform, user_agent=user_agent, now=self._clock()
-        )
+        try:
+            self._store.push.upsert(
+                account_id=actor.account_id, token=token, platform=platform, user_agent=user_agent, now=self._clock()
+            )
+        except DeadTokenError as dead:
+            raise AppConflict(
+                "The push service declared this token dead.", code=RefusalCode.DEVICE_TOKEN_DEAD
+            ) from dead
 
     @requires("unregisterPushDevice")
     def unregister(self, actor: Actor, token: str) -> None:
