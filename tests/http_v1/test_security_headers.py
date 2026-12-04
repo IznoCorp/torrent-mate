@@ -143,6 +143,7 @@ def test_the_policy_is_exactly_the_one_the_operator_ruled() -> None:
     """The text is pinned: a closed list, no ``'unsafe-inline'``, nothing looser without a ruling."""
     assert CONTENT_SECURITY_POLICY == (
         "default-src 'self'; "
+        "connect-src 'self' https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com; "
         "img-src 'self' https://image.tmdb.org https://artworks.thetvdb.com https://plex.tv "
         "https://assets.plex.tv https://www.gravatar.com; "
         "frame-src https://www.youtube.com; "
@@ -174,11 +175,38 @@ def test_the_policy_refuses_any_other_image(url: str) -> None:
 
 
 def test_the_policy_scopes_the_trailer_embed_and_the_rest_to_the_origin() -> None:
-    """Only YouTube may be framed; scripts, styles and connections fall back to the origin."""
+    """Only YouTube may be framed; an image host is no script, style, connection or font source."""
     assert allows(CONTENT_SECURITY_POLICY, "frame-src", "https://www.youtube.com/embed/abc")
     assert not allows(CONTENT_SECURITY_POLICY, "frame-src", "https://evil.example.net/")
     for directive in ("script-src", "style-src", "connect-src", "font-src"):
         assert not allows(CONTENT_SECURITY_POLICY, directive, "https://image.tmdb.org/x")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://firebaseinstallations.googleapis.com/v1/projects/p/installations",
+        "https://fcmregistrations.googleapis.com/v1/projects/p/registrations",
+        "https://tm.example.org/api/v1/notifications/devices",
+    ],
+)
+def test_the_policy_lets_the_device_obtain_its_push_token(url: str) -> None:
+    """The page reaches its origin and the two Firebase addresses a device's token is obtained from."""
+    assert allows(CONTENT_SECURITY_POLICY, "connect-src", url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://fcm.googleapis.com/v1/projects/p/messages:send",
+        "https://www.googleapis.com/",
+        "http://firebaseinstallations.googleapis.com/",
+        "https://evil.example.net/",
+    ],
+)
+def test_the_policy_refuses_any_other_connection(url: str) -> None:
+    """No other host is reached from the page, another Google address and plain http included."""
+    assert not allows(CONTENT_SECURITY_POLICY, "connect-src", url)
 
 
 def test_a_v1_route_and_the_standalone_process_carry_the_policy(
