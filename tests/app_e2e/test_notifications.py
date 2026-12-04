@@ -50,6 +50,17 @@ _PUSH_SUBSCRIPTION: Final = """
 })();
 """
 
+#: A device not asked yet whose answer outlives a reload, as a browser's does.
+_REMEMBERED_PERMISSION: Final = """
+(() => {
+  Object.defineProperty(Notification, "permission", { get: () => sessionStorage.getItem("lane-answer") ?? "default" });
+  Notification.requestPermission = async () => {
+    sessionStorage.setItem("lane-answer", "granted");
+    return "granted";
+  };
+})();
+"""
+
 #: The token the faked FCM registration answers.
 _FCM_TOKEN: Final = "lane-fcm-registration-token"
 
@@ -165,6 +176,37 @@ def test_a_failed_registration_keeps_the_press_offered(app_server: AppServer, si
     page.get_by_text("Turning on did not go through").wait_for()
     assert page.locator('[data-part="profile/push-device"]').get_attribute("data-support") == "unasked"
     assert page.locator('[data-part="profile/push-enable"]').is_enabled()
+
+
+def test_a_failed_registration_never_reads_as_enabled_after_a_reload(
+    app_server: AppServer, signed_in_page: Page
+) -> None:
+    """The permission granted and no token registered: the press is still offered, and succeeding it holds."""
+    page = signed_in_page
+    google = re.compile(r"https://[a-z]+\.googleapis\.com/")
+    page.context.route(google, lambda route: route.fulfill(status=500))
+    page.add_init_script(_REMEMBERED_PERMISSION)
+    page.add_init_script(_PUSH_SUBSCRIPTION)
+    page.goto(app_server.origin + "/account")
+    page.evaluate("() => navigator.serviceWorker.register('/sw.js')")
+    page.locator('[data-part="profile/push-enable"]').click()
+    page.get_by_text("Turning on did not go through").wait_for()
+
+    page.reload()
+    page.locator('[data-part="profile/push-device"][data-support="unregistered"]').wait_for()
+    assert page.evaluate("() => Notification.permission") == "granted"
+
+    page.context.unroute(google)
+    page.context.route(google, _answer_as_firebase)
+    page.evaluate("() => navigator.serviceWorker.register('/sw.js')")
+    with page.expect_response(lambda response: response.url.endswith("/api/v1/notifications/devices")) as registered:
+        page.locator('[data-part="profile/push-enable"]').click()
+    assert registered.value.status == 200
+    page.locator('[data-part="profile/push-device"][data-support="granted"]').wait_for()
+
+    page.reload()
+    page.locator('[data-part="profile/push-device"][data-support="granted"]').wait_for()
+    assert page.locator('[data-part="profile/push-enable"]').count() == 0
 
 
 @pytest.mark.parametrize("test_config", [False], indirect=True)

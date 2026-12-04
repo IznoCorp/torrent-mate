@@ -21,7 +21,8 @@
 // they are drawn whatever it says, since a choice holds on the account's other devices.
 //
 // IT WAITS FOR THE SERVED PUSH CONFIGURATION before it names a support or offers « Activer »: with
-// none it says notifications are unavailable, and a read that fails is SAID.
+// none it says notifications are unavailable, and a read that fails is SAID. With one it waits for the
+// account too, since a registration is the account's (`push-device.ts`).
 import { useState, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -31,7 +32,16 @@ import { Switch } from "../../ui/switch";
 import { actionButton, factsPanel, guidance, keyValueRow, qualityHint, section, sectionHeading, settingRow } from "../../ui/variants";
 import { chipTone } from "../../ui/fact-rows";
 import { Chip } from "../../ui/chip";
-import { deviceSupport, enablePush, lineSupport, poseGeneration, type DeviceSupport, type ServedPushConfiguration } from "./push-device";
+import {
+  deviceSupport,
+  enablePush,
+  lineSupport,
+  poseGeneration,
+  registeredHere,
+  type DeviceSupport,
+  type ServedPushConfiguration,
+} from "./push-device";
+import { useAccount } from "./queries";
 import type { components } from "../../contract/types";
 
 type Preferences = components["schemas"]["NotificationPreferences"];
@@ -82,22 +92,31 @@ function typeKey(type: NotificationType): string {
 function DeviceLine(): ReactElement {
   const { t } = useTranslation();
   const configuration = usePushConfiguration();
+  const account = useAccount().data?.id;
   // THE DEVICE'S SUPPORT AS THE LINE OPENED, replaced by what a press ends on — never read again on a
   // draw: a press whose permission was granted and whose token failed leaves the line as it was, with
   // « Activer » to press again.
   const [device, setDevice] = useState<DeviceSupport>(() => deviceSupport());
+  // A PRESS OF THIS LINE THAT SUCCEEDED, held beside the browser's own memory of it.
+  const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const words = `screens.accountPage.notifications.device`;
   const web = configuration.data?.web;
-  const support = web === undefined ? null : lineSupport(web, device);
+  const support = web === undefined || (web !== null && account === undefined)
+    ? null
+    : lineSupport(web, device, confirmed || (account !== undefined && registeredHere(account)));
+  const offered = support === "unasked" || support === "unregistered";
 
-  function enable(served: ServedPushConfiguration): void {
+  function enable(served: ServedPushConfiguration, holder: string): void {
     setPending(true);
     setFailed(false);
     // CALLED FROM THE PRESS, before any await: iOS grants the permission only inside the gesture.
-    enablePush(served)
-      .then(setDevice)
+    enablePush(served, holder)
+      .then((outcome) => {
+        setDevice(outcome);
+        setConfirmed(outcome === "granted");
+      })
       .catch(() => setFailed(true))
       .finally(() => setPending(false));
   }
@@ -114,16 +133,16 @@ function DeviceLine(): ReactElement {
         <div className="font-semibold">{t(`${words}.label`)}</div>
         {/* THE SUPPORT UNDER THE LABEL, never beside it: its words are longer than a chip's
             room beside a phone's row, and the row's right side is the action's. */}
-        {support === null || support === "unasked" ? null : (
+        {support === null || offered ? null : (
           <div className="my-1 flex">
             <Chip tone={chipTone(support === "granted" ? "success" : "neutral")} label={t(`${words}.${support}.value`)} />
           </div>
         )}
         <div className={qualityHint()}>{said()}</div>
       </div>
-      {support === "unasked" && web ? (
+      {offered && web && account !== undefined ? (
         <button className={actionButton({ kind: "panelAction" })} data-part="profile/push-enable" disabled={pending}
-          onClick={() => enable(web)}>
+          onClick={() => enable(web, account)}>
           {t(pending ? `${words}.enabling` : `${words}.enable`)}
         </button>
       ) : null}

@@ -1,6 +1,6 @@
 // What the device's line says, from what the device can do, and which SDK obtains its token.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deviceSupport, enablePush, lineSupport, platformOf, poseDevice, pushChannel } from "./push-device";
+import { deviceSupport, enablePush, lineSupport, platformOf, poseDevice, pushChannel, registeredHere } from "./push-device";
 import { firebaseSdk, type MessagingSdk, type PushEnvironment } from "../../lib/push-registration";
 import type { components } from "../../contract/types";
 
@@ -54,14 +54,19 @@ const SERVED: components["schemas"]["PushWebConfiguration"] = {
 
 describe("lineSupport", () => {
   it("says unavailable while the deployment holds no web configuration, whatever the device can do", () => {
-    expect(lineSupport(null, "granted")).toBe("unavailable");
-    expect(lineSupport(null, "unasked")).toBe("unavailable");
-    expect(lineSupport(null, "needs-install")).toBe("unavailable");
+    expect(lineSupport(null, "granted", true)).toBe("unavailable");
+    expect(lineSupport(null, "unasked", false)).toBe("unavailable");
+    expect(lineSupport(null, "needs-install", false)).toBe("unavailable");
   });
 
   it("says the device's own support once a configuration is served", () => {
-    expect(lineSupport(SERVED, deviceSupport(ANDROID))).toBe("unasked");
-    expect(lineSupport(SERVED, deviceSupport(IPHONE_TAB))).toBe("needs-install");
+    expect(lineSupport(SERVED, deviceSupport(ANDROID), false)).toBe("unasked");
+    expect(lineSupport(SERVED, deviceSupport(IPHONE_TAB), false)).toBe("needs-install");
+  });
+
+  it("says a granted permission is enabled only once this device is registered", () => {
+    expect(lineSupport(SERVED, "granted", false)).toBe("unregistered");
+    expect(lineSupport(SERVED, "granted", true)).toBe("granted");
   });
 });
 
@@ -72,6 +77,72 @@ describe("pushChannel", () => {
 
   it("is the stand-in where the mocks answer", () => {
     expect(pushChannel(true).sdk).not.toBe(firebaseSdk);
+  });
+});
+
+describe("pushChannel by default", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is Firebase's own SDK on the design host, which sends the registration to v1", () => {
+    vi.stubGlobal("__DESIGN_HOST__", true);
+    expect(pushChannel().sdk).toBe(firebaseSdk);
+  });
+
+  it("is the stand-in in the other builds holding the mocks", () => {
+    vi.stubGlobal("__DESIGN_HOST__", false);
+    expect(pushChannel().sdk).not.toBe(firebaseSdk);
+  });
+});
+
+/** A `localStorage` of this test's own: the suite runs with no browser. */
+function storage(): Storage {
+  const held = new Map<string, string>();
+  return { getItem: (key: string) => held.get(key) ?? null, setItem: (key: string, value: string) => void held.set(key, value) } as Storage;
+}
+
+describe("registeredHere", () => {
+  const channel = (token: MessagingSdk["token"]) => ({
+    sdk: { token, forget: async () => undefined },
+    registration: async () => ({}) as ServiceWorkerRegistration,
+  });
+
+  /**
+   * One press on a device that grants, the server answering one status.
+   *
+   * @param status The status `registerPushDevice` answers.
+   * @param token What the SDK does.
+   * @returns The press's outcome.
+   */
+  function press(status: number, token: MessagingSdk["token"] = async () => "fcm-token") {
+    poseDevice({ environment: ANDROID, answer: "granted" });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ok: status === 200 }), { status }));
+    const pressed = enablePush(SERVED, "account-1", channel(token));
+    return pressed.finally(() => poseDevice(null));
+  }
+
+  afterEach(() => {
+    poseDevice(null);
+    vi.unstubAllGlobals();
+  });
+
+  it("holds for the account whose registration succeeded, and for no other", async () => {
+    vi.stubGlobal("localStorage", storage());
+    expect(registeredHere("account-1")).toBe(false);
+    await press(200);
+    expect(registeredHere("account-1")).toBe(true);
+    expect(registeredHere("account-2")).toBe(false);
+  });
+
+  it("does not hold when the SDK gives no token", async () => {
+    vi.stubGlobal("localStorage", storage());
+    await expect(press(200, async () => Promise.reject(new Error("no token")))).rejects.toThrow("no token");
+    expect(registeredHere("account-1")).toBe(false);
+  });
+
+  it("does not hold when the server refuses the token", async () => {
+    vi.stubGlobal("localStorage", storage());
+    await expect(press(403)).rejects.toBeDefined();
+    expect(registeredHere("account-1")).toBe(false);
   });
 });
 
@@ -91,7 +162,7 @@ describe("enablePush", () => {
     const token = vi.fn<MessagingSdk["token"]>(async () => "fcm-token");
     const channel = { sdk: { token, forget: async () => undefined }, registration: async () => ({}) as ServiceWorkerRegistration };
 
-    await expect(enablePush(SERVED, channel)).resolves.toBe("granted");
+    await expect(enablePush(SERVED, "account-1", channel)).resolves.toBe("granted");
 
     expect(token.mock.calls[0][0]).toEqual({
       firebase: { apiKey: "served-key", projectId: "served-project", messagingSenderId: "42", appId: "served-app" },
