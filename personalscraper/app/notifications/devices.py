@@ -105,7 +105,9 @@ class PushDevices:
                 account_id=actor.account_id, token=token, platform=platform, user_agent=user_agent, now=self._clock()
             )
         except DeadTokenError as dead:
-            raise AppConflict("The push service declared this token dead.", code=RefusalCode.DEVICE_TOKEN_DEAD) from dead
+            raise AppConflict(
+                "The push service declared this token dead.", code=RefusalCode.DEVICE_TOKEN_DEAD
+            ) from dead
 
     @requires("unregisterPushDevice")
     def unregister(self, actor: Actor, token: str) -> None:
