@@ -14,9 +14,10 @@
 // check below on a browser still subscribed. Pressed with the permission held, it asks nothing and
 // registers.
 //
-// THE MEMORY IS CHECKED, NOT TRUSTED. Profil re-sends a subscribed device's token when it loads and when
-// the permission moves (`refreshRegistration`): taken, the mark is written again; with no subscription,
-// no token or no answer from the server, it is cleared and the press is offered.
+// THE MEMORY IS CHECKED, NOT TRUSTED. A subscribed device's token is re-sent at the application's start
+// (`installPushRefresh`), and by Profil when it loads and when the permission moves
+// (`refreshRegistration`): taken, the mark is written again; with no subscription, no token or no answer
+// from the server, it is cleared and the press is offered.
 //
 // « ACTIVER » IS THE PERMISSION FLOW OF `lib/push-registration.ts`, unchanged: the permission is
 // asked first, inside the press (iOS), then the token is obtained and handed to
@@ -27,7 +28,8 @@
 //
 // A NAMED STATE POSES THE DEVICE — its environment and the answer its permission prompt gives —
 // because a headless browser has one device only, and its supports are as many devices.
-import { HELD, send } from "../../lib/query-client";
+import type { QueryClient } from "@tanstack/react-query";
+import { HELD, read, send } from "../../lib/query-client";
 import {
   applicationRegistration,
   currentEnvironment,
@@ -41,6 +43,7 @@ import {
   type PushEnvironment,
 } from "../../lib/push-registration";
 import type { components } from "../../contract/types";
+import { accountQuery } from "./queries";
 
 /** What the device's line says. */
 export type DeviceSupport =
@@ -78,6 +81,9 @@ const SUPPORT_OF_PERMISSION: Readonly<Record<NotificationPermission, DeviceSuppo
 
 let posed: PosedDevice | null = null;
 let generation = 0;
+// The re-sends under way, by account and permission: the start's and Profil's meet when the application
+// opens on Profil, and two of them could leave the memory saying what the later one did not.
+const resending = new Map<string, Promise<void>>();
 
 /**
  * Poses the device a named state shows, until the next state clears it.
@@ -276,7 +282,8 @@ export function refreshes(channel: PushChannel = pushChannel()): boolean {
 
 /**
  * Re-sends a subscribed device's token for the account, never asking the permission. Anything short
- * of the server taking it clears the memory of the registration.
+ * of the server taking it clears the memory of the registration. Asked again for the same account and
+ * permission while under way, it answers with the one re-send.
  *
  * @param web The served configuration.
  * @param account The signed-in account's id.
@@ -285,13 +292,36 @@ export function refreshes(channel: PushChannel = pushChannel()): boolean {
  * @throws The SDK's failure to obtain a token, the server's refusal of it, or an Error when the
  *     request could not leave and was only held.
  */
-export async function refreshRegistration(
+export function refreshRegistration(
   web: ServedPushConfiguration,
   account: string,
   channel: PushChannel = pushChannel(),
   device: () => PushEnvironment = environment,
 ): Promise<void> {
-  if (!refreshes(channel)) return;
+  if (!refreshes(channel)) return Promise.resolve();
+  const key = `${account} ${device().permission}`;
+  let done = resending.get(key);
+  if (!done) {
+    done = resend(web, account, channel, device).finally(() => resending.delete(key));
+    resending.set(key, done);
+  }
+  return done;
+}
+
+/**
+ * One re-send, as `refreshRegistration` describes it.
+ *
+ * @param web The served configuration.
+ * @param account The signed-in account's id.
+ * @param channel What obtains the token.
+ * @param device Reads the device's environment.
+ */
+async function resend(
+  web: ServedPushConfiguration,
+  account: string,
+  channel: PushChannel,
+  device: () => PushEnvironment,
+): Promise<void> {
   let taken = false;
   try {
     await refreshPush(
@@ -310,6 +340,24 @@ export async function refreshRegistration(
   } finally {
     if (!taken) forgetRegistration();
   }
+}
+
+/**
+ * Re-sends this device's token once at the application's start, whichever page it opens on
+ * (fcm-push DESIGN § 3.6): for the signed-in account, under a served Web configuration, never asking.
+ *
+ * @param client The boot's cache.
+ */
+export function installPushRefresh(client: QueryClient): void {
+  if (!refreshes()) return;
+  void client
+    .fetchQuery(accountQuery)
+    .then(async (account) => {
+      const { web } = await read<components["schemas"]["PushConfiguration"]>("/api/v1/notifications/web-config");
+      if (web) await refreshRegistration(web, account.id);
+    })
+    // Nothing to say at a start: a failed check has cleared the memory, and Profil offers the press.
+    .catch(() => undefined);
 }
 
 /**

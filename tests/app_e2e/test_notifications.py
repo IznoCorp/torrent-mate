@@ -280,6 +280,27 @@ def test_a_load_sends_the_token_again_and_never_reads_a_lost_registration_as_ena
     assert page.locator('[data-part="profile/push-enable"]').is_enabled()
 
 
+def test_a_start_sends_the_token_again_wherever_the_application_opens(
+    app_server: AppServer, signed_in_page: Page
+) -> None:
+    """A subscribed device's token is re-sent when the application starts, Profil never opened."""
+    page = signed_in_page
+    _registered_page(app_server, page)
+
+    with page.expect_response(lambda response: response.url.endswith("/api/v1/notifications/devices")) as again:
+        page.goto(app_server.origin + "/library")
+    assert again.value.status == 200
+    assert again.value.request.post_data_json["token"] == _FCM_TOKEN
+
+    # Opened on Profil, the start's re-send and the page's own are one request.
+    sent: list[str] = []
+    page.on("request", lambda request: sent.append(request.method) if request.url.endswith("/devices") else None)
+    page.goto(app_server.origin + "/account")
+    page.locator('[data-part="profile/push-device"][data-support="granted"]').wait_for()
+    page.wait_for_timeout(1000)
+    assert sent == ["POST"]
+
+
 def test_a_permission_change_is_read_without_a_reload(app_server: AppServer, signed_in_page: Page) -> None:
     """The permission refused while Profil is open, then allowed again: the line follows, and claims nothing lost."""
     page = signed_in_page
