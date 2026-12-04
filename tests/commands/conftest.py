@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import fakeredis
 import pytest
 
 from personalscraper.conf import loader
@@ -47,6 +48,17 @@ def _mock_cli_config_load(request, test_config):
         patch(_PATCH_RESOLVE_PATH, return_value=Path("/fake/config.json5")),
         patch(_PATCH_LOAD_CONFIG, return_value=test_config),
     ):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _no_real_redis():
+    """Keep a command's event publisher off the machine's Redis.
+
+    ``web.enabled`` defaults to True, so a command that streams its events would write
+    a test's into the live stream. A test that reads the stream patches over this one.
+    """
+    with patch("redis.Redis.from_url", side_effect=lambda *_args, **_kwargs: fakeredis.FakeRedis()):
         yield
 
 
