@@ -239,6 +239,7 @@ _PUBLISHER_ORIGINS = {
     ("commands/follow.py", "cli"),
     ("commands/grab.py", "cli"),
     ("commands/search.py", "cli"),
+    ("commands/seed.py", "cli"),
     ("commands/supervise.py", "supervisor"),
     ("commands/watch.py", "watch"),
     ("commands/web.py", "web"),
@@ -262,4 +263,4 @@ def test_every_production_publisher_names_its_origin() -> None:
             )
 
     assert found == _PUBLISHER_ORIGINS
-    assert sites == 13
+    assert sites == 14
