@@ -20,13 +20,15 @@ WHAT THIS RULE HOLDS, at 390 px, read through `getBoundingClientRect`:
    visible height, the last entry of EVERY group can be brought whole into the visible navigation
    (the scroll is moved, `SETTLE_MS` is waited, then the entry is read). The heading check of
    point 3 is NOT run there, on purpose: a group taller than the navigation scrolls freely inside
-   its snap area, so a heading may legitimately rest at the cut.
+   its snap area, so a heading may legitimately rest at the cut;
+5. in the phone's drawer and in the desktop's side menu (1440 px), the appearance control's track
+   ends on its last button: no empty track right of « Sombre », only the track's own padding.
 """
 
 import asyncio
 import os
 
-from common import Journal, browser_channel, chrome_launch_args, open_page, read_at
+from common import Journal, browser_channel, chrome_launch_args, open_desktop, open_page, read_at
 from playwright.async_api import async_playwright
 
 WIDTH = 390
@@ -120,6 +122,8 @@ READ_DRAWER = """() => {
   return {
     found: true,
     gap: Math.round((footer.getBoundingClientRect().top - control.getBoundingClientRect().bottom) * 10) / 10,
+    spare: Math.round((control.getBoundingClientRect().right - parseFloat(getComputedStyle(control).paddingRight)
+      - control.querySelector('button:last-of-type').getBoundingClientRect().right) * 10) / 10,
     groups,
   };
 }"""
@@ -183,7 +187,7 @@ async def unreachable_groups(page):
 
 
 async def main():
-    """Runs the rule at 390 px.
+    """Runs the rule at 390 px, its landscape and the desktop's side menu.
 
     Returns:
         Nothing; the journal exits non-zero on any violation.
@@ -222,6 +226,11 @@ async def main():
             drawer["found"] and drawer["gap"] >= FOOT_GAP,
             str(drawer),
         )
+        journal.check(
+            "in the phone's drawer the appearance control's track ends on its last button",
+            drawer["found"] and abs(drawer["spare"]) <= 0.5,
+            str(drawer.get("spare")),
+        )
         await shoot(page, "2-drawer-end-of-scroll")
         # THE OPERATOR'S POSITION: scrolled so the « Maquette » heading is the last thing the
         # navigation shows, its entries below the cut.
@@ -256,6 +265,16 @@ async def main():
             "at 844x390 the last entry of every group can be brought whole into the navigation",
             not unreachable,
             str(unreachable),
+        )
+        await context.close()
+
+        context, page = await open_desktop(browser)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        side = await read_at(page, "drawer-navigation", READ_DRAWER)
+        journal.check(
+            "in the desktop's side menu the appearance control's track ends on its last button",
+            side["found"] and abs(side["spare"]) <= 0.5,
+            str(side.get("spare")),
         )
         await context.close()
         await browser.close()
