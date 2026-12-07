@@ -13,6 +13,8 @@ Checks (all fail-soft — a check that itself errors is reported, never crashes)
    "error"`` within the lookback window, minus known-benign events.
 3. **Stuck pipeline** — ``pipeline.lock`` held for longer than a run should take
    (a crashed run that never released the lock).
+4. **Full disk** — a disk newly under its free-space threshold is signalled as
+   ``DiskFullWarning`` on the process's bus; it is not an anomaly of this report.
 
 Exit code is 0 when healthy, 1 when any anomaly was found (so healthchecks.io /
 PM2 can surface it too). The Telegram alert is best-effort and never affects the
@@ -31,6 +33,8 @@ import typer
 
 from personalscraper import cli_helpers
 from personalscraper.cli_app import command_with_telemetry
+from personalscraper.core.event_bus import EventBus
+from personalscraper.dispatch.disk_full import signal_full_disks
 from personalscraper.i18n import t
 from personalscraper.logger import LOGS_DIR, get_logger
 
@@ -162,7 +166,6 @@ def _send_alert(config_obj: object, anomalies: list[str]) -> None:
     """
     from personalscraper.api.notify.telegram import TelegramNotifier  # noqa: PLC0415
     from personalscraper.api.transport._http import HttpTransport  # noqa: PLC0415
-    from personalscraper.core.event_bus import EventBus  # noqa: PLC0415
 
     settings = cli_helpers.get_settings()
     if not TelegramNotifier.is_configured(settings):
@@ -200,6 +203,11 @@ def health_check(
     anomalies += _check_daemons()
     anomalies += _check_recent_errors(lookback_minutes)
     anomalies += _check_stuck_lock(state, max_run_minutes)
+    # --no-alert signals nothing, and so leaves the next pass its crossing to signal.
+    if not no_alert:
+        assert state.config is not None
+        event_bus = EventBus()
+        signal_full_disks(state.config, event_bus)
 
     if not anomalies:
         log.info("health_check_ok")

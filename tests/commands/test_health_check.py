@@ -9,9 +9,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from personalscraper.commands import health_check as hc
+from personalscraper.conf.models.config import Config
+from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.indexer.events import DiskFullWarning
 
 
 class TestCheckDaemons:
@@ -120,3 +126,53 @@ class TestCheckStuckLock:
         state.config.paths.data_dir = str(tmp_path)
         with patch("personalscraper.lock.is_lock_held", return_value=False):
             assert hc._check_stuck_lock(state, 60) == []
+
+
+class TestDiskFull:
+    """A disk under its free-space threshold is signalled on the process's bus."""
+
+    def test_signalled_once_per_crossing(self, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+        """One event per crossing, re-armed above the threshold, none for an unmounted or unreadable disk."""
+        gib = 1024**3
+        staging = test_config.paths.staging_dir
+        drive_a, drive_b, drive_c = (disk.path for disk in test_config.disks)
+        for path in (staging, drive_a, drive_b, drive_c, test_config.paths.data_dir):
+            path.mkdir(parents=True, exist_ok=True)
+        free: dict[Path, int] = {staging: 500 * gib, drive_a: 500 * gib, drive_b: 50 * gib, drive_c: 0}
+        mounted = {str(staging), str(drive_a), str(drive_b)}
+        unreadable: set[Path] = set()
+
+        def disk_usage(path: Path) -> SimpleNamespace:
+            if Path(path) in unreadable:
+                raise OSError("I/O error")
+            return SimpleNamespace(total=1000 * gib, used=0, free=free[Path(path)])
+
+        emitted: list[Event] = []
+        monkeypatch.setattr("shutil.disk_usage", disk_usage)
+        monkeypatch.setattr("personalscraper.core.sqlite._fs_probe._is_mount_root", lambda path: path in mounted)
+        monkeypatch.setattr(EventBus, "emit", lambda _bus, event: emitted.append(event))
+        for check in ("_check_daemons", "_check_recent_errors", "_check_stuck_lock"):
+            monkeypatch.setattr(hc, check, lambda *_args: [])
+        ctx = SimpleNamespace(obj=SimpleNamespace(config=test_config))
+
+        def run_pass() -> list[tuple[Path, int, int]]:
+            emitted.clear()
+            hc.health_check(ctx, 90, 60, False)  # type: ignore[arg-type]
+            return [(e.disk_path, e.free_bytes, e.threshold_bytes) for e in emitted if isinstance(e, DiskFullWarning)]
+
+        assert run_pass() == [(drive_b, 50 * gib, 100 * gib)]
+        assert run_pass() == []
+
+        free[drive_b] = 150 * gib
+        assert run_pass() == []
+        free[drive_b] = 50 * gib
+        assert run_pass() == [(drive_b, 50 * gib, 100 * gib)]
+
+        free[staging] = 5 * gib
+        assert run_pass() == [(staging, 5 * gib, 20 * gib)]
+
+        mounted.remove(str(drive_b))
+        unreadable.add(drive_a)
+        assert run_pass() == []
+        mounted.add(str(drive_b))
+        assert run_pass() == []
