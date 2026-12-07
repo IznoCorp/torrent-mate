@@ -13,8 +13,11 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.configuration.catalogue import SettingsCatalogue
 from personalscraper.app.configuration.files import ConfigurationFiles
+from personalscraper.app.configuration.restart import BootProcess, ConfigurationRestart, boot_digests
 from personalscraper.app.configuration.secrets import ConfigurationSecrets, SecretState
 from personalscraper.app.errors import AppForbidden
+from personalscraper.app.store.boot_repository import ConfigurationBoot
+from personalscraper.app.store.store import AppStore
 from personalscraper.conf.environment import Environment
 
 _CANARY = "canary-3f9c1b7e5a"
@@ -76,17 +79,25 @@ def test_a_canary_value_is_in_no_answer(
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Secrets, settings and files are read with a set canary: no answer and no log line holds it."""
+    """Every read runs with a set canary: no answer, log line or ``app.db`` byte holds it."""
     actor = actor_with(Right.CONFIGURATION_VIEW)
     secrets = _secrets(tmp_path, f"TMDB_API_KEY={_CANARY}\nWEB_JWT_SECRET={_CANARY}\n")
-    files = ConfigurationFiles(config_dir, changed=frozenset)
+    env_path = tmp_path / ".env"
+    store = AppStore(tmp_path / "app.db")
+    store.boots.save(ConfigurationBoot(BootProcess.WEB, 1.0, boot_digests(config_dir, env_path)))
+    env_path.write_text(f"TMDB_API_KEY={_CANARY}-changed\n", encoding="utf-8")
+    restart = ConfigurationRestart(config_dir, env_path=env_path, boots=store.boots)
+    files = ConfigurationFiles(config_dir, changed=restart.stale_files)
 
     answers = [
         secrets.read(actor),
         SettingsCatalogue(config_dir, Environment.DEV).topics(actor),
         files.listing(actor),
         [files.read(actor, entry.name) for entry in files.listing(actor)],
+        restart.status(actor),
     ]
+    store.close()
+    assert not any(_CANARY.encode() in path.read_bytes() for path in tmp_path.glob("app.db*"))
 
     said = json.dumps(answers, default=dataclasses.asdict) + caplog.text + "".join(capsys.readouterr())
     assert _CANARY not in said
