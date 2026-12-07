@@ -8,8 +8,9 @@ the trackers-t1 clients. Since the login-style tracker was removed, NO client
 implements ``FreeleechAware`` or ``TorrentDetailsProvider`` — the negative
 assertions below are what keeps that honest. Likewise for
 ``AccountStatsReadable`` (the ratio AS THE TRACKER RECOGNISES IT,
-NE-DOIT-PAS-1): a client claims it only on a documented and captured endpoint
-(draupnirr, v3x) — a stub would be a locally invented figure.
+NE-DOIT-PAS-1): a client claims it only on a documented endpoint — captured
+(draupnirr, v3x) or published with its example answer (C411). A stub would be a
+locally invented figure.
 """
 
 from __future__ import annotations
@@ -88,19 +89,19 @@ def test_monolithic_tracker_client_protocol_dropped() -> None:
     )
 
 
-@pytest.mark.parametrize("make", [_c411, _digitalcore], ids=["c411", "digitalcore"])
+@pytest.mark.parametrize("make", [_digitalcore], ids=["digitalcore"])
 def test_a_client_without_a_captured_endpoint_does_not_claim_account_stats(make) -> None:
     """No captured account endpoint, no claim (NE-DOIT-PAS-1).
 
-    C411 waits for the operator's ruling (K5 O-1); digitalcore has no such endpoint
+    digitalcore has no such endpoint
     for a normal key at all (T-1 = A): its client never claims it.
     """
     assert not isinstance(make(), AccountStatsReadable)
 
 
-@pytest.mark.parametrize("make", [_draupnirr, _v3x], ids=["draupnirr", "v3x"])
-def test_a_client_with_a_captured_endpoint_claims_account_stats(make) -> None:
-    """Draupnirr and v3x read ``GET /api/me``, captured in ``docs/reference/_samples/``."""
+@pytest.mark.parametrize("make", [_c411, _draupnirr, _v3x], ids=["c411", "draupnirr", "v3x"])
+def test_a_client_with_a_documented_endpoint_claims_account_stats(make) -> None:
+    """Draupnirr and v3x read ``GET /api/me`` (captured); C411 reads ``GET /api/user/profile``."""
     assert isinstance(make(), AccountStatsReadable)
 
 
