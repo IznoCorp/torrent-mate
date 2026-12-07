@@ -422,7 +422,7 @@ _SYSTEM_EVENTS = [
 def test_each_system_event_is_pushed_to_system_view_holders_alone(
     bus: EventBus, push: _Push, operator: str, event: Event, code: str, params: dict[str, object]
 ) -> None:
-    """The three system events: their code and parameter, the tap on Système, never to a trackers' viewer."""
+    """The three system events: their code and parameter, the tap on the system page, never to a trackers' viewer."""
     bus.emit(event)
 
     assert [(account, m.code, dict(m.params), m.link, m.language) for account, m in push.sent] == [
