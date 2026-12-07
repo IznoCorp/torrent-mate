@@ -237,19 +237,51 @@ def test_a_rerun_replays_the_shards(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 )
 def test_the_required_check_reports_what_it_relies_on(proof: str, shards: str, decided: str, code: int) -> None:
     """The aggregate job is green without shards only on a proof decided in this attempt."""
-    step = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["harness-full"]["steps"][0]
-    env = {
-        **os.environ,
-        "MAQUETTE": "true",
-        "SHARDS": shards,
-        "PROOF": proof,
-        "DECIDED_ATTEMPT": decided,
-        "ATTEMPT": "1",
-    }
-    done = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True, check=False)
+    done = _aggregate(
+        CHANGES="success",
+        MAQUETTE="true",
+        SHARDS=shards,
+        PROOF=proof,
+        DECIDED_ATTEMPT=decided,
+        ATTEMPT="1",
+    )
     assert done.returncode == code, done.stdout
     if proof and code == 0:
         assert proof in done.stdout
+
+
+def _aggregate(**env: str) -> subprocess.CompletedProcess[str]:
+    """Run the required job's shell as the runner does.
+
+    Args:
+        env: The step's variables.
+
+    Returns:
+        The finished process.
+    """
+    step = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["harness-full"]["steps"][0]
+    return subprocess.run(
+        ["bash", "-e", "-c", step["run"]], env={**os.environ, **env}, capture_output=True, text=True, check=False
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "code"),
+    [
+        pytest.param("failure", 1, id="failed"),
+        pytest.param("cancelled", 1, id="timed-out-or-cancelled"),
+        pytest.param("skipped", 0, id="a-draft"),
+    ],
+)
+def test_the_required_check_is_red_when_the_changes_job_did_not_succeed(changes: str, code: int) -> None:
+    """A `changes` job that died names no file list: nothing says the shards had nothing to run.
+
+    A draft skips it on purpose, and keeps today's green.
+    """
+    jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    done = _aggregate(CHANGES=changes, MAQUETTE="", SHARDS="skipped", PROOF="", DECIDED_ATTEMPT="", ATTEMPT="1")
+    assert done.returncode == code, done.stdout
+    assert jobs["harness-full"]["steps"][0]["env"]["CHANGES"] == "${{ needs.changes.result }}"
 
 
 def test_the_shards_stand_down_only_on_a_proof_looked_up_for_a_label() -> None:

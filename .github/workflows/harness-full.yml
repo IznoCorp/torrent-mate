@@ -135,12 +135,19 @@ jobs:
     steps:
       - name: The shards passed, already had at this head, or the maquette did not move
         env:
+          CHANGES: ${{ needs.changes.result }}
           MAQUETTE: ${{ needs.changes.outputs.maquette }}
           SHARDS: ${{ needs.shards.result }}
           PROOF: ${{ needs.changes.outputs.proof }}
           DECIDED_ATTEMPT: ${{ needs.changes.outputs.attempt }}
           ATTEMPT: ${{ github.run_attempt }}
         run: |
+          # A draft skips `changes`; one that died read no file list, and the shards it
+          # skipped had perhaps everything to run.
+          if [ "$CHANGES" != "success" ] && [ "$CHANGES" != "skipped" ]; then
+            echo "The changes job ended '$CHANGES': nothing says what had to run."
+            exit 1
+          fi
           if [ -n "$PROOF" ] && [ "$SHARDS" = "skipped" ] && [ "$DECIDED_ATTEMPT" = "$ATTEMPT" ]; then
             echo "Shards not replayed: this head already passed them in $PROOF"
             exit 0
