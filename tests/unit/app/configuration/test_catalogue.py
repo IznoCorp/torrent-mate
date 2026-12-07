@@ -1,0 +1,220 @@
+"""The settings by topic: every file and key placed once, typed from the model, filtered by right."""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import json5
+import pytest
+
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.configuration.catalogue import (
+    FILE_TOPICS,
+    HOME_FILES,
+    Setting,
+    SettingsCatalogue,
+    SettingsTopic,
+    SettingType,
+    TopicId,
+)
+from personalscraper.app.errors import AppForbidden
+from personalscraper.conf.environment import Environment
+from personalscraper.conf.models.config import Config
+
+from .conftest import EXAMPLE_DIR
+
+_TRACKER_ECONOMY = """{
+  tracker: {
+    providers: {
+      "v3x.club": {
+        enabled: true,
+        economy: { target_ratio: 2.0, min_ratio: 1.0, min_seed_time: "72h" },
+      },
+    },
+  },
+}
+"""
+
+
+def _topics(config_dir: Path, actor: Actor, environment: Environment = Environment.DEV) -> list[SettingsTopic]:
+    """Read the topics as one actor.
+
+    Args:
+        config_dir: The configuration directory.
+        actor: Who reads.
+        environment: The environment of the instance.
+
+    Returns:
+        The topics.
+    """
+    return SettingsCatalogue(config_dir, environment).topics(actor)
+
+
+def _settings(topics: list[SettingsTopic]) -> dict[str, tuple[TopicId, Setting]]:
+    """Index the settings by their key, refusing a key placed twice.
+
+    Args:
+        topics: The topics read.
+
+    Returns:
+        Each key with its topic and its setting.
+    """
+    found: dict[str, tuple[TopicId, Setting]] = {}
+    for topic in topics:
+        for setting in topic.settings:
+            assert setting.key not in found, f"{setting.key} is placed twice"
+            found[setting.key] = (topic.id, setting)
+    return found
+
+
+def _example_leaves(value: Any, prefix: str) -> list[str]:
+    """List the keys of an example file's values, a list being one value.
+
+    Args:
+        value: The value under ``prefix``.
+        prefix: Its dotted key.
+
+    Returns:
+        The dotted keys of the leaves; an empty object has none.
+    """
+    if not isinstance(value, dict):
+        return [prefix]
+    return [leaf for name, inner in value.items() for leaf in _example_leaves(inner, f"{prefix}.{name}")]
+
+
+def test_every_example_file_and_key_has_one_topic(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """Each file of ``config.example`` has a topic, and each key it holds is a setting of exactly one."""
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    for path in sorted(EXAMPLE_DIR.glob("*.json5")):
+        assert path.stem in FILE_TOPICS, f"{path.name} has no topic"
+        for name, value in json5.loads(path.read_text(encoding="utf-8")).items():
+            for key in _example_leaves(value, name):
+                assert key in found, f"{path.name}: {key} has no setting"
+                topic, setting = found[key]
+                assert (setting.file, topic) == (path.stem, FILE_TOPICS[path.stem])
+
+
+def test_every_key_of_the_model_has_a_home_file(config_dir: Path) -> None:
+    """A top-level key added to ``Config`` fails here until a file, and so a topic, holds it."""
+    assert set(HOME_FILES) == set(Config.model_fields)
+    assert set(HOME_FILES.values()) <= set(FILE_TOPICS)
+
+
+def test_the_parallelism_bound_is_in_service(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """``max_parallel``, commented out in the file, is served with its default in ``service``."""
+    topic, setting = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))[
+        "pipeline.tunnels.max_parallel"
+    ]
+
+    assert topic is TopicId.SERVICE
+    assert (setting.file, setting.type, setting.raw) == ("pipeline", SettingType.NUMBER, 2)
+
+
+def test_a_topic_carries_the_digest_of_each_of_its_files(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """``files`` names the same files as ``file_names``, each with the SHA-256 of its bytes."""
+    topics = _topics(config_dir, actor_with(Right.CONFIGURATION_VIEW))
+
+    assert [topic.id for topic in topics] == list(TopicId)
+    for topic in topics:
+        assert tuple(entry.name for entry in topic.files) == topic.file_names
+        for entry in topic.files:
+            content = (config_dir / f"{entry.name}.json5").read_bytes()
+            assert entry.digest == hashlib.sha256(content).hexdigest()
+
+
+def test_an_undeclared_file_answers_its_defaults_and_an_empty_digest(
+    config_dir: Path, actor_with: Callable[..., Actor]
+) -> None:
+    """A file the master does not list is served from the model, whatever lies on disk."""
+    master = config_dir / "config.json5"
+    master.write_text(master.read_text(encoding="utf-8").replace('"pipeline.json5",', ""), encoding="utf-8")
+    (config_dir / "pipeline.json5").write_text("{ pipeline: { tunnels: { max_parallel: 7 } } }", encoding="utf-8")
+
+    topics = _topics(config_dir, actor_with(Right.CONFIGURATION_VIEW))
+
+    service = next(topic for topic in topics if topic.id is TopicId.SERVICE)
+    assert {entry.name: entry.digest for entry in service.files}["pipeline"] == ""
+    assert _settings(topics)["pipeline.tunnels.max_parallel"][1].raw == 2
+
+
+def test_the_types_and_precisions_follow_the_model(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """Each kind of field is typed, a whole number written with a decimal keeps its precision."""
+    (config_dir / "tracker.json5").write_text(_TRACKER_ECONOMY, encoding="utf-8")
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    expected = {
+        "paths.staging_dir": SettingType.PATH,
+        "indexer.db_path": SettingType.PATH,
+        "disks": SettingType.STRUCTURE,
+        "custom_categories": SettingType.LIST,
+        "anime_rule.enabled": SettingType.BOOLEAN,
+        "anime_rule.applies_to": SettingType.TEXT,
+        "library.video.max_size_movie_gb": SettingType.NUMBER,
+        "acquire.cadence.tiers": SettingType.STRUCTURE,
+        "tracker.providers.v3x.club.economy.min_seed_time": SettingType.DURATION,
+        "tracker.providers.v3x.club.economy.hit_and_run_grace": SettingType.DURATION,
+        "tracker.providers.v3x.club.economy.alert_threshold": SettingType.NUMBER,
+        "schedules.jobs.grab.cron": SettingType.SCHEDULE,
+        "schedules.jobs.grab.enabled": SettingType.BOOLEAN,
+    }
+    assert {key: found[key][1].type for key in expected} == expected
+    assert found["tracker.providers.v3x.club.economy.min_seed_time"][1].raw == "72h"
+    assert found["tracker.providers.v3x.club.economy.target_ratio"][1].precision == 1
+    assert found["library.video.max_size_movie_gb"][1].precision == 1
+    assert found["thresholds.min_free_space_disk_gb"][1].precision is None
+    assert found["fuzzy_match.min_length_ratio"][1].precision is None
+
+
+def test_the_passes_are_every_job_with_the_environment_cadence(
+    config_dir: Path, actor_with: Callable[..., Actor]
+) -> None:
+    """The switch, then eleven cadences and their switches; an unset key follows the environment."""
+    (config_dir / "schedules.json5").write_text(
+        '{ schedules: { enabled: false, jobs: { grab: { cron: "5 1 * * *" } } } }', encoding="utf-8"
+    )
+    topics = _topics(config_dir, actor_with(Right.CONFIGURATION_VIEW), Environment.PROD)
+
+    passes = next(topic for topic in topics if topic.id is TopicId.SCHEDULES)
+    values = {setting.key: setting.raw for setting in passes.settings}
+    assert passes.file_names == ("schedules",)
+    assert len(passes.settings) == 23
+    assert values["schedules.jobs.grab.cron"] == "5 1 * * *"
+    assert values["schedules.jobs.grab.enabled"] is True
+    assert values["schedules.jobs.search.cron"] == "10 3,15 * * *"
+    assert values["schedules.jobs.seed-purge.enabled"] is False
+
+
+def test_trackers_view_alone_reads_the_tracker_settings_and_no_path(
+    config_dir: Path, actor_with: Callable[..., Actor]
+) -> None:
+    """The Trackers page's right answers the tracker file's settings only."""
+    topics = _topics(config_dir, actor_with(Right.TRACKERS_VIEW))
+
+    assert [(topic.id, topic.file_names) for topic in topics] == [(TopicId.ACQUISITION, ("tracker",))]
+    assert all(setting.key.startswith("tracker.") for setting in topics[0].settings)
+    assert not any(setting.type is SettingType.PATH for setting in topics[0].settings)
+
+
+def test_system_view_alone_reads_the_parallelism_bound(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """The Système page's right answers the one bound its levers draw."""
+    topics = _topics(config_dir, actor_with(Right.SYSTEM_VIEW))
+
+    assert [(topic.id, [setting.key for setting in topic.settings]) for topic in topics] == [
+        (TopicId.SERVICE, ["pipeline.tunnels.max_parallel"])
+    ]
+
+
+def test_two_narrow_rights_read_both_and_no_right_reads_nothing(
+    config_dir: Path, actor_with: Callable[..., Actor]
+) -> None:
+    """The narrow rights add up; an actor holding none of the three is refused."""
+    both = _topics(config_dir, actor_with(Right.TRACKERS_VIEW, Right.SYSTEM_VIEW))
+
+    assert [topic.id for topic in both] == [TopicId.ACQUISITION, TopicId.SERVICE]
+    with pytest.raises(AppForbidden):
+        _topics(config_dir, actor_with(Right.LIBRARY_READ))
