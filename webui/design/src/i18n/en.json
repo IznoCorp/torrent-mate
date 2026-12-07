@@ -2686,7 +2686,15 @@
       },
       "service_down": {
         "title": "Service unreachable",
-        "body": "{{service}} is no longer answering."
+        "body": "{{service}} is no longer answering.",
+        "log_errors": {
+          "title": "Errors in the log",
+          "body": "Errors found in the log: {{count}}. See System."
+        },
+        "log_unreadable": {
+          "title": "Unreadable log",
+          "body": "The health check could not read the log. See System."
+        }
       },
       "supervisor_down": {
         "title": "Supervisor stopped",

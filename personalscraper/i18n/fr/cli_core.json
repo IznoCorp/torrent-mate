@@ -86,10 +86,10 @@
   "health_check": {
     "lookback_help": "Fenêtre des erreurs récentes.",
     "max_run_help": "Âge d'un verrou tenu au-delà duquel il est jugé bloqué.",
-    "no_alert_help": "N'envoie pas l'alerte Telegram (vérification seule).",
+    "no_alert_help": "N'envoie ni l'alerte Telegram ni la notification push (vérification seule).",
     "ok": "health-check : OK",
     "anomalies": "health-check : ANOMALIES\n{{anomalies}}",
-    "help": "Vérifie la vivacité des démons, les erreurs récentes des journaux et un verrou bloqué ; alerte en cas d'anomalie.\n\nSort avec le code 0 quand tout va bien, 1 dès qu'une anomalie est trouvée (alerte Telegram envoyée sauf avec\n``--no-alert``). Prévu pour tourner sous PM2 avec une tâche cron horaire.\n\nArgs:\n    ctx: Contexte Typer portant la configuration chargée dans ``ctx.obj``.\n    lookback_minutes: Fenêtre d'analyse des erreurs récentes.\n    max_run_minutes: Âge du verrou au-delà duquel le pipeline est considéré bloqué.\n    no_alert: Supprime l'alerte Telegram (journalise et sort toujours avec un code non nul)."
+    "help": "Vérifie la vivacité des démons, les erreurs récentes des journaux et un verrou bloqué ; alerte en cas d'anomalie.\n\nSort avec le code 0 quand tout va bien, 1 dès qu'une anomalie est trouvée (alerte Telegram et notification push envoyées sauf avec\n``--no-alert``). Prévu pour tourner sous PM2 avec une tâche cron horaire.\n\nArgs:\n    ctx: Contexte Typer portant la configuration chargée dans ``ctx.obj``.\n    lookback_minutes: Fenêtre d'analyse des erreurs récentes.\n    max_run_minutes: Âge du verrou au-delà duquel le pipeline est considéré bloqué.\n    no_alert: Supprime l'alerte Telegram et la notification push (journalise et sort toujours avec un code non nul)."
   },
   "init_config": {
     "example_missing": "Répertoire modèle introuvable : {{example}}",
