@@ -2,25 +2,32 @@
 
 Coalescing (an ask joins a queued request equal in kind and options; a rescrape joins a queued or a
 running one of the same item), every legal and illegal state transition, the staleness of a running
-request at three heartbeats, and the lease's liveness and claimability.
+request at three heartbeats, and the lease's liveness and claimability. The ``maintenance`` and
+``job`` kinds: their lanes, what each carries, and what joins what.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
+    Lane,
     Lease,
+    MaintenanceJob,
     RequestState,
     RunKind,
     RunOptions,
     RunRequest,
     RunRequestStateError,
     RunTrigger,
+    ScheduledJob,
     Settlement,
     WaitReason,
 )
@@ -28,6 +35,23 @@ from personalscraper.core.identity import ItemId
 
 ASKER = AccountId("account-a")
 NOW = 1_000.0
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[AppStore]:
+    """A fresh ``app.db`` on ``tmp_path``.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The store.
+    """
+    app_store = AppStore(tmp_path / "app.db")
+    try:
+        yield app_store
+    finally:
+        app_store.close()
 
 
 def _ask(
@@ -400,3 +424,132 @@ class TestLease:
 def test_run_uid_is_a_plain_string_on_the_wire() -> None:
     """Run uid is a plain string on the wire."""
     assert RunUid("a" * 32) == "a" * 32
+
+
+def _ask_job(kind: RunKind, work: MaintenanceJob | ScheduledJob) -> RunRequest:
+    """A queued request of *kind*, asked by the schedule.
+
+    Args:
+        kind: ``maintenance`` or ``job``.
+        work: What it carries.
+
+    Returns:
+        The request.
+    """
+    return RunRequest.ask(kind, RunTrigger.SCHEDULE, work, ASKER, NOW)
+
+
+class TestKindsAndLanes:
+    """Where each new kind is admitted."""
+
+    def test_the_values_are_the_stored_codes(self) -> None:
+        """The codes the base and the events carry."""
+        assert (RunKind.MAINTENANCE.value, RunKind.JOB.value) == ("maintenance", "job")
+        assert (Lane.JOBS.value, RunTrigger.SCHEDULE.value) == ("jobs", "schedule")
+
+    def test_each_kind_has_its_lane(self) -> None:
+        """A maintenance write shares the pipeline's lane; a job has its own."""
+        assert RunKind.MAINTENANCE.lane is Lane.PIPELINE
+        assert RunKind.JOB.lane is Lane.JOBS
+        assert Lane.PIPELINE.kinds == (RunKind.PIPELINE, RunKind.RESCRAPE, RunKind.MAINTENANCE)
+        assert Lane.JOBS.kinds == (RunKind.JOB,)
+
+
+class TestWhatEachKindCarries:
+    """A maintenance request carries an action; a job carries a scheduled job or an action."""
+
+    @pytest.mark.parametrize(
+        ("kind", "work"),
+        [
+            (RunKind.MAINTENANCE, MaintenanceJob("library-clean", dry_run=False)),
+            (RunKind.JOB, MaintenanceJob("library-clean", dry_run=True)),
+            (RunKind.JOB, ScheduledJob("seed-sweep")),
+        ],
+    )
+    def test_the_work_round_trips_through_the_store(
+        self, store: AppStore, kind: RunKind, work: MaintenanceJob | ScheduledJob
+    ) -> None:
+        """What was asked is read back from the stored row."""
+        request = _ask_job(kind, work)
+        store.runs.insert(request)
+
+        read = store.runs.get(request.uid)
+
+        assert read is not None
+        assert (read.kind, read.trigger) == (kind, RunTrigger.SCHEDULE)
+        assert read.asked_job == work
+
+    @pytest.mark.parametrize(
+        ("kind", "options"),
+        [
+            (RunKind.MAINTENANCE, ScheduledJob("seed-sweep")),
+            (RunKind.MAINTENANCE, RunOptions()),
+            (RunKind.JOB, RunOptions()),
+            (RunKind.PIPELINE, MaintenanceJob("library-clean", dry_run=True)),
+        ],
+    )
+    def test_a_kind_refuses_what_it_does_not_carry(
+        self, kind: RunKind, options: RunOptions | MaintenanceJob | ScheduledJob
+    ) -> None:
+        """An ask with the wrong payload is a programming error."""
+        with pytest.raises(ValueError, match="cannot carry"):
+            RunRequest.ask(kind, RunTrigger.WEB, options, ASKER, NOW)
+
+    @pytest.mark.parametrize(
+        ("kind", "work"),
+        [(RunKind.MAINTENANCE, MaintenanceJob("library-clean", False)), (RunKind.JOB, ScheduledJob("seed-sweep"))],
+    )
+    def test_the_other_readers_refuse_the_new_kinds(self, kind: RunKind, work: MaintenanceJob | ScheduledJob) -> None:
+        """They carry neither run options, nor an acquisition job, nor a tunnel job."""
+        request = _ask_job(kind, work)
+        for reader in ("options", "job", "tunnel_job"):
+            with pytest.raises(RunRequestStateError):
+                getattr(request, reader)
+
+    def test_a_pipeline_request_carries_no_job(self) -> None:
+        """``asked_job`` reads the two new kinds only."""
+        request = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), ASKER, NOW)
+        with pytest.raises(RunRequestStateError):
+            _ = request.asked_job
+
+
+class TestJobCoalescing:
+    """An equal waiting ask joins; another action, mode or job does not."""
+
+    @pytest.mark.parametrize(
+        ("kind", "work"),
+        [
+            (RunKind.MAINTENANCE, MaintenanceJob("library-clean", dry_run=False)),
+            (RunKind.JOB, MaintenanceJob("library-clean", dry_run=True)),
+            (RunKind.JOB, ScheduledJob("seed-sweep")),
+        ],
+    )
+    def test_an_equal_waiting_ask_joins(self, kind: RunKind, work: MaintenanceJob | ScheduledJob) -> None:
+        """Same kind and same work, still queued."""
+        assert _ask_job(kind, work).joins(_ask_job(kind, work))
+
+    @pytest.mark.parametrize(
+        ("mine", "theirs"),
+        [
+            (MaintenanceJob("library-clean", True), MaintenanceJob("library-index", True)),
+            (MaintenanceJob("library-clean", True), MaintenanceJob("library-clean", False)),
+            (ScheduledJob("seed-sweep"), ScheduledJob("seed-purge")),
+            (ScheduledJob("seed-sweep"), MaintenanceJob("seed-sweep", True)),
+        ],
+    )
+    def test_another_action_mode_or_job_does_not_join(
+        self, mine: MaintenanceJob | ScheduledJob, theirs: MaintenanceJob | ScheduledJob
+    ) -> None:
+        """What differs in what was asked is its own request."""
+        assert not _ask_job(RunKind.JOB, mine).joins(_ask_job(RunKind.JOB, theirs))
+
+    def test_a_real_run_never_joins_the_job_of_the_same_action(self) -> None:
+        """The two kinds do not answer each other."""
+        work = MaintenanceJob("library-clean", dry_run=False)
+        assert not _ask_job(RunKind.MAINTENANCE, work).joins(_ask_job(RunKind.JOB, work))
+
+    def test_a_running_request_does_not_absorb_a_new_ask_job(self) -> None:
+        """As a pipeline run: what runs has already read what it works on."""
+        running = _ask_job(RunKind.JOB, ScheduledJob("seed-sweep"))
+        running.admit(4242, NOW + 1)
+        assert not _ask_job(RunKind.JOB, ScheduledJob("seed-sweep")).joins(running)

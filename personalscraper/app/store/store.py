@@ -4,9 +4,10 @@ One more SQLite file beside ``library`` and ``acquire`` (Q2/Q13: three stores by
 one file per environment by suffix). It holds the application layer's own state: the
 push subscriptions, and the accounts with their roles, Plex links and sessions — a push
 subscription belongs to an account, and goes with it — the first answers of the v1
-writes sent with an idempotency key, and the suggestions each account rejected. Each aggregate is reached through its
-own repository over the one connection and its lock; :meth:`AppStore.immediate` makes calls
-across them one transaction.
+writes sent with an idempotency key, and the suggestions each account rejected; and where
+each scheduled job stands, what the watch saw of each service and dependency, and what each
+process loaded when it started. Each aggregate is reached through its own repository over the
+one connection and its lock; :meth:`AppStore.immediate` makes calls across them one transaction.
 
 Concurrency model: the same as ``acquire/store.py``. WAL plus ``busy_timeout`` in the
 canonical PRAGMA set; the core ``db_lock`` is taken only briefly around open + migrate
@@ -36,7 +37,10 @@ from personalscraper.app.accounts.role_repository import RoleRepository
 from personalscraper.app.accounts.session_repository import SessionRepository
 from personalscraper.app.acquisition.rejection_repository import SuggestionRejectionRepository
 from personalscraper.app.idempotency.repository import IdempotencyRepository
+from personalscraper.app.store.boot_repository import BootRepository
+from personalscraper.app.store.component_repository import ComponentRepository
 from personalscraper.app.store.errors import AppMigrationError
+from personalscraper.app.store.schedule_repository import ScheduleRepository
 from personalscraper.app.store.setting_repository import SettingRepository
 from personalscraper.app.supervisor.lease_repository import LeaseRepository
 from personalscraper.app.supervisor.queue_repository import QueueRepository
@@ -82,6 +86,9 @@ class AppStore:
         self._idempotency: IdempotencyRepository | None = None
         self._suggestion_rejections: SuggestionRejectionRepository | None = None
         self._tunnels: TunnelRepository | None = None
+        self._schedules: ScheduleRepository | None = None
+        self._components: ComponentRepository | None = None
+        self._boots: BootRepository | None = None
         self._closed = False
         # ``db_lock`` serialises open + migrate across processes only; this one serialises
         # the threads of one process, so concurrent first accesses open a single connection.
@@ -327,6 +334,42 @@ class AppStore:
             self._tunnels = TunnelRepository(conn, lock=self._conn_lock)
         return self._tunnels
 
+    @property
+    def schedules(self) -> ScheduleRepository:
+        """Where each scheduled job stands (opens, and migrates, the store on first access).
+
+        Returns:
+            The schedule repository over this store's connection.
+        """
+        conn = self._ensure_open()
+        if self._schedules is None:
+            self._schedules = ScheduleRepository(conn, lock=self._conn_lock)
+        return self._schedules
+
+    @property
+    def components(self) -> ComponentRepository:
+        """What the watch saw of each component (opens, and migrates, the store on first access).
+
+        Returns:
+            The component repository over this store's connection.
+        """
+        conn = self._ensure_open()
+        if self._components is None:
+            self._components = ComponentRepository(conn, lock=self._conn_lock)
+        return self._components
+
+    @property
+    def boots(self) -> BootRepository:
+        """What each process loaded when it started (opens, and migrates, the store on first access).
+
+        Returns:
+            The boot repository over this store's connection.
+        """
+        conn = self._ensure_open()
+        if self._boots is None:
+            self._boots = BootRepository(conn, lock=self._conn_lock)
+        return self._boots
+
     def close(self) -> None:
         """Close the connection if it was opened; idempotent and fail-soft."""
         # Under the open lock: a first access still opening finishes first, and its
@@ -346,6 +389,9 @@ class AppStore:
             self._idempotency = None
             self._suggestion_rejections = None
             self._tunnels = None
+            self._schedules = None
+            self._components = None
+            self._boots = None
             if self._conn is None:
                 return
             try:

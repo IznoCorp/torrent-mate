@@ -31,9 +31,11 @@ from personalscraper.app.supervisor.model import (
     LEASE_TTL_S,
     STALE_AFTER_S,
     RequestState,
+    RunKind,
     RunOptions,
     RunRequest,
     RunTrigger,
+    ScheduledJob,
     Settlement,
     WaitReason,
 )
@@ -430,6 +432,20 @@ class TestAdmission:
 
         assert _state(store, first)[:2] == (RequestState.SETTLED, Settlement.SUCCESS)
         assert launcher.started == [first, second]
+
+    def test_the_jobs_lane_admits_nothing_yet(
+        self, store: AppStore, test_config: Config, launcher: FakeWorkerLauncher, clock: _Clock
+    ) -> None:
+        """A queued job is left as it is: no worker body runs it before the lane is built."""
+        request = RunRequest.ask(
+            RunKind.JOB, RunTrigger.SCHEDULE, ScheduledJob("seed-sweep"), _ADMIN.account_id, clock.now
+        )
+        store.runs.insert(request)
+
+        _supervisor(store, test_config, launcher, clock).tick_admission()
+
+        assert launcher.started == []
+        assert _state(store, request.uid) == (RequestState.QUEUED, None, None)
 
     def test_a_held_pipeline_lock_keeps_the_head_queued(
         self, store: AppStore, test_config: Config, launcher: FakeWorkerLauncher, clock: _Clock
