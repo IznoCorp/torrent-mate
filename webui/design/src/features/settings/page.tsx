@@ -35,12 +35,12 @@ import { Chip } from "../../ui/chip";
 import { type Setting, type SettingsTopic } from "../../features/settings/types";
 import { SETTINGS_STATE, changedFiles, fileName } from "./state";
 import { store, useStoreContent } from "../../lib/store-access";
-import { settingInWords } from "./format";
+import { settingInWords } from "../../lib/setting-words";
 import { useConfigurationStatus, useSecrets, useSettings } from "./queries";
 import { settingLabel } from "../../features/settings/labels";
 import { backAction, emptyNote, factsPanel, loadError, loadErrorAction, qualityHint, searchClear, searchField, searchInput, sectionHeading } from "../../ui/variants";
 import { SettingsBanners } from "./banners";
-import { flattenSettings, settingIdentifier } from "./catalog";
+import { flattenSettings, settingIdentifier, valueShown } from "./catalog";
 import { settingsRow } from "./variants";
 import { guidance } from "../../ui/variants/layout";
 import { Markup, emptyNoteMarkup } from "../../ui/markup";
@@ -61,11 +61,8 @@ function SettingRow({
   // French summary, which no control could edit and which had lost the fourth
   // element of a four-element list. It says the value the setting HOLDS now, in
   // the interface's own words. A pending edit still wins: what the operator has
-  // typed is what they must see.
-  const pending = SETTINGS_STATE.modifs.get(identity);
-  const said = pending === undefined
-    ? settingInWords(setting.type, setting.raw, setting.precision)
-    : String(pending);
+  // typed is what they must see, said the same way.
+  const said = settingInWords(setting.type, valueShown(setting, SETTINGS_STATE.modifs), setting.precision);
   // `withFile` is false when a group header already names the file: repeating it
   // there prints the file twice on one line and wraps the origin onto two.
   const origin = withFile

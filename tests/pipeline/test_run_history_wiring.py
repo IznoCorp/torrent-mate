@@ -22,6 +22,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
@@ -31,6 +33,8 @@ from personalscraper.pipeline import Pipeline, _PipelineInterrupted
 from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.pipeline_protocol import StepContext
 from personalscraper.pipeline_steps import VerifyStep
+from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.trailers.state import TrailerStepFailed
 from personalscraper.verify.verifier import VerifyResult
 
 # ---------------------------------------------------------------------------
@@ -474,6 +478,135 @@ class TestHistoryWriterFinalize:
             assert row["ended_at"] is not None
 
 
+class TestHistoryWriterCrashedRun:
+    """A run in which a step crashed is finalized ``'error'`` and names the first crash.
+
+    The step runner catches a step's exception, so the run's own ``except`` never
+    saw it and the history recorded ``'success'`` for a run the CLI exited 1 on.
+    """
+
+    @pytest.mark.parametrize(
+        ("crashing", "recorded"),
+        [("ingest", ("ingest",)), ("sort", ("ingest", "sort"))],
+    )
+    def test_critical_step_crash_finalizes_error(
+        self, tmp_path: Path, crashing: str, recorded: tuple[str, ...]
+    ) -> None:
+        """A crashed critical step ends the run there, ``'error'``, with its class."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+
+        _run_with_writer(pipeline, _step_registry(raise_on=crashing), PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["outcome"] == "error"
+        assert row["error"] == f"RuntimeError: boom in {crashing}"
+        steps = json.loads(row["steps_json"])
+        assert tuple(s["name"] for s in steps) == recorded
+        assert steps[-1]["status"] == "error"
+
+    def test_non_critical_step_crash_finalizes_error(self, tmp_path: Path) -> None:
+        """A crashed scrape lets the nine steps run and the run is still ``'error'``."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+
+        _run_with_writer(pipeline, _step_registry(raise_on="scrape"), PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["outcome"] == "error"
+        assert row["error"] == "RuntimeError: boom in scrape"
+        assert len(json.loads(row["steps_json"])) == 9
+
+    def test_first_crash_is_the_one_named(self, tmp_path: Path) -> None:
+        """Two crashed steps: ``error`` keeps the first one's class and message."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+        registry = _step_registry(raise_on="scrape")
+        registry["enforce"] = _NoOpStep("enforce", raises=True)
+
+        _run_with_writer(pipeline, registry, PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["error"] == "RuntimeError: boom in scrape"
+
+    def test_crash_does_not_leak_into_the_next_run(self, tmp_path: Path) -> None:
+        """The same ``Pipeline`` instance records a clean run after a crashed one."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        writer = PipelineRunWriter(db_path)
+        pipeline = Pipeline(_stub_app())
+
+        _run_with_writer(pipeline, _step_registry(raise_on="scrape"), writer)
+        _run_with_writer(pipeline, _step_registry(), writer)
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["outcome"] == "success"
+        assert row["error"] is None
+
+    def test_credential_in_crash_message_is_not_persisted(self, tmp_path: Path) -> None:
+        """A key carried by a URL in the exception message is redacted in the row."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+
+        def _leaky(ctx: StepContext) -> StepReport:
+            raise RuntimeError("GET https://example.invalid/search?api_key=not-a-real-key failed")
+
+        registry = _step_registry()
+        registry["scrape"] = _leaky  # type: ignore[assignment]
+
+        _run_with_writer(pipeline, registry, PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["error"].startswith("RuntimeError: GET https://example.invalid/search?api_key=")
+        assert "not-a-real-key" not in row["error"]
+
+    def test_aborting_trailers_error_marks_its_step(self, tmp_path: Path) -> None:
+        """A trailers error that aborts the run is recorded ``'error'`` on its step."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+        registry = _step_registry()
+        registry["trailers"] = lambda ctx: StepReport(name="trailers", status="error", error_count=1)  # type: ignore[assignment]
+
+        with pytest.raises(TrailerStepFailed):
+            _run_with_writer(pipeline, registry, PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["outcome"] == "error"
+        assert row["error"].startswith("TrailerStepFailed: ")
+        steps = json.loads(row["steps_json"])
+        assert steps[-1]["name"] == "trailers"
+        assert steps[-1]["status"] == "error"
+
+    def test_items_in_error_without_a_crash_stay_success(self, tmp_path: Path) -> None:
+        """A step that ran to its end with items in error changes nothing."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+        registry = _step_registry()
+        registry["scrape"] = lambda ctx: StepReport(name="scrape", error_count=2)  # type: ignore[assignment]
+
+        _run_with_writer(pipeline, registry, PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["outcome"] == "success"
+        assert row["error"] is None
+        scrape = next(s for s in json.loads(row["steps_json"]) if s["name"] == "scrape")
+        assert scrape["status"] == "success"
+        assert scrape["error_count"] == 2
+
+
 class TestHistoryWriterEdgeCases:
     """Writer edge-cases: missing DB, writer construction failure."""
 
@@ -541,3 +674,94 @@ class TestHistoryWriterOutputTail:
             ).fetchone()[0]
             conn.close()
             assert tail == "captured tail line"
+
+
+class _ReportStep:
+    """PipelineStep stub returning the report it was given."""
+
+    def __init__(self, report: StepReport) -> None:
+        self.name = report.name
+        self._report = report
+
+    def __call__(self, ctx: StepContext) -> StepReport:
+        return self._report
+
+
+class TestHistoryWriterReasonCodes:
+    """Each step's entry stores ``reason_codes`` beside the ``reasons`` text."""
+
+    @staticmethod
+    def _entries(tmp: str, registry: dict) -> dict[str, dict]:
+        """Run *registry* into a fresh history and return its step entries by name."""
+        db_path = Path(tmp) / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+
+        _run_with_writer(pipeline, registry, PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        return {s["name"]: s for s in json.loads(row["steps_json"])}
+
+    def _ingest_entry(self, tmp: str, report: StepReport) -> dict:
+        """Return the stored entry of an ingest step that reported *report*."""
+        return self._entries(tmp, {**_step_registry(), "ingest": _ReportStep(report)})["ingest"]
+
+    def test_both_keys_are_stored_and_the_text_is_unchanged(self) -> None:
+        """The codes are an addition: ``reasons`` stays the warnings then the details."""
+        report = StepReport(
+            name="ingest",
+            warnings=["A: insufficient disk space"],
+            details=["B → copied"],
+            reasons=[
+                StepReason(StepReasonCode.INGEST_INSUFFICIENT_SPACE, {"name": "A"}),
+                StepReason(StepReasonCode.INGEST_COPIED, {"name": "B"}),
+            ],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self._ingest_entry(tmp, report)
+
+        assert entry["reasons"] == ["A: insufficient disk space", "B → copied"]
+        assert entry["reason_codes"] == [
+            {"code": "step.ingest.insufficient_space", "params": {"name": "A"}},
+            {"code": "step.ingest.copied", "params": {"name": "B"}},
+        ]
+
+    def test_a_step_with_no_reason_stores_none(self) -> None:
+        """No code, no key."""
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self._ingest_entry(tmp, StepReport(name="ingest", details=["B → copied"]))
+
+        assert "reason_codes" not in entry
+
+    def test_twenty_reasons_are_stored_whole(self) -> None:
+        """The cap itself fits: nothing is cut."""
+        reasons = [StepReason(StepReasonCode.INGEST_COPIED, {"name": str(i)}) for i in range(20)]
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self._ingest_entry(tmp, StepReport(name="ingest", reasons=reasons))
+
+        assert [r["params"]["name"] for r in entry["reason_codes"]] == [str(i) for i in range(20)]
+
+    def test_the_cut_is_said(self) -> None:
+        """25 reasons store 19 and ``step.more`` counting the six left out."""
+        reasons = [StepReason(StepReasonCode.INGEST_COPIED, {"name": str(i)}) for i in range(25)]
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self._ingest_entry(tmp, StepReport(name="ingest", reasons=reasons))
+
+        stored = entry["reason_codes"]
+        assert [r["params"]["name"] for r in stored[:-1]] == [str(i) for i in range(19)]
+        assert stored[-1] == {"code": "step.more", "params": {"count": 6}}
+
+    def test_a_crash_stores_its_class_and_not_its_message(self) -> None:
+        """A crashed step stores ``step.crashed {errorClass}``."""
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self._entries(tmp, _step_registry(raise_on="scrape"))["scrape"]
+
+        assert entry["reason_codes"] == [{"code": "step.crashed", "params": {"errorClass": "RuntimeError"}}]
+
+    def test_a_skipped_step_stores_its_reason(self) -> None:
+        """The dispatch with nothing verified says it was not run."""
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self._entries(tmp, _step_registry())["dispatch"]
+
+        assert entry["reason_codes"] == [{"code": "step.skipped", "params": {}}]
