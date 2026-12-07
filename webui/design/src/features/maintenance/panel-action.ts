@@ -68,6 +68,8 @@ function maintenancePanel(
     blocs: [
       {
         type: "faits",
+        // The chip closes the identity just above: the box keeps the panel's block gap from it.
+        spacedAbove: true,
         lignes: [
           {
             c: translate("panels.maintenance.whatItDoes"),

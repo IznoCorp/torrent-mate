@@ -102,3 +102,9 @@ export const noticesSection = cva("notices-block", {
  * and each draws its own heading, guidance and panel apart by `section()`'s.
  */
 export const sessionsSection = cva("flex flex-col gap-7");
+
+/**
+ * The numbered steps of the install by hand, over `guidance()`: a list draws its numbers OUTSIDE its
+ * items, in the left padding, and a paragraph's padding is narrower than a number.
+ */
+export const installSteps = cva("install-steps pl-9");
