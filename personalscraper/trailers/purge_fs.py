@@ -142,7 +142,9 @@ def _heal_index_gaps(config: Any, app_context: Any, gaps: list[_HealTarget]) -> 
     try:
         for target in gaps:
             try:
-                scan_and_stage_dir(conn, target.media_dir, target.disk_cfg, target.category_id, target.kind)
+                item_id = scan_and_stage_dir(conn, target.media_dir, target.disk_cfg, target.category_id, target.kind)
+                if item_id is None:
+                    continue
                 healed += 1
                 log.info("trailers_purge_index_healed", path=str(target.media_dir), category=target.category_id)
             except (sqlite3.Error, OSError) as exc:

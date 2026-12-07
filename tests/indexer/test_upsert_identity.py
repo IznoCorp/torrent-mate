@@ -297,15 +297,15 @@ def test_upsert_ambiguous_id_with_several_holders_in_the_folder_keeps_the_title_
 
 
 def test_upsert_without_ids_keeps_the_title_path(conn: sqlite3.Connection) -> None:
-    """A row without provider ids is matched by its title exactly as before."""
-    stored_id = item_repo.upsert(conn, _make_item("Foo (2020)", kind="movie", year=2020, category_id="movies"))
+    """A row without provider ids updates the row its title names, and never creates one."""
+    stored_id = item_repo.insert(conn, _make_item("Foo", kind="movie", year=2020, category_id="movies"))
 
     result_id = item_repo.upsert(conn, _make_item("Foo", kind="movie", year=2020, category_id="movies"))
-    other_id = item_repo.upsert(conn, _make_item("Bar", kind="movie", year=2020, category_id="movies"))
+    with pytest.raises(item_repo.MissingProviderIdError):
+        item_repo.upsert(conn, _make_item("Bar", kind="movie", year=2020, category_id="movies"))
 
     assert result_id == stored_id
-    assert other_id != stored_id
-    assert _count(conn, "movie") == 2
+    assert _count(conn, "movie") == 1
 
 
 def test_upsert_remakes_with_distinct_ids_stay_two_rows(conn: sqlite3.Connection) -> None:

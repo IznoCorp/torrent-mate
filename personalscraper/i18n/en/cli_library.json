@@ -181,6 +181,14 @@
     "dry_run_help": "Preview mode: count how many rows would be deleted without actually deleting them. No DB writes occur.",
     "older_than_days_help": "Delete ``index_outbox`` rows with status=done whose ``processed_at`` timestamp is older than this many days. Default: 30."
   },
+  "idless": {
+    "apply_help": "Write the ids read from the NFOs (default: dry-run preview).",
+    "command_help": "List the media holding no provider id (TVDB, TMDB or IMDB): the index rows, and\nthe media folders a full scan skips for it, each with its reason.\n\nDry-run by default. ``--apply`` writes into the rows the ids their NFO holds. No\nid is guessed from a title, no row is deleted, no file is touched.",
+    "config_help": "Path to config.json5 or config dir.",
+    "db_help": "Path to library.db (overrides config).",
+    "db_not_found": "Database not found: {{path}}",
+    "db_path_not_configured": "indexer.db_path is not configured"
+  },
   "indexer_diagnose": {
     "config_error": "Config error: {{error}}",
     "migration_failed": "migration failed: {{error}}",

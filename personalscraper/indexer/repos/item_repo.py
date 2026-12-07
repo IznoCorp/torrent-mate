@@ -71,6 +71,27 @@ def _canonical_title(title: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+class MissingProviderIdError(Exception):
+    """A ``media_item`` was about to be created holding no TVDB, TMDB or IMDB id."""
+
+
+def holds_provider_id(external_ids_json: str | None) -> bool:
+    """Return whether an ``external_ids_json`` value names at least one provider id.
+
+    Args:
+        external_ids_json: The column value; malformed or empty reads as no id.
+
+    Returns:
+        ``True`` when the TVDB, TMDB or IMDB series id is set and is not a placeholder.
+    """
+    try:
+        ids = json.loads(external_ids_json or "{}")
+        values = [str((ids.get(provider) or {}).get("series_id") or "") for provider in _EXTERNAL_ID_JSON_PATHS]
+    except (json.JSONDecodeError, AttributeError):
+        return False
+    return any(value.strip().lower() not in _PLACEHOLDER_PROVIDER_IDS for value in values)
+
+
 def _set_row_factory(conn: sqlite3.Connection) -> None:
     """Set ``conn.row_factory = sqlite3.Row`` before any SELECT.
 
@@ -823,6 +844,8 @@ def upsert(
             matched_by=matched_by,
         )
         return existing.id
+    if not holds_provider_id(row.external_ids_json):
+        raise MissingProviderIdError(canonical)
     cursor = conn.execute(
         """
         INSERT INTO media_item (

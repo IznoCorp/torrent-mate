@@ -181,6 +181,14 @@
     "dry_run_help": "Mode aperçu : compte les lignes qui seraient supprimées sans les supprimer. Aucune écriture en base.",
     "older_than_days_help": "Supprimer les lignes ``index_outbox`` de statut done dont l'horodatage ``processed_at`` est plus ancien que ce nombre de jours. Par défaut : 30."
   },
+  "idless": {
+    "apply_help": "Écrire les ids lus dans les NFO (par défaut : essai à blanc).",
+    "command_help": "Liste les médias sans id de fournisseur (TVDB, TMDB ou IMDB) : les lignes de\nl'index, et les dossiers média qu'un scan complet ignore pour cette raison,\nchacun avec son motif.\n\nEssai à blanc par défaut. ``--apply`` écrit dans les lignes les ids que porte\nleur NFO. Aucun id n'est deviné d'après un titre, aucune ligne n'est supprimée,\naucun fichier n'est touché.",
+    "config_help": "Chemin de config.json5 ou du dossier de configuration.",
+    "db_help": "Chemin de library.db (prioritaire sur la configuration).",
+    "db_not_found": "Base de données introuvable : {{path}}",
+    "db_path_not_configured": "indexer.db_path n'est pas configuré"
+  },
   "indexer_diagnose": {
     "config_error": "Erreur de configuration : {{error}}",
     "migration_failed": "échec de la migration : {{error}}",

@@ -23,6 +23,7 @@ from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.schema import ItemAttributeRow, MediaItemRow
 from tests._legacy_ids import legacy_external_ids_json
+from tests._provider_ids import fixture_ids
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
 
@@ -619,8 +620,9 @@ def test_upsert_does_not_take_over_a_folder_owner_of_another_work(
     it blindly overwrote that row with the incoming work. The title lookup decides.
     """
     owner = _owned_item(conn, "Dune", owner_kind, owner_year, "/m/films/Dune")
+    incoming = dataclasses.replace(_incoming("Dune (2021)", "movie", 2021), external_ids_json=fixture_ids("Dune"))
 
-    item_id = item_repo.upsert(conn, _incoming("Dune (2021)", "movie", 2021), existing_id=owner)
+    item_id = item_repo.upsert(conn, incoming, existing_id=owner)
 
     assert item_id != owner
     row = conn.execute("SELECT kind, year FROM media_item WHERE id = ?", (owner,)).fetchone()

@@ -33,6 +33,7 @@ from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_signal import listening_for_complete_filing
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
+from tests._provider_ids import seed_entry
 
 _FILM = "movie:tmdb:438631"
 _SHOW = "show:tvdb:403245"
@@ -184,7 +185,9 @@ def _on_disk(config: Config, disk: Path, category: str, name: str, files: dict[s
     assert db_path is not None
     index = MediaIndex(db_path, event_bus=EventBus())
     try:
-        index.add(IndexEntry(name=name, disk="disk1", category=category, path=str(folder), media_type=media_type))
+        seed_entry(
+            index, IndexEntry(name=name, disk="disk1", category=category, path=str(folder), media_type=media_type)
+        )
     finally:
         index.close()
     return folder
