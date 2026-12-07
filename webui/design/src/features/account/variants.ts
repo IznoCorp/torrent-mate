@@ -35,21 +35,28 @@ export const accountBody = cva("account-body", {
  * rest, being ended (muted while the server is asked), held (ended once the network is back),
  * or refused (said under it, the session still live).
  *
- * `session-row` is its identity and carries no style: a factory's anchor is the first token of
- * its base.
+ * `session-row` is its identity. « Mettre fin » is the row's control, as a switch is its
+ * neighbours': `actionButton` is full width, so this row gives it a width of its own — one that
+ * holds every label in both languages, so no row's button differs and none moves while an end is
+ * asked — and the text keeps the rest, its lines balanced: a date wrapping on a phone splits
+ * into two even lines rather than leaving its minutes alone on the second.
  */
-export const sessionRow = cva("session-row", {
-  variants: {
-    state: {
-      current: "",
-      rest: "",
-      ending: "opacity-60",
-      held: "opacity-70",
-      refused: "",
+export const sessionRow = cva(
+  "session-row [&>[data-part='profile/session-end']]:w-[120px] "
+    + "[&>[data-part='profile/session-end']]:shrink-0 [&>div:first-child>div]:text-balance",
+  {
+    variants: {
+      state: {
+        current: "",
+        rest: "",
+        ending: "opacity-60",
+        held: "opacity-70",
+        refused: "",
+      },
     },
+    defaultVariants: { state: "rest" },
   },
-  defaultVariants: { state: "rest" },
-});
+);
 
 /**
  * One notice, by whether the account has read it: an unread one leads with a bar in the accent

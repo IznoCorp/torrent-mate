@@ -23,6 +23,10 @@ R528-b — the surface's own named states:
    the button off and ONE write only after a second press;
 5. at 390 px the page does not scroll sideways with the section drawn.
 
+R528-c — « Mettre fin » is the row's control, not its body (row 223): at 390 and 1440 px, with one end
+being asked and another at rest, every button has the same width, under half the row, at the row's right
+edge and at least 44 px high; at 1440 px the last-seen date holds on one line.
+
 Red on `origin/develop`: Profil draws no sessions and no notices, and none of these states exists.
 """
 
@@ -30,7 +34,7 @@ import asyncio
 import json
 import pathlib
 
-from common import SETTLED, Journal, browser_channel, chrome_launch_args, open_page, read_at, settle
+from common import SETTLED, Journal, browser_channel, chrome_launch_args, open_desktop, open_page, read_at, settle
 
 from playwright.async_api import async_playwright
 
@@ -104,6 +108,18 @@ DIALOG = """() => {
     buttons: [...document.querySelectorAll('[data-part="dialog/button"]')].map((one) => one.textContent.trim()),
   };
 }"""
+
+# Each row's end button against its row, and how many lines the last-seen date takes.
+GEOMETRY = """() => [...document.querySelectorAll('[data-part="profile/session"]:not([data-current])')].map((row) => {
+  const button = row.querySelector('[data-part="profile/session-end"]').getBoundingClientRect();
+  const date = row.querySelector('.min-w-0 > div:last-child');
+  const box = row.getBoundingClientRect();
+  return {
+    width: Math.round(button.width), height: Math.round(button.height), rowWidth: Math.round(box.width),
+    gapRight: Math.round(box.right - button.right),
+    dateLines: Math.round(date.getBoundingClientRect().height / parseFloat(getComputedStyle(date).lineHeight)),
+  };
+})"""
 
 # The notices as the server answers them: the order the list draws is the order of these ids.
 LISTED = """async () => ({ ids: ((await (await fetch('/api/v1/notices')).json()).notices ?? []).map((one) => one.id) })"""
@@ -384,6 +400,26 @@ async def main():
         seen = await read_at(page, "profile-sessions", READ)
         journal.check("at 390 px the page does not scroll sideways", not seen["overflow"], f"overflow {seen['overflow']}")
         await context.close()
+
+        # ── R528-c: the end button's place in its row ──────────────────────
+        for width, opened in ((390, open_page), (1440, open_desktop)):
+            context, page = await opened(browser)
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            rows = await read_at(page, "profile-sessions-revoking", GEOMETRY, wait=2 * ANSWERED)
+            journal.check(
+                f"{width} px: every end button takes the same width, under half its row, at its right edge, 44 px high",
+                len(rows) == 2
+                and len({one["width"] for one in rows}) == 1
+                and all(one["width"] < one["rowWidth"] / 2 and one["gapRight"] == 0 and one["height"] >= 44 for one in rows),
+                f"{rows}",
+            )
+            if width == 1440:
+                journal.check(
+                    "1440 px: the last-seen date holds on one line",
+                    bool(rows) and all(one["dateLines"] == 1 for one in rows),
+                    f"{[one['dateLines'] for one in rows]}",
+                )
+            await context.close()
         await browser.close()
 
     journal.check("no JS error", not errors, str(errors[:3]))
