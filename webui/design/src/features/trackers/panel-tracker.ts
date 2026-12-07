@@ -16,7 +16,7 @@ import { read, sharedQueryClient } from "../../lib/query-client";
 import { registerProducer, type Action, type FactLine, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { written } from "../../lib/byte-size";
 import { settingInWords } from "../../lib/setting-words";
-import { dayOf } from "./format";
+import { dayOf, volumeOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { momentOf } from "../../lib/clock";
 import { trackersKey, type Setting, type Tracker } from "./queries";
@@ -35,9 +35,6 @@ const POLICY_FIELDS = [
 
 // The address of the settings catalogue — the one Réglages reads.
 const CATALOGUE_KEY = ["/api/v1/config/schema"];
-
-// A billion bytes: the « Go » the interface writes volumes in.
-const GIGABYTE = 1_000_000_000;
 
 /** Whether a read of the catalogue is being waited on for this panel. */
 let watching = false;
@@ -149,8 +146,8 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
     ...(tracker.figures === null ? [] : [{
       c: say("panel.volumes"),
       v: say("volumes", {
-        downloaded: written(tracker.figures.downloadedBytes / GIGABYTE, 1),
-        uploaded: written(tracker.figures.uploadedBytes / GIGABYTE, 1),
+        downloaded: volumeOf(tracker.figures.downloadedBytes),
+        uploaded: volumeOf(tracker.figures.uploadedBytes),
       }),
     }]),
   ];

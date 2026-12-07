@@ -279,7 +279,7 @@
         "stable": "stable",
         "down": "en baisse"
       },
-      "volumes": "Téléchargé {{downloaded}} Go · Envoyé {{uploaded}} Go",
+      "volumes": "Téléchargé {{downloaded}} · Envoyé {{uploaded}}",
       "empty": "Aucun tracker configuré.",
       "emptyBody": "Les trackers se déclarent dans la configuration ; chacun apparaîtra ici avec son ratio.",
       "minRatio": "Ratio plancher",
