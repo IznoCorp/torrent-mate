@@ -11,18 +11,18 @@ Per tracker it calls, with raw ``requests`` and the key from ``.env``:
 - the capabilities document, where the tracker has one (Torznab ``t=caps``);
 - one movie search and one TV search (the queries are arguments);
 - one call with a deliberately INVALID key, to record the auth failure's shape;
-- where the tracker publishes one, the account's statistics (``GET /api/me``), written to
-  ``account-stats.json`` through an ALLOW-LIST of figures (see below).
+- where the tracker publishes one, the account's statistics (``GET /api/me``; C411's
+  ``GET /api/user/profile``), written to ``account-stats.json`` through an ALLOW-LIST of figures (see below).
 
-**The account's own identifiers never reach a file.** ``/api/me`` answers with the operator's
+**The account's own identifiers never reach a file.** The endpoint answers with the operator's
 username, id, e-mail, invites and badges next to the figures a client needs. Only the key paths
 listed per tracker (``AccountStatsSpec.kept``) are written, each by its kind — a figure (number,
 boolean, null, numeric text) or a text; every other leaf becomes ``DROPPED``, the structure staying
 visible. A deny-list misses what nobody thought of; an allow-list cannot (as ``plex-signin-probe.py``).
 A key holding a dropped text is renamed ``DROPPED_KEY<n>``; a kept text holding one, as written or encoded,
 refuses the whole set, as a surviving key does.
-A tracker with no listed endpoint (digitalcore; C411 until the operator's O-1) has no
-``account_stats`` spec: it is asked nothing.
+A tracker with no listed endpoint (digitalcore) has no ``account_stats`` spec: it is asked nothing. The figures
+an ``account-stats.json`` keeps are the account's own: whether the file is committed is the operator's choice.
 
 **Every key and passkey is redacted** before anything is written: each secret of
 every tracker the code declares (``secret_envs``) is replaced wherever it appears,
@@ -156,8 +156,7 @@ class TrackerSpec:
         extension: The fixtures' file extension (``xml`` / ``json``).
         calls: Builds the capture's calls from the movie and TV queries.
         extra_secret_envs: Other ``.env`` secrets of the tracker, redacted too (a passkey).
-        account_stats: The account-statistics endpoint T-1 gave, or None (the seam: C411
-            gets one once the operator's O-1 answers; digitalcore has none).
+        account_stats: The account-statistics endpoint T-1 gave, or None (digitalcore has none).
     """
 
     base_url: str
@@ -184,6 +183,23 @@ def _torznab_calls(movie: str, tv: str) -> list[Call]:
         Call("caps", "/torznab/api", {"t": "caps"}),
         Call("search-movie", "/torznab/api", {"t": "movie", "q": movie}),
         Call("search-tv", "/torznab/api", {"t": "tvsearch", "q": tv}),
+    ]
+
+
+def _c411_calls(movie: str, tv: str) -> list[Call]:
+    """C411's Torznab, on ``/api``: caps, a movie search, a TV search.
+
+    Args:
+        movie: The movie query.
+        tv: The TV query.
+
+    Returns:
+        The calls.
+    """
+    return [
+        Call("caps", "/api", {"t": "caps"}),
+        Call("search-movie", "/api", {"t": "movie", "q": movie}),
+        Call("search-tv", "/api", {"t": "tvsearch", "q": tv}),
     ]
 
 
@@ -262,8 +278,32 @@ _V3X_KEPT: Mapping[KeyPath, str] = {
     ("leeching",): FIGURE,
     ("hitAndRun",): FIGURE,
 }
+#: What of C411's ``/api/user/profile`` (``docs/reference/c411-api.md``) may be written: the volumes a client
+#: reads and the download state beside them. Identity, level, class, team and Zen stay out.
+_C411_KEPT: Mapping[KeyPath, str] = {
+    **{
+        ("transfer", direction, figure): FIGURE
+        for direction in ("uploaded", "downloaded")
+        for figure in ("actual", "credit", "total")
+    },
+    ("download", "allowed"): FIGURE,
+    ("download", "blockedReason"): TEXT,
+    ("freeleech", "active"): FIGURE,
+    ("freeleech", "sources"): TEXT,
+    ("silverLeech",): FIGURE,
+}
 
 TRACKERS: Mapping[str, TrackerSpec] = {
+    "c411": TrackerSpec(
+        "https://c411.org",
+        "C411_API_KEY",
+        "query",
+        "apikey",
+        "xml",
+        _c411_calls,
+        extra_secret_envs=("C411_PASSKEY",),
+        account_stats=AccountStatsSpec("/api/user/profile", "Authorization", "Bearer ", _C411_KEPT),
+    ),
     "draupnirr": TrackerSpec(
         "https://draupnirr.xyz",
         "DRAUPNIRR_API_KEY",
@@ -651,7 +691,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("tracker", choices=sorted(TRACKERS))
     parser.add_argument("--movie", default="Inception", help="the movie search's query")
     parser.add_argument("--tv", default="The Office", help="the TV search's query")
-    parser.add_argument("--no-account-stats", action="store_true", help="skip the account statistics call (/api/me)")
+    parser.add_argument("--no-account-stats", action="store_true", help="skip the account statistics call")
     parser.add_argument("--timeout", type=float, default=_TIMEOUT[1], help="seconds to wait for each answer")
     parser.add_argument("--out", type=Path, default=None, help="fixtures directory (default: _samples/<tracker>)")
     args = parser.parse_args(argv)
