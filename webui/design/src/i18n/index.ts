@@ -14,6 +14,16 @@ import { initReactI18next } from "react-i18next";
 import en from "./en.json";
 import fr from "./fr.json";
 
+// A WORD'S VARIABLES ARE NOT TYPED HERE: the resources are not declared to
+// i18next's types, so its strict interpolation check (on by default since 27)
+// reads no variable and only refuses a `t` passed to a helper typed on a string
+// key.
+declare module "i18next" {
+  interface CustomTypeOptions {
+    strictInterpolationChecks: false;
+  }
+}
+
 /** A language the interface speaks — the contract's `Language`. */
 export type Language = "fr" | "en";
 
