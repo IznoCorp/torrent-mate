@@ -46,7 +46,8 @@ def boot_digests(config_dir: Path, env_path: Path) -> dict[str, str]:
         ConfigLoadError: The master file is missing.
         ConfigValidationError: The master file is not valid JSON5.
     """
-    digests = {name: _sha256(path) for name, path in declared_files(config_dir).items()}
+    # A declared file that is gone has no digest: it differs from the one loaded, a restart is owed.
+    digests = {name: _sha256(path) for name, path in declared_files(config_dir).items() if path.is_file()}
     if env_path.is_file():
         digests[ENV_FILE_NAME] = _sha256(env_path)
     return digests

@@ -6,12 +6,16 @@ import hashlib
 from collections.abc import Callable
 from pathlib import Path
 
+import json5
 import pytest
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.configuration.catalogue import SettingsCatalogue
 from personalscraper.app.configuration.files import ConfigurationFiles, FileEntry
 from personalscraper.app.errors import AppForbidden
+from personalscraper.conf.environment import Environment
+from personalscraper.conf.loader import ConfigConflictError, ConfigLoadError, ConfigValidationError
 
 
 def _files(config_dir: Path, changed: frozenset[str] = frozenset()) -> ConfigurationFiles:
@@ -75,3 +79,85 @@ def test_the_files_ask_for_configuration_view(config_dir: Path, actor_with: Call
         _files(config_dir).listing(actor)
     with pytest.raises(AppForbidden):
         _files(config_dir).read(actor, "paths")
+
+
+def _as_a_directory(path: Path) -> None:
+    """Replace a file by a directory of its name.
+
+    Args:
+        path: The file.
+    """
+    path.unlink()
+    path.mkdir()
+
+
+@pytest.mark.parametrize(
+    ("damage", "error"),
+    [
+        pytest.param(lambda path: path.unlink(), ConfigLoadError, id="missing"),
+        pytest.param(_as_a_directory, ConfigLoadError, id="a directory"),
+        pytest.param(lambda path: path.write_text("{ tracker: "), ConfigValidationError, id="broken"),
+        pytest.param(lambda path: path.write_text("{ web: {} }"), ConfigConflictError, id="a key held twice"),
+    ],
+)
+def test_a_directory_the_loader_refuses_is_refused_by_every_read(
+    config_dir: Path,
+    actor_with: Callable[..., Actor],
+    damage: Callable[[Path], object],
+    error: type[Exception],
+) -> None:
+    """A declared overlay is not optional: no read answers defaults in its place."""
+    damage(config_dir / "tracker.json5")
+    actor = actor_with(Right.CONFIGURATION_VIEW)
+
+    with pytest.raises(error):
+        SettingsCatalogue(config_dir, Environment.DEV).topics(actor)
+    with pytest.raises(error):
+        _files(config_dir).listing(actor)
+    with pytest.raises(error):
+        _files(config_dir).read(actor, "paths")
+
+
+def test_the_digest_is_of_the_bytes_the_values_came_from(
+    config_dir: Path, actor_with: Callable[..., Actor], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write landing right after the parse changes neither the values nor their digest."""
+    path = config_dir / "web.json5"
+    path.write_text("{ web: { port: 1111 } }", encoding="utf-8")
+    first = path.read_bytes()
+
+    def rewriting(parse: Callable[..., object]) -> Callable[..., object]:
+        """Wrap a JSON5 parser so the file is rewritten as soon as it was parsed.
+
+        Args:
+            parse: The parser.
+
+        Returns:
+            The wrapper.
+        """
+
+        def parsed(*args: object, **kwargs: object) -> object:
+            """Parse, then write over ``web.json5`` when it was the one parsed.
+
+            Args:
+                *args: The parser's arguments.
+                **kwargs: The parser's keyword arguments.
+
+            Returns:
+                What the parser answered.
+            """
+            answer = parse(*args, **kwargs)
+            if isinstance(answer, dict) and "web" in answer:
+                path.write_text("{ web: { port: 2222 } }", encoding="utf-8")
+            return answer
+
+        return parsed
+
+    monkeypatch.setattr(json5, "load", rewriting(json5.load))
+    monkeypatch.setattr(json5, "loads", rewriting(json5.loads))
+
+    content = _files(config_dir).read(actor_with(Right.CONFIGURATION_VIEW), "web")
+
+    assert content is not None
+    assert content.values == {"web": {"port": 1111}}
+    assert content.digest == hashlib.sha256(first).hexdigest()

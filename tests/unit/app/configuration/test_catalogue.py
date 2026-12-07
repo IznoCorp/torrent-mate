@@ -218,3 +218,30 @@ def test_two_narrow_rights_read_both_and_no_right_reads_nothing(
     assert [topic.id for topic in both] == [TopicId.ACQUISITION, TopicId.SERVICE]
     with pytest.raises(AppForbidden):
         _topics(config_dir, actor_with(Right.LIBRARY_READ))
+
+
+def test_a_key_only_local_holds_is_answered_with_its_value(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """``local.json5`` alone holds ``web``: its values apply, under its name and digest."""
+    (config_dir / "web.json5").write_text("{}", encoding="utf-8")
+    (config_dir / "local.json5").write_text("{ web: { port: 9999, cookie_secure: false } }", encoding="utf-8")
+
+    topics = _topics(config_dir, actor_with(Right.CONFIGURATION_VIEW))
+
+    found = _settings(topics)
+    assert [(found[key][1].file, found[key][1].raw) for key in ("web.port", "web.cookie_secure")] == [
+        ("local", 9999),
+        ("local", False),
+    ]
+    service = next(topic for topic in topics if topic.id is TopicId.SERVICE)
+    digest = hashlib.sha256((config_dir / "local.json5").read_bytes()).hexdigest()
+    assert {entry.name: entry.digest for entry in service.files}["local"] == digest
+
+
+def test_a_key_local_overrides_is_answered_as_it_applies(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """The bound the processes run with is ``local.json5``'s, whatever its home file says."""
+    (config_dir / "pipeline.json5").write_text("{ pipeline: { tunnels: { max_parallel: 3 } } }", encoding="utf-8")
+    (config_dir / "local.json5").write_text("{ pipeline: { tunnels: { max_parallel: 5 } } }", encoding="utf-8")
+
+    setting = _settings(_topics(config_dir, actor_with(Right.SYSTEM_VIEW)))["pipeline.tunnels.max_parallel"][1]
+
+    assert (setting.file, setting.raw) == ("local", 5)

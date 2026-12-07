@@ -163,6 +163,7 @@ def test_only_the_process_started_before_the_change_owes_a_restart(
         pytest.param(lambda config_dir, env_path: env_path.unlink(), id="env file removed"),
         pytest.param(lambda config_dir, env_path: _touch(config_dir / "local.json5"), id="local added"),
         pytest.param(lambda config_dir, env_path: _touch(config_dir / "config.json5"), id="master"),
+        pytest.param(lambda config_dir, env_path: (config_dir / "web.json5").unlink(), id="overlay removed"),
     ],
 )
 def test_every_file_read_at_boot_counts(

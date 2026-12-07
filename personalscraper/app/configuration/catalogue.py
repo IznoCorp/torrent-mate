@@ -21,11 +21,9 @@ from pydantic_core import PydanticUndefined, to_jsonable_python
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
-from personalscraper.app.config_service import _sha256
-from personalscraper.app.configuration.files import MASTER_NAME, declared_files
+from personalscraper.app.configuration.files import MASTER_NAME, load_files
 from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.conf.environment import Environment
-from personalscraper.conf.loader import load_json5_file
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobScheduleConfig, SchedulesConfig
 
@@ -122,10 +120,10 @@ class Setting:
     """One setting.
 
     Attributes:
-        file: The configuration file that owns it.
+        file: The configuration file its value comes from, ``local`` where it overrides.
         key: Its full dotted key.
         type: What its value is.
-        raw: The value as the file holds it, or the default where it holds none.
+        raw: The value as that file holds it, or the default where it holds none.
         precision: How many decimals a whole number is written with, when it has any.
     """
 
@@ -312,12 +310,12 @@ class SettingsCatalogue:
             The topics holding at least one readable setting, in the page's order.
 
         Raises:
-            ConfigLoadError: The master file is missing.
+            ConfigLoadError: A declared file is missing.
             ConfigValidationError: A file is not valid JSON5.
+            ConfigConflictError: Two overlays hold one top-level key.
         """
-        paths = declared_files(self._config_dir)
-        digests = {name: _sha256(path) for name, path in paths.items()}
-        settings = self._settings({name: load_json5_file(path) for name, path in paths.items()})
+        loaded = load_files(self._config_dir)
+        settings = self._settings({name: file.values for name, file in loaded.items()})
         if not actor.holds(Right.CONFIGURATION_VIEW):
             settings = [pair for pair in settings if self._readable(actor, pair[1].key)]
 
@@ -327,7 +325,8 @@ class SettingsCatalogue:
             if not held:
                 continue
             names = tuple(dict.fromkeys(setting.file for setting in held))
-            files = tuple(TopicFile(name=name, digest=digests.get(name, "")) for name in names)
+            # An undeclared file has no digest.
+            files = tuple(TopicFile(name=name, digest=loaded[name].digest if name in loaded else "") for name in names)
             topics.append(SettingsTopic(id=topic, file_names=names, files=files, settings=held))
         return topics
 
@@ -356,8 +355,8 @@ class SettingsCatalogue:
         Returns:
             The settings, each file's in the model's order.
         """
-        # ``local.json5`` owns no key: its overrides are the files read's ``shadowed_keys``.
-        owners = {key: name for name, content in contents.items() if name != "local" for key in content}
+        # A later file wins, as the loader merges them: ``local.json5`` owns every key it holds.
+        owners = {key: name for name, content in contents.items() for key in content}
         defaults = self._schedules_default()
         settings: list[tuple[TopicId, Setting]] = []
         for topic, names in _TOPIC_FILES.items():
