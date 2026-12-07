@@ -356,9 +356,9 @@ C411 has two numberings: **Torznab** ids (search results, capabilities) and **na
 ### Torznab ids
 
 `get_categories()` reads `GET /api?t=caps` and flattens the tree to `French label → id`. Several
-labels repeat under two parents (`Audio`, `Windows`, `Linux`, `Divers`, `VR`…); the last one read
-wins. Many sub-categories also share one id, so neither the id nor the label alone identifies a
-category: the pair (parent, label) does.
+labels repeat under two parents (`Audio`, `Windows`, `Linux`, `Divers`, `VR`…): such a sub-category
+is keyed `<parent> > <label>`, every other entry by its bare label. Many sub-categories also share
+one id, so neither the id nor the label alone identifies a category: the pair (parent, label) does.
 
 The guide's table of ids for the *arr apps (TorrentMaker gives the same):
 

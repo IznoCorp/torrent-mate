@@ -72,9 +72,9 @@ class TorrentSearchable(Protocol):
 class CategoryListable(Protocol):
     """Capability — enumerate the tracker's category catalog.
 
-    Returns ``{category_id: category_label}`` — the keys are the
-    tracker-side identifiers used in :class:`TrackerResult.category`,
-    the values are display labels.
+    Returns ``{category_label: category_id}`` — the keys are display
+    labels (ids repeat across a tracker's tree), the values the
+    tracker-side identifiers used in :class:`TrackerResult.category`.
     """
 
     def get_categories(self) -> dict[str, str]: ...

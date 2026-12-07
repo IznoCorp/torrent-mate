@@ -200,7 +200,7 @@ class TestC411Categories:
 
         Note: descriptions are unique only **within a parent**, not globally.
         E.g. "Applications" appears as both a top-level category (id=4000)
-        and a subcat under "GPS" (id=4060). On collision, last-write-wins.
+        and a subcat under "GPS" (id=4060), which is keyed with its parent.
         """
         client = _make_client()
         client._transport.get.return_value = _load_xml("caps.xml")  # type: ignore[attr-defined]
@@ -441,3 +441,26 @@ class TestC411AccountStats:
             _account_client(failure).account_stats()
 
         assert not isinstance(exc_info.value, TrackerAuthError)
+
+
+def test_get_categories_keeps_every_label_that_repeats_under_two_parents() -> None:
+    """Nothing of the captured tree is lost: a repeated sub-category label carries its parent's."""
+    client = _make_client()
+    caps = _load_xml("caps.xml")
+    client._transport.get.return_value = caps  # type: ignore[attr-defined]
+    tree = cast("dict[str, Any]", caps)["caps"]["categories"]["category"]
+    entries = len(tree) + sum(len(category["subcat"]) for category in tree)
+
+    cats = client.get_categories()
+
+    assert len(cats) == entries
+    # Two sub-categories under two parents, two ids.
+    assert cats["Applications > Linux"] == "4030"
+    assert cats["Jeux Vidéo > Linux"] == "4050"
+    # A top-level category keeps its bare label; the sub-category repeating it is qualified.
+    assert cats["Audio"] == "3000"
+    assert cats["Ebook > Audio"] == "3030"
+    assert cats["Applications"] == "4000"
+    assert cats["GPS > Applications"] == "4060"
+    # A label of one parent only stays bare.
+    assert cats["Film"] == "2030"
