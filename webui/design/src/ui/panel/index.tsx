@@ -95,7 +95,7 @@ function PanelActionButton({ action }: { action: Action | null | undefined }) {
     >
       {action.icone ? <Icon paths={action.icone} /> : null}
       {action.text}
-      {action.mention ? <span className={comingSoon()}>{action.mention}</span> : null}
+      {action.mention ? <span className={comingSoon({ beside: action.mentionBeside })}>{action.mention}</span> : null}
     </button>
   );
 }

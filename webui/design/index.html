@@ -179,17 +179,21 @@
              alone has no intrinsic width, and a centred flex box resolves it
              to the room left in Chromium and to nothing in WebKit: the menu
              was invisible on an iPhone (B-579). -->
-        <svg
-          class="w-[20px] h-[20px]"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          aria-hidden="true"
-        >
-          <path d="M4 6h16M4 12h16M4 18h16" />
-        </svg>
+        <!-- ITS OWN BOX, for the count: the badge's corner is the icon's, as in the tab bar, never
+             the corner of the 44 px button around it. -->
+        <span class="relative inline-flex" data-part="shell/menu-icon">
+          <svg
+            class="w-[20px] h-[20px]"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </span>
       </button>
       <!-- ON A DESKTOP THE PINNED MENU CARRIES THE BRAND (DECIDED 2); the header draws it again
            only when the menu is folded to its icons. -->

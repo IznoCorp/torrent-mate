@@ -37,6 +37,8 @@ export type Action = {
   ton?: string;
   desactive?: boolean;
   mention?: string;
+  /** The mention follows the label, centred with it, instead of standing at the button's far end. */
+  mentionBeside?: boolean;
   infobulle?: string;
 };
 
