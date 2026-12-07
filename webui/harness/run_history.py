@@ -137,6 +137,20 @@ OUTCOME_WORDS = json.loads(
     (pathlib.Path(__file__).resolve().parent.parent / "design" / "src" / "i18n" / "fr.json")
     .read_text(encoding="utf-8"))["screens"]["run"]["outcome"]
 
+# The words of the reasons drawn over more than one line, a file name or a path left out.
+WORDS_CUT = """()=>[...document.querySelectorAll('[data-part="run/reason"]')].flatMap((line) => {
+  const node = line.firstChild;
+  return [...node.textContent.matchAll(/\\S+/g)]
+    .filter(([word]) => word.length <= 24 && !/[./_]./.test(word))
+    .filter(({0: word, index}) => {
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + word.length);
+      return new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size > 1;
+    })
+    .map(([word]) => word);
+})"""
+
 ROW_TEXT = """(runUid)=>{
   const row = document.querySelector(`[data-run="${runUid}"]`);
   return row ? (row.textContent || '').replace(/\\s+/g, ' ').trim() : null;
@@ -378,6 +392,11 @@ async def main():
         journal.check("the reasons are drawn as lines, as many as recorded, in words with their facts",
                       any(step["reasons"] for step in (run or {}).get("steps", [])) and not missing,
                       "; ".join(missing[:4]))
+        # 7b — A REASON BREAKS BETWEEN WORDS. At phone width a file name or a path may break
+        # inside; a word of the sentence never does (« copi / é »).
+        cut = await page.evaluate(WORDS_CUT)
+        journal.check("no word of a reason's sentence is broken across two lines",
+                      any(step["reasons"] for step in (run or {}).get("steps", [])) and not cut, f"{cut[:6]}")
 
         # 8 — A RUN STILL GOING DOES NOT ANSWER FOR ITS FUTURE.
         await drive(journal, page, RUNNING)

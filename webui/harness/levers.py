@@ -429,6 +429,8 @@ VALUES = """()=>Object.fromEntries([...document.querySelectorAll('#view [data-pa
   .map((row) => [row.querySelector('[data-part="flux/name"]')?.textContent.trim(),
                  row.querySelector('[data-part="flux/value"]')?.textContent.replace(/\\s+/g, ' ').trim()])
   .filter(([name]) => name))"""
+# The index figures counted in the masculine.
+MASCULINE_FIGURES = ("soft_deleted", "unidentified")
 # The fields a seed carried words in, none of which a fact has.
 WORD_FIELDS = ("label", "value", "secondaryLine", "tone")
 SYSTEM_WORDS = json.loads((DESIGN / "i18n" / "fr.json").read_text(encoding="utf-8"))["screens"]["system"]
@@ -455,7 +457,12 @@ async def hold_state_words(browser, journal):
                 journal.check(f"{name} · {row['id']}: a row with no code is a quantity",
                               row.get("count") is not None, f"{row}")
                 continue
-            coded.append((label, "inactive" if row.get("enabled") is False else row["state"]))
+            # RE-AIMED (torrent-mate#1086 review): « aucun fichier », « aucun titre » — the two
+            # masculine figures say « none » with its masculine word.
+            state = row["state"]
+            if name == "index-health" and row["id"] in MASCULINE_FIGURES and state == "none":
+                state = "none_masculine"
+            coded.append((label, "inactive" if row.get("enabled") is False else state))
     journal.check("the seeds carry codes at all", len(coded) >= 20, f"{len(coded)} coded row(s)")
     context, page = await open_page(browser)
     drawn = await read_at(page, "system", VALUES)

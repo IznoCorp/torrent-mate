@@ -13,7 +13,7 @@
 // IT KNOWS NO DOMAIN (invariant 10): a row is a label, a value and a tone word.
 import type { ReactElement } from "react";
 import { Chip } from "./chip";
-import { unbroken } from "../lib/unbroken";
+import { hoursUnbroken, unbroken } from "../lib/unbroken";
 import {
   factDetail,
   factKey,
@@ -102,7 +102,7 @@ export function FactRows({ rows }: { rows: FactRow[] }): ReactElement {
             data-blocked={blocked ? "" : undefined}
           >
             <Body className={factRowBody({ withTarget })} data-part="flux/row-body" {...attributes}>
-              <span className={factName({ empty })} data-part="flux/name">{unbroken(row.label)}</span>
+              <span className={factName({ empty })} data-part="flux/name">{hoursUnbroken(row.label)}</span>
               <span className={factValue({ blocked })} data-part="flux/value">
                 {row.tone ? <Chip tone={CHIP_TONE[row.tone]} label={value} /> : value}
               </span>
