@@ -17,6 +17,7 @@ from personalscraper.api.tracker._base import TrackerAccountStats
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.api.tracker._registry import TrackerRegistry
 from personalscraper.api.tracker.c411 import C411Client
+from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.trackers.stats_poll import OBSERVATION_RETENTION_SECONDS, AccountStatsPoll, StatsPollReport
 from personalscraper.conf.models._ranking import RankingConfig
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -391,4 +392,55 @@ def test_two_passes_of_a_refused_c411_profile(store: ConcreteAcquireStore, statu
     row = store.tracker_health.get("c411")
     assert row is not None
     assert (row.disabled_reason is not None) is switched_off
+    assert report.failed == 1
+
+
+def _c411_scope_less(caps: Any) -> C411Client:
+    """Build a real C411 client whose key lacks the profile scope.
+
+    Args:
+        caps: What the transport answers to ``t=caps``, or the exception it raises.
+
+    Returns:
+        The client.
+    """
+    transport = MagicMock()
+    transport.get_json_with_header_key.side_effect = ApiError(provider="c411", http_status=403, message="refused")
+    if isinstance(caps, Exception):
+        transport.get.side_effect = caps
+    else:
+        transport.get.return_value = caps
+    return C411Client(transport)
+
+
+def test_a_scope_less_pass_clears_an_earlier_refused_search(store: ConcreteAcquireStore) -> None:
+    """The pass asks ``t=caps`` for a key without the scope: its answer ends the run of refusals."""
+    TrackerHealth(store.tracker_health, lambda: _NOW, event_bus=EventBus()).record_failure("c411", "auth")
+
+    report, _ = _poll({"c411": _c411_scope_less({"caps": {}})}, store, now=_NOW + 3600)
+    TrackerHealth(store.tracker_health, lambda: _NOW + 4200, event_bus=EventBus()).record_failure("c411", "auth")
+
+    row = store.tracker_health.get("c411")
+    assert row is not None
+    assert row.disabled_reason is None
+    assert report == StatsPollReport(observed=0, unknown=0, failed=1)
+    assert store.tracker_observations.latest("c411") is None
+
+
+@pytest.mark.parametrize(
+    ("caps", "kind"),
+    [
+        (ApiError(provider="c411", http_status=401, message="bad key"), "auth"),
+        (ApiError(provider="c411", http_status=502, message="boom"), "timeout"),
+        (ValueError("not XML"), "api"),
+    ],
+    ids=["refused", "down", "unreadable"],
+)
+def test_a_scope_less_pass_records_what_caps_answered(store: ConcreteAcquireStore, caps: Exception, kind: str) -> None:
+    """The health record is that of the ``t=caps`` call, a refusal there counting as one."""
+    report, _ = _poll({"c411": _c411_scope_less(caps)}, store)
+
+    row = store.tracker_health.get("c411")
+    assert row is not None
+    assert row.failure_kind == kind
     assert report.failed == 1
