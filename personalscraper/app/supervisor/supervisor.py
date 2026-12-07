@@ -948,6 +948,9 @@ class Supervisor:
             if lane is Lane.TUNNEL and not self._config.pipeline.tunnels.enabled:
                 # Tunnels off (production's default): the lane admits nothing; nothing asks one either.
                 continue
+            if lane is Lane.JOBS:
+                # No worker body runs a job yet, and nothing asks one.
+                continue
             self._admit_lane(lane, now)
 
     def _room(self, lane: Lane) -> int:
