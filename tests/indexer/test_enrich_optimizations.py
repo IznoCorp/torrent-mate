@@ -217,17 +217,19 @@ def test_enrich_caches_nfo_artwork_per_directory(conn: sqlite3.Connection, tmp_p
 
 
 @pytest.mark.parametrize(
-    ("outcome", "widths", "stamped"),
+    ("outcome", "mode", "widths", "stamped"),
     [
-        pytest.param([], [], True, id="nothing-extracted"),
-        pytest.param(RuntimeError("corrupt"), [], True, id="corrupt-file"),
-        pytest.param(OSError("disk gone"), [3840], False, id="disk-error-stays-pending"),
+        pytest.param([], 0o644, [], True, id="nothing-extracted"),
+        pytest.param(RuntimeError("corrupt"), 0o644, [], True, id="corrupt-file"),
+        pytest.param(OSError("disk gone"), 0o644, [3840], False, id="disk-error-stays-pending"),
+        pytest.param(RuntimeError("not opened"), 0o000, [3840], False, id="refused-read-stays-pending"),
     ],
 )
 def test_enrich_never_stamps_a_file_wearing_old_streams(
     conn: sqlite3.Connection,
     tmp_path: Path,
     outcome: list[MediaStreamRow] | Exception,
+    mode: int,
     widths: list[int],
     stamped: bool,
 ) -> None:
@@ -235,6 +237,7 @@ def test_enrich_never_stamps_a_file_wearing_old_streams(
     mount = tmp_path / "TestDisk"
     mount.mkdir()
     (mount / "Movie.mkv").write_bytes(b"X" * 200)
+    (mount / "Movie.mkv").chmod(mode)
     disk = _seed_disk(conn, str(mount))
     file_id = _seed_file(conn, disk_id=disk.id, rel_path=".", filename="Movie.mkv", size=200)
     conn.execute("UPDATE media_file SET enriched_at = NULL WHERE id = ?", (file_id,))

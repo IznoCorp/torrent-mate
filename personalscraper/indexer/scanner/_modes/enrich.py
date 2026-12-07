@@ -353,6 +353,13 @@ def _enrich_one_file(
             # do not re-attempt on every future enrich run.
             stream_rows = []
 
+        if not stream_rows:
+            from personalscraper.indexer import fingerprint as _fp  # noqa: PLC0415
+
+            # libmediainfo raises the same error for a corrupt file and for bytes the disk
+            # refused: reading the head and the tail tells them apart, by an OSError.
+            _fp.oshash(file_path)
+
         # The rows held so far may describe the file this one replaced: they go even
         # when nothing was extracted, so a stamped file never wears another's streams.
         conn.execute("DELETE FROM media_stream WHERE file_id = ?", (file_id,))

@@ -135,11 +135,12 @@ def test_the_batched_path_clears_them_too() -> None:
     ("size", "oshash", "stamp"),
     [
         pytest.param(1024, "aaaa", 5_000, id="same-content"),
+        pytest.param(1024, None, 5_000, id="no-hash-computed"),
         pytest.param(2048, "aaaa", None, id="another-size"),
         pytest.param(1024, "bbbb", None, id="another-hash"),
     ],
 )
-def test_a_live_row_whose_content_changed_awaits_enrichment(size: int, oshash: str, stamp: int | None) -> None:
+def test_a_live_row_whose_content_changed_awaits_enrichment(size: int, oshash: str | None, stamp: int | None) -> None:
     """A file replaced by one dated before the enrichment is due for another, whichever write saw it."""
     for buffer in (None, []):
         conn = _make_conn()
