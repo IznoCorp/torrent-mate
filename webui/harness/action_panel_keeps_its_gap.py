@@ -2,12 +2,14 @@
 
 The chip is an inline box closing the panel's identity, and the block that follows it carries a bottom
 margin only: nothing stood between the two, so « supprime » sat ON the box's border. The other blocks of
-these panels are `--spacing-7` apart, and so is this one. A setting's field carries no bottom margin
-either: it touched the box of values under it.
+these panels are `--spacing-7` apart, and so is this one. A panel's field brought no margin under it
+either, and a short one above: it touched the box of values, stood 4 px over a secret's actions and
+10 px under the chip.
 
 WHAT IS READ, on a command that deletes, on one that only reads, on a secret's panel and on a setting
-edited and not yet written — under the field of a setting, and under the chip of an edited one on a
-read-only instance, which draws no field — at 1440 out of the frame and at 390: `next.top - above.bottom` is the
+edited and not yet written — with a note and without one, under the field of a setting and of a secret,
+and under the chip of an edited one on a read-only instance, which draws no field — at 1440 out of the
+frame and at 390: `next.top - above.bottom` is the
 project's `--spacing-7` token as the document resolves it, never the margin of the block under test,
 which would read zero the day the class goes.
 """
@@ -23,6 +25,8 @@ PANELS = (
     ("settings-secrets", "secret", "TMDB_API_KEY", None, "chip", "rulenote"),
     ("settings-secrets", "setting", "paths:paths.staging_dir", "/Volumes/Staging", "chip", "rulenote"),
     ("settings-secrets", "setting", "scraper:scraper.language", None, "field", "panel"),
+    ("settings-secrets", "setting", "scraper:scraper.fallback_language", "en-GB", "chip", "field"),
+    ("settings-secrets", "secret", "TMDB_API_KEY", None, "secret/field", "sheet/actions"),
     ("settings-read-only", "setting", "scraper:scraper.language", "fr-CA", "chip", "panel"),
 )
 WIDTHS = {"desktop": None, "390": {"width": 390, "height": 844}}

@@ -46,8 +46,13 @@ export const settingsRow = cva(
   },
 );
 
-/** A field inside the panel. `list` stacks its rows instead of laying them out. */
-export const panelField = cva("field flex mt-5", {
+/**
+ * A field inside the panel. `list` stacks its rows instead of laying them out.
+ *
+ * It keeps the panel's block gap above and under itself: the chip above it and the actions under it
+ * bring none, or less.
+ */
+export const panelField = cva("field flex my-7", {
   variants: {
     // `items-*` and `gap-*` live in BOTH branches, never in the base: a
     // property a variant may change cannot sit where it would race it.
