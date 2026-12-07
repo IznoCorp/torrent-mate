@@ -70,12 +70,18 @@ def per_step_boundary(
     # Imported at call time so a patch of ``personalscraper.app.composition.build_app_context``
     # intercepts it (and so the CLI seam keeps no eager edge into the application layer).
     from personalscraper.app.composition import attach_tracker_health, build_app_context  # noqa: PLC0415
+    from personalscraper.app.notifications.wiring import attach_push_relay  # noqa: PLC0415 — likewise
 
     app_context = build_app_context(config, settings, build_torrent_client=build_torrent_client)
     # Every short-lived process passes here (the supervised acquisition worker, ``grab``, ``search``, ``seed``,
     # ``cross-seed``, the tunnel kernels): a refused download and the trackers' breakers on this bus are real
     # calls, and the tracker health hears of them (K5).
     attach_tracker_health(app_context.tracker_health, app_context.event_bus)
+    # What the step bus carries (a service's breaker opening) is pushed to the accounts that receive it (K5).
+    # A caller that attaches a relay of its own takes this one's place: a bus carries one.
+    push_relay = attach_push_relay(
+        config, settings, app_context.event_bus, torrent_client=getattr(app_context, "torrent_client", None)
+    )
     token = current_correlation_id.set(str(uuid4()))
     # Stream step events to the web UI live feed exactly like a full
     # ``personalscraper run`` (universal run journal, 2026-07-08). Opt-in:
@@ -89,6 +95,7 @@ def per_step_boundary(
     try:
         yield app_context
     finally:
+        push_relay.close()
         if redis_publisher is not None:
             try:
                 redis_publisher.close()

@@ -86,10 +86,10 @@
   "health_check": {
     "lookback_help": "Recent-error window.",
     "max_run_help": "Held-lock age considered stuck.",
-    "no_alert_help": "Do not send the Telegram alert (check only).",
+    "no_alert_help": "Do not send the Telegram alert nor the push (check only).",
     "ok": "health-check: OK",
     "anomalies": "health-check: ANOMALIES\n{{anomalies}}",
-    "help": "Check daemon liveness + recent log errors + stuck lock; alert on anomalies.\n\nExits 0 when healthy, 1 when any anomaly is found (Telegram alert sent unless\n``--no-alert``). Intended to run under PM2 on an hourly cron.\n\nArgs:\n    ctx: Typer context carrying the loaded config on ``ctx.obj``.\n    lookback_minutes: Recent-error scan window.\n    max_run_minutes: Held-lock age beyond which the pipeline is stuck.\n    no_alert: Suppress the Telegram alert (still logs + exits non-zero)."
+    "help": "Check daemon liveness + recent log errors + stuck lock; alert on anomalies.\n\nExits 0 when healthy, 1 when any anomaly is found (Telegram alert and push sent unless\n``--no-alert``). Intended to run under PM2 on an hourly cron.\n\nArgs:\n    ctx: Typer context carrying the loaded config on ``ctx.obj``.\n    lookback_minutes: Recent-error scan window.\n    max_run_minutes: Held-lock age beyond which the pipeline is stuck.\n    no_alert: Suppress the Telegram alert and the push (still logs + exits non-zero)."
   },
   "init_config": {
     "example_missing": "Example directory not found: {{example}}",

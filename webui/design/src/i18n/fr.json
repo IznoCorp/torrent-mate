@@ -2686,7 +2686,15 @@
       },
       "service_down": {
         "title": "Service injoignable",
-        "body": "{{service}} ne répond plus."
+        "body": "{{service}} ne répond plus.",
+        "log_errors": {
+          "title": "Erreurs dans le journal",
+          "body": "Erreurs relevées dans le journal : {{count}}. Voir Système."
+        },
+        "log_unreadable": {
+          "title": "Journal illisible",
+          "body": "La vérification de santé n'a pas pu lire le journal. Voir Système."
+        }
       },
       "supervisor_down": {
         "title": "Superviseur arrêté",

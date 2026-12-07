@@ -71,6 +71,7 @@ def library_index(
 
     from personalscraper import cli_helpers  # noqa: PLC0415
     from personalscraper.app.composition import build_app_context  # noqa: PLC0415
+    from personalscraper.app.notifications.wiring import AttachedRelay, attach_push_relay  # noqa: PLC0415
     from personalscraper.core.event_bus import current_correlation_id  # noqa: PLC0415
     from personalscraper.indexer.cli import library_index_command  # noqa: PLC0415
 
@@ -85,11 +86,14 @@ def library_index(
         settings = cli_helpers.get_settings()
         app_context = build_app_context(loaded_config, settings)
         event_bus = app_context.event_bus
+        # A disk's breaker opening during the scan is pushed to the accounts that receive it (K5).
+        push_relay = attach_push_relay(loaded_config, settings, event_bus)
     else:
         # init-config path: ``ctx.obj.config`` was never populated. Fresh
         # unobserved bus keeps the required-bus contract local to this
         # CLI entry point.
         event_bus = EventBus()
+        push_relay = AttachedRelay(None)
 
     # Record the scan as an observable pipeline_run row so the schedulers panel
     # shows the weekly « Enrichissement de l'index » cron's last run instead of
@@ -123,6 +127,7 @@ def library_index(
             if rc != 0:
                 raise typer.Exit(rc)
     finally:
+        push_relay.close()
         current_correlation_id.reset(token)
 
 
@@ -305,6 +310,7 @@ def library_scan(
 
     from personalscraper import cli_helpers  # noqa: PLC0415
     from personalscraper.app.composition import build_app_context  # noqa: PLC0415
+    from personalscraper.app.notifications.wiring import AttachedRelay, attach_push_relay  # noqa: PLC0415
     from personalscraper.core.event_bus import current_correlation_id  # noqa: PLC0415
     from personalscraper.indexer.cli import library_index_command  # noqa: PLC0415
 
@@ -319,11 +325,14 @@ def library_scan(
         settings = cli_helpers.get_settings()
         app_context = build_app_context(loaded_config, settings)
         event_bus = app_context.event_bus
+        # A disk's breaker opening during the scan is pushed to the accounts that receive it (K5).
+        push_relay = attach_push_relay(loaded_config, settings, event_bus)
     else:
         # init-config path: ``ctx.obj.config`` was never populated. Fresh
         # unobserved bus keeps the required-bus contract local to this
         # CLI entry point.
         event_bus = EventBus()
+        push_relay = AttachedRelay(None)
 
     # Bind a fresh ``run_id`` for the duration of the scan — every Event
     # constructed downstream captures it as ``correlation_id``.
@@ -337,6 +346,7 @@ def library_scan(
             event_bus=event_bus,
         )
     finally:
+        push_relay.close()
         current_correlation_id.reset(token)
     if rc != 0:
         raise typer.Exit(rc)
@@ -389,6 +399,7 @@ def library_backfill_ids(
 
     from personalscraper import cli_helpers  # noqa: PLC0415
     from personalscraper.app.composition import build_app_context  # noqa: PLC0415
+    from personalscraper.app.notifications.wiring import attach_push_relay  # noqa: PLC0415
     from personalscraper.conf.loader import load_config  # noqa: PLC0415
     from personalscraper.indexer import migrations as _migrations_pkg  # noqa: PLC0415
     from personalscraper.indexer.db import apply_migrations, open_db  # noqa: PLC0415
@@ -416,6 +427,8 @@ def library_backfill_ids(
     # Open DB in writer mode, apply migrations, then run the backfill pass.
     conn = open_db(db_path, event_bus=app_context.event_bus)
     apply_migrations(conn, Path(migrations_dir))
+    # A provider's breaker opening during the pass is pushed to the accounts that receive it (K5).
+    push_relay = attach_push_relay(cfg, settings, app_context.event_bus)
 
     try:
         stats = run_backfill_ids(
@@ -430,6 +443,7 @@ def library_backfill_ids(
         if not dry_run:
             conn.commit()
     finally:
+        push_relay.close()
         conn.close()
 
     # Use typer.echo (not console.print) — the JSON payload exceeds the default

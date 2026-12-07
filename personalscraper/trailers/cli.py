@@ -37,6 +37,7 @@ from rich.table import Table
 
 from personalscraper import cli_helpers
 from personalscraper.app.composition import build_app_context
+from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.core.event_bus import current_correlation_id
@@ -78,10 +79,13 @@ def _trailers_boundary(config: Any):  # type: ignore[no-untyped-def]
     """
     settings = cli_helpers.get_settings()
     app_context = build_app_context(config, settings)
+    # A provider's or YouTube's breaker opening during the command is pushed to the accounts that receive it (K5).
+    push_relay = attach_push_relay(config, settings, app_context.event_bus)
     token = current_correlation_id.set(str(uuid4()))
     try:
         yield app_context
     finally:
+        push_relay.close()
         current_correlation_id.reset(token)
 
 

@@ -44,6 +44,7 @@ from personalscraper.acquire.watcher import (
 from personalscraper.api.torrent._base import in_sandbox, scoped, scoped_hashes, triage_skip_reason
 from personalscraper.api.torrent._errors import TORRENT_LISTING_ERRORS
 from personalscraper.app.composition import attach_tracker_health, build_app_context
+from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.i18n import t
@@ -776,6 +777,9 @@ def watch(ctx: typer.Context) -> None:
         typer.echo(t("cli_core.watch.no_client"), err=True)
         raise typer.Exit(code=1)
 
+    # A service's breaker opening on the daemon's bus is pushed to the accounts that receive it (K5).
+    push_relay = attach_push_relay(config, settings, app_context.event_bus, torrent_client=torrent_client)
+
     svc = WatcherService(config.watch, scoped=config.torrent.active_scope() is not None)
     state = WatcherState()
 
@@ -849,6 +853,7 @@ def watch(ctx: typer.Context) -> None:
     finally:
         if tracked_run is not None:
             log.info("watcher_leaving_tracked_run", pid=tracked_run.pid)
+        push_relay.close()
         if redis_publisher is not None:
             redis_publisher.close()
         app_context.provider_registry.close()

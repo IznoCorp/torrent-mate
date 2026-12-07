@@ -2,7 +2,8 @@
 
 Designed to run under PM2 on a cron cadence. It checks the things the pipeline's
 own Telegram/healthcheck alerting does NOT cover — daemon liveness and recent
-log anomalies — and sends a single Telegram alert when something is wrong.
+log anomalies — and sends a single Telegram alert, and a single push to the
+``system.view`` accounts, when something is wrong.
 
 Checks (all fail-soft — a check that itself errors is reported, never crashes):
 
@@ -15,8 +16,11 @@ Checks (all fail-soft — a check that itself errors is reported, never crashes)
    (a crashed run that never released the lock).
 
 Exit code is 0 when healthy, 1 when any anomaly was found (so healthchecks.io /
-PM2 can surface it too). The Telegram alert is best-effort and never affects the
-exit code.
+PM2 can surface it too). The alert and the push are best-effort and never affect
+the exit code.
+
+The push says one thing a run: the services that do not answer, named together, else
+what was found in the log (``contract/openapi.json`` ``PushCode``).
 """
 
 from __future__ import annotations
@@ -25,17 +29,19 @@ import json
 import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import typer
 
 from personalscraper import cli_helpers
+from personalscraper.app.notifications.wiring import push_health_finding
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.i18n import t
 from personalscraper.logger import LOGS_DIR, get_logger
 
 if TYPE_CHECKING:
     from personalscraper.cli_state import AppCtx
+    from personalscraper.conf.models.config import Config
 
 log = get_logger("health_check")
 
@@ -49,6 +55,40 @@ _BENIGN_EVENTS = frozenset(
         "indexer.spotlight.flag_ignored_macfuse",  # macFUSE ghost inodes — operator directive: ignore
     }
 )
+
+
+#: The push codes of what a run found: a service that does not answer, or something in the log.
+_SERVICE_DOWN: Final = "system.service_down"
+_LOG_ERRORS: Final = "system.service_down.log_errors"
+_LOG_UNREADABLE: Final = "system.service_down.log_unreadable"
+
+
+class _Anomaly(str):
+    """An anomaly line carrying what its push says; a plain ``str`` everywhere else.
+
+    Attributes:
+        code: The push code.
+        params: Its parameters.
+    """
+
+    code: str
+    params: dict[str, str | float]
+
+    def __new__(cls, line: str, code: str, **params: str | float) -> _Anomaly:
+        """Build the line with its push.
+
+        Args:
+            line: The anomaly, as logged, printed and sent to Telegram.
+            code: The push code.
+            **params: The code's parameters.
+
+        Returns:
+            The line.
+        """
+        anomaly = super().__new__(cls, line)
+        anomaly.code = code
+        anomaly.params = params
+        return anomaly
 
 
 def _check_daemons() -> list[str]:
@@ -68,17 +108,19 @@ def _check_daemons() -> list[str]:
         )
         apps = {a.get("name"): a for a in json.loads(raw.stdout or "[]")}
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        return [f"pm2 jlist failed ({type(exc).__name__}: {exc}) — cannot verify daemons"]
+        line = f"pm2 jlist failed ({type(exc).__name__}: {exc}) — cannot verify daemons"
+        return [_Anomaly(line, _SERVICE_DOWN, service="PM2")]
 
     for name in _REQUIRED_DAEMONS:
         app_entry = apps.get(name)
         if app_entry is None:
-            anomalies.append(f"{name}: not registered in PM2")
+            anomalies.append(_Anomaly(f"{name}: not registered in PM2", _SERVICE_DOWN, service=name))
             continue
         status = app_entry.get("pm2_env", {}).get("status")
         pid = app_entry.get("pid")
         if status != "online" or not pid:
-            anomalies.append(f"{name}: status={status!r} pid={pid!r} (expected online with a live pid)")
+            line = f"{name}: status={status!r} pid={pid!r} (expected online with a live pid)"
+            anomalies.append(_Anomaly(line, _SERVICE_DOWN, service=name))
     return anomalies
 
 
@@ -100,7 +142,7 @@ def _check_recent_errors(lookback_minutes: int) -> list[str]:
         # Tail-ish: only the last slice matters; read all but keep it bounded.
         lines = log_path.read_text(errors="replace").splitlines()[-4000:]
     except OSError as exc:
-        return [f"cannot read {log_path.name} ({exc})"]
+        return [_Anomaly(f"cannot read {log_path.name} ({exc})", _LOG_UNREADABLE)]
 
     for line in lines:
         try:
@@ -122,7 +164,8 @@ def _check_recent_errors(lookback_minutes: int) -> list[str]:
         hits.append(f"{ts_raw[-19:]} {event}")
     if not hits:
         return []
-    summary = [f"{len(hits)} error log line(s) in the last {lookback_minutes}min:"]
+    heading = f"{len(hits)} error log line(s) in the last {lookback_minutes}min:"
+    summary: list[str] = [_Anomaly(heading, _LOG_ERRORS, count=len(hits))]
     summary.extend(f"  • {h}" for h in hits[-5:])
     return summary
 
@@ -149,7 +192,8 @@ def _check_stuck_lock(state: AppCtx, max_run_minutes: int) -> list[str]:
     except OSError:
         return []
     if age_min > max_run_minutes:
-        return [f"pipeline.lock held for {age_min:.0f}min (> {max_run_minutes}min) — a run may be stuck"]
+        line = f"pipeline.lock held for {age_min:.0f}min (> {max_run_minutes}min) — a run may be stuck"
+        return [_Anomaly(line, _SERVICE_DOWN, service="pipeline")]
     return []
 
 
@@ -176,6 +220,24 @@ def _send_alert(config_obj: object, anomalies: list[str]) -> None:
         log.warning("health_check_alert_failed", error=str(exc), exc_info=True)
 
 
+def _push(config: Config, anomalies: list[str]) -> None:
+    """Push what the run found, once: the services that do not answer, else the log's finding.
+
+    Args:
+        config: The loaded configuration.
+        anomalies: The run's anomaly lines.
+    """
+    found = [line for line in anomalies if isinstance(line, _Anomaly)]
+    if not found:
+        return
+    settings = cli_helpers.get_settings()
+    down = [str(line.params["service"]) for line in found if line.code == _SERVICE_DOWN]
+    if down:
+        push_health_finding(config, settings, _SERVICE_DOWN, {"service": ", ".join(down)})
+    else:
+        push_health_finding(config, settings, found[0].code, found[0].params)
+
+
 @command_with_telemetry("health-check", help=t("cli_core.health_check.help"))
 def health_check(
     ctx: typer.Context,
@@ -185,14 +247,14 @@ def health_check(
 ) -> None:
     """Check daemon liveness + recent log errors + stuck lock; alert on anomalies.
 
-    Exits 0 when healthy, 1 when any anomaly is found (Telegram alert sent unless
+    Exits 0 when healthy, 1 when any anomaly is found (Telegram alert and push sent unless
     ``--no-alert``). Intended to run under PM2 on an hourly cron.
 
     Args:
         ctx: Typer context carrying the loaded config on ``ctx.obj``.
         lookback_minutes: Recent-error scan window.
         max_run_minutes: Held-lock age beyond which the pipeline is stuck.
-        no_alert: Suppress the Telegram alert (still logs + exits non-zero).
+        no_alert: Suppress the Telegram alert and the push (still logs + exits non-zero).
     """
     state: AppCtx = ctx.obj
 
@@ -210,4 +272,6 @@ def health_check(
     typer.echo(t("cli_core.health_check.anomalies", anomalies="\n".join(anomalies)))
     if not no_alert:
         _send_alert(state.config, anomalies)
+        assert state.config is not None
+        _push(state.config, anomalies)
     raise typer.Exit(1)
