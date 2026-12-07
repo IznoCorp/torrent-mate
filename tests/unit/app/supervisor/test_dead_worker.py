@@ -34,6 +34,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.pipeline_history import PipelineRunWriter
+from tests.conftest import LoggedEvents
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
 
 _ADMIN = Actor.system(
@@ -229,6 +230,30 @@ class TestWhatIsLeftAlone:
 
         assert machine.lock.read_text() == str(_OTHER_PID)
 
+    def test_a_lock_naming_the_workers_pid_alive_again_stands(self, machine: _Machine) -> None:
+        """The dead worker's pid was reused: the lock names a live process, so it stays."""
+        uid, pid = machine.start_worker()
+        machine.open_row(uid, pid)
+        machine.hold_lock(pid)
+        machine.launcher.exit(uid, -15)
+
+        machine.supervisor.tick_admission()
+
+        assert machine.lock.read_text() == str(pid)
+
+    def test_another_runs_running_row_is_untouched_when_one_is_closed(self, machine: _Machine) -> None:
+        """Closing the dead worker's row leaves a run still working ``running``."""
+        uid, pid = machine.start_worker()
+        machine.open_row(uid, pid)
+        machine.open_row("another-run", _OTHER_PID)
+        machine.launcher.exit(uid, -15)
+        machine.alive.discard(pid)
+
+        machine.supervisor.tick_admission()
+
+        assert machine.row(uid)[0] == "killed"
+        assert machine.row("another-run") == ("running", None)
+
     def test_a_silent_worker_still_alive_keeps_its_row_and_lock(self, machine: _Machine) -> None:
         """A stale heartbeat settles the request, but a live worker still owns its run."""
         uid, pid = machine.start_worker()
@@ -264,6 +289,26 @@ class TestWhatIsLeftAlone:
 
 class TestCloseAbandoned:
     """The writer's closing of a row nobody will finalize."""
+
+    def test_a_failing_store_is_logged_and_does_not_stop_the_tick(
+        self, machine: _Machine, logged_events: LoggedEvents
+    ) -> None:
+        """A store that cannot be written: the failure is logged, the lock removed, the request settled."""
+        uid, pid = machine.start_worker()
+        machine.hold_lock(pid)
+        # Not a database: it fails at once, with no busy timeout to wait out.
+        machine.library.write_bytes(b"not a database " * 100)
+        machine.launcher.exit(uid, -15)
+        machine.alive.discard(pid)
+
+        with logged_events() as events:
+            machine.supervisor.tick_admission()
+
+        names = [event["event"] for event in events]
+        assert "pipeline_history.close_abandoned_failed" in names
+        assert "supervisor.settled" in names
+        assert machine.settlement(uid) == (RequestState.SETTLED, Settlement.KILLED)
+        assert not machine.lock.exists()
 
     def test_a_missing_store_is_not_created(self, tmp_path: Path) -> None:
         """No store, no row to close: nothing is written."""
