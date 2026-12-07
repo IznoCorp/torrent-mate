@@ -237,7 +237,7 @@
       "kept": "kept"
     },
     "copy_line": "{{verdict}}: {{folder}} (score {{score}})",
-    "file_line": "{{file}}: {{resolution}} {{codec}} {{audio}} {{marker}} {{format}}, {{size}} bytes; audio {{audio_languages}}; subtitles {{subtitle_languages}}; score {{score}}",
+    "file_line": "{{file}}: {{resolution}} {{codec}} {{audio}} {{marker}} {{format}}, {{size}} bytes, {{duration}}; audio {{audio_languages}}; subtitles {{subtitle_languages}}; score {{score}}",
     "why_deleted": "The copies to delete score lower than the one kept.",
     "kept_whole": "Kept whole: {{reason}}",
     "reason": {
@@ -247,6 +247,7 @@
       "folder_shared": "another medium holds files in one of the folders",
       "files_differ": "the videos on disk are not those the index holds",
       "episodes_differ": "the copies hold different episodes",
+      "durations_differ": "the copies' durations differ by more than 5 %",
       "several_videos": "a copy holds several videos of the same film or episode",
       "facts_missing": "a fact needed to score a copy is missing",
       "tie": "the best copies score the same",

@@ -33,6 +33,7 @@ _RANKING = Path(__file__).resolve().parents[2] / "config.example" / "ranking.jso
 #: Video facts as the scanner stores them: ``(codec id, width, height)``.
 _UHD = ("V_MPEGH/ISO/HEVC", 3840, 1600)
 _HD = ("V_MPEG4/ISO/AVC", 1920, 800)
+_HD_IN_A_WRAPPER = ("V_MS/VFW/FOURCC / H264", 1920, 800)
 _FRENCH_TRUEHD = (("A_TRUEHD", "fre"),)
 _FRENCH_AC3 = (("A_AC3", "fre"),)
 
@@ -102,6 +103,7 @@ class Shelf:
         video: tuple[str, int, int] = _UHD,
         audio: Sequence[tuple[str, str]] = _FRENCH_TRUEHD,
         size: int = 4,
+        duration: int | None = 6_000_000,
     ) -> Path:
         """Write one video file and its index rows.
 
@@ -113,6 +115,7 @@ class Shelf:
             video: ``(codec id, width, height)``.
             audio: One ``(codec id, language)`` per audio track.
             size: Its size in bytes.
+            duration: Its duration in milliseconds, ``None`` when the index holds none.
 
         Returns:
             The file's path.
@@ -130,8 +133,9 @@ class Shelf:
             (release, path_id, name, size),
         ).lastrowid
         self.conn.execute(
-            "INSERT INTO media_stream(file_id, idx, kind, codec, width, height) VALUES (?, 0, 'video', ?, ?, ?)",
-            (file_id, *video),
+            "INSERT INTO media_stream(file_id, idx, kind, codec, width, height, duration_ms)"
+            " VALUES (?, 0, 'video', ?, ?, ?, ?)",
+            (file_id, *video, duration),
         )
         for index, (codec, language) in enumerate(audio, start=1):
             self.conn.execute(
@@ -189,8 +193,9 @@ _SEASON = "series/Show (2020)/Saison 01"
 def test_the_lesser_copy_goes_only_with_apply(shelf: Shelf) -> None:
     """The dry run names the verdict, each copy's facts and score; ``--apply`` deletes the lesser one alone."""
     release = shelf.movie()
-    best = shelf.file(release, 1, _FOLDER, "Film.mkv")
-    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, audio=_FRENCH_AC3)
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fr-FR"),))
+    # 3 % shorter: another cut of the credits, not a truncated file.
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD_IN_A_WRAPPER, audio=_FRENCH_AC3, duration=5_820_000)
     shelf.conn.execute(
         "INSERT INTO item_attribute(item_id, key, value) VALUES (1, 'dispatch_path', ?), (1, 'dispatch_disk', 'Disk2')",
         (str(lesser.parent),),
@@ -203,6 +208,7 @@ def test_the_lesser_copy_goes_only_with_apply(shelf: Shelf) -> None:
         assert printed.exit_code == 0, printed.output
         # The readable output reached its last line: a failed rendering falls back to the raw payload.
         assert summary in printed.output, printed.output
+        assert "1:40:00" in printed.output and "1:37:00" in printed.output, printed.output
     dry = shelf.payload()
 
     assert lesser.exists() and best.exists() and shelf.journal() == []
@@ -212,6 +218,7 @@ def test_the_lesser_copy_goes_only_with_apply(shelf: Shelf) -> None:
     assert (kept["folder"], kept["verdict"], kept["score"]) == (f"Disk1:{_FOLDER}", "keep", 180)
     assert (doomed["folder"], doomed["verdict"], doomed["score"]) == (f"Disk2:{_FOLDER}", "delete", 129)
     [facts] = doomed["files"]
+    assert facts["duration_ms"] == 5_820_000
     assert (facts["resolution"], facts["codec"], facts["audio"], facts["language"]) == (
         "1080p",
         "x264",
@@ -319,6 +326,69 @@ def _double_episode(shelf: Shelf) -> None:
     shelf.file(first, 2, _SEASON, "S01E01-E02 - A.mkv", video=_HD)
 
 
+def _truncated_film(shelf: Shelf) -> None:
+    """The better defined copy lasts half as long: a truncated file would take the whole one's place."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", duration=3_000_000)
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+
+
+def _truncated_episode(shelf: Shelf) -> None:
+    """One episode of the better copy is cut short, the others agree."""
+    first, second = shelf.show()
+    shelf.file(first, 1, _SEASON, "S01E01 - A.mkv")
+    shelf.file(second, 1, _SEASON, "S01E02 - B.mkv", duration=5_000_000)
+    shelf.file(first, 2, _SEASON, "S01E01 - A.mkv", video=_HD)
+    shelf.file(second, 2, _SEASON, "S01E02 - B.mkv", video=_HD)
+
+
+def _duration_not_held(shelf: Shelf) -> None:
+    """The index holds no duration for one copy."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv")
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, duration=None)
+
+
+def _two_copies(
+    shelf: Shelf,
+    first: tuple[str, str, str],
+    second: tuple[str, str, str],
+) -> None:
+    """Two copies of one film, each ``(video codec id, audio codec id, audio language)``."""
+    release = shelf.movie()
+    for disk, (video, audio, language) in ((1, first), (2, second)):
+        shelf.file(release, disk, _FOLDER, "Film.mkv", video=(video, 720, 400), audio=((audio, language),))
+
+
+def _aac_and_xvid_spelt_two_ways(shelf: Shelf) -> None:
+    """The same facts as two containers write them: they tie, they are not unknown."""
+    _two_copies(shelf, ("XVID", "A_AAC-2", "fr"), ("V_MS/VFW/FOURCC / XVID", "A_AAC-5", "fr-CA"))
+
+
+def _older_codecs(shelf: Shelf) -> None:
+    """DivX 3 and Microsoft MPEG-4 v2 are named; the ranking gives neither a point."""
+    _two_copies(shelf, ("DIV3", "55", "fre"), ("MP42", "55", "fra"))
+
+
+def _wrapper_naming_no_codec(shelf: Shelf) -> None:
+    """A VFW wrapper alone does not say what it holds."""
+    _two_copies(shelf, ("V_MPEG4/ISO/AVC", "2000", "fr"), ("V_MS/VFW/FOURCC", "2000", "fr"))
+
+
+def _private_language_code(shelf: Shelf) -> None:
+    """A code of the private range names no language."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "qaa"),))
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, audio=(("A_AC3", "qaa"),))
+
+
+def _language_written_as_not_known(shelf: Shelf) -> None:
+    """Words for « no language » are not languages."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "non défini"),))
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, audio=(("A_AC3", "unk"),))
+
+
 @pytest.mark.parametrize(
     ("seed", "reason"),
     [
@@ -332,6 +402,14 @@ def _double_episode(shelf: Shelf) -> None:
         (_file_the_index_does_not_hold, "files_differ"),
         (_missing_episode, "episodes_differ"),
         (_double_episode, "episodes_differ"),
+        (_truncated_film, "durations_differ"),
+        (_truncated_episode, "durations_differ"),
+        (_duration_not_held, "facts_missing"),
+        (_aac_and_xvid_spelt_two_ways, "tie"),
+        (_older_codecs, "tie"),
+        (_wrapper_naming_no_codec, "facts_missing"),
+        (_private_language_code, "facts_missing"),
+        (_language_written_as_not_known, "facts_missing"),
     ],
 )
 def test_a_group_the_facts_do_not_settle_is_kept_whole(

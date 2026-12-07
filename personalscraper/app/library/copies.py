@@ -25,6 +25,7 @@ from typing import Final
 
 from personalscraper.api.tracker import RankingConfig, TrackerResult, rank
 from personalscraper.app.library.deletion import PlexOutcome
+from personalscraper.core.languages import LANGUAGE_ALIASES, language_code
 from personalscraper.core.media_types import (
     TV_TRAILER_SUBFOLDER,
     VIDEO_EXTENSIONS,
@@ -64,6 +65,8 @@ class KeptWhole(StrEnum):
     """The videos on disk are not those the index holds (or one is reached through a symlink)."""
     EPISODES_DIFFER = "episodes_differ"
     """A show's copies hold different episodes."""
+    DURATIONS_DIFFER = "durations_differ"
+    """Two copies of one video differ in duration by more than 5 %: one may be truncated."""
     SEVERAL_VIDEOS = "several_videos"
     """A copy holds more than one video of the film, or of one episode."""
     FACTS_MISSING = "facts_missing"
@@ -104,6 +107,7 @@ class FileFacts:
         language: ``"MULTI"``, ``"FRENCH"``, ``"VOSTFR"``, ``"VO"``, or ``None``.
         format: The file's extension.
         size_bytes: Its size.
+        duration_ms: Its duration, or ``None``; compared between copies, never scored.
         audio_languages: Its audio tracks' languages.
         subtitle_languages: Its subtitles' languages, embedded and beside it (``"?"`` when unnamed).
         may_hold_french_subtitle: A subtitle of it is French, or names no language.
@@ -120,6 +124,7 @@ class FileFacts:
     language: str | None
     format: str
     size_bytes: int
+    duration_ms: int | None
     audio_languages: frozenset[str]
     subtitle_languages: frozenset[str]
     may_hold_french_subtitle: bool
@@ -203,6 +208,9 @@ class FolderContent:
     subtitles: tuple[str, ...]
 
 
+#: How far apart, in percent of the shorter, two copies of one video may run and still be compared.
+_DURATION_TOLERANCE_PERCENT: Final[int] = 5
+
 #: Subtitle files that may sit beside a video.
 _SUBTITLE_EXTENSIONS: Final[frozenset[str]] = frozenset({"srt", "sub", "idx", "ass", "ssa", "vtt", "sup", "smi"})
 
@@ -210,14 +218,20 @@ _SUBTITLE_EXTENSIONS: Final[frozenset[str]] = frozenset({"srt", "sub", "idx", "a
 _HEVC: Final[tuple[str, ...]] = ("HEVC", "x265", "H265", "H.265")
 _AVC: Final[tuple[str, ...]] = ("x264", "H264", "H.264")
 _MPEG4: Final[tuple[str, ...]] = ("XviD", "DivX")
+_DIVX: Final[tuple[str, ...]] = ("DivX", "XviD")
+#: What a Matroska file writes ahead of the FourCC it wraps; alone, it names no codec.
+_VFW_WRAPPER: Final[str] = "v_ms/vfw/fourcc / "
 _VIDEO_CODECS: Final[Mapping[str, tuple[str, ...]]] = {
     **dict.fromkeys(("v_mpegh/iso/hevc", "hevc", "hvc1", "hev1", "dvh1", "dvhe", "36"), _HEVC),
     **dict.fromkeys(("v_mpeg4/iso/avc", "avc", "avc1", "avc3", "h264", "27"), _AVC),
     **dict.fromkeys(("v_av1", "av01", "av1"), ("AV1",)),
     **dict.fromkeys(("v_vp9", "vp09", "vp9"), ("VP9",)),
     **dict.fromkeys(("v_mpeg2", "mpeg-2 video", "2"), ("MPEG2",)),
-    **dict.fromkeys(("v_mpeg4/iso/sp", "v_mpeg4/iso/asp", "v_mpeg4/iso/ap", "mp4v-20", "xvid", "divx", "dx50"), _MPEG4),
+    **dict.fromkeys(("v_mpeg4/iso/sp", "v_mpeg4/iso/asp", "v_mpeg4/iso/ap", "mp4v-20", "xvid"), _MPEG4),
+    **dict.fromkeys(("divx", "dx50"), _DIVX),
     **dict.fromkeys(("wvc1", "vc-1"), ("VC-1",)),
+    "div3": ("DivX",),
+    "mp42": ("MSMPEG4v2",),
 }
 
 _TRUEHD: Final[tuple[str, ...]] = ("TrueHD",)
@@ -243,23 +257,12 @@ _AUDIO_CODECS: Final[Mapping[str, tuple[str, ...]]] = {
     **dict.fromkeys(("a_pcm/int/lit", "a_pcm/int/big", "a_pcm/float/ieee", "1"), _PCM),
 }
 #: Codec ids that carry a profile suffix.
-_AUDIO_PREFIXES: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (("a_aac/", _AAC), ("mp4a-40", _AAC))
+_AUDIO_PREFIXES: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
+    ("a_aac/", _AAC),
+    ("a_aac-", _AAC),
+    ("mp4a-40", _AAC),
+)
 
-#: Language codes of two and three letters, folded onto one.
-_LANGUAGES: Final[Mapping[str, str]] = {
-    **dict.fromkeys(("fr", "fre", "fra"), "fr"),
-    **dict.fromkeys(("en", "eng"), "en"),
-    **dict.fromkeys(("de", "ger", "deu"), "de"),
-    **dict.fromkeys(("es", "spa"), "es"),
-    **dict.fromkeys(("it", "ita"), "it"),
-    **dict.fromkeys(("ja", "jpn"), "ja"),
-    **dict.fromkeys(("ko", "kor"), "ko"),
-    **dict.fromkeys(("zh", "chi", "zho"), "zh"),
-    **dict.fromkeys(("pt", "por"), "pt"),
-    **dict.fromkeys(("nl", "dut", "nld"), "nl"),
-    **dict.fromkeys(("ru", "rus"), "ru"),
-}
-_NO_LANGUAGE: Final[frozenset[str]] = frozenset({"", "und", "mis", "mul", "zxx"})
 #: What a subtitle file's name writes for French.
 _FRENCH_MARKS: Final[frozenset[str]] = frozenset(
     {"fr", "fre", "fra", "french", "vf", "vff", "vfq", "vostfr", "subfrench", "truefrench"}
@@ -334,14 +337,6 @@ def read_folder(directory: Path) -> FolderContent | None:
     return FolderContent(videos=videos, subtitles=tuple(sorted(subtitles)))
 
 
-def _language(raw: str | None) -> str | None:
-    """Fold a language code (``fre``, ``fr-FR``), ``None`` when it names none."""
-    if raw is None:
-        return None
-    code = re.split(r"[-_]", raw.casefold())[0]
-    return None if code in _NO_LANGUAGE else _LANGUAGES.get(code, code)
-
-
 def _resolution(width: int, height: int) -> str:
     """Name a frame size: a cropped film keeps its width, a 4:3 one its height."""
     if width >= 3800 or height >= 2100:
@@ -369,7 +364,7 @@ def _sidecar(text: str, *, attached: bool) -> tuple[str | None, bool]:
         words = words[-1:]
     if any(word in _FRENCH_MARKS for word in words):
         return "fr", forced
-    known = [_LANGUAGES[word] for word in words if word in _LANGUAGES]
+    known = [LANGUAGE_ALIASES[word] for word in words if word in LANGUAGE_ALIASES]
     return (known[-1] if known else None), forced
 
 
@@ -432,7 +427,7 @@ def _video_facts(file: IndexFile) -> tuple[str | None, tuple[str, ...], list[str
     video = next((one for one in file.streams if one.kind == "video"), None)
     if video is None or video.codec is None or not video.width or not video.height:
         return None, (), ["video"]
-    spellings = _VIDEO_CODECS.get(video.codec.casefold(), ())
+    spellings = _VIDEO_CODECS.get(video.codec.casefold().removeprefix(_VFW_WRAPPER), ())
     missing = [] if spellings else [f"video codec {video.codec}"]
     return _resolution(video.width, video.height), spellings, missing
 
@@ -451,7 +446,7 @@ def _audio_facts(file: IndexFile) -> tuple[tuple[str, ...], tuple[str, ...], fro
         else:
             shown.append(found[0])
             spellings.extend((*found, "Atmos") if track.is_atmos else found)
-        language = _language(track.lang)
+        language = language_code(track.lang)
         if language is None:
             missing.append("audio language")
         else:
@@ -517,13 +512,15 @@ def _translate(file: IndexFile, sidecars: Sequence[_Subtitle], ranking: RankingC
     resolution, codecs, missing_video = _video_facts(file)
     shown, audios, audio_languages, missing_audio = _audio_facts(file)
     subtitles = [
-        _Subtitle(_language(one.lang), one.forced, certain=True) for one in file.streams if one.kind == "subtitle"
+        _Subtitle(language_code(one.lang), one.forced, certain=True) for one in file.streams if one.kind == "subtitle"
     ]
     subtitles.extend(sidecars)
     holds_french = any(one.language == "fr" and one.certain and not one.forced for one in subtitles)
     language_token = _language_token(audio_languages, holds_french)
     episode = _episode(file) if kind == "show" else None
-    missing = missing_video + missing_audio + (["episode"] if kind == "show" and episode is None else [])
+    duration = next((one.duration_ms for one in file.streams if one.kind == "video"), None) or None
+    missing = missing_video + missing_audio + ([] if duration else ["duration"])
+    missing += ["episode"] if kind == "show" and episode is None else []
     extension = PurePosixPath(file.name).suffix.lstrip(".").casefold()
     score = None
     if not missing and resolution is not None and language_token is not None:
@@ -546,6 +543,7 @@ def _translate(file: IndexFile, sidecars: Sequence[_Subtitle], ranking: RankingC
         language=language_token,
         format=extension,
         size_bytes=file.size_bytes,
+        duration_ms=duration,
         audio_languages=audio_languages,
         subtitle_languages=frozenset(one.language or "?" for one in subtitles),
         may_hold_french_subtitle=any(one.language in ("fr", None) for one in subtitles),
@@ -586,8 +584,28 @@ def _unalike_content(copy: CopyReport, kind: str) -> tuple[KeptWhole, str] | Non
     return None
 
 
+def _durations_apart(copies: Sequence[CopyReport]) -> str | None:
+    """The shortest file of the first video whose copies run too far apart, ``None`` when none does.
+
+    Args:
+        copies: Copies holding the same videos, each file's duration known.
+
+    Returns:
+        ``"<folder>/<file>"``, or ``None``.
+    """
+    runs: dict[tuple[int, int, int] | None, list[tuple[int, str]]] = {}
+    for copy in copies:
+        for one in copy.files:
+            runs.setdefault(one.episode, []).append((one.duration_ms or 0, f"{copy.folder}/{one.name}"))
+    for lengths in runs.values():
+        (shortest, name), (longest, _) = min(lengths), max(lengths)
+        if (longest - shortest) * 100 > shortest * _DURATION_TOLERANCE_PERCENT:
+            return name
+    return None
+
+
 def _not_comparable(copies: Sequence[CopyReport], kind: str) -> tuple[KeptWhole, str | None] | None:
-    """Why the copies cannot be compared file by file (content, then facts), ``None`` when they can."""
+    """Why the copies cannot be compared file by file (content, facts, durations), ``None`` when they can."""
     for copy in copies:
         unalike = _unalike_content(copy, kind)
         if unalike is not None:
@@ -599,7 +617,8 @@ def _not_comparable(copies: Sequence[CopyReport], kind: str) -> tuple[KeptWhole,
         for one in copy.files:
             if one.missing is not None:
                 return KeptWhole.FACTS_MISSING, f"{copy.folder}/{one.name}: {one.missing}"
-    return None
+    apart = _durations_apart(copies)
+    return None if apart is None else (KeptWhole.DURATIONS_DIFFER, apart)
 
 
 def _would_lose(best: CopyReport, other: CopyReport) -> tuple[KeptWhole, str] | None:

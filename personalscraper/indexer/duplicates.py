@@ -125,6 +125,7 @@ class IndexStream:
         height: Frame height in pixels, or ``None``.
         is_atmos: Whether Dolby Atmos was detected.
         forced: Whether a subtitle is flagged forced.
+        duration_ms: Its duration in milliseconds, or ``None``.
     """
 
     kind: str
@@ -134,6 +135,7 @@ class IndexStream:
     height: int | None
     is_atmos: bool
     forced: bool
+    duration_ms: int | None
 
 
 @dataclass(frozen=True)
@@ -202,9 +204,9 @@ def item_copies(conn: sqlite3.Connection, item_id: int) -> list[IndexCopy]:
         disks[key] = (label, mount, bool(mounted))
         spellings.setdefault(key, {})[spelling] = None
         streams = tuple(
-            IndexStream(kind, codec, lang, width, height, bool(atmos), bool(forced))
-            for kind, codec, lang, width, height, atmos, forced in conn.execute(
-                "SELECT kind, codec, lang, width, height, is_atmos, forced FROM media_stream"
+            IndexStream(kind, codec, lang, width, height, bool(atmos), bool(forced), duration)
+            for kind, codec, lang, width, height, atmos, forced, duration in conn.execute(
+                "SELECT kind, codec, lang, width, height, is_atmos, forced, duration_ms FROM media_stream"
                 " WHERE file_id = ? ORDER BY idx",
                 (file_id,),
             )

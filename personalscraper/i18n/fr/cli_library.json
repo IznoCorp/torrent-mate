@@ -237,7 +237,7 @@
       "kept": "gardée"
     },
     "copy_line": "{{verdict}} : {{folder}} (note {{score}})",
-    "file_line": "{{file}} : {{resolution}} {{codec}} {{audio}} {{marker}} {{format}}, {{size}} octets ; audio {{audio_languages}} ; sous-titres {{subtitle_languages}} ; note {{score}}",
+    "file_line": "{{file}} : {{resolution}} {{codec}} {{audio}} {{marker}} {{format}}, {{size}} octets, {{duration}} ; audio {{audio_languages}} ; sous-titres {{subtitle_languages}} ; note {{score}}",
     "why_deleted": "Les copies à supprimer sont moins bien notées que celle gardée.",
     "kept_whole": "Gardé entier : {{reason}}",
     "reason": {
@@ -247,6 +247,7 @@
       "folder_shared": "un autre média tient des fichiers dans l'un des dossiers",
       "files_differ": "les vidéos sur le disque ne sont pas celles de l'index",
       "episodes_differ": "les copies ne contiennent pas les mêmes épisodes",
+      "durations_differ": "les durées des copies s'écartent de plus de 5 %",
       "several_videos": "une copie contient plusieurs vidéos du même film ou épisode",
       "facts_missing": "il manque un fait nécessaire pour noter une copie",
       "tie": "les meilleures copies ont la même note",

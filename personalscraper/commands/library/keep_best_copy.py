@@ -16,6 +16,7 @@ Examples:
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -100,6 +101,7 @@ def _group(group: GroupReport) -> dict[str, Any]:
                         "language": one.language,
                         "format": one.format,
                         "size_bytes": one.size_bytes,
+                        "duration_ms": one.duration_ms,
                         "audio_languages": sorted(one.audio_languages),
                         "subtitle_languages": sorted(one.subtitle_languages),
                         "score": one.score,
@@ -123,6 +125,7 @@ def _file_line(one: FileFacts) -> str:
         marker=one.language or "?",
         format=one.format,
         size=one.size_bytes,
+        duration="?" if one.duration_ms is None else str(timedelta(seconds=one.duration_ms // 1000)),
         audio_languages=", ".join(sorted(one.audio_languages)) or "-",
         subtitle_languages=", ".join(sorted(one.subtitle_languages)) or "-",
         score="?" if one.score is None else one.score,
