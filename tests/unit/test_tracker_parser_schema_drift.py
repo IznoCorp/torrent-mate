@@ -9,7 +9,7 @@ each tracker's ``search()`` and re-raise as ``ApiError`` so the registry can
 swallow it and other trackers' results still rank.
 
 This file pins both halves of the contract for the live tracker clients
-(c411 and tr4ker; the generic Torznab engine behind them is covered the same
+(c411 and draupnirr; the generic Torznab engine behind them is covered the same
 way in ``test_torznab_client.py``):
 1. Schema drift surfacing as KeyError/IndexError/TypeError/AttributeError must
    become ``ApiError`` carrying provider name and a useful message.
@@ -29,7 +29,7 @@ from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.api.tracker._registry import TrackerRegistry
 from personalscraper.api.tracker.c411 import C411Client
-from personalscraper.api.tracker.tr4ker import Tr4kerClient
+from personalscraper.api.tracker.draupnirr import DraupnirrClient
 from personalscraper.core.units import ByteSize
 
 # -- C411 -----------------------------------------------------------------
@@ -86,22 +86,22 @@ class TestC411SchemaDriftReRaisedAsApiError:
         assert "shape drift" in exc.value.message
 
 
-# -- Tr4ker ---------------------------------------------------------------
+# -- Draupnirr ---------------------------------------------------------------
 
 
-class TestTr4kerSchemaDriftReRaisedAsApiError:
-    """tr4ker.search() must re-raise parser exceptions as ApiError."""
+class TestDraupnirrSchemaDriftReRaisedAsApiError:
+    """draupnirr.search() must re-raise parser exceptions as ApiError."""
 
     def test_response_root_shape_drift(self) -> None:
         """A non-dict RSS envelope surfaces as ApiError, not raw TypeError/AttributeError."""
         transport = MagicMock()
         transport.get.return_value = {"rss": "not-a-dict"}
-        client = Tr4kerClient(transport)
+        client = DraupnirrClient(transport)
 
         with pytest.raises(ApiError) as exc:
             client.search("inception")
 
-        assert exc.value.provider == "tr4ker"
+        assert exc.value.provider == "draupnirr"
         assert exc.value.http_status == 0
         assert "shape drift" in exc.value.message
 
@@ -138,34 +138,34 @@ def test_c411_schema_drift_does_not_abort_multi_tracker_search() -> None:
     transport = MagicMock()
     transport.get.return_value = {"rss": "not-a-dict"}
     bad_c411 = C411Client(transport)
-    good = _OkTracker("tr4ker")
+    good = _OkTracker("draupnirr")
 
     registry = TrackerRegistry(
-        trackers={"c411": bad_c411, "tr4ker": good},  # type: ignore[dict-item]
-        priority=["c411", "tr4ker"],
+        trackers={"c411": bad_c411, "draupnirr": good},  # type: ignore[dict-item]
+        priority=["c411", "draupnirr"],
         ranking=RankingConfig(min_seeders=0),
     )
 
     ranked = registry.search_all("Inception")
 
-    assert len(ranked) == 1, f"Expected tr4ker's result to survive c411 schema drift; got {ranked!r}"
-    assert ranked[0][0].provider == "tr4ker"
+    assert len(ranked) == 1, f"Expected draupnirr's result to survive c411 schema drift; got {ranked!r}"
+    assert ranked[0][0].provider == "draupnirr"
 
 
-def test_tr4ker_schema_drift_does_not_abort_multi_tracker_search() -> None:
-    """End-to-end: tr4ker parser blowing up must not kill other trackers' results."""
+def test_draupnirr_schema_drift_does_not_abort_multi_tracker_search() -> None:
+    """End-to-end: draupnirr parser blowing up must not kill other trackers' results."""
     transport = MagicMock()
     transport.get.return_value = {"rss": "not-a-dict"}
-    bad_tr4ker = Tr4kerClient(transport)
+    bad_draupnirr = DraupnirrClient(transport)
     good = _OkTracker("c411")
 
     registry = TrackerRegistry(
-        trackers={"tr4ker": bad_tr4ker, "c411": good},  # type: ignore[dict-item]
-        priority=["tr4ker", "c411"],
+        trackers={"draupnirr": bad_draupnirr, "c411": good},  # type: ignore[dict-item]
+        priority=["draupnirr", "c411"],
         ranking=RankingConfig(min_seeders=0),
     )
 
     ranked = registry.search_all("Inception")
 
-    assert len(ranked) == 1, f"Expected c411's result to survive tr4ker schema drift; got {ranked!r}"
+    assert len(ranked) == 1, f"Expected c411's result to survive draupnirr schema drift; got {ranked!r}"
     assert ranked[0][0].provider == "c411"

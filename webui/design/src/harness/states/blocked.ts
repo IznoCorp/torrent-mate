@@ -171,8 +171,8 @@ export function blockedStates(): NamedState[] {
       [[SUBJECT, "content_missing"]]),
     // THE FIVE CAUSES Q7 ADDS, and the ratio with no threshold, each on one card.
     posed("acq-block-ratio-no-threshold",
-      "À traiter — différé pour ratio sur tr4ker, qui n'a aucun seuil réglé, POSÉ sur This City Is Ours",
-      [[SUBJECT, "ratio_below_threshold", { tracker: "tr4ker" }]]),
+      "À traiter — différé pour ratio sur draupnirr.xyz, qui n'a aucun seuil réglé, POSÉ sur This City Is Ours",
+      [[SUBJECT, "ratio_below_threshold", { tracker: "draupnirr.xyz" }]]),
     posed("acq-block-library-full",
       "À traiter — aucun disque de la médiathèque n'a la place, POSÉ sur President Curtis (le back-end lira l'espace des disques — BK1)",
       [[SECOND_SERIES, "library_full", { size: 4_200_000_000 }]]),

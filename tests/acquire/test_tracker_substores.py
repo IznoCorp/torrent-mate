@@ -85,7 +85,7 @@ class TestObservations:
         store.tracker_observations.append(_observation(100))
         store.tracker_observations.append(_observation(300))
         store.tracker_observations.append(_observation(200))
-        store.tracker_observations.append(_observation(900, tracker="tr4ker"))
+        store.tracker_observations.append(_observation(900, tracker="draupnirr"))
         latest = store.tracker_observations.latest("c411")
         assert latest is not None and latest.observed_at == 300
 
@@ -105,7 +105,7 @@ class TestObservations:
 
     def test_newest_before_stays_on_its_tracker(self, store: ConcreteAcquireStore) -> None:
         """A row of another tracker never answers."""
-        store.tracker_observations.append(_observation(100, tracker="tr4ker"))
+        store.tracker_observations.append(_observation(100, tracker="draupnirr"))
         assert store.tracker_observations.newest_before("c411", 500) is None
 
     def test_appending_the_same_instant_twice_keeps_the_last(self, store: ConcreteAcquireStore) -> None:
@@ -117,13 +117,13 @@ class TestObservations:
 
     def test_prune_before_drops_the_older_rows_of_every_tracker(self, store: ConcreteAcquireStore) -> None:
         """Strictly older rows go, whichever the tracker; the instant itself stays."""
-        for tracker in ("c411", "tr4ker"):
+        for tracker in ("c411", "draupnirr"):
             for at in (100, 200, 300):
                 store.tracker_observations.append(_observation(at, tracker=tracker))
         assert store.tracker_observations.prune_before(200) == 2
         kept = store.tracker_observations.newest_before("c411", 150)
         assert kept is None
-        exact = store.tracker_observations.newest_before("tr4ker", 200)
+        exact = store.tracker_observations.newest_before("draupnirr", 200)
         assert exact is not None and exact.observed_at == 200
 
 
@@ -362,7 +362,7 @@ class TestHealth:
 
     def test_trackers_are_independent(self, store: ConcreteAcquireStore) -> None:
         """A failure of one tracker leaves another's row alone."""
-        store.tracker_health.record_ok("tr4ker", 100)
+        store.tracker_health.record_ok("draupnirr", 100)
         store.tracker_health.record_failure("c411", 200, "circuit", answered=False)
-        other = store.tracker_health.get("tr4ker")
+        other = store.tracker_health.get("draupnirr")
         assert other is not None and (other.reachable, other.last_failure_at) == (True, None)

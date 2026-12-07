@@ -117,7 +117,7 @@ async def main():
         await page.evaluate("() => window.__panel.close?.()")
         await page.wait_for_timeout(ACTED)
         marks = await page.evaluate(MARKS)
-        copy, origin = marks.get(f"{COPY}:tr4ker", {}), marks.get(f"{ORIGIN}:c411", {})
+        copy, origin = marks.get(f"{COPY}:draupnirr.xyz", {}), marks.get(f"{ORIGIN}:c411", {})
         journal.check("R456 the published copy's card wears « Publié par vous », in a colour of its own",
                       answer is None and copy.get("origin") == "published" and copy.get("word") == "Publié par vous"
                       and origin.get("origin") == "origin" and copy.get("tone") not in (None, origin.get("tone")),

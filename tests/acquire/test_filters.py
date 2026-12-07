@@ -343,7 +343,7 @@ class TestTmdbIdentityFilter:
         assert survivors[0].tmdb_id == 2021
 
     def test_result_tmdb_none_is_kept(self) -> None:
-        """Result tmdb_id None (c411/tr4ker) + wanted tmdb set → KEPT (no disambiguation)."""
+        """Result tmdb_id None (c411/draupnirr) + wanted tmdb set → KEPT (no disambiguation)."""
         profile = QualityProfile()
         wanted = MediaRef(tmdb_id=2021)
         results = [_result("Dune 2021", tmdb_id=None)]
@@ -480,7 +480,7 @@ class TestVideoCategoryFilter:
     SOUNDTRACKS = [
         ("c411", "3010", "Michael.Giacchino.Spider-Man.Brand.New.Day.2026.FLAC.[16bit.44.1kHz]-SDB"),
         (
-            "tr4ker",
+            "draupnirr",
             "3000",
             "Michael.Giacchino.Spider-Man.Brand.New.Day.Original.Motion.Picture."
             "Soundtrack.24BIT.44.1KHZ.WEB.FLAC.2026.TEAM-EICHBAUM",
@@ -584,8 +584,8 @@ class TestAdultFilter:
     """
 
     #: The exact release that was grabbed, with the category the tracker really
-    #: published for it (verified live against c411/tr4ker on 2026-08-06).
-    LIVE_ADULT = ("tr4ker", "6010", "[Cosplayground].The.Odyssey.Part.1.2026.VO.720p.AVC.AAC.2.0-ONYXA")
+    #: published for it (verified live on 2026-08-06).
+    LIVE_ADULT = ("draupnirr", "6010", "[Cosplayground].The.Odyssey.Part.1.2026.VO.720p.AVC.AAC.2.0-ONYXA")
 
     @staticmethod
     def _categorised(provider: str, category: str | None, title: str) -> TrackerResult:
@@ -613,7 +613,7 @@ class TestAdultFilter:
         """Any class-6 category is dropped, whichever tracker published it."""
         results = [
             self._categorised("c411", "6010", "Some.Adult.Release.2026.1080p"),
-            self._categorised("tr4ker", "6000", "Another.Adult.Release.2026.1080p"),
+            self._categorised("draupnirr", "6000", "Another.Adult.Release.2026.1080p"),
             self._categorised("c411", "6070", "Third.Adult.Release.2026.1080p"),
         ]
 

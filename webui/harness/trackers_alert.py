@@ -222,7 +222,7 @@ async def main():
 
         # THE OTHER DOOR: the threshold typed in Réglages and saved there. The
         # rule refreshes nothing — what moves, the save moved.
-        await enter(page, "trackers-roster")
+        await enter(page, "tracker-off-by-operator")
         before = {"sum": await page.evaluate(SUM), "badge": await page.evaluate(BADGE)}
         await enter(page, "settings-topic")
         await page.evaluate(f"()=>window.__panel.produce('setting', '{ALERT_SETTING}')")

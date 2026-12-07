@@ -170,7 +170,7 @@ class TestNoCriterionIsByteIdentical:
 class TestRankingPreview:
     """``RankingPreview.preview(actor, ranking)``: the samples with their tracker's standing."""
 
-    _STATES = {"tr4ker": "comfortable", "c411": "under_floor"}
+    _STATES = {"draupnirr": "comfortable", "c411": "under_floor"}
 
     def test_every_sample_carries_its_trackers_standing(self) -> None:
         """Each sample's state is the standing of its tracker; none is dropped."""
@@ -179,7 +179,7 @@ class TestRankingPreview:
         rows = preview.preview(_admin(), RankingConfig(min_seeders=0))
 
         assert len(rows) == 12
-        assert {r.provider for r in rows} == {"tr4ker", "c411"}
+        assert {r.provider for r in rows} == {"draupnirr", "c411"}
         assert all(r.tracker_ratio_state == self._STATES[r.provider] for r in rows)
 
     def test_every_state_reads_none_until_a_ratio_is_written(self) -> None:
@@ -200,13 +200,13 @@ class TestRankingPreview:
 
         rows = preview.preview(_admin(), ranking)
 
-        assert {r.score for r in rows if r.provider == "tr4ker"} == {10}
+        assert {r.score for r in rows if r.provider == "draupnirr"} == {10}
         assert {r.score for r in rows if r.provider == "c411"} == {-50}
-        assert [r.provider for r in rows[:6]] == ["tr4ker"] * 6
+        assert [r.provider for r in rows[:6]] == ["draupnirr"] * 6
 
     def test_no_criterion_leaves_scores_unmoved_by_the_standing(self) -> None:
         """With no criterion on the field, the scores and the order equal those of an unknown standing."""
-        criterion = RankingCriterion(field="provider", values={"tr4ker": 5, "c411": 3})
+        criterion = RankingCriterion(field="provider", values={"draupnirr": 5, "c411": 3})
         ranking = RankingConfig(criteria=[criterion], min_seeders=0)
 
         stated = RankingPreview(standing_of=self._STATES.get).preview(_admin(), ranking)

@@ -118,7 +118,7 @@ def _item(
 
 
 def _config(disks: list[Path] | None = None) -> Config:
-    """Build a Config with library disks and the trackers ``c411`` and ``tr4ker``.
+    """Build a Config with library disks and the trackers ``c411`` and ``draupnirr``.
 
     Args:
         disks: The library disks' paths; ``None`` is the one disk ``/Volumes/Library``.
@@ -134,7 +134,7 @@ def _config(disks: list[Path] | None = None) -> Config:
                 "c411": TrackerProviderConfig(
                     enabled=True, economy=TrackerEconomyConfig(target_ratio=1.0, min_seed_time=_FLOOR_S)
                 ),
-                "tr4ker": TrackerProviderConfig(enabled=True),
+                "draupnirr": TrackerProviderConfig(enabled=True),
             }
         ),
     )
@@ -388,13 +388,13 @@ def test_each_running_obligation_is_released_removed_here_and_none_is_breached(
         [_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=[SEED_PURE])], files=_SAME_FILES
     )
     on_a = _obligation(store, _HASH_A, "c411")
-    on_b = _obligation(store, _HASH_B, "tr4ker")
+    on_b = _obligation(store, _HASH_B, "draupnirr")
     elsewhere = _obligation(store, _HASH_C, "c411")
     bus, _ = events
 
     result = _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
 
-    assert sorted(result.released_on) == ["c411", "tr4ker"]
+    assert sorted(result.released_on) == ["c411", "draupnirr"]
     assert _released(store, on_a) == (_NOW, "removedHere", None)
     assert _released(store, on_b) == (_NOW, "removedHere", None)
     assert _released(store, elsewhere) == (None, None, None)
@@ -485,7 +485,7 @@ def test_a_seed_obligation_released_event_is_emitted_for_each_obligation_release
         [_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=[SEED_PURE])], files=_SAME_FILES
     )
     _obligation(store, _HASH_A, "c411")
-    _obligation(store, _HASH_B, "tr4ker")
+    _obligation(store, _HASH_B, "draupnirr")
     earlier = _obligation(store, _HASH_B, "c411")
     store.seed.release(earlier, _NOW - 50, "goneFromClient")
     bus = EventBus()
@@ -503,7 +503,7 @@ def test_a_seed_obligation_released_event_is_emitted_for_each_obligation_release
 
     assert sorted((e.info_hash, e.source_tracker, e.released_by) for e in seen) == [
         (_HASH_A, "c411", "removedHere"),
-        (_HASH_B, "tr4ker", "removedHere"),
+        (_HASH_B, "draupnirr", "removedHere"),
     ]
     assert stored_at_emit == [True, True]
 
@@ -853,10 +853,10 @@ def test_unrelated_rootless_torrents_of_one_save_folder_are_no_siblings(
     client = FakeClient(
         [
             _item(_HASH_A, folder, tags=["c411"], save_path=str(folder)),
-            _item(_HASH_B, folder, tags=["tr4ker"], save_path=str(folder)),
+            _item(_HASH_B, folder, tags=["draupnirr"], save_path=str(folder)),
         ]
     )
-    obligation_b = _obligation(store, _HASH_B, "tr4ker")
+    obligation_b = _obligation(store, _HASH_B, "draupnirr")
     bus, _ = events
 
     result = _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
@@ -947,16 +947,16 @@ def test_a_client_failure_after_a_sibling_left_answers_what_left(
 ) -> None:
     """Review 1042 r1 finding 7: the sibling that left is answered, the asked entry absent from ``removed``."""
     shared = _DOWNLOADS / "Release.2026.1080p"
-    _obligation(store, _HASH_B, "tr4ker")
+    _obligation(store, _HASH_B, "draupnirr")
     client = FailingClient(
-        [_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=["tr4ker"])], _HASH_A, files=_SAME_FILES
+        [_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=["draupnirr"])], _HASH_A, files=_SAME_FILES
     )
     bus, seen = events
 
     result = _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
 
     assert result.removed == (_HASH_B,)
-    assert result.released_on == ("tr4ker",)
+    assert result.released_on == ("draupnirr",)
     assert [e.info_hash for e in seen if isinstance(e, TorrentRemoved)] == [_HASH_B]
 
 
@@ -1168,10 +1168,10 @@ def test_downloading_rootless_torrents_of_the_temp_folder_are_no_siblings(
     client = FakeClient(
         [
             _item(_HASH_A, _TEMP, tags=["c411"], save_path=str(_DOWNLOADS / "Packs")),
-            _item(_HASH_B, _TEMP, tags=["tr4ker"], save_path=str(_DOWNLOADS / "Other")),
+            _item(_HASH_B, _TEMP, tags=["draupnirr"], save_path=str(_DOWNLOADS / "Other")),
         ]
     )
-    obligation_b = _obligation(store, _HASH_B, "tr4ker")
+    obligation_b = _obligation(store, _HASH_B, "draupnirr")
     bus, _ = events
 
     result = _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")

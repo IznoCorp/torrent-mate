@@ -23,7 +23,7 @@ R-L17-c — a refusal is readable (§ 19 point 1, DOIT-2):
    candidate that is the original itself reads its own.
 
 R-L17-d — an obligation says where it came from (§ 19 point 2):
-7. the cross-seed's own card (President Curtis on tr4ker) wears « cross-seed de
+7. the cross-seed's own card (President Curtis on draupnirr.xyz) wears « cross-seed de
    President Curtis », and its panel names the original and leads to its sheet;
 8. an obligation no cross-seed created carries no such mark.
 

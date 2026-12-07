@@ -85,13 +85,13 @@ class TestProviderCreds:
     """PROVIDER_CREDS structure tests."""
 
     def test_has_13_entries(self) -> None:
-        """PROVIDER_CREDS has exactly 15 entries (draupnirr, v3x and digitalcore added after tr4ker).
+        """PROVIDER_CREDS has exactly 14 entries (draupnirr, v3x and digitalcore included).
 
         The two extra entries (``imdb`` and ``rotten_tomatoes``) are
         façades over the OMDb HTTP backend introduced by the
         ``provider-ids`` feature ; they share OMDb's credential.
         """
-        assert len(PROVIDER_CREDS) == 15
+        assert len(PROVIDER_CREDS) == 14
 
     def test_known_providers(self) -> None:
         """Expected provider keys are present."""
@@ -105,7 +105,6 @@ class TestProviderCreds:
             "qbittorrent",
             "transmission",
             "c411",
-            "tr4ker",
             "draupnirr",
             "v3x",
             "digitalcore",
@@ -145,9 +144,9 @@ class TestResolveOptionalSecret:
         """Provider not in PROVIDER_OPTIONAL_SECRETS → empty dict."""
         assert resolve_optional_secret("tmdb", env={}) == {}
 
-    def test_tr4ker_passkey_absent(self) -> None:
-        """Tr4ker with no passkey → {'TR4KER_PASSKEY': None}."""
-        assert resolve_optional_secret("tr4ker", env={}) == {"TR4KER_PASSKEY": None}
+    def test_digitalcore_passkey_absent(self) -> None:
+        """Digitalcore with no passkey → {'DIGITALCORE_PASSKEY': None}."""
+        assert resolve_optional_secret("digitalcore", env={}) == {"DIGITALCORE_PASSKEY": None}
 
     def test_resolve_active_unaffected_by_missing_passkey(self) -> None:
         """NON-GATING PROOF: resolve_active() ignores PROVIDER_OPTIONAL_SECRETS.

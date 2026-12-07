@@ -36,7 +36,7 @@ from tests.unit.app.trackers.read_fixtures import (
 )
 
 #: The roster's trackers with a client, in the configuration's order (``read_fixtures.trackers_config``).
-LISTED = ["c411", "tr4ker", "v3x", "draupnirr"]
+LISTED = ["c411", "digitalcore", "v3x", "draupnirr"]
 
 VIEW = frozenset({Right.TRACKERS_VIEW})
 CONTROL = frozenset({Right.TRACKERS_VIEW, Right.TRACKERS_CONTROL})
@@ -240,7 +240,7 @@ class TestEveryServedField:
                 accepts_uploads=False,
                 economy=TrackerEconomyConfig(**economy, alert_threshold=1.7),
             ),
-            "tr4ker": TrackerProviderConfig(enabled=True, accepts_uploads=False),
+            "digitalcore": TrackerProviderConfig(enabled=True, accepts_uploads=False),
             "v3x": TrackerProviderConfig(
                 enabled=True,
                 cross_seed=False,
@@ -263,8 +263,8 @@ class TestEveryServedField:
         for tracker, observed_at, uploaded, downloaded, ratio, infinite in (
             ("c411", day_before, 1_000, 900, 1.0, False),
             ("c411", NOW, 5_000, 2_000, 2.5, False),
-            ("tr4ker", day_before, 600, 300, 2.0, False),
-            ("tr4ker", NOW - 10, 700, 800, 0.9, False),
+            ("digitalcore", day_before, 600, 300, 2.0, False),
+            ("digitalcore", NOW - 10, 700, 800, 0.9, False),
             ("v3x", NOW - 20, 40, 0, None, True),
         ):
             store.tracker_observations.append(
@@ -277,7 +277,7 @@ class TestEveryServedField:
                     ratio_infinite=infinite,
                 )
             )
-        store.tracker_health.record_failure("tr4ker", NOW - 30, "timeout", answered=False)
+        store.tracker_health.record_failure("digitalcore", NOW - 30, "timeout", answered=False)
         _broken(store, HASH_A)
         _client_holds(
             monkeypatch,
@@ -288,7 +288,7 @@ class TestEveryServedField:
         response = v1_client(rights=VIEW).get("/trackers")
 
         assert response.status_code == 200, response.text
-        c411, tr4ker, v3x = response.json()
+        c411, digitalcore, v3x = response.json()
         assert c411 == {
             "name": "c411",
             "figures": {
@@ -314,8 +314,8 @@ class TestEveryServedField:
             "reachable": True,
             "unreachableSince": None,
         }
-        assert tr4ker == {
-            "name": "tr4ker",
+        assert digitalcore == {
+            "name": "digitalcore",
             "figures": {
                 "ratio": 0.9,
                 "ratioInfinite": False,
@@ -418,7 +418,7 @@ class TestMarkBrokenObligationSeen:
         "path",
         [
             f"/trackers/c411/broken-obligations/{HASH_B}/seen",
-            f"/trackers/tr4ker/broken-obligations/{HASH_A}/seen",
+            f"/trackers/digitalcore/broken-obligations/{HASH_A}/seen",
             f"/trackers/nobody/broken-obligations/{HASH_A}/seen",
         ],
         ids=["unknown-hash", "another-tracker", "unknown-tracker"],

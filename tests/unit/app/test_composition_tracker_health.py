@@ -54,7 +54,7 @@ class _Tracker:
 
 
 _STUB_CLASSES = {
-    "tr4ker": "tests.unit.app.test_composition_tracker_health:_Tracker",
+    "draupnirr": "tests.unit.app.test_composition_tracker_health:_Tracker",
     "c411": "tests.unit.app.test_composition_tracker_health:_Tracker",
 }
 
@@ -74,8 +74,8 @@ def _config(tmp_path: Path) -> MagicMock:
     cfg.torrent.active = ""
     cfg.acquire.db_path = tmp_path / "acquire.db"
     cfg.tracker = TrackerConfig(
-        providers={"tr4ker": TrackerProviderConfig(enabled=True), "c411": TrackerProviderConfig(enabled=True)},
-        priority=["tr4ker", "c411"],
+        providers={"draupnirr": TrackerProviderConfig(enabled=True), "c411": TrackerProviderConfig(enabled=True)},
+        priority=["draupnirr", "c411"],
     )
     cfg.ranking = RankingConfig()
     return cfg
@@ -108,7 +108,7 @@ def _build(config: MagicMock) -> Any:
         patch("personalscraper.api.metadata.registry.ProviderRegistry", return_value=MagicMock()),
         patch("personalscraper.api.tracker._factory._TRACKER_CLASSES", _STUB_CLASSES),
         patch("personalscraper.api.transport._http.HttpTransport"),
-        patch.dict("os.environ", {"TR4KER_API_KEY": "k", "C411_API_KEY": "k"}),
+        patch.dict("os.environ", {"DRAUPNIRR_API_KEY": "k", "C411_API_KEY": "k"}),
     ):
         return build_app_context(config, MagicMock())
 
@@ -119,7 +119,7 @@ def test_a_tracker_switched_off_for_a_failure_is_not_built(tmp_path: Path) -> No
 
     context = _build(_config(tmp_path))
 
-    assert list(context.acquire.tracker_registry._trackers) == ["tr4ker"]
+    assert list(context.acquire.tracker_registry._trackers) == ["draupnirr"]
     context.acquire.close()
 
 
@@ -132,11 +132,11 @@ def test_a_tracker_switched_off_needs_no_credentials(tmp_path: Path) -> None:
         patch("personalscraper.api.metadata.registry.ProviderRegistry", return_value=MagicMock()),
         patch("personalscraper.api.tracker._factory._TRACKER_CLASSES", _STUB_CLASSES),
         patch("personalscraper.api.transport._http.HttpTransport"),
-        patch.dict("os.environ", {"TR4KER_API_KEY": "k"}, clear=True),
+        patch.dict("os.environ", {"DRAUPNIRR_API_KEY": "k"}, clear=True),
     ):
         context = build_app_context(config, MagicMock())
 
-    assert list(context.acquire.tracker_registry._trackers) == ["tr4ker"]
+    assert list(context.acquire.tracker_registry._trackers) == ["draupnirr"]
     context.acquire.close()
 
 
@@ -144,7 +144,7 @@ def test_without_a_switch_off_every_enabled_tracker_is_built(tmp_path: Path) -> 
     """Nothing recorded for a tracker: it is built as it always was."""
     context = _build(_config(tmp_path))
 
-    assert sorted(context.acquire.tracker_registry._trackers) == ["c411", "tr4ker"]
+    assert sorted(context.acquire.tracker_registry._trackers) == ["c411", "draupnirr"]
     context.acquire.close()
 
 
@@ -152,13 +152,13 @@ def test_a_search_outcome_is_recorded_in_tracker_health(tmp_path: Path) -> None:
     """The registry's per-search outcome reaches ``tracker_health``: an answer and a failure."""
     context = _build(_config(tmp_path))
     registry = context.acquire.tracker_registry
-    registry._trackers["tr4ker"].fail = ApiError(provider="tr4ker", http_status=503, message="boom")
+    registry._trackers["draupnirr"].fail = ApiError(provider="draupnirr", http_status=503, message="boom")
 
     registry.search_candidates("query")
 
     health = context.acquire.store.tracker_health
     answered = health.get("c411")
-    failed = health.get("tr4ker")
+    failed = health.get("draupnirr")
     assert answered is not None and answered.last_ok_at is not None
     assert failed is not None and failed.last_failure_at is not None and failed.failure_kind == "timeout"
     context.acquire.close()
@@ -192,7 +192,7 @@ def test_an_unreadable_acquire_db_does_not_stop_the_boot(tmp_path: Path) -> None
 
     context = _build(config)
 
-    assert sorted(context.acquire.tracker_registry._trackers) == ["c411", "tr4ker"]
+    assert sorted(context.acquire.tracker_registry._trackers) == ["c411", "draupnirr"]
     context.acquire.close()
 
 
@@ -217,10 +217,10 @@ def test_a_tracker_switched_off_after_the_boot_is_not_searched_and_its_lift_is(t
     store = context.acquire.store
 
     store.tracker_health.disable("c411", "unreachable", "unanswered for an hour", _NOW)
-    assert registry.search_candidates("query").queried_names == ["tr4ker"]
+    assert registry.search_candidates("query").queried_names == ["draupnirr"]
 
     store.tracker_health.lift("c411", _NOW + 1)
-    assert registry.search_candidates("query").queried_names == ["tr4ker", "c411"]
+    assert registry.search_candidates("query").queried_names == ["draupnirr", "c411"]
     context.acquire.close()
 
 
@@ -247,7 +247,7 @@ def test_the_per_step_boundary_attaches_the_health_once_to_the_bus_of_its_contex
         patch("personalscraper.api.metadata.registry.ProviderRegistry", return_value=MagicMock()),
         patch("personalscraper.api.tracker._factory._TRACKER_CLASSES", _STUB_CLASSES),
         patch("personalscraper.api.transport._http.HttpTransport"),
-        patch.dict("os.environ", {"TR4KER_API_KEY": "k", "C411_API_KEY": "k"}),
+        patch.dict("os.environ", {"DRAUPNIRR_API_KEY": "k", "C411_API_KEY": "k"}),
         per_step_boundary(config, MagicMock()) as context,
     ):
         context.event_bus.emit(TrackerAuthFailed(tracker="c411", http_status=401, media_ref=MagicMock()))

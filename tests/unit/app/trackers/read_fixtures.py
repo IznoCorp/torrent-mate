@@ -147,7 +147,7 @@ def entry(
 
 
 def trackers_config() -> TrackerConfig:
-    """The configured trackers: C411 and tr4ker, the two claiming ones, and one with no client.
+    """The configured trackers: C411 and digitalcore, the two claiming ones, and one with no client.
 
     Returns:
         The ``tracker`` section.
@@ -158,7 +158,7 @@ def trackers_config() -> TrackerConfig:
                 enabled=True,
                 economy=TrackerEconomyConfig(target_ratio=2.0, min_ratio=1.0, min_seed_time=FLOOR_S),
             ),
-            "tr4ker": TrackerProviderConfig(enabled=True),
+            "digitalcore": TrackerProviderConfig(enabled=True),
             "v3x": TrackerProviderConfig(enabled=True, cross_seed=True),
             "draupnirr": TrackerProviderConfig(enabled=False),
             "lacale": TrackerProviderConfig(enabled=True),

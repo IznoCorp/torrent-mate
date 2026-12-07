@@ -146,7 +146,7 @@ class TestMarkBreachSeen:
     def test_it_marks_the_breached_obligation_of_that_tracker(self, store: ConcreteAcquireStore) -> None:
         """Only the row of that hash on that tracker, only if breached."""
         breached = _add(store, "aaaa", "c411")
-        other_tracker = _add(store, "aaaa", "tr4ker")
+        other_tracker = _add(store, "aaaa", "draupnirr")
         clean = _add(store, "bbbb", "c411")
         store.seed.mark_breached(breached, 40)
         store.seed.mark_breached(other_tracker, 40)
@@ -259,7 +259,7 @@ class TestBreachRowsAndOrigin:
         copy = store.seed.add(
             SeedObligation(
                 info_hash="copy",
-                source_tracker="tr4ker",
+                source_tracker="draupnirr",
                 min_seed_time_s=1,
                 min_ratio=0,
                 added_at=1,

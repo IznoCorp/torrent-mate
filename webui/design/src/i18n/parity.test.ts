@@ -58,7 +58,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   // Names: brands, services, trackers, the genres as the providers name them, a file and an
   // address shown as they are, a cron expression, and each language's own name in itself.
   "settings.labels.cross_seed", "settings.labels.tmdb", "settings.labels.tvdb", "settings.labels.omdb",
-  "settings.labels.trakt", "settings.subjects.c411", "settings.subjects.tr4ker", "settings.subjects.lacale",
+  "settings.labels.trakt", "settings.subjects.c411", "settings.subjects.lacale",
   "settings.subjects.qbittorrent", "settings.subjects.transmission", "settings.subjects.tmdb",
   "settings.subjects.tvdb", "settings.subjects.omdb", "settings.subjects.trakt", "settings.subjects.telegram",
   "settings.subjects.healthchecks", "settings.subjects.spotlight", "settings.subjects.cross_seed",

@@ -54,11 +54,11 @@ def _registry(trackers: dict[str, _Tracker], outcomes: list[tuple[str, str | Non
 def test_an_answered_search_is_reported_ok_per_tracker() -> None:
     """Every tracker queried and answered is reported with ``None``."""
     outcomes: list[tuple[str, str | None]] = []
-    registry = _registry({"c411": _Tracker("c411"), "tr4ker": _Tracker("tr4ker")}, outcomes)
+    registry = _registry({"c411": _Tracker("c411"), "draupnirr": _Tracker("draupnirr")}, outcomes)
 
     registry.search_candidates("Inception")
 
-    assert outcomes == [("c411", None), ("tr4ker", None)]
+    assert outcomes == [("c411", None), ("draupnirr", None)]
 
 
 @pytest.mark.parametrize(
@@ -76,11 +76,11 @@ def test_an_answered_search_is_reported_ok_per_tracker() -> None:
 def test_a_failed_search_is_reported_with_its_kind(exc: Exception, kind: str) -> None:
     """The kind tells a refusal and an outage from a tracker that answered badly; the search outcome is unchanged."""
     outcomes: list[tuple[str, str | None]] = []
-    registry = _registry({"c411": _Tracker("c411", exc), "tr4ker": _Tracker("tr4ker")}, outcomes)
+    registry = _registry({"c411": _Tracker("c411", exc), "draupnirr": _Tracker("draupnirr")}, outcomes)
 
     outcome = registry.search_candidates("Inception")
 
-    assert outcomes == [("c411", kind), ("tr4ker", None)]
+    assert outcomes == [("c411", kind), ("draupnirr", None)]
     assert outcome.errored_names == ["c411"]
     assert len(outcome.results) == 1
 

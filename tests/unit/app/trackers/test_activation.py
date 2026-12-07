@@ -96,8 +96,10 @@ class Rig:
         self.events: list[object] = []
         self.bus.subscribe(TrackerDisabled, self.events.append)
         self.bus.subscribe(TrackerReenabled, self.events.append)
-        self.health = TrackerHealth(store.tracker_health, self.clock, event_bus=self.bus, trackers=("c411", "tr4ker"))
-        self.clients: dict[str, object] = {"c411": _CapsClient(), "tr4ker": _CapsClient()}
+        self.health = TrackerHealth(
+            store.tracker_health, self.clock, event_bus=self.bus, trackers=("c411", "draupnirr")
+        )
+        self.clients: dict[str, object] = {"c411": _CapsClient(), "draupnirr": _CapsClient()}
         self.built: list[str] = []
         self.activation = TrackerActivation(self.health, self._client_for)
 
@@ -155,9 +157,9 @@ def test_no_probe_within_thirty_minutes_of_a_real_call(rig: Rig) -> None:
     rig.health.record_ok("c411")
     rig.clock.now += PROBE_IDLE_SECONDS - 1
 
-    report = rig.activation.probe_idle(["c411", "tr4ker"])
+    report = rig.activation.probe_idle(["c411", "draupnirr"])
 
-    assert rig.built == ["tr4ker"]
+    assert rig.built == ["draupnirr"]
     assert isinstance(rig.clients["c411"], _CapsClient)
     assert rig.clients["c411"].calls == 0  # type: ignore[attr-defined]
     assert report.probed == 1
@@ -165,21 +167,21 @@ def test_no_probe_within_thirty_minutes_of_a_real_call(rig: Rig) -> None:
 
 def test_one_probe_per_tracker_per_pass(rig: Rig) -> None:
     """Probing records the call, so a second pass at once finds the tracker busy and probes nothing."""
-    rig.activation.probe_idle(["c411", "tr4ker"])
-    rig.activation.probe_idle(["c411", "tr4ker"])
+    rig.activation.probe_idle(["c411", "draupnirr"])
+    rig.activation.probe_idle(["c411", "draupnirr"])
 
-    assert [rig.clients[n].calls for n in ("c411", "tr4ker")] == [1, 1]  # type: ignore[attr-defined]
+    assert [rig.clients[n].calls for n in ("c411", "draupnirr")] == [1, 1]  # type: ignore[attr-defined]
 
 
 def test_a_failed_probe_is_recorded_and_does_not_stop_the_pass(rig: Rig) -> None:
     """The first tracker down: it is recorded unreachable and the second is still probed."""
     rig.clients["c411"] = _CapsClient(requests.ConnectionError("refused"))
 
-    report = rig.activation.probe_idle(["c411", "tr4ker"])
+    report = rig.activation.probe_idle(["c411", "draupnirr"])
 
     assert (report.probed, report.failed) == (2, 1)
     assert rig.health.answering("c411") is False
-    assert rig.health.answering("tr4ker") is True
+    assert rig.health.answering("draupnirr") is True
 
 
 def test_a_tracker_with_no_probe_is_skipped_without_a_record(rig: Rig) -> None:
@@ -198,7 +200,7 @@ def test_a_tracker_that_cannot_be_built_is_not_a_health_failure(rig: Rig) -> Non
         [TrackerConfigIssue(severity="error", code="missing_credentials", provider="c411", message="no key")]
     )
 
-    report = rig.activation.probe_idle(["c411", "tr4ker"])
+    report = rig.activation.probe_idle(["c411", "draupnirr"])
 
     assert rig.store.tracker_health.get("c411") is None
     assert report.probed == 1
@@ -208,10 +210,10 @@ def test_a_fault_on_one_tracker_does_not_stop_the_pass(rig: Rig) -> None:
     """A bug raised by one client is logged; the next tracker is still probed."""
     rig.clients["c411"] = _CapsClient(RuntimeError("bug"))
 
-    report = rig.activation.probe_idle(["c411", "tr4ker"])
+    report = rig.activation.probe_idle(["c411", "draupnirr"])
 
-    assert isinstance(rig.clients["tr4ker"], _CapsClient)
-    assert rig.clients["tr4ker"].calls == 1  # type: ignore[attr-defined]
+    assert isinstance(rig.clients["draupnirr"], _CapsClient)
+    assert rig.clients["draupnirr"].calls == 1  # type: ignore[attr-defined]
     assert report.probed == 1
 
 

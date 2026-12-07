@@ -43,7 +43,9 @@ The reader's corrections (N-bis, 2026-09-30), red on `18fb39365`:
     and its word; B-610 — and the browser's own cancel cross is not drawn beside
     ours;
 13. B-609 — on a screen (a media sheet opened from a torrent's poster), the tab
-    bar drawn over it takes a finger.
+    bar drawn over it takes a finger;
+14. in « Ce qu'on va chercher », at phone width, a setting's key stays inside its
+    own column: it wraps rather than run under its value.
 """
 import asyncio
 import json
@@ -63,8 +65,8 @@ SETTINGS_WORDS = {key: WORDS["screens"]["settings"].get(key, f"<{key}>") for key
 PAGE_NAMES = WORDS["navigation"]["pages"]
 # The setting every walk files: a threshold of Réglages' own « acquisition » rubric.
 EDITED = "thresholds:thresholds.min_free_space_staging_gb"
-# A tracker the operator switched off: a finger turns it back on, as a pending edit.
-OFF_BY_OPERATOR = "draupnirr.xyz"
+# A tracker of the seeded roster: a finger on its switch files a pending edit.
+SWITCHED = "v3x.club"
 
 WHERE = """() => ({
   page: window.state?.page ?? null,
@@ -253,7 +255,7 @@ async def hold_the_bar(browser, journal):
 
     context, page, errors = await open_at(browser, "trackers")
     await tap(page, '[data-trackers-tab="trackers"]')
-    switched = await tap(page, f'#view [data-tracker-switch="{OFF_BY_OPERATOR}"]')
+    switched = await tap(page, f'#view [data-tracker-switch="{SWITCHED}"]')
     trackers = await where(page)
     journal.check("R-C1-a 1: on Trackers, a finger on a tracker's switch raises the frame's bar",
                   switched and trackers["page"] == "trackers" and trackers["bar"] is not None
@@ -292,7 +294,7 @@ async def hold_nothing_under_the_bar(browser, journal):
 
     context, page, errors = await open_at(browser, "trackers")
     await tap(page, '[data-trackers-tab="trackers"]')
-    await tap(page, f'#view [data-tracker-switch="{OFF_BY_OPERATOR}"]')
+    await tap(page, f'#view [data-tracker-switch="{SWITCHED}"]')
     await tap(page, '[data-trackers-tab="torrents"]', PANEL_IN)
     torrents = await page.evaluate(LAST_CONTROL)
     journal.check("R-C1-a 8: Trackers › Torrents, at the bottom under the bar — the last control's centre "
@@ -473,7 +475,7 @@ async def hold_save(browser, journal):
 
     context, page, errors = await open_at(browser, "trackers")
     await tap(page, '[data-trackers-tab="trackers"]')
-    await tap(page, f'#view [data-tracker-switch="{OFF_BY_OPERATOR}"]')
+    await tap(page, f'#view [data-tracker-switch="{SWITCHED}"]')
     await tap(page, '[data-part="shell/tab-bar"] [data-page="acq"]')
     seen = await where(page)
     journal.check("R-C1-a 4: leaving Trackers by the bar asks, its third choice « Rester sur Trackers »",
@@ -487,6 +489,30 @@ async def hold_save(browser, journal):
     await context.close()
 
 
+# Each row whose key's text runs past the column holding it, into the value's: [key, pixels past it].
+KEYS_PAST_THEIR_COLUMN = """() => {
+  const rows = [...document.querySelectorAll('#view .settingrow')].filter(row => row.querySelector('.rf'));
+  const past = rows.map(row => {
+    const range = document.createRange();
+    range.selectNodeContents(row.querySelector('.rf'));
+    const beyond = range.getBoundingClientRect().right - row.querySelector('.rl').getBoundingClientRect().right;
+    return [row.querySelector('.rf').textContent.trim(), Math.round(beyond)];
+  }).filter(([, beyond]) => beyond > 0);
+  return {read: rows.length, past};
+}"""
+
+
+async def hold_keys_stay_in_their_column(browser, journal):
+    """Hold 14: no setting's key runs under its value at phone width."""
+    context, page, errors = await open_at(browser, "cfg")
+    await tap(page, '#view [data-topic="acquisition"]')
+    keys = await page.evaluate(KEYS_PAST_THEIR_COLUMN)
+    journal.check("R-C1-a 14: Réglages › « Ce qu'on va chercher » at phone width — every key stays in its own column",
+                  keys["read"] > 0 and not keys["past"], repr(keys))
+    journal.check("R-C1-a: no JS error on the keys' walk", not errors, str(errors))
+    await context.close()
+
+
 async def main():
     journal = Journal("R-C1-a — the frame's save bar, and the three-choice confirmation before leaving")
     async with async_playwright() as playwright:
@@ -497,6 +523,7 @@ async def main():
         await hold_nothing_under_the_bar(browser, journal)
         await hold_search_as_one_types(browser, journal)
         await hold_tab_bar_over_a_screen(browser, journal)
+        await hold_keys_stay_in_their_column(browser, journal)
         await browser.close()
     journal.summary([])
 

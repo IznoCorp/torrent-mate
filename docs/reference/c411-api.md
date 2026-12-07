@@ -4,7 +4,7 @@ Tracker: **C411** (private French tracker, multi-content).
 Site and API: `https://c411.org`.
 Client: `personalscraper/api/tracker/c411.py` (`C411Client`), the first named config of the generic
 Torznab client (`api/tracker/torznab.py`), which holds all the protocol logic and is shared with
-[`tr4ker-api.md`](tr4ker-api.md). The C411 module declares a descriptor and its credential only.
+[`draupnirr-api.md`](draupnirr-api.md). The C411 module declares a descriptor and its credential only.
 
 ## Sources
 

@@ -223,7 +223,7 @@ def test_a_concluded_search_stores_its_ranked_survivors(store: ConcreteAcquireSt
     """Each ranked survivor becomes a candidate: rank from 1, the result's facts, the score."""
     wid = _add(store, kind="episode", season=2, episode=5)
     best = _result("Severance S02E05 MULTi 1080p WEB-DL", info_hash="aaa", seeders=80, provider="c411")
-    other = _result("Severance S02E05 VOSTFR 720p WEB", info_hash="bbb", seeders=7, provider="tr4ker")
+    other = _result("Severance S02E05 VOSTFR 720p WEB", info_hash="bbb", seeders=7, provider="draupnirr")
 
     _search(store, _available((best, 90), (other, 40)))
 
@@ -368,11 +368,11 @@ def test_the_verdict_carries_the_ranking_the_grab_takes_from() -> None:
     """The verdict's ``ranked`` is the chain's own ranking: its first pair is ``chosen``, count ``found``."""
     results = [
         _result("Inception 2010 1080p", info_hash="low", seeders=5),
-        _result("Inception 2010 1080p", info_hash="high", seeders=500, provider="tr4ker"),
+        _result("Inception 2010 1080p", info_hash="high", seeders=500, provider="draupnirr"),
     ]
     registry = TrackerRegistry(
-        trackers={"c411": _FixedTracker(results[:1]), "tr4ker": _FixedTracker(results[1:])},  # type: ignore[dict-item]
-        priority=["c411", "tr4ker"],
+        trackers={"c411": _FixedTracker(results[:1]), "draupnirr": _FixedTracker(results[1:])},  # type: ignore[dict-item]
+        priority=["c411", "draupnirr"],
         ranking=RankingConfig(min_seeders=0),
     )
     orchestrator = GrabOrchestrator(

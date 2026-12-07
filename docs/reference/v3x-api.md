@@ -9,8 +9,8 @@ Its tests read the captures below (`tests/unit/test_v3x_client.py`); no tracker 
 The client also reads the account statistics (`GET /api/me`, phase 5) and claims `AccountStatsReadable`.
 Source: the tracker's members' wiki, read 2026-10-04 (slugs cited per section), plus one
 redacted capture of the search endpoint recorded the same day
-(`docs/reference/_samples/v3x/`). Shape follows `tr4ker-api.md`; the economy section
-follows `c411-api.md`.
+(`docs/reference/_samples/v3x/`). Shape and economy section follow
+`c411-api.md`.
 
 **Captures.** `GET /api/me` is captured in `_samples/v3x/account-stats.json` (2026-12-03,
 allow-listed figures only). The wiki documents Torznab, not the `/indexer/search` path the capture script
@@ -114,7 +114,7 @@ Observations that bear on the client:
   (`2000,5000`) was not exercised.
 
 The wiki's Torznab API (below) also exposes `tmdbid` / `tvdbid` search parameters; the
-client searches by title as `c411` / `tr4ker` do (DESIGN § 2.2).
+client searches by title as `c411` does (DESIGN § 2.2).
 
 ### Torznab (documented, not wired)
 
