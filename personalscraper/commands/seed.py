@@ -217,6 +217,8 @@ def _poll_account_stats(
 ) -> dict[str, int]:
     """Read the claiming trackers' account statistics at the sweep's pass, one call each.
 
+    A key lacking the right to the statistics alone gets one ``t=caps`` call more (:class:`AccountStatsPoll`).
+
     The ratios it measures raise the ratio alert (:class:`RatioAlert`) on the same bus.
 
     Fail-soft: the poll is a side job of the sweep. A poll that raises is logged, adds no count to the

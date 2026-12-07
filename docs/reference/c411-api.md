@@ -247,8 +247,8 @@ Authorization: Bearer <key>
 
 - `401` raises `TrackerAuthError`. `403` raises a plain `ApiError`, « the key lacks the profile
   scope »: the key still searches, and two auth errors would switch the tracker off.
-- Re-enabling the tracker probes the profile; on that `403` the probe asks `t=caps` instead
-  (`app/trackers/activation.py`).
+- On that `403` both the sweep's poll and the switch-on probe ask `t=caps`, and its answer is what
+  the tracker's health records (`app/trackers/stats_poll.py`, `app/trackers/activation.py`).
 
 ### Example answer (guide)
 
