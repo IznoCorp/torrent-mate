@@ -46,6 +46,7 @@ import {
   type ServedPushConfiguration,
 } from "./push-device";
 import { useAccount } from "./queries";
+import { actionRow } from "./variants";
 import type { components } from "../../contract/types";
 
 type Preferences = components["schemas"]["NotificationPreferences"];
@@ -167,7 +168,7 @@ function DeviceLine(): ReactElement {
   }
 
   return (
-    <div className={`${keyValueRow()} ${settingRow()}`} data-part="profile/push-device" data-support={support ?? undefined}>
+    <div className={`${keyValueRow()} ${settingRow()} ${actionRow()}`} data-part="profile/push-device" data-support={support ?? undefined}>
       <div className="min-w-0">
         <div className="font-semibold">{t(`${words}.label`)}</div>
         {/* THE SUPPORT UNDER THE LABEL, never beside it: its words are longer than a chip's

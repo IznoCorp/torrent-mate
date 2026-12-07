@@ -25,7 +25,9 @@ R528-b — the surface's own named states:
 
 R528-c — « Mettre fin » is the row's control, not its body (row 223): at 390 and 1440 px, with one end
 being asked and another at rest, every button has the same width, under half the row, at the row's right
-edge and at least 44 px high; at 1440 px the last-seen date holds on one line.
+edge and at least 44 px high; at 1440 px the last-seen date holds on one line. The account page's two
+other rows with a button — « Installer l'app » / « Mettre à jour » and « Activer sur cet appareil » —
+take their own width the same way: under half the row (a third at 1440 px), right edge, 44 px high.
 
 Red on `origin/develop`: Profil draws no sessions and no notices, and none of these states exists.
 """
@@ -120,6 +122,26 @@ GEOMETRY = """() => [...document.querySelectorAll('[data-part="profile/session"]
     dateLines: Math.round(date.getBoundingClientRect().height / parseFloat(getComputedStyle(date).lineHeight)),
   };
 })"""
+
+# The account page's other rows with a button, in every named state that draws one.
+NEIGHBOURS = (
+    ("profile-install", "profile/install-action"),
+    ("profile-install-ios", "profile/install-action"),
+    ("profile-update", "profile/install-action"),
+    ("profile-notifications-unasked", "profile/push-enable"),
+    ("profile-notifications-unregistered", "profile/push-enable"),
+)
+
+NEIGHBOUR = """(part) => {
+  const button = document.querySelector(`[data-part="${part}"]`);
+  if (!button) return null;
+  const box = button.parentElement.getBoundingClientRect();
+  const own = button.getBoundingClientRect();
+  return {
+    width: Math.round(own.width), height: Math.round(own.height), rowWidth: Math.round(box.width),
+    gapRight: Math.round(box.right - own.right),
+  };
+}"""
 
 # The notices as the server answers them: the order the list draws is the order of these ids.
 LISTED = """async () => ({ ids: ((await (await fetch('/api/v1/notices')).json()).notices ?? []).map((one) => one.id) })"""
@@ -401,8 +423,8 @@ async def main():
         journal.check("at 390 px the page does not scroll sideways", not seen["overflow"], f"overflow {seen['overflow']}")
         await context.close()
 
-        # ── R528-c: the end button's place in its row ──────────────────────
-        for width, opened in ((390, open_page), (1440, open_desktop)):
+        # ── R528-c: a row's button takes its own width ─────────────────────
+        for width, opened, share in ((390, open_page, 2), (1440, open_desktop, 3)):
             context, page = await opened(browser)
             page.on("pageerror", lambda error: errors.append(str(error)))
             rows = await read_at(page, "profile-sessions-revoking", GEOMETRY, wait=2 * ANSWERED)
@@ -418,6 +440,16 @@ async def main():
                     "1440 px: the last-seen date holds on one line",
                     bool(rows) and all(one["dateLines"] == 1 for one in rows),
                     f"{[one['dateLines'] for one in rows]}",
+                )
+            for state, part in NEIGHBOURS:
+                row = await read_at(page, state, NEIGHBOUR, part)
+                journal.check(
+                    f"{width} px, {state}: the button is under 1/{share} of its row, at its right edge, 44 px high",
+                    row is not None
+                    and row["width"] < row["rowWidth"] / share
+                    and row["gapRight"] == 0
+                    and row["height"] >= 44,
+                    f"{row}",
                 )
             await context.close()
         await browser.close()

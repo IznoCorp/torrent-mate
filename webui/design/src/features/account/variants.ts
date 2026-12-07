@@ -30,33 +30,43 @@ export const accountBody = cva("account-body", {
 });
 
 /**
+ * A row of the account page whose control is a button: a session's « Mettre fin », « Installer
+ * l'app », « Activer sur cet appareil ». `actionButton` is full width, so the ROW gives its button
+ * a width of its own at the right edge, as a switch has: its words', never under 120px — which
+ * holds every label of a session's button in both languages, so no row's differs and none moves
+ * while an end is asked — and never over 35% of the row, a longer label taking two even lines.
+ * On a phone that share is under the 120px, so every button is 120px there. The text keeps the
+ * rest.
+ *
+ * `action-row` is its identity and carries no style: a factory's anchor is the first token of its
+ * base.
+ */
+export const actionRow = cva(
+  "action-row [&>button]:w-auto [&>button]:min-w-[120px] [&>button]:max-w-[35%] [&>button]:shrink-0 "
+    + "[&>button]:text-balance",
+);
+
+/**
  * One session of « Appareils connectés », by where it stands. THE STATE IS THE NAMED STATE'S
  * OWN: the current session is the device in hand and is never revocable; another one is at
  * rest, being ended (muted while the server is asked), held (ended once the network is back),
  * or refused (said under it, the session still live).
  *
- * `session-row` is its identity. « Mettre fin » is the row's control, as a switch is its
- * neighbours': `actionButton` is full width, so this row gives it a width of its own — one that
- * holds every label in both languages, so no row's button differs and none moves while an end is
- * asked — and the text keeps the rest, its lines balanced: a date wrapping on a phone splits
- * into two even lines rather than leaving its minutes alone on the second.
+ * `session-row` is its identity. Its lines are balanced: a last-seen date wrapping on a phone
+ * splits into two even lines rather than leaving its minutes alone on the second.
  */
-export const sessionRow = cva(
-  "session-row [&>[data-part='profile/session-end']]:w-[120px] "
-    + "[&>[data-part='profile/session-end']]:shrink-0 [&>div:first-child>div]:text-balance",
-  {
-    variants: {
-      state: {
-        current: "",
-        rest: "",
-        ending: "opacity-60",
-        held: "opacity-70",
-        refused: "",
-      },
+export const sessionRow = cva("session-row [&>div:first-child>div]:text-balance", {
+  variants: {
+    state: {
+      current: "",
+      rest: "",
+      ending: "opacity-60",
+      held: "opacity-70",
+      refused: "",
     },
-    defaultVariants: { state: "rest" },
   },
-);
+  defaultVariants: { state: "rest" },
+});
 
 /**
  * One notice, by whether the account has read it: an unread one leads with a bar in the accent
