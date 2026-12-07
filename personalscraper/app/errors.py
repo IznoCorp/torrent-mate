@@ -115,6 +115,14 @@ class RefusalCode(StrEnum):
     TRACKER_BROKEN_OBLIGATION_NOT_FOUND = "tracker.broken_obligation_not_found"
     DOWNLOAD_NOT_FOUND = "download.not_found"
     DOWNLOAD_CLIENT_UNAVAILABLE = "download.client_unavailable"
+    CONFIGURATION_FILE_UNKNOWN = "configuration.file_unknown"
+    CONFIGURATION_INVALID = "configuration.invalid"
+    CONFIGURATION_CROSS_SEED_STOP = "configuration.cross_seed_stop"
+    CONFIGURATION_PASSWORD_IN_URL = "configuration.password_in_url"
+    TRACKER_STILL_FAILING = "tracker.still_failing"
+    SECRET_UNKNOWN = "secret.unknown"
+    SECRET_INVALID = "secret.invalid"
+    RESTART_NOT_CONFIGURED = "restart.not_configured"
 
 
 class AppRefusal(Exception):

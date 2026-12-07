@@ -132,10 +132,24 @@
     "medium_gone": "No tunnel and no staged folder carries this decision's medium."
   },
   "tracker": {
-    "broken_obligation_not_found": "This tracker has no broken obligation on this torrent."
+    "broken_obligation_not_found": "This tracker has no broken obligation on this torrent.",
+    "still_failing": "{{tracker}} still fails: it is not switched on."
   },
   "download": {
     "not_found": "The download client holds no entry with that hash.",
     "client_unavailable": "The download client does not answer."
+  },
+  "configuration": {
+    "file_unknown": "This environment has no configuration file of that name.",
+    "invalid": "The configuration would not load with these values.",
+    "cross_seed_stop": "Stopping the running cross-seeds is not served yet.",
+    "password_in_url": "An address in the configuration may not carry a password."
+  },
+  "secret": {
+    "unknown": "No secret of that name is set here.",
+    "invalid": "This value cannot be written to the env file as typed."
+  },
+  "restart": {
+    "not_configured": "No restart is configured for this instance."
   }
 }

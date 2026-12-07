@@ -118,6 +118,14 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.TRACKER_BROKEN_OBLIGATION_NOT_FOUND: "That tracker has no broken obligation on that torrent.",
     RefusalCode.DOWNLOAD_NOT_FOUND: "The download client holds no such entry.",
     RefusalCode.DOWNLOAD_CLIENT_UNAVAILABLE: "The download client did not answer.",
+    RefusalCode.CONFIGURATION_FILE_UNKNOWN: "This environment has no configuration file of that name.",
+    RefusalCode.CONFIGURATION_INVALID: "The configuration would not load with these values.",
+    RefusalCode.CONFIGURATION_CROSS_SEED_STOP: "Stopping the running cross-seeds is not served yet.",
+    RefusalCode.CONFIGURATION_PASSWORD_IN_URL: "An address in the configuration may not carry a password.",
+    RefusalCode.TRACKER_STILL_FAILING: "This tracker still fails: it is not switched on.",
+    RefusalCode.SECRET_UNKNOWN: "No secret of that name is set here.",
+    RefusalCode.SECRET_INVALID: "This value cannot be written to the env file as typed.",
+    RefusalCode.RESTART_NOT_CONFIGURED: "No restart is configured for this instance.",
 }
 
 _INTERNAL_DETAIL: Final[str] = "An unexpected error occurred."

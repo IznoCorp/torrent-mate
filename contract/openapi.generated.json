@@ -4721,7 +4721,15 @@
           "decision.medium_gone",
           "tracker.broken_obligation_not_found",
           "download.not_found",
-          "download.client_unavailable"
+          "download.client_unavailable",
+          "configuration.file_unknown",
+          "configuration.invalid",
+          "configuration.cross_seed_stop",
+          "configuration.password_in_url",
+          "tracker.still_failing",
+          "secret.unknown",
+          "secret.invalid",
+          "restart.not_configured"
         ],
         "title": "RefusalCode",
         "type": "string"

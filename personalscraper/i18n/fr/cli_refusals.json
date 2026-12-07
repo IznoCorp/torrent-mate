@@ -132,10 +132,24 @@
     "medium_gone": "Aucun tunnel ni dossier du staging ne porte le média de cette décision."
   },
   "tracker": {
-    "broken_obligation_not_found": "Ce tracker ne porte aucune obligation rompue sur ce torrent."
+    "broken_obligation_not_found": "Ce tracker ne porte aucune obligation rompue sur ce torrent.",
+    "still_failing": "{{tracker}} échoue toujours : il n'est pas activé."
   },
   "download": {
     "not_found": "Le client de téléchargement ne tient aucune entrée de ce hash.",
     "client_unavailable": "Le client de téléchargement ne répond pas."
+  },
+  "configuration": {
+    "file_unknown": "Cet environnement n'a aucun fichier de configuration de ce nom.",
+    "invalid": "La configuration ne se chargerait pas avec ces valeurs.",
+    "cross_seed_stop": "L'arrêt des cross-seeds en cours n'est pas encore servi.",
+    "password_in_url": "Une adresse de la configuration ne peut pas porter de mot de passe."
+  },
+  "secret": {
+    "unknown": "Aucun secret de ce nom ne se règle ici.",
+    "invalid": "Cette valeur ne peut pas être écrite telle quelle dans le fichier d'environnement."
+  },
+  "restart": {
+    "not_configured": "Aucun redémarrage n'est réglé pour cette instance."
   }
 }

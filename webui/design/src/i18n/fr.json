@@ -2610,7 +2610,21 @@
       "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans le staging ni porté par un tunnel."
     },
     "tracker": {
-      "broken_obligation_not_found": "Rien n'a été changé : ce tracker ne porte aucune obligation rompue sur ce torrent."
+      "broken_obligation_not_found": "Rien n'a été changé : ce tracker ne porte aucune obligation rompue sur ce torrent.",
+      "still_failing": "Rien n'a été enregistré : {{tracker}} échoue toujours, il n'est pas activé."
+    },
+    "configuration": {
+      "file_unknown": "Rien n'a été enregistré : ce fichier de configuration n'existe pas ici.",
+      "invalid": "Rien n'a été enregistré : une valeur n'est pas acceptée.",
+      "cross_seed_stop": "Rien n'a été enregistré : arrêter les cross-seeds en cours n'est pas encore possible.",
+      "password_in_url": "Rien n'a été enregistré : un mot de passe ne s'écrit pas dans une adresse de la configuration."
+    },
+    "secret": {
+      "unknown": "Rien n'a été enregistré : ce secret ne se saisit pas ici.",
+      "invalid": "Rien n'a été enregistré : cette valeur ne peut pas être écrite telle quelle."
+    },
+    "restart": {
+      "not_configured": "Aucun redémarrage n'a été demandé : il n'est pas réglé sur cette installation."
     },
     "download": {
       "not_found": "Rien n'a été retiré : qBittorrent ne tient plus ce torrent.",
