@@ -24,7 +24,7 @@ def build_search_query(item: WantedItem, title: str | None, year: int | None = N
     ``"{title} SxxEyy"`` and a movie query becomes ``"{title} {year}"`` when the
     year is known (« Wicker 2026 » — narrows an ambiguous title so the trackers
     do not return every « Wicker* » film, #28) or ``"{title}"`` otherwise — the
-    form the title-based trackers (c411, tr4ker) actually match. When ``title``
+    form the title-based trackers (c411, draupnirr) actually match. When ``title``
     is ``None`` (standalone item with no followed row, or a resolver miss), it
     falls back to the primary provider ID string — the legacy behavior, which
     finds nothing on title-based trackers but keeps the query non-empty.

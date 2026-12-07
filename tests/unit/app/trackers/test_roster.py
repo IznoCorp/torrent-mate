@@ -92,7 +92,7 @@ def _observation(tracker: str, observed_at: int, ratio: float | None, *, infinit
 
 def test_every_configured_tracker_with_a_client_and_no_other(test_config: Config, stores: Stores) -> None:
     """``lacale`` has no client, so it cannot be switched on and is not listed."""
-    assert list(_read(config_with(test_config), stores)) == ["c411", "tr4ker", "v3x", "draupnirr"]
+    assert list(_read(config_with(test_config), stores)) == ["c411", "digitalcore", "v3x", "draupnirr"]
 
 
 def test_an_unknown_account_carries_no_figure_and_no_trend(test_config: Config, stores: Stores) -> None:
@@ -133,7 +133,7 @@ def test_the_alert_threshold_is_the_trackers_rule(test_config: Config, stores: S
         update={
             "tracker": TrackerConfig(
                 providers={
-                    "tr4ker": TrackerProviderConfig(enabled=True),
+                    "digitalcore": TrackerProviderConfig(enabled=True),
                     "c411": TrackerProviderConfig(
                         enabled=True,
                         economy=TrackerEconomyConfig(target_ratio=2.0, min_seed_time=1, alert_threshold=None),
@@ -145,7 +145,7 @@ def test_the_alert_threshold_is_the_trackers_rule(test_config: Config, stores: S
 
     trackers = _read(config, stores)
 
-    assert trackers["tr4ker"].alert_threshold == 1.2
+    assert trackers["digitalcore"].alert_threshold == 1.2
     assert trackers["c411"].alert_threshold is None
 
 

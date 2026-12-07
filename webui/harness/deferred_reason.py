@@ -52,7 +52,7 @@ SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
 LADDER = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["surfaces"]["ladder"]
 REASONS = LADDER["reasons"]
 # The tracker with no threshold of its own: its policy is unset in the seeds.
-UNSET = "tr4ker"
+UNSET = "draupnirr.xyz"
 # The reads a card's ladder is drawn from, as the posed states drop them.
 QUEUE = "['/api/v1/acquisition/to-handle']"
 STAGED = "['/api/v1/staging/media']"

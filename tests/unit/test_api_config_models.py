@@ -157,9 +157,9 @@ class TestTrackerConfig:
 
     def test_priority_list(self) -> None:
         """Priority list is ordered."""
-        data = {"priority": ["tr4ker", "c411"]}
+        data = {"priority": ["draupnirr", "c411"]}
         cfg = TrackerConfig.model_validate(data)
-        assert cfg.priority == ["tr4ker", "c411"]
+        assert cfg.priority == ["draupnirr", "c411"]
 
 
 class TestNotifyConfig:

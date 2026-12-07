@@ -136,7 +136,7 @@ def test_one_row_per_entry_with_the_clients_own_facts(
     item.download_speed, item.upload_speed = 30, 40
     item.swarm_seeds, item.swarm_leechers = 0, 3
     item.eta_seconds = 90
-    client = FakeClient([item, entry(HASH_B, tags=["tr4ker"])])
+    client = FakeClient([item, entry(HASH_B, tags=["draupnirr"])])
 
     read = _read(config, stores, tunnels, client)
 

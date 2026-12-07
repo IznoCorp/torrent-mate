@@ -281,11 +281,11 @@ class _StalenessFakeRegistry:
         return self._search_outcome
 
     def transports(self) -> dict[str, object]:
-        """Return ``{}`` on the FIRST call (boot blip), ``{tr4ker: ...}`` after."""
+        """Return ``{}`` on the FIRST call (boot blip), ``{draupnirr: ...}`` after."""
         self.transports_calls += 1
         if self.transports_calls == 1:
             return {}
-        return {"tr4ker": self._recovered}
+        return {"draupnirr": self._recovered}
 
 
 def test_transports_resolved_fresh_at_grab_not_boot_snapshot() -> None:
@@ -293,17 +293,17 @@ def test_transports_resolved_fresh_at_grab_not_boot_snapshot() -> None:
 
     Transports are read FRESH at grab time, not from a boot snapshot.
 
-    Drives one grab whose top result is a tr4ker hit with a RELATIVE
+    Drives one grab whose top result is a draupnirr hit with a RELATIVE
     ``/torrents/7/download`` url (no magnet → needs a transport). The fake
     registry returns an EMPTY transports map on its first call (simulating a
     transient boot blip that dropped the tracker) and the recovered
-    ``{"tr4ker": <transport>}`` on every later call. With the boot-snapshot bug
+    ``{"draupnirr": <transport>}`` on every later call. With the boot-snapshot bug
     the orchestrator would hand ``resolve_source`` the empty map → no transport
     → ``fetch_failed``. The fix reads ``transports()`` at grab time, so
     ``resolve_source`` receives the recovered transport and the add path runs.
     """
     tracker_result = TrackerResult(
-        provider="tr4ker",
+        provider="draupnirr",
         tracker_id="7",
         title="Some Show 2024 1080p WEB x265-GRP",
         size=ByteSize(3_000_000_000),
@@ -318,7 +318,7 @@ def test_transports_resolved_fresh_at_grab_not_boot_snapshot() -> None:
         trackers_queried=1,
         trackers_errored=0,
     )
-    recovered_transport = MagicMock(name="tr4ker_transport")
+    recovered_transport = MagicMock(name="draupnirr_transport")
     registry = _StalenessFakeRegistry(search_outcome=search_outcome, recovered_transport=recovered_transport)
 
     torrent_client = MagicMock(spec=TorrentAdder)
@@ -363,11 +363,11 @@ def test_transports_resolved_fresh_at_grab_not_boot_snapshot() -> None:
     torrent_client.add.assert_called_once()
     assert not [e for e in spy.events if isinstance(e, GrabFailed)]
 
-    # resolve_source received the FRESH recovered map containing tr4ker — proving
+    # resolve_source received the FRESH recovered map containing draupnirr — proving
     # the orchestrator did NOT reuse the empty boot snapshot consumed above. The
     # registry's transports() was called at grab time (the 2nd call: boot blip +
     # the live grab-time read).
-    assert captured["transports"] == {"tr4ker": recovered_transport}
+    assert captured["transports"] == {"draupnirr": recovered_transport}
     assert registry.transports_calls >= 2
 
 
@@ -491,7 +491,7 @@ def test_a_broken_tracker_does_not_stop_the_walk_at_a_healthy_sibling() -> None:
     good_source = MagicMock(spec=TorrentSource)
     with patch(_RESOLVE) as mock_resolve:
         mock_resolve.side_effect = [
-            TrackerAuthError(provider="tr4ker", http_status=403, message="forbidden"),
+            TrackerAuthError(provider="draupnirr", http_status=403, message="forbidden"),
             good_source,
         ]
         outcome = orchestrator.grab(_make_wanted(), QualityProfile())
@@ -1668,7 +1668,7 @@ def _make_season_result(
 ) -> TrackerResult:
     """Build a tracker result for season-pack filter tests."""
     return TrackerResult(
-        provider="tr4ker",
+        provider="draupnirr",
         tracker_id="test",
         title=title,
         size=ByteSize(10_000_000_000),
@@ -1954,7 +1954,7 @@ def test_rank_season_media_kind_uses_season_tiers() -> None:
 
     # 80 GB — above the 50GB season tier
     big = TrackerResult(
-        provider="tr4ker",
+        provider="draupnirr",
         tracker_id="s1",
         title="Show.S01.Complete.1080p",
         size=ByteSize(80_000_000_000),
@@ -1963,7 +1963,7 @@ def test_rank_season_media_kind_uses_season_tiers() -> None:
     )
     # 15 GB — below the 50GB season tier, but above the 10GB generic tier
     below_season_tier = TrackerResult(
-        provider="tr4ker",
+        provider="draupnirr",
         tracker_id="s2",
         title="Show.S01.Complete.720p",
         size=ByteSize(15_000_000_000),

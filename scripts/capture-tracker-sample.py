@@ -21,9 +21,8 @@ boolean, null, numeric text) or a text; every other leaf becomes ``DROPPED``, th
 visible. A deny-list misses what nobody thought of; an allow-list cannot (as ``plex-signin-probe.py``).
 A key holding a dropped text is renamed ``DROPPED_KEY<n>``; a kept text holding one, as written or encoded,
 refuses the whole set, as a surviving key does.
-A tracker with no listed endpoint (digitalcore; tr4ker until the operator's O-1) has no
-``account_stats`` spec: it is asked nothing. The figures an ``account-stats.json`` keeps are the
-account's own: whether the file is committed is the operator's choice.
+A tracker with no listed endpoint (digitalcore) has no ``account_stats`` spec: it is asked nothing. The figures
+an ``account-stats.json`` keeps are the account's own: whether the file is committed is the operator's choice.
 
 **Every key and passkey is redacted** before anything is written: each secret of
 every tracker the code declares (``secret_envs``) is replaced wherever it appears,
@@ -157,8 +156,7 @@ class TrackerSpec:
         extension: The fixtures' file extension (``xml`` / ``json``).
         calls: Builds the capture's calls from the movie and TV queries.
         extra_secret_envs: Other ``.env`` secrets of the tracker, redacted too (a passkey).
-        account_stats: The account-statistics endpoint T-1 gave, or None (the seam: tr4ker gets
-            one once the operator's O-1 answers; digitalcore has none).
+        account_stats: The account-statistics endpoint T-1 gave, or None (digitalcore has none).
     """
 
     base_url: str

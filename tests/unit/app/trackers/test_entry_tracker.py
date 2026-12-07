@@ -11,7 +11,7 @@ from personalscraper.core.tags import SEED_PURE
 
 
 def _config() -> Config:
-    """Build a Config naming ``c411`` (with an economy) and ``tr4ker`` (without one).
+    """Build a Config naming ``c411`` (with an economy) and ``draupnirr`` (without one).
 
     Returns:
         A Config holding only the tracker section, the one ``EntryTracker`` reads.
@@ -22,7 +22,7 @@ def _config() -> Config:
                 "c411": TrackerProviderConfig(
                     enabled=True, economy=TrackerEconomyConfig(target_ratio=1.0, min_seed_time=259_200)
                 ),
-                "tr4ker": TrackerProviderConfig(enabled=True),
+                "draupnirr": TrackerProviderConfig(enabled=True),
             }
         )
     )
@@ -51,16 +51,16 @@ def _item(*, tags: list[str] | None = None, tracker_url: str | None = None) -> T
 
 def test_a_tagged_grab_resolves_to_its_tag() -> None:
     """The grab's first tag naming a configured tracker wins, whatever the announce host says."""
-    item = _item(tags=["c411", "movies"], tracker_url="https://tr4ker.net/announce/PASSKEY")
+    item = _item(tags=["c411", "movies"], tracker_url="https://draupnirr.xyz/announce/PASSKEY")
 
     assert EntryTracker(_config()).of(item) == "c411"
 
 
 def test_a_tag_of_a_tracker_without_economy_still_resolves() -> None:
     """The configured trackers count, not only those with an economy."""
-    item = _item(tags=["tr4ker"])
+    item = _item(tags=["draupnirr"])
 
-    assert EntryTracker(_config()).of(item) == "tr4ker"
+    assert EntryTracker(_config()).of(item) == "draupnirr"
 
 
 def test_an_untagged_direct_add_is_matched_by_host() -> None:
@@ -72,9 +72,9 @@ def test_an_untagged_direct_add_is_matched_by_host() -> None:
 
 def test_the_host_match_ignores_case_and_port() -> None:
     """The comparison is on the host: letter case and a port do not matter."""
-    item = _item(tracker_url="https://TR4KER.net:443/announce/PASSKEY")
+    item = _item(tracker_url="https://DRAUPNIRR.XYZ:443/announce/PASSKEY")
 
-    assert EntryTracker(_config()).of(item) == "tr4ker"
+    assert EntryTracker(_config()).of(item) == "draupnirr"
 
 
 def test_an_unknown_host_is_none() -> None:
@@ -107,9 +107,9 @@ def test_a_malformed_url_is_none() -> None:
 
 def test_a_cross_seeds_entry_is_matched_by_its_announce_host() -> None:
     """A cross-seed's entry is tagged ``seed-pure`` and carries no tracker tag: its announce host names the tracker."""
-    item = _item(tags=[SEED_PURE], tracker_url="https://tr4ker.net/announce/PASSKEY")
+    item = _item(tags=[SEED_PURE], tracker_url="https://draupnirr.xyz/announce/PASSKEY")
 
-    assert EntryTracker(_config()).of(item) == "tr4ker"
+    assert EntryTracker(_config()).of(item) == "draupnirr"
 
 
 def test_a_configured_tracker_without_a_client_class_is_skipped() -> None:

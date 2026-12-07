@@ -710,7 +710,7 @@ class TestLiftWatch:
         seed = build_acquire_store(config.acquire)
         try:
             seed.tracker_health.record_ok("c411", now)
-            seed.tracker_health.record_failure("tr4ker", now, "timeout", answered=False)
+            seed.tracker_health.record_failure("v3x", now, "timeout", answered=False)
         finally:
             seed.close()
         answers: dict[str, bool] = {}
@@ -718,12 +718,12 @@ class TestLiftWatch:
         def during(supervisor: Supervisor) -> None:
             probes = supervisor._lift_probes
             assert probes is not None
-            for tracker in ("c411", "tr4ker", "unknown"):
+            for tracker in ("c411", "v3x", "unknown"):
                 answers[tracker] = probes.answering(BlockReason.TRACKER_UNREACHABLE, tracker)
 
         self._boot(cli_runner, config, during)
 
-        assert answers == {"c411": True, "tr4ker": False, "unknown": False}
+        assert answers == {"c411": True, "v3x": False, "unknown": False}
 
     def test_the_tunnels_off_build_no_lift_watch(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
@@ -867,9 +867,9 @@ class TestTrackerAnswering:
         try:
             answering = supervise_command._tracker_answering(MagicMock(store=store), EventBus())
             store.tracker_health.record_ok("c411", 1_000)
-            store.tracker_health.record_ok("tr4ker", 1_000)
-            store.tracker_health.record_failure("tr4ker", 1_100, "circuit", answered=False)
+            store.tracker_health.record_ok("v3x", 1_000)
+            store.tracker_health.record_failure("v3x", 1_100, "circuit", answered=False)
 
-            assert (answering("c411"), answering("tr4ker"), answering("draupnirr")) == (True, False, False)
+            assert (answering("c411"), answering("v3x"), answering("draupnirr")) == (True, False, False)
         finally:
             store.close()

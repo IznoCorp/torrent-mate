@@ -354,10 +354,12 @@ def test_a_ratio_block_lifts_on_its_trackers_floor_now_and_holds_when_it_was_rai
 ) -> None:
     """Two torrents at 1.5, recorded floor 2.0: the tracker's floor lowered to 1.0 lifts one, raised to 3.0 holds."""
     _blocked(store, "lowered", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "c411", "threshold": 2.0, "ratio": 1.0})
-    _blocked(store, "raised", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "tr4ker", "threshold": 1.0, "ratio": 0.5})
+    _blocked(
+        store, "raised", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "draupnirr", "threshold": 1.0, "ratio": 0.5}
+    )
     probes = _Probes()
     probes.ratios_ = {"lowered".ljust(40, "0"): 1.5, "raised".ljust(40, "0"): 1.5}
-    probes.ratio_floors_ = {"c411": 1.0, "tr4ker": 3.0}
+    probes.ratio_floors_ = {"c411": 1.0, "draupnirr": 3.0}
 
     assert watch.tick(probes, _NOW) == ["lowered"]
     assert _state(store, "raised") is TunnelState.BLOCKED

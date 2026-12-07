@@ -224,8 +224,8 @@ async def main():
 
         await enter(page, "torrents-cross-seed-upload")
         forced = {name: await page.evaluate(FORCE, [hash_, tracker]) for name, hash_, tracker in (
-            ("active", CROSS_SEEDING, "tr4ker"), ("stopped", UPLOADABLE, "tr4ker"),
-            ("downloading", UNSEARCHED, "tr4ker"), ("excluded", EXCLUDED, "v3x.club"))}
+            ("active", CROSS_SEEDING, "draupnirr.xyz"), ("stopped", UPLOADABLE, "draupnirr.xyz"),
+            ("downloading", UNSEARCHED, "draupnirr.xyz"), ("excluded", EXCLUDED, "v3x.club"))}
         journal.check("R451 the layer refuses an upload asked where the act is not drawn",
                       all(status == 409 for status in forced.values()), repr(forced))
 

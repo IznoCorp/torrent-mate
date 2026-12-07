@@ -41,12 +41,10 @@ capture = _load()
 KEY = "PLANTEDkey0123456789abcdef"
 PASSKEY = "PLANTEDpass9876543210fedcba"
 UNKNOWN_SECRET = "unknownrsssecret55555"
-# The keys of the trackers already wired (c411, tr4ker): an answer may echo any key the operator holds.
+# The keys of a wired tracker no capture asks (c411): an answer may echo any key the operator holds.
 C411_KEY = "PLANTEDc411key00000000aaaa"
 C411_PASSKEY = "PLANTEDc411pass1111111bbbb"
-TR4KER_KEY = "PLANTEDtr4kerkey222222cccc"
-TR4KER_PASSKEY = "PLANTEDtr4kerpass33333dddd"
-WIRED_SECRETS = (C411_KEY, C411_PASSKEY, TR4KER_KEY, TR4KER_PASSKEY)
+WIRED_SECRETS = (C411_KEY, C411_PASSKEY)
 
 
 class _Response:
@@ -101,7 +99,7 @@ class _FakeTracker:
                 "download": f"https://api.v3x.club/dl/1?apikey={KEY}",
                 "announce": f"https://tracker.example/announce?passkey={PASSKEY}",
                 "note": f"raw {PASSKEY} and {KEY}",
-                "crossposted": f"also on c411 ({C411_KEY}, {C411_PASSKEY}) and tr4ker ({TR4KER_KEY}, {TR4KER_PASSKEY})",
+                "crossposted": f"also on c411 ({C411_KEY}, {C411_PASSKEY})",
             }
         ]
         return _Response(200, json.dumps({"results": rows}), "application/json")
@@ -120,8 +118,6 @@ def _env() -> dict[str, str]:
         "DIGITALCORE_PASSKEY": PASSKEY,
         "C411_API_KEY": C411_KEY,
         "C411_PASSKEY": C411_PASSKEY,
-        "TR4KER_API_KEY": TR4KER_KEY,
-        "TR4KER_PASSKEY": TR4KER_PASSKEY,
     }
 
 
@@ -160,9 +156,9 @@ def test_no_key_or_passkey_reaches_a_written_file(tracker: str, tmp_path: Path) 
 
 
 def test_every_declared_tracker_credential_is_a_secret() -> None:
-    """The keys of every tracker the code wires (c411, tr4ker included) are redacted, not only the new three."""
+    """The keys of every tracker the code wires (c411 included) are redacted, not only the new three."""
     envs = capture.secret_envs()
-    assert {"C411_API_KEY", "C411_PASSKEY", "TR4KER_API_KEY", "TR4KER_PASSKEY"} <= envs
+    assert {"C411_API_KEY", "C411_PASSKEY"} <= envs
     assert {"DRAUPNIRR_API_KEY", "V3X_API_KEY", "DIGITALCORE_API_KEY", "DIGITALCORE_PASSKEY"} <= envs
 
 

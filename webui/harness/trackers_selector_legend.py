@@ -27,7 +27,7 @@ R-L16bis-c — the legend is complete:
    no card draws;
 8. `torrents-legend` draws every code the page has — five tones at least — and each
    entry says the words of the chips it colours;
-9. `torrents-legend-partial` — filtered to tr4ker — says only that list's codes.
+9. `torrents-legend-partial` — filtered to draupnirr.xyz — says only that list's codes.
 
 RE-AIMED OUT LOUD — the successor of `trackers_roster.py`'s holds 12 and 13 (RULINGS
 3's line and its « Tout voir »): the pill says the filter, and « Tous les
@@ -61,7 +61,7 @@ def off_word(tracker):
         return TRACKER_WORDS.get("legendOperator", "<no copy>")
     return TRACKER_WORDS.get("failureReasons", {}).get(off.get("reason") or "other", "<no copy>")
 ALL = WORDS.get("selectorAll", "<no copy>")
-CHOSEN = "tr4ker"
+CHOSEN = "draupnirr.xyz"
 
 PILL = """() => { const pills = [...document.querySelectorAll('#view [data-part="pill/select"][data-trackers-selector]')];
   const pill = pills[0];
@@ -197,7 +197,7 @@ async def main():
         journal.check("torrents-legend draws five tones at least, each saying the state words it colours",
                       len(tones) >= 5 and not unsaid, f"{sorted(tones)} · unsaid {unsaid}")
         partial = await complete(page, journal, "torrents-legend-partial")
-        journal.check("filtered to tr4ker, the legend says that list's codes alone",
+        journal.check("filtered to draupnirr.xyz, the legend says that list's codes alone",
                       {entry["tone"] for entry in partial["legend"]} < tones,
                       f"{sorted(entry['tone'] for entry in partial['legend'])} within {sorted(tones)}")
 

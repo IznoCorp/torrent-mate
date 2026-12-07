@@ -3,7 +3,7 @@
 Tracker: **draupnirr.xyz** (private French tracker, multi-content; formerly Yggrasil).
 Base URL: `https://draupnirr.xyz`
 Client: `personalscraper/api/tracker/draupnirr.py` — a **named config of the generic Torznab client**
-`api/tracker/torznab.py`, like `tr4ker` (phase 2 of `docs/features/backend-bricks/trackers-t1/DESIGN.md`). It ships
+`api/tracker/torznab.py`, like `c411` (phase 2 of `docs/features/backend-bricks/trackers-t1/DESIGN.md`). It ships
 **inert**: `enabled: false` in `config.example/tracker.json5`, and no activation without `DRAUPNIRR_API_KEY`. Its tests
 read the captures below (`tests/unit/test_draupnirr_client.py`); no tracker was called to build it. The client also
 reads the account statistics (`GET /api/me`, phase 5) and claims `AccountStatsReadable`.
@@ -16,7 +16,7 @@ disagree, the capture wins; where only the wiki speaks, the fact is marked "wiki
 
 ## Scope
 
-draupnirr is natively Torznab, like tr4ker, and also serves a JSON API. The client uses only:
+draupnirr is natively Torznab, like c411, and also serves a JSON API. The client uses only:
 
 | Capability      | Endpoint                         | Used by                                                |
 | --------------- | -------------------------------- | ------------------------------------------------------ |
@@ -34,7 +34,7 @@ Everything else in the Endpoints section is **documented, not wired**.
 ## Auth
 
 **One secret.** The passkey is the API key everywhere: Torznab, upload and JSON reads all accept it, and it is also
-the last segment of the announce URL. There is no separate profile API key (unlike tr4ker). It is shown and rotated
+the last segment of the announce URL. There is no separate profile API key. It is shown and rotated
 on the profile page; a rotation kills the old value at once and every `.torrent` already downloaded must be fetched
 again, since each one embeds the passkey.
 
@@ -265,7 +265,7 @@ For the config's `economy` block (DESIGN T-4): `min_seed_time` = 48 h and a rati
   discovery is. The info-hash shortcut does not help either: the hash differs per tracker, so
   `GET /api/torrents/{infohash}` cannot match another tracker's hash. Searching by `tmdbid` (6 of 7 captured items
   carry it) would be a way around, but the DESIGN keeps search by title, so for draupnirr the expectation is a lower
-  cross-seed hit rate than on c411 / tr4ker, not an error to chase. Before an upload, the same lookup
+  cross-seed hit rate than on c411, not an error to chase. Before an upload, the same lookup
   (`GET /api/torrents/{infohash}` → 404) is the site's dedup check.
 
 ---

@@ -205,9 +205,9 @@ class TestOf:
 
     def test_a_tracker_without_economy_is_none(self, store: ConcreteAcquireStore) -> None:
         """A stored ratio but no economy block for the tracker: ``None``."""
-        store.ratio.upsert(self._state("tr4ker", 5.0))
+        store.ratio.upsert(self._state("draupnirr", 5.0))
 
-        assert RatioStanding(store.ratio, {"c411": _ECONOMY}).of("tr4ker") is None
+        assert RatioStanding(store.ratio, {"c411": _ECONOMY}).of("draupnirr") is None
 
     def test_a_tracker_without_observed_ratio_is_none(self, store: ConcreteAcquireStore) -> None:
         """An economy but no ``ratio_state`` row (nobody writes one until K5): ``None``."""
@@ -229,9 +229,9 @@ class TestOrchestratorFill:
 
     def test_the_state_reaches_the_ranking(self) -> None:
         """A criterion on the state lifts the comfortable tracker's release over the starved one's."""
-        states = {"c411": "under_floor", "tr4ker": "comfortable"}
+        states = {"c411": "under_floor", "draupnirr": "comfortable"}
         orch = _orchestrator(
-            [_candidate("c411", 99, group="AAA"), _candidate("tr4ker", 1, group="BBB")],
+            [_candidate("c411", 99, group="AAA"), _candidate("draupnirr", 1, group="BBB")],
             self._RANKING,
             resolver=states.get,
         )
@@ -239,7 +239,7 @@ class TestOrchestratorFill:
         verdict = orch.search(_wanted(), QualityProfile())
 
         assert verdict.chosen is not None
-        assert verdict.chosen.provider == "tr4ker"
+        assert verdict.chosen.provider == "draupnirr"
         assert verdict.chosen.tracker_ratio_state == "comfortable"
 
     def test_a_resolver_miss_leaves_the_state_none(self) -> None:
@@ -257,7 +257,9 @@ class TestOrchestratorFill:
         The field stays ``None``, so the ranking falls back to the input order — the release the
         trackers listed first wins whatever the standings would have said.
         """
-        orch = _orchestrator([_candidate("c411", 5, group="AAA"), _candidate("tr4ker", 9, group="BBB")], self._RANKING)
+        orch = _orchestrator(
+            [_candidate("c411", 5, group="AAA"), _candidate("draupnirr", 9, group="BBB")], self._RANKING
+        )
 
         verdict = orch.search(_wanted(), QualityProfile())
 
@@ -306,11 +308,11 @@ class TestNoCriterionLeavesTheRankingUntouched:
 
     def test_wired_and_unwired_rank_identically(self) -> None:
         """``rank_candidates`` returns equal lists with the resolver wired and unwired."""
-        results = [_candidate("c411", 99, group="AAA"), _candidate("tr4ker", 1, group="BBB")]
+        results = [_candidate("c411", 99, group="AAA"), _candidate("draupnirr", 1, group="BBB")]
         ranking = RankingConfig(
-            criteria=[RankingCriterion(field="provider", values={"c411": 1, "tr4ker": 3})], min_seeders=0
+            criteria=[RankingCriterion(field="provider", values={"c411": 1, "draupnirr": 3})], min_seeders=0
         )
-        states = {"c411": "under_floor", "tr4ker": "comfortable"}
+        states = {"c411": "under_floor", "draupnirr": "comfortable"}
 
         unwired = rank_candidates(list(results), QualityProfile(), None, ranking)
         wired = rank_candidates(list(results), QualityProfile(), None, ranking, tracker_ratio_state_of=states.get)
@@ -320,18 +322,18 @@ class TestNoCriterionLeavesTheRankingUntouched:
 
     def test_naming_the_criterion_is_what_changes_the_ranking(self) -> None:
         """The same wired resolver DOES move the ranking once a criterion names the field."""
-        results = [_candidate("c411", 99, group="AAA"), _candidate("tr4ker", 1, group="BBB")]
+        results = [_candidate("c411", 99, group="AAA"), _candidate("draupnirr", 1, group="BBB")]
         ranking = RankingConfig(
             criteria=[RankingCriterion(field="tracker_ratio_state", values={"under_floor": -50, "comfortable": 10})],
             min_seeders=0,
         )
-        states = {"c411": "under_floor", "tr4ker": "comfortable"}
+        states = {"c411": "under_floor", "draupnirr": "comfortable"}
 
         unwired = rank_candidates(list(results), QualityProfile(), None, ranking)
         wired = rank_candidates(list(results), QualityProfile(), None, ranking, tracker_ratio_state_of=states.get)
 
-        assert [r.provider for r, _ in unwired[1]] == ["c411", "tr4ker"]
-        assert [r.provider for r, _ in wired[1]] == ["tr4ker", "c411"]
+        assert [r.provider for r, _ in unwired[1]] == ["c411", "draupnirr"]
+        assert [r.provider for r, _ in wired[1]] == ["draupnirr", "c411"]
 
 
 class TestFactoryWiring:
@@ -345,7 +347,7 @@ class TestFactoryWiring:
             tmp_path: Pytest temp directory.
 
         Returns:
-            The context; ``c411`` declares an economy, ``tr4ker`` none.
+            The context; ``c411`` declares an economy, ``draupnirr`` none.
         """
         config = MagicMock()
         config.acquire.db_path = tmp_path / "acquire.db"
@@ -353,7 +355,7 @@ class TestFactoryWiring:
         config.ranking = RankingConfig()
         config.tracker.providers = {
             "c411": SimpleNamespace(economy=_ECONOMY),
-            "tr4ker": SimpleNamespace(economy=None),
+            "draupnirr": SimpleNamespace(economy=None),
         }
         config.torrent.active_scope.return_value = None
         config.torrent.active_sandbox_categories.return_value = ()
@@ -363,7 +365,7 @@ class TestFactoryWiring:
             )
 
     def test_the_resolver_reads_the_stored_ratio_through_the_economy(self, tmp_path: Path) -> None:
-        """A stored ratio under ``c411``'s floor reads ``under_floor``; ``tr4ker``, with no economy, ``None``."""
+        """A stored ratio under ``c411``'s floor reads ``under_floor``; ``draupnirr``, with no economy, ``None``."""
         ctx = self._context(tmp_path)
         try:
             ctx.store.ratio.upsert(
@@ -380,7 +382,7 @@ class TestFactoryWiring:
 
             assert resolver is not None
             assert resolver("c411") == "under_floor"
-            assert resolver("tr4ker") is None
+            assert resolver("draupnirr") is None
         finally:
             ctx.close()
 

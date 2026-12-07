@@ -222,6 +222,12 @@ function turnSwitch(tracker: string, save: boolean): void {
   }, OPEN_AFTER);
 }
 
+/** One tracker left in the configuration, switched off by the operator: posed, shown as such. */
+function oneTrackerSwitchedOff(tracker: string): void {
+  oneTracker(tracker);
+  window.__mocks?.poseSwitchedOff(tracker);
+}
+
 /** Poses two broken obligations on c411 whose torrents are gone: a derivation, shown as one. */
 function poseTwoBrokenObligations(): void {
   window.__mocks?.reset();
@@ -325,14 +331,14 @@ export function trackersStates(): NamedState[] {
     ],
     [
       "torrents-legend-partial",
-      "Torrents — filtrés sur tr4ker : la légende ne dit que les codes de ce qui est affiché",
+      "Torrents — filtrés sur draupnirr.xyz : la légende ne dit que les codes de ce qui est affiché",
       () => {
         window.__mocks?.reset();
         dropReads();
         applyState({
           page: "trackers",
           trackersTab: "torrents",
-          trackersFilter: "tr4ker",
+          trackersFilter: "draupnirr.xyz",
           phase: "ready",
         });
       },
@@ -413,7 +419,7 @@ export function trackersStates(): NamedState[] {
           trackersTab: "trackers",
           phase: "ready",
         });
-        owed(() => window.__panel.produce("tracker", "tr4ker"), OPEN_AFTER);
+        owed(() => window.__panel.produce("tracker", "draupnirr.xyz"), OPEN_AFTER);
       },
     ],
     [
@@ -428,8 +434,13 @@ export function trackersStates(): NamedState[] {
     ],
     [
       "tracker-off-by-operator",
-      "Trackers — draupnirr.xyz, désactivé par vous (COMPOSÉ, un tracker demandé, absent du moteur)",
-      () => oneTracker("draupnirr.xyz"),
+      "Trackers — v3x.club désactivé par vous, la liste entière (COMPOSÉ, POSÉ)",
+      () => {
+        window.__mocks?.reset();
+        dropReads();
+        window.__mocks?.poseSwitchedOff("v3x.club");
+        applyState({ page: "trackers", trackersTab: "trackers", phase: "ready" });
+      },
     ],
     [
       "tracker-off-by-failure",
@@ -446,21 +457,21 @@ export function trackersStates(): NamedState[] {
     ],
     [
       "tracker-switch-pending",
-      "Trackers — draupnirr.xyz rallumé, pas encore enregistré : la barre d'enregistrement levée",
+      "Trackers — v3x.club rallumé, pas encore enregistré : la barre d'enregistrement levée",
       () => {
-        oneTracker("draupnirr.xyz");
-        turnSwitch("draupnirr.xyz", false);
+        oneTrackerSwitchedOff("v3x.club");
+        turnSwitch("v3x.club", false);
       },
     ],
     [
       "tracker-switch-write-failed",
       "Trackers — l'enregistrement de l'interrupteur échoue : dit sous la ligne, la modification toujours en attente",
       () => {
-        oneTracker("draupnirr.xyz");
+        oneTrackerSwitchedOff("v3x.club");
         window.__mocks?.setOperationOutcome("updateConfigurationFile", {
           status: 500,
         });
-        turnSwitch("draupnirr.xyz", true);
+        turnSwitch("v3x.club", true);
       },
     ],
     [
@@ -529,11 +540,11 @@ export function trackersStates(): NamedState[] {
       () => {
         window.__mocks?.reset();
         dropReads();
-        window.__mocks?.setTrackerIdle("tr4ker");
+        window.__mocks?.setTrackerIdle("draupnirr.xyz");
         applyState({
           page: "trackers",
           trackersTab: "torrents",
-          trackersFilter: "tr4ker",
+          trackersFilter: "draupnirr.xyz",
           phase: "ready",
         });
       },
@@ -628,7 +639,7 @@ export function trackersStates(): NamedState[] {
     ],
     [
       "torrent-card-cross-seed",
-      "Torrents — le cross-seed de President Curtis sur tr4ker, son point d'origine",
+      "Torrents — le cross-seed de President Curtis sur draupnirr.xyz, son point d'origine",
       () => oneCard(CROSS_SEED, {}),
     ],
     [
@@ -780,7 +791,7 @@ export function trackersStates(): NamedState[] {
           trackersTab: "torrents",
           phase: "ready",
         });
-        openRemoveConfirm("7c1e0b2f95c438b7db4f7c855bd451d8bb1f0046", "tr4ker");
+        openRemoveConfirm("7c1e0b2f95c438b7db4f7c855bd451d8bb1f0046", "draupnirr.xyz");
       },
     ],
     [
@@ -900,12 +911,12 @@ export function trackersStates(): NamedState[] {
     ],
     [
       "tracker-identifier-refused",
-      "Trackers — un tracker qui refuse l'identifiant configuré, POSÉ sur tr4ker (le back-end lira le refus)",
+      "Trackers — un tracker qui refuse l'identifiant configuré, POSÉ sur draupnirr.xyz (le back-end lira le refus)",
       () => {
         // A DERIVATION, SHOWN AS ONE: no real tracker refuses its identifier.
         window.__mocks?.reset();
         dropReads();
-        window.__mocks?.poseIdentifierRefused("tr4ker");
+        window.__mocks?.poseIdentifierRefused("draupnirr.xyz");
         applyState({
           page: "trackers",
           trackersTab: "trackers",

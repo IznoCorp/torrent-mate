@@ -133,14 +133,14 @@ async def main():
         # ── 1c: the tracker's OWN switch off refuses it, whatever the pair's state ──
         for state in ("stopped", "noMatch", "notSearched", "error"):
             await enter(page, "torrents-cross-seed")
-            await page.evaluate(SWITCH_OFF_PAIR, {"infoHash": SWITCHED, "tracker": "tr4ker", "state": state})
+            await page.evaluate(SWITCH_OFF_PAIR, {"infoHash": SWITCHED, "tracker": "draupnirr.xyz", "state": state})
             await panel(page, f"{SWITCHED}:c411")
             switched = {row["tracker"]: row for row in await page.evaluate(OFFERS)}
             journal.check(f"the tracker's own switch off: nothing offered on a {state!r} pair, its line says why",
-                          switched.get("tr4ker", {}).get("offered") is False
-                          and switched.get("tr4ker", {}).get("wait") is not None
-                          and SWITCH_OFF_WAIT in switched["tr4ker"]["wait"],
-                          repr(switched.get("tr4ker")))
+                          switched.get("draupnirr.xyz", {}).get("offered") is False
+                          and switched.get("draupnirr.xyz", {}).get("wait") is not None
+                          and SWITCH_OFF_WAIT in switched["draupnirr.xyz"]["wait"],
+                          repr(switched.get("draupnirr.xyz")))
             journal.check(f"another tracker's own switch, still on: its {state!r}-sibling pair still offers the search",
                           switched.get("v3x.club", {}).get("offered") is True, repr(switched.get("v3x.club")))
         # THE MOCK'S OWN HANDLER REFUSES IT TOO: the card's bulk drawer asks with no
@@ -157,7 +157,7 @@ async def main():
             ".find(e => e.infoHash === hash)?.crossSeed?.pairs ?? []", SWITCHED)}
         journal.check("the handler queues only the tracker whose own switch is on, from a no-tracker bulk ask",
                       pairs.get("v3x.club", {}).get("searching") is True
-                      and pairs.get("tr4ker", {}).get("searching") is not True,
+                      and pairs.get("draupnirr.xyz", {}).get("searching") is not True,
                       repr(pairs))
         # BACK TO THE BASELINE: every switch on again, nothing of 1c leaking into what follows.
         await enter(page, "torrents-cross-seed")
@@ -172,17 +172,17 @@ async def main():
 
         # ── 1b: resuming a cut pair IS « Chercher un cross-seed » ──────────
         await panel(page, f"{REFUSED}:c411")
-        await tap(page, '#sheet[data-open] [data-cross-seed-include$=":tr4ker"]')
+        await tap(page, '#sheet[data-open] [data-cross-seed-include$=":draupnirr.xyz"]')
         included = {row["tracker"]: row for row in await page.evaluate(OFFERS)}
         journal.check("a cut pair, its exclusion undone, still reads « stoppé » and offers the search",
-                      included.get("tr4ker", {}).get("state") == "stopped" and included["tr4ker"]["offered"],
-                      repr(included.get("tr4ker")))
-        searched = await tap(page, '#sheet[data-open] [data-cross-seed-search$=":tr4ker"]')
+                      included.get("draupnirr.xyz", {}).get("state") == "stopped" and included["draupnirr.xyz"]["offered"],
+                      repr(included.get("draupnirr.xyz")))
+        searched = await tap(page, '#sheet[data-open] [data-cross-seed-search$=":draupnirr.xyz"]')
         await page.wait_for_timeout(SEARCH_ENDS)
         resumed = {row["tracker"]: row for row in await page.evaluate(OFFERS)}
         journal.check("the search resolves it like a fresh one",
-                      searched and resumed.get("tr4ker", {}).get("state") == "active" and resumed["tr4ker"]["queued"] is None,
-                      repr(resumed.get("tr4ker")))
+                      searched and resumed.get("draupnirr.xyz", {}).get("state") == "active" and resumed["draupnirr.xyz"]["queued"] is None,
+                      repr(resumed.get("draupnirr.xyz")))
         await enter(page, "torrents-cross-seed")
         await tap(page, '#sheet[data-open] [data-cross-seed-exclude-title]')
         await tap(page, CONFIRM)
@@ -196,7 +196,7 @@ async def main():
 
         await enter(page, "torrents-cross-seed-search")
         before = await page.evaluate(SEARCHES)
-        button = page.locator('#sheet[data-open] [data-cross-seed-search$=":tr4ker"]')
+        button = page.locator('#sheet[data-open] [data-cross-seed-search$=":draupnirr.xyz"]')
         if await button.count():
             await button.first.tap()
         # THE SECOND FINGER, at once: the button may already have given way to « en file ».
@@ -210,14 +210,14 @@ async def main():
         text = await page.evaluate("() => document.body.textContent")
         quota = await page.evaluate(QUOTA)
         journal.check("a double tap asks once; the pair reads « en file », never « occupé »",
-                      asked == 1 and drawn.get("tr4ker", {}).get("queued") and "occupé" not in text,
-                      f"asked {asked} · {drawn.get('tr4ker')}")
+                      asked == 1 and drawn.get("draupnirr.xyz", {}).get("queued") and "occupé" not in text,
+                      f"asked {asked} · {drawn.get('draupnirr.xyz')}")
         journal.check("the engine's quota is drawn", quota is not None and "sur 20" in quota, repr(quota))
         await page.wait_for_timeout(SEARCH_ENDS)
         ended = {row["tracker"]: row for row in await page.evaluate(OFFERS)}
         journal.check("the search ends within the same visit: its outcome moves the pair on its own",
-                      ended.get("tr4ker", {}).get("queued") is None and ended.get("tr4ker", {}).get("state") != "notSearched",
-                      repr(ended.get("tr4ker")))
+                      ended.get("draupnirr.xyz", {}).get("queued") is None and ended.get("draupnirr.xyz", {}).get("state") != "notSearched",
+                      repr(ended.get("draupnirr.xyz")))
 
         await enter(page, "torrents-cross-seed-search")
         await page.evaluate("() => window.__panel.close?.()")
@@ -240,8 +240,8 @@ async def main():
         await tap(page, '#sheet[data-open] [data-cross-seed-search$=":v3x.club"]')
         toast = await page.evaluate(TOAST)
         journal.check("the quota spent: a search still reads « en file », and says it waits for tomorrow",
-                      drawn.get("tr4ker", {}).get("queued") and "demain" in toast and "occupé" not in toast,
-                      f"{drawn.get('tr4ker')} · {toast!r}")
+                      drawn.get("draupnirr.xyz", {}).get("queued") and "demain" in toast and "occupé" not in toast,
+                      f"{drawn.get('draupnirr.xyz')} · {toast!r}")
 
         journal.check("no JS error", not errors, str(errors))
         await context.close()

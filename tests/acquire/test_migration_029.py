@@ -113,7 +113,7 @@ class TestFreshStore:
         )
         conn.execute(insert, ("c411", 10))
         conn.execute(insert, ("c411", 11))
-        conn.execute(insert, ("tr4ker", 10))
+        conn.execute(insert, ("draupnirr", 10))
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute(insert, ("c411", 10))
 

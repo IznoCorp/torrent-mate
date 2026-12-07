@@ -8,10 +8,10 @@ Q11: « chaque coupure est mémorisée et exclut le titre des passages suivants 
 L17 DESIGN § 3.3 (the cut, S3-bis).
 
 R-L17-f — the cut:
-1. a finger on « Couper le cross-seed sur ce tracker » (President Curtis, tr4ker)
+1. a finger on « Couper le cross-seed sur ce tracker » (President Curtis, draupnirr.xyz)
    asks first: without its files, the original keeps seeding on c411, the running
-   obligation on tr4ker named;
-2. confirmed: `cutCrossSeed` answered ONCE; the tr4ker entry gone from the
+   obligation on draupnirr.xyz named;
+2. confirmed: `cutCrossSeed` answered ONCE; the draupnirr.xyz entry gone from the
    Torrents tab; the pair « stoppé », by removal, dated; its obligation closed
    « libérée », never in breach; the original's own entry untouched.
 
@@ -89,18 +89,18 @@ async def main():
 
         # ── f: the cut ──────────────────────────────────────────────────────
         await enter(page, "torrents-cross-seed")
-        tapped = await tap(page, f'#sheet[data-open] [data-cross-seed-cut="{ORIGIN}:tr4ker"]')
+        tapped = await tap(page, f'#sheet[data-open] [data-cross-seed-cut="{ORIGIN}:draupnirr.xyz"]')
         text = await page.evaluate(DIALOG)
         journal.check("a finger on the cut asks first: without its files, the original keeps seeding, the obligation named",
                       tapped and text is not None and "sans ses fichiers" in text and "c411" in text
-                      and "President Curtis S01E10" in text and "tr4ker" in text, repr(text))
+                      and "President Curtis S01E10" in text and "draupnirr.xyz" in text, repr(text))
         calls = len(await page.evaluate(CALLS))
         await tap(page, CONFIRM)
         made = (await page.evaluate(CALLS))[calls:]
         after = await page.evaluate(READ, argument)
-        cut = pair(after, "tr4ker")
+        cut = pair(after, "draupnirr.xyz")
         journal.check("confirmed: `cutCrossSeed` answered once, and nothing else", made == ["cutCrossSeed"], repr(made))
-        journal.check("the tr4ker entry is gone from the Torrents tab; the original's own entry stays",
+        journal.check("the draupnirr.xyz entry is gone from the Torrents tab; the original's own entry stays",
                       not after["copyHeld"] and not after["copyDrawn"] and after["origin"] and after["originDrawn"],
                       repr({k: after[k] for k in ("copyHeld", "copyDrawn", "origin", "originDrawn")}))
         journal.check("the pair reads « stoppé », by removal, dated",
@@ -112,11 +112,11 @@ async def main():
 
         # ── j: the memory ───────────────────────────────────────────────────
         journal.check("the cut pair is excluded in that same call, and offers its undo",
-                      cut is not None and cut["excluded"] is True and f"{ORIGIN}:tr4ker" in after["undo"], repr(after["undo"]))
+                      cut is not None and cut["excluded"] is True and f"{ORIGIN}:draupnirr.xyz" in after["undo"], repr(after["undo"]))
         calls = len(await page.evaluate(CALLS))
-        await tap(page, f'#sheet[data-open] [data-cross-seed-include="{ORIGIN}:tr4ker"]')
+        await tap(page, f'#sheet[data-open] [data-cross-seed-include="{ORIGIN}:draupnirr.xyz"]')
         made = (await page.evaluate(CALLS))[calls:]
-        lifted = pair(await page.evaluate(READ, argument), "tr4ker")
+        lifted = pair(await page.evaluate(READ, argument), "draupnirr.xyz")
         journal.check("the undo asks nothing: one `undoCrossSeedExclusion`, the pair no longer excluded",
                       await page.evaluate(DIALOG) is None and made == ["undoCrossSeedExclusion"]
                       and lifted is not None and lifted["excluded"] is False, repr((made, lifted)))
@@ -125,7 +125,7 @@ async def main():
         await tap(page, f'#sheet[data-open] [data-cross-seed-exclude-title="{ORIGIN}"]')
         text = await page.evaluate(DIALOG)
         journal.check("« Ne plus partager ce titre » asks first, naming every running tracker, its obligations, the original",
-                      text is not None and "tr4ker" in text and "v3x.club" in text and "President Curtis S01E10" in text
+                      text is not None and "draupnirr.xyz" in text and "v3x.club" in text and "President Curtis S01E10" in text
                       and "c411" in text, repr(text))
         calls = len(await page.evaluate(CALLS))
         await tap(page, CONFIRM)

@@ -55,8 +55,8 @@ SUM = """() => {
   return { under, failed, breached, unseen, crossSeed, total: under + failed + breached + unseen + crossSeed };
 }"""
 CONFIRM = '[data-part="dialog"][data-open] [data-part="dialog/button"][data-tone="danger"]'
-TR4KER = """() => (window.__queries?.getQueryData(['/api/v1/trackers']) || []).find(one => one.name === 'tr4ker')?.crossSeed ?? null"""
-LINE = """() => document.querySelector('#view [data-tracker="tr4ker"] [data-part="trackers/cross-seed"]')?.textContent.trim() ?? null"""
+DRAUPNIRR = """() => (window.__queries?.getQueryData(['/api/v1/trackers']) || []).find(one => one.name === 'draupnirr.xyz')?.crossSeed ?? null"""
+LINE = """() => document.querySelector('#view [data-tracker="draupnirr.xyz"] [data-part="trackers/cross-seed"]')?.textContent.trim() ?? null"""
 ROW = """([hash, tracker]) => document.querySelector(
   `#sheet[data-open] [data-entry="${hash}"] [data-part="torrents/cross-seed-row"][data-tracker="${tracker}"]`)?.dataset.state ?? null"""
 
@@ -100,7 +100,7 @@ async def main():
         journal.check("a failure turned into an ordinary mismatch leaves the count, no gesture made, the row moved",
                       moved == str(start - 1) and await page.evaluate(ROW, [REFUSED, "v3x.club"]) == "error",
                       f"{start} → {moved!r}")
-        await pose(page, DOWNLOADING, "tr4ker", {"state": "noMatch", "waitReason": None, "at": 1790600000},
+        await pose(page, DOWNLOADING, "draupnirr.xyz", {"state": "noMatch", "waitReason": None, "at": 1790600000},
                    "CrossSeedSearched")
         after = await page.evaluate(BADGE)
         journal.check("a pair ending « sans correspondance » never enters the count", after == moved, f"{moved!r} → {after!r}")
@@ -111,7 +111,7 @@ async def main():
         # ── 3b: a failure whose origin left the client is no longer counted ──
         await enter(page, "torrents-list")
         start = int(await page.evaluate(BADGE) or 0)
-        before = await page.evaluate(TR4KER)
+        before = await page.evaluate(DRAUPNIRR)
         await page.evaluate("(hash) => document.querySelector(`#view [data-torrent-remove^=\"${hash}:\"]`)?.click()",
                             LANTERNS)
         await page.wait_for_timeout(SETTLED)
@@ -119,9 +119,9 @@ async def main():
         await page.wait_for_timeout(SETTLED)
         await page.evaluate("() => window.__queries?.invalidateQueries()")
         await page.wait_for_timeout(SETTLED)
-        after = await page.evaluate(TR4KER)
+        after = await page.evaluate(DRAUPNIRR)
         badge = await page.evaluate(BADGE)
-        journal.check("Lanterns removed: its tr4ker failure leaves tr4ker's count and the badge",
+        journal.check("Lanterns removed: its draupnirr.xyz failure leaves draupnirr.xyz's count and the badge",
                       before and before["failed"] == 1 and after and after["failed"] == 0 and badge == str(start - 1),
                       f"{before} → {after} · badge {start} → {badge!r}")
         await enter(page, "torrents-list")
@@ -132,8 +132,8 @@ async def main():
         await page.wait_for_timeout(SETTLED)
         await page.evaluate("() => window.__queries?.invalidateQueries()")
         await page.wait_for_timeout(SETTLED)
-        gone = await page.evaluate(TR4KER)
-        journal.check("President Curtis removed: its active pair on tr4ker leaves the « N torrents »",
+        gone = await page.evaluate(DRAUPNIRR)
+        journal.check("President Curtis removed: its active pair on draupnirr.xyz leaves the « N torrents »",
                       gone is not None and gone["active"] == 0, repr(gone))
 
         # ── h: each event moves the open panel's pair on its own ─────────────

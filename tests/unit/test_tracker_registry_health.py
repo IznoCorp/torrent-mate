@@ -26,11 +26,11 @@ def _registry(disabled: set[str] | None, **kwargs: Any) -> tuple[TrackerRegistry
     Returns:
         The registry and its tracker stubs.
     """
-    trackers = {name: MagicMock(**{"search.return_value": []}) for name in ("tr4ker", "c411")}
+    trackers = {name: MagicMock(**{"search.return_value": []}) for name in ("draupnirr", "c411")}
     health = None if disabled is None else (lambda name: name in disabled)
     registry = TrackerRegistry(
         trackers=trackers,  # type: ignore[arg-type]
-        priority=["tr4ker", "c411"],
+        priority=["draupnirr", "c411"],
         ranking=RankingConfig(),
         health=health,
         **kwargs,
@@ -46,19 +46,19 @@ def test_search_candidates_skips_a_tracker_disabled_by_failure() -> None:
     outcome = registry.search_candidates("query", MediaType.MOVIE)
 
     trackers["c411"].search.assert_not_called()
-    trackers["tr4ker"].search.assert_called_once()
-    assert outcome.queried_names == ["tr4ker"]
+    trackers["draupnirr"].search.assert_called_once()
+    assert outcome.queried_names == ["draupnirr"]
     assert outcome.trackers_queried == 1
-    assert outcomes == [("tr4ker", None)]
+    assert outcomes == [("draupnirr", None)]
 
 
 def test_search_all_skips_a_tracker_disabled_by_failure() -> None:
     """``search_all`` leaves the disabled tracker alone too."""
-    registry, trackers = _registry({"tr4ker"})
+    registry, trackers = _registry({"draupnirr"})
 
     registry.search_all("query", MediaType.MOVIE)
 
-    trackers["tr4ker"].search.assert_not_called()
+    trackers["draupnirr"].search.assert_not_called()
     trackers["c411"].search.assert_called_once()
 
 
@@ -73,7 +73,7 @@ def test_a_disable_after_the_build_is_seen_and_so_is_its_lift() -> None:
     disabled.clear()
     registry.search_candidates("query", MediaType.MOVIE)
 
-    assert trackers["tr4ker"].search.call_count == 3
+    assert trackers["draupnirr"].search.call_count == 3
     assert trackers["c411"].search.call_count == 2
 
 
@@ -81,7 +81,7 @@ def test_queryable_for_leaves_out_a_tracker_disabled_by_failure() -> None:
     """Cross-seed reads ``queryable_for``: it names only the trackers a search would query."""
     registry, _ = _registry({"c411"})
 
-    assert registry.queryable_for("movie") == {"tr4ker"}
+    assert registry.queryable_for("movie") == {"draupnirr"}
 
 
 def test_without_health_every_tracker_is_queried() -> None:
@@ -90,6 +90,6 @@ def test_without_health_every_tracker_is_queried() -> None:
 
     outcome = registry.search_candidates("query", MediaType.MOVIE)
 
-    assert outcome.queried_names == ["tr4ker", "c411"]
-    assert registry.queryable_for("movie") == {"tr4ker", "c411"}
+    assert outcome.queried_names == ["draupnirr", "c411"]
+    assert registry.queryable_for("movie") == {"draupnirr", "c411"}
     trackers["c411"].search.assert_called_once()

@@ -663,10 +663,10 @@ def test_search_pass_and_grab_choose_the_same_release_with_a_ratio_standing_crit
             download_url=f"https://{provider}.test/torrent/1",
         )
 
-    # c411 lists first with far more seeders: only the standing criterion can put tr4ker ahead.
+    # c411 lists first with far more seeders: only the standing criterion can put draupnirr ahead.
     registry = MagicMock()
     registry.search_candidates.return_value = SearchOutcome(
-        results=[_result("c411", 99, "AAA"), _result("tr4ker", 1, "BBB")],
+        results=[_result("c411", 99, "AAA"), _result("draupnirr", 1, "BBB")],
         trackers_queried=2,
         trackers_errored=0,
     )
@@ -684,7 +684,7 @@ def test_search_pass_and_grab_choose_the_same_release_with_a_ratio_standing_crit
     )
     config.tracker.providers = {
         "c411": SimpleNamespace(economy=economy),
-        "tr4ker": SimpleNamespace(economy=economy),
+        "draupnirr": SimpleNamespace(economy=economy),
     }
     config.torrent.active_scope.return_value = None
     config.torrent.active_sandbox_categories.return_value = ()
@@ -693,7 +693,7 @@ def test_search_pass_and_grab_choose_the_same_release_with_a_ratio_standing_crit
             config, MagicMock(), event_bus=EventBus(), cb_policy=MagicMock(), torrent_client=MagicMock()
         )
     try:
-        for tracker, ratio in (("c411", 0.3), ("tr4ker", 3.0)):
+        for tracker, ratio in (("c411", 0.3), ("draupnirr", 3.0)):
             grab_ctx.store.ratio.upsert(
                 RatioState(
                     tracker_name=tracker,
@@ -719,7 +719,7 @@ def test_search_pass_and_grab_choose_the_same_release_with_a_ratio_standing_crit
         searched = search_service._orchestrator.search(item, QualityProfile()).chosen
 
         assert grabbed is not None
-        assert grabbed.provider == "tr4ker"
+        assert grabbed.provider == "draupnirr"
         assert searched is not None
         assert searched.provider == grabbed.provider
         assert searched.tracker_ratio_state == grabbed.tracker_ratio_state == "comfortable"

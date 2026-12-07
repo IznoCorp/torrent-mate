@@ -100,7 +100,7 @@ def _text_of(value: Any) -> str:
     ``<guid isPermaLink="true">https://…</guid>`` decodes to
     ``{"@isPermaLink": "true", "#text": "https://…"}``. Without this, the second
     shape would stringify into a Python dict repr and land in
-    :attr:`TrackerResult.tracker_id` (live-observed on Tr4ker, 2026-07-28).
+    :attr:`TrackerResult.tracker_id` (live-observed 2026-07-28).
 
     Args:
         value: The decoded node — a string, an attribute dict, or ``None``.

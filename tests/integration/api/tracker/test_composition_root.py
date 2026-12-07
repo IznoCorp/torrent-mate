@@ -162,30 +162,30 @@ class TestPerStepBoundaryClose:
                 pass  # must not raise
 
 
-# -- tr4ker cred-gating tests ----------------------------------------------
+# -- draupnirr cred-gating tests ----------------------------------------------
 
 
-def _tr4ker_tracker_config_enabled() -> MagicMock:
-    """Build a minimal TrackerConfig with tr4ker enabled and no other providers."""
+def _draupnirr_tracker_config_enabled() -> MagicMock:
+    """Build a minimal TrackerConfig with draupnirr enabled and no other providers."""
     cfg = MagicMock()
-    # providers: only tr4ker enabled
-    tr4ker_provider = MagicMock()
-    tr4ker_provider.enabled = True
-    cfg.providers = {"tr4ker": tr4ker_provider}
-    cfg.priority = ["tr4ker"]
+    # providers: only draupnirr enabled
+    draupnirr_provider = MagicMock()
+    draupnirr_provider.enabled = True
+    cfg.providers = {"draupnirr": draupnirr_provider}
+    cfg.priority = ["draupnirr"]
     cfg.priority_by_media_type = {}
     return cfg
 
 
-class TestTr4kerCredGating:
-    """tr4ker missing-cred fail-loud test via direct build_tracker_registry call.
+class TestDraupnirrCredGating:
+    """draupnirr missing-cred fail-loud test via direct build_tracker_registry call.
 
     CI has no config.json5, so we call build_tracker_registry directly with an
     injected env dict (not via build_app_context which loads real config).
     """
 
-    def test_tr4ker_missing_cred_raises_tracker_config_error(self) -> None:
-        """With tr4ker enabled and TR4KER_API_KEY absent, raises TrackerConfigError."""
+    def test_draupnirr_missing_cred_raises_tracker_config_error(self) -> None:
+        """With draupnirr enabled and DRAUPNIRR_API_KEY absent, raises TrackerConfigError."""
         from personalscraper.api.tracker._factory import build_tracker_registry  # noqa: PLC0415
         from personalscraper.api.transport._policy import CircuitPolicy  # noqa: PLC0415
         from personalscraper.core.event_bus import EventBus  # noqa: PLC0415
@@ -196,7 +196,7 @@ class TestTr4kerCredGating:
 
         with pytest.raises(TrackerConfigError) as exc_info:
             build_tracker_registry(
-                tracker_config=_tr4ker_tracker_config_enabled(),
+                tracker_config=_draupnirr_tracker_config_enabled(),
                 ranking=ranking,
                 settings=MagicMock(),
                 event_bus=event_bus,
@@ -205,53 +205,53 @@ class TestTr4kerCredGating:
             )
 
         issues = exc_info.value.issues
-        assert any(i.provider == "tr4ker" for i in issues), f"Expected tr4ker issue; got {issues!r}"
+        assert any(i.provider == "draupnirr" for i in issues), f"Expected draupnirr issue; got {issues!r}"
         assert any(i.code == "missing_credentials" for i in issues), f"Expected missing_credentials; got {issues!r}"
 
     def test_blank_cred_is_treated_as_missing(self) -> None:
-        """An empty TR4KER_API_KEY value still fails boot (blank ≠ provisioned)."""
+        """An empty DRAUPNIRR_API_KEY value still fails boot (blank ≠ provisioned)."""
         from personalscraper.api.tracker._factory import build_tracker_registry  # noqa: PLC0415
         from personalscraper.api.transport._policy import CircuitPolicy  # noqa: PLC0415
         from personalscraper.core.event_bus import EventBus  # noqa: PLC0415
 
         with pytest.raises(TrackerConfigError) as exc_info:
             build_tracker_registry(
-                tracker_config=_tr4ker_tracker_config_enabled(),
+                tracker_config=_draupnirr_tracker_config_enabled(),
                 ranking=RankingConfig(),
                 settings=MagicMock(),
                 event_bus=EventBus(),
                 cb_policy=CircuitPolicy(),
-                env={"TR4KER_API_KEY": ""},  # blank
+                env={"DRAUPNIRR_API_KEY": ""},  # blank
             )
 
         issues = exc_info.value.issues
-        assert any(i.provider == "tr4ker" and i.code == "missing_credentials" for i in issues)
+        assert any(i.provider == "draupnirr" and i.code == "missing_credentials" for i in issues)
 
 
-class TestTr4kerFactoryConstruction:
-    """tr4ker is built (network-free) via the uniform from_env contract when creds are present.
+class TestDraupnirrFactoryConstruction:
+    """draupnirr is built (network-free) via the uniform from_env contract when creds are present.
 
     Exercises the factory's uniform ``TrackerConstructible.from_env`` dispatch
     path without touching the network, and asserts the registry holds a real
-    Tr4kerClient carrying the credential as the Torznab ``apikey=`` param.
+    DraupnirrClient carrying the credential as the Torznab ``apikey=`` param.
     """
 
-    def test_tr4ker_built_when_creds_present(self) -> None:
-        """With tr4ker enabled and its API key present, the registry holds a Tr4kerClient."""
+    def test_draupnirr_built_when_creds_present(self) -> None:
+        """With draupnirr enabled and its API key present, the registry holds a DraupnirrClient."""
         from personalscraper.api.tracker._factory import build_tracker_registry  # noqa: PLC0415
-        from personalscraper.api.tracker.tr4ker import Tr4kerClient  # noqa: PLC0415
+        from personalscraper.api.tracker.draupnirr import DraupnirrClient  # noqa: PLC0415
         from personalscraper.api.transport._policy import CircuitPolicy  # noqa: PLC0415
         from personalscraper.core.event_bus import EventBus  # noqa: PLC0415
 
         reg = build_tracker_registry(
-            tracker_config=_tr4ker_tracker_config_enabled(),
+            tracker_config=_draupnirr_tracker_config_enabled(),
             ranking=RankingConfig(),
             settings=MagicMock(),
             event_bus=EventBus(),
             cb_policy=CircuitPolicy(),
-            env={"TR4KER_API_KEY": "secret"},
+            env={"DRAUPNIRR_API_KEY": "secret"},
         )
 
-        built = reg._trackers["tr4ker"]
-        assert isinstance(built, Tr4kerClient)
+        built = reg._trackers["draupnirr"]
+        assert isinstance(built, DraupnirrClient)
         assert built._open_transport._policy.auth.auth_params() == {"apikey": "secret"}

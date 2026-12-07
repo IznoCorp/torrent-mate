@@ -145,7 +145,7 @@ def _config(roots: Roots, scope: TorrentScope | None | str = "default") -> Confi
         scope: The client scope; ``"default"`` builds the preprod scope over the download root.
 
     Returns:
-        The Config, with a ``c411`` tracker holding an economy block and a ``tr4ker`` one without.
+        The Config, with a ``c411`` tracker holding an economy block and a ``draupnirr`` one without.
     """
     if scope == "default":
         scope = TorrentScope(category=_CATEGORY, download_root=roots.download)
@@ -158,7 +158,7 @@ def _config(roots: Roots, scope: TorrentScope | None | str = "default") -> Confi
         tracker=TrackerConfig(
             providers={
                 "c411": TrackerProviderConfig(enabled=True, economy=economy),
-                "tr4ker": TrackerProviderConfig(enabled=True),
+                "draupnirr": TrackerProviderConfig(enabled=True),
             }
         ),
     )
@@ -336,8 +336,8 @@ def test_torrent_without_obligation_is_kept_unknown(
 ) -> None:
     """No obligation row keeps the torrent, even from a tracker with no economy block (O-3 B)."""
     config = _config(roots)
-    tr4ker_tags = ["tr4ker", "tm-preprod", SEED_PURE]
-    client = FakeClient([_item(roots, "aaaa"), _item(roots, "bbbb", tags=tr4ker_tags)])
+    draupnirr_tags = ["draupnirr", "tm-preprod", SEED_PURE]
+    client = FakeClient([_item(roots, "aaaa"), _item(roots, "bbbb", tags=draupnirr_tags)])
     staging()
     decisions = run(store, client, config)
     assert _verdicts(decisions) == {"aaaa": PurgeVerdict.KEPT_UNKNOWN, "bbbb": PurgeVerdict.KEPT_UNKNOWN}
@@ -362,12 +362,12 @@ def test_the_predicate_is_the_one_switch_for_a_torrent_without_obligation(
     run: Run,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Were the predicate to read O-3 A, a completed tr4ker torrent would be purged with no row to release."""
+    """Were the predicate to read O-3 A, a completed draupnirr torrent would be purged with no row to release."""
     config = _config(roots)
     monkeypatch.setattr(
         preprod_purge, "_purgeable_without_obligation", lambda cfg: cfg is not None and cfg.economy is None
     )
-    item = _item(roots, "aaaa", tags=["tr4ker", "tm-preprod", SEED_PURE])
+    item = _item(roots, "aaaa", tags=["draupnirr", "tm-preprod", SEED_PURE])
     client = FakeClient([item, _item(roots, "bbbb")])
     staging()
     decisions = run(store, client, config)

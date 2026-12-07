@@ -171,7 +171,7 @@ def _passes_video_category(result: TrackerResult) -> bool:
     The tracker's category is authoritative metadata — unlike a title heuristic,
     it cannot be fooled by an artist prefix or a "Motion Picture" token. It is
     the field that would have caught the Spider-Man soundtrack: the album was
-    tagged Audio (c411 ``3010``, tr4ker ``3000``) while the title guard scored
+    tagged Audio (``3010`` on c411, ``3000`` elsewhere) while the title guard scored
     96/100 against the wanted film and the resolution filter failed open.
 
     Provider-agnostic: the rule keys on the Newznab class shared by every
