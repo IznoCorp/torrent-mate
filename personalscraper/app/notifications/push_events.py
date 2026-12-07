@@ -26,7 +26,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Final, Protocol
-from weakref import WeakKeyDictionary
+from weakref import WeakKeyDictionary, ref
 
 from personalscraper.acquire.events import (
     RatioAlertRaised,
@@ -76,8 +76,9 @@ _TRACKERS_LINK: Final = "/trackers?list=trackers"
 #: Where a system push lands.
 _SYSTEM_LINK: Final = "/system"
 
-#: The relay listening on each bus. A bus carries one, so an event emitted once is pushed once.
-_LISTENING: Final[WeakKeyDictionary[EventBus, PushRelay]] = WeakKeyDictionary()
+#: The relay listening on each bus. A bus carries one, so an event emitted once is pushed once. Weak on both
+#: sides: a relay nobody closed goes with its bus.
+_LISTENING: Final[WeakKeyDictionary[EventBus, ref[PushRelay]]] = WeakKeyDictionary()
 
 
 class PushAccounts(Protocol):
@@ -203,10 +204,11 @@ class PushRelay:
         Args:
             bus: The process's bus.
         """
-        previous = _LISTENING.get(bus)
+        listening = _LISTENING.get(bus)
+        previous = listening() if listening is not None else None
         if previous is not None:
             previous._unsubscribe()
-        _LISTENING[bus] = self
+        _LISTENING[bus] = ref(self)
         self._bus = bus
         self._tokens = (
             bus.subscribe(SeedObligationSatisfied, self.on_obligation_satisfied),
@@ -234,7 +236,8 @@ class PushRelay:
         for token in self._tokens:
             self._bus.unsubscribe(token)
         self._tokens = ()
-        if _LISTENING.get(self._bus) is self:
+        listening = _LISTENING.get(self._bus)
+        if listening is not None and listening() is self:
             del _LISTENING[self._bus]
         self._bus = None
 
