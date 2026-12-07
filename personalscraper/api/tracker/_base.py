@@ -135,21 +135,24 @@ class TrackerResult:
 
 @dataclass(frozen=True)
 class TrackerAccountStats:
-    """The account's standing AS THE TRACKER RECOGNISES IT (NE-DOIT-PAS-1) — never computed locally.
+    """The account's standing AS THE TRACKER RECOGNISES IT (NE-DOIT-PAS-1) — never a local estimate.
 
     Read from a tracker's own documented statistics endpoint only; a tracker that
     publishes none shows its ratio as UNKNOWN rather than a figure derived here.
+    The one exception is C411, which publishes volumes and no ratio field: its
+    client applies the site's own formula to the site's own totals.
 
     Attributes:
         provider: The tracker's wire name.
         uploaded: Total uploaded, as the tracker counts it.
         downloaded: Total downloaded, as the tracker counts it.
-        ratio: The tracker's own ratio figure; ``None`` when it publishes volumes but
-            no ratio — an absent figure stays absent, nothing divides the volumes.
+        ratio: The tracker's own ratio figure; ``None`` when it publishes none — an
+            absent figure stays absent, and nothing divides the volumes (C411 excepted,
+            see above).
         bonus: The tracker's bonus points / credits, when published.
         observed_at: When the tracker answered (epoch seconds, ``time.time()``).
-        infinite: ``True`` when the tracker published an infinite ratio (draupnirr's ``null``):
-            ``ratio`` is then ``None``, and it is not an unknown one.
+        infinite: ``True`` when the tracker's ratio is infinite (draupnirr's ``null``, C411's
+            total download of 0): ``ratio`` is then ``None``, and it is not an unknown one.
         hnr_count: The account's hit-and-run count, when published.
     """
 

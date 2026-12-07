@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 import requests
@@ -15,6 +16,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.api.tracker._base import TrackerAccountStats
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.api.tracker._registry import TrackerRegistry
+from personalscraper.api.tracker.c411 import C411Client
 from personalscraper.app.trackers.stats_poll import OBSERVATION_RETENTION_SECONDS, AccountStatsPoll, StatsPollReport
 from personalscraper.conf.models._ranking import RankingConfig
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -362,3 +364,31 @@ def test_observations_older_than_thirty_days_are_pruned(store: ConcreteAcquireSt
     assert kept is not None
     assert kept.observed_at == cutoff
     assert store.tracker_observations.newest_before("tr4ker", cutoff - 1) is None
+
+
+def _c411_answering(status: int) -> C411Client:
+    """Build a real C411 client whose profile call is refused with *status*.
+
+    Args:
+        status: The HTTP status the transport reports.
+
+    Returns:
+        The client.
+    """
+    transport = MagicMock()
+    transport.get_json_with_header_key.side_effect = ApiError(provider="c411", http_status=status, message="refused")
+    return C411Client(transport)
+
+
+@pytest.mark.parametrize(("status", "switched_off"), [(403, False), (401, True)], ids=["no-scope", "bad-key"])
+def test_two_passes_of_a_refused_c411_profile(store: ConcreteAcquireStore, status: int, switched_off: bool) -> None:
+    """A key without the profile scope still searches: its refusals never switch C411 off; a bad key's do."""
+    clients: dict[str, Any] = {"c411": _c411_answering(status)}
+
+    _poll(clients, store)
+    report, _ = _poll(clients, store, now=_NOW + 3600)
+
+    row = store.tracker_health.get("c411")
+    assert row is not None
+    assert (row.disabled_reason is not None) is switched_off
+    assert report.failed == 1

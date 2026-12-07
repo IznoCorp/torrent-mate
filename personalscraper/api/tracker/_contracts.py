@@ -110,9 +110,12 @@ class AccountStatsReadable(Protocol):
     """Capability — read the account's standing from the tracker itself.
 
     Composed by a client ONLY where the tracker documents a statistics
-    endpoint and a capture of it exists (``DraupnirrClient``, ``V3xClient``). Raises the family's existing
-    errors (``TrackerAuthError`` on 401/403, ``ApiError`` otherwise,
-    ``CircuitOpenError``) — never a locally computed fallback.
+    endpoint: a capture of it exists (``DraupnirrClient``, ``V3xClient``), or the
+    tracker publishes its example answer (``C411Client``). Raises the family's
+    existing errors (``TrackerAuthError`` on 401/403, ``ApiError`` otherwise,
+    ``CircuitOpenError``) — never a locally computed fallback. C411 differs twice:
+    its 403 is a plain ``ApiError`` (a key without the profile scope still
+    searches), and its ratio is its site's formula over its own totals.
     """
 
     def account_stats(self) -> TrackerAccountStats: ...
