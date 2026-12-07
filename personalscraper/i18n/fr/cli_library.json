@@ -224,6 +224,41 @@
     "ntfs_unsafe_name": "Noms contenant des caractères interdits sur NTFS ({{characters}})",
     "release_group_artifact": "Dossiers vides laissés par des releases torrent"
   },
+  "keep_best_copy": {
+    "command_help": "Garde la meilleure copie de chaque média qu'une ligne d'index tient dans plusieurs dossiers.\n\nLes copies sont notées par le classement d'acquisition sur les faits de l'index. Un groupe que ces faits ne tranchent pas est gardé entier, avec sa raison. Essai à blanc sauf avec ``--apply``.",
+    "apply_help": "Supprimer les copies les moins bien notées (par défaut : essai à blanc).",
+    "config_help": "Chemin de config.json5 ou du dossier de configuration.",
+    "refused": "Refusé : {{code}}",
+    "verdict": {
+      "keep": "à garder",
+      "delete": "à supprimer",
+      "deleted": "supprimée",
+      "failed": "suppression échouée",
+      "kept": "gardée"
+    },
+    "copy_line": "{{verdict}} : {{folder}} (note {{score}})",
+    "file_line": "{{file}} : {{resolution}} {{codec}} {{audio}} {{marker}} {{format}}, {{size}} octets ; audio {{audio_languages}} ; sous-titres {{subtitle_languages}} ; note {{score}}",
+    "why_deleted": "Les copies à supprimer sont moins bien notées que celle gardée.",
+    "kept_whole": "Gardé entier : {{reason}}",
+    "reason": {
+      "ambiguous": "une autre ligne d'index porte cet id",
+      "disk_unmounted": "une copie est sur un disque non monté",
+      "folder_unresolved": "un dossier n'est pas un simple répertoire d'un disque monté",
+      "folder_shared": "un autre média tient des fichiers dans l'un des dossiers",
+      "files_differ": "les vidéos sur le disque ne sont pas celles de l'index",
+      "episodes_differ": "les copies ne contiennent pas les mêmes épisodes",
+      "several_videos": "une copie contient plusieurs vidéos du même film ou épisode",
+      "facts_missing": "il manque un fait nécessaire pour noter une copie",
+      "tie": "les meilleures copies ont la même note",
+      "mixed": "la meilleure copie au total est moins bien notée sur un épisode",
+      "audio_language_lost": "une copie à supprimer a une langue audio que la meilleure n'a pas",
+      "french_subtitle_lost": "une copie à supprimer a peut-être un sous-titre français, et la meilleure n'a ni ce sous-titre ni audio français",
+      "seed_owed": "une copie à supprimer doit encore être partagée"
+    },
+    "plex": "Plex : {{outcome}}",
+    "summary_dry_run": "Copies à supprimer : {{copies}}. Groupes gardés entiers : {{kept}}. Rien n'a été supprimé ; ajoutez --apply pour supprimer.",
+    "summary_applied": "Copies supprimées : {{copies}}. Groupes gardés entiers : {{kept}}."
+  },
   "maintenance": {
     "and_more": "… et {{items}} de plus",
     "api_issues": "{{items}} éléments ont des problèmes qui dépendent des API.",

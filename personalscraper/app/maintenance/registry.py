@@ -24,6 +24,8 @@ Category mapping (from module to registry category):
   two rows or two media folders)
 * ``remove_phantom_rows.py`` → ``"fix"`` (removes the 0-file index rows beside a
   row of the same provider id that holds files)
+* ``keep_best_copy.py`` → ``"fix"`` (deletes the lower-ranked copies of a medium one
+  row holds in several folders)
 * ``merge_duplicate_items.py`` → ``"fix"``
 * ``retire_ghost_items.py`` → ``"fix"``
 """
@@ -746,6 +748,19 @@ REGISTRY: list[MaintenanceAction] = [
         risk="ro",
         long_running=False,
         dry_run="unsupported",
+        options=[],
+    ),
+    # ── keep_best_copy.py (1 command) ─────────────────────────────────────
+    MaintenanceAction(
+        id="library-keep-best-copy",
+        # french-ok: web maintenance registry copy, the registry has no translation layer
+        title="Garder la meilleure copie",
+        # french-ok: web maintenance registry copy, the registry has no translation layer
+        description="Supprime les copies les moins bien notées d'un média tenu dans plusieurs dossiers.",
+        category="fix",
+        risk="destructive",
+        long_running=True,
+        dry_run="supported",
         options=[],
     ),
     # ── remove_phantom_rows.py (1 command) ────────────────────────────────

@@ -11,6 +11,7 @@ from pathlib import Path
 from _repo_paths import DESIGN_SRC
 
 from personalscraper.app.errors import RefusalCode
+from personalscraper.app.library.copies import CopyVerdict, KeptWhole
 from personalscraper.i18n import Language, _catalogue
 from personalscraper.insights.reporter import AudioProfile, RecommendationPriority, ScanIssue, ValidationFinding
 from personalscraper.pipeline_step_codes import StepCode
@@ -28,6 +29,8 @@ CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_library.validation": ValidationFinding,
     "cli_library.reporter.audio": AudioProfile,
     "cli_library.reporter.priority": RecommendationPriority,
+    "cli_library.keep_best_copy.reason": KeptWhole,
+    "cli_library.keep_best_copy.verdict": CopyVerdict,
 }
 
 _MARKUP = ("**", "<", "[/", "[bold", "[cyan", "[red", "[green", "[yellow", "[dim")

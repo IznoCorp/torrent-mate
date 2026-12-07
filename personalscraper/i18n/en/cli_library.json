@@ -224,6 +224,41 @@
     "ntfs_unsafe_name": "Names containing characters forbidden on NTFS ({{characters}})",
     "release_group_artifact": "Empty folders left behind by torrent releases"
   },
+  "keep_best_copy": {
+    "command_help": "Keep the best copy of each medium one index row holds in several folders.\n\nCopies are scored by the acquisition ranking on the index's facts. A group those facts do not settle is kept whole, with its reason. Dry run unless ``--apply``.",
+    "apply_help": "Delete the lesser copies (default: dry run).",
+    "config_help": "Path to config.json5 or the config directory.",
+    "refused": "Refused: {{code}}",
+    "verdict": {
+      "keep": "keep",
+      "delete": "delete",
+      "deleted": "deleted",
+      "failed": "deletion failed",
+      "kept": "kept"
+    },
+    "copy_line": "{{verdict}}: {{folder}} (score {{score}})",
+    "file_line": "{{file}}: {{resolution}} {{codec}} {{audio}} {{marker}} {{format}}, {{size}} bytes; audio {{audio_languages}}; subtitles {{subtitle_languages}}; score {{score}}",
+    "why_deleted": "The copies to delete score lower than the one kept.",
+    "kept_whole": "Kept whole: {{reason}}",
+    "reason": {
+      "ambiguous": "another index row holds this id",
+      "disk_unmounted": "a copy is on a disk that is not mounted",
+      "folder_unresolved": "a folder is not a plain directory of a mounted disk",
+      "folder_shared": "another medium holds files in one of the folders",
+      "files_differ": "the videos on disk are not those the index holds",
+      "episodes_differ": "the copies hold different episodes",
+      "several_videos": "a copy holds several videos of the same film or episode",
+      "facts_missing": "a fact needed to score a copy is missing",
+      "tie": "the best copies score the same",
+      "mixed": "the best copy overall scores lower on one episode",
+      "audio_language_lost": "a copy to delete holds an audio language the best one lacks",
+      "french_subtitle_lost": "a copy to delete may hold a French subtitle, and the best one has neither it nor French audio",
+      "seed_owed": "a copy to delete still owes seeding"
+    },
+    "plex": "Plex: {{outcome}}",
+    "summary_dry_run": "Copies to delete: {{copies}}. Groups kept whole: {{kept}}. Nothing was deleted; add --apply to delete.",
+    "summary_applied": "Copies deleted: {{copies}}. Groups kept whole: {{kept}}."
+  },
   "maintenance": {
     "and_more": "… and {{items}} more",
     "api_issues": "{{items}} items have API-dependent issues.",

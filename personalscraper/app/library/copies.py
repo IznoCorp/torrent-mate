@@ -1,0 +1,645 @@
+"""The copies of one medium: their facts as release tokens, their scores, and which one stays.
+
+The index holds stream facts (container codec ids, pixels, language codes); the acquisition
+ranking scores release-name tokens. This module translates the one into the other and nothing
+more: :func:`~personalscraper.api.tracker.rank` over the configured criteria is the
+only judge. Where a fact has several release spellings (``HEVC`` / ``x265``) or a file several
+audio tracks, each is offered to ``rank()`` and its best answer is the file's score. A fact the
+translation cannot read, an unknown codec included, is missing: it is never scored 0.
+
+Nothing here deletes: :meth:`LibraryDeletion.delete_lesser_copies
+<personalscraper.app.library.deleting.LibraryDeletion.delete_lesser_copies>` does.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import unicodedata
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from itertools import product
+from pathlib import Path, PurePosixPath
+from typing import Final
+
+from personalscraper.api.tracker import RankingConfig, TrackerResult, rank
+from personalscraper.app.library.deletion import PlexOutcome
+from personalscraper.core.media_types import (
+    TV_TRAILER_SUBFOLDER,
+    VIDEO_EXTENSIONS,
+    is_sample_path,
+    is_trailer_filename,
+)
+from personalscraper.core.units import ByteSize
+from personalscraper.indexer.duplicates import IndexCopy, IndexFile
+from personalscraper.indexer.release_linker import parse_episode_span
+
+__all__ = [
+    "CopyReport",
+    "CopyVerdict",
+    "FileFacts",
+    "FolderContent",
+    "GroupReport",
+    "KeptWhole",
+    "indexed_videos",
+    "read_folder",
+    "settle",
+    "translate",
+]
+
+
+class KeptWhole(StrEnum):
+    """Why a group is kept whole: no copy of it is deleted."""
+
+    AMBIGUOUS = "ambiguous"
+    """Another index row holds the id."""
+    DISK_UNMOUNTED = "disk_unmounted"
+    """A copy is on a disk the index says is not mounted."""
+    FOLDER_UNRESOLVED = "folder_unresolved"
+    """A folder is not a plain directory of a mounted volume, or two copies are one directory."""
+    FOLDER_SHARED = "folder_shared"
+    """Another index row holds files in one of the folders."""
+    FILES_DIFFER = "files_differ"
+    """The videos on disk are not those the index holds (or one is reached through a symlink)."""
+    EPISODES_DIFFER = "episodes_differ"
+    """A show's copies hold different episodes."""
+    SEVERAL_VIDEOS = "several_videos"
+    """A copy holds more than one video of the film, or of one episode."""
+    FACTS_MISSING = "facts_missing"
+    """A fact the ranking is fed with is absent or unreadable."""
+    TIE = "tie"
+    """The best copies score the same."""
+    MIXED = "mixed"
+    """The copy with the best total scores lower than another on one episode."""
+    AUDIO_LANGUAGE_LOST = "audio_language_lost"
+    """A lesser copy holds an audio language the best one lacks."""
+    FRENCH_SUBTITLE_LOST = "french_subtitle_lost"
+    """A lesser copy may hold a French subtitle the best one, without French audio, lacks."""
+    SEED_OWED = "seed_owed"
+    """A lesser copy still owes seeding to a tracker."""
+
+
+class CopyVerdict(StrEnum):
+    """What happens, or happened, to one copy."""
+
+    KEEP = "keep"
+    DELETE = "delete"
+    DELETED = "deleted"
+    FAILED = "failed"
+    KEPT = "kept"
+    """Its group is kept whole."""
+
+
+@dataclass(frozen=True)
+class FileFacts:
+    """One video file of a copy, translated for the ranking.
+
+    Attributes:
+        name: Its path below the media folder.
+        episode: ``(season, first, last)`` for an episode's file, else ``None``.
+        resolution: ``"2160p"``, ``"1080p"``, ``"720p"``, ``"480p"``, or ``None``.
+        codec: The video codec's release token, or ``None``.
+        audio: Each audio track's codec token.
+        language: ``"MULTI"``, ``"FRENCH"``, ``"VOSTFR"``, ``"VO"``, or ``None``.
+        format: The file's extension.
+        size_bytes: Its size.
+        audio_languages: Its audio tracks' languages.
+        subtitle_languages: Its subtitles' languages, embedded and beside it (``"?"`` when unnamed).
+        may_hold_french_subtitle: A subtitle of it is French, or names no language.
+        holds_french_subtitle: A subtitle of it is known French and not forced.
+        missing: What could not be read, or ``None``.
+        score: The ranking's score, ``None`` while something is missing.
+    """
+
+    name: str
+    episode: tuple[int, int, int] | None
+    resolution: str | None
+    codec: str | None
+    audio: tuple[str, ...]
+    language: str | None
+    format: str
+    size_bytes: int
+    audio_languages: frozenset[str]
+    subtitle_languages: frozenset[str]
+    may_hold_french_subtitle: bool
+    holds_french_subtitle: bool
+    missing: str | None
+    score: int | None
+
+
+@dataclass(frozen=True)
+class CopyReport:
+    """One copy of a group.
+
+    Attributes:
+        folder: ``"<disk label>:<category>/<media folder>"``.
+        verdict: What happens, or happened, to it.
+        files: Its video files, translated.
+    """
+
+    folder: str
+    verdict: CopyVerdict
+    files: tuple[FileFacts, ...]
+
+    @property
+    def score(self) -> int | None:
+        """The sum of its files' scores, ``None`` when one has none or it holds no video."""
+        scores = [one.score for one in self.files]
+        known = [score for score in scores if score is not None]
+        return sum(known) if scores and len(known) == len(scores) else None
+
+
+@dataclass(frozen=True)
+class GroupReport:
+    """One medium held in several folders by one index row.
+
+    Attributes:
+        provider: ``"tvdb"`` or ``"tmdb"``.
+        provider_id: The id at that provider.
+        item_id: Its index row.
+        title: The row's title.
+        reason: Why it is kept whole, ``None`` when a copy is chosen.
+        detail: What the reason is about (a file, a folder, a language), or ``None``.
+        copies: Its copies.
+        plex: How Plex was told, ``None`` when nothing was deleted.
+    """
+
+    provider: str
+    provider_id: str
+    item_id: int
+    title: str
+    reason: KeptWhole | None
+    detail: str | None
+    copies: tuple[CopyReport, ...]
+    plex: PlexOutcome | None = None
+
+
+@dataclass(frozen=True)
+class _Subtitle:
+    """One subtitle of a video.
+
+    Attributes:
+        language: Its language, or ``None`` when nothing names it.
+        forced: Whether it is the forced one.
+        certain: Whether it is known to be this video's.
+    """
+
+    language: str | None
+    forced: bool
+    certain: bool
+
+
+@dataclass(frozen=True)
+class FolderContent:
+    """What a media folder holds on disk that a deletion must account for.
+
+    Attributes:
+        videos: Each video's path below the folder (NFC) and its size.
+        subtitles: Each subtitle file's path below the folder (NFC).
+    """
+
+    videos: Mapping[str, int]
+    subtitles: tuple[str, ...]
+
+
+#: Subtitle files that may sit beside a video.
+_SUBTITLE_EXTENSIONS: Final[frozenset[str]] = frozenset({"srt", "sub", "idx", "ass", "ssa", "vtt", "sup", "smi"})
+
+#: A video codec id (casefolded) and the release spellings it answers to, the shown one first.
+_HEVC: Final[tuple[str, ...]] = ("HEVC", "x265", "H265", "H.265")
+_AVC: Final[tuple[str, ...]] = ("x264", "H264", "H.264")
+_MPEG4: Final[tuple[str, ...]] = ("XviD", "DivX")
+_VIDEO_CODECS: Final[Mapping[str, tuple[str, ...]]] = {
+    **dict.fromkeys(("v_mpegh/iso/hevc", "hevc", "hvc1", "hev1", "dvh1", "dvhe", "36"), _HEVC),
+    **dict.fromkeys(("v_mpeg4/iso/avc", "avc", "avc1", "avc3", "h264", "27"), _AVC),
+    **dict.fromkeys(("v_av1", "av01", "av1"), ("AV1",)),
+    **dict.fromkeys(("v_vp9", "vp09", "vp9"), ("VP9",)),
+    **dict.fromkeys(("v_mpeg2", "mpeg-2 video", "2"), ("MPEG2",)),
+    **dict.fromkeys(("v_mpeg4/iso/sp", "v_mpeg4/iso/asp", "v_mpeg4/iso/ap", "mp4v-20", "xvid", "divx", "dx50"), _MPEG4),
+    **dict.fromkeys(("wvc1", "vc-1"), ("VC-1",)),
+}
+
+_TRUEHD: Final[tuple[str, ...]] = ("TrueHD",)
+_DTS: Final[tuple[str, ...]] = ("DTS",)
+_DTS_HD: Final[tuple[str, ...]] = ("DTS-HD", "DTSHD")
+_AC3: Final[tuple[str, ...]] = ("AC3", "DD5.1")
+_EAC3: Final[tuple[str, ...]] = ("DDP", "DDP5.1", "EAC3")
+_AAC: Final[tuple[str, ...]] = ("AAC",)
+_MP3: Final[tuple[str, ...]] = ("MP3",)
+_PCM: Final[tuple[str, ...]] = ("PCM",)
+_AUDIO_CODECS: Final[Mapping[str, tuple[str, ...]]] = {
+    **dict.fromkeys(("a_truehd", "a_mlp", "mlpa", "131"), _TRUEHD),
+    **dict.fromkeys(("a_dts", "a_dts/express", "dtsc", "dts", "2001", "130"), _DTS),
+    **dict.fromkeys(("a_dts/lossless", "dtsh", "dtsl", "134"), _DTS_HD),
+    **dict.fromkeys(("a_ac3", "a_ac3/bsid9", "a_ac3/bsid10", "ac-3", "2000", "129"), _AC3),
+    **dict.fromkeys(("a_eac3", "a_ac3+", "ec-3", "135"), _EAC3),
+    **dict.fromkeys(("a_aac", "ff", "15"), _AAC),
+    **dict.fromkeys(("a_mpeg/l3", "mp4a-6b", "55"), _MP3),
+    **dict.fromkeys(("a_mpeg/l2", "50", "3", "4"), ("MP2",)),
+    **dict.fromkeys(("a_flac", "flac"), ("FLAC",)),
+    **dict.fromkeys(("a_opus", "opus"), ("Opus",)),
+    **dict.fromkeys(("a_vorbis", "vorbis"), ("Vorbis",)),
+    **dict.fromkeys(("a_pcm/int/lit", "a_pcm/int/big", "a_pcm/float/ieee", "1"), _PCM),
+}
+#: Codec ids that carry a profile suffix.
+_AUDIO_PREFIXES: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (("a_aac/", _AAC), ("mp4a-40", _AAC))
+
+#: Language codes of two and three letters, folded onto one.
+_LANGUAGES: Final[Mapping[str, str]] = {
+    **dict.fromkeys(("fr", "fre", "fra"), "fr"),
+    **dict.fromkeys(("en", "eng"), "en"),
+    **dict.fromkeys(("de", "ger", "deu"), "de"),
+    **dict.fromkeys(("es", "spa"), "es"),
+    **dict.fromkeys(("it", "ita"), "it"),
+    **dict.fromkeys(("ja", "jpn"), "ja"),
+    **dict.fromkeys(("ko", "kor"), "ko"),
+    **dict.fromkeys(("zh", "chi", "zho"), "zh"),
+    **dict.fromkeys(("pt", "por"), "pt"),
+    **dict.fromkeys(("nl", "dut", "nld"), "nl"),
+    **dict.fromkeys(("ru", "rus"), "ru"),
+}
+_NO_LANGUAGE: Final[frozenset[str]] = frozenset({"", "und", "mis", "mul", "zxx"})
+#: What a subtitle file's name writes for French.
+_FRENCH_MARKS: Final[frozenset[str]] = frozenset(
+    {"fr", "fre", "fra", "french", "vf", "vff", "vfq", "vostfr", "subfrench", "truefrench"}
+)
+_SUBTITLE_FLAGS: Final[frozenset[str]] = frozenset({"forced", "sdh", "cc", "hi", "default", "full"})
+_NOT_A_WORD: Final[re.Pattern[str]] = re.compile(r"[^a-z0-9]+")
+
+
+def _is_video(name: str) -> bool:
+    """Whether a path below a media folder is the medium's video: no trailer, sample or hidden file.
+
+    Args:
+        name: The path below the media folder.
+
+    Returns:
+        Whether a copy must account for it.
+    """
+    path = PurePosixPath(name)
+    if any(part.startswith(".") for part in path.parts):
+        return False
+    if any(part.casefold() == TV_TRAILER_SUBFOLDER.casefold() for part in path.parts[:-1]):
+        return False
+    if is_trailer_filename(path.name) or is_sample_path(Path(name)):
+        return False
+    return path.suffix.lstrip(".").casefold() in VIDEO_EXTENSIONS
+
+
+def indexed_videos(copy: IndexCopy) -> dict[str, int]:
+    """The videos the index holds for a copy.
+
+    Args:
+        copy: The copy.
+
+    Returns:
+        Each video's path below the folder and its indexed size.
+    """
+    return {one.name: one.size_bytes for one in copy.files if _is_video(one.name)}
+
+
+def read_folder(directory: Path) -> FolderContent | None:
+    """Read the videos and subtitles a media folder holds on disk.
+
+    Args:
+        directory: The media folder.
+
+    Returns:
+        Its content, or ``None`` when it cannot be read whole: an unreadable directory, a
+        symlinked sub folder, or a video that is a symlink (its bytes are somewhere else).
+    """
+
+    def failed(error: OSError) -> None:
+        raise error
+
+    videos: dict[str, int] = {}
+    subtitles: list[str] = []
+    try:
+        for current, folders, names in os.walk(directory, onerror=failed):
+            base = Path(current)
+            if any((base / folder).is_symlink() for folder in folders):
+                return None
+            for name in names:
+                path = base / name
+                relative = unicodedata.normalize("NFC", path.relative_to(directory).as_posix())
+                if _is_video(relative):
+                    if path.is_symlink():
+                        return None
+                    videos[relative] = path.stat().st_size
+                elif not name.startswith(".") and path.suffix.lstrip(".").casefold() in _SUBTITLE_EXTENSIONS:
+                    subtitles.append(relative)
+    except OSError:
+        return None
+    return FolderContent(videos=videos, subtitles=tuple(sorted(subtitles)))
+
+
+def _language(raw: str | None) -> str | None:
+    """Fold a language code (``fre``, ``fr-FR``), ``None`` when it names none."""
+    if raw is None:
+        return None
+    code = re.split(r"[-_]", raw.casefold())[0]
+    return None if code in _NO_LANGUAGE else _LANGUAGES.get(code, code)
+
+
+def _resolution(width: int, height: int) -> str:
+    """Name a frame size: a cropped film keeps its width, a 4:3 one its height."""
+    if width >= 3800 or height >= 2100:
+        return "2160p"
+    if width >= 1900 or height >= 1060:
+        return "1080p"
+    return "720p" if width >= 1260 or height >= 700 else "480p"
+
+
+def _sidecar(text: str, *, attached: bool) -> tuple[str | None, bool]:
+    """Read a subtitle file's language and forced flag from its name.
+
+    Args:
+        text: What follows the video's name when *attached*, else the file's whole stem.
+        attached: Whether the file is named after its video; else only its last word is read
+            (the others may be the title's).
+
+    Returns:
+        ``(language, forced)``; the language ``None`` when the name states none.
+    """
+    words = [word for word in _NOT_A_WORD.split(text.casefold()) if word]
+    forced = "forced" in words
+    words = [word for word in words if word not in _SUBTITLE_FLAGS and not word.isdigit()]
+    if not attached:
+        words = words[-1:]
+    if any(word in _FRENCH_MARKS for word in words):
+        return "fr", forced
+    known = [_LANGUAGES[word] for word in words if word in _LANGUAGES]
+    return (known[-1] if known else None), forced
+
+
+def _owner(stem: str, videos: Mapping[str, str]) -> str | None:
+    """The video stem a subtitle's stem is named after (the longest that fits), ``None`` when none."""
+    fitting = [
+        base for base in videos if stem == base or (stem.startswith(base) and stem[len(base) :].startswith((*".-_ ",)))
+    ]
+    return max(fitting, key=len, default=None)
+
+
+def _sidecars(content: FolderContent, kind: str) -> dict[str, list[_Subtitle]]:
+    """The subtitle files that go with each video of a folder.
+
+    A video takes those named after it. One named after no video may go with any: it counts
+    toward what a copy may hold, but is certain only in a film's folder, which holds one film.
+
+    Args:
+        content: The folder's videos and subtitle files.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        ``{video: its subtitles}``.
+    """
+    videos = {str(PurePosixPath(video).with_suffix("")): video for video in content.videos}
+    found: dict[str, list[_Subtitle]] = {video: [] for video in content.videos}
+    strays: list[_Subtitle] = []
+    for subtitle in content.subtitles:
+        stem = str(PurePosixPath(subtitle).with_suffix(""))
+        owner = _owner(stem, videos)
+        if owner is not None:
+            language, forced = _sidecar(stem[len(owner) :], attached=True)
+            found[videos[owner]].append(_Subtitle(language, forced, certain=True))
+        else:
+            language, forced = _sidecar(PurePosixPath(stem).name, attached=False)
+            strays.append(_Subtitle(language, forced, certain=kind == "movie"))
+    return {video: [*own, *strays] for video, own in found.items()}
+
+
+def _episode(file: IndexFile) -> tuple[int, int, int] | None:
+    """``(season, first, last)`` of an episode's file, ``None`` when index and name do not agree.
+
+    The span is read from the name: two copies' files of one episode share one index
+    release, so the index cannot tell a double episode from a single one.
+    """
+    span = parse_episode_span(PurePosixPath(file.name).name)
+    if file.season is None or span is None or span[0] != file.episode:
+        return None
+    return file.season, span[0], span[1]
+
+
+def _audio_spellings(codec: str | None) -> tuple[str, ...] | None:
+    """The release spellings of an audio codec id, ``None`` when it is unknown."""
+    raw = (codec or "").casefold()
+    return _AUDIO_CODECS.get(raw) or next((found for start, found in _AUDIO_PREFIXES if raw.startswith(start)), None)
+
+
+def _video_facts(file: IndexFile) -> tuple[str | None, tuple[str, ...], list[str]]:
+    """The file's resolution token, its video codec's spellings and what could not be read."""
+    video = next((one for one in file.streams if one.kind == "video"), None)
+    if video is None or video.codec is None or not video.width or not video.height:
+        return None, (), ["video"]
+    spellings = _VIDEO_CODECS.get(video.codec.casefold(), ())
+    missing = [] if spellings else [f"video codec {video.codec}"]
+    return _resolution(video.width, video.height), spellings, missing
+
+
+def _audio_facts(file: IndexFile) -> tuple[tuple[str, ...], tuple[str, ...], frozenset[str], list[str]]:
+    """The audio tracks' shown tokens, every spelling of them, their languages and what could not be read."""
+    tracks = [one for one in file.streams if one.kind == "audio"]
+    shown: list[str] = []
+    spellings: list[str] = []
+    languages: set[str] = set()
+    missing = [] if tracks else ["audio"]
+    for track in tracks:
+        found = _audio_spellings(track.codec)
+        if found is None:
+            missing.append(f"audio codec {track.codec}")
+        else:
+            shown.append(found[0])
+            spellings.extend((*found, "Atmos") if track.is_atmos else found)
+        language = _language(track.lang)
+        if language is None:
+            missing.append("audio language")
+        else:
+            languages.add(language)
+    return tuple(shown), tuple(spellings), frozenset(languages), missing
+
+
+def _language_token(audio_languages: frozenset[str], holds_french_subtitle: bool) -> str | None:
+    """The release language marker; ``MULTI`` only when French is among several languages."""
+    if not audio_languages:
+        return None
+    if "fr" in audio_languages:
+        return "MULTI" if len(audio_languages) > 1 else "FRENCH"
+    return "VOSTFR" if holds_french_subtitle else "VO"
+
+
+def _score(
+    ranking: RankingConfig,
+    kind: str,
+    *,
+    size_bytes: int,
+    extension: str,
+    resolution: str,
+    codecs: Sequence[str],
+    audios: Sequence[str],
+    language: str,
+) -> int:
+    """The best score ``rank()`` gives any spelling of one file's facts."""
+    resolutions = ("2160p", "4k", "uhd") if resolution == "2160p" else (resolution,)
+    languages = ("VOSTFR", "SUBFRENCH") if language == "VOSTFR" else (language,)
+    candidates = [
+        TrackerResult(
+            provider="",
+            tracker_id="",
+            title="",
+            size=ByteSize(size_bytes),
+            # No swarm to speak of: every copy gets the same, so it never decides.
+            seeders=ranking.min_seeders,
+            leechers=0,
+            resolution=one_resolution,
+            codec=one_codec,
+            audio=one_audio,
+            language=one_language,
+            format=extension,
+        )
+        for one_resolution, one_codec, one_audio, one_language in product(resolutions, codecs, audios, languages)
+    ]
+    return rank(candidates, ranking, media_kind="movie" if kind == "movie" else "episode")[0][1]
+
+
+def _translate(file: IndexFile, sidecars: Sequence[_Subtitle], ranking: RankingConfig, kind: str) -> FileFacts:
+    """Translate one video's index facts into release tokens and score them.
+
+    Args:
+        file: The video.
+        sidecars: Its subtitle files.
+        ranking: The configured acquisition ranking.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        Its facts; ``missing`` names the first one that cannot be read, and then no score.
+    """
+    resolution, codecs, missing_video = _video_facts(file)
+    shown, audios, audio_languages, missing_audio = _audio_facts(file)
+    subtitles = [
+        _Subtitle(_language(one.lang), one.forced, certain=True) for one in file.streams if one.kind == "subtitle"
+    ]
+    subtitles.extend(sidecars)
+    holds_french = any(one.language == "fr" and one.certain and not one.forced for one in subtitles)
+    language_token = _language_token(audio_languages, holds_french)
+    episode = _episode(file) if kind == "show" else None
+    missing = missing_video + missing_audio + (["episode"] if kind == "show" and episode is None else [])
+    extension = PurePosixPath(file.name).suffix.lstrip(".").casefold()
+    score = None
+    if not missing and resolution is not None and language_token is not None:
+        score = _score(
+            ranking,
+            kind,
+            size_bytes=file.size_bytes,
+            extension=extension,
+            resolution=resolution,
+            codecs=codecs,
+            audios=audios,
+            language=language_token,
+        )
+    return FileFacts(
+        name=file.name,
+        episode=episode,
+        resolution=resolution,
+        codec=codecs[0] if codecs else None,
+        audio=shown,
+        language=language_token,
+        format=extension,
+        size_bytes=file.size_bytes,
+        audio_languages=audio_languages,
+        subtitle_languages=frozenset(one.language or "?" for one in subtitles),
+        may_hold_french_subtitle=any(one.language in ("fr", None) for one in subtitles),
+        holds_french_subtitle=holds_french,
+        missing=missing[0] if missing else None,
+        score=score,
+    )
+
+
+def translate(
+    copy: IndexCopy, content: FolderContent | None, ranking: RankingConfig, kind: str
+) -> tuple[FileFacts, ...]:
+    """Translate and score every video the index holds for a copy.
+
+    Args:
+        copy: The copy.
+        content: Its folder on disk, ``None`` when it was not read (no subtitle file is then seen).
+        ranking: The configured acquisition ranking.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        Each video's facts.
+    """
+    videos = indexed_videos(copy)
+    sidecars = _sidecars(content, kind) if content is not None else {}
+    return tuple(_translate(one, sidecars.get(one.name, []), ranking, kind) for one in copy.files if one.name in videos)
+
+
+def _unalike_content(copy: CopyReport, kind: str) -> tuple[KeptWhole, str] | None:
+    """Why one copy's videos cannot be paired with another's, ``None`` when they can."""
+    if not copy.files:
+        return KeptWhole.FACTS_MISSING, f"{copy.folder}: video"
+    unplaced = [one for one in copy.files if kind == "show" and one.episode is None]
+    if unplaced:
+        return KeptWhole.FACTS_MISSING, f"{copy.folder}/{unplaced[0].name}: episode"
+    if len({one.episode for one in copy.files}) != len(copy.files):
+        return KeptWhole.SEVERAL_VIDEOS, copy.folder
+    return None
+
+
+def _not_comparable(copies: Sequence[CopyReport], kind: str) -> tuple[KeptWhole, str | None] | None:
+    """Why the copies cannot be compared file by file (content, then facts), ``None`` when they can."""
+    for copy in copies:
+        unalike = _unalike_content(copy, kind)
+        if unalike is not None:
+            return unalike
+    held = [{one.episode for one in copy.files} for copy in copies]
+    if any(episodes != held[0] for episodes in held):
+        return KeptWhole.EPISODES_DIFFER, None
+    for copy in copies:
+        for one in copy.files:
+            if one.missing is not None:
+                return KeptWhole.FACTS_MISSING, f"{copy.folder}/{one.name}: {one.missing}"
+    return None
+
+
+def _would_lose(best: CopyReport, other: CopyReport) -> tuple[KeptWhole, str] | None:
+    """What deleting *other* would lose that *best* does not hold, ``None`` when nothing."""
+    kept_by_episode = {one.episode: one for one in best.files}
+    for one in other.files:
+        kept = kept_by_episode[one.episode]
+        if (one.score or 0) > (kept.score or 0):
+            return KeptWhole.MIXED, f"{other.folder}/{one.name}"
+        lost = one.audio_languages - kept.audio_languages
+        if lost:
+            return KeptWhole.AUDIO_LANGUAGE_LOST, f"{other.folder}: {', '.join(sorted(lost))}"
+        if "fr" not in kept.audio_languages and one.may_hold_french_subtitle and not kept.holds_french_subtitle:
+            return KeptWhole.FRENCH_SUBTITLE_LOST, f"{other.folder}/{one.name}"
+    return None
+
+
+def settle(copies: Sequence[CopyReport], kind: str) -> tuple[int | None, KeptWhole | None, str | None]:
+    """Choose the copy that stays, or say why none can be chosen.
+
+    A copy is chosen when its total is the one highest, it scores at least as much as every
+    other on each episode, and no other holds an audio language it lacks, nor (when it has no
+    French audio) a French subtitle it lacks.
+
+    Args:
+        copies: The group's copies, translated.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        ``(index of the copy kept, None, None)``, or ``(None, reason, detail)``.
+    """
+    unalike = _not_comparable(copies, kind)
+    if unalike is not None:
+        return None, *unalike
+    totals = [copy.score or 0 for copy in copies]
+    if totals.count(max(totals)) > 1:
+        return None, KeptWhole.TIE, None
+    best = totals.index(max(totals))
+    for index, other in enumerate(copies):
+        loss = None if index == best else _would_lose(copies[best], other)
+        if loss is not None:
+            return None, *loss
+    return best, None, None

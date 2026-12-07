@@ -163,7 +163,8 @@ class MediaDeletion:
             root is on no mounted volume though the index says it is mounted.
         folders_unreachable: Its media folders on a disk the index says is not mounted.
         parents_removed: The parent folders its deletion left empty, removed.
-        rows_removed: Its index rows removed (none unless every folder was deleted).
+        rows_removed: Its index rows removed (none unless every folder was deleted); for a
+            deletion of lesser copies, the files of the deleted folders tombstoned.
         plex: How Plex was told.
         plex_steps: Each Plex step's outcome, ``None`` when Plex was not asked.
         owed_until: When the seeding its vetoed folders owe is met, epoch seconds — the

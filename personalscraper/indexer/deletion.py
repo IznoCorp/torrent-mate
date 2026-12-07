@@ -30,6 +30,7 @@ from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.phantom_rows import tombstone_item
+from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_DISK, _ATTR_DISPATCH_PATH
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -339,4 +340,48 @@ def remove_items(db_path: Path, item_ids: Sequence[ItemId], *, actor: str, reaso
     return len(removed)
 
 
-__all__ = ["DeleteOutcome", "DeleteResult", "delete_media_folder", "remove_items"]
+def forget_copy_files(
+    db_path: Path, item_id: ItemId, file_ids: Sequence[int], *, kept_disk: str, kept_folder: Path
+) -> int:
+    """Tombstone the files of a medium's deleted copies and point its dispatch folder at the copy kept.
+
+    The medium's row stays. Its ``dispatch_disk`` / ``dispatch_path`` attributes, when it
+    has them, are repointed in the same transaction: left on a deleted folder, the next
+    dispatch would file the medium somewhere new.
+
+    Args:
+        db_path: Path of ``library.db``.
+        item_id: The medium's row.
+        file_ids: The ``media_file`` rows of the deleted folders.
+        kept_disk: ``disk.label`` of the copy kept.
+        kept_folder: The media folder kept.
+
+    Returns:
+        The files tombstoned (one already tombstoned is not counted).
+
+    Raises:
+        sqlite3.Error: When the transaction fails; it is rolled back.
+    """
+    now = int(time.time())
+    with closing(sqlite3.connect(str(db_path), isolation_level=None)) as conn:
+        refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
+        apply_pragmas(conn)
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            forgotten = conn.executemany(
+                "UPDATE media_file SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
+                [(now, file_id) for file_id in file_ids],
+            ).rowcount
+            conn.executemany(
+                "UPDATE item_attribute SET value = ? WHERE item_id = ? AND key = ?",
+                [(kept_disk, item_id, _ATTR_DISPATCH_DISK), (str(kept_folder), item_id, _ATTR_DISPATCH_PATH)],
+            )
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+    log.info("app.library.delete_copy_files_forgotten", item_id=item_id, files=forgotten)
+    return forgotten
+
+
+__all__ = ["DeleteOutcome", "DeleteResult", "delete_media_folder", "forget_copy_files", "remove_items"]
