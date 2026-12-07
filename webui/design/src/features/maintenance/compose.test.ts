@@ -63,7 +63,7 @@ describe("what the review asked of Maintenance's lines", () => {
   it("names an index row's deletion as what it is, never a bare number", () => {
     expect(journalRow({ at: AT, op: "delete", path: "index:media_item/12", title: null, actor: "web", runUid: null }).label)
       // french-ok: the rendered words
-      .toBe("entrée d'index nº 12");
+      .toBe("Entrée d'index nº 12");
     expect(JOURNAL.rows.some((row) => row.path.startsWith("index:"))).toBe(true);
   });
 

@@ -1651,7 +1651,7 @@
           "description": "Rewrites every follow from its requesters."
         }
       },
-      "indexEntry": "index entry no. {{id}}"
+      "indexEntry": "Index entry no. {{id}}"
     },
     "settings": {
       "searchPlaceholder": "Search for a setting",

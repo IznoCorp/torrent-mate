@@ -20,6 +20,7 @@ import { guidance } from "../../ui/variants/layout";
 import { OUTCOME_TONE, outcomeWord } from "./outcome";
 import { usePipelineHistory } from "./queries";
 import { commandName } from "./compose";
+import { unbroken } from "../../lib/unbroken";
 import "./run-verbs";
 import type { ReactElement } from "react";
 import type { components } from "../../contract/types";
@@ -167,6 +168,18 @@ export function whatRan(run: Pick<RunSummary, "subject" | "kind" | "command" | "
 }
 
 /**
+ * A passage's row name: when it ran, and what it was.
+ *
+ * @param run The run.
+ * @param say The translator.
+ * @returns The name, its quotation marks bound to their words.
+ */
+export function runLabel(run: Pick<RunSummary, "startedAt" | "subject" | "kind" | "command" | "trigger">,
+                         say: (key: string, options?: Record<string, string>) => string): string {
+  return unbroken(`${whenItRan(run)} · ${whatRan(run, say)}`);
+}
+
+/**
  * The passages, newest first, each one a path to its own screen.
  *
  * @returns The section, in whichever of its states the read left it.
@@ -197,7 +210,7 @@ export function RunList(): ReactElement {
       <ol className={factList()} data-part="flux">
         <FactRows
           rows={runs.map((run) => ({
-            label: `${whenItRan(run)} · ${whatRan(run, t)}`,
+            label: runLabel(run, t),
             value: run.outcome ? t(outcomeWord(run.outcome)) : "",
             tone: run.outcome ? OUTCOME_TONE[run.outcome] : undefined,
             secondaryLine: whatItDid(run, t),

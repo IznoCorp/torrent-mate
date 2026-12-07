@@ -1651,7 +1651,7 @@
           "description": "Réécrit chaque suivi à partir de ses demandeurs."
         }
       },
-      "indexEntry": "entrée d'index nº {{id}}"
+      "indexEntry": "Entrée d'index nº {{id}}"
     },
     "settings": {
       "searchPlaceholder": "Chercher un réglage",

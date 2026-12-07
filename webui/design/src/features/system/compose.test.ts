@@ -22,7 +22,7 @@ import {
   serviceRow,
 } from "./compose";
 import { reasonInWords } from "./reasons";
-import { whatItDid, whatRan } from "./run-list";
+import { runLabel, whatItDid, whatRan } from "./run-list";
 
 await i18next.changeLanguage("fr");
 
@@ -214,6 +214,12 @@ describe("what the review asked of the system page's lines", () => {
     expect(rows[0].secondaryLine).toContain("commande « Nettoyer les disques »"); // french-ok: the rendered words
     expect(whatRan({ subject: null, kind: "maintenance", command: "prime", trigger: "web" }, say as never))
       .toBe("commande « amorce d'un suivi »"); // french-ok: the rendered words
+  });
+
+  it("keeps a command's closing mark on its word in the history's row name", () => {
+    const label = runLabel({ startedAt: "2026-08-14T05:08:22+00:00", subject: null, kind: "maintenance", command: "prime", trigger: "web" }, say as never);
+    expect(label).toContain("suivi\u00a0»");
+    expect(label).toContain("«\u00a0amorce");
   });
 
   it("names no step for a failed command whose step is its own argument line", () => {
