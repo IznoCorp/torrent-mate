@@ -212,6 +212,57 @@ def test_enrich_caches_nfo_artwork_per_directory(conn: sqlite3.Connection, tmp_p
 
 
 # ---------------------------------------------------------------------------
+# Stream rows of a file that changed
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("outcome", "widths", "stamped"),
+    [
+        pytest.param([], [], True, id="nothing-extracted"),
+        pytest.param(RuntimeError("corrupt"), [], True, id="corrupt-file"),
+        pytest.param(OSError("disk gone"), [3840], False, id="disk-error-stays-pending"),
+    ],
+)
+def test_enrich_never_stamps_a_file_wearing_old_streams(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    outcome: list[MediaStreamRow] | Exception,
+    widths: list[int],
+    stamped: bool,
+) -> None:
+    """A changed file that yields no stream loses the replaced file's rows, or stays pending."""
+    mount = tmp_path / "TestDisk"
+    mount.mkdir()
+    (mount / "Movie.mkv").write_bytes(b"X" * 200)
+    disk = _seed_disk(conn, str(mount))
+    file_id = _seed_file(conn, disk_id=disk.id, rel_path=".", filename="Movie.mkv", size=200)
+    conn.execute("UPDATE media_file SET enriched_at = NULL WHERE id = ?", (file_id,))
+    conn.execute("INSERT INTO media_stream (file_id, idx, kind, width) VALUES (?, 0, 'video', 3840)", (file_id,))
+
+    class _StubWrapper:
+        def extract_streams(self, path: Path) -> list[MediaStreamRow]:
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+    with patch("personalscraper.indexer.scanner._modes.MediaInfoWrapper", return_value=_StubWrapper()):
+        _scan_disk_enrich(
+            conn,
+            disk,
+            budget_seconds=None,
+            started_at_monotonic=time.monotonic(),
+            budget_exhausted=[False],
+            scan_run_id=0,
+        )
+
+    rows = conn.execute("SELECT width FROM media_stream WHERE file_id = ?", (file_id,)).fetchall()
+    enriched_at = conn.execute("SELECT enriched_at FROM media_file WHERE id = ?", (file_id,)).fetchone()[0]
+    assert [row[0] for row in rows] == widths
+    assert (enriched_at is not None) == stamped
+
+
+# ---------------------------------------------------------------------------
 # Backfill mode
 # ---------------------------------------------------------------------------
 
