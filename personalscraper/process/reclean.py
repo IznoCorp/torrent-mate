@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.text_utils import sanitize_filename
 
@@ -29,6 +30,8 @@ def _propagate_rename_to_disks(
     old_name: str,
     new_name: str,
     dry_run: bool,
+    *,
+    reasons: list[StepReason] | None = None,
 ) -> list[str]:
     """Rename matching folders on every configured disk from old_name to new_name.
 
@@ -49,12 +52,17 @@ def _propagate_rename_to_disks(
         old_name: Previous folder name (as it still exists on disks).
         new_name: New folder name (matching the just-renamed staging folder).
         dry_run: If True, log intended actions without performing them.
+        reasons: When given, receives the codes of what the returned texts say:
+            the ids of the disks that follow, then one refused rename per folder
+            left as it was.
 
     Returns:
         List of human-readable strings describing the disks and categories
         that were touched (for inclusion in the StepReport details).
     """
     touched: list[str] = []
+    followed: list[str] = []
+    refused: list[str] = []  # one exception class per folder left under its old name
     for disk in config.disks:
         if not is_mounted(disk.path):
             continue
@@ -76,6 +84,7 @@ def _propagate_rename_to_disks(
                     new_name=new_name,
                 )
                 touched.append(f"{disk.id}:{cat_dir.name} target exists (skipped)")
+                refused.append(FileExistsError.__name__)
                 continue
             if dry_run:
                 log.info(
@@ -86,6 +95,7 @@ def _propagate_rename_to_disks(
                     new_name=new_name,
                 )
                 touched.append(f"{disk.id}:{cat_dir.name} (dry-run)")
+                followed.append(disk.id)
                 continue
             try:
                 src.rename(dst)
@@ -97,6 +107,7 @@ def _propagate_rename_to_disks(
                     new_name=new_name,
                 )
                 touched.append(f"{disk.id}:{cat_dir.name}")
+                followed.append(disk.id)
             except OSError as exc:
                 log.warning(
                     "process_reclean_disk_rename_failed",
@@ -106,6 +117,15 @@ def _propagate_rename_to_disks(
                     error=str(exc),
                 )
                 touched.append(f"{disk.id}:{cat_dir.name} failed: {exc}")
+                refused.append(type(exc).__name__)
+    if reasons is not None:
+        if followed:
+            code = StepReasonCode.CLEAN_WOULD_PROPAGATE_RENAME if dry_run else StepReasonCode.CLEAN_RENAME_PROPAGATED
+            reasons.append(StepReason(code, {"disks": list(dict.fromkeys(followed))}))
+        reasons.extend(
+            StepReason(StepReasonCode.CLEAN_RENAME_FAILED, {"name": old_name, "errorClass": error_class})
+            for error_class in refused
+        )
     return touched
 
 
@@ -230,6 +250,7 @@ def reclean_folders(
         report.error_count += folder_report.error_count
         report.details.extend(folder_report.details)
         report.warnings.extend(folder_report.warnings)
+        report.reasons.extend(folder_report.reasons)
         report.renames.update(folder_report.renames)
 
     return report
@@ -290,16 +311,21 @@ def reclean_folder(
         return RecleanResult(report, folder)
 
     target = folder.parent / clean_name
+    propagation: list[StepReason] = []
 
     if dry_run:
         action = "merge into" if target.exists() else "rename"
         log.info("process_reclean_dry_run", action=action, folder=folder.name, clean_name=clean_name)
         report.success_count += 1
         report.details.append(f"[DRY-RUN] {folder.name} → {clean_name}")
+        report.reasons.append(
+            StepReason(StepReasonCode.CLEAN_WOULD_RENAME, {"name": folder.name, "newName": clean_name})
+        )
         if config is not None and not target.exists():
-            touched = _propagate_rename_to_disks(config, folder.name, clean_name, dry_run=True)
+            touched = _propagate_rename_to_disks(config, folder.name, clean_name, dry_run=True, reasons=propagation)
             if touched:
                 report.details.append(f"  [DRY-RUN] disk-propagate: {', '.join(touched)}")
+                report.reasons.extend(propagation)
         return RecleanResult(report, folder)
 
     try:
@@ -307,8 +333,14 @@ def reclean_folder(
             moved, merge_failed = _merge_dirs(folder, target)
             log.info("process_reclean_merged", folder=folder.name, clean_name=clean_name, moved=moved)
             report.details.append(f"{folder.name} → {clean_name} (merged {moved} items)")
+            report.reasons.append(
+                StepReason(StepReasonCode.CLEAN_MERGED, {"name": folder.name, "newName": clean_name, "count": moved})
+            )
             if merge_failed:
                 report.warnings.append(f"{folder.name}: {merge_failed} item(s) failed during merge")
+                report.reasons.append(
+                    StepReason(StepReasonCode.CLEAN_MERGE_INCOMPLETE, {"name": folder.name, "count": merge_failed})
+                )
         else:
             old_name = folder.name
             folder.rename(target)
@@ -316,20 +348,28 @@ def reclean_folder(
             report.renames[clean_name] = old_name
             log.info("process_reclean_renamed", old_name=old_name, clean_name=clean_name)
             report.details.append(f"{old_name} → {clean_name}")
+            report.reasons.append(StepReason(StepReasonCode.CLEAN_RENAMED, {"name": old_name, "newName": clean_name}))
             if config is not None:
-                touched = _propagate_rename_to_disks(config, old_name, clean_name, dry_run=False)
+                touched = _propagate_rename_to_disks(config, old_name, clean_name, dry_run=False, reasons=propagation)
                 if touched:
                     report.details.append(f"  disk-propagate: {', '.join(touched)}")
+                    report.reasons.extend(propagation)
         report.success_count += 1
     except OSError as exc:
         log.warning("process_reclean_failed", folder=folder.name, exc_info=True, error=str(exc))
         report.error_count += 1
         report.warnings.append(f"{folder.name}: {exc}")
+        report.reasons.append(
+            StepReason(StepReasonCode.CLEAN_RENAME_FAILED, {"name": folder.name, "errorClass": type(exc).__name__})
+        )
         return RecleanResult(report, folder)
     except Exception as exc:
         log.error("process_reclean_unexpected_error", folder=folder.name, exc_info=True, error=str(exc))
         report.error_count += 1
         report.warnings.append(f"{folder.name}: unexpected error: {exc}")
+        report.reasons.append(
+            StepReason(StepReasonCode.CLEAN_RENAME_FAILED, {"name": folder.name, "errorClass": type(exc).__name__})
+        )
         return RecleanResult(report, folder)
 
     return RecleanResult(report, target)
