@@ -552,8 +552,8 @@ class Pipeline:
         :class:`~personalscraper.trailers.state.TrailerStepFailed` so a broken
         trailer acquisition never lets corrupted or missing state reach the
         library (the CLI maps it to exit code 2, distinct from a generic
-        pipeline error at exit 1). Otherwise logs and returns so dispatch
-        proceeds.
+        pipeline error at exit 1). Otherwise keeps the failure for the history
+        row, which finalizes ``error``, and returns so dispatch proceeds.
 
         Args:
             report: The run's report; the trailers ``StepReport`` is read back
@@ -573,6 +573,14 @@ class Pipeline:
                 "trailers step failed; use --continue-on-trailer-error to proceed to dispatch anyway"
             )
         # continue_on_trailer_error=True: log the error and fall through to dispatch.
+        # The step swallowed its exception: the class it names in its reason is all that
+        # is left of it. A locked state names none.
+        if self._first_error is None:
+            error_class = next(
+                (r.params["errorClass"] for r in trailers_step.reasons if "errorClass" in r.params),
+                "TrailerStepFailed",
+            )
+            self._first_error = f"{error_class}: trailers step failed"
         self._log.warning(
             "trailers_step_error_suppressed",
             status=trailers_step.status,
