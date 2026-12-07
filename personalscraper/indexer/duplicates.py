@@ -102,7 +102,10 @@ class DuplicateGroup:
 # Every live file of one item, with its disk and, for an episode's file, its numbers.
 _ITEM_FILES_SQL = """
 SELECT f.id, f.filename, f.size_bytes, p.rel_path, d.id, d.label, d.mount_path, d.is_mounted, s.number, e.number,
-       f.mtime_ns, f.enriched_at IS NULL OR f.enriched_at < (f.mtime_ns / 1000000000)
+       f.mtime_ns,
+       f.enriched_at IS NULL
+         OR f.enriched_at < (f.mtime_ns / 1000000000)
+         OR f.enriched_at < (COALESCE(f.ctime_ns, 0) / 1000000000)
 FROM media_file f
 JOIN media_release r ON r.id = f.release_id
 LEFT JOIN episode e ON e.id = r.episode_id
@@ -151,8 +154,10 @@ class IndexFile:
         episode: Its first episode number, ``None`` likewise.
         streams: Its streams, in order.
         mtime_ns: Its indexed modification time.
-        stale: Whether its streams predate that time, or were never read (the enrich pass's
-            own pending condition): they may describe a file since replaced.
+        stale: Whether its streams were never read, or predate that time or its change time:
+            they may describe a file since replaced. A copy carries its source's modification
+            time over, so a replacing file can look older than the enrichment; never its
+            change time.
     """
 
     file_id: int

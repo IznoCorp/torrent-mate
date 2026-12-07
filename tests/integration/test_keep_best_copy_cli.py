@@ -401,6 +401,20 @@ def _replaced_since_enrichment(shelf: Shelf) -> None:
     repair_content_drift(shelf.conn, file_id)
 
 
+def _replaced_by_an_older_file(shelf: Shelf) -> None:
+    """The better copy was replaced by a file dated before the enrichment, then a full scan read it."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv")
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    file_id, enriched_at = shelf.conn.execute("SELECT id, enriched_at FROM media_file ORDER BY id").fetchone()
+    best.write_bytes(b"y" * 15)
+    os.utime(best, (enriched_at - 3600, enriched_at - 3600))
+    shelf.conn.execute(
+        "UPDATE media_file SET size_bytes = 15, mtime_ns = ?, ctime_ns = ? WHERE id = ?",
+        (best.stat().st_mtime_ns, (enriched_at + 60) * 1_000_000_000, file_id),
+    )
+
+
 def _replaced_since_the_last_scan(shelf: Shelf) -> None:
     """The better copy was replaced by a file of the same size the index has not seen yet."""
     release = shelf.movie()
@@ -432,6 +446,7 @@ def _replaced_since_the_last_scan(shelf: Shelf) -> None:
         (_private_language_code, "facts_missing"),
         (_language_written_as_not_known, "facts_missing"),
         (_replaced_since_enrichment, "facts_missing"),
+        (_replaced_by_an_older_file, "facts_missing"),
         (_replaced_since_the_last_scan, "facts_missing"),
     ],
 )
