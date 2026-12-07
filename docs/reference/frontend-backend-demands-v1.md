@@ -8,7 +8,7 @@ interface REQUIRES — against `contract/openapi.generated.json`, which
 the two cannot separate. Edit the contract or v1, not this file.
 
 **ITS ROW COUNT IS THE MEASURE OF THE BACKEND'S END**: v1 is done when sections 1, 2,
-2b, 2c and 4 read « None. » (section 3 is a demand on the contract's fields, which v1
+2b, 2c, 4 and 5 read « None. » (section 3 is a demand on the contract's fields, which v1
 answers as declared). The v0 register, `docs/reference/frontend-backend-demands.md`,
 compares the same contract against today's backend; this one does not replace it.
 
@@ -25,14 +25,15 @@ the contract field by field — enums, required sets, request bodies, refusals a
 
 | | |
 | --- | ---: |
-| operations the interface requires | 109 |
-| operations v1 serves | 31 |
-| required and not served | 78 |
+| operations the interface requires | 115 |
+| operations v1 serves | 89 |
+| required and not served | 26 |
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
-| fields carried pre-formatted | 20 |
+| fields carried pre-formatted | 11 |
 | v1 serves and the interface does not declare | 0 |
+| served, a value v1 cannot give yet | 5 |
 
 ---
 
@@ -40,28 +41,12 @@ the contract field by field — enums, required sets, request bodies, refusals a
 
 | operation | operationId | what it is for |
 | --- | --- | --- |
-| `DELETE /api/v1/acquisition/downloads/{infoHash}` | `removeDownload` | Remove one entry from the download client, its files deleted or kept |
-| `DELETE /api/v1/acquisition/followed/{followedId}` | `deleteFollow` | Stop following |
-| `DELETE /api/v1/staging/media/{mediaId}` | `deleteStagedMedia` | Delete a staged folder from the disk |
-| `DELETE /api/v1/staging/media/{mediaId}/reclassify` | `restoreReclassifiedMedia` | Put a reclassified folder back in the staging area |
 | `DELETE /api/v1/torrents/{infoHash}/cross-seed/exclusions` | `undoCrossSeedExclusion` | Lift an exclusion, of one pair or of a whole title |
-| `GET /api/v1/acquisition/downloads` | `readDownloads` | Every entry the download client holds, one per tracker it is active on |
-| `GET /api/v1/acquisition/followed` | `readFollows` | Everything being followed |
-| `GET /api/v1/acquisition/followed/{followedId}/completeness` | `readFollowCompleteness` | What has aired against what the library holds, season by season, for one follow |
-| `GET /api/v1/acquisition/journeys/{infoHash}` | `readJourney` | One medium's ladder, rung by rung |
-| `GET /api/v1/acquisition/obligations` | `readObligations` | Every seeding obligation, open or ended |
-| `GET /api/v1/acquisition/releases` | `readReleases` | The release candidates for one wanted item |
-| `GET /api/v1/acquisition/search` | `searchProviders` | Search the providers for a title to follow |
-| `GET /api/v1/acquisition/search/by-id` | `searchProviderById` | Find the one medium a source knows under an identifier |
-| `GET /api/v1/acquisition/status` | `readAcquisitionStatus` | The grab cadence, and when the next search runs |
-| `GET /api/v1/acquisition/suggestions` | `readSuggestions` | Titles worth following, and why |
-| `GET /api/v1/acquisition/to-handle` | `readAcquisitionQueue` | What the acquisition side is holding, by bucket |
 | `GET /api/v1/config/files` | `readConfigurationFiles` | The configuration files, and which have pending edits |
 | `GET /api/v1/config/files/{name}` | `readConfigurationFile` | Read one configuration file's content |
 | `GET /api/v1/config/schema` | `readSettings` | Every setting, by topic |
 | `GET /api/v1/config/secrets` | `readSecrets` | Which secrets are defined — never their values |
 | `GET /api/v1/config/status` | `readConfigurationStatus` | Whether a restart is owed |
-| `GET /api/v1/decisions/` | `readDecisions` | The decisions awaiting arbitration, and those already settled |
 | `GET /api/v1/maintenance/actions` | `readMaintenanceActions` | The maintenance actions, and how risky each is |
 | `GET /api/v1/maintenance/destructive-log` | `readDeletionJournal` | What has been deleted, and when |
 | `GET /api/v1/maintenance/disks` | `readDisks` | The disks, and how full each is |
@@ -69,54 +54,18 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `GET /api/v1/maintenance/locks` | `readLocks` | What holds the pipeline, whether it is paused, whether the automatic trigger is paused, and what temporary entries a crash left behind |
 | `GET /api/v1/maintenance/schedulers` | `readSchedulers` | The schedulers, their cadence and their last pass |
 | `GET /api/v1/media/{provider}/{providerId}/cross-seed` | `readMediaCrossSeed` | The medium's cross-seed, tracker by tracker |
-| `GET /api/v1/notifications/preferences` | `readNotificationPreferences` | The signed-in account's notification switches, one per type it may receive |
 | `GET /api/v1/pipeline/history` | `readPipelineHistory` | The recent runs, a page at a time, and whether the list can be trusted |
 | `GET /api/v1/pipeline/history/{runUid}` | `readRun` | One passage: what triggered it, how it ended, its steps with their counts and their reasons, and its raw output |
-| `GET /api/v1/pipeline/status` | `readPipeline` | The pipeline, its nine steps, and its last run |
-| `GET /api/v1/staging/destinations` | `readStagingDestinations` | Where the sort files what is not a medium |
-| `GET /api/v1/staging/media` | `readStaging` | What is in the staging area, by bucket |
-| `GET /api/v1/staging/media/{mediaId}/copies` | `readStagedMediaCopies` | Whether a staged folder is the only copy of its files — POSED in the maquette (RULINGS 22); the backend reads the torrent's presence in qBittorrent at the gesture |
 | `GET /api/v1/system/dependencies` | `readDependencies` | The external dependencies, and whether each answers |
 | `GET /api/v1/system/errors` | `readErrors` | How many errors, out of how many runs, and the latest |
 | `GET /api/v1/system/services` | `readServices` | The services, and whether each answers |
-| `GET /api/v1/trackers` | `readTrackers` | Every configured tracker, its ratio, volumes, trend, alert threshold and health |
-| `PATCH /api/v1/acquisition/followed/{followedId}` | `updateFollow` | Pause or resume a follow |
-| `POST /api/v1/acquisition/detect` | `runDetection` | Look now for everything that could be taken |
-| `POST /api/v1/acquisition/followed` | `createFollow` | Follow a title |
-| `POST /api/v1/acquisition/followed/{followedId}/grab` | `grabForFollow` | Claim now what the last search found for one follow |
-| `POST /api/v1/acquisition/followed/{followedId}/restore` | `restoreFollow` | Put a removed follow back, as it was |
-| `POST /api/v1/acquisition/followed/{followedId}/search` | `searchForFollow` | Search now for one follow |
-| `POST /api/v1/acquisition/follows/{followedId}/seasons/{season}/grab` | `grabSeasonForFollow` | Take one season of a medium, as a one-off request when it is not followed |
-| `POST /api/v1/acquisition/journeys/{infoHash}/closure/seen` | `dismissClosure` | Mark one closed tunnel seen, for the caller — the seen mark stored per account (BK5); the engine closes the tunnel itself, its medium vanished (BK3) or a later choice in place (BK4) |
-| `POST /api/v1/acquisition/journeys/{infoHash}/plex-match` | `resolvePlexMatch` | Confirm or correct the match Plex made for a medium — the Plex match's CORRECTION VERB, OPEN 9's fifth demand; the disagreement is POSED in the maquette (RULINGS 24), the backend compares Plex's real match with the identity held |
-| `POST /api/v1/acquisition/journeys/{infoHash}/requeue` | `requeueJourney` | Put one journey back in the queue |
-| `POST /api/v1/acquisition/journeys/{infoHash}/rescrape` | `rescrapeJourney` | Re-scrape one journey's tracked item |
-| `POST /api/v1/acquisition/ranking/preview` | `previewRanking` | Score the preview's fixed sample set under a candidate ranking |
-| `POST /api/v1/acquisition/requesters/reassign` | `reassignRequester` | Move one requester of an acquisition to another account |
 | `POST /api/v1/config/restart-web` | `restartWeb` | Restart the web process so a change takes |
-| `POST /api/v1/decisions/{decisionId}/dismiss` | `dismissDecision` | Leave the folder as it is |
-| `POST /api/v1/decisions/{decisionId}/reopen` | `reopenDecision` | Re-open a settled decision for arbitration, with the candidates a provider search finds |
-| `POST /api/v1/decisions/{decisionId}/resolve` | `resolveDecision` | Choose a candidate and re-scrape |
-| `POST /api/v1/decisions/{decisionId}/search` | `searchForDecision` | Search the providers by hand for one decision |
 | `POST /api/v1/maintenance/actions/{actionId}/run` | `runMaintenanceAction` | Run one maintenance action |
-| `POST /api/v1/notifications/devices` | `registerPushDevice` | Register this device's push token for the signed-in account (K5) |
-| `POST /api/v1/pipeline/kill` | `killPipeline` | Stop the run |
-| `POST /api/v1/pipeline/pause` | `pausePipeline` | Pause the run |
-| `POST /api/v1/pipeline/resume` | `resumePipeline` | Resume the run |
-| `POST /api/v1/pipeline/watcher` | `setWatcher` | Turn the automatic trigger on or off, and say which it now is |
-| `POST /api/v1/staging/media/{mediaId}/continue` | `continueStagedMedia` | Send a staged item back through the pipeline |
-| `POST /api/v1/staging/media/{mediaId}/discard` | `discardStagedMedia` | Quarantine a staged folder |
-| `POST /api/v1/staging/media/{mediaId}/enqueue` | `enqueueForResolution` | Send a staged medium to arbitration: a pending decision, with the candidates a provider search found |
-| `POST /api/v1/staging/media/{mediaId}/reclassify` | `reclassifyStagedMedia` | File a folder that is not a medium where the sort files its kind |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/search` | `searchCrossSeed` | Search a cross-seed for one torrent, on one tracker or on every eligible one |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/cut` | `cutCrossSeed` | Cut one torrent's cross-seed on one tracker |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload` | `uploadCrossSeed` | Create a torrent from one origin's files and publish it on one tracker |
-| `POST /api/v1/trackers/{tracker}/broken-obligations/{infoHash}/seen` | `markBrokenObligationSeen` | Mark one broken obligation of a tracker seen |
-| `PUT /api/v1/acquisition/followed/{followedId}/pause` | `setAcquisitionPause` | Set the caller's pause on one acquisition |
-| `PUT /api/v1/acquisition/followed/{followedId}/quality` | `setAcquisitionQuality` | Set the caller's quality profile on one acquisition |
 | `PUT /api/v1/config/files/{name}` | `updateConfigurationFile` | Write one configuration file |
 | `PUT /api/v1/config/secrets` | `updateSecrets` | Set secret values |
-| `PUT /api/v1/notifications/preferences/{type}` | `updateNotificationPreference` | Switch one notification type on or off for the signed-in account |
 | `PUT /api/v1/torrents/{infoHash}/cross-seed/exclusions` | `writeCrossSeedExclusion` | Exclude one pair, or a whole title, from the engine's future cross-seed passes |
 
 ## 2. Operations both declare, whose response carries different property names
@@ -145,19 +94,10 @@ interface format it.
 | `Fact` | `value` |
 | `JournalRow` | `secondaryLine` |
 | `JournalRow` | `value` |
-| `JourneyStage` | `when` |
-| `PendingDecision` | `when` |
 | `PipelineExecution` | `cause` |
 | `PipelineExecution` | `result` |
 | `PipelineExecution` | `when` |
-| `PipelineFact` | `result` |
-| `PipelineFact` | `secondaryLine` |
-| `PipelineRunSummary` | `duration` |
-| `PipelineRunSummary` | `when` |
-| `QueueCard` | `reason` |
 | `QueueCard` | `secondaryLine` |
-| `SettledDecision` | `when` |
-| `Suggestion` | `kind` |
 
 ## 4. Operations v1 serves and the interface does not declare
 
@@ -165,3 +105,16 @@ v1 is written from the contract, so a row here is a defect: the contract declare
 v1 drops it.
 
 None.
+
+## 5. Operations v1 serves with a value it cannot give yet
+
+WRITTEN BY HAND in `scripts/compare-contracts.py` (`V1_VALUE_GAPS`), emitted verbatim: both
+documents declare these fields, so no diff sees them; only the value differs.
+
+| operation | field | what v1 serves | why |
+| --- | --- | --- | --- |
+| `GET /api/v1/staging/media` (`readStaging`) | `QueueCard.acquisitionId` | `null` for a staged folder no tunnel carries yet, even when an acquisition asked for it | the staging's folders carry no wanted row: the link from a torrent to its acquisition is row 100 |
+| `GET /api/v1/staging/media` (`readStaging`) | `QueueCard.poster`, `QueueCard.withoutPoster` | `null` and `true` on every card | the card read model knows no poster |
+| `POST /api/v1/staging/media/{mediaId}/continue` (`continueStagedMedia`) | request `choice` | every outcome resumes the tunnel; a picked title is logged `http_v1.staging.choice_not_applied`, not applied | no verb applies a picked title to a staged medium yet |
+| `GET /api/v1/acquisition/downloads` (`readDownloads`) | `Download.crossSeed` | `null` on every entry | the per-pair cross-seed state is K6's (K5 O-15 A) |
+| `GET /api/v1/trackers` (`readTrackers`) | `TrackerCrossSeed.failed`, `TrackerCrossSeed.lastInjectedAt` | `0` and `null` on every tracker | no pair state or injection date is kept before K6 (K5 O-15 A) |

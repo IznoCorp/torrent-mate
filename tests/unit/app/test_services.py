@@ -5,13 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from unittest.mock import patch
 
 import pytest
 
 from personalscraper.acquire.delete_authority import StrictDeletePermit
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.metadata.registry import ProviderRegistry
-from personalscraper.api.plex import PlexClient
+from personalscraper.api.plex import PlexClient, PlexMatchCandidate
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause
@@ -25,6 +26,7 @@ from personalscraper.app.composition import ONE_ATTEMPT, LazyProviders, build_ap
 from personalscraper.app.library.listing import LibrarySort
 from personalscraper.app.library.reads import LibraryReads
 from personalscraper.app.services import AppServices
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
@@ -442,3 +444,30 @@ def test_close_drains_the_sign_in_pushes(test_config: Config, monkeypatch: pytes
     services.close()
 
     assert closed == [True]
+
+
+def test_a_plex_correction_reaches_the_server_with_a_token(test_config: Config) -> None:
+    """The composed tunnel service sends a correction to the process's Plex client."""
+    config = test_config
+    config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    services = build_app_services(
+        config,
+        Settings(_env_file=None, plex_token="a-token"),  # type: ignore[call-arg]
+        event_bus=EventBus(),
+    )
+    actor = Actor.system(InstanceCeiling(forbidden=frozenset(), read_only=False), account_id="o", name="Owner")
+    candidate = PlexMatchCandidate("plex://movie/5d7768", "Inception", 2010)
+    try:
+        tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=900, updated_at=900)
+        tunnel.advance(Rung.PLEX, 900)
+        tunnel.block(BlockReason.PLEX_MATCH, {"rating_key": "42", "held_key": "tmdb:27205"}, 900)
+        services.app_store.tunnels.save(tunnel)
+        with (
+            patch.object(PlexClient, "matches", return_value=(True, [candidate])),
+            patch.object(PlexClient, "match", return_value=True) as match,
+        ):
+            services.tunnels.tunnels.resolve_plex(actor, tunnel.id, correction=AcquisitionKey.parse("tmdb:27205"))
+    finally:
+        services.close()
+
+    match.assert_called_once_with("42", candidate)

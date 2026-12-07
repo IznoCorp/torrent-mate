@@ -50,7 +50,7 @@ def wrap_parser_drift(provider: str, parse: Callable[[], T]) -> T:
         raise ApiError(
             provider=provider,
             http_status=0,
-            message=f"{provider} response shape drift while parsing search response: {exc!r}",
+            message=f"{provider} response shape drift while parsing the response: {exc!r}",
         ) from exc
 
 
@@ -103,10 +103,11 @@ class TrackerResult:
             tracker's own economy — ``under_floor`` (below ``min_ratio``), ``under_target``
             (below ``target_ratio``) or ``comfortable``; ``None`` when the tracker declares
             no economy or no ratio was ever observed. Never set by a tracker client: the
-            grab orchestrator fills it before ``rank()`` (``acquire/standing.py``), so a
-            ranking criterion ``{field: "tracker_ratio_state", values: {...}}`` scores it
-            the way ``provider`` is scored. ``None`` everywhere until a criterion names it
-            AND a writer of ``ratio_state`` exists (K5).
+            grab orchestrator fills it before ``dedup()`` and ``rank()``
+            (``acquire/standing.py``), so a ranking criterion
+            ``{field: "tracker_ratio_state", values: {...}}`` scores it the way
+            ``provider`` is scored. ``None`` everywhere until a criterion names it,
+            and for a tracker with no ``ratio_state`` row.
     """
 
     provider: str
@@ -147,6 +148,9 @@ class TrackerAccountStats:
             no ratio — an absent figure stays absent, nothing divides the volumes.
         bonus: The tracker's bonus points / credits, when published.
         observed_at: When the tracker answered (epoch seconds, ``time.time()``).
+        infinite: ``True`` when the tracker published an infinite ratio (draupnirr's ``null``):
+            ``ratio`` is then ``None``, and it is not an unknown one.
+        hnr_count: The account's hit-and-run count, when published.
     """
 
     provider: str
@@ -155,6 +159,8 @@ class TrackerAccountStats:
     ratio: float | None
     bonus: float | None
     observed_at: float
+    infinite: bool = False
+    hnr_count: int | None = None
 
 
 # NOTE — provider-ids feature, sub-phase 11.1 :

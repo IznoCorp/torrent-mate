@@ -30,8 +30,13 @@ export const card = cva(
 /** The column beside the poster: the top, then the strip, then the foot. */
 export const cardContent = cva("ccol flex min-w-0 flex-1 flex-col p-4");
 
-/** The card's top row: the body, and whatever sits at its right edge. */
-export const cardTop = cva("ctop flex min-w-0 items-center gap-5");
+/**
+ * The card's top row: the body, and whatever sits at its right edge.
+ *
+ * IT KEEPS THE STRIP AT A DISTANCE ITSELF: the strip's own top margin is `auto` (below), so the gap
+ * above it is this one when the column is full and the card's spare height when it is not.
+ */
+export const cardTop = cva("ctop flex min-w-0 items-center gap-5 [&:has(+_.strip)]:mb-4");
 
 /**
  * The card's body — the control that opens the panel, or a plain block where
@@ -122,12 +127,18 @@ export const cardFolderLabel = cva("dlabel text-1 font-semibold tracking-[0.02em
 /**
  * The progress strip: its own full-width line under the top (R2).
  *
+ * IT STANDS AT THE COLUMN'S BOTTOM (`mt-auto`), not under whatever the top happens to hold: a card is
+ * at least as tall as its poster or folder (126 px), and a card with no foot and no sub-line — « En
+ * vol » of a release dropped by hand — left the difference as an empty band UNDER the ladder (row
+ * 147). The spare height now stands between the top and the strip, where it reads as the card's air
+ * and not as something missing.
+ *
  * ONE COLUMN PER CELL, and the count is the caller's: each count is written
  * out whole so the stylesheet carries it. Five is the default and draws what a
  * strip always drew.
  */
 export const cardStrip = cva(
-  "strip mt-4 pt-4 border-t border-border grid gap-0",
+  "strip mt-auto pt-4 border-t border-border grid gap-0",
   {
     variants: {
       cells: {

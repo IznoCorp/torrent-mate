@@ -15,6 +15,7 @@ import i18next from "i18next";
 import { initials } from "../../lib/titles";
 import { cardMarkup } from "../../ui/card-markup";
 import type { StripCell, StripState } from "../../ui/card";
+import { dayOf } from "../../lib/clock";
 import { escapeMarkup } from "../../ui/markup";
 import { posterArtworkMarkup } from "../../ui/poster";
 import { posterFallback } from "../../ui/variants";
@@ -32,7 +33,8 @@ type Rung = {
   rung: string;
   state: StripState;
   reason?: string;
-  when?: string;
+  /** When it was passed, or set aside — epoch seconds, the card words it (K4b-G3). */
+  at?: number | null;
   /** For a ratio deferral, the tracker it is under, and that tracker's own threshold. */
   tracker?: string | null;
   minimumRatio?: number | null;
@@ -56,9 +58,11 @@ export type MediumCard = {
   note?: number | string;
   caption?: string;
   fresh?: boolean;
-  strip?: (number | string)[];
-  /** The match Plex made, when it waits for the operator's confirmation. */
-  plexMatch?: { title: string };
+  /**
+   * The match Plex made, when it waits for the operator's confirmation — or, `found` false, the title
+   * held and searched, Plex showing no item for the folder.
+   */
+  plexMatch?: { title: string; found?: boolean };
   /** Who asked for it, and where: a follow of theirs, or a direct add. */
   requester?: { name: string; via: string };
   /** EVERY account that asked for it (round 9 Q16) — the line names them all. */
@@ -88,19 +92,6 @@ export type MediumCard = {
 export type MediumCardFoot = { label: string; solid?: boolean; attributes?: Record<string, string> };
 
 /**
- * Where the journey stands at one stage, from the value the strip carries.
- *
- * @param value `1` for a stage passed, `"now"`, `"blocked"`, anything else for one not reached.
- * @returns The step's state.
- */
-function stageState(value: number | string): StripState {
-  if (value === 1) return "done";
-  if (value === "now") return "now";
-  if (value === "blocked") return "blocked";
-  return "pending";
-}
-
-/**
  * The tone a rung's name is drawn in, by the rung's state. A rung that WAITS
  * reads neutral: the waiting tone as a chip's words does not hold its contrast
  * on the light theme, and the rung's name says the wait itself.
@@ -115,8 +106,11 @@ const RUNG_TONE: Record<StripState, string> = {
   pending: "neutral",
 };
 
-// The reason a rung waits for the operator's answer rather than for his hand.
-const TO_CONFIRM = "confirmation";
+/** The tone of a Plex check waiting on an answer, on a card and in its panel alike. */
+export const AWAITING_ANSWER_TONE = RUNG_TONE.waiting;
+
+// The reason a rung waits for the operator's answer rather than for his hand — the contract's token (K4b-G8).
+const TO_CONFIRM = "plex_match";
 // The engine's token for a ratio deferral.
 const RATIO_DEFERRAL = "ratio_below_threshold";
 // Where a door lands: the Trackers page, its « Trackers » tab, the tracker named
@@ -125,6 +119,17 @@ const TRACKERS_PAGE = "trackers";
 const TRACKERS_TAB = "trackers";
 const DIAL_SEPARATOR = ":";
 const SYSTEM_PAGE = "sys";
+
+/**
+ * Whether Plex shows no item for the folder: nothing was matched, so there is nothing to confirm —
+ * the title it carries is the one held and searched (contract `PlexMatch.found`).
+ *
+ * @param match The card's Plex match, if it carries one.
+ * @returns True when Plex found nothing.
+ */
+export function plexFoundNothing(match: { found?: boolean } | null | undefined): boolean {
+  return match?.found === false;
+}
 
 /** A door: its words, the right that opens the page it lands on, where it lands. */
 type Door = { label: string; right: Right; attributes: (rung: Rung) => Record<string, string> | undefined };
@@ -161,19 +166,6 @@ const DOORS: Readonly<Record<string, Door>> = {
   plex_unreachable: DEPENDENCIES_DOOR,
   client_unreachable: DEPENDENCIES_DOOR,
 };
-
-/**
- * A date, as a sentence says it: the day and the month.
- *
- * @param date The date, `YYYY-MM-DD`.
- * @returns The day in the interface's language, or the date as given when it is not one.
- */
-function dayOf(date: string): string {
-  const parsed = new Date(date);
-  if (Number.isNaN(parsed.getTime())) return date;
-  // In UTC, the zone a bare date is read in, so the day never slips by one.
-  return new Intl.DateTimeFormat(i18next.language, { day: "numeric", month: "long", timeZone: "UTC" }).format(parsed);
-}
 
 /**
  * Where a card stands on its ladder: the strip's cells, unlabelled, and the
@@ -231,7 +223,31 @@ function causeSentence(rung: Rung): string {
   return i18next.exists(resume) ? `${cause} ${i18next.t(resume, values)}` : cause;
 }
 
-function ladderMarkup(ladder: Rung[]) {
+/**
+ * The day a rung was set aside, as the sentence says it.
+ *
+ * @param at When, epoch seconds, if the rung carries it.
+ * @returns The day, or nothing when no time was recorded.
+ */
+function dayAside(at: number | null | undefined): string {
+  return at == null ? "" : dayOf(at);
+}
+
+/**
+ * The current rung's chip, in words: its name — or, on a Plex check waiting on his answer, that it
+ * waits for him, or that Plex found nothing there is no match to confirm.
+ *
+ * @param name The rung's name.
+ * @param reason The rung's reason, if any.
+ * @param nothingFound Whether Plex shows no item for the folder.
+ * @returns The chip's words.
+ */
+function chipLabel(name: string, reason: string | undefined, nothingFound: boolean): string {
+  if (reason !== TO_CONFIRM) return name;
+  return i18next.t(nothingFound ? "surfaces.ladder.notFound" : "surfaces.ladder.toConfirm", { rung: name });
+}
+
+function ladderMarkup(ladder: Rung[], nothingFound: boolean) {
   const current = currentRung(ladder);
   const strip: StripCell[] = ladder.map((rung) => ({ state: rung.state }));
   const reason = ladder[current].reason;
@@ -242,7 +258,7 @@ function ladderMarkup(ladder: Rung[]) {
     // WHO SET IT ASIDE, AND WHEN, composed from the date the rung carries —
     // never a constant (§13). It outranks the row's own reason: the folder is
     // waiting for him now, not for the step that stopped it.
-    setAside: setAside ? i18next.t("surfaces.ladder.setAside", { day: dayOf(ladder[current].when ?? "") }) : undefined,
+    setAside: setAside ? i18next.t("surfaces.ladder.setAside", { day: dayAside(ladder[current].at) }) : undefined,
     // THE REASON THE LADDER KNOWS, said in words, for a card whose row carries none
     // — a ratio deferral naming its tracker and THAT tracker's own threshold.
     // A TRACKER WITH NO THRESHOLD OF ITS OWN is said to have none — never an
@@ -250,8 +266,8 @@ function ladderMarkup(ladder: Rung[]) {
     reason: reason === undefined ? undefined : causeSentence(ladder[current]),
     fraction: i18next.t("surfaces.ladder.figure", { position: current + 1, count: ladder.length }),
     chip: {
-      tone: reason === TO_CONFIRM ? RUNG_TONE.waiting : RUNG_TONE[ladder[current].state],
-      label: reason === TO_CONFIRM ? i18next.t("surfaces.ladder.toConfirm", { rung: name }) : name,
+      tone: reason === TO_CONFIRM ? AWAITING_ANSWER_TONE : RUNG_TONE[ladder[current].state],
+      label: chipLabel(name, reason, nothingFound),
     },
   };
 }
@@ -309,8 +325,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
   const artworkMarkup = medium.withoutPoster
     ? `<span class="${posterFallback()}" data-part="card/poster-fallback"><b>${escapeMarkup(initials(title))}</b></span>`
     : posterArtworkMarkup(posterArtwork(icons, medium.poster, title, medium.k));
-  const stages = i18next.t("surfaces.card.stages", { returnObjects: true }) as string[];
-  const onLadder = medium.ladder ? ladderMarkup(medium.ladder) : null;
+  const nothingFound = plexFoundNothing(medium.plexMatch);
+  const onLadder = medium.ladder ? ladderMarkup(medium.ladder, nothingFound) : null;
   const footOptions = foot === undefined ? [] : Array.isArray(foot) ? foot : [foot];
   return cardMarkup({
     title,
@@ -347,16 +363,18 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     reason: medium.closure
       ? closureMarkup(medium.closure)
       : medium.plexMatch
-      ? escapeMarkup(i18next.t("surfaces.card.plexMatch", { title: medium.plexMatch.title }))
+      ? escapeMarkup(i18next.t(nothingFound ? "surfaces.card.plexNotFound" : "surfaces.card.plexMatch",
+        { title: medium.plexMatch.title }))
       : onLadder?.setAside
       ? escapeMarkup(onLadder.setAside)
       : medium.reason
       ? richTextMarkup(medium.reason)
-      : onLadder?.reason ? escapeMarkup(onLadder.reason)
-      // A STEP THAT FAILED WITH NO SENTENCE says which step (B-671): a card of
-      // « À traiter » always says its cause, never nothing.
+      // A STEP THAT FAILED says which step (B-671): a card of « À traiter » always
+      // says its cause, never nothing — and the step outranks the bare token
+      // `step_error` its rung carries (K4b-G8).
       : medium.failedStep ? escapeMarkup(i18next.t("surfaces.card.failedStep", {
         step: i18next.t(`screens.run.step.${medium.failedStep}`) }))
+      : onLadder?.reason ? escapeMarkup(onLadder.reason)
       : undefined,
     overview: medium.overview,
     fraction: onLadder ? onLadder.fraction : medium.f,
@@ -369,7 +387,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     // THE LINE IS COMPOSED FROM THE ANSWER — its name and where the asking
     // happened — never from a constant (§13).
     requester: originLine(medium),
-    strip: onLadder ? onLadder.strip : medium.strip?.map((value, index) => ({ state: stageState(value), label: stages[index] })),
+    // THE LADDER IS THE ONE STRIP: the card carries no five positions of its own (K4b-G2).
+    strip: onLadder?.strip,
     foot: footOptions.length === 0
       ? undefined
       : footOptions.map((one: MediumCardFoot) => ({ label: one.label, solid: one.solid, attributes: one.attributes ?? {} })),

@@ -29,6 +29,7 @@ _READERS: dict[str, str] = {
     "commands/library/audit.py::_count_nfo_missing": "one COUNT on item_issue",
     "commands/scrape_resolve.py::_lookup_decision": "SELECT on scrape_decision",
     "conf/loader.py::_check_category_orphans": "SELECT DISTINCT category_id",
+    "core/sqlite/_migrate.py::_snapshot": "target of conn.backup: a new file taking the pages of a guarded source",
     "core/sqlite/_open.py::_quarantine_if_corrupt": "integrity_check probe; open_db's callers then migrate",
     "core/sqlite/_open.py::open_db": "the stores' opener; its callers run apply_migrations",
     "core/sqlite/_read_only.py::_open": "mode=ro (then mode=rw on SQLITE_CANTOPEN), query_only, never written",

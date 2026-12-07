@@ -225,7 +225,7 @@ class TestPerStepBoundaryPublisher:
             patch.object(cli_helpers, "build_redis_publisher", return_value=publisher) as build_mock,
         ):
             with cli_helpers.per_step_boundary(config, settings, stream_events=True):
-                build_mock.assert_called_once_with(app_context.event_bus, config.web)
+                build_mock.assert_called_once_with(app_context.event_bus, config.web, origin="cli")
                 publisher.close.assert_not_called()
         publisher.close.assert_called_once()
 

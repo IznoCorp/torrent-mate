@@ -20,11 +20,14 @@ import SEASONS from "../seeds/seasons.json";
 import INCOMPLETE_SHOWS from "../seeds/incomplete-shows.json";
 import { POST, route } from "./shared";
 import { mediumOfKey } from "../follow-key";
-import { ladderOf } from "./ladder";
+import { forgetLadder, ladderOf } from "./ladder";
+import { SETTLED_LISTS, waitsOnPlex } from "./plex-question";
+import { acquisitionKey } from "../../lib/arrival-slots";
 import { mockState } from "../state";
 import { accountName } from "../account";
 import { refused, type MockRoute } from "../router";
 import type { components } from "../../contract/types";
+import { NO_JOURNEY, closedAcquisition, keyOfJourney, type HeldCard } from "../held-card";
 import { seasonsAnswer } from "./media";
 import { recoverSeason } from "./season-recovery";
 
@@ -43,6 +46,7 @@ const IDLE = "idle";
 const DONE = "done";
 const RUNNING_NOW = "now";
 const UPCOMING = "pending";
+const MILLISECONDS_PER_SECOND = 1000;
 
 // What a follow being acquired reads as — the contract's own `Follow.status`
 // token, carried like every other token in this layer.
@@ -58,6 +62,23 @@ const ASKED_BY_HAND = "manual";
 const SEASON_MARK = "S";
 const SEASON_DIGITS = 2;
 const DIGITS_FILL = "0";
+
+// A refused ask's status and its developer line, as the server answers them.
+const CONFLICT = 409;
+const SEASON_UNKNOWN = "The episode list of that show is not known yet.";
+const JOURNEY_ENDED = "That journey has ended.";
+const JOURNEY_RUNNING = "That journey is running.";
+const JOURNEY_NOT_FILED = "That journey's medium is not filed.";
+
+// AN ABANDONED JOURNEY IS HELD AGAINST THE STATE it was abandoned on: a reset forgets it with
+// everything else. Its card is gone, so only this says « ended » rather than « no such card ».
+const REFUSAL_LINES = {
+  "journey.ended": JOURNEY_ENDED,
+  "journey.running": JOURNEY_RUNNING,
+  "journey.not_filed": JOURNEY_NOT_FILED,
+} as const;
+
+const abandoned = new WeakMap<ReturnType<typeof mockState>, Set<string>>();
 
 // The seeds this module derives from, named at their shapes. A handler holds no
 // data literal: what it answers traces to one of these or to the request.
@@ -125,6 +146,8 @@ function restart(subject: string, running: boolean): void {
   stages.forEach((stage, index) => {
     if (index < from) return;
     stage.state = running && index === from ? RUNNING_NOW : UPCOMING;
+    // AND ITS TIME WITH IT (K4b-G3): the stage running again runs since now; one still to come has none.
+    stage.at = stage.state === RUNNING_NOW ? Math.floor(Date.now() / MILLISECONDS_PER_SECOND) : null;
   });
 }
 
@@ -172,7 +195,7 @@ function episodesMissingFromSeason(title: string, season: number): number {
  */
 function seasonCard(
   title: string, season: number, follow: { ids?: unknown; poster?: string | null } | undefined,
-): Schemas["QueueCard"] {
+): HeldCard {
   const show = follow ?? (INCOMPLETE_SHOWS as {
     title: string; ids: Record<string, string | number> | null; poster: string | null;
   }[]).find((one) => one.title === title);
@@ -191,6 +214,31 @@ function seasonCard(
     // is; a one-off names the account's ask.
     ...(follow === undefined ? { requester: { name: accountName(), via: ASKED_ONCE } } : {}),
   };
+}
+
+/**
+ * Closes the journey of a filed medium whose Plex check waits: its card leaves the settled lists, and
+ * so « À traiter ». NOTHING ON DISK MOVES: no quarantine, no other release searched, the follow kept.
+ *
+ * @param key The acquisition's key.
+ */
+function closeFiledJourney(key: string): void {
+  const state = mockState();
+  for (const list of SETTLED_LISTS) state[list] = state[list].filter((card) => acquisitionKey(card) !== key);
+  forgetLadder(key);
+  abandoned.set(state, (abandoned.get(state) ?? new Set<string>()).add(key));
+}
+
+/**
+ * Why a journey cannot be abandoned, in the server's order: ended, then running, then not filed.
+ *
+ * @param key The key its card served.
+ * @returns The refusal's code, or null when it can be abandoned.
+ */
+function abandonRefusal(key: string): "journey.ended" | "journey.running" | "journey.not_filed" | null {
+  if (closedAcquisition(key) !== null || abandoned.get(mockState())?.has(key) === true) return "journey.ended";
+  if (stagesOf(key).some((stage) => stage.state === RUNNING_NOW)) return "journey.running";
+  return waitsOnPlex(key) ? null : "journey.not_filed";
 }
 
 /** Every route the tunnel's verbs answer. */
@@ -214,6 +262,12 @@ export function acquisitionVerbRoutes(): MockRoute[] {
         // register carries that as a demand rather than this file inventing
         // one.
         const found = medium.follow;
+        // A ONE-OFF NOBODY CAN COUNT IS REFUSED, never answered 0: its show's
+        // episode list is not known. A follow is not, whatever the mark says.
+        if (found === undefined && state.uncataloguedShows.includes(title)) {
+          return refused(CONFLICT, SEASON_UNKNOWN, "acquisition.season_unknown",
+            { followedId: request.parameters.followedId });
+        }
         const missing = episodesMissingFromSeason(title, season);
         // ONLY WHEN THE SEASON HAD SOMETHING TO GET. An answer of zero moved an
         // up-to-date follow to being acquired: « 5/5 · En cours d'acquisition »
@@ -244,21 +298,42 @@ export function acquisitionVerbRoutes(): MockRoute[] {
     route(
       "requeueJourney",
       POST,
-      "/acquisition/journeys/{infoHash}/requeue",
+      "/acquisition/journeys/{journeyId}/requeue",
       (request) => {
-        // QUEUED, so nothing runs: every unfinished stage is waiting.
-        restart(request.parameters.infoHash, false);
+        // BY THE KEY ITS CARD SERVED (K4b-G1), never by a title.
+        const key = keyOfJourney(request.parameters.journeyId);
+        if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
+        // QUEUED, so nothing runs: every unfinished stage is waiting. A PLEX CHECK asked again keeps
+        // its card blocked until it passes (the server keeps the match under check).
+        if (!waitsOnPlex(key)) restart(key, false);
         return { queued: queued(), runUid: null };
       },
     ),
     route(
       "rescrapeJourney",
       POST,
-      "/acquisition/journeys/{infoHash}/rescrape",
+      "/acquisition/journeys/{journeyId}/rescrape",
       (request) => {
+        const key = keyOfJourney(request.parameters.journeyId);
+        if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
         // RUNNING AGAIN, from the stage the passage stopped at.
-        restart(request.parameters.infoHash, true);
+        restart(key, true);
         return { queued: queued(), runUid: null };
+      },
+    ),
+    route(
+      "abandonJourney",
+      POST,
+      "/acquisition/journeys/{journeyId}/abandon",
+      (request) => {
+        const key = keyOfJourney(request.parameters.journeyId);
+        if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
+        // ONLY A FILED MEDIUM: one still in the staging is abandoned by its folder (`discardStagedMedia`).
+        // The layer reads « filed, not ended » off the Plex check still waiting; each refusal by its code.
+        const why = abandonRefusal(key);
+        if (why !== null) return refused(CONFLICT, REFUSAL_LINES[why], why);
+        closeFiledJourney(key);
+        return { ok: true };
       },
     ),
   ];

@@ -189,6 +189,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications/devices/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove one device's push token from the signed-in account (K5-G5) */
+        delete: operations["unregisterPushDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/web-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The public Web push configuration the device needs to obtain its token (K5-G8) */
+        get: operations["readPushConfiguration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notices": {
         parameters: {
             query?: never;
@@ -498,7 +532,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Search now for one follow */
+        /**
+         * Search now for one follow
+         * @description Queued like the grab (operator ruling O-6 B, 2026-11-27): the answer says « en file » at once, and the result arrives on the follow and in the release picker once the search has run.
+         */
         post: operations["searchForFollow"];
         delete?: never;
         options?: never;
@@ -584,11 +621,38 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Titles worth following, and why */
+        /**
+         * Titles worth following, and why
+         * @description The deck, minus what the library owns, what is followed, and what the SIGNED-IN ACCOUNT rejected (`rejectSuggestion`): another account's rejection hides nothing from it.
+         */
         get: operations["readSuggestions"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/acquisition/suggestions/{suggestionId}/rejection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a suggestion, for the signed-in account alone
+         * @description « Rejeter ». The card leaves the signed-in account's deck and no other account's, and stays out of it across refreshes of the deck. Rejecting what the account already rejected answers 200 and changes nothing.
+         */
+        post: operations["rejectSuggestion"];
+        /**
+         * Undo a rejection
+         * @description « Annuler ». The signed-in account's rejection is removed, and the card is back in its deck while the deck holds it. It reads the account's own rejections, never the deck: a card the deck has since dropped is undone too.
+         */
+        delete: operations["undoSuggestionRejection"];
         options?: never;
         head?: never;
         patch?: never;
@@ -648,7 +712,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/acquisition/journeys/{infoHash}": {
+    "/acquisition/journeys/{journeyId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -665,7 +729,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/acquisition/journeys/{infoHash}/requeue": {
+    "/acquisition/journeys/{journeyId}/requeue": {
         parameters: {
             query?: never;
             header?: never;
@@ -682,7 +746,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/acquisition/journeys/{infoHash}/rescrape": {
+    "/acquisition/journeys/{journeyId}/rescrape": {
         parameters: {
             query?: never;
             header?: never;
@@ -853,7 +917,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Pause the run */
+        /**
+         * Pause the pipeline: no tunnel admitted, the running ones stop at their next rung
+         * @description Under tunnels (K4b, O-6 A) the pause is the supervisor's sentinel: no new tunnel is admitted, and every running tunnel stops at its next rung boundary — never mid-step — until `resumePipeline`.
+         */
         post: operations["pausePipeline"];
         delete?: never;
         options?: never;
@@ -870,7 +937,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Resume the run */
+        /** Resume the pipeline: tunnels admitted again, the paused ones continue */
         post: operations["resumePipeline"];
         delete?: never;
         options?: never;
@@ -887,7 +954,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Stop the run */
+        /**
+         * Stop every running tunnel and pipeline worker
+         * @description Under tunnels (K4b, O-6 A) the pipeline is N tunnels, not one run: every running tunnel and every pipeline-lane worker is stopped; each tunnel stopped stands `step_error` on the rung it was on, resumable by `requeueJourney`. A tunnel queued, not yet admitted, is left queued.
+         */
         post: operations["killPipeline"];
         delete?: never;
         options?: never;
@@ -1322,7 +1392,7 @@ export interface paths {
         put?: never;
         /**
          * File a folder that is not a medium where the sort files its kind
-         * @description « Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. Undone by the DELETE on the same address.
+         * @description « Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. Undone by the DELETE addressed by the `mediaId` it answers, the medium's id where it was filed.
          */
         post: operations["reclassifyStagedMedia"];
         /**
@@ -1352,7 +1422,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/acquisition/journeys/{infoHash}/plex-match": {
+    "/acquisition/journeys/{journeyId}/plex-match": {
         parameters: {
             query?: never;
             header?: never;
@@ -1363,7 +1433,7 @@ export interface paths {
         put?: never;
         /**
          * Confirm or correct the match Plex made for a medium — the Plex match's CORRECTION VERB, OPEN 9's fifth demand; the disagreement is POSED in the maquette (RULINGS 24), the backend compares Plex's real match with the identity held
-         * @description Demand E (OPEN 9, ruled B), the Plex match's correction verb: only a match that DISAGREES with the identity held waits in « À traiter ». « Confirmer » says the match is the medium: the card leaves « À traiter » and « vérifié dans Plex » is done. « Corriger » sends the correction carrying the identity HELD — no candidates screen — and the card stays in « À traiter », its last rung not done, until Plex's corrected match is checked. IN THE MAQUETTE THE DISAGREEMENT IS POSED, NOT READ (RULINGS 24): the backend compares Plex's real match with the identity held.
+         * @description Demand E (OPEN 9, ruled B), the Plex match's correction verb: only a match that DISAGREES with the identity held waits in « À traiter ». « Confirmer » says the match is the medium: the card leaves « À traiter » and « vérifié dans Plex » is done. « Corriger » sends the correction carrying the identity HELD — no candidates screen — and the card stays in « À traiter », its last rung not done, until Plex's corrected match is checked. Another identity than the one held is refused: its check could never pass. A correction Plex cannot take is refused 409, the match left to answer, with one code per cause: `plex_correction.no_match` (no item to correct), `plex_correction.plex_unreachable`, `plex_correction.identity_not_held`, `plex_correction.ambiguous` (several candidates for the identity held), `plex_correction.no_candidate` or `plex_correction.match_refused`. When Plex shows no item for the folder after the wait, the match is served with `found` false: there is nothing to confirm, and a confirmation is refused 409 `journey.nothing_to_confirm` (no correction's code: it is no correction); « Corriger » looks the item up again, and `requeueJourney` checks it again. IN THE MAQUETTE THE DISAGREEMENT IS POSED, NOT READ (RULINGS 24): the backend compares Plex's real match with the identity held.
          */
         post: operations["resolvePlexMatch"];
         delete?: never;
@@ -1372,7 +1442,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/acquisition/journeys/{infoHash}/closure/seen": {
+    "/acquisition/journeys/{journeyId}/abandon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abandon one journey whose medium is filed: its tunnel ends, nothing on disk moves
+         * @description « Abandonner » on a card Plex shows no item for (the operator, 2026-11-30; DOIT-7): « Corriger » is refused while Plex shows nothing and `requeueJourney` blocks again when nothing changed. The journey's tunnel ends, an ask still queued for it given up, and its card leaves « À traiter ». NOTHING ON DISK MOVES: the medium stays filed where it is, nothing is quarantined nor deleted, no other release is asked for and the follow is left as it is. Asked only of a journey whose medium is filed: one that runs, has ended or has not filed its medium is refused 409 — a medium still in the staging is abandoned by `discardStagedMedia`, which quarantines its folder. The interface asks it after a confirmation that names the medium.
+         */
+        post: operations["abandonJourney"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/acquisition/journeys/{journeyId}/closure/seen": {
         parameters: {
             query?: never;
             header?: never;
@@ -1383,7 +1473,7 @@ export interface paths {
         put?: never;
         /**
          * Mark one closed tunnel seen, for the caller — the seen mark stored per account (BK5); the engine closes the tunnel itself, its medium vanished (BK3) or a later choice in place (BK4)
-         * @description « Marquer comme vu » in a closure card's panel (Q8, Q9; maquette-blocked § 1.5, § 1.6, DECIDED 2): the account has read why the tunnel closed — its medium vanished, or a later-chosen release is in place. The queue stops answering `closure` on that acquisition for THAT account, everywhere and for good: a reload does not bring it back. Idempotent: a closure already seen answers the same. A DEMAND (BK5): the engine stores the seen mark per account; it closes the tunnel itself (BK3, BK4).
+         * @description « Marquer comme vu » in a closure card's panel (Q8, Q9; maquette-blocked § 1.5, § 1.6, DECIDED 2): the account has read why the tunnel closed — its medium vanished, or a later-chosen release is in place. The queue stops answering `closure` on that acquisition for THAT account, everywhere and for good: a reload does not bring it back. Idempotent: a closure already seen answers the same. A session write (K4b-G11): any signed-in account marks its own seen, no right asked; the read-only instance refuses it by its own server. A DEMAND (BK5): the engine stores the seen mark per account; it closes the tunnel itself (BK3, BK4).
          */
         post: operations["dismissClosure"];
         delete?: never;
@@ -1438,7 +1528,7 @@ export interface paths {
         post?: never;
         /**
          * Remove one entry from the download client, its files deleted or kept
-         * @description « Retirer de qBittorrent » (organisation ruling 18; round 10 Q3 = B): the operator's own gesture on a torrent's entry, replacing any release of an obligation. `deleteFiles` is checked by default in the confirmation. A running obligation the entry owed is CLOSED — its `releasedAt` set, never left reading in breach (round 10 M4).
+         * @description « Retirer de qBittorrent » (organisation ruling 18; round 10 Q3 = B): the operator's own gesture on a torrent's entry, replacing any release of an obligation. `deleteFiles` is checked by default in the confirmation. A running obligation the entry owed is CLOSED — its `releasedAt` set, never left reading in breach (round 10 M4). The answer says what the gesture did beyond « removed » (K5-G2): which trackers held a running obligation it closed, and which entries left with their files kept and why — files under a configured library disk are never deleted (O-14).
          */
         delete: operations["removeDownload"];
         options?: never;
@@ -1453,7 +1543,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every configured tracker, its ratio, volumes, trend, alert threshold and health */
+        /** Every configured tracker, its figures (or UNKNOWN), trend, alert threshold and health */
         get: operations["readTrackers"];
         put?: never;
         post?: never;
@@ -1551,6 +1641,26 @@ export interface paths {
          * @description « Corriger » on a decision the operator settled — in Acquisition or on a shelved medium (L24 OPEN 7 = A, OPEN 8 = A). DEMAND: the engine has no operation that re-opens a settled decision, nor one that re-identifies a shelved medium against candidates.
          */
         post: operations["reopenDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/decisions/{decisionId}/unresolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo a resolve: the decision waits again, with the candidates it offered
+         * @description « Annuler » on a candidate just picked — the resolve's inverse, « remettre en attente » (DOIT-7, arch § 9, B-393): the settled decision goes back among the pending ones with the candidates it offered, its tunnel back to `identity_pending`. Possible until the resumed tunnel starts its scrape (O-14, the recommended window while the operator's ruling is open); after it, the decision is corrected by `reopenDecision` (« Corriger »). A decision no resolve settled, or one past the window, is refused 409.
+         */
+        post: operations["unresolveDecision"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1852,27 +1962,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        Chip: {
-            /** @description INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n. */
-            tone: string;
-            /** @description INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n. */
-            text: string;
-        };
-        /** @description The five pipeline positions a card has reached: 0 not yet, 1 done, or a string naming the state it is stopped in. */
-        PipelineStrip: (number | string)[];
         QueueCard: {
+            /** @description the JOURNEY this card stands for — the tunnel's opaque id (O-1 A), the key `readJourney`, `requeueJourney`, `rescrapeJourney`, `resolvePlexMatch`, `abandonJourney` and `dismissClosure` are addressed by. An acquisition's journey is its current tunnel; null while no tunnel carries it yet (searching, no release, downloading), and then its card's own `ladder` is its journey. Opaque: the interface reads it off the card and never composes it (K4b-G1) */
+            journeyId: string | null;
+            /** @description the ACQUISITION this card stands for — the engine's wanted row, as an opaque id, served from the request on, before any tunnel carries it (searching, no release, downloading). What `absorbedBy` names a cover by. Null for an arrival no acquisition asked for (a direct add). Opaque: the interface reads it off the card and never composes it (K4b-G4) */
+            acquisitionId: string | null;
+            /** @description the STAGED MEDIUM this card stands for — the staging's id of its folder, the key `continueStagedMedia`, `discardStagedMedia`, `deleteStagedMedia`, `readStagedMediaCopies`, `reclassifyStagedMedia` and `enqueueForResolution` are addressed by. Null where no staging folder backs the card. Opaque: the interface reads it off the card and never composes it (row 106) */
+            mediaId: string | null;
             title: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            secondaryLine: string;
+            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. Optional (K4b-G2): a server that sends no line leaves the card's subtitle empty. */
+            secondaryLine?: string;
             /**
-             * @description whether the medium is a film or a series — carried by the card, so a panel opened from it never loses it (B-612)
-             * @enum {string}
+             * @description whether the medium is a film or a series — carried by the card, so a panel opened from it never loses it (B-612). Null when nothing says it: a folder of the ingest's or of the « other » directory no acquisition asked for (row 106)
+             * @enum {string|null}
              */
-            kind: "movie" | "show";
-            /** @description why this card is where it is, in full prose. CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            reason?: string;
-            chip?: components["schemas"]["Chip"];
-            strip?: components["schemas"]["PipelineStrip"];
+            kind: "movie" | "show" | null;
             /** @description no poster is known for it, so the placeholder is what says so — never a truncating sentence */
             withoutPoster?: boolean;
             /** @description the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it */
@@ -1898,7 +2002,7 @@ export interface components {
             season?: number | null;
             /** @description the episode this acquisition is of, 1-based — null for a film and for a whole season. Read off the engine's wanted row, never off the line: demand SR1. */
             episode?: number | null;
-            /** @description the acquisition that COVERS this one — a whole season's, while it runs — named by its title and its season (« Silo|S03 »), the key the interface composes from `title`, `season` and `episode`; null when nothing covers it. The engine holds it as the wanted row's `absorbed_by` and does not serve it yet: demand SR1. The interface reads it as is and compares no label. */
+            /** @description the acquisition that COVERS this one — a whole season's, while it runs — named by ITS card's `acquisitionId` (K4b-G4), never by a title nor by a journey: the cover is typically a season pack still downloading, which no tunnel carries yet; null when nothing covers it. The engine holds it as the wanted row's `absorbed_by` (demand SR1). The interface finds the covering card by that key and compares no label. */
             absorbedBy?: string | null;
             /**
              * @description who launched the acquisition: `manual` a person's ask, `automatic` the engine's own rule (the season detection, R4); null when it is not known, and then nothing is drawn. The engine records no such column yet: demand SR5.
@@ -2004,7 +2108,8 @@ export interface components {
             title: string;
             /** @description movie or show */
             kind: string;
-            year: number | string;
+            /** @description the year the medium is known by, or null when nothing states one */
+            year: number | string | null;
             /**
              * @description the acquisition status token
              * @enum {string}
@@ -2022,7 +2127,7 @@ export interface components {
             owned?: number;
             /** @description episodes aired. Shows only */
             aired?: number;
-            /** @description added recently enough to be marked as such */
+            /** @description added recently enough to be marked as such: true for the first 24 hours after `addedAt`, false from then on; the server derives it at each answer, from its own clock */
             fresh?: boolean;
             /** @description the medium's provider identity. Never null: following a title is having identified the medium, and an identified medium has a sheet (B-366) */
             ids: components["schemas"]["ProviderIds"];
@@ -2063,24 +2168,41 @@ export interface components {
             shown: number;
             results: components["schemas"]["SearchResult"][];
         };
-        /** @description why a title is suggested, as a run of pieces: plain text, and figures the interface emphasises. */
-        SuggestionReason: string | {
-            emphasis: string;
+        /** @description why a title is suggested: a CODE the interface words in its own strings (fr.json), and the values those words name. The server sends no sentence. */
+        SuggestionReason: {
+            /**
+             * @description `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
+             * @enum {string}
+             */
+            code: "similar_to_owned" | "similar_to_followed";
+            /** @description the titles the reason rests on, which the words name; the first is the one emphasised when no `count` is given. Empty when the server can name none */
+            titles: string[];
+            /** @description how many titles recommend this one, which the words then emphasise; null when they were not counted */
+            count: number | null;
         };
         Suggestion: {
+            /** @description the card's handle, which `rejectSuggestion` and `undoSuggestionRejection` address it by: issued by the server, opaque, sent back as it came, and the same from one deck to the next */
+            id: string;
             title: string;
-            year: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            kind: string;
+            /** @description the release or first-air year, null when none is known */
+            year: number | null;
+            /** @enum {string} */
+            kind: "movie" | "show";
             rating: number;
-            /** @description why the title is suggested, as a run of pieces: plain text, and the figures the interface emphasises. INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n. */
-            why: components["schemas"]["SuggestionReason"][];
+            why: components["schemas"]["SuggestionReason"];
             /** @description the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it */
             ids: components["schemas"]["ProviderIds"] | null;
             /** @description the poster's address, or null when none is known */
             poster: string | null;
             /** @description the poster at full-screen definition, for the card that shows one poster over the whole screen, or null when none was taken */
             posterHighDefinition: string | null;
+        };
+        /** @description one page of the suggestions deck */
+        SuggestionPage: {
+            /** @description the page's cards, in deck order; empty when the deck has no more */
+            suggestions: components["schemas"]["Suggestion"][];
+            /** @description the `cursor` the next page is asked with, opaque; null once the server knows the deck has no more (a cursor may still lead to an empty page) */
+            nextCursor: string | null;
         };
         Release: {
             /** @description the candidate's handle: `grabForFollow` chooses a release by it, never by its name */
@@ -2099,41 +2221,42 @@ export interface components {
             /** @description the episode the release is of, 1-based; null for a whole season and for a film (demand SR6) */
             episode: number | null;
         };
+        /** @description one step of the pipeline, by its code: the interface words it (D-L08-5, row 106) */
         PipelineStep: {
-            /** @description the step identifier */
+            /** @description the step's code — `ingest`, `sort`, `clean`, `scrape`, `cleanup`, `enforce`, `verify`, `trailers`, `dispatch`; the interface says it in words */
             name: string;
-            /** @description INTERFACE COPY the fixture carries. The demand register asks for it to move to i18n */
-            label: string;
-            /** @description INTERFACE COPY, as above */
-            description: string;
         };
+        /** @description what one step of the last run recorded, as facts: the interface composes its line from them (D-L08-5, row 106) */
         PipelineFact: {
-            /** @description the step this fact reports on */
+            /** @description the step this fact reports on, by its code */
             name: string;
-            /** @description what the step did. CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            result?: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            secondaryLine?: string;
-            blockedCount?: number;
+            /** @description how the step ended, as a CODE the run recorded (`success`, `error`…); null when it recorded none */
+            status?: string | null;
+            successCount?: number | null;
+            skipCount?: number | null;
+            errorCount?: number | null;
+            unmatchedCount?: number | null;
+            /** @description the step's own tally, keyed by what it counted */
+            counts?: {
+                [key: string]: number;
+            } | null;
         };
         PipelineRunSummary: {
             uid: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            when: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            duration: string;
-            /** @description what started it */
+            /** @description when it started — epoch seconds; the interface words it (D-L08-5, row 106) */
+            when: number;
+            /** @description how long it lasted, in seconds; the interface words it (D-L08-5, row 106) */
+            duration: number;
+            /** @description what started it, as a TOKEN — `completion`, `safety_net`, `cli`, `web`, `cron`… */
             trigger: string;
+            /** @description how it ended, as a CODE — `success`, `error`, `killed`… */
             outcome: string;
             facts: components["schemas"]["PipelineFact"][];
         };
         Pipeline: {
             steps: components["schemas"]["PipelineStep"][];
-            /** @description what each trigger token is called, in French. It is the same shape as every label map the register classifies `interface`, and it is carried here because the fixture carries it inside the pipeline. INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n. */
-            triggers: {
-                [key: string]: string;
-            };
-            last: components["schemas"]["PipelineRunSummary"];
+            /** @description the newest settled run; null before any run (row 106) */
+            last: components["schemas"]["PipelineRunSummary"] | null;
             /** @description whether the automatic trigger opens runs on its own. The layer PROJECTS it from the one field `setWatcher` writes, which the locks read also projects as `sentinels.watcherPaused` — one fact, two readers (§13). Not in the seed: it is store state, not a fixture */
             watcherEnabled?: boolean;
             /** @description whether the automatic trigger is ON but its process does not answer — a TECHNICAL fault, told apart from a person turning it off (`watcherEnabled` false). Not in the seed: store state, as `watcherEnabled` is */
@@ -2242,7 +2365,8 @@ export interface components {
         };
         DecisionCandidate: {
             title: string;
-            year: number;
+            /** @description the year the provider names; null where it names none */
+            year: number | null;
             provider: string;
             id: number;
             /** @description the match score */
@@ -2262,14 +2386,24 @@ export interface components {
             poster: string | null;
         };
         PendingDecision: {
+            /** @description the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` address it — the same id it keeps once settled (`SettledDecision.id`). Opaque: the interface reads it off the decision and never composes it from the folder (row 141) */
+            id: string;
             /** @description the staging folder awaiting arbitration */
             folder: string;
-            kind: string;
+            /** @description the STAGED MEDIUM this decision is about — the same id its folder's card serves in `QueueCard.mediaId`, derived the same way (the latest tunnel on the path; a filed tunnel names none). What « Ce n'est pas un média » (`reclassifyStagedMedia`) is addressed by. Null where the folder no longer stands in the staging. Opaque: the interface reads it off the decision and never composes it from the folder (row 126) */
+            mediaId: string | null;
+            /** @description the JOURNEY this decision's folder is on — the opaque id of the latest tunnel opened on the folder's path, the key `readJourney` is addressed by, as `QueueCard.journeyId` serves it (O-1 A); a medium filed since keeps the journey that filed it. What the journey sheet opened from a decision, or from a medium no card serves (the Médiathèque, a settled decision), reads its ladder by. Null where no tunnel carries the folder. Opaque: the interface reads it off the decision and never composes it (row 141) */
+            journeyId: string | null;
+            /**
+             * @description whether the folder is a film or a series, in `QueueCard.kind`'s own two tokens (K4b-G7, arch § 13); the engine's `tvshow` is answered `show`
+             * @enum {string}
+             */
+            kind: "movie" | "show";
             title: string;
-            /** @description why the scrape could not decide alone, as a TOKEN. The engine keys its French wording by it (`REASON_LABEL`, classified `interface`) — unlike `QueueCard.reason`, which is a whole sentence. */
+            /** @description why the scrape could not decide alone, as a TOKEN. The engine keys its French wording by it (`REASON_LABEL`, classified `interface`). */
             reason: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            when: string;
+            /** @description when the decision was filed — epoch seconds; the interface words it (K4b-G3) */
+            at: number;
             candidates: components["schemas"]["DecisionCandidate"][];
             /** @description the year, where the folder names one */
             year?: number | null;
@@ -2277,16 +2411,24 @@ export interface components {
             kept?: components["schemas"]["DecisionChoice"];
         };
         SettledDecision: {
-            /** @description the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` address it — what « Corriger » re-opens */
+            /** @description the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` addressed it while it was pending (`PendingDecision.id`) — what « Corriger » re-opens */
             id: string;
             folder: string;
-            kind: string;
+            /** @description the STAGED MEDIUM this decision was about — the same id its folder's card serves in `QueueCard.mediaId`, derived the same way (the latest tunnel on the path; a filed tunnel names none). What « Corriger » (`enqueueForResolution`) is addressed by on an identification the engine made alone; with none, that act is not offered. Null where the folder no longer stands in the staging. Opaque: the interface reads it off the decision and never composes it from the folder (row 126) */
+            mediaId: string | null;
+            /** @description the JOURNEY this decision's folder is on — the opaque id of the latest tunnel opened on the folder's path, the key `readJourney` is addressed by, as `QueueCard.journeyId` serves it (O-1 A); a medium filed since keeps the journey that filed it. What the journey sheet opened from a decision, or from a medium no card serves (the Médiathèque, a settled decision), reads its ladder by. Null where no tunnel carries the folder. Opaque: the interface reads it off the decision and never composes it (row 141) */
+            journeyId: string | null;
+            /**
+             * @description whether the folder is a film or a series, in `QueueCard.kind`'s own two tokens (K4b-G7, arch § 13); the engine's `tvshow` is answered `show`
+             * @enum {string}
+             */
+            kind: "movie" | "show";
             title: string;
-            /** @description why the scrape could not decide alone, as a TOKEN. The engine keys its French wording by it (`REASON_LABEL`, classified `interface`) — unlike `QueueCard.reason`, which is a whole sentence. */
+            /** @description why the scrape could not decide alone, as a TOKEN. The engine keys its French wording by it (`REASON_LABEL`, classified `interface`). */
             reason: string;
             state: components["schemas"]["DecisionState"];
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            when: string;
+            /** @description when the decision was settled — epoch seconds; the interface words it (K4b-G3) */
+            at: number;
             year?: number;
             choice?: components["schemas"]["DecisionChoice"];
             /** @description the candidates the decision offered, as it offered them (the engine's `candidates_json`) — how many it was settled among, and what « Corriger » offers again */
@@ -2365,7 +2507,7 @@ export interface components {
             /** @description the held episode numbers of this season ABOVE what the catalogue lists (`episodes`), ascending; empty when the library holds nothing beyond it — what the row's line « hors catalogue (n) » counts, without judgement, the fraction staying on what aired (maquette-blocked § 1.10, B-475 = B). A DEMAND (BK7): the backend reads the held numbers and does not serve those off the catalogue */
             offCatalogue: number[];
         };
-        /** @description ONE RUNG OF A MEDIUM'S LADDER, from the wish to Plex (ruling 4; eight rungs, OPEN 4 ruled B). The card's strip and the journey sheet read the same list; « rangé » carries the three pipeline steps it merges as `steps`. « enrichi » carries, in turn, the three things the enrichment fetched as its own `steps`: the metadata, the posters, the trailer (L24 OPEN 5 = B). */
+        /** @description ONE RUNG OF A MEDIUM'S LADDER, from the wish to Plex (ruling 4; eight rungs, OPEN 4 ruled B). The card and the journey sheet read the same list; « rangé » carries the three pipeline steps it merges as `steps`. « enrichi » carries, in turn, the three things the enrichment fetched as its own `steps`: the metadata, the posters, the trailer (L24 OPEN 5 = B). */
         JourneyStage: {
             /**
              * @description which rung, as a token — its name is the interface's
@@ -2377,10 +2519,10 @@ export interface components {
              * @enum {string}
              */
             state: "done" | "now" | "waiting" | "blocked" | "aside" | "skipped" | "pending";
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            when: string;
-            /** @description why the rung is blocked or waiting, as a token, when it is — the engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); and the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` */
-            reason?: string;
+            /** @description when the rung was passed — or, for the rung in motion, since when it runs; for a rung set aside, when he set it aside — epoch seconds. Null on a rung not reached, never lived, or that nothing recorded; the interface words every case (K4b-G3) */
+            at?: number | null;
+            /** @description why the rung is stopped or waits, when it is */
+            reason?: components["schemas"]["BlockReason"];
             /** @description for a ratio deferral, the tracker whose ratio is under its own threshold. A DEMAND: `classify_deferrals` (personalscraper/ingest/deferral.py) answers the cause alone */
             tracker?: string | null;
             /** @description for a ratio deferral, THAT tracker's own threshold (its economy block's `min_ratio`). A DEMAND: the engine defers on the global `ingest.min_ratio` (deferral.py:73); the next version reads the tracker's own, which is what the interface names */
@@ -2403,6 +2545,11 @@ export interface components {
             /** @description the pipeline steps this rung merges, in order — carried by « rangé » alone */
             steps?: components["schemas"]["JourneyStage"][];
         };
+        /**
+         * @description WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null).
+         * @enum {string}
+         */
+        BlockReason: "ratio_below_threshold" | "insufficient_space" | "content_missing" | "library_full" | "tracker_unreachable" | "provider_unreachable" | "plex_unreachable" | "client_unreachable" | "identity_pending" | "plex_match" | "step_error" | "queued";
         Problem: {
             status: number;
             /** @description what went wrong, in one English line, for logs — never shown */
@@ -2613,6 +2760,8 @@ export interface components {
         /** @description the medium Plex matched a shelved folder to — what « Confirmer » and « Corriger » act on */
         PlexMatch: {
             title: string;
+            /** @description false when Plex shows no item for the filed folder after the wait: nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match */
+            found?: boolean;
             ids?: components["schemas"]["ProviderIds"] | null;
         };
         /** @description a seeding obligation a grab owes the tracker it came from — the backend's `ObligationItem`, field for field; its three terminal instants are the MARKS a torrent's own row carries, never a second list */
@@ -2631,11 +2780,11 @@ export interface components {
             requiredRatio: number;
             /** @description the seed time owed, in seconds */
             minimumSeedTimeSeconds: number;
-            /** @description the tracker's ratio as last observed, or null when never observed */
+            /** @description THE TORRENT'S OWN ratio in the download client, as the obligation sweep last judged it — the figure that decides « met » (O4: the torrent's ratio reached `requiredRatio`) — or null when the sweep never saw it (K5-G3, O-12). Never the tracker account's ratio: that is `Tracker.figures` */
             observedRatio: number | null;
-            /** @description the seed time accumulated so far, or null when never observed */
+            /** @description THE TORRENT'S OWN seed time in the download client, in seconds, as the sweep last judged it — the figure that decides « met » (O4: it reached `minimumSeedTimeSeconds`) — or null when the sweep never saw it (K5-G3, O-12). It is scoped to this torrent, never summed over the tracker */
             accumulatedSeedTimeSeconds: number | null;
-            /** @description the tracker's hit-and-run count as last observed, or null when never observed */
+            /** @description the tracker ACCOUNT's hit-and-run count as the last account read published it (not the torrent's), or null when the tracker publishes none or was never read — unknown, never 0 (K5-G3, O-12) */
             hitAndRunCount: number | null;
             /** @description when the obligation began, Unix-epoch seconds */
             addedAt: number;
@@ -2663,7 +2812,7 @@ export interface components {
             /** @description the obligations, newest first */
             items: components["schemas"]["Obligation"][];
         };
-        /** @description one qBittorrent ENTRY on one tracker — a torrent cross-seeded onto two trackers is two entries. The backend's `AcquisitionDownload` extended with the tracker it runs on, its ratio there, its deadline and where it comes from (a demand: none of the four exists) */
+        /** @description one qBittorrent ENTRY on one tracker — a torrent cross-seeded onto two trackers is two entries. The backend's `AcquisitionDownload` extended with the tracker it runs on, its ratio there, its deadline, where it comes from and why it is deferred (a demand: none of the five exists) */
         Download: {
             /** @description the entry's own hash */
             infoHash: string;
@@ -2695,8 +2844,8 @@ export interface components {
             errorReason: string | null;
             /** @description the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it */
             ids: components["schemas"]["ProviderIds"] | null;
-            /** @description the tracker this entry is active on */
-            tracker: string;
+            /** @description the tracker this entry is active on, or null when it runs on none of the configured trackers */
+            tracker: string | null;
             /**
              * @description where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »). Its ratio is computed like any entry's, on its own size
              * @enum {string}
@@ -2706,6 +2855,8 @@ export interface components {
             ratio: number;
             /** @description when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed */
             deadline: number | null;
+            /** @description why the finished torrent is not taken in yet, or null when nothing defers it (K5-G1). Built from the same `classify_deferrals` as the journey's ladder, with the tracker's own floor (K4b O-15 A) */
+            deferral: components["schemas"]["DownloadDeferral"] | null;
             /** @description when the client added the entry, Unix-epoch seconds, or null when the client does not say. The backend HAS it on its client item (`TorrentItem.added_on`) and does not route it (a demand, T3) */
             addedAt: number | null;
             /** @description how many complete sources the swarm counts, or null when the client does not say — never 0 for an unknown, 0 is a dead swarm. The backend HAS it (`TorrentItem.swarm_seeds`, qBittorrent's `num_complete`) and does not route it (a demand, T3) */
@@ -2727,6 +2878,18 @@ export interface components {
             /** @description on an ORIGIN entry, its cross-seed tracker by tracker; null on a cross-seed's own entry (its origin's row carries it) */
             crossSeed: components["schemas"]["TorrentCrossSeed"] | null;
         };
+        /** @description WHY A FINISHED TORRENT IS NOT TAKEN IN (K5-G1): the engine's three deferral causes of DOIT-2, as the journey's ladder says them (`JourneyStage.reason`, `tracker`, `minimumRatio`) — the interface words them */
+        DownloadDeferral: {
+            /**
+             * @description the cause: `ratio_below_threshold`, the ratio on `tracker` is under its own floor; `insufficient_space`, the staging disk cannot receive it; `content_missing`, the volume where the client downloaded it is not readable. The same tokens as `BlockReason`
+             * @enum {string}
+             */
+            reason: "ratio_below_threshold" | "insufficient_space" | "content_missing";
+            /** @description for `ratio_below_threshold`, the tracker whose ratio is under its floor; null for the other two causes */
+            tracker: string | null;
+            /** @description for `ratio_below_threshold`, THAT tracker's own floor (its economy block's `min_ratio`), never the global `ingest.min_ratio`; null for the other two causes */
+            minimumRatio: number | null;
+        };
         /** @description every entry the download client holds */
         Downloads: {
             /** @description whether the client answered */
@@ -2746,21 +2909,17 @@ export interface components {
             /** @description whether the operator marked it seen; seen is not gone */
             seen: boolean;
         };
-        /** @description one configured tracker as its own subject — nothing in the backend answers a tracker today (a demand) */
+        /** @description one configured tracker as its own subject — nothing in the backend answers a tracker today (a demand). An account the engine cannot read is UNKNOWN, said by `figures: null`, never by a zero */
         Tracker: {
             /** @description the tracker's configured name */
             name: string;
-            /** @description the account's ratio on this tracker, never averaged with another, or null before anything was downloaded there */
-            ratio: number | null;
-            /** @description the account's Download volume on this tracker */
-            downloadedBytes: number;
-            /** @description the account's Upload volume on this tracker */
-            uploadedBytes: number;
+            /** @description the account's figures as the TRACKER ITSELF published them, or null when UNKNOWN — the engine holds no account reading for this tracker (its client does not claim the capability, or never answered): the interface says « Ratio inconnu », never a zero and never a sum of torrent ratios (K5-G6, NE-DOIT-PAS-1) */
+            figures: components["schemas"]["TrackerFigures"] | null;
             /**
-             * @description where the ratio is heading
-             * @enum {string}
+             * @description where the ratio is heading: the latest observation against the newest one at least 24 h older, `stable` within ±0.01 (O-3); null with fewer than two observations, and when `figures` is null (K5-G6)
+             * @enum {string|null}
              */
-            trend: "up" | "stable" | "down";
+            trend: "up" | "stable" | "down" | null;
             /** @description the ratio under which the tracker is in alert — its own setting, distinct from the floor and the target — or null when none is set */
             alertThreshold: number | null;
             /** @description the obligations the engine broke on this tracker, their torrent gone */
@@ -2774,6 +2933,19 @@ export interface components {
             reachable: boolean;
             /** @description since when the tracker does not answer, epoch seconds; null while it answers. A DEMAND (BK6) */
             unreachableSince: number | null;
+        };
+        /** @description ONE TRACKER ACCOUNT'S FIGURES at an instant, as the tracker published them (K5-G6) — never derived from the client's torrents (NE-DOIT-PAS-1) */
+        TrackerFigures: {
+            /** @description the account's ratio, never averaged with another tracker's; null when the tracker published none (volumes only) or the ratio is infinite — `ratioInfinite` tells the two apart. Never 0 for an unknown */
+            ratio: number | null;
+            /** @description true when the tracker says the ratio is infinite (nothing downloaded, something uploaded — draupnirr's `null`); `ratio` is then null */
+            ratioInfinite: boolean;
+            /** @description the account's Download volume on this tracker */
+            downloadedBytes: number;
+            /** @description the account's Upload volume on this tracker */
+            uploadedBytes: number;
+            /** @description when the engine read these figures from the tracker, Unix-epoch seconds */
+            observedAt: number;
         };
         /** @description a size-or-count threshold and the score it awards */
         RankingThreshold: {
@@ -2934,7 +3106,8 @@ export interface components {
             episodes: components["schemas"]["EpisodeCompleteness"][];
         };
         FollowCompleteness: {
-            followedId: number;
+            /** @description the follow's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A), as every follow operation names it in its path */
+            followedId: string;
             title: string;
             kind: string;
             seasons: components["schemas"]["SeasonCompleteness"][];
@@ -3097,7 +3270,7 @@ export interface components {
         /** @description A BLOCK THE ENGINE LIFTED on one rung (Q7, maquette-blocked § 1.4): its cause, when it stopped, when it resumed. A DEMAND (BK2) */
         LiftedBlock: {
             /** @description the cause's token, as the rung carried it while stopped */
-            reason: string;
+            reason: components["schemas"]["BlockReason"];
             /** @description when the rung stopped, epoch seconds */
             since: number;
             /** @description when the engine saw the cause lifted and the rung resumed, epoch seconds */
@@ -3110,17 +3283,18 @@ export interface components {
          *     - `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`
          *     - `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`
          *     - `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`
-         *     - `tracker.disabled` — right `trackers.view`; raised by `TrackerAuthFailed` — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), never the operator's own switch; lands on `/trackers?list=trackers`
+         *     - `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`
          *     - `crossseed.failed` — right `trackers.view`; raised by `CrossSeedRejected` of the two FAILURE families only (OPEN 8 = A) — never a mismatch, never « sans correspondance »; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`
          *     - `acquisition.arrived` — right `acquisition.follow`; raised by `FilmAcquired`, and `ItemDispatched` of an episode or a season of a followed series — the medium reached the library; lands on `/media/<provider>/<providerId>`
          *     - `acquisition.to_handle` — right `acquisition.todo.view`; raised by an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); lands on `/acquisition?tab=todo`
          *     - `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`
          *     - `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`
          *     - `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering; lands on `/system`
+         *     - `system.supervisor_down` — right `system.view`; raised by the supervisor's refused boot (its library store refused for good, PM2 leaves it stopped), pushed by the supervisor itself just before it exits, to the Admin accounts; lands on `/system`
          *     - `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended
          * @enum {string}
          */
-        NotificationType: "obligation.met" | "obligation.released" | "obligation.breached" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "acquisition.arrived" | "acquisition.to_handle" | "system.run_failed" | "system.disk_full" | "system.service_down" | "account.sign_in";
+        NotificationType: "obligation.met" | "obligation.released" | "obligation.breached" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "acquisition.arrived" | "acquisition.to_handle" | "system.run_failed" | "system.disk_full" | "system.service_down" | "system.supervisor_down" | "account.sign_in";
         /** @description ONE TYPE'S SWITCH, the account's own (ruling Q1 A): whether pushes of that type reach any of its devices. */
         NotificationPreference: {
             type: components["schemas"]["NotificationType"];
@@ -3141,6 +3315,24 @@ export interface components {
              */
             platform: "android" | "ios" | "desktop";
         };
+        /** @description THE PUBLIC WEB PUSH CONFIGURATION (K5-G8): what a device's `getToken` needs. Public by Firebase's own statement — a `firebaseConfig` is no secret and the VAPID key is the public half; the server key and the service account never appear. */
+        PushConfiguration: {
+            /** @description the Web app's configuration, or null while the deployment's overlay holds none */
+            web: components["schemas"]["PushWebConfiguration"] | null;
+        };
+        /** @description THE WEB APP'S PUBLIC CONFIGURATION: Firebase's `firebaseConfig` and the VAPID public key. */
+        PushWebConfiguration: {
+            /** @description the Web app's `firebaseConfig`, the keys the SDK's `initializeApp` reads */
+            firebase: {
+                apiKey: string;
+                authDomain: string | null;
+                projectId: string;
+                messagingSenderId: string;
+                appId: string;
+            };
+            /** @description the public half of the Web Push certificate (VAPID) */
+            vapidKey: string;
+        };
         /** @description ONE LIVE SESSION OF THE SIGNED-IN ACCOUNT, as Profil lists it (ruling Q4 A). */
         OwnSession: {
             /** @description its key, the one `revokeOwnSession` takes */
@@ -3155,10 +3347,10 @@ export interface components {
             current: boolean;
         };
         /**
-         * @description WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`). Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`.
+         * @description WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`), save `system.supervisor.boot_refused`, whose push carries `system.supervisor_down`. Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`; none for `system.supervisor.boot_refused`, raised for every Admin account when the supervisor's boot is refused for good (its library store is refused, PM2 leaves it stopped) — the cause is in the server log.
          * @enum {string}
          */
-        NoticeCode: "account.sign_in.device" | "account.sign_in.unknown_device";
+        NoticeCode: "account.sign_in.device" | "account.sign_in.unknown_device" | "system.supervisor.boot_refused";
         /** @description ONE IN-APP NOTICE OF THE SIGNED-IN ACCOUNT. */
         Notice: {
             /** @description its key */
@@ -3174,15 +3366,15 @@ export interface components {
             readAt?: number;
         };
         /**
-         * @description THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.*`; `disk` for `system.disk_full`; `service` for `system.service_down`; `step` for `system.run_failed`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`.
+         * @description THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.*`; `disk` for `system.disk_full`; `service` for `system.service_down`; `step` for `system.run_failed`; none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`.
          * @enum {string}
          */
-        PushCode: "obligation.met.seed_time" | "obligation.met.ratio" | "obligation.released.removed_here" | "obligation.released.gone_from_client" | "obligation.breached" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "acquisition.arrived" | "acquisition.to_handle" | "system.run_failed" | "system.disk_full" | "system.service_down" | "account.sign_in.device" | "account.sign_in.unknown_device";
+        PushCode: "obligation.met.seed_time" | "obligation.met.ratio" | "obligation.released.removed_here" | "obligation.released.gone_from_client" | "obligation.breached" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "acquisition.arrived" | "acquisition.to_handle" | "system.run_failed" | "system.disk_full" | "system.service_down" | "system.supervisor_down" | "account.sign_in.device" | "account.sign_in.unknown_device";
         /**
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "provider.unavailable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "follow.not_restorable" | "follow.ambiguous";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "provider.unavailable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "follow.not_restorable" | "follow.ambiguous" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -3576,6 +3768,67 @@ export interface operations {
                     "application/json": {
                         ok: boolean;
                     };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    unregisterPushDevice: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the FCM registration token to forget, as `registerPushDevice` posted it */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the token is no longer held for the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readPushConfiguration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the configuration, or none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushConfiguration"];
                 };
             };
             400: components["responses"]["Problem"];
@@ -4253,15 +4506,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description what the search found */
-            200: {
+            /** @description the search is queued, like a grab; what it finds is read afterwards from the follow and `readReleases` */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        /** @description how many conforming releases were found */
-                        found: number;
+                        /** @description the search waits in the engine's queue (« en file ») — never « occupé » (NE-DOIT-PAS-3) */
+                        queued: boolean;
+                        /** @description the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it */
+                        runUid: string;
                     };
                 };
             };
@@ -4312,7 +4567,7 @@ export interface operations {
                         absorbedCount: number;
                         /** @description whether the ask is WAITING on the pipeline rather than running now. DOIT-4: an ask that arrives while the pipeline runs, or while §20's parallelism bound is met, is queued VISIBLY — the interface draws « En file — pipeline en cours » and never « occupé ». The backend has no such field and answers 409 for the case instead, which NE-DOIT-PAS-3 forbids the interface to show: that difference is a demand, not a shape to reconcile here. */
                         queued: boolean;
-                        /** @description the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Always the request's uid, never null. */
+                        /** @description the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Null when the ask queued no request: a season already being recovered that the ask did not turn on, or a request the supervisor refused. */
                         runUid: string | null;
                         /** @description true when a live recovery of that season was already running and this ask queued nothing more — the engine answers it with a 200 (`acquisition_seasons.py`); false when this ask started it (201). */
                         reused: boolean;
@@ -4332,7 +4587,7 @@ export interface operations {
                         absorbedCount: number;
                         /** @description whether the ask is WAITING on the pipeline rather than running now. DOIT-4: an ask that arrives while the pipeline runs, or while §20's parallelism bound is met, is queued VISIBLY — the interface draws « En file — pipeline en cours » and never « occupé ». The backend has no such field and answers 409 for the case instead, which NE-DOIT-PAS-3 forbids the interface to show: that difference is a demand, not a shape to reconcile here. */
                         queued: boolean;
-                        /** @description the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Always the request's uid, never null. */
+                        /** @description the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Null when the ask queued no request: a season already being recovered that the ask did not turn on, or a request the supervisor refused. */
                         runUid: string | null;
                         /** @description true when a live recovery of that season was already running and this ask queued nothing more — the engine answers it with a 200 (`acquisition_seasons.py`); false when this ask started it (201). */
                         reused: boolean;
@@ -4343,7 +4598,15 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
+            /** @description refused: `acquisition.season_unknown` on a one-off request of a show whose episode list is not known yet — neither the library's aired catalogue nor an aired cache lists it, so nothing is asked for and `absorbedCount` is never answered 0, an open season included; or `follow.ambiguous` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };
@@ -4394,7 +4657,15 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            409: components["responses"]["Problem"];
+            /** @description refused: `acquisition.release_unavailable` when the release picked sits on an item that is not waiting to be taken (still pending or searching, already grabbed, done or abandoned), whose pick would be dropped — nothing is queued; or `follow.ambiguous` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };
@@ -4406,6 +4677,10 @@ export interface operations {
                 query?: string;
                 /** @description restrict to films or to shows */
                 kind?: string;
+                /** @description how many results the page carries, at most */
+                limit?: number;
+                /** @description how many of the best-ranked results to skip; one past the last answers an empty page under the same `total` */
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -4464,8 +4739,8 @@ export interface operations {
     readSuggestions: {
         parameters: {
             query?: {
-                /** @description continue a deck already started */
-                after?: string;
+                /** @description continue a deck already started: the `nextCursor` of the page before, sent back as it came — opaque, issued by the server, never composed or read by the client. Absent, the first page. A cursor of a deck since replaced starts the new deck at its head; one the server never issued is refused 400 `request.invalid` */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -4473,13 +4748,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description the deck */
+            /** @description one page of the deck */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Suggestion"][];
+                    "application/json": components["schemas"]["SuggestionPage"];
                 };
             };
             400: components["responses"]["Problem"];
@@ -4490,9 +4765,98 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
-    readAcquisitionStatus: {
+    rejectSuggestion: {
         parameters: {
             query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the card's handle, its `Suggestion.id` as it came */
+                suggestionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the account's deck no longer holds it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description `suggestion.not_found`: no card of the deck bears that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    undoSuggestionRejection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the card's handle, its `Suggestion.id` as it came */
+                suggestionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the account no longer rejects it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description `suggestion.not_found`: the account holds no rejection of that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readAcquisitionStatus: {
+        parameters: {
+            query?: {
+                /** @description an acquisition run to follow, by the `runUid` its ask answered with */
+                runUid?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4510,6 +4874,11 @@ export interface operations {
                         cadence: string;
                         /** @description when the next search runs */
                         nextSearch: string | null;
+                        /**
+                         * @description where the acquisition run named by `runUid` stands, so a page that asked a search reads its result once it is `settled` (O-6 B); null with no `runUid`, or when no acquisition request answers to it
+                         * @enum {string|null}
+                         */
+                        runState: "queued" | "running" | "settled" | null;
                     };
                 };
             };
@@ -4555,7 +4924,7 @@ export interface operations {
     readAcquisitionQueue: {
         parameters: {
             query?: {
-                /** @description which body of data to answer with. `real` is the operator's system as it stands — calm, and what makes a REST state judgeable at all; `loaded` is a dense one, for judging density and scrolling. The prototype has always carried both, and an interface that could only ever be busy would never show its rest states. */
+                /** @description THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds. In the maquette it picks the body of data to answer with: `real` is the operator's system as it stands — calm, and what makes a REST state judgeable at all; `loaded` is a dense one, for judging density and scrolling. */
                 scenario?: "real" | "loaded";
             };
             header?: never;
@@ -4586,8 +4955,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description the torrent */
-                infoHash: string;
+                /** @description the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey */
+                journeyId: string;
             };
             cookie?: never;
         };
@@ -4618,8 +4987,8 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description the journey. The interface knows it by the medium's TITLE */
-                infoHash: string;
+                /** @description the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey */
+                journeyId: string;
             };
             cookie?: never;
         };
@@ -4656,8 +5025,8 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description the journey. The interface knows it by the medium's TITLE */
-                infoHash: string;
+                /** @description the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey */
+                journeyId: string;
             };
             cookie?: never;
         };
@@ -4722,7 +5091,7 @@ export interface operations {
     readStaging: {
         parameters: {
             query?: {
-                /** @description which body of data to answer with. `real` is the operator's system as it stands — calm, and what makes a REST state judgeable at all; `loaded` is a dense one, for judging density and scrolling. The prototype has always carried both, and an interface that could only ever be busy would never show its rest states. */
+                /** @description THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds. In the maquette it picks the body of data to answer with: `real` is the operator's system as it stands — calm, and what makes a REST state judgeable at all; `loaded` is a dense one, for judging density and scrolling. */
                 scenario?: "real" | "loaded";
             };
             header?: never;
@@ -4783,6 +5152,15 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            /** @description `media.not_found`: no folder the staging holds has that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
@@ -4815,6 +5193,15 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            /** @description `media.not_found`: no folder the staging holds has that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };
@@ -4860,6 +5247,15 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            /** @description `media.not_found`: no folder the staging holds has that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
@@ -4898,6 +5294,15 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            /** @description `media.not_found`: no folder the staging holds has that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
@@ -5137,6 +5542,7 @@ export interface operations {
                 "application/json": {
                     provider: string;
                     providerId: number;
+                    via?: components["schemas"]["DecisionRoute"];
                 };
             };
         };
@@ -5885,12 +6291,23 @@ export interface operations {
                         ok: boolean;
                         /** @description where it was filed */
                         destination: string;
+                        /** @description the medium's id where it was filed: the address its restore takes (row 106), opaque, never composed by the client */
+                        mediaId: string;
                     };
                 };
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            /** @description `media.not_found`: no folder the staging holds has that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
@@ -5925,6 +6342,15 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            /** @description `media.not_found`: no folder the staging holds has that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
@@ -5964,8 +6390,8 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description the medium */
-                infoHash: string;
+                /** @description the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey */
+                journeyId: string;
             };
             cookie?: never;
         };
@@ -5977,7 +6403,7 @@ export interface operations {
                      * @enum {string}
                      */
                     outcome: "confirm" | "correct";
-                    /** @description the identity picked on the candidates screen — carried by a correction, and required by it */
+                    /** @description the identity HELD — carried by a correction, and required by it; another identity is refused. A correction is tried by its `ids` — `tvdb`, then `tmdb`, then `imdb` — and needs at least one its provider can hold (a positive integer at TVDB and TMDB, `tt` and digits at IMDb); one that does not is passed over. With none, the correction is refused 400 `request.invalid` naming `identity` */
                     identity?: components["schemas"]["PlexMatch"];
                 };
             };
@@ -6004,6 +6430,41 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    abandonJourney: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey */
+                journeyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the journey is closed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     dismissClosure: {
         parameters: {
             query?: never;
@@ -6012,8 +6473,8 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description the closed acquisition. The interface knows it by its key — the title, then the season or the episode it is of */
-                infoHash: string;
+                /** @description the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey */
+                journeyId: string;
             };
             cookie?: never;
         };
@@ -6106,7 +6567,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description whether the entry's files leave the disk with it */
+                    /** @description whether the entry's files leave the disk with it — except files under a configured library disk, which stay and are named by `filesKept` */
                     deleteFiles: boolean;
                 };
             };
@@ -6119,8 +6580,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** @description the hashes of the entries that left the client */
+                        /** @description the hashes of the entries that left the client — the asked entry and every sibling sharing its files. A client that fails once a sibling has left ends the removal there: the siblings that left are named, the asked entry absent from the list */
                         removed: string[];
+                        /** @description the trackers that held a running obligation (neither met nor broken) the removal closed, each once, in the order of `removed`; empty when none was owed (K5-G2) */
+                        releasedOn: string[];
+                        /** @description the hashes, among `removed`, whose files stayed on the disk although `deleteFiles` asked for them to go — files under a configured library disk are never deleted (O-14). Empty when `deleteFiles` is false or nothing was protected (K5-G2) */
+                        filesKept: string[];
+                        /** @description every reason the files in `filesKept` stayed, each once: `library`, they sit under a configured library disk (O-14 A, « Fichiers conservés : ils sont dans la bibliothèque »); `shared`, an entry that stays in the client, of this instance or another, holds some of them; `outsideSandbox`, a sandbox instance found them outside its own marked roots. Empty exactly when `filesKept` is */
+                        filesKeptBecause: ("library" | "shared" | "outsideSandbox")[];
                     };
                 };
             };
@@ -6344,6 +6811,40 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    unresolveDecision: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the settled decision, as `SettledDecision.id` names it */
+                decisionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the decision waits again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     signInWithPlex: {
         parameters: {
             query?: never;
@@ -6459,6 +6960,15 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            /** @description refused: `account.unknown` when `to` is no account of the roster, `acquisition.not_found` when no acquisition of the `kind` asked answers to the `acquisition` key */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];

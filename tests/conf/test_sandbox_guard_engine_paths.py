@@ -92,7 +92,7 @@ def test_assert_all_within_sandbox_judges_every_path(
 
 def _orphans(tmp_path: Path) -> tuple[Path, Path]:
     """Create a ``_tmp_dispatch_`` media orphan and an ``.ingest_tmp_`` orphan outside every root."""
-    media_orphan = tmp_path / "prod-media" / "movies" / f"{DISPATCH_TMP_PREFIX}Film (2024)"
+    media_orphan = tmp_path / "prod-media" / f"{DISPATCH_TMP_PREFIX}Film (2024)"
     media_orphan.mkdir(parents=True)
     (media_orphan / "partial.mkv").write_bytes(b"x")
     ingest_orphan = tmp_path / "prod-ingest" / f"{INGEST_TMP_PREFIX}Film"
@@ -137,7 +137,7 @@ def test_sweep_orphans_cleans_inside_preprod_under_staging(
     preprod: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A root inside a marked, mounted preprod root is swept as usual."""
-    orphan = preprod.disk / "movies" / f"{DISPATCH_TMP_PREFIX}Film (2024)"
+    orphan = preprod.disk / f"{DISPATCH_TMP_PREFIX}Film (2024)"
     orphan.mkdir(parents=True)
     _staging(monkeypatch, preprod.env)
     assert sweep_orphans([SweepRoot(preprod.disk, RootKind.MEDIA_TREE)], dry_run=False, config=preprod.config) == 1
@@ -258,6 +258,18 @@ def test_run_cleanup_refuses_an_unmarked_staging_tree(
     assert (preprod.movies / "Empty Folder").exists()
 
 
+def test_cleanup_item_refuses_a_folder_outside_preprod(
+    preprod: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The per-item cleanup a tunnel calls removes no empty directory when its folder is not under a marked root."""
+    from personalscraper.process.run import cleanup_item
+
+    _staging(monkeypatch)
+    with pytest.raises(SandboxGuardError):
+        cleanup_item(preprod.movies, config=preprod.config, event_bus=EventBus())
+    assert (preprod.movies / "Empty Folder").exists()
+
+
 def test_run_cleanup_is_unchanged_outside_staging(preprod: SimpleNamespace) -> None:
     """Environment unset: the same cleanup removes the empty directory."""
     from personalscraper.process.run import run_cleanup
@@ -276,6 +288,20 @@ def test_run_scrape_refuses_an_unmarked_staging_tree(preprod: SimpleNamespace, m
     _staging(monkeypatch)
     with pytest.raises(SandboxGuardError):
         run_scrape(MagicMock(), preprod.config, event_bus=EventBus(), registry=MagicMock())
+    assert sorted(p.name for p in preprod.media.iterdir()) == [JUNK_NAME]
+
+
+def test_scrape_item_refuses_a_folder_outside_preprod(
+    preprod: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The per-item scrape a tunnel calls scrapes nothing when its folder is not under a marked root."""
+    from personalscraper.scraper.run import ScrapeContext, scrape_item
+
+    scraper = MagicMock()
+    _staging(monkeypatch)
+    with pytest.raises(SandboxGuardError):
+        scrape_item(preprod.media, ScrapeContext(scraper=scraper, config=preprod.config, event_bus=EventBus()))
+    scraper.scrape_movie_folder.assert_not_called()
     assert sorted(p.name for p in preprod.media.iterdir()) == [JUNK_NAME]
 
 

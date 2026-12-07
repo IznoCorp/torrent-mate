@@ -81,6 +81,21 @@ class TorrentItem:
             (qBittorrent ``seeding_time``, Transmission ``secondsSeeding``), or
             ``None`` when absent or negative. The seed-obligation sweep reads it
             instead of guessing from the completion date.
+        uploaded_bytes: Total bytes uploaded for this torrent over its lifetime, as the
+            client reports it, or ``None`` when the client does not serve it (default
+            ``None``). qBittorrent ``uploaded``.
+        downloaded_bytes: Total bytes downloaded for this torrent over its lifetime, or
+            ``None`` when not served (default ``None``). qBittorrent ``downloaded``.
+        upload_speed: Current upload speed in bytes per second, or ``None`` when not
+            served (default ``None``); a genuine ``0`` means « not uploading ». qBittorrent
+            ``upspeed``, Transmission ``rateUpload``.
+        swarm_leechers: The number of incomplete copies (leechers) the tracker reports in
+            the swarm, or ``None`` when unknown (default ``None``). qBittorrent
+            ``num_incomplete``.
+        tracker_url: The announce URL of the tracker the client is using for this torrent,
+            or ``None`` when it reports none (default ``None``). qBittorrent ``tracker``.
+            It usually embeds the account's passkey: it stays out of ``repr`` (so out of
+            logs and tracebacks) and is only ever compared by host, never logged or served.
     """
 
     hash: str
@@ -105,6 +120,13 @@ class TorrentItem:
     # advancing » and is distinct from None.
     download_speed: int | None = None
     seeding_time_s: int | None = None
+    # The T3 facts of a client entry (K5). All None unless the client serves them.
+    uploaded_bytes: int | None = None
+    downloaded_bytes: int | None = None
+    upload_speed: int | None = None
+    swarm_leechers: int | None = None
+    # Carries the account's passkey: repr=False keeps it out of logs and tracebacks.
+    tracker_url: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)

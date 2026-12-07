@@ -43,11 +43,23 @@
   "acquisition": {
     "not_found": "Cette acquisition est inconnue : rien n'est suivi ni demandé sous cet identifiant, et la médiathèque ne le possède pas.",
     "not_requester": "Ce n'est pas votre acquisition : seuls ceux qui l'ont demandée la règlent.",
-    "follow_shared": "D'autres comptes suivent aussi ce titre : chacun le met en pause pour lui-même."
+    "follow_shared": "D'autres comptes suivent aussi ce titre : chacun le met en pause pour lui-même.",
+    "release_unavailable": "Cette release ne peut pas être récupérée maintenant : sa recherche ou sa récupération est en cours, ou terminée.",
+    "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant."
   },
   "follow": {
     "not_restorable": "Rien de retiré sous ce titre : il n'y a rien à remettre.",
     "ambiguous": "Un même identifiant désigne plusieurs suivis : réglez le doublon avant de le modifier."
+  },
+  "suggestion": {
+    "not_found": "Aucune suggestion ne répond à cet identifiant : rien n'a été changé."
+  },
+  "staging": {
+    "not_in_tunnel": "Aucun traitement ne porte ce dossier : il n'y a rien à reprendre.",
+    "not_reclassified": "Ce dossier n'a jamais été reclassé à la main : il n'y a nulle part où le remettre.",
+    "place_taken": "Un dossier du même nom occupe déjà cette place : rien n'a été déplacé.",
+    "not_enqueueable": "Ce dossier n'attend pas d'identification : il ne s'envoie pas à l'arbitrage.",
+    "in_tunnel": "Un traitement en attente ou bloqué porte ce dossier : reprenez-le ou abandonnez-le avant de le reclasser."
   },
   "provider": {
     "unavailable": "Un fournisseur de métadonnées n'a pas répondu ; réessayez plus tard."
@@ -86,5 +98,44 @@
   "session": {
     "unknown": "Aucune session de ce compte ne porte cet identifiant.",
     "current": "La session en cours se termine en se déconnectant, pas depuis cette liste."
+  },
+  "device": {
+    "unknown": "Aucun appareil de ce compte ne porte ce jeton.",
+    "token_dead": "Le service de notification a déclaré ce jeton mort."
+  },
+  "plex_correction": {
+    "no_match": "Plex ne montre aucun élément à corriger.",
+    "plex_unreachable": "Plex n'a pas répondu à la correction.",
+    "identity_not_held": "La correction nomme une autre identité que celle tenue.",
+    "ambiguous": "Plex propose plusieurs correspondances pour l'identité tenue.",
+    "no_candidate": "Plex ne propose aucune correspondance pour l'identité tenue.",
+    "match_refused": "Plex a refusé la nouvelle correspondance."
+  },
+  "journey": {
+    "ended": "Ce parcours est terminé : rien ne peut plus le relancer.",
+    "filed": "Ce média est déjà rangé dans la bibliothèque : il n'est pas re-scrapé ici.",
+    "not_at_plex": "Ce parcours n'attend plus de réponse sur le match Plex.",
+    "not_closed": "Ce parcours n'est pas clos : il n'y a rien à marquer comme vu.",
+    "running": "Ce parcours est en cours : il s'abandonne une fois arrêté.",
+    "not_filed": "Ce média n'est pas rangé dans la bibliothèque : c'est son dossier du staging qui s'écarte.",
+    "nothing_to_confirm": "Plex ne montre aucun élément pour le dossier de ce parcours : il n'y a pas de match à confirmer."
+  },
+  "tunnel": {
+    "medium_filed": "Le média de ce tunnel est rangé : il a quitté le staging."
+  },
+  "decision": {
+    "not_found": "Aucune décision ne porte cet identifiant.",
+    "not_pending": "Cette décision est déjà réglée.",
+    "not_settled": "Cette décision n'est pas réglée ainsi : aucun opérateur ne l'a résolue, ou elle attend encore.",
+    "started": "Le tunnel qui porte le média de cette décision a commencé son scrape.",
+    "folder_taken": "Le dossier du média dans la bibliothèque est celui d'une autre décision.",
+    "medium_gone": "Aucun tunnel ni dossier du staging ne porte le média de cette décision."
+  },
+  "tracker": {
+    "broken_obligation_not_found": "Ce tracker ne porte aucune obligation rompue sur ce torrent."
+  },
+  "download": {
+    "not_found": "Le client de téléchargement ne tient aucune entrée de ce hash.",
+    "client_unavailable": "Le client de téléchargement ne répond pas."
   }
 }

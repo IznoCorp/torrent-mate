@@ -57,6 +57,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import fakeredis
 import pytest
 from dotenv import load_dotenv
 from typer.testing import CliRunner as _RawCliRunner
@@ -153,6 +154,34 @@ def _tmp_dirs_count_as_mounted(request: pytest.FixtureRequest, monkeypatch: pyte
     if request.node.get_closest_marker("real_mount_check"):
         return
     monkeypatch.setattr("personalscraper.core.sqlite._fs_probe._is_mount_root", lambda path: True)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_redis(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep every test off the machine's Redis, unless it says otherwise.
+
+    ``web.enabled`` defaults to True, so code that streams its events would write a test's
+    into the live stream. Both ``from_url`` constructors, sync and async, hand out fakes of
+    one server per test. A test that reads the stream patches over this one; a test that
+    needs a real connection carries ``@pytest.mark.real_redis``.
+
+    Args:
+        request: The pytest request, read for the ``real_redis`` marker.
+        monkeypatch: The test's own monkeypatch, so that a test patching the same seam is
+            undone in reverse order.
+    """
+    if request.node.get_closest_marker("real_redis"):
+        return
+    server = fakeredis.FakeServer()
+
+    def fake_client(_url: str, **kwargs: Any) -> fakeredis.FakeRedis:
+        return fakeredis.FakeRedis(server=server, decode_responses=kwargs.get("decode_responses", False))
+
+    def fake_async_client(_url: str, **kwargs: Any) -> fakeredis.FakeAsyncRedis:
+        return fakeredis.FakeAsyncRedis(server=server, decode_responses=kwargs.get("decode_responses", False))
+
+    monkeypatch.setattr("redis.Redis.from_url", fake_client)
+    monkeypatch.setattr("redis.asyncio.Redis.from_url", fake_async_client)
 
 
 @pytest.fixture(autouse=True)
@@ -302,7 +331,7 @@ def _neutralize_external_notify_creds(monkeypatch: pytest.MonkeyPatch) -> None:
     "configured" branch patch ``is_configured`` themselves, overriding this
     default.
     """
-    for _var in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL"):
+    for _var in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL", "FCM_SERVICE_ACCOUNT_FILE"):
         monkeypatch.setenv(_var, "")
 
 

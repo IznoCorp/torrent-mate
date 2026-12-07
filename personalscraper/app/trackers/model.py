@@ -1,0 +1,172 @@
+"""The rules on a tracker's recorded figures, and what the trackers' read side answers (K5 DESIGN § 2.1).
+
+:class:`Trend` says where a tracker's ratio is heading, from two readings the tracker itself published
+(``tracker_observation``). Nothing here computes a ratio from volumes. :class:`Tracker` is the contract's
+``Tracker``, built by :class:`~personalscraper.app.trackers.roster.TrackerRoster`: an account the engine
+holds no reading of is UNKNOWN (``figures`` absent), never zero.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING, Final, Literal
+
+if TYPE_CHECKING:
+    from personalscraper.acquire.domain import TrackerDisabledReason, TrackerObservation
+
+__all__ = [
+    "TREND_SPAN_SECONDS",
+    "AccountFigures",
+    "BrokenObligation",
+    "CrossSeedSummary",
+    "Disablement",
+    "Tracker",
+    "Trend",
+]
+
+#: The comparison reading is at least this much older than the latest one (O-3 A): hour to hour is noise.
+TREND_SPAN_SECONDS: Final = 24 * 60 * 60
+
+#: A difference of ratio within this, either way, is stable.
+_STABLE_BAND: Final = 0.01
+
+
+class Trend(StrEnum):
+    """Where a tracker's ratio is heading; the values are the contract's ``Tracker.trend`` words."""
+
+    UP = "up"
+    STABLE = "stable"
+    DOWN = "down"
+
+    @classmethod
+    def of(cls, latest: TrackerObservation | None, older: TrackerObservation | None) -> Trend | None:
+        """Compare the latest reading with one at least a day older.
+
+        Args:
+            latest: The tracker's newest reading.
+            older: The newest reading at least :data:`TREND_SPAN_SECONDS` before it
+                (``newest_before(tracker, latest.observed_at - TREND_SPAN_SECONDS)``).
+
+        Returns:
+            The trend, ``None`` (absent) when either reading is missing, when *older* is not a day
+            older than *latest*, or when one of the two carries no ratio. An infinite ratio is above
+            every figure.
+        """
+        if latest is None or older is None or latest.observed_at - older.observed_at < TREND_SPAN_SECONDS:
+            return None
+        now = math.inf if latest.ratio_infinite else latest.ratio
+        then = math.inf if older.ratio_infinite else older.ratio
+        if now is None or then is None:
+            return None
+        if now == then:
+            return cls.STABLE
+        # Rounded so that a difference of exactly 0.01 is not pushed out of the band by float arithmetic.
+        difference = round(now - then, 9)
+        if abs(difference) <= _STABLE_BAND:
+            return cls.STABLE
+        return cls.UP if difference > 0 else cls.DOWN
+
+
+@dataclass(frozen=True)
+class AccountFigures:
+    """A tracker account's figures at an instant, as the tracker published them (the contract's ``TrackerFigures``).
+
+    Attributes:
+        ratio: The account's ratio; ``None`` when the tracker published none, or it is infinite.
+        ratio_infinite: The tracker says the ratio is infinite (``ratio`` is then ``None``).
+        downloaded_bytes: The account's Download volume.
+        uploaded_bytes: The account's Upload volume.
+        observed_at: When the engine read them, Unix epoch seconds.
+    """
+
+    ratio: float | None
+    ratio_infinite: bool
+    downloaded_bytes: int
+    uploaded_bytes: int
+    observed_at: int
+
+
+@dataclass(frozen=True)
+class Disablement:
+    """Why a tracker is off (the contract's ``TrackerDisabled``).
+
+    Attributes:
+        by: ``"operator"`` (the setting is off) or ``"failure"`` (the engine switched it off).
+        reason: The failure's kind, ``None`` for the operator.
+        message: The engine's sentence for the failure, ``None`` for the operator.
+        since: Unix epoch seconds it has been off by failure, ``None`` for the operator.
+    """
+
+    by: Literal["operator", "failure"]
+    reason: TrackerDisabledReason | None
+    message: str | None
+    since: int | None
+
+
+@dataclass(frozen=True)
+class BrokenObligation:
+    """An obligation the engine broke whose torrent has left the client (the contract's ``BrokenObligation``).
+
+    Attributes:
+        info_hash: The torrent it was owed on.
+        title: The title the engine composes for it; the hash when it composes none.
+        broken_at: When it was broken, Unix epoch seconds.
+        seen: Whether the operator marked it seen; seen is not gone.
+    """
+
+    info_hash: str
+    title: str
+    broken_at: int
+    seen: bool
+
+
+@dataclass(frozen=True)
+class CrossSeedSummary:
+    """One tracker's cross-seed at rest (the contract's ``TrackerCrossSeed``).
+
+    Attributes:
+        enabled: The tracker's own ``cross_seed`` switch.
+        accepts_uploads: The tracker's own ``accepts_uploads`` switch.
+        engine_enabled: The engine's ``cross_seed.enabled``.
+        active: The client's cross-seed entries on this tracker now.
+        failed: Pairs in error. ``0`` until K6 keeps the per-pair state (O-15 A).
+        last_injected_at: The last injection. ``None`` until K6 keeps it (O-15 A).
+    """
+
+    enabled: bool
+    accepts_uploads: bool
+    engine_enabled: bool
+    active: int
+    failed: int = 0
+    last_injected_at: int | None = None
+
+
+@dataclass(frozen=True)
+class Tracker:
+    """One configured tracker as its own subject (the contract's ``Tracker``).
+
+    Attributes:
+        name: Its configured name.
+        figures: The account's latest figures, ``None`` when UNKNOWN.
+        trend: Where the ratio heads, ``None`` with too little history.
+        alert_threshold: The ratio under which it is in alert, ``None`` when the alert is off.
+        broken_obligations: Its broken obligations whose torrent left the client.
+        enabled: The ``tracker.providers.<name>.enabled`` setting.
+        disabled: ``None`` while on; who switched it off and why otherwise.
+        cross_seed: Its cross-seed at rest.
+        reachable: Whether it answers.
+        unreachable_since: Since when it does not, ``None`` while it answers.
+    """
+
+    name: str
+    figures: AccountFigures | None
+    trend: Trend | None
+    alert_threshold: float | None
+    broken_obligations: tuple[BrokenObligation, ...]
+    enabled: bool
+    disabled: Disablement | None
+    cross_seed: CrossSeedSummary
+    reachable: bool
+    unreachable_since: int | None

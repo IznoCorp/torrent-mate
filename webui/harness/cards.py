@@ -53,6 +53,9 @@ CARD_STATES = [
     # two feet (« Résoudre → », « Supprimer ») that their panel must offer too.
     # The loaded tab draws the fold closed, so its cards were read by no state.
     "acq-card-set-aside",
+    # The Plex not-found card carries three feet (the third, « Abandonner »),
+    # posed by this state alone: its panel must offer each of them.
+    "acq-card-plex-not-found",
     "acq-now-loaded",
     "acq-follows-list",
     "acq-follows-group",

@@ -70,6 +70,9 @@ _URL_SECRET_PARAM_RE = re.compile(
     r"(?:[_\-]?[a-z0-9]+)?)"
     r"(=|%3D)[^&\s\"'\\;#]*"
 )
+# A device's push token named in a request path (``DELETE /notifications/devices/{token}``): the
+# contract puts it there, so every server's access line would otherwise carry that credential.
+_URL_PUSH_TOKEN_RE = re.compile(r"(/notifications/devices/)[^/?#\s\"']+")
 # ``scheme://user:password@host`` — the other classic in-URL credential.
 _URL_USERINFO_RE = re.compile(r"(//[^/:@\s]+):([^@/\s]+)@")
 
@@ -77,10 +80,11 @@ _URL_USERINFO_RE = re.compile(r"(//[^/:@\s]+):([^@/\s]+)@")
 def _redact_in_url(value: str) -> str:
     """Redact credentials embedded in a URL-ish string.
 
-    Covers secret-bearing query parameters (plain or percent-encoded) and
-    ``user:password@`` userinfo. Applied to EVERY string in the event dict —
-    a secret does not announce itself by the name of the field carrying it (the
-    production leak rode in a field simply called ``url``).
+    Covers secret-bearing query parameters (plain or percent-encoded),
+    ``user:password@`` userinfo and a push token named in a path. Applied to
+    EVERY string in the event dict — a secret does not announce itself by the
+    name of the field carrying it (the production leak rode in a field simply
+    called ``url``).
 
     Args:
         value: Any string from the event dict.
@@ -90,6 +94,7 @@ def _redact_in_url(value: str) -> str:
     """
     out = _URL_SECRET_PARAM_RE.sub(r"\1\2\3***REDACTED***", value)
     out = _URL_USERINFO_RE.sub(r"\1:***REDACTED***@", out)
+    out = _URL_PUSH_TOKEN_RE.sub(r"\1***REDACTED***", out)
     # Value-based pass LAST: catches what no shape rule can — a key echoed back
     # in a server error body, sitting in a URL path segment, or dumped by a
     # third-party library in an unforeseen format.

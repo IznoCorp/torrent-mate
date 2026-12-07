@@ -1,9 +1,13 @@
 [
   {
     "name": "c411",
-    "ratio": 1.42,
-    "downloadedBytes": 442381297664,
-    "uploadedBytes": 628181442560,
+    "figures": {
+      "ratio": 1.42,
+      "ratioInfinite": false,
+      "downloadedBytes": 442381297664,
+      "uploadedBytes": 628181442560,
+      "observedAt": 1790860800
+    },
     "trend": "up",
     "alertThreshold": null,
     "enabled": true,
@@ -14,9 +18,13 @@
   },
   {
     "name": "tr4ker",
-    "ratio": 0.55,
-    "downloadedBytes": 40802189312,
-    "uploadedBytes": 22441204121,
+    "figures": {
+      "ratio": 0.55,
+      "ratioInfinite": false,
+      "downloadedBytes": 40802189312,
+      "uploadedBytes": 22441204121,
+      "observedAt": 1790860800
+    },
     "trend": "down",
     "alertThreshold": null,
     "enabled": true,
@@ -27,10 +35,8 @@
   },
   {
     "name": "lacale",
-    "ratio": null,
-    "downloadedBytes": 0,
-    "uploadedBytes": 0,
-    "trend": "stable",
+    "figures": null,
+    "trend": null,
     "alertThreshold": null,
     "enabled": false,
     "disabled": {
@@ -45,9 +51,13 @@
   },
   {
     "name": "v3x.club",
-    "ratio": 2.4,
-    "downloadedBytes": 18253611008,
-    "uploadedBytes": 43808666419,
+    "figures": {
+      "ratio": 2.4,
+      "ratioInfinite": false,
+      "downloadedBytes": 18253611008,
+      "uploadedBytes": 43808666419,
+      "observedAt": 1790860800
+    },
     "trend": "up",
     "alertThreshold": null,
     "enabled": true,
@@ -58,9 +68,13 @@
   },
   {
     "name": "draupnirr.xyz",
-    "ratio": 1.05,
-    "downloadedBytes": 9663676416,
-    "uploadedBytes": 10146860236,
+    "figures": {
+      "ratio": 1.05,
+      "ratioInfinite": false,
+      "downloadedBytes": 9663676416,
+      "uploadedBytes": 10146860236,
+      "observedAt": 1790860800
+    },
     "trend": "stable",
     "alertThreshold": null,
     "enabled": false,
@@ -76,10 +90,8 @@
   },
   {
     "name": "digitalcore.club",
-    "ratio": 0.91,
-    "downloadedBytes": 5368709120,
-    "uploadedBytes": 4885525299,
-    "trend": "down",
+    "figures": null,
+    "trend": null,
     "alertThreshold": null,
     "enabled": false,
     "disabled": {

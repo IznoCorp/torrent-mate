@@ -7,8 +7,8 @@
 // last rung still to come, has left both — what arrived reads in the
 // Médiathèque's « Récents ». One he set aside is « Mis de côté »'s, folded at
 // the end of « À traiter » and outside everything it counts (ruling 16).
-import { type QueueCard } from "./engine-queue";
-import { isSetAside } from "./set-aside";
+import { type QueueCard } from "./engine-queue.ts";
+import { isSetAside } from "./set-aside.ts";
 
 /** The three lists an arrival can join. */
 export type ArrivalSection = { blocked: QueueCard[]; inFlight: QueueCard[]; setAside: QueueCard[] };
@@ -146,7 +146,7 @@ function sameMedium(one: QueueCard, other: QueueCard): boolean {
     && identifiers[provider] != null && String(identifiers[provider]) === String(value));
   if (one.season != null && other.season != null)
     return shared && one.season === other.season && (one.episode ?? null) === (other.episode ?? null);
-  const episode = (card: QueueCard) => card.secondaryLine.match(EPISODE)?.[0] ?? "";
+  const episode = (card: QueueCard) => card.secondaryLine?.match(EPISODE)?.[0] ?? "";
   return shared && episode(one) === episode(other);
 }
 

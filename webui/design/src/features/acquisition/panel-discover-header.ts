@@ -12,8 +12,7 @@ import { registerProducer, type PanelCache, type PanelDescriptor } from "../../u
 import { suggestionsQuery } from "./queries";
 
 // THE KIND A FILM IS SERVED AS; every other kind is a series.
-// french-ok: a data VALUE — the kind the suggestions serve
-const FILM = "Film";
+const FILM: Schemas["Suggestion"]["kind"] = "movie";
 
 /**
  * The header's sentence, from the suggestions read.
@@ -42,7 +41,7 @@ export function headerSentence(reserve: Schemas["Suggestion"][] | undefined, rej
  */
 function headerPanel(_subject: string, cache: PanelCache): PanelDescriptor | null {
   const sentence = headerSentence(
-    cache.held<Schemas["Suggestion"][]>(suggestionsQuery.queryKey),
+    cache.held<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey)?.suggestions,
     store.read().state.sugGone as Set<number>,
   );
   if (sentence === undefined) return null;

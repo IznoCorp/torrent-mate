@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING
 import typer
 
 from personalscraper import cli_helpers
+from personalscraper.acquire.events import DownloadRate
 from personalscraper.acquire.watcher import (
     WatcherDecision,
     WatcherInput,
@@ -42,7 +43,7 @@ from personalscraper.acquire.watcher import (
 )
 from personalscraper.api.torrent._base import in_sandbox, scoped, scoped_hashes, triage_skip_reason
 from personalscraper.api.torrent._errors import TORRENT_LISTING_ERRORS
-from personalscraper.app.composition import build_app_context
+from personalscraper.app.composition import attach_tracker_health, build_app_context
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.i18n import t
@@ -285,6 +286,51 @@ def _is_actively_downloading(item: TorrentItem) -> bool:
     return not any(marker in state for marker in _INERT_STATE_MARKERS)
 
 
+def _poll_pending(
+    torrent_client: TorrentLister,
+    completed_hashes: frozenset[str],
+    scope: TorrentScope | None = None,
+) -> list[TorrentItem] | None:
+    """List the torrents of the scope that are not complete, or None on a client error.
+
+    Reads the client's full hash set, subtracts what is already complete, and fetches only the
+    remainder. Mirrors :func:`_poll_completed`'s W1 guard: a listing error yields ``None`` and
+    the caller SKIPS the cycle rather than deciding blind — firing a pipeline run while the client
+    is unreachable would ignore the very gate the count over this list exists to enforce.
+
+    Args:
+        torrent_client: The active torrent client.
+        completed_hashes: Hashes already known complete this cycle.
+        scope: The instance's scope in a shared client; ``None`` = the whole client.
+
+    Returns:
+        The not-yet-complete torrents (empty when none), or None when the cycle must be skipped.
+    """
+    try:
+        pending = {h for h in scoped_hashes(torrent_client, scope) if h not in completed_hashes}
+        if not pending:
+            return []
+        return scoped(torrent_client.get_by_hashes(pending), scope)
+    except TORRENT_LISTING_ERRORS:
+        log.warning("watcher_active_downloads_poll_error", exc_info=True)
+        return None
+
+
+def _count_active_downloads(pending: list[TorrentItem], sandbox_categories: tuple[str, ...] = ()) -> int:
+    """Count the torrents of *pending* that are actively downloading.
+
+    Args:
+        pending: The not-yet-complete torrents of the scope.
+        sandbox_categories: Unscoped instance only: categories of the sandboxes sharing the
+            client, subcategories included. Their downloads are not this instance's, so they
+            never hold its gate.
+
+    Returns:
+        The count of in-progress downloads.
+    """
+    return sum(1 for t in pending if not in_sandbox(t.category, sandbox_categories) and _is_actively_downloading(t))
+
+
 def _poll_active_downloads(
     torrent_client: TorrentLister,
     completed_hashes: frozenset[str],
@@ -292,12 +338,6 @@ def _poll_active_downloads(
     sandbox_categories: tuple[str, ...] = (),
 ) -> int | None:
     """Count the torrents still actively downloading, or None on a client error.
-
-    Reads the client's full hash set, subtracts what is already complete, and inspects
-    only the remainder. Mirrors :func:`_poll_completed`'s W1 guard: a listing error
-    yields ``None`` and the caller SKIPS the cycle rather than deciding blind — firing
-    a pipeline run while the client is unreachable would ignore the very gate this
-    count exists to enforce.
 
     Args:
         torrent_client: The active torrent client.
@@ -310,18 +350,32 @@ def _poll_active_downloads(
     Returns:
         The count of in-progress downloads, or None when the cycle must be skipped.
     """
-    try:
-        pending = {h for h in scoped_hashes(torrent_client, scope) if h not in completed_hashes}
-        if not pending:
-            return 0
-        return sum(
-            1
-            for t in scoped(torrent_client.get_by_hashes(pending), scope)
-            if not in_sandbox(t.category, sandbox_categories) and _is_actively_downloading(t)
-        )
-    except TORRENT_LISTING_ERRORS:
-        log.warning("watcher_active_downloads_poll_error", exc_info=True)
+    pending = _poll_pending(torrent_client, completed_hashes, scope)
+    if pending is None:
         return None
+    return _count_active_downloads(pending, sandbox_categories)
+
+
+def _moving_entries(torrents: list[TorrentItem], sandbox_categories: tuple[str, ...] = ()) -> tuple[DownloadRate, ...]:
+    """The torrents moving bytes, as the entries of one ``DownloadRates`` event (K5 E10).
+
+    A rate the client does not serve (``None``) reads as ``0``: the event never guesses a figure.
+
+    Args:
+        torrents: The torrents the poll listed (completed and not), already scoped.
+        sandbox_categories: Unscoped instance only: categories of the sandboxes sharing the
+            client; their torrents are not this instance's and are left out, as from the count.
+
+    Returns:
+        One entry per torrent with a non-zero download or upload rate, in the listing's order.
+    """
+    entries = []
+    for torrent in torrents:
+        download_rate = torrent.download_speed or 0
+        upload_rate = torrent.upload_speed or 0
+        if (download_rate or upload_rate) and not in_sandbox(torrent.category, sandbox_categories):
+            entries.append(DownloadRate(info_hash=torrent.hash, download_rate=download_rate, upload_rate=upload_rate))
+    return tuple(entries)
 
 
 def _poll_deferrals(
@@ -421,11 +475,13 @@ def _poll(
     # 3a. Quiescence gate input (§14.3): how many downloads are still running. Same W1
     #     guard as the completed listing — deciding on a blind count would defeat the
     #     gate on the exact cycle the client hiccups.
-    downloading_count = _poll_active_downloads(
-        torrent_client, completed_hashes, scope, config.torrent.active_sandbox_categories()
-    )
-    if downloading_count is None:
+    sandbox_categories = config.torrent.active_sandbox_categories()
+    pending = _poll_pending(torrent_client, completed_hashes, scope)
+    if pending is None:
         return None, last_deferred
+    downloading_count = _count_active_downloads(pending, sandbox_categories)
+    # 3a'. The same two listings give the rates (K5 E10): no client call is added for them.
+    download_rates = _moving_entries([*completed, *pending], sandbox_categories)
 
     # The torrents the triage leaves alone: seed-pure unscoped; under a scope, the
     # untagged and the own seed-only ones (``triage_skip_reason``).
@@ -452,6 +508,7 @@ def _poll(
         now=now,
         deferred_hashes=frozenset(deferred),
         downloading_count=downloading_count,
+        download_rates=download_rates,
     )
     return inp, last_deferred
 
@@ -702,13 +759,15 @@ def watch(ctx: typer.Context) -> None:
     # Build the AppContext once for daemon lifetime — torrent client, provider
     # registry, and acquire store are shared across every poll cycle.
     app_context = build_app_context(config, settings, build_torrent_client=True)
+    # The watcher's cross-seed searches and the trackers' breakers are real calls: the tracker health hears them (K5).
+    attach_tracker_health(app_context.tracker_health, app_context.event_bus)
 
     # Redis event publisher for the watcher's own bus events (fail-soft —
     # Redis down must never block the daemon boot).  Pipeline runs spawned
     # as subprocesses wire their own publisher via pipeline.py.
     redis_publisher = None
     try:
-        redis_publisher = build_redis_publisher(app_context.event_bus, config.web)
+        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="watch")
     except Exception:
         log.warning("redis_publisher_init_failed", exc_info=True)
 

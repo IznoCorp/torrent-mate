@@ -22,11 +22,12 @@
 // name, and a name two features claimed could never have had one.
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
-import { queueNow, queueActions } from "../../lib/queue";
+import { queueNow, queueActions, stagedMediumOf } from "../../lib/queue";
 import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { baseTitle } from "../../lib/titles";
 import { answerMatch, heldMatch } from "./plex-verbs";
+import { pendingMediumOf } from "./decision-queries";
 
 /**
  * Takes the medium a `data-take` value names.
@@ -60,7 +61,28 @@ registerVerb("take", (value) => {
 /**
  * Opens the arbitration: a folder's, or the first stuck one when none is named.
  */
-registerVerb("resolution", (folder) => screens.resolution(folder || undefined));
+// The card's own staged medium rides on its act (`data-staged-medium`, row 106).
+registerVerb("resolution", (folder, element) =>
+  screens.resolution(folder || undefined, undefined, stagedMediumOf(element)));
+
+/**
+ * The staged medium the arbitration answers: the tapped card's, if a card opened it, else the one
+ * the decision waiting on its folder names — a screen « Corriger » opens has no card.
+ *
+ * @returns The `mediaId`; null where the card or the decision names none; undefined where no card
+ *   opened it and no decision waits.
+ */
+export function resolveMedium(): string | null | undefined {
+  const { resolveTarget, resolveMedium: carried } = store.read().state;
+  if (carried !== undefined) return carried as string | null;
+  const lists = queueNow();
+  // The cards of every list the screen reads; a list a caller's cache does not hold is empty.
+  const cards = [
+    ...(lists.stuck ?? []), ...(lists.moving ?? []), ...(lists.settled ?? []),
+    ...(lists.arrivals ?? []), ...(lists.blocked ?? []), ...(lists.inFlight ?? []),
+  ];
+  return pendingMediumOf(String(resolveTarget), cards);
+}
 
 // A candidate picked: the folder becomes it, and the pick waits out its undo.
 // ON A PLEX MATCH, the pick IS the correction: it is sent now, carrying the
@@ -73,7 +95,7 @@ registerVerb("resolve", (choice) => {
     void answerMatch("correct", target, held.title === choice ? held : { title: choice });
     return;
   }
-  const undo = queueActions?.pick(target, choice);
+  const undo = queueActions?.pick(target, choice, resolveMedium());
   store.touch();
   const message = i18next.t("verbs.acquisition.resolved", { choice: choice || target });
   toast?.show(typeof undo === "function" ? { message, undo } : { message });
@@ -89,21 +111,76 @@ registerVerb("leave", () => {
     void answerMatch("confirm", target);
     return;
   }
-  if (!queueActions?.leave(target)) return;
+  if (!queueActions?.leave(target, resolveMedium())) return;
   store.touch();
   toast?.show({ message: i18next.t("verbs.acquisition.left", { title: target }) });
 });
 
+/**
+ * The words of a release name that say how the file was made, not what it is: the source, the codec,
+ * the resolution, the audio, the platform and the release's own flags. A name is cut at the first one.
+ * Compared whole, in lower case, to a name's tokens.
+ */
+const RELEASE_TAGS = new Set([
+  "web", "webrip", "web-dl", "webdl", "hdtv", "bluray", "bdrip", "brrip", "dvdrip", "hdrip", "remux", "uhd",
+  "xvid", "divx", "x264", "x265", "h264", "h265", "avc", "hevc", "10bit",
+  "aac", "ac3", "eac3", "dts", "ddp", "ddp5", "dd5", "truehd", "atmos",
+  "hdr", "hdr10", "sdr", "amzn", "nf", "dsnp", "hmax", "atvp",
+  "480p", "576p", "720p", "1080p", "2160p", "proper", "repack", "internal", "mkv", "mp4", "avi",
+]);
+
+/**
+ * The language words of a release name. They tag a release as much as a codec does, yet they are also
+ * words of titles (« The French Dispatch »), so they never cut a name: only a trailing one is dropped.
+ */
+const LANGUAGE_TAGS = new Set([
+  "multi", "vostfr", "french", "truefrench", "subfrench", "vff", "vfq", "vf2", "vfi",
+]);
+
+/** A year, as a release names it. */
+const YEAR = /^(?:19|20)\d{2}$/;
+
+/**
+ * The name to search for, from a release's folder name: its title, and the year when it names one.
+ *
+ * THE NAME IS CUT AT THE FIRST TAG, never filtered of them: a title word that is also a tag
+ * (« Web », « The French Dispatch ») stays, and so does whatever follows the first tag of a kind this
+ * list does not know — a provider answers nothing to a search that carries them, but a cut leaves the
+ * title alone. The first word is always the title's. A year ends the title when one follows it: tags
+ * before the year belong to the title (« The Avc Show 2020 »). Brackets and a lone dash are separators,
+ * and a dash-joined token is a tag when its first part is one (« XviD-TMDEV », « H264-GRP »).
+ *
+ * @param folder The folder's name.
+ * @returns The title's words, separated by one space.
+ */
+export function searchNameOf(folder: string): string {
+  const tokens = folder
+    .replace(/\b([hHxX])\.(26[45])\b/g, "$1$2")
+    .split(/[._\s[\](){}]+/)
+    .filter((token) => token !== "" && !/^[-–]+$/.test(token));
+  const isTag = (token: string) => {
+    const word = token.toLowerCase();
+    return RELEASE_TAGS.has(word) || RELEASE_TAGS.has(word.split("-")[0]);
+  };
+  const year = tokens.findIndex((token, index) => index > 0 && YEAR.test(token));
+  const cut = tokens.findIndex((token, index) => index > 0 && index > year && isTag(token));
+  const title = tokens.slice(0, cut === -1 ? tokens.length : cut);
+  while (title.length > 1 && LANGUAGE_TAGS.has(title[title.length - 1].toLowerCase())) title.pop();
+  return title.join(" ");
+}
+
 // No match for the folder: a pre-filled identification search, its query the
-// folder's name without its release tags.
+// folder's title without its release tags. THE FOLDER IS NAMED to the search as
+// the one it identifies, whatever opened the arbitration: the screen's heading
+// and the identification read it, and a screen reached by its address crossed
+// no door to write it. Its staged medium goes with it, as the screen opener
+// writes the pair (`app/history-bridge.ts`): the one this folder's door carried,
+// and none where the door was another folder's — a medium never outlives its target.
 registerVerb("manual", (folder) => {
-  const query = folder
-    .replace(/\.(mkv|mp4|avi)$/i, "")
-    .replace(/[._]+/g, " ")
-    .replace(/\b(MULTi|VOSTFR|WEB-DL|WEBRip|BluRay|x264|x265|HEVC|1080p|2160p|720p|FRENCH|TRUEFRENCH)\b/gi, "")
-    .replace(/\s{2,}/g, " ")
-    .trim();
+  const { resolveTarget, resolveMedium: carried } = store.read().state;
+  const sameFolder = String(resolveTarget ?? "").normalize("NFC") === folder.normalize("NFC");
+  store.write({ resolveTarget: folder, resolveMedium: sameFolder ? carried : undefined });
   // The search STACKS over the arbitration (DECIDED 2 = A): its Retour gives
   // the arbitration back, and a pick in it gives back the list.
-  screens.add(query, "identify");
+  screens.add(searchNameOf(folder), "identify");
 });

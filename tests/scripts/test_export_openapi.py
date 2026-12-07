@@ -1,4 +1,4 @@
-"""The OpenAPI export builds its synthetic config in every environment.
+"""The OpenAPI export builds its synthetic config in every environment, from this checkout.
 
 ``scripts/export-openapi.py`` builds a ``Config`` over a temporary data directory. The
 isolation guard refuses an unmarked data directory outside prod, so an agent checkout
@@ -8,6 +8,7 @@ whose ``.env`` sets ``PERSONALSCRAPER_ENV=dev`` could not run ``make openapi``.
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -41,3 +42,20 @@ def test_export_config_builds_in_every_environment(
     config = _load_export()._build_minimal_config(tmp_path)
     expected = None if environment is Environment.PROD else environment
     assert read_marker(config.paths.data_dir) is expected
+
+
+def test_make_openapi_runs_the_checkouts_interpreter() -> None:
+    """``make openapi`` exports through the checkout's locked environment.
+
+    A bare ``python`` is whatever the shell offers. Where that interpreter has another
+    checkout installed, the export serves THAT checkout's routes and writes them into
+    this one's committed documents.
+    """
+    dry_run = subprocess.run(
+        ["make", "--no-print-directory", "-n", "openapi"], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    exports = [line for line in dry_run.stdout.splitlines() if "scripts/export-openapi.py" in line]
+    assert exports == [
+        "uv run --locked --extra dev python scripts/export-openapi.py",
+        "uv run --locked --extra dev python scripts/export-openapi.py --v1",
+    ]

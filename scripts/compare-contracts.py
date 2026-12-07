@@ -535,6 +535,32 @@ def table(rows: list, header: str, divider: str) -> list:
     return [header, divider, *rows] if rows else ["None."]
 
 
+#: WRITTEN BY HAND, EMITTED VERBATIM: a served operation whose answer carries a value the
+#: contract asks and v1 cannot give yet. No diff of two documents can see these: both declare the
+#: field, and only the value differs. Each row is ``(path below the root, operationId, field,
+#: what v1 serves, why)``; a row leaves when v1 gives the value. Regenerating keeps them, and
+#: ``--check`` holds the committed register to them.
+V1_VALUE_GAPS = (
+    ("GET /staging/media", "readStaging", "`QueueCard.acquisitionId`",
+     "`null` for a staged folder no tunnel carries yet, even when an acquisition asked for it",
+     "the staging's folders carry no wanted row: the link from a torrent to its acquisition is "
+     "row 100"),
+    ("GET /staging/media", "readStaging", "`QueueCard.poster`, `QueueCard.withoutPoster`",
+     "`null` and `true` on every card",
+     "the card read model knows no poster"),
+    ("POST /staging/media/{mediaId}/continue", "continueStagedMedia", "request `choice`",
+     "every outcome resumes the tunnel; a picked title is logged "
+     "`http_v1.staging.choice_not_applied`, not applied",
+     "no verb applies a picked title to a staged medium yet"),
+    ("GET /acquisition/downloads", "readDownloads", "`Download.crossSeed`",
+     "`null` on every entry",
+     "the per-pair cross-seed state is K6's (K5 O-15 A)"),
+    ("GET /trackers", "readTrackers", "`TrackerCrossSeed.failed`, `TrackerCrossSeed.lastInjectedAt`",
+     "`0` and `null` on every tracker",
+     "no pair state or injection date is kept before K6 (K5 O-15 A)"),
+)
+
+
 def render_v1(root: str, required: int, served: int, missing: list, ours: dict, shape: list,
               spelling: list, status: list, formatted: list, unused: list) -> str:
     """Writes v1's register: the same tables as v0's, in v1's words.
@@ -568,7 +594,7 @@ def render_v1(root: str, required: int, served: int, missing: list, ours: dict, 
         "the two cannot separate. Edit the contract or v1, not this file.",
         "",
         "**ITS ROW COUNT IS THE MEASURE OF THE BACKEND'S END**: v1 is done when sections 1, 2,",
-        "2b, 2c and 4 read « None. » (section 3 is a demand on the contract's fields, which v1",
+        "2b, 2c, 4 and 5 read « None. » (section 3 is a demand on the contract's fields, which v1",
         "answers as declared). The v0 register, `docs/reference/frontend-backend-demands.md`,",
         "compares the same contract against today's backend; this one does not replace it.",
         "",
@@ -593,6 +619,7 @@ def render_v1(root: str, required: int, served: int, missing: list, ours: dict, 
         f"| served, answered with a different status | {len(status)} |",
         f"| fields carried pre-formatted | {len(formatted)} |",
         f"| v1 serves and the interface does not declare | {len(unused)} |",
+        f"| served, a value v1 cannot give yet | {len(V1_VALUE_GAPS)} |",
         "",
         "---",
         "",
@@ -635,6 +662,15 @@ def render_v1(root: str, required: int, served: int, missing: list, ours: dict, 
         "v1 drops it.",
         "",
         *([f"- `{key}`" for key in unused] or ["None."]),
+        "",
+        "## 5. Operations v1 serves with a value it cannot give yet",
+        "",
+        "WRITTEN BY HAND in `scripts/compare-contracts.py` (`V1_VALUE_GAPS`), emitted verbatim: both",
+        "documents declare these fields, so no diff sees them; only the value differs.",
+        "",
+        *table([f"| `{key.replace(' ', f' {root}', 1)}` (`{operation_id}`) | {field} | {served} | {why} |"
+                for key, operation_id, field, served, why in V1_VALUE_GAPS],
+               "| operation | field | what v1 serves | why |", "| --- | --- | --- | --- |"),
         "",
     ]
     return "\n".join(lines)

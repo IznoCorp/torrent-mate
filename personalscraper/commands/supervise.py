@@ -14,29 +14,49 @@ from __future__ import annotations
 
 import os
 import signal
-from typing import TYPE_CHECKING
+import time
+from functools import partial
+from typing import TYPE_CHECKING, Final
 
 import typer
 
 from personalscraper import cli_helpers
-from personalscraper.app.composition import build_app_context, build_app_services
+from personalscraper.api.plex import PlexClient
+from personalscraper.app.accounts.system_notice import push_admins_boot_refused, tell_admins_boot_refused
+from personalscraper.app.composition import attach_tracker_health, build_app_context, build_app_services
+from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
+from personalscraper.app.trackers.health import TrackerHealth
+from personalscraper.app.tunnels.lifts import LiftWatch
+from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.commands import watch as watch_command
 from personalscraper.conf.isolation import assert_isolated
+from personalscraper.core.sqlite import SqliteCorruptError, SqliteInvalidPathError, SqliteMigrationError
 from personalscraper.i18n import t
+from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.logger import get_logger
+from personalscraper.push.dispatch import build_push_channel
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.context import AcquireContext
     from personalscraper.acquire.watcher import WatcherInput, WatcherOutput, WatcherState
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.conf.models.config import Config
+    from personalscraper.config import Settings
+    from personalscraper.core.event_bus import EventBus
 
 log = get_logger(__name__)
+
+#: Exit code of a supervisor whose library store was refused for a reason a restart cannot heal
+#: (``EX_CONFIG``). The supervisor's PM2 entries list it in ``stop_exit_codes``, so PM2 leaves the app stopped.
+LIBRARY_REFUSED_EXIT: Final = 78
 
 # Set by the SIGTERM/SIGINT handler; the loop checks it before each tick.
 _stop_requested = False
@@ -137,6 +157,106 @@ class WatchHelpers:
             self._store.watch.set_last_successful_run_at(now)
 
 
+def _tracker_answering(acquire: AcquireContext, event_bus: EventBus) -> Callable[[str], bool]:
+    """Build the lift probes' « does this tracker answer » read over the engine's health record.
+
+    Lazy: ``acquire.db`` is opened at the first read, not at boot (the acquire store is inert until used).
+
+    Args:
+        acquire: The acquisition handle of the application context.
+        event_bus: The bus a :class:`TrackerHealth` is built over (a read emits nothing).
+
+    Returns:
+        ``TrackerHealth.answering`` by tracker name; ``False`` while the acquire store is not configured.
+    """
+
+    def answering(tracker: str) -> bool:
+        store = acquire.store
+        if store is None:
+            return False
+        return TrackerHealth(store.tracker_health, time.time, event_bus=event_bus).answering(tracker)
+
+    return answering
+
+
+def _tell_admins_boot_refused(config: Config, settings: Settings) -> None:
+    """Tell the Admins the supervisor will not start, in the app and by push, before it exits.
+
+    The notice is written in ``app.db``, never in the library the boot was refused for; the push
+    goes out through FCM when the settings name a service account. Fail-soft end to end, building
+    the store and the channel and closing the store included: the exit code and the log event do
+    not depend on any of it.
+
+    Args:
+        config: Loaded configuration; ``paths.data_dir`` names the environment's ``app.db``.
+        settings: The credentials; ``fcm_service_account_file`` names the push's service account.
+    """
+    try:
+        store = build_app_store(config)
+        try:
+            told = tell_admins_boot_refused(store, now=time.time())
+            # Apart from the notices: building or using the push channel may fail or hang, and
+            # must never cost an Admin the in-app notice already written.
+            try:
+                push = build_push_channel(store.push, settings.fcm_service_account_file)
+                push_admins_boot_refused(store, push, told)
+            except Exception:  # the notices are written, the refusal logged and its exit decided
+                log.warning("system_notice.boot_refused_push_failed", exc_info=True)
+        finally:
+            store.close()
+    except Exception:  # the refusal is already logged and its exit code decided
+        log.warning("system_notice.boot_refused_not_written", exc_info=True)
+
+
+def _migrate_library(config: Config, settings: Settings) -> None:
+    """Bring ``library.db`` to the schema this code needs, before anything of the supervisor starts.
+
+    The supervisor is the process that owns the library's writes in a dev or preprod environment
+    (its workers write the decisions and the run history there), and a deploy restarts it with the
+    new code: this is the place a shipped migration is applied. Nothing else does it there: the
+    standalone v1 host never opens the library, and the web boot that migrates prod is v0's. A
+    store already at head costs a read-only probe and no lock.
+
+    Refuses the boot when the store cannot be brought to head, so no tunnel runs on a stale schema
+    (« no such column »). How it exits depends on whether a restart can heal it:
+
+    * the indexer's lock held past the wait (an index run holds it for minutes) exits 1, and PM2
+      starts the supervisor again until the lock is free;
+    * a failed script, a store newer than this code, a corrupt store or a bad path exits
+      :data:`LIBRARY_REFUSED_EXIT`, which the supervisor's PM2 entries list in ``stop_exit_codes``:
+      a restart would snapshot the store and restore it over the live file again at every try, with
+      the same result. PM2 leaves the app stopped: the log event is written, and every Admin
+      account is left an in-app notice and a push (:func:`tell_admins_boot_refused`) before the exit.
+
+    Args:
+        config: Loaded configuration; ``config.indexer.db_path`` is the environment's library.
+        settings: The credentials; the push's service account is read from them.
+
+    Raises:
+        typer.Exit: Code 1 when the store may become migratable by itself, :data:`LIBRARY_REFUSED_EXIT`
+            when it will not.
+    """
+    db_path = config.indexer.db_path
+    assert db_path is not None, "indexer.db_path must be resolved by the loaded Config"
+    try:
+        ensure_library_schema(db_path)
+    except Exception as exc:  # whatever refused it: the boot stops with the reason, never half-migrated
+        permanent = isinstance(exc, SqliteMigrationError | SqliteCorruptError | SqliteInvalidPathError)
+        log.error(
+            "supervisor.library_migration_failed",
+            db_path=str(db_path),
+            error=str(exc),
+            restartable=not permanent,
+            exc_info=True,
+        )
+        if permanent:
+            _tell_admins_boot_refused(config, settings)
+            typer.echo(t("cli_core.supervise.library_refused", error=str(exc)), err=True)
+        else:
+            typer.echo(t("cli_core.supervise.library_unavailable", error=str(exc)), err=True)
+        raise typer.Exit(LIBRARY_REFUSED_EXIT if permanent else 1) from exc
+
+
 @command_with_telemetry("supervise", help=t("cli_core.supervise.help"))
 @handle_cli_errors
 def supervise(ctx: typer.Context) -> None:
@@ -147,18 +267,24 @@ def supervise(ctx: typer.Context) -> None:
     # other path into this command can put the lease in another environment's data directory.
     assert_isolated(config)
     settings = cli_helpers.get_settings()
+    _migrate_library(config, settings)
 
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
 
-    # The torrent client serves only the watcher: a disabled watcher never contacts it.
-    app_context = build_app_context(config, settings, build_torrent_client=config.watch.enabled)
+    # The torrent client serves only the watcher, and with the tunnels on the arrivals (the watch's
+    # ticks and the sweep a run asked is) and the lift probes: tunnels off, a disabled watcher never
+    # contacts it.
+    tunnels_on = config.pipeline.tunnels.enabled
+    app_context = build_app_context(config, settings, build_torrent_client=config.watch.enabled or tunnels_on)
+    # The watcher's cross-seed searches and the trackers' breakers are real calls: the tracker health hears them (K5).
+    attach_tracker_health(app_context.tracker_health, app_context.event_bus)
     services = build_app_services(config, settings, event_bus=app_context.event_bus)
     # The supervisor's events reach the stream like the watcher's did (fail-soft: Redis down never
     # blocks the boot). The workers' runs wire their own publisher.
     redis_publisher = None
     try:
-        redis_publisher = build_redis_publisher(app_context.event_bus, config.web)
+        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="supervisor")
     except Exception:  # visibility only
         log.warning("redis_publisher_init_failed", exc_info=True)
 
@@ -174,7 +300,35 @@ def supervise(ctx: typer.Context) -> None:
         else:
             watcher = WatchHelpers(config, app_context.torrent_client, acquire.store if acquire is not None else None)
 
-    supervisor = Supervisor.from_services(services, config, ProcessWorkerLauncher(), watcher=watcher)
+    # The arrival watch (tunnels on) reads the same client the watcher half polls.
+    if tunnels_on:
+        # The lift watch resumes, as the system, the tunnels whose external cause lifted (K4b P9), and
+        # asks again those waiting inside their Plex check.
+        lifts = LiftWatch(
+            services.app_store.tunnels,
+            resume=lambda tunnel: services.tunnels.tunnels.lift(services.credentials.system_actor(), tunnel),
+            recheck=lambda tunnel: services.tunnels.tunnels.recheck(services.credentials.system_actor(), tunnel),
+        )
+        probes = EngineLiftProbes(
+            config,
+            torrent_client=app_context.torrent_client,
+            registry=app_context.provider_registry,
+            plex=partial(PlexClient, settings.plex_url, settings.plex_token) if settings.plex_token else None,
+            tracker_answering=_tracker_answering(acquire, app_context.event_bus) if acquire is not None else None,
+        )
+        supervisor = Supervisor.from_services(
+            services,
+            config,
+            ProcessWorkerLauncher(),
+            watcher=watcher,
+            torrent_client=app_context.torrent_client,
+            lifts=lifts,
+            lift_probes=probes,
+        )
+    else:
+        supervisor = Supervisor.from_services(
+            services, config, ProcessWorkerLauncher(), watcher=watcher, torrent_client=app_context.torrent_client
+        )
     typer.echo(t("cli_core.supervise.started", pid=os.getpid()))
     try:
         supervisor.run(lambda: _stop_requested)

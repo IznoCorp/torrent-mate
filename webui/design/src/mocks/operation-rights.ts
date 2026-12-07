@@ -21,7 +21,9 @@
 // filter, never a 403), and an account with no acquisition right reads an empty
 // one.
 import type { Right } from "../lib/rights";
-import { mediumOfKey } from "./follow-key";
+import { mediumOfKey } from "./follow-key.ts";
+import { closedAcquisition, keyOfJourney } from "./held-card.ts";
+import { keyTitle } from "../lib/arrival-slots.ts";
 
 /** What one operation asks for: a right, any of several, or nothing. */
 export type Asked = Right | readonly Right[] | null;
@@ -58,6 +60,9 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readNotificationPreferences: null,
   updateNotificationPreference: null,
   registerPushDevice: null,
+  // Forgetting a device and reading the public Web push configuration are the account's own acts too (K5-G5, K5-G8).
+  unregisterPushDevice: null,
+  readPushConfiguration: null,
   // The account's own in-app notices (a new sign-in): a session act, no right.
   readNotices: null,
   markNoticesRead: null,
@@ -101,6 +106,8 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   // SEARCHING SERVES ONLY ADDING, so it asks the right to request: an instance
   // that cannot add (staging) keeps its « ＋ » closed, search included.
   readSuggestions: "acquisition.request",
+  rejectSuggestion: "acquisition.request",
+  undoSuggestionRejection: "acquisition.request",
   searchProviders: "acquisition.request",
   searchProviderById: "acquisition.request",
   readReleases: PILOT,
@@ -128,8 +135,12 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   reclassifyStagedMedia: "pipeline.control",
   restoreReclassifiedMedia: "pipeline.control",
   resolvePlexMatch: "pipeline.control",
+  // ABANDONING A FILED MEDIUM'S JOURNEY is the pipeline's decision, as its staged folder's is: the
+  // server's own `TunnelService.abandon` asks `discardStagedMedia`'s right.
+  abandonJourney: "pipeline.control",
   resolveDecision: "pipeline.control",
   reopenDecision: "pipeline.control",
+  unresolveDecision: "pipeline.control",
   enqueueForResolution: "pipeline.control",
   dismissDecision: "pipeline.control",
   searchForDecision: "pipeline.control",
@@ -211,10 +222,23 @@ export const OWN_SCOPED: ReadonlySet<string> = new Set([
  *
  * @param parameters What the path template captured.
  * @param query The request's query.
- * @returns The title — a follow's key is read to its medium's title, and a journey's subject is its title here.
+ * @returns The title — a follow's key is read to its medium's title, and a journey's key to its acquisition's.
  */
 export function subjectOf(parameters: Record<string, string>, query: URLSearchParams): string {
   // A follow's address is its medium's key: the requesters are held by title.
   const keyed = parameters.followedId === undefined ? undefined : mediumOfKey(parameters.followedId)?.title;
-  return keyed ?? parameters.followedId ?? parameters.infoHash ?? query.get("title") ?? "";
+  return keyed ?? parameters.followedId ?? journeyTitle(parameters.journeyId) ?? parameters.infoHash
+    ?? query.get("title") ?? "";
+}
+
+/**
+ * The title a journey's key names (K4b-G1), a closed tunnel's as its acquisition's.
+ *
+ * @param journeyId The key the path captured, if it captured one.
+ * @returns The title, or undefined when there is no key or the layer never issued it.
+ */
+function journeyTitle(journeyId: string | undefined): string | undefined {
+  const key = journeyId === undefined ? null : keyOfJourney(journeyId);
+  if (key === null) return undefined;
+  return keyTitle(closedAcquisition(key) ?? key);
 }

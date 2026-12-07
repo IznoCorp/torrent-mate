@@ -14,8 +14,8 @@ Verifies the DESIGN §7.2 contract:
 Uses :meth:`_SeedSubStore.find_active_under` (returns list) — NOT the exact-match
 singleton ``find_by_dispatched_path`` that an earlier plan draft referenced.
 The query only filters on ``released_at IS NULL`` (not ``satisfied_at``);
-seed-time satisfaction is determined by the clock-based check in
-:meth:`DeleteAuthority.may_delete`.
+satisfaction is decided in ``_decide``: a row the sweep marked met (``satisfied_at``) is met,
+an unjudged one falls back to the clock-based seed-time check (K5 O-13).
 """
 
 from __future__ import annotations
@@ -32,9 +32,11 @@ import pytest
 from personalscraper.acquire import delete_authority
 from personalscraper.acquire.delete_authority import StrictDeletePermit, build_delete_authority
 from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.events import SeedObligationBreached
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.delete_permit import ALLOW, ObligationsUnreadable
+from personalscraper.core.event_bus import EventBus
 from tests._doubles.idle_wal import leave_wal_database, refuse_idle_wal_read_only
 
 
@@ -100,14 +102,14 @@ def _obligation(
 
 def test_store_absent_returns_allow(tmp_path: Path) -> None:
     """No store → always ALLOW (fail-open, DESIGN §7.2)."""
-    auth = build_delete_authority(store=None)
+    auth = build_delete_authority(store=None, event_bus=EventBus())
     decision = auth.may_delete(tmp_path / "movie.mkv")
     assert decision is ALLOW
 
 
 def test_no_obligation_returns_allow(store: ConcreteAcquireStore, tmp_path: Path) -> None:
     """No matching obligation → ALLOW."""
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     decision = auth.may_delete(tmp_path / "movie.mkv")
     assert decision is ALLOW
 
@@ -115,19 +117,19 @@ def test_no_obligation_returns_allow(store: ConcreteAcquireStore, tmp_path: Path
 def test_has_active_obligation_true_when_present(store: ConcreteAcquireStore) -> None:
     """§7 HnR — an active obligation for the hash → has_active_obligation True."""
     store.seed.add(_obligation(dispatched_path=None, info_hash="hashOwe"))
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     assert auth.has_active_obligation("hashOwe") is True
 
 
 def test_has_active_obligation_false_when_absent(store: ConcreteAcquireStore) -> None:
     """No obligation for the hash → False (ingest then relies on its seeding probe)."""
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     assert auth.has_active_obligation("unknownhash") is False
 
 
 def test_has_active_obligation_false_without_store() -> None:
     """No store → False (fail-safe: no positive obligation asserted)."""
-    auth = build_delete_authority(store=None)
+    auth = build_delete_authority(store=None, event_bus=EventBus())
     assert auth.has_active_obligation("anything") is False
 
 
@@ -146,7 +148,7 @@ def test_lookup_exception_fail_open_with_mutation_proof(
     ob = _obligation(dispatched_path=str(path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
 
     # Mutation: patch find_active_under to raise → ALLOW (fail-open guard).
     with patch.object(store.seed, "find_active_under", side_effect=RuntimeError("DB locked")):
@@ -181,7 +183,7 @@ def test_path_exists_oserror_fail_open_with_mutation_proof(
     ob = _obligation(dispatched_path=str(path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
 
     real_exists = Path.exists
 
@@ -218,7 +220,7 @@ def test_stale_obligation_mutation_proof(store: ConcreteAcquireStore, tmp_path: 
     ob = _obligation(dispatched_path=str(path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
 
     # Stale (no file) → ALLOW.
     decision = auth.may_delete(path)
@@ -248,7 +250,7 @@ def test_seedtime_not_met_veto(store: ConcreteAcquireStore, tmp_path: Path) -> N
     )
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     decision = auth.may_delete(path)
 
     assert decision is not ALLOW
@@ -270,7 +272,7 @@ def test_seedtime_met_allow(store: ConcreteAcquireStore, tmp_path: Path) -> None
     )
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     decision = auth.may_delete(path)
     assert decision is ALLOW
 
@@ -297,7 +299,7 @@ def test_released_obligation_excluded_at_sql_level(store: ConcreteAcquireStore, 
     active = store.seed.find_active_under(path)
     assert len(active) == 0, "Released obligation should be excluded by released_at IS NULL"
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     decision = auth.may_delete(path)
     assert decision is ALLOW
 
@@ -321,7 +323,7 @@ def test_descendant_match_vetoes_directory_deletion(store: ConcreteAcquireStore,
     ob = _obligation(dispatched_path=str(child_path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     decision = auth.may_delete(parent_dir)
     assert decision is not ALLOW
 
@@ -340,7 +342,7 @@ def test_sibling_prefix_boundary_safe_allow(store: ConcreteAcquireStore, tmp_pat
     ob = _obligation(dispatched_path=str(child_path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
 
     # may_delete a sibling-path that shares a prefix → ALLOW.
     sibling = tmp_path / "D-other"
@@ -365,7 +367,7 @@ def test_exact_path_match_veto(store: ConcreteAcquireStore, tmp_path: Path) -> N
     ob = _obligation(dispatched_path=str(child_path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     decision = auth.may_delete(child_path)
     assert decision is not ALLOW
 
@@ -402,7 +404,7 @@ def test_mixed_obligations_one_unmet_vetoes_directory(store: ConcreteAcquireStor
     )
     store.seed.add(unmet_ob)
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
     decision = auth.may_delete(parent_dir)
     assert decision is not ALLOW
 
@@ -492,7 +494,7 @@ def test_owed_until_is_the_latest_due_moment(store: ConcreteAcquireStore, tmp_pa
     folder.mkdir()
     expected = _owed_store(store, folder)
 
-    decision = build_delete_authority(store=store).may_delete(folder)
+    decision = build_delete_authority(store=store, event_bus=EventBus()).may_delete(folder)
 
     assert decision is not ALLOW
     assert decision.owed_until == expected  # type: ignore[union-attr]
@@ -599,3 +601,152 @@ def test_strict_permit_closes_its_connection_after_each_decision(
 
     assert len(spy_connect) == 3
     assert all(conn.closed for conn in spy_connect)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# K5 O-13: the authority reads the sweep's judgement (``satisfied_at``)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _judged_by_the_sweep(store: ConcreteAcquireStore, path: Path, *, info_hash: str = "5a715f1ed001") -> None:
+    """Write an obligation far from its wall-clock floor, then mark it met the way the sweep does.
+
+    Args:
+        store: The store to write into.
+        path: The dispatched path the obligation guards.
+        info_hash: Torrent info-hash of the obligation.
+    """
+    store.seed.add(_obligation(str(path), min_seed_time_s=999_999, info_hash=info_hash))
+    (row,) = store.seed.find_active_under(path)
+    assert row.id is not None
+    assert store.seed.mark_satisfied(row.id, int(time.time()), "ratio") == 1
+
+
+def test_sweep_met_by_ratio_allows_before_the_wall_clock_floor(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """An obligation the sweep marked met by ratio ALLOWs although its seed-time floor is far off."""
+    path = tmp_path / "movie.mkv"
+    path.write_text("fake content")
+    _judged_by_the_sweep(store, path)
+
+    assert build_delete_authority(store=store, event_bus=EventBus()).may_delete(path) is ALLOW
+
+
+def test_unjudged_obligation_still_vetoes_until_its_floor(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """An obligation the sweep has not judged keeps the wall-clock arm: veto before the floor, ALLOW after."""
+    early = tmp_path / "early.mkv"
+    late = tmp_path / "late.mkv"
+    early.write_text("fake content")
+    late.write_text("fake content")
+    store.seed.add(_obligation(str(early), min_seed_time_s=999_999, info_hash="0a0a0a0a0a0a"))
+    store.seed.add(
+        _obligation(str(late), min_seed_time_s=3_600, added_at=int(time.time()) - 100_000, info_hash="0b0b0b0b0b0b")
+    )
+    authority = build_delete_authority(store=store, event_bus=EventBus())
+
+    assert authority.may_delete(early) is not ALLOW
+    assert authority.may_delete(late) is ALLOW
+
+
+def test_one_judged_one_unjudged_still_vetoes(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A folder holding a met obligation and an unjudged unmet one is still vetoed, naming the unmet one."""
+    folder = tmp_path / "Show"
+    folder.mkdir()
+    met = folder / "met.mkv"
+    owed = folder / "owed.mkv"
+    met.write_text("fake content")
+    owed.write_text("fake content")
+    _judged_by_the_sweep(store, met, info_hash="aaaa0000aaaa")
+    store.seed.add(_obligation(str(owed), min_seed_time_s=999_999, info_hash="bbbb1111bbbb"))
+
+    decision = build_delete_authority(store=store, event_bus=EventBus()).may_delete(folder)
+
+    assert decision is not ALLOW
+    assert "bbbb1111" in str(decision)
+    assert "aaaa0000" not in str(decision)
+
+
+def test_strict_permit_follows_the_sweep_judgement(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """The strict permit makes the same decision: a sweep-met obligation ALLOWs, an unjudged one vetoes."""
+    met = tmp_path / "met.mkv"
+    owed = tmp_path / "owed.mkv"
+    met.write_text("fake content")
+    owed.write_text("fake content")
+    _judged_by_the_sweep(store, met)
+    store.seed.add(_obligation(str(owed), min_seed_time_s=999_999, info_hash="cccc2222cccc"))
+    permit = StrictDeletePermit(tmp_path / "acquire.db")
+
+    assert permit.may_delete(met) is ALLOW
+    assert permit.may_delete(owed) is not ALLOW
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# K5 — the breach is emitted, one event per obligation marked
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _bus_and_events() -> tuple[EventBus, list[SeedObligationBreached]]:
+    """Build a bus that collects every ``SeedObligationBreached`` emitted on it.
+
+    Returns:
+        The bus and the list the events land in.
+    """
+    bus = EventBus()
+    seen: list[SeedObligationBreached] = []
+    bus.subscribe(SeedObligationBreached, seen.append)
+    return bus, seen
+
+
+def test_mark_breach_emits_one_event_per_obligation_marked(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A supersede over unmet obligations: exactly one ``SeedObligationBreached`` per row marked."""
+    folder = tmp_path / "Show"
+    store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA", source_tracker="c411"))
+    store.seed.add(_obligation(str(folder / "S01E02.mkv"), info_hash="hashB", source_tracker="tr4ker"))
+    # Not marked: already breached, already released, and outside the folder.
+    store.seed.add(_obligation(str(folder / "S01E03.mkv"), info_hash="hashC", breached_at=5))
+    store.seed.add(_obligation(str(folder / "S01E04.mkv"), info_hash="hashD", released_at=5))
+    store.seed.add(_obligation(str(tmp_path / "Other" / "x.mkv"), info_hash="hashE"))
+    bus, seen = _bus_and_events()
+
+    build_delete_authority(store=store, event_bus=bus).mark_breach(folder)
+
+    assert sorted((e.info_hash, e.source_tracker, e.dispatched_path) for e in seen) == [
+        ("hashA", "c411", str(folder / "S01E01.mkv")),
+        ("hashB", "tr4ker", str(folder / "S01E02.mkv")),
+    ]
+
+
+def test_mark_breach_announces_nothing_the_second_time(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A breach already recorded is not announced again."""
+    folder = tmp_path / "Show"
+    store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
+    bus, seen = _bus_and_events()
+    auth = build_delete_authority(store=store, event_bus=bus)
+
+    auth.mark_breach(folder)
+    auth.mark_breach(folder)
+
+    assert [e.info_hash for e in seen] == ["hashA"]
+
+
+def test_mark_breach_store_error_emits_none(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A fail-soft store error marks nothing, so it announces nothing — and never raises."""
+    folder = tmp_path / "Show"
+    store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
+    bus, seen = _bus_and_events()
+
+    with patch.object(store.seed, "mark_breached_rows_under", side_effect=RuntimeError("db locked")):
+        build_delete_authority(store=store, event_bus=bus).mark_breach(folder)
+
+    assert seen == []
+
+
+def test_mark_breach_with_no_subscriber_still_records_the_breach(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """No subscriber on the bus: the breach is stamped and nothing raises."""
+    folder = tmp_path / "Show"
+    store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
+
+    build_delete_authority(store=store, event_bus=EventBus()).mark_breach(folder)
+
+    found = store.seed.find_by_dispatched_path(folder / "S01E01.mkv")
+    assert found is not None
+    assert found.breached_at is not None

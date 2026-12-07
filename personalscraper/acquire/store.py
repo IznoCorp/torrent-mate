@@ -56,7 +56,7 @@ event names ``acquire.store.*``.  Imports: ``core/``, ``conf/`` + stdlib only.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -69,10 +69,12 @@ from personalscraper.acquire._requester_store import _RequesterSubStore
 from personalscraper.acquire._store_rows import (
     _media_ref_to_json,
     _row_to_followed,
+    _row_to_obligation_record,
     _row_to_ratio,
     _row_to_seed,
 )
 from personalscraper.acquire._suggestion_store import _SuggestionSubStore
+from personalscraper.acquire._tracker_store import _TrackerHealthSubStore, _TrackerObservationSubStore
 from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire._watch_store import _WatchSubStore
 from personalscraper.acquire.domain import (
@@ -80,7 +82,10 @@ from personalscraper.acquire.domain import (
     FollowCard,
     FollowedSeries,
     FollowKind,
+    ObligationRecord,
     RatioState,
+    ReleasedBy,
+    SatisfiedBy,
     SeedObligation,
 )
 from personalscraper.acquire.errors import (
@@ -287,6 +292,11 @@ def _log_kind_conflict(rowid: int | None, held_kind: str, offered_kind: FollowKi
         held_kind=held_kind,
         offered_kind=offered_kind,
     )
+
+
+#: Lookups one :meth:`_FollowSubStore.find_all_by_refs` statement carries: five bound values each,
+#: so a chunk stays far under SQLite's variable limit whatever the build's default.
+_LOOKUP_CHUNK = 100
 
 
 # ---------------------------------------------------------------------------
@@ -529,6 +539,68 @@ class _FollowSubStore:
             },
         ).fetchall()
         return [_row_to_followed(r) for r in rows]
+
+    def find_all_by_refs(self, lookups: Sequence[tuple[MediaRef, FollowKind | None]]) -> list[list[FollowedSeries]]:
+        """Answer many :meth:`find_all_by_ref` lookups with one query per :data:`_LOOKUP_CHUNK`.
+
+        A page of search results is flagged ``followed`` from this: a query per result is the
+        cost it replaces. Each lookup gets what the single lookup gives it, by the same rule
+        (TVDB, then TMDB, then IMDb matches, each oldest first; the kind restricting the TVDB
+        and TMDB ids), in its own slot, so the answer lines up with the ask.
+
+        Args:
+            lookups: ``(media_ref, kind)`` pairs, as :meth:`find_all_by_ref` takes them.
+
+        Returns:
+            One list of rows per lookup, in the order asked; ``[]`` for a medium no row holds.
+        """
+        answers: list[list[FollowedSeries]] = []
+        for start in range(0, len(lookups), _LOOKUP_CHUNK):
+            answers.extend(self._find_chunk(lookups[start : start + _LOOKUP_CHUNK]))
+        return answers
+
+    def _find_chunk(self, lookups: Sequence[tuple[MediaRef, FollowKind | None]]) -> list[list[FollowedSeries]]:
+        """Answer one chunk of lookups with a single statement.
+
+        Args:
+            lookups: At most :data:`_LOOKUP_CHUNK` ``(media_ref, kind)`` pairs.
+
+        Returns:
+            One list of rows per lookup, in the order asked.
+        """
+        answers: list[list[FollowedSeries]] = [[] for _ in lookups]
+        if not lookups:
+            return answers
+        values: list[object] = []
+        for number, (media_ref, kind) in enumerate(lookups):
+            numbered_kind = kind if kind is not None else ("show" if media_ref.tvdb_id is not None else None)
+            values.extend((number, media_ref.tvdb_id, media_ref.tmdb_id, media_ref.imdb_id, numbered_kind))
+        placeholders = ", ".join("(?, ?, ?, ?, ?)" for _ in lookups)
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            f"""
+            WITH asked(n, tvdb, tmdb, imdb, kind) AS (VALUES {placeholders})
+            SELECT * FROM (
+                SELECT asked.n AS n, f.id, f.media_ref_json, f.title, f.active,
+                       f.quality_profile_json, f.cadence_json, f.added_at, f.kind, f.replace_owned,
+                       f.original_title, f.scope, f.removed_at,
+                       CASE
+                         WHEN json_extract(f.media_ref_json, '$.tvdb_id') = asked.tvdb
+                              AND (asked.kind IS NULL OR f.kind = asked.kind) THEN 0
+                         WHEN json_extract(f.media_ref_json, '$.tmdb_id') = asked.tmdb
+                              AND (asked.kind IS NULL OR f.kind = asked.kind) THEN 1
+                         WHEN json_extract(f.media_ref_json, '$.imdb_id') = asked.imdb THEN 2
+                       END AS match_rank
+                FROM asked CROSS JOIN followed_series AS f
+            )
+            WHERE match_rank IS NOT NULL
+            ORDER BY n, match_rank, id
+            """,  # noqa: S608 — only the placeholder groups are interpolated; every value is bound
+            values,
+        ).fetchall()
+        for row in rows:
+            answers[row["n"]].append(_row_to_followed(row))
+        return answers
 
     def find_by_ref(self, media_ref: MediaRef, *, kind: FollowKind | None = None) -> FollowedSeries | None:
         """Return the follow of *media_ref*'s medium, or ``None``.
@@ -941,8 +1013,8 @@ class _SeedSubStore:
                 INSERT INTO seed_obligation
                   (info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   satisfied_at, breached_at, released_at, cross_seed_of)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     obligation.info_hash,
@@ -954,6 +1026,7 @@ class _SeedSubStore:
                     obligation.satisfied_at,
                     obligation.breached_at,
                     obligation.released_at,
+                    obligation.cross_seed_of,
                 ),
             )
             row_id = cur.lastrowid
@@ -986,6 +1059,30 @@ class _SeedSubStore:
             (info_hash,),
         ).fetchone()
         return _row_to_seed(row) if row is not None else None
+
+    def latest_dispatched_path(self, info_hash: str) -> str | None:
+        """Return where the torrent's files went, whether its obligation is still active or released.
+
+        What a message about a released obligation names the medium by: the active reads skip the row
+        the message is about. An active row is preferred to a released one, then the newest.
+
+        Args:
+            info_hash: Torrent info-hash (hex string), in any letter case.
+
+        Returns:
+            The ``dispatched_path``, or ``None`` when no obligation of that hash holds one.
+        """
+        row = self._conn.execute(
+            """
+            SELECT dispatched_path
+            FROM seed_obligation
+            WHERE lower(info_hash) = ? AND dispatched_path IS NOT NULL
+            ORDER BY released_at IS NOT NULL, added_at DESC
+            LIMIT 1
+            """,
+            (info_hash.lower(),),
+        ).fetchone()
+        return str(row[0]) if row is not None else None
 
     def set_dispatched_path(self, info_hash: str, path: str) -> int:
         """Backfill ``dispatched_path`` on the active obligations for *info_hash*.
@@ -1111,23 +1208,50 @@ class _SeedSubStore:
         ).fetchall()
         return [_row_to_seed(r) for r in rows]
 
-    def mark_satisfied(self, obligation_id: int, satisfied_at: int) -> int:
-        """Set ``satisfied_at`` on an open ``seed_obligation`` row.
+    def list_records(self) -> list[ObligationRecord]:
+        """Return every obligation with every fact it holds, newest first.
 
-        Guarded so a satisfied or released row is never re-stamped.
+        Released, met and breached rows are all in it: the obligations read model lists them all.
+
+        Returns:
+            The :class:`ObligationRecord` rows by ``added_at`` descending (then id descending).
+        """
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            """
+            SELECT id, info_hash, source_tracker, dispatched_path,
+                   min_seed_time_s, min_ratio, added_at,
+                   satisfied_at, breached_at, released_at, absent_since,
+                   cross_seed_of, satisfied_by, released_by, breach_seen_at,
+                   observed_ratio, observed_seed_time_s
+            FROM seed_obligation
+            ORDER BY added_at DESC, id DESC
+            """
+        ).fetchall()
+        return [_row_to_obligation_record(r) for r in rows]
+
+    def mark_satisfied(self, obligation_id: int, satisfied_at: int, by: SatisfiedBy | None = None) -> int:
+        """Set ``satisfied_at`` (and why) on an open ``seed_obligation`` row.
+
+        Guarded so a satisfied or released row is never re-stamped: the first judgement stands.
 
         Args:
             obligation_id: Rowid of the obligation.
             satisfied_at: Unix epoch seconds.
+            by: The rule that was met, ``"seedTime"`` or ``"ratio"``; ``None`` for a caller that does not
+                say (the sweep, until it does).
 
         Returns:
             The number of rows updated (0 when the row was already closed).
+
+        Raises:
+            sqlite3.IntegrityError: If *by* is not a code the table accepts.
         """
         with _write_tx(self._conn):
             cur = self._conn.execute(
-                "UPDATE seed_obligation SET satisfied_at = ? "
+                "UPDATE seed_obligation SET satisfied_at = ?, satisfied_by = ? "
                 "WHERE id = ? AND satisfied_at IS NULL AND released_at IS NULL",
-                (satisfied_at, obligation_id),
+                (satisfied_at, by, obligation_id),
             )
             return cur.rowcount
 
@@ -1182,6 +1306,72 @@ class _SeedSubStore:
             )
             return cur.rowcount
 
+    def release(self, obligation_id: int, released_at: int, by: ReleasedBy) -> int:
+        """Set ``released_at`` and why: the first release stands.
+
+        Args:
+            obligation_id: Rowid of the obligation.
+            released_at: Unix epoch seconds.
+            by: ``"removedHere"`` (an application gesture released it at the gesture) or
+                ``"goneFromClient"`` (the sweep saw the torrent gone).
+
+        Returns:
+            The number of rows updated (0 when already released).
+
+        Raises:
+            sqlite3.IntegrityError: If *by* is not a code the table accepts.
+        """
+        with _write_tx(self._conn):
+            cur = self._conn.execute(
+                "UPDATE seed_obligation SET released_at = ?, released_by = ? WHERE id = ? AND released_at IS NULL",
+                (released_at, by, obligation_id),
+            )
+            return cur.rowcount
+
+    def mark_breach_seen(self, info_hash: str, tracker: str, seen_at: int) -> int:
+        """Mark a broken obligation as seen by the operator; the row stays, only the badge leaves.
+
+        Only a breached obligation of that tracker is marked, and only the first time: the operator saw
+        it once.
+
+        Args:
+            info_hash: The torrent's hash.
+            tracker: The obligation's source tracker.
+            seen_at: Unix epoch seconds.
+
+        Returns:
+            The number of rows updated (0 when none is breached or it was already seen).
+        """
+        with _write_tx(self._conn):
+            cur = self._conn.execute(
+                "UPDATE seed_obligation SET breach_seen_at = ? "
+                "WHERE info_hash = ? AND source_tracker = ? AND breached_at IS NOT NULL AND breach_seen_at IS NULL",
+                (seen_at, info_hash, tracker),
+            )
+            return cur.rowcount
+
+    def record_observed(self, obligation_id: int, ratio: float, seed_time_s: int, observed_at: int) -> int:
+        """Keep the torrent's own figures as the sweep last read them (O-12), over the previous read.
+
+        A released obligation keeps its last figures: nothing seeds any more.
+
+        Args:
+            obligation_id: Rowid of the obligation.
+            ratio: The torrent's ratio, as the client reports it.
+            seed_time_s: The torrent's seeding time in seconds, as the client reports it.
+            observed_at: Unix epoch seconds of the read.
+
+        Returns:
+            The number of rows updated (0 when the row is released).
+        """
+        with _write_tx(self._conn):
+            cur = self._conn.execute(
+                "UPDATE seed_obligation SET observed_ratio = ?, observed_seed_time_s = ?, observed_at = ? "
+                "WHERE id = ? AND released_at IS NULL",
+                (ratio, seed_time_s, observed_at, obligation_id),
+            )
+            return cur.rowcount
+
     def mark_breached(self, obligation_id: int, breached_at: int) -> None:
         """Set ``breached_at`` on a ``seed_obligation`` row.
 
@@ -1198,16 +1388,7 @@ class _SeedSubStore:
     def mark_breached_under(self, path: Path, breached_at: int) -> int:
         """Set ``breached_at`` on every active obligation under *path*.
 
-        Marks the breach (DESIGN §7.3) for all still-active obligations whose
-        ``dispatched_path`` is either exactly *path* OR a descendant of *path*
-        (boundary-safe LIKE with ESCAPE, mirroring :meth:`find_active_under` so
-        ``D/child`` is matched but ``D-other`` / ``Dx`` are not). Only rows
-        where ``released_at IS NULL`` are touched, and only those not already
-        breached (``breached_at IS NULL``), so a re-run is idempotent.
-
-        This avoids the id-juggling the deletion-time caller would otherwise
-        need: :meth:`find_active_under` returns value objects WITHOUT the row
-        id, so a path-scoped UPDATE is the natural breach primitive.
+        Counts what :meth:`mark_breached_rows_under` marks.
 
         Args:
             path: Absolute path whose active obligations should be breached.
@@ -1216,6 +1397,32 @@ class _SeedSubStore:
         Returns:
             The number of obligation rows updated.
         """
+        return len(self.mark_breached_rows_under(path, breached_at))
+
+    def mark_breached_rows_under(self, path: Path, breached_at: int) -> list[SeedObligation]:
+        """Set ``breached_at`` on every active obligation under *path*, and return the rows marked.
+
+        Marks the breach (DESIGN §7.3) for all still-active obligations whose
+        ``dispatched_path`` is either exactly *path* OR a descendant of *path*
+        (boundary-safe LIKE with ESCAPE, mirroring :meth:`find_active_under` so
+        ``D/child`` is matched but ``D-other`` / ``Dx`` are not). Only rows
+        where ``released_at IS NULL`` are touched, and only those not already
+        breached (``breached_at IS NULL``), so a re-run is idempotent and marks,
+        so returns, nothing.
+
+        This avoids the id-juggling the deletion-time caller would otherwise
+        need: :meth:`find_active_under` returns value objects WITHOUT the row
+        id, so a path-scoped UPDATE is the natural breach primitive. The rows
+        come back from the same statement (``RETURNING``), so what is returned
+        is exactly what this call marked, never a row another writer marked.
+
+        Args:
+            path: Absolute path whose active obligations should be breached.
+            breached_at: Unix epoch seconds to stamp on ``breached_at``.
+
+        Returns:
+            The obligations this call marked, as they stand once marked.
+        """
         path_str = str(path)
         # Escape LIKE wildcards in the path prefix so that literal % and _
         # characters in the path string don't act as patterns (same scheme as
@@ -1223,23 +1430,26 @@ class _SeedSubStore:
         escaped = path_str.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         like_pattern = escaped + "/%"
 
+        self._conn.row_factory = sqlite3.Row
         with _write_tx(self._conn):
-            cur = self._conn.execute(
+            rows = self._conn.execute(
                 """
                 UPDATE seed_obligation
                 SET breached_at = ?
                 WHERE (dispatched_path = ? OR dispatched_path LIKE ? ESCAPE '\\')
                   AND released_at IS NULL
                   AND breached_at IS NULL
+                RETURNING id, info_hash, source_tracker, dispatched_path,
+                          min_seed_time_s, min_ratio, added_at,
+                          satisfied_at, breached_at, released_at, absent_since
                 """,
                 (breached_at, path_str, like_pattern),
-            )
-            count = cur.rowcount
-        return count if count is not None else 0
+            ).fetchall()
+        return [_row_to_seed(row) for row in rows]
 
 
 class _RatioSubStore:
-    """Reader + upsert for the ``ratio_state`` table (data-carrier; Ratio C1)."""
+    """Reader + writer for the ``ratio_state`` table."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         """Initialise with the shared connection.
@@ -1297,6 +1507,15 @@ class _RatioSubStore:
                 ),
             )
 
+    def delete(self, tracker_name: str) -> None:
+        """Remove the tracker's ``ratio_state`` row; nothing happens when there is none.
+
+        Args:
+            tracker_name: The tracker primary key.
+        """
+        with _write_tx(self._conn):
+            self._conn.execute("DELETE FROM ratio_state WHERE tracker_name = ?", (tracker_name,))
+
 
 # ---------------------------------------------------------------------------
 # Concrete store
@@ -1327,6 +1546,8 @@ class ConcreteAcquireStore:
         requesters: ``acquisition_requester`` sub-store (who asked for a follow, lazy).
         candidates: ``wanted_candidate`` sub-store (a wanted row's ranked candidates, lazy).
         suggestions: ``suggestion`` sub-store (the deck of titles worth following, lazy).
+        tracker_observations: ``tracker_observation`` sub-store (an account's figures per reading, lazy).
+        tracker_health: ``tracker_health`` sub-store (the outcome of the calls into a tracker, lazy).
     """
 
     def __init__(self, db_path: Path) -> None:
@@ -1353,6 +1574,8 @@ class ConcreteAcquireStore:
         self._requesters: _RequesterSubStore | None = None
         self._candidates: _CandidateSubStore | None = None
         self._suggestions: _SuggestionSubStore | None = None
+        self._tracker_observations: _TrackerObservationSubStore | None = None
+        self._tracker_health: _TrackerHealthSubStore | None = None
 
     def _ensure_open(self) -> sqlite3.Connection:
         """Open the connection and migrate the schema on first access.
@@ -1482,6 +1705,20 @@ class ConcreteAcquireStore:
         if self._suggestions is None:
             self._suggestions = _SuggestionSubStore(self._ensure_open(), _write_tx)
         return self._suggestions
+
+    @property
+    def tracker_observations(self) -> _TrackerObservationSubStore:
+        """``tracker_observation`` sub-store: an account's figures, one row per reading (ensures open)."""
+        if self._tracker_observations is None:
+            self._tracker_observations = _TrackerObservationSubStore(self._ensure_open(), _write_tx)
+        return self._tracker_observations
+
+    @property
+    def tracker_health(self) -> _TrackerHealthSubStore:
+        """``tracker_health`` sub-store: the outcome of the calls into a tracker (ensures open)."""
+        if self._tracker_health is None:
+            self._tracker_health = _TrackerHealthSubStore(self._ensure_open(), _write_tx)
+        return self._tracker_health
 
     @contextmanager
     def transaction(self) -> Generator[None, None, None]:

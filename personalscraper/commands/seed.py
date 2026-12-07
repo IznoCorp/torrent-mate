@@ -25,8 +25,9 @@ import dataclasses
 import json
 import time
 from collections.abc import Callable
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import typer
 from rich.console import Console
@@ -35,8 +36,16 @@ from rich.table import Table
 from personalscraper import cli_helpers
 from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, sweep_obligations
 from personalscraper.acquire.preprod_purge import PurgeVerdict, purge_preprod_downloads
+from personalscraper.acquire.standing import tracker_economies
+from personalscraper.api._activation import resolve_active
 from personalscraper.api.torrent._base import scoped
 from personalscraper.api.torrent._errors import TorrentClientError
+from personalscraper.api.tracker._factory import build_tracker_client
+from personalscraper.app.notifications.wiring import attach_push_relay
+from personalscraper.app.trackers.activation import TrackerActivation
+from personalscraper.app.trackers.alert import RatioAlert
+from personalscraper.app.trackers.health import TrackerHealth
+from personalscraper.app.trackers.stats_poll import AccountStatsPoll
 from personalscraper.cli_app import app as _root_app
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
 from personalscraper.commands._cli_run_row import cli_run_row
@@ -47,6 +56,13 @@ from personalscraper.core.tags import SEED_PURE
 from personalscraper.i18n import t
 from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
 from personalscraper.logger import get_logger
+from personalscraper.subscribers.redis_stream import build_redis_publisher
+
+if TYPE_CHECKING:
+    from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.context import AcquireContext
+    from personalscraper.conf.models.config import Config
+    from personalscraper.core.event_bus import EventBus
 
 log = get_logger("cli.seed")
 
@@ -169,6 +185,68 @@ def seed_list(ctx: typer.Context) -> None:
         console.print(table)
 
 
+def _probe_trackers(config: Config, store: AcquireStore, event_bus: EventBus) -> None:
+    """Look after the trackers' health at the sweep's pass: one bounded probe per idle tracker, then T2's judgement.
+
+    A tracker no real call touched for 30 minutes gets ONE call (``t=caps``, or ``account_stats`` where its
+    client claims it); a tracker unreachable for an hour or refusing its identifier on two passes is switched
+    off, and an unreachable one lifts on its answer (K5 DESIGN § 2.4, O-6 A, O-7 A). Fail-soft: the pass is a
+    side job of the sweep, whose report and exit code it never changes.
+
+    Args:
+        config: Loaded configuration (the trackers' ``enabled`` flags and credentials).
+        store: The acquire store holding ``tracker_health``.
+        event_bus: Where ``TrackerDisabled`` / ``TrackerReenabled`` are emitted.
+    """
+    try:
+        names = resolve_active(config.tracker.providers, "tracker")
+        if not names:
+            return
+        health = TrackerHealth(store.tracker_health, time.time, event_bus=event_bus, trackers=names)
+        activation = TrackerActivation(
+            health, lambda name: build_tracker_client(name, config.tracker, event_bus=event_bus)
+        )
+        report = activation.probe_idle(names)
+        log.info("seed_sweep_tracker_probe", trackers=len(names), probed=report.probed, failed=report.failed)
+    except Exception:
+        log.warning("seed_sweep_tracker_probe_failed", exc_info=True)
+
+
+def _poll_account_stats(
+    config: Config, acquire: AcquireContext | None, store: AcquireStore, event_bus: EventBus
+) -> dict[str, int]:
+    """Read the claiming trackers' account statistics at the sweep's pass, one call each.
+
+    The ratios it measures raise the ratio alert (:class:`RatioAlert`) on the same bus.
+
+    Fail-soft: the poll is a side job of the sweep. A poll that raises is logged, adds no count to the
+    report line and leaves the exit code alone.
+
+    Args:
+        config: Loaded configuration (the trackers' economy blocks).
+        acquire: The acquisition context holding the tracker registry.
+        store: The acquire store the figures are kept in.
+        event_bus: Where ``RatioMeasured``, ``RatioAlertRaised`` and T2's events are emitted.
+
+    Returns:
+        The report line's ``observed`` / ``unknown`` / ``failed`` counts, empty when the poll raised.
+    """
+    try:
+        assert acquire is not None  # noqa: S101 — the store the caller checked comes from it
+        RatioAlert(store.tracker_health, config.tracker, event_bus=event_bus).subscribe()
+        poll = AccountStatsPoll(
+            acquire.tracker_registry,
+            store,
+            event_bus,
+            time.time,
+            economy=tracker_economies(config.tracker.providers),
+        )
+        return dataclasses.asdict(poll.run())
+    except Exception:
+        log.warning("seed_sweep_stats_poll_failed", exc_info=True)
+        return {}
+
+
 @seed_app.command("sweep", help=t("cli_acquisition.seed.sweep.help"))
 @handle_cli_errors
 def seed_sweep(ctx: typer.Context) -> None:
@@ -177,7 +255,13 @@ def seed_sweep(ctx: typer.Context) -> None:
     Asks the torrent client once about every open obligation, stamps
     ``satisfied_at`` on those whose floor is reached and ``released_at`` on those
     whose torrent stayed gone for the confirmation delay, and emits the matching
-    events. Meant to run under ``personalscraper schedule`` (hourly).
+    events. Then reads the account statistics of the trackers that publish them
+    (one call each, its ``observed`` / ``unknown`` / ``failed`` counts added to
+    the line) and looks after the trackers' health (one bounded probe per idle
+    tracker, T2's switch-off and lift); neither changes the sweep's own figures
+    or the exit code. A ratio under its tracker's threshold raises the ratio
+    alert, and the pass's events are pushed to the accounts that receive them
+    and published on the web's live stream. Meant to run under ``personalscraper schedule`` (hourly).
 
     Args:
         ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.
@@ -191,6 +275,9 @@ def seed_sweep(ctx: typer.Context) -> None:
     with (
         cli_run_row(config, "seed-sweep") as run_rec,
         per_step_boundary(config, settings, build_torrent_client=True) as app_context,
+        closing(
+            attach_push_relay(config, settings, app_context.event_bus, torrent_client=app_context.torrent_client)
+        ) as relay,
     ):
         store = app_context.acquire.store if app_context.acquire is not None else None
         if app_context.torrent_client is None or store is None:
@@ -206,15 +293,26 @@ def seed_sweep(ctx: typer.Context) -> None:
                 + t("cli_acquisition.seed.sweep.not_configured")
             )
             raise typer.Exit(code=1)
-        report = sweep_obligations(
-            store,
-            app_context.torrent_client,
-            now=int(time.time()),
-            rule=DEFAULT_SEED_RULE,
-            event_bus=app_context.event_bus,
-            scope=config.torrent.active_scope(),
-        )
-        typer.echo(json.dumps(dataclasses.asdict(report)))
+        # Built by hand, not through the boundary's ``stream_events``: it is flushed before the report line.
+        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
+        try:
+            report = sweep_obligations(
+                store,
+                app_context.torrent_client,
+                now=int(time.time()),
+                rule=DEFAULT_SEED_RULE,
+                event_bus=app_context.event_bus,
+                scope=config.torrent.active_scope(),
+            )
+            # Before the probe: a tracker the poll just called is no longer idle, so it is called once per pass.
+            polled = _poll_account_stats(config, app_context.acquire, store, app_context.event_bus)
+            _probe_trackers(config, store, app_context.event_bus)
+        finally:
+            if redis_publisher is not None:
+                redis_publisher.close()
+        # Drained here: the pass's pushes are sent, and nothing the relay logs follows the report line.
+        relay.close()
+        typer.echo(json.dumps({**dataclasses.asdict(report), **polled}))
         if report.client_error:
             raise typer.Exit(code=1)
         # §5 « résultat chiffré »: the pass's numbers on its pipeline_run row, so

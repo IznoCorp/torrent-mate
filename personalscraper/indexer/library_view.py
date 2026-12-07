@@ -199,6 +199,114 @@ class IndexItem:
 
 
 @dataclass(frozen=True)
+class PipelineStepRecord:
+    """What one step of a settled run recorded in ``steps_json``: its outcome and its counts.
+
+    Attributes:
+        name: The step.
+        status: How it ended (``success``, ``error``…), ``None`` when the entry names none.
+        success_count: What it did, ``None`` when the entry does not hold it.
+        skip_count: What it skipped, likewise.
+        error_count: What failed, likewise.
+        unmatched_count: What the scraper could not match, likewise.
+        counts: Its own tally keyed by what it counted, ``None`` when it holds none.
+    """
+
+    name: str
+    status: str | None = None
+    success_count: int | None = None
+    skip_count: int | None = None
+    error_count: int | None = None
+    unmatched_count: int | None = None
+    counts: dict[str, int] | None = None
+
+
+@dataclass(frozen=True)
+class PipelineRunRecord:
+    """One settled pipeline run, as ``pipeline_run`` holds it.
+
+    Attributes:
+        run_uid: The run's uid.
+        trigger: What started it.
+        started_at: When it started, epoch seconds.
+        ended_at: When it ended, epoch seconds.
+        outcome: How it ended (``success``, ``error``, ``killed``…).
+        steps: The steps it recorded, in the order it ran them.
+    """
+
+    run_uid: str
+    trigger: str
+    started_at: float
+    ended_at: float
+    outcome: str
+    steps: tuple[PipelineStepRecord, ...]
+
+
+def _count(value: object) -> int | None:
+    """A count of a ``steps_json`` entry; anything but an integer is no count.
+
+    Args:
+        value: The entry's value.
+
+    Returns:
+        The integer; ``None`` for a missing or malformed one.
+    """
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _step_record(entry: dict[str, object], name: str) -> PipelineStepRecord:
+    """One ``steps_json`` entry as a record; a malformed value is read as absent.
+
+    Args:
+        entry: The entry.
+        name: Its step's name, already read.
+
+    Returns:
+        The record.
+    """
+    status = entry.get("status")
+    raw_counts = entry.get("counts")
+    counts = (
+        {key: value for key, value in raw_counts.items() if isinstance(key, str) and _count(value) is not None}
+        if isinstance(raw_counts, dict)
+        else None
+    )
+    return PipelineStepRecord(
+        name=name,
+        status=status if isinstance(status, str) else None,
+        success_count=_count(entry.get("success_count")),
+        skip_count=_count(entry.get("skip_count")),
+        error_count=_count(entry.get("error_count")),
+        unmatched_count=_count(entry.get("unmatched_count")),
+        counts=counts or None,
+    )
+
+
+def _step_records(steps_json: str | None) -> tuple[PipelineStepRecord, ...]:
+    """The steps of a ``steps_json`` array; a malformed one records none, an entry with no name is skipped.
+
+    Args:
+        steps_json: The column, ``None`` for a run that recorded no step.
+
+    Returns:
+        The records, in order.
+    """
+    if not steps_json:
+        return ()
+    try:
+        steps = json.loads(steps_json)
+    except ValueError:
+        return ()
+    if not isinstance(steps, list):
+        return ()
+    return tuple(
+        _step_record(step, step["name"])
+        for step in steps
+        if isinstance(step, dict) and isinstance(step.get("name"), str)
+    )
+
+
+@dataclass(frozen=True)
 class ListingPage:
     """One page of the listing, with its three counts.
 
@@ -732,6 +840,28 @@ class LibraryReader:
         """
         row = self._conn.execute("SELECT outcome FROM pipeline_run WHERE run_uid = ?", (run_uid,)).fetchone()
         return None if row is None else str(row["outcome"])
+
+    def last_pipeline_run(self) -> PipelineRunRecord | None:
+        """The newest settled pipeline run: its ``kind`` ``pipeline``, its outcome no longer ``running``.
+
+        Returns:
+            The run; ``None`` when none has ended yet.
+        """
+        row = self._conn.execute(
+            "SELECT run_uid, trigger, started_at, ended_at, outcome, steps_json FROM pipeline_run "
+            "WHERE kind = 'pipeline' AND outcome IS NOT NULL AND outcome != 'running' AND ended_at IS NOT NULL "
+            "ORDER BY started_at DESC, id DESC LIMIT 1"
+        ).fetchone()
+        if row is None:
+            return None
+        return PipelineRunRecord(
+            run_uid=str(row["run_uid"]),
+            trigger=str(row["trigger"]),
+            started_at=float(row["started_at"]),
+            ended_at=float(row["ended_at"]),
+            outcome=str(row["outcome"]),
+            steps=_step_records(row["steps_json"]),
+        )
 
 
 class LibraryIndex:

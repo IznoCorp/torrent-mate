@@ -80,7 +80,9 @@ function decisionStates(): NamedState[] {
     () => {
       window.__mocks?.reset();
       window.__mocks?.placeAtPlexCheck(subject);
-      applyState({ page: "acq", phase: "ready" });
+      // THE WORLD WHOSE STAGING SERVES ITS FOLDER: the journey is read by the key its card serves
+      // (K4b-G1), and these folders are moving in the loaded world alone.
+      applyState({ page: "acq", scen: "loaded", phase: "ready" });
       window.__panel.produce("journey", subject);
     },
   ]);
@@ -190,6 +192,26 @@ export function acquisitionStates(): NamedState[] {
         owed(() => {
           document.querySelector<HTMLElement>('[data-part="section/paused"] summary')?.click();
         }, OPEN_AFTER);
+      },
+    ],
+    /* A follow whose year nothing states is served `year: null`: the row and the tile say nothing in its
+       place, never « null ». */
+    [
+      "acq-follows-yearless",
+      "Acquisition · Suivis — un suivi sans année",
+      () => {
+        // french-ok: a media title, which is data.
+        window.__mocks?.setFollowYearless("L'Odyssée");
+        applyState({
+          page: "acq",
+          acqTab: "follows",
+          followMode: "list",
+          pill: "tout",
+          filter: "",
+          phase: "ready",
+        });
+        // The tab asks for the follows as soon as it is drawn, before this dial is turned: asked again.
+        void window.__queries?.resetQueries({ queryKey: ["/api/v1/acquisition/followed"] });
       },
     ],
     [
@@ -411,7 +433,7 @@ export function acquisitionStates(): NamedState[] {
       "sheet-journey",
       "Feuille de parcours",
       () => {
-        applyState({ page: "acq", phase: "ready" });
+        applyState({ page: "acq", scen: "loaded", phase: "ready" });
         window.__panel.produce("journey", "Furious");
       },
     ],
@@ -422,7 +444,7 @@ export function acquisitionStates(): NamedState[] {
       () => {
         window.__mocks?.reset();
         window.__mocks?.placeInEnrichment("President Curtis");
-        applyState({ page: "acq", phase: "ready" });
+        applyState({ page: "acq", scen: "loaded", phase: "ready" });
         window.__panel.produce("journey", "President Curtis");
       },
     ],

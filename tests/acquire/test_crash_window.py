@@ -46,6 +46,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.core.delete_permit import ALLOW
+from personalscraper.core.event_bus import EventBus
 
 # Per-tracker economy matching the record_dispatch test pattern: c411, 72h min
 # seed time, ratio floor 1.0.
@@ -185,7 +186,7 @@ def test_scenario1_no_obligation_after_move_allows(store: ConcreteAcquireStore, 
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text("fake media content")
 
-    auth = build_delete_authority(store=store)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
 
     # No obligation was ever written — simulates crash before record_dispatch.
     decision = auth.may_delete(dest)
@@ -228,6 +229,7 @@ def test_scenario2_stale_obligation_inert_via_path_guard(store: ConcreteAcquireS
         store=store,
         torrent_client=client,
         economy={"c411": _C411_ECONOMY},
+        event_bus=EventBus(),
     )
 
     # record_dispatch writes the obligation (write-before-move).
@@ -284,6 +286,7 @@ def test_scenario2_re_runnable_dispatch_after_crash(store: ConcreteAcquireStore,
         store=store,
         torrent_client=client,
         economy={"c411": _C411_ECONOMY},
+        event_bus=EventBus(),
     )
 
     # First dispatch attempt (crashes before move).
@@ -422,6 +425,7 @@ def test_scenario4_write_before_move_ordering(store: ConcreteAcquireStore, tmp_p
         store=store,
         torrent_client=client,
         economy={"c411": _C411_ECONOMY},
+        event_bus=EventBus(),
     )
 
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)

@@ -265,6 +265,76 @@ def make_run_settled() -> RunSettled:
 
 
 # ---------------------------------------------------------------------------
+# k4b-events — the tunnels' events (E4, E9)
+# ---------------------------------------------------------------------------
+
+from personalscraper.app.tunnels.events import (  # noqa: E402
+    PipelineState,
+    PipelineStateChanged,
+    TunnelAdmitted,
+    TunnelBlocked,
+    TunnelClosed,
+    TunnelDone,
+    TunnelIdentity,
+    TunnelProgressed,
+    TunnelQueued,
+    TunnelResumed,
+)
+from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Resumes, Rung, TunnelId  # noqa: E402
+
+#: The tunnel every sample tunnel event names: an episode, identified.
+_SAMPLE_TUNNEL = TunnelIdentity(tunnel_id=TunnelId("tunnel-sample"), media_key="tvdb:81189", season=2, episode=5)
+
+
+@register_factory(TunnelQueued)
+def make_tunnel_queued() -> TunnelQueued:
+    """Realistic :class:`TunnelQueued` factory."""
+    return TunnelQueued(**_SAMPLE_TUNNEL)
+
+
+@register_factory(TunnelAdmitted)
+def make_tunnel_admitted() -> TunnelAdmitted:
+    """Realistic :class:`TunnelAdmitted` factory."""
+    return TunnelAdmitted(**_SAMPLE_TUNNEL)
+
+
+@register_factory(TunnelProgressed)
+def make_tunnel_progressed() -> TunnelProgressed:
+    """Realistic :class:`TunnelProgressed` factory."""
+    return TunnelProgressed(**_SAMPLE_TUNNEL, rung=Rung.SCRAPE)
+
+
+@register_factory(TunnelBlocked)
+def make_tunnel_blocked() -> TunnelBlocked:
+    """Realistic :class:`TunnelBlocked` factory."""
+    return TunnelBlocked(**_SAMPLE_TUNNEL, reason=BlockReason.PROVIDER_UNREACHABLE, resumes=Resumes.AUTO)
+
+
+@register_factory(TunnelResumed)
+def make_tunnel_resumed() -> TunnelResumed:
+    """Realistic :class:`TunnelResumed` factory."""
+    return TunnelResumed(**_SAMPLE_TUNNEL, reason=BlockReason.PROVIDER_UNREACHABLE)
+
+
+@register_factory(TunnelClosed)
+def make_tunnel_closed() -> TunnelClosed:
+    """Realistic :class:`TunnelClosed` factory."""
+    return TunnelClosed(**_SAMPLE_TUNNEL, reason=ClosureReason.TORRENT_REMOVED)
+
+
+@register_factory(TunnelDone)
+def make_tunnel_done() -> TunnelDone:
+    """Realistic :class:`TunnelDone` factory."""
+    return TunnelDone(**_SAMPLE_TUNNEL)
+
+
+@register_factory(PipelineStateChanged)
+def make_pipeline_state_changed() -> PipelineStateChanged:
+    """Realistic :class:`PipelineStateChanged` factory."""
+    return PipelineStateChanged(state=PipelineState.PAUSED)
+
+
+# ---------------------------------------------------------------------------
 # provider-ids feature — sub-phase 8.4 backfill events
 # ---------------------------------------------------------------------------
 
@@ -414,12 +484,15 @@ from personalscraper.acquire.events import (  # noqa: E402
     CrossSeedRejected,
     DownloadCompleted,
     DownloadProgressed,
+    DownloadRate,
+    DownloadRates,
     DownloadStarted,
     FilmAcquired,
     GrabFailed,
     GrabReswitched,
     GrabSucceeded,
     PreprodPurgeCompleted,
+    RatioAlertRaised,
     RatioMeasured,
     SeasonAbsorbedEpisodes,
     SeasonEscalatedAfterEpisodeFailures,
@@ -430,7 +503,10 @@ from personalscraper.acquire.events import (  # noqa: E402
     SeedObligationSatisfied,
     SeriesFollowed,
     SeriesUnfollowed,
+    TorrentRemoved,
     TrackerAuthFailed,
+    TrackerDisabled,
+    TrackerReenabled,
     WantedAbandoned,
     WantedEnqueued,
     WatcherRunTriggered,
@@ -541,6 +617,23 @@ def make_seed_obligation_satisfied() -> SeedObligationSatisfied:
     )
 
 
+@register_factory(RatioAlertRaised)
+def make_ratio_alert_raised() -> RatioAlertRaised:
+    """Realistic RatioAlertRaised factory."""
+    return RatioAlertRaised(tracker="c411", ratio=1.12, threshold=1.2)
+
+
+@register_factory(DownloadRates)
+def make_download_rates() -> DownloadRates:
+    """Realistic DownloadRates factory — one downloading torrent, one seeding."""
+    return DownloadRates(
+        entries=(
+            DownloadRate(info_hash="a" * 40, download_rate=2_500_000, upload_rate=120_000),
+            DownloadRate(info_hash="b" * 40, download_rate=0, upload_rate=800_000),
+        )
+    )
+
+
 @register_factory(SeedObligationReleased)
 def make_seed_obligation_released() -> SeedObligationReleased:
     """Realistic SeedObligationReleased factory."""
@@ -574,6 +667,18 @@ def make_tracker_auth_failed() -> TrackerAuthFailed:
         http_status=401,
         media_ref=_BREAKING_BAD_REF,
     )
+
+
+@register_factory(TrackerDisabled)
+def make_tracker_disabled() -> TrackerDisabled:
+    """Realistic TrackerDisabled factory — c411 refused its identifier."""
+    return TrackerDisabled(tracker="c411", reason="identifierRefused", since=1_764_700_000)
+
+
+@register_factory(TrackerReenabled)
+def make_tracker_reenabled() -> TrackerReenabled:
+    """Realistic TrackerReenabled factory — c411 answers again."""
+    return TrackerReenabled(tracker="c411")
 
 
 @register_factory(CrossSeedInjected)
@@ -674,6 +779,12 @@ def make_download_completed() -> DownloadCompleted:
         provider="c411",
         kind="episode",
     )
+
+
+@register_factory(TorrentRemoved)
+def make_torrent_removed() -> TorrentRemoved:
+    """Realistic TorrentRemoved factory — an entry the operator removed from the client."""
+    return TorrentRemoved(info_hash="e" * 40, tracker="c411", by="removedHere")
 
 
 __all__ = ["EVENT_SAMPLE_FACTORIES", "register_factory"]

@@ -1,101 +1,132 @@
 {
   "steps": [
     {
-      "name": "ingest",
-      "label": "Récupération",
-      "description": "Les téléchargements terminés sont copiés dans la zone de tri."
+      "name": "ingest"
     },
     {
-      "name": "sort",
-      "label": "Tri",
-      "description": "Chaque fichier rejoint sa catégorie, et son nom est nettoyé."
+      "name": "sort"
     },
     {
-      "name": "clean",
-      "label": "Noms et doublons",
-      "description": "Les noms de dossiers sont repris, les doublons repérés."
+      "name": "clean"
     },
     {
-      "name": "scrape",
-      "label": "Identification",
-      "description": "Le média est reconnu, sa fiche et ses affiches récupérées."
+      "name": "scrape"
     },
     {
-      "name": "cleanup",
-      "label": "Dossiers vides",
-      "description": "Ce que l'identification a laissé derrière elle."
+      "name": "cleanup"
     },
     {
-      "name": "enforce",
-      "label": "Mise en forme",
-      "description": "Les noms de fichiers sont assainis, la structure validée."
+      "name": "enforce"
     },
     {
-      "name": "verify",
-      "label": "Contrôle",
-      "description": "Le dernier examen avant le rangement. C'est ici qu'un média est bloqué."
+      "name": "verify"
     },
     {
-      "name": "trailers",
-      "label": "Bandes-annonces",
-      "description": "La bande-annonce est récupérée quand il en existe une."
+      "name": "trailers"
     },
     {
-      "name": "dispatch",
-      "label": "Rangement",
-      "description": "Le média rejoint son disque, et la médiathèque le voit."
+      "name": "dispatch"
     }
   ],
-  "triggers": {
-    "completion": "la fin d'un téléchargement",
-    "safety_net": "le filet de sécurité",
-    "scheduled": "le planificateur",
-    "manual": "vous"
-  },
   "last": {
     "uid": "2b598104",
-    "when": "aujourd'hui à 07 h 08",
-    "duration": "1 min 44 s",
+    "when": 1786684102.285,
+    "duration": 104.095,
     "trigger": "completion",
     "outcome": "success",
     "facts": [
       {
         "name": "ingest",
-        "result": "3 copiés",
-        "secondaryLine": "79 étaient déjà là"
+        "status": "success",
+        "successCount": 3,
+        "skipCount": 79,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
       },
       {
         "name": "sort",
-        "result": "3 rangés en catégorie"
+        "status": "success",
+        "successCount": 3,
+        "skipCount": 0,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
       },
       {
-        "name": "clean"
+        "name": "clean",
+        "status": "success",
+        "successCount": 0,
+        "skipCount": 0,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
       },
       {
         "name": "scrape",
-        "result": "2 identifiés",
-        "secondaryLine": "Stuart Fails to Save the Universe, Top Chef Le Concours Parallèle"
+        "status": "success",
+        "successCount": 2,
+        "skipCount": 0,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
       },
       {
-        "name": "cleanup"
+        "name": "cleanup",
+        "status": "success",
+        "successCount": 0,
+        "skipCount": 0,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
       },
       {
         "name": "enforce",
-        "result": "rien à changer",
-        "secondaryLine": "2 étaient déjà en forme"
+        "status": "success",
+        "successCount": 0,
+        "skipCount": 2,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
       },
       {
         "name": "verify",
-        "result": "1 validé",
-        "blockedCount": 1
+        "status": "success",
+        "successCount": 1,
+        "skipCount": 1,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
       },
       {
-        "name": "trailers"
+        "name": "trailers",
+        "status": "success",
+        "successCount": 0,
+        "skipCount": 0,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": {
+          "downloaded": 0,
+          "already_present": 0,
+          "already_present_on_disk": 0,
+          "no_trailer": 0,
+          "bot_detected": 0,
+          "http_error": 0,
+          "ytdlp_error": 0,
+          "skipped_by_state": 0,
+          "skipped_by_filter": 0,
+          "circuit_open": 0,
+          "error": 0
+        }
       },
       {
         "name": "dispatch",
-        "result": "1 rangé sur Disk1",
-        "secondaryLine": "Stuart Fails to Save the Universe"
+        "status": "success",
+        "successCount": 1,
+        "skipCount": 0,
+        "errorCount": 0,
+        "unmatchedCount": 0,
+        "counts": null
       }
     ]
   }

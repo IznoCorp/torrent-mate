@@ -8,8 +8,10 @@ import SEARCH_RESULTS from "../seeds/search-results.json";
 import SUGGESTIONS from "../seeds/suggestions.json";
 import { DELETE, GET, PATCH, POST, field, route, text } from "./shared";
 import { launchDetection } from "./pipeline";
-import { arrivalsOf, originOf } from "./staging";
-import { isVerifiedInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, type Position } from "./ladder";
+import { arrivalsOf, directAdd, originOf } from "./staging";
+import { isVerifiedInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, withCause, type Position } from "./ladder";
+import { NO_JOURNEY, closedAcquisition, keyOfJourney, onTheWire, type HeldCard } from "../held-card";
+import { closedLadderOf } from "./posed-closure";
 import type { components } from "../../contract/types";
 import { stagesOf } from "./acquisition-verbs";
 import { withAcquisitionFacts, withRequesters } from "./requesters";
@@ -22,17 +24,61 @@ import { refused, type MockRequest, type MockRoute } from "../router";
 
 // How many suggestions one batch of the deck carries. The engine's own batch
 // size is `SUG_BATCH`, classified `interface` — the interface owns it.
-// What the card says once it has been restarted. The engine's own words,
-// carried verbatim (D-L08-5).
-const STARTED_LABEL = "Récupération lancée";  // french-ok: a carried fixture value
-
-// The strip's FIRST step, which is where a restarted item stands, and the tone
-// a card in motion wears. The engine's own tokens, carried like every other
-// value on a card.
+// The strip's FIRST step, which is where a restarted item stands: the layer lays its ladder from it.
 const RUNNING_NOW = "now";
-const INFORMATIVE = "info";
 
 const BATCH_SIZE = 30;
+
+// What the queued search's uid starts with: the layer holds no runner, so it names the run itself.
+const SEARCH_RUN_PREFIX = "search-run-";
+// The status read a queued search is settled at: the one before it reads the run « running ».
+const SETTLED_AT_READ = 2;
+// THE CURSOR THE DECK ISSUES (K3-G13). Opaque to the interface, which sends it back as it came;
+// here it says where the next page starts.
+const CURSOR_PREFIX = "deck-";
+// AND THE ONES IT ISSUES ARE THE ONLY ONES IT READS, as a server does: each is recorded as a page
+// hands it out, by where the next one starts. A rejection moves where that is.
+const ISSUED_CURSORS = new Map<string, number>();
+
+// A suggestion's handle, as the contract's path parameter spells it.
+const SUGGESTION_ID = /^(movie|show):[^:]+:.+$/;
+const NO_SUGGESTION = "no card answers to that id";
+const NO_SUGGESTION_ID = "that is no suggestion's id";
+
+/**
+ * The ids the signed-in account rejected: its own, never another's (O-9 A).
+ *
+ * @returns The ids, held in the layer's state.
+ */
+function ownRejections(): string[] {
+  return (mockState().rejectedSuggestions[signedInId()] ??= []);
+}
+
+/**
+ * One page of the deck as the signed-in account reads it: full while the deck lasts, past what it
+ * rejected.
+ *
+ * @param start Where the page starts in the deck.
+ * @returns The page's cards, and the cursor that continues it, or null at the deck's end.
+ */
+function deckPage(start: number) {
+  const rejected = new Set(ownRejections());
+  const cards: typeof SUGGESTIONS = [];
+  let next = start;
+  while (next < SUGGESTIONS.length && cards.length < BATCH_SIZE) {
+    if (!rejected.has(SUGGESTIONS[next].id)) cards.push(SUGGESTIONS[next]);
+    next += 1;
+  }
+  if (next >= SUGGESTIONS.length) return { suggestions: cards, nextCursor: null };
+  const cursor = `${CURSOR_PREFIX}${next}`;
+  ISSUED_CURSORS.set(cursor, next);
+  return { suggestions: cards, nextCursor: cursor };
+}
+
+// A search page's bounds (K3-G14), the contract's own.
+const SEARCH_LIMIT = 20;
+const SEARCH_MAX_LIMIT = 100;
+const WHOLE_NUMBER = /^\d+$/;
 
 // WHERE A FAMILY STANDS ON THE LADDER when its cards carry no strip: a release
 // found and waiting to be taken.
@@ -50,9 +96,10 @@ const TAKEABLE_AT: Position = { current: rungIndex("grabbed"), state: WAITING };
  * @param at Where the family stands, for cards that carry no strip.
  * @returns The cards, each with its ladder and without its strip.
  */
-function onTheLadder(cards: components["schemas"]["QueueCard"][], at?: Position) {
+function onTheLadder(cards: HeldCard[], at?: Position): HeldCard[] {
   return cards.map(({ strip, ...card }) => {
-    const position = stripPosition(strip) ?? at;
+    // A STOPPED RUNG SAYS ITS CAUSE AS A TOKEN (K4b-G8), never the seed's sentence.
+    const position = withCause(stripPosition(strip) ?? at, card.failedStep);
     // WHO ASKED, derived from the follow when one did: a row of the queue no
     // follow names carries none, and the card says its origin is unknown.
     const { requester, origin } = originOf(card, false);
@@ -124,6 +171,42 @@ function sharedWithOthers(title: string): boolean {
 
 // Why a follow nothing identifies is refused, in the problem body's own words.
 const NO_IDENTITY = "a follow with no provider identity has no sheet";
+
+/**
+ * One page of a search's results, as `limit` and `offset` ask for it (K3-G14).
+ *
+ * @param request The search asked.
+ * @param total How many the provider has.
+ * @param results Every result the search found, best first.
+ * @returns The page under that total, or a refusal when it is outside the contract's bounds.
+ */
+function searchPage(request: MockRequest, total: number, results: typeof SEARCH_RESULTS.results) {
+  const asked = (name: string, absent: number) => {
+    const value = request.query.get(name);
+    if (value === null) return absent;
+    return WHOLE_NUMBER.test(value) ? Number(value) : Number.NaN;
+  };
+  const limit = asked("limit", SEARCH_LIMIT);
+  const offset = asked("offset", 0);
+  if (!(limit >= 1 && limit <= SEARCH_MAX_LIMIT && offset >= 0)) {
+    return refused(400, "a page is 1 to 100 results from an offset of 0 or more", "request.invalid");
+  }
+  const page = results.slice(offset, offset + limit);
+  return { ...SEARCH_RESULTS, total, shown: page.length, results: page };
+}
+
+/**
+ * Where an asked search's run stands, moved on by being read: running first, then settled.
+ *
+ * @param runUid The uid asked about, if any.
+ * @returns Its state, or null when no uid is asked about or the layer named no run by it.
+ */
+function searchRunState(runUid: string | null): "running" | "settled" | null {
+  const runs = mockState().searchRuns;
+  if (runUid === null || !(runUid in runs)) return null;
+  runs[runUid] += 1;
+  return runs[runUid] < SETTLED_AT_READ ? "running" : "settled";
+}
 
 /** Every route this subject answers. */
 export function acquisitionRoutes(): MockRoute[] {
@@ -278,10 +361,15 @@ export function acquisitionRoutes(): MockRoute[] {
       (request) => {
         const found = followFor(request.parameters.followedId);
         if (found === undefined) return refused(NOT_FOUND, NO_FOLLOW, "acquisition.not_found");
+        // QUEUED, LIKE THE GRAB (operator ruling O-6 B): the answer says « en file »
+        // and carries no result. What the search leaves is read afterwards, once
+        // `readAcquisitionStatus` answers its run settled. THE LAYER HOLDS NO
+        // RUNNER, so the follow counts the search as soon as it is asked.
         found.searches += 1;
-        // Derived from the seeded releases OF THIS FOLLOW: a search is for one
-        // title, and counting every release answered the same number to all.
-        return { found: releasesFor(found.title).length };
+        const runs = mockState().searchRuns;
+        const runUid = SEARCH_RUN_PREFIX + String(Object.keys(runs).length + 1);
+        runs[runUid] = 0;
+        return { queued: true, runUid };
       },
     ),
     route(
@@ -312,7 +400,6 @@ export function acquisitionRoutes(): MockRoute[] {
             {
               ...found,
               strip: [RUNNING_NOW, 0, 0, 0, 0],
-              chip: { tone: INFORMATIVE, text: STARTED_LABEL },
             },
             ...state.inFlight,
           ];
@@ -322,7 +409,7 @@ export function acquisitionRoutes(): MockRoute[] {
     ),
     route("searchProviders", GET, "/acquisition/search", (request: MockRequest) => {
       const wanted = (request.query.get("query") ?? "").toLowerCase();
-      if (wanted === "") return SEARCH_RESULTS;
+      if (wanted === "") return searchPage(request, SEARCH_RESULTS.total, SEARCH_RESULTS.results);
       // MATCHED ON WORDS, NOT ON THE WHOLE STRING, and a provider is what this
       // stands in for. The interface pre-fills this field with a staging
       // FOLDER's name — « Backrooms 2026 » — and a provider asked that returns
@@ -341,7 +428,7 @@ export function acquisitionRoutes(): MockRoute[] {
       // 257, which is the very defect the library listing was repaired for two
       // files away (« answering 1 861 over a search for two rows made the count
       // describe the library rather than the answer »).
-      return { ...SEARCH_RESULTS, total: results.length, shown: results.length, results };
+      return searchPage(request, results.length, results);
     }),
     // ONE MEDIUM BY ITS IDENTIFIER (B-691): the result a source knows under the
     // identifier asked, and nothing else — no title matching, no neighbour.
@@ -353,17 +440,37 @@ export function acquisitionRoutes(): MockRoute[] {
       );
       return { ...SEARCH_RESULTS, total: results.length, shown: results.length, results };
     }),
-    // The deck PAGES. Answering the first batch to every request made the
-    // contract's own `after` parameter unusable and turned a deck that pages
-    // into an endless loop of the same thirty cards.
+    // The deck PAGES, by the cursor it issued with the page before (K3-G13). Answering the
+    // first batch to every request turns a deck that pages into an endless loop of the same
+    // thirty cards.
     route("readSuggestions", GET, "/acquisition/suggestions", (request) => {
-      const after = request.query.get("after") ?? "";
-      const from = after === "" ? 0 : SUGGESTIONS.findIndex((one) => one.title === after) + 1;
-      return SUGGESTIONS.slice(from, from + BATCH_SIZE);
+      const cursor = request.query.get("cursor");
+      const from = cursor === null ? 0 : ISSUED_CURSORS.get(cursor);
+      if (from === undefined) return refused(400, "the deck gave no such cursor", "request.invalid");
+      return deckPage(from);
     }),
-    route("readAcquisitionStatus", GET, "/acquisition/status", () => ({
+    // « REJETER », THE SIGNED-IN ACCOUNT'S ALONE (O-9 A): one already rejected stays so.
+    route("rejectSuggestion", POST, "/acquisition/suggestions/{suggestionId}/rejection", (request) => {
+      const id = request.parameters.suggestionId;
+      if (!SUGGESTION_ID.test(id)) return refused(400, NO_SUGGESTION_ID, "request.invalid");
+      if (!SUGGESTIONS.some((one) => one.id === id)) return refused(NOT_FOUND, NO_SUGGESTION, "suggestion.not_found");
+      const rejected = ownRejections();
+      if (!rejected.includes(id)) rejected.push(id);
+      return { ok: true };
+    }),
+    // « ANNULER » reads the account's rejections, never the deck.
+    route("undoSuggestionRejection", DELETE, "/acquisition/suggestions/{suggestionId}/rejection", (request) => {
+      const id = request.parameters.suggestionId;
+      if (!SUGGESTION_ID.test(id)) return refused(400, NO_SUGGESTION_ID, "request.invalid");
+      const rejected = ownRejections();
+      if (!rejected.includes(id)) return refused(NOT_FOUND, NO_SUGGESTION, "suggestion.not_found");
+      rejected.splice(rejected.indexOf(id), 1);
+      return { ok: true };
+    }),
+    route("readAcquisitionStatus", GET, "/acquisition/status", (request) => ({
       cadence: GRAB_CADENCE,
       nextSearch: null,
+      runState: searchRunState(request.query.get("runUid")),
     })),
     // THE VEILLE IS A RUN, and the 202 names it. Its figures are read from the
     // run once it has ended — an answer carrying them at once would be a lie
@@ -398,11 +505,12 @@ export function acquisitionRoutes(): MockRoute[] {
       const arrivals = arrivalsOf(dense);
       const inFlight = (dense ? state.inFlight : state.inFlightReel)
         .filter((card) => !arrivals.some((arrival) => sameItem(arrival, card)));
+      // ON THE WIRE, each card carries its journey's key and its facts, never the seed's copy (K4b-G1, G2).
       return {
-        takeable: withRequesters(onTheLadder(state.takeable, TAKEABLE_AT)),
-        blocked: withRequesters(onTheLadder(state.blocked)),
-        inFlight: withRequesters(onTheLadder(inFlight)),
-        arrivals: withRequesters(arrivals),
+        takeable: withRequesters(onTheLadder(state.takeable, TAKEABLE_AT)).map((card) => onTheWire(card)),
+        blocked: withRequesters(onTheLadder(state.blocked)).map((card) => onTheWire(card)),
+        inFlight: withRequesters(onTheLadder(inFlight)).map((card) => onTheWire(card)),
+        arrivals: withRequesters(arrivals).map((card) => onTheWire(card, directAdd(card))),
       };
     }),
     // THE STAGES THE VERBS MOVE, not the seed itself. This answered the
@@ -410,8 +518,14 @@ export function acquisitionRoutes(): MockRoute[] {
     // sheet only displayed them; « Remettre en file » and « Re-scraper » are
     // proved by the stages MOVING, and a shared constant moves for nobody — it
     // would also have been mutated in place for every other medium at once.
-    route("readJourney", GET, "/acquisition/journeys/{infoHash}",
-          (request) => stagesOf(request.parameters.infoHash)),
+    // BY THE KEY ITS CARD SERVED (K4b-G1): a title, or any key the layer never issued, names no journey.
+    route("readJourney", GET, "/acquisition/journeys/{journeyId}", (request) => {
+      const key = keyOfJourney(request.parameters.journeyId);
+      if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
+      // A CLOSED TUNNEL'S JOURNEY is the ladder its card keeps, apart from a fresh tunnel's.
+      const closed = closedAcquisition(key);
+      return closed === null ? stagesOf(key) : closedLadderOf(closed) ?? [];
+    }),
     // THE RELEASES OF THE MEDIUM ASKED FOR, by its key (K3-G5). The contract
     // declares `followedId`, `season` and `episode`; this answered the same eight
     // releases to every question, so the picker opened on « Ted Lasso » and then

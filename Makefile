@@ -120,8 +120,8 @@ fixture:
 
 openapi:
 	@echo "Exporting OpenAPI schema..."
-	python scripts/export-openapi.py
-	python scripts/export-openapi.py --v1
+	uv run --locked --extra dev python scripts/export-openapi.py
+	uv run --locked --extra dev python scripts/export-openapi.py --v1
 	@echo "Regenerating frontend TypeScript types..."
 	cd frontend && npm run gen-api
 	@echo "OpenAPI schema and TS types are up to date."
@@ -142,6 +142,8 @@ check-frontend:
 	cd frontend && npm run typecheck
 	@echo "Running maquette shell typecheck..."
 	@if [ -d webui/design/node_modules ]; then cd webui/design && npm run typecheck; else echo "maquette-typecheck: skipped (webui/design/node_modules absent)"; fi
+	@echo "Running the operation-rights stamp under node..."
+	@if [ -d webui/design/node_modules ]; then cd webui/design && npm run stamp-operation-rights && cd ../.. && git diff --exit-code contract/openapi.json; else echo "stamp-operation-rights: skipped (webui/design/node_modules absent)"; fi
 	@echo "Running frontend lint..."
 	cd frontend && npm run lint
 	cd frontend && npm run lint:ds

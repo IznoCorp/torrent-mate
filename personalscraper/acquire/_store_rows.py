@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import replace
 from typing import cast
 
 from personalscraper.acquire.domain import (
     FollowedSeries,
     FollowRequester,
     FollowScope,
+    ObligationRecord,
     RatioState,
     RequesterVia,
     SeedObligation,
@@ -228,6 +230,25 @@ def _row_to_seed(row: sqlite3.Row) -> SeedObligation:
         released_at=row["released_at"],
         id=row["id"] if "id" in row.keys() else None,
         absent_since=row["absent_since"] if "absent_since" in row.keys() else None,
+    )
+
+
+def _row_to_obligation_record(row: sqlite3.Row) -> ObligationRecord:
+    """Map a ``seed_obligation`` row carrying all its columns to an :class:`ObligationRecord`.
+
+    Args:
+        row: A :class:`sqlite3.Row` from the full ``seed_obligation`` SELECT.
+
+    Returns:
+        The record, its obligation's ``cross_seed_of`` set.
+    """
+    return ObligationRecord(
+        obligation=replace(_row_to_seed(row), cross_seed_of=row["cross_seed_of"]),
+        satisfied_by=row["satisfied_by"],
+        released_by=row["released_by"],
+        breach_seen_at=row["breach_seen_at"],
+        observed_ratio=row["observed_ratio"],
+        observed_seed_time_s=row["observed_seed_time_s"],
     )
 
 

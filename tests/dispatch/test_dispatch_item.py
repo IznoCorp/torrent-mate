@@ -33,6 +33,7 @@ Coverage:
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -51,13 +52,17 @@ from personalscraper.dispatch._item import (
     TransferOutcome,
     _classify_merge_impact,
     _dispatch_item,
+    _dispatch_item_holding,
     canonical_name_from_destination,
 )
 from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
+from personalscraper.dispatch.run import dispatch_one
 from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH, OP_OVERWRITE, list_recent
+from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.verify.verifier import VerifyResult
 
 _GB = 1024**3
 
@@ -1034,3 +1039,583 @@ def test_tv_spec_wires_the_metadata_refresh_detail() -> None:
     # The wording must state plainly that nothing was overwritten — the whole
     # point of splitting this kind out of `overwrite`.
     assert "aucun épisode écrasé" in detail
+
+
+# ---------------------------------------------------------------------------
+# The per-disk dispatch lock (K4b P6): taken only when the caller hands it
+# ---------------------------------------------------------------------------
+
+
+def _disk_is_held(data_dir: Path, disk_id: str) -> bool:
+    """Probe, without waiting, whether the dispatch lock of *disk_id* is held.
+
+    Args:
+        data_dir: The pipeline data directory the lock lives under.
+        disk_id: The disk whose lock is probed.
+
+    Returns:
+        ``True`` when another holder has the lock, ``False`` when it is free.
+    """
+    from personalscraper.core.sqlite import SqliteLockError, db_lock
+
+    disk_dir = data_dir / "locks" / "disk"
+    disk_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        with db_lock(disk_dir / disk_id, timeout=0):
+            return False
+    except SqliteLockError:
+        return True
+
+
+class _ProbingTransfer(_FakeTransfer):
+    """A fake supersede that records whether the destination disk's lock is held while it runs."""
+
+    def __init__(self, data_dir: Path, disk_id: str) -> None:
+        """Prepare a successful, non-destructive supersede that probes *disk_id*.
+
+        Args:
+            data_dir: The pipeline data directory.
+            disk_id: The disk whose lock is probed.
+        """
+        super().__init__(success=True, destroyed=False)
+        self._data_dir = data_dir
+        self._disk_id = disk_id
+        self.held: list[bool] = []
+        self.lock_dir_existed: list[bool] = []
+
+    def __call__(self, source: Path, dest: Path, capability: object) -> TransferOutcome:
+        """Note whether the lock directory exists, probe the lock, then return the canned outcome."""
+        self.lock_dir_existed.append((self._data_dir / "locks" / "disk").exists())
+        self.held.append(_disk_is_held(self._data_dir, self._disk_id))
+        return super().__call__(source, dest, capability)
+
+
+def _probe_the_index_write(
+    monkeypatch: pytest.MonkeyPatch, dispatcher: Dispatcher, data_dir: Path, disk_ids: tuple[str, ...]
+) -> dict[str, bool]:
+    """Record, from inside the index write-through, whether each disk's lock is held.
+
+    The index write comes after the transfer, so a lock held around the transfer only
+    reads free here.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+        dispatcher: The dispatcher whose ``index.add`` is wrapped.
+        data_dir: The pipeline data directory.
+        disk_ids: The disks probed.
+
+    Returns:
+        The probes, filled by disk id when the index write runs.
+    """
+    held: dict[str, bool] = {}
+    real_add = dispatcher.index.add
+
+    def _probing_add(entry: IndexEntry) -> None:
+        held.update({disk_id: _disk_is_held(data_dir, disk_id) for disk_id in disk_ids})
+        real_add(entry)
+
+    monkeypatch.setattr(dispatcher.index, "add", _probing_add)
+    return held
+
+
+@pytest.mark.parametrize("disk_lock", [True, False])
+def test_a_supersede_holds_its_disk_lock_only_when_handed_it(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+    disk_lock: bool,
+) -> None:
+    """With ``disk_lock=True`` the supersede and its index write run under its disk's lock; by default no lock."""
+    name = "Dune (2021)"
+    _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    data_dir = char_config.paths.data_dir
+    transfer = _ProbingTransfer(data_dir, "disk1")
+    spec = _spec(existing_action="replaced", transfer_fn=transfer)
+
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    held_at_index_write = _probe_the_index_write(monkeypatch, dispatcher, data_dir, ("disk1",))
+    try:
+        if disk_lock:
+            result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=True)
+        else:
+            # The batch's call, unchanged: no keyword, so no lock and no lock directory.
+            result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
+    finally:
+        index.close()
+
+    assert result.action == "replaced"
+    assert transfer.held == [disk_lock]
+    assert transfer.lock_dir_existed == [disk_lock]
+    assert held_at_index_write == {"disk1": disk_lock}
+    assert _disk_is_held(data_dir, "disk1") is False
+
+
+def test_a_new_media_move_holds_the_picked_disk_lock(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """New media is moved and indexed under the lock of the disk the resolver picked, and of no other."""
+    _patch_disk_usage(
+        monkeypatch,
+        {
+            str(char_disks[0]): 100 * _GB,
+            str(char_disks[1]): 500 * _GB,
+            str(char_disks[2]): 200 * _GB,
+            str(char_disks[3]): 50 * _GB,
+        },
+    )
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    data_dir = char_config.paths.data_dir
+    spec = _spec(existing_action="replaced", transfer_fn=_FakeTransfer(success=True, destroyed=False))
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    held: dict[str, bool] = {}
+
+    def _probing_move_new(src: Path, dst: Path, capability: object = None) -> bool:
+        held["disk2"] = _disk_is_held(data_dir, "disk2")
+        held["disk1"] = _disk_is_held(data_dir, "disk1")
+        return True
+
+    monkeypatch.setattr(dispatcher, "_move_new", _probing_move_new)
+    held_at_index_write = _probe_the_index_write(monkeypatch, dispatcher, data_dir, ("disk2", "disk1"))
+    try:
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=True)
+    finally:
+        index.close()
+
+    assert result.action == "moved"
+    assert result.disk == "disk2"
+    assert held == {"disk2": True, "disk1": False}
+    assert held_at_index_write == {"disk2": True, "disk1": False}
+
+
+def _patch_disk_filled_while_waiting(
+    monkeypatch: pytest.MonkeyPatch, data_dir: Path, disk_path: Path, disk_id: str
+) -> None:
+    """Report *disk_id* ample until its dispatch lock is held, then full.
+
+    Another tunnel filed onto the disk while this one waited for its lock: the free space
+    read before the lock no longer holds once the lock is taken.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+        data_dir: The pipeline data directory the lock lives under.
+        disk_path: The disk's root.
+        disk_id: The disk's id.
+    """
+    import shutil
+
+    real_disk_usage = shutil.disk_usage
+
+    def _fake(path: Any) -> Any:
+        path_str = str(path)
+        if path_str == str(disk_path) or path_str.startswith(str(disk_path) + "/"):
+            free_bytes = 0 if _disk_is_held(data_dir, disk_id) else 500 * _GB
+
+            class _Usage:
+                total = 1000 * _GB
+                free = free_bytes
+                used = total - free
+
+            return _Usage()
+        return real_disk_usage(path)
+
+    monkeypatch.setattr("personalscraper.dispatch.disk_scanner.shutil.disk_usage", _fake)
+
+
+@pytest.mark.parametrize("disk_lock", [True, False])
+def test_a_supersede_rereads_its_disk_free_space_under_the_lock(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+    disk_lock: bool,
+) -> None:
+    """A disk filled while the supersede waited for its lock skips the supersede; the batch reads once."""
+    name = "Dune (2021)"
+    _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    data_dir = char_config.paths.data_dir
+    _patch_disk_filled_while_waiting(monkeypatch, data_dir, char_disks[0], "disk1")
+    transfer = _FakeTransfer(success=True, destroyed=False)
+    spec = _spec(existing_action="replaced", transfer_fn=transfer)
+
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    try:
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=disk_lock)
+    finally:
+        index.close()
+
+    if disk_lock:
+        assert result.action == "skipped"
+        assert result.reason == "Disk disk1 full, cannot replace"
+        assert transfer.calls == []
+    else:
+        assert result.action == "replaced"
+
+
+@pytest.mark.parametrize("disk_lock", [True, False])
+def test_a_new_media_move_rereads_the_picked_disk_free_space_under_the_lock(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+    disk_lock: bool,
+) -> None:
+    """New media whose picked disk filled while it waited for the lock is skipped; the batch reads once."""
+    _patch_disk_usage(monkeypatch, {str(d): 1 * _GB for d in char_disks[1:]})
+    _patch_disk_filled_while_waiting(monkeypatch, char_config.paths.data_dir, char_disks[0], "disk1")
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    spec = _spec(existing_action="replaced", transfer_fn=_FakeTransfer(success=True, destroyed=False))
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    moved: list[Path] = []
+
+    def _recording_move_new(src: Path, dst: Path, capability: object = None) -> bool:
+        moved.append(dst)
+        return True
+
+    monkeypatch.setattr(dispatcher, "_move_new", _recording_move_new)
+    try:
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=disk_lock)
+    finally:
+        index.close()
+
+    assert result.disk == "disk1"
+    if disk_lock:
+        assert result.action == "skipped"
+        assert result.reason == "Disk disk1 full, cannot move"
+        assert moved == []
+    else:
+        assert result.action == "moved"
+
+
+# ---------------------------------------------------------------------------
+# dispatch_one — the dispatch step on one verified medium (a tunnel's dispatch rung)
+# ---------------------------------------------------------------------------
+
+
+def test_dispatch_one_files_the_medium_under_its_disk_lock_with_its_events(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """New media goes to the most-free disk under that disk's lock; its started and terminal events go out."""
+    _patch_disk_usage(
+        monkeypatch,
+        {str(char_disks[0]): 100 * _GB, str(char_disks[1]): 500 * _GB, str(char_disks[2]): 200 * _GB},
+    )
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    data_dir = char_config.paths.data_dir
+    held: list[bool] = []
+
+    def _probing_move_new(self: Dispatcher, src: Path, dst: Path, capability: object = None) -> bool:
+        held.append(_disk_is_held(data_dir, "disk2"))
+        return True
+
+    monkeypatch.setattr(Dispatcher, "_move_new", _probing_move_new)
+    bus = EventBus()
+    progress: list[ItemProgressed] = []
+    bus.subscribe(ItemProgressed, progress.append)
+    verified = VerifyResult(media_path=source, media_type="movie", category=CID.MOVIES, status="valid")
+
+    result = dispatch_one(verified, Settings(), char_config, event_bus=bus, disk_lock=True)
+
+    assert result.action == "moved"
+    assert result.disk == "disk2"
+    assert held == [True]
+    assert [(e.item, e.status) for e in progress] == [(source.name, "started"), (source.name, "moved")]
+    assert _disk_is_held(data_dir, "disk2") is False
+
+
+def test_dispatch_one_skips_a_medium_with_no_category(
+    char_config: Config, char_db_path: Path, tmp_path: Path, _rsync_available: None
+) -> None:
+    """A verified medium the classifier gave no category is skipped, as the batch skips it."""
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    verified = VerifyResult(media_path=source, media_type="movie", category=None, status="valid")
+
+    result = dispatch_one(verified, Settings(), char_config, event_bus=EventBus(), disk_lock=True)
+
+    assert result.action == "skipped"
+    assert result.reason == "No category assigned"
+    assert source.is_dir()
+
+
+@pytest.mark.parametrize("after_step", ["_drain_dispatch_outbox", "_enrich_after_dispatch"])
+def test_dispatch_one_keeps_its_filing_when_a_step_after_it_raises(
+    after_step: str,
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """The medium is filed: the outbox drain or the enrich raising after it is logged, the filing returned."""
+    _patch_disk_usage(
+        monkeypatch,
+        {str(char_disks[0]): 100 * _GB, str(char_disks[1]): 500 * _GB, str(char_disks[2]): 200 * _GB},
+    )
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    monkeypatch.setattr(Dispatcher, "_move_new", lambda self, src, dst, capability=None: True)
+
+    def _raises(*args: object, **kwargs: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(f"personalscraper.dispatch.run.{after_step}", _raises)
+    verified = VerifyResult(media_path=source, media_type="movie", category=CID.MOVIES, status="valid")
+
+    result = dispatch_one(verified, Settings(), char_config, event_bus=EventBus(), disk_lock=True)
+
+    assert result.action == "moved"
+
+
+# ---------------------------------------------------------------------------
+# The room a skip for lack of space needed (K4b P9: a tunnel blocks ``library_full`` on it)
+# ---------------------------------------------------------------------------
+
+
+def test_new_media_with_no_disk_to_take_it_names_the_room_it_needed(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every disk full: the skip names the item's size and the room any disk of its category needs."""
+    _patch_disk_usage(monkeypatch, {str(d): 0 for d in char_disks})
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    try:
+        result = _dispatch_item(
+            dispatcher, source, CID.MOVIES, _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False))
+        )
+    finally:
+        index.close()
+
+    assert result.action == "skipped"
+    assert result.item_size_gb == pytest.approx(4096 / _GB)
+    assert result.needed_gb == pytest.approx(4096 / _GB * 1.5)
+    assert result.needed_disk is None
+
+
+def test_a_supersede_onto_a_full_disk_names_that_disk_and_the_room_it_needed(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The copy in place sits on a full disk: the skip names that disk, the only one it may file on."""
+    name = "Dune (2021)"
+    _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    _patch_disk_usage(monkeypatch, {str(char_disks[0]): 0})
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    try:
+        result = _dispatch_item(
+            dispatcher, source, CID.MOVIES, _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False))
+        )
+    finally:
+        index.close()
+
+    assert result.action == "skipped"
+    assert result.needed_gb == pytest.approx(4096 / _GB * 1.5)
+    assert result.needed_disk == "disk1"
+
+
+def test_a_filed_medium_names_no_room_needed(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A medium filed needed nothing it lacked: the batch's results are as they always were."""
+    _patch_disk_usage(monkeypatch, {str(d): 500 * _GB for d in char_disks})
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    monkeypatch.setattr(dispatcher, "_move_new", lambda src, dst, capability=None: True)
+    try:
+        result = _dispatch_item(
+            dispatcher, source, CID.MOVIES, _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False))
+        )
+    finally:
+        index.close()
+
+    assert result.action == "moved"
+    assert result.needed_gb is None
+    assert result.needed_disk is None
+
+
+def _with_disk_floor(config: Config, floor_gb: float) -> Config:
+    """The same config with a free-space floor on the library disks.
+
+    Args:
+        config: The config.
+        floor_gb: ``thresholds.min_free_space_disk_gb``.
+
+    Returns:
+        The config with that floor.
+    """
+    thresholds = config.thresholds.model_copy(update={"min_free_space_disk_gb": floor_gb})
+    return config.model_copy(update={"thresholds": thresholds})
+
+
+def test_the_room_needed_is_the_disk_floor_when_it_is_above_the_items_margin(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 50 GB floor over a tiny item: the room the skip names is the floor, as the disk picker reads it."""
+    config = _with_disk_floor(char_config, 50.0)
+    _patch_disk_usage(monkeypatch, {str(d): 0 for d in char_disks})
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(config, Settings(), index, event_bus=EventBus())
+    try:
+        result = _dispatch_item(
+            dispatcher, source, CID.MOVIES, _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False))
+        )
+    finally:
+        index.close()
+
+    assert result.action == "skipped"
+    assert result.needed_gb == pytest.approx(50.0)
+    assert result.needed_disk is None
+
+
+def test_a_supersedes_room_needed_is_the_disk_floor_when_it_is_above_the_items_margin(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 50 GB floor, the copy in place on a full disk: the skip names the floor and that disk."""
+    config = _with_disk_floor(char_config, 50.0)
+    name = "Dune (2021)"
+    _seed_existing_movie(config, char_db_path, char_disks, name)
+    _patch_disk_usage(monkeypatch, {str(char_disks[0]): 0})
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(config, Settings(), index, event_bus=EventBus())
+    try:
+        result = _dispatch_item(
+            dispatcher, source, CID.MOVIES, _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False))
+        )
+    finally:
+        index.close()
+
+    assert result.action == "skipped"
+    assert result.needed_gb == pytest.approx(50.0)
+    assert result.needed_disk == "disk1"
+
+
+def _room_gone_under_the_lock(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Make the disk's room read again under its lock come back empty (another filing took it).
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+
+    Returns:
+        The disks the re-read was asked about.
+    """
+    reread: list[str] = []
+
+    def _free_now(dispatcher: object, disk_id: str) -> float:
+        reread.append(disk_id)
+        return 0.0
+
+    monkeypatch.setattr("personalscraper.dispatch._item._free_space_gb_now", _free_now)
+    return reread
+
+
+def test_new_media_whose_room_went_under_the_disk_lock_names_the_room_it_needed(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Room at the pick, none once the disk's lock is held: the skip names the pick's threshold, any disk."""
+    config = _with_disk_floor(char_config, 50.0)
+    _patch_disk_usage(monkeypatch, {str(d): 500 * _GB for d in char_disks})
+    reread = _room_gone_under_the_lock(monkeypatch)
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(config, Settings(), index, event_bus=EventBus())
+    held: list[str] = []
+    try:
+        result = _dispatch_item_holding(
+            dispatcher,
+            source,
+            CID.MOVIES,
+            _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False)),
+            held.append,
+        )
+    finally:
+        index.close()
+
+    assert held == reread != []
+    assert result.action == "skipped"
+    assert result.item_size_gb == pytest.approx(4096 / _GB)
+    assert result.needed_gb == pytest.approx(50.0)
+    assert result.needed_disk is None
+
+
+def test_a_supersede_whose_room_went_under_the_disk_lock_names_its_disk(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Room at the gate, none once the copy's disk is locked: the skip names that disk and its threshold."""
+    config = _with_disk_floor(char_config, 50.0)
+    name = "Dune (2021)"
+    _seed_existing_movie(config, char_db_path, char_disks, name)
+    _patch_disk_usage(monkeypatch, {str(d): 500 * _GB for d in char_disks})
+    reread = _room_gone_under_the_lock(monkeypatch)
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(config, Settings(), index, event_bus=EventBus())
+    held: list[str] = []
+    try:
+        result = _dispatch_item_holding(
+            dispatcher,
+            source,
+            CID.MOVIES,
+            _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False)),
+            held.append,
+        )
+    finally:
+        index.close()
+
+    assert held == reread == ["disk1"]
+    assert result.action == "skipped"
+    assert result.needed_gb == pytest.approx(50.0)
+    assert result.needed_disk == "disk1"

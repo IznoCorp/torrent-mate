@@ -3,7 +3,7 @@
 // The table is keyed by the contract's own path templates —
 // `/media/{provider}/{providerId}` — so a route this layer answers and a
 // route the contract declares cannot drift apart without a guard seeing it.
-import { setLastStatus } from "./answered";
+import { setLastStatus } from "./answered.ts";
 import type { components } from "../contract/types";
 
 type RefusalCode = components["schemas"]["RefusalCode"];

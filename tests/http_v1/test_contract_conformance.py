@@ -947,3 +947,120 @@ def test_detects_a_keyed_operation_without_its_conflict() -> None:
         del _operations(document)["createRole"].body["responses"]["409"]
     kinds = {violation.kind for violation in check_operation(contract, served, OPERATION_RIGHTS, "createRole")}
     assert kinds == {"idempotency"}
+
+
+# ---------------------------------------------------------------------------
+# The K4b contract corrections (k4b-prep DESIGN § 6, K4b-G1…G11): the shapes the tunnels' routes
+# (P18–P21) will be held to, pinned on the read-model they serve, before any of them is served.
+# ---------------------------------------------------------------------------
+
+#: The journey operations, each addressed by the tunnel's opaque id (K4b-G1, O-1 A).
+_JOURNEY_OPERATIONS: Final = (
+    "readJourney",
+    "requeueJourney",
+    "rescrapeJourney",
+    "resolvePlexMatch",
+    "abandonJourney",
+    "dismissClosure",
+)
+
+
+def _schema(name: str) -> dict[str, Any]:
+    """Read one of the contract's component schemas.
+
+    Args:
+        name: The schema's name.
+
+    Returns:
+        The schema.
+    """
+    schema: dict[str, Any] = _contract()["components"]["schemas"][name]
+    return schema
+
+
+@pytest.mark.parametrize("operation_id", _JOURNEY_OPERATIONS)
+def test_a_journey_is_addressed_by_its_journey_id(operation_id: str) -> None:
+    """Each journey operation's path carries ``{journeyId}``, the tunnel's id, never the torrent's hash (K4b-G1)."""
+    operation = _operations(_contract())[operation_id]
+    assert operation.path.startswith("/acquisition/journeys/{journeyId}")
+    names = {parameter.get("name") for parameter in operation.body.get("parameters", [])}
+    assert "journeyId" in names
+    assert "infoHash" not in names
+
+
+def test_a_card_serves_its_journey_id_and_no_copy() -> None:
+    """``QueueCard`` requires ``journeyId``; its sentence, chip and strip are gone, its line optional (K4b-G1, G2)."""
+    card = _schema("QueueCard")
+    assert "journeyId" in card["required"]
+    assert set(card["properties"]["journeyId"]["type"]) == {"string", "null"}
+    assert not {"reason", "chip", "strip"} & set(card["properties"])
+    assert "secondaryLine" not in card["required"]
+    assert not {"Chip", "PipelineStrip"} & set(_contract()["components"]["schemas"])
+
+
+def test_a_cover_is_named_by_the_covering_acquisition() -> None:
+    """``absorbedBy`` names the covering card's ``acquisitionId``, which a card no tunnel carries serves (K4b-G4).
+
+    Ruled 2026-11-29 (review of torrent-mate#963, finding 4): the standard cover is a season pack
+    downloading, whose ``journeyId`` is null, so a journey key cannot name it.
+    """
+    card = _schema("QueueCard")
+    assert "acquisitionId" in card["required"]
+    assert set(card["properties"]["acquisitionId"]["type"]) == {"string", "null"}
+    assert set(card["properties"]["absorbedBy"]["type"]) == {"string", "null"}
+    assert "`acquisitionId`" in card["properties"]["absorbedBy"]["description"]
+
+
+def test_the_ladder_speaks_the_read_model_s_tokens() -> None:
+    """The rung, state and closure enums equal the read-model's; every block reason it serves is declared (K4b-G8)."""
+    from personalscraper.app.tunnels.model import BlockReason, ClosureReason
+    from personalscraper.app.tunnels.read_model import LadderRung, StageState
+
+    stage = _schema("JourneyStage")["properties"]
+    assert stage["rung"]["enum"] == [member.value for member in LadderRung]
+    assert stage["state"]["enum"] == [member.value for member in StageState]
+    assert _schema("Closure")["properties"]["reason"]["enum"] == [member.value for member in ClosureReason]
+    declared = _schema("BlockReason")["enum"]
+    assert {member.value for member in BlockReason} <= set(declared)
+    assert stage["reason"] == {"$ref": "#/components/schemas/BlockReason"} | {
+        key: value for key, value in stage["reason"].items() if key != "$ref"
+    }
+    assert _schema("LiftedBlock")["properties"]["reason"]["$ref"] == "#/components/schemas/BlockReason"
+
+
+@pytest.mark.parametrize(
+    ("schema", "nullable"), [("JourneyStage", True), ("PendingDecision", False), ("SettledDecision", False)]
+)
+def test_a_time_is_epoch_seconds(schema: str, nullable: bool) -> None:
+    """A rung's and a decision's time is ``at``, epoch seconds, never a pre-formatted ``when`` (K4b-G3)."""
+    shape = _schema(schema)
+    assert "when" not in shape["properties"]
+    at_type = shape["properties"]["at"]["type"]
+    assert set(at_type if isinstance(at_type, list) else [at_type]) == ({"number", "null"} if nullable else {"number"})
+    assert ("at" in shape["required"]) is not nullable
+
+
+@pytest.mark.parametrize("schema", ["PendingDecision", "SettledDecision"])
+def test_a_decision_s_kind_is_closed(schema: str) -> None:
+    """A decision's kind is the contract's two kinds, as ``QueueCard.kind`` spells them (K4b-G7).
+
+    A card's kind may also be ``null`` (row 106: a folder whose kind nothing says); a decision's folder
+    is always classified, so it carries the card's non-null members only.
+    """
+    card_kinds = [kind for kind in _schema("QueueCard")["properties"]["kind"]["enum"] if kind is not None]
+    assert _schema(schema)["properties"]["kind"]["enum"] == card_kinds
+
+
+def test_the_resolve_has_its_inverse() -> None:
+    """``unresolveDecision`` is declared, keyed, under the resolve's own right (K4b-G5)."""
+    operation = _operations(_contract())["unresolveDecision"]
+    assert (operation.method, operation.path) == ("POST", "/decisions/{decisionId}/unresolve")
+    assert operation.body["x-rights"] == _operations(_contract())["resolveDecision"].body["x-rights"]
+    assert {"$ref": "#/components/parameters/IdempotencyKey"} in operation.body["parameters"]
+
+
+def test_the_pipeline_carries_no_label_map() -> None:
+    """``Pipeline.triggers``, interface copy, is gone (K4b-G9)."""
+    pipeline = _schema("Pipeline")
+    assert "triggers" not in pipeline["properties"]
+    assert "triggers" not in pipeline["required"]

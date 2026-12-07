@@ -11,11 +11,19 @@ indexer/, scraper/, or any triage package).
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Literal
+from typing import Final, Literal
 
 from personalscraper.core.identity import MediaRef
+
+#: Hex digits of a release's digest kept in its handle: 64 bits, far past a collision among the few
+#: dozen candidates one row holds.
+_HANDLE_DIGEST_LENGTH: Final = 16
+
+#: Separates a handle's wanted row from its digest.
+RELEASE_HANDLE_SEPARATOR: Final = ":"
 
 WantedKind = Literal["movie", "episode", "season"]
 WantedStatus = Literal[
@@ -39,6 +47,20 @@ WantedTrigger = Literal["manual", "automatic"]
 #: Why a title is suggested, as the CODE the interface words: it resembles one the library holds, or one
 #: an account follows (``suggestion.reason``).
 SuggestionReason = Literal["similar_to_owned", "similar_to_followed"]
+
+#: Why a seed obligation is met: the seed-time floor (judged first) or the ratio floor.
+SatisfiedBy = Literal["seedTime", "ratio"]
+
+#: Why a seed obligation ended: an application gesture released it at the gesture, or the sweep saw its
+#: torrent gone from the client.
+ReleasedBy = Literal["removedHere", "goneFromClient"]
+
+#: Why a tracker is switched off by failure: its identifier was refused, or it stayed unreachable.
+TrackerDisabledReason = Literal["identifierRefused", "unreachable"]
+
+#: The ``failure_kind`` of a refusal of the tracker's identifier (HTTP 401/403, Torznab 100-102): the one
+#: kind that counts toward ``TrackerHealthRow.auth_failures``.
+TRACKER_FAILURE_AUTH: Final = "auth"
 #: The quality floors a requester can set, as vertical resolutions.
 REQUESTER_FLOORS: frozenset[int] = frozenset({720, 1080, 2160})
 
@@ -59,6 +81,29 @@ CHOSEN_RELEASE_FAILED = "chosen_release_failed"
 #: engine's own pick never stands in for a held row; only a person's new pick that is grabbed clears the hold
 #: (``mark_grabbed``). A claim and a later failure keep it (``claim_for_grab``, ``record_grab_failure``).
 HOLD_REASONS: frozenset[str] = frozenset({CHOSEN_RELEASE_GONE, CHOSEN_RELEASE_FAILED})
+
+
+def release_handle(wanted_id: int, *, provider: str, title: str, info_hash: str | None, size_bytes: int) -> str:
+    """Name one release found for one wanted row: the handle a person picks it by, and the grab takes it by.
+
+    ``<wantedId>:<digest>``: the row, so the grab finds where the choice was made without reading
+    every row; and a digest of what the release IS (its tracker, title, hash and size), never of
+    its rank. A search that offers the same release again gives the same handle; another release
+    gives another, even one published under the very same name.
+
+    Args:
+        wanted_id: The wanted row the release was found for.
+        provider: The tracker that offers it.
+        title: Its name as the tracker publishes it.
+        info_hash: Its torrent info-hash, ``None`` when the tracker gives none.
+        size_bytes: Its size.
+
+    Returns:
+        The handle.
+    """
+    identity = "\x1f".join((provider, title, info_hash or "", str(size_bytes)))
+    digest = hashlib.sha256(identity.encode()).hexdigest()[:_HANDLE_DIGEST_LENGTH]
+    return f"{wanted_id}{RELEASE_HANDLE_SEPARATOR}{digest}"
 
 
 @dataclass(frozen=True)
@@ -342,6 +387,8 @@ class SeedObligation:
             ``None`` on a not-yet-stored obligation.
         absent_since: Unix epoch seconds of the first sweep that did not find the
             torrent in the client (nullable); cleared when the torrent is seen again.
+        cross_seed_of: For a cross-seed copy, the hash of the torrent it was cross-seeded from; ``None``
+            for every other obligation. Written at insert; the store's reads do not carry it yet.
     """
 
     info_hash: str
@@ -355,6 +402,7 @@ class SeedObligation:
     released_at: int | None = None
     id: int | None = None
     absent_since: int | None = None
+    cross_seed_of: str | None = None
 
     def __post_init__(self) -> None:
         """Enforce the non-negativity invariant on the seed-obligation floors.
@@ -376,10 +424,32 @@ class SeedObligation:
 
 
 @dataclass(frozen=True)
-class RatioState:
-    """Per-tracker ratio state (DORMANT — writer arrives with Ratio C1, Vague 5).
+class ObligationRecord:
+    """A ``seed_obligation`` row with every fact it holds, as the obligations read model needs it.
 
-    Table is created now as a data-carrier; no RP3 code writes to it.
+    Attributes:
+        obligation: The obligation itself, ``cross_seed_of`` included.
+        satisfied_by: Why it was met; ``None`` when unmet, or met before migration 029.
+        released_by: How it ended; ``None`` while running, or released with no cause recorded.
+        breach_seen_at: When the operator marked its breach seen (nullable).
+        observed_ratio: The torrent's own ratio at the last sweep (nullable).
+        observed_seed_time_s: The torrent's own seed time at the last sweep (nullable).
+    """
+
+    obligation: SeedObligation
+    satisfied_by: SatisfiedBy | None = None
+    released_by: ReleasedBy | None = None
+    breach_seen_at: int | None = None
+    observed_ratio: float | None = None
+    observed_seed_time_s: int | None = None
+
+
+@dataclass(frozen=True)
+class RatioState:
+    """Per-tracker ratio state: the latest finite ratio the tracker published.
+
+    Written by the account-statistics poll (``app/trackers/stats_poll.py``); the history of readings
+    is ``tracker_observation``.
 
     Attributes:
         tracker_name: Tracker identifier (PK).
@@ -546,25 +616,98 @@ class SuggestionRow:
     external_ids: dict[str, str] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class TrackerObservation:
+    """One reading of an account's figures, as the tracker published them (migration 029).
+
+    Nothing is derived: a tracker whose client does not publish a figure leaves it ``None``.
+
+    Attributes:
+        tracker: The tracker's name.
+        observed_at: Unix epoch seconds of the reading (with ``tracker``, the row's key).
+        uploaded_bytes: Bytes the account uploaded.
+        downloaded_bytes: Bytes the account downloaded.
+        ratio: The account's ratio; ``None`` when the tracker published volumes and no ratio, or
+            when the ratio is infinite.
+        ratio_infinite: ``True`` when the tracker published an infinite ratio (draupnirr's ``null``),
+            as distinct from an absent one.
+        bonus: The bonus-point balance, ``None`` when the tracker does not publish one.
+        hnr_count: The hit-and-run count, ``None`` when the tracker does not publish one.
+    """
+
+    tracker: str
+    observed_at: int
+    uploaded_bytes: int
+    downloaded_bytes: int
+    ratio: float | None = None
+    ratio_infinite: bool = False
+    bonus: float | None = None
+    hnr_count: int | None = None
+
+
+@dataclass(frozen=True)
+class TrackerHealthRow:
+    """What the engine recorded of one tracker's health (the tracker health table, migration 029).
+
+    Attributes:
+        tracker: The tracker's name (the row's key).
+        reachable: ``False`` from the first unanswered call, ``True`` again at the next answer.
+        unreachable_since: Unix epoch seconds of the first unanswered call of the run, ``None`` while reachable.
+        last_ok_at: When a call last succeeded, ``None`` when none did.
+        last_failure_at: When a call last failed, kept as history after a success.
+        failure_kind: The kind of that last failure (``"auth"``, ``"circuit"``, ``"timeout"``, ``"api"``…).
+        auth_failures: How many identifier refusals ran consecutively (reset by a success).
+        first_auth_failure_at: When that run of refusals began, ``None`` when there is none.
+        disabled_reason: Why the engine switched the tracker off, ``None`` when it did not.
+        disabled_message: The engine's message for that switch-off.
+        disabled_since: When the tracker was switched off.
+        ratio_alerted_at: When the ratio alert was sent, ``None`` once the ratio recovered.
+        updated_at: Unix epoch seconds of the last write to the row.
+    """
+
+    tracker: str
+    reachable: bool
+    unreachable_since: int | None
+    last_ok_at: int | None
+    last_failure_at: int | None
+    failure_kind: str | None
+    auth_failures: int
+    first_auth_failure_at: int | None
+    disabled_reason: TrackerDisabledReason | None
+    disabled_message: str | None
+    disabled_since: int | None
+    ratio_alerted_at: int | None
+    updated_at: int
+
+
 __all__ = [
+    "RELEASE_HANDLE_SEPARATOR",
     "CHOSEN_RELEASE_FAILED",
     "CHOSEN_RELEASE_GONE",
     "HOLD_REASONS",
     "OPEN_WANTED_STATUSES",
     "REQUESTER_FLOORS",
+    "TRACKER_FAILURE_AUTH",
     "AiredEpisode",
     "AiredEpisodeRow",
     "FollowRequester",
     "FollowScope",
     "FollowedSeries",
+    "ObligationRecord",
     "RatioState",
+    "ReleasedBy",
     "RequesterVia",
+    "SatisfiedBy",
     "SeedObligation",
     "SuggestionReason",
     "SuggestionRow",
+    "TrackerDisabledReason",
+    "TrackerHealthRow",
+    "TrackerObservation",
     "WantedCandidate",
     "WantedItem",
     "WantedKind",
     "WantedStatus",
     "WantedTrigger",
+    "release_handle",
 ]

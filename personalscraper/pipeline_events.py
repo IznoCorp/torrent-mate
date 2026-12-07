@@ -31,10 +31,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import Any, Final
 
 from personalscraper.core.event_bus import Event
 from personalscraper.models import PipelineReport, StepReport
+
+#: :class:`StepErrored`'s code: a step raised (E9). Its name is the tunnels' ``step_error`` block reason.
+STEP_ERROR_CODE: Final = "step_error"
 
 
 class StepItemStatus(StrEnum):
@@ -150,12 +153,15 @@ class StepErrored(Event):
     Attributes:
         step: Step identifier (see :class:`StepStarted.step`).
         error_class: Exception class name (``type(exc).__name__``).
-        error_message: Stringified exception (``str(exc)``).
+        error_message: Stringified exception (``str(exc)``), free text kept for v0.
+        code: The failure's stable code (E9), what the interface keys its line on; the
+            step and the error class are its parameters.
     """
 
     step: str
     error_class: str
     error_message: str
+    code: str = STEP_ERROR_CODE
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -208,6 +214,7 @@ class PipelineResumed(Event):
 
 
 __all__ = [
+    "STEP_ERROR_CODE",
     "ItemProgressed",
     "PipelineEnded",
     "PipelinePaused",

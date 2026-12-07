@@ -11,7 +11,7 @@ import { Markup, emptyNoteMarkup } from "../../ui/markup";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { useUiState } from "../../lib/store-access";
 import { emptyNote, section } from "../../ui/variants";
-import { alertOf, useDownloads, useObligations, useTrackers } from "./queries";
+import { alertOf, bindsEntry, useDownloads, useObligations, useTrackers } from "./queries";
 import { codesOf, legendOf, owedBy, torrentItemMarkup } from "./torrent-card";
 import { Legend } from "../../ui/legend";
 
@@ -24,7 +24,8 @@ import { Legend } from "../../ui/legend";
  *
  * @returns Every entry's row — the filtered tracker's alone when the dial names
  *     one — or the sentence saying there is none; while the reads are in flight,
- *     their skeletons, and when one failed, the failure.
+ *     their skeletons; when one failed, the failure; and when the download
+ *     client does not answer, the sentence saying so.
  */
 export function TorrentsTab(): ReactElement {
   const { t } = useTranslation();
@@ -47,6 +48,16 @@ export function TorrentsTab(): ReactElement {
       />;
   }
   if (!downloads || !obligations) return <Skeletons count={3} shape="card" />;
+  // A CLIENT THAT DOES NOT ANSWER IS SAID (NE-DOIT-PAS-5): its empty list is not
+  // « nothing in progress », and no breach can be placed on an entry nobody read.
+  if (!downloads.clientAvailable) {
+    return (
+      <Markup
+        className={emptyNote()} data-part="client-unavailable"
+        html={emptyNoteMarkup(t("screens.torrents.clientUnavailable"), t("screens.torrents.clientUnavailableBody"))}
+      />
+    );
+  }
   const alert = alertOf(trackers ?? [], downloads.downloads, obligations.items);
   const tracker = typeof state.trackersFilter === "string" ? state.trackersFilter : "";
   const entries = tracker === "" ? downloads.downloads : downloads.downloads.filter((entry) => entry.tracker === tracker);
@@ -59,7 +70,9 @@ export function TorrentsTab(): ReactElement {
       <Markup className={emptyNote()} data-part="empty-state" html={emptyNoteMarkup(title, body)} />
     );
   }
-  const breachedOf = (entry: (typeof entries)[number]) => alert.breached.has(`${entry.infoHash}:${entry.tracker}`);
+  const breachedOf = (entry: (typeof entries)[number]) => obligations.items.some(
+    (obligation) => bindsEntry(obligation, entry) && alert.breached.has(`${obligation.infoHash}:${obligation.sourceTracker}`),
+  );
   // THE PAIR'S OWN TRACKER, ITS STATE AND ITS SWITCH (§ 17 point 1): the summary this tab already reads.
   const trackerOf = (name: string) => (trackers ?? []).find((one) => one.name === name);
   // THE LEGEND READS THE CODES THE CARDS DRAW, only those present on the list shown.

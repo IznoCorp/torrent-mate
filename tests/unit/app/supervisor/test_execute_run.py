@@ -94,12 +94,16 @@ def harness(test_config, monkeypatch: pytest.MonkeyPatch) -> _Harness:
     h = _Harness(db_path)
     h.bus.subscribe(Event, h.events.append)
 
-    monkeypatch.setattr(execution, "build_app_context", lambda config, settings, **kw: SimpleNamespace(event_bus=h.bus))
+    monkeypatch.setattr(
+        execution,
+        "build_app_context",
+        lambda config, settings, **kw: SimpleNamespace(event_bus=h.bus, tracker_health=None),
+    )
     monkeypatch.setattr("personalscraper.logger.cleanup_old_logs", lambda: None)
     monkeypatch.setattr("personalscraper.api.notify.healthchecks.HealthcheckClient.is_configured", lambda s: False)
     monkeypatch.setattr("personalscraper.api.notify.telegram.TelegramNotifier.is_configured", lambda s: False)
     monkeypatch.setattr("personalscraper.subscribers.plex.build_plex_subscriber", lambda bus, settings: None)
-    monkeypatch.setattr("personalscraper.subscribers.redis_stream.build_redis_publisher", lambda bus, web: None)
+    monkeypatch.setattr("personalscraper.subscribers.redis_stream.build_redis_publisher", lambda bus, web, origin: None)
 
     class _FakePipeline:
         """Does with ``run``'s arguments what the real pipeline does: one row, the tail, the events."""
@@ -194,7 +198,7 @@ def _install_closeable_subscribers(harness: _Harness, monkeypatch: pytest.Monkey
     """Wire the redis publisher and the rich, telegram and acquire subscribers as doubles recording their ``close``."""
     monkeypatch.setattr(
         "personalscraper.subscribers.redis_stream.build_redis_publisher",
-        lambda bus, web: _closeable(harness, "redis"),
+        lambda bus, web, origin: _closeable(harness, "redis"),
     )
     monkeypatch.setattr(
         "personalscraper.subscribers.rich_console.RichConsoleSubscriber",
@@ -262,3 +266,57 @@ def test_a_run_starts_when_the_active_torrent_client_is_disabled(
 
     assert _run(config) == 0
     assert seen == [None]
+
+
+def test_a_run_attaches_the_tracker_health_to_its_bus(
+    harness: _Harness, test_config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The supervised ``run`` worker subscribes the context's tracker health to the bus its run emits on (K5)."""
+    health = MagicMock()
+    monkeypatch.setattr(
+        execution,
+        "build_app_context",
+        lambda config, settings, **kw: SimpleNamespace(event_bus=harness.bus, tracker_health=health),
+    )
+
+    assert _run(test_config) == 0
+
+    health.attach.assert_called_once_with(harness.bus)
+
+
+def test_a_runs_events_are_pushed_and_the_relay_is_closed_after_the_run(
+    harness: _Harness, test_config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run's bus carries the push relay (K5), closed once the run ends, a failing run included."""
+    attached: list[object] = []
+    handle = _closeable(harness, "push_relay")
+    monkeypatch.setattr(
+        execution, "attach_push_relay", lambda config, settings, bus, **kw: attached.append(bus) or handle
+    )
+
+    _run(test_config)
+    harness.run_raises = RuntimeError("a step broke")
+    with pytest.raises(RuntimeError):
+        _run(test_config)
+
+    assert attached == [harness.bus, harness.bus]
+    assert harness.closed == ["push_relay", "push_relay"]
+
+
+def test_a_runs_pushes_name_torrents_from_its_client(
+    harness: _Harness, test_config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run's push relay is handed the context's torrent client, which names what ``acquire.db`` cannot."""
+    client = object()
+    context = SimpleNamespace(event_bus=harness.bus, tracker_health=None, torrent_client=client)
+    monkeypatch.setattr(execution, "build_app_context", lambda config, settings, **kw: context)
+    handed: list[object] = []
+    monkeypatch.setattr(
+        execution,
+        "attach_push_relay",
+        lambda config, settings, bus, **kw: handed.append(kw["torrent_client"]) or _closeable(harness, "push_relay"),
+    )
+
+    assert _run(test_config) == 0
+
+    assert handed == [client]

@@ -16,14 +16,16 @@ WHAT IS READ:
      no block.
 """
 import asyncio
+import json
 
-from common import Journal, open_page, read_at, browser_channel, chrome_launch_args, PANEL_IN, SETTLED
+from common import Journal, open_page, read_at, browser_channel, chrome_launch_args, DAY_STAMP_JS, FROZEN_DAY, PANEL_IN, SETTLED
 from decision_on_journey import expected
 from playwright.async_api import async_playwright
 
 SUBJECT = "The Bombing of Pan Am 103"
 
 READ = """(root) => {
+  %s
   const scope = root === 'sheet' ? document.querySelector('#sheet[data-open]')
                                  : document.querySelector('[data-part="screen"][data-open][data-key^="mediaSheet:"]');
   const block = scope?.querySelector('[data-part="decision"]');
@@ -34,8 +36,8 @@ READ = """(root) => {
   });
   const id = block?.dataset.decisionId;
   const settled = window.__queries.getQueryData(['/api/v1/decisions/'])?.settled.find((one) => one.id === id) ?? null;
-  return {open: !!scope, block: !!block, rows, settled};
-}"""
+  return {open: !!scope, block: !!block, rows, settled, when: settled ? dayStamp(settled.at, %s) : null};
+}""" % (DAY_STAMP_JS, json.dumps(FROZEN_DAY))
 
 
 async def main():
@@ -49,7 +51,7 @@ async def main():
         shelved = await read_at(page, "media-sheet-decision", READ, "screen", wait=PANEL_IN + SETTLED)
         journal.check("media-sheet-decision: the Médiathèque sheet draws the decision block",
                       shelved["open"] and shelved["block"], str({k: shelved[k] for k in ("open", "block")}))
-        wanted = expected(shelved["settled"]) if shelved["settled"] else {}
+        wanted = expected(shelved["settled"], shelved["when"]) if shelved["settled"] else {}
         journal.check("the block names a decision the settled read holds", bool(wanted), str(shelved["settled"]))
         for part, words in wanted.items():
             journal.check(f"media-sheet-decision: « {part} » reads « {words} »", shelved["rows"].get(part) == words,
@@ -57,7 +59,10 @@ async def main():
         journal.check("nothing drawn beyond what the decision says",
                       bool(wanted) and set(shelved["rows"]) == set(wanted), str(sorted(shelved["rows"])))
 
+        # THE WORLD WHOSE STAGING SERVES ITS FOLDER: the journey is read by the key its
+        # card serves (K4b-G1), and this folder is settled in the loaded world alone.
         await page.evaluate("""(subject) => { window.__mocks.reset(); window.__mocks.placeAtPlexCheck(subject);
+                                             window.__store.write({scen: 'loaded'}); window.__store.touch();
                                              window.__panel.produce('journey', subject); }""", SUBJECT)
         await page.wait_for_timeout(PANEL_IN + SETTLED)
         journey = await page.evaluate(READ, "sheet")

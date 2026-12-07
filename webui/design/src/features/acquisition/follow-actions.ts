@@ -11,6 +11,7 @@ import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import type { Action } from "../../ui/panel/contract";
 import type { FollowFacts } from "./follow-facts";
+import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
 
 const say = (key: string) => i18next.t(`panels.follow.${key}`);
 
@@ -35,6 +36,12 @@ const BEING_ACQUIRED = "acquiring";
  */
 export function primaryAction(facts: FollowFacts): Action {
   const { follow } = facts;
+  // PLEX FOUND NOTHING: the card's first foot, never a confirmation.
+  if (facts.plexNotFound)
+    return {
+      text: say("plexCorrect"), icone: icons.search, ton: "primary",
+      target: { "plex-correct": follow.title },
+    };
   // WHAT « À TRAITER » ASKS OF THIS CARD comes first, and never an identity
   // pick: a match is confirmed, a step that cannot finish is relaunched.
   if (facts.plexMatch)
@@ -57,7 +64,7 @@ export function primaryAction(facts: FollowFacts): Action {
   if (facts.toResolve)
     return {
       text: say("resolve"), icone: icons.play, ton: "primary",
-      target: { resolution: follow.title },
+      target: { resolution: follow.title, [STAGED_MEDIUM]: carriedMedium(facts.resolveMedium) },
     };
   if (facts.toTake)
     return {
@@ -73,7 +80,7 @@ export function primaryAction(facts: FollowFacts): Action {
   // journey of what runs — a whole season's recovery first (Q14 = A).
   if (facts.isFollowed && follow.status === BEING_ACQUIRED)
     return {
-      text: say("seeJourney"), icone: icons.refresh, ton: "primary",
+      text: say("seeJourney"), icone: icons.list, ton: "primary",
       target: { journey: facts.journey },
     };
   if (facts.isFollowed)
@@ -93,7 +100,7 @@ export function primaryAction(facts: FollowFacts): Action {
   // offering it a sheet would be the broken promise B-313 is about. It leads to
   // the journey, which every acquisition has.
   return {
-    text: say("seeJourney"), icone: icons.refresh, ton: "primary",
+    text: say("seeJourney"), icone: icons.list, ton: "primary",
     target: { journey: follow.title },
   };
 }
@@ -121,15 +128,20 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
         }
       : null,
     // The second answer « À traiter » offers at the card's foot.
-    facts.plexMatch
+    facts.plexNotFound
+      ? { text: say("plexRecheck"), icone: icons.refresh, target: { "journey-requeue": follow.title } }
+      : facts.plexMatch
       ? { text: say("plexCorrect"), icone: icons.search, target: { "plex-correct": follow.title } }
       : null,
-    facts.tunnelError
-      ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "journey-abandon": follow.title } }
+    // A filed medium is abandoned by its journey, a staged one in error by its folder.
+    facts.plexNotFound
+      ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "plex-abandon": follow.title } }
+      : facts.tunnelError
+      ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "journey-abandon": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.errorMedium) } }
       : null,
     // The second foot « Mis de côté » offers.
     facts.setAside
-      ? { text: say("deleteStaged"), icone: icons.trash, ton: "danger", target: { "staging-delete": follow.title } }
+      ? { text: say("deleteStaged"), icone: icons.trash, ton: "danger", target: { "staging-delete": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.setAsideMedium) } }
       : null,
     // « Voir la fiche » is reachable whenever a sheet exists. It is omitted only
     // when it is ALREADY the primary action, which happens for a medium that is
@@ -144,7 +156,7 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // gave the reader two buttons he could not tell apart (B-313).
     (facts.hasSheet || facts.toResolve || facts.toTake || facts.incomplete || facts.isFollowed)
       && primaryAction(facts).target?.journey === undefined
-      ? { text: say("seeJourney"), icone: icons.refresh, target: { journey: facts.journey } }
+      ? { text: say("seeJourney"), icone: icons.list, target: { journey: facts.journey } }
       : null,
     // Chasing a release only means something for a medium still being acquired.
     // Offered on a complete one it is a button that can only disappoint.

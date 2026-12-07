@@ -23,6 +23,7 @@
 //
 // The SDK is imported lazily: it is loaded on the device that turns notifications on, never
 // in the bundle every page pays for.
+import { refusalCode } from "./refusal";
 
 /** The Web app's public configuration — not secrets (Firebase's own statement). */
 export interface FcmWebConfig {
@@ -121,7 +122,7 @@ export const firebaseSdk: MessagingSdk = {
 };
 
 /** The application's OWN worker registration — never a new one. */
-function applicationRegistration(): Promise<ServiceWorkerRegistration> {
+export function applicationRegistration(): Promise<ServiceWorkerRegistration> {
   return navigator.serviceWorker.ready;
 }
 
@@ -142,6 +143,28 @@ const browserDeps = (): PushDeps => ({
 });
 
 /**
+ * Hands the device's token to `submit`. The SDK keeps the token it holds, so it can hand back one
+ * the push service has declared dead; refused `device.token_dead`, the push subscription is dropped
+ * — the SDK mints a new token for a new subscription — and that one is handed over, once. The
+ * subscription and not `deleteToken`: it first asks the service to delete the dead token and, refused,
+ * throws and keeps it.
+ */
+async function handOver(
+  config: FcmWebConfig,
+  registration: ServiceWorkerRegistration,
+  submit: (token: string) => Promise<void>,
+  sdk: MessagingSdk,
+): Promise<void> {
+  try {
+    await submit(await sdk.token(config, registration));
+  } catch (refused) {
+    if (refusalCode(refused) !== "device.token_dead") throw refused;
+    await (await registration.pushManager.getSubscription())?.unsubscribe();
+    await submit(await sdk.token(config, registration));
+  }
+}
+
+/**
  * Asks the permission — MUST be called inside a user gesture (iOS) — and hands the FCM token,
  * obtained through the application's own worker registration, to `submit`.
  */
@@ -153,8 +176,7 @@ export async function registerPush(
   // First, before any await: the gesture's grant does not survive one.
   const asked = deps.requestPermission();
   if ((await asked) !== "granted") return "denied";
-  const token = await deps.sdk.token(config, await deps.registration());
-  await submit(token);
+  await handOver(config, await deps.registration(), submit, deps.sdk);
   return "on";
 }
 
@@ -164,16 +186,20 @@ export async function registerPush(
  * subscription (the SDK's `deleteToken`) and leaves the permission granted, so a device turned off
  * stays off; and iOS may read the permission as `default` after a reload while the subscription is
  * still there (firebase-js-sdk#8269), so the token is re-sent all the same. Never asks.
+ * `default` with a subscription is accepted because a subscription exists only where the permission
+ * was granted once: it is #8269's false `default`, where the `requestPermission()` the SDK's
+ * `getToken` makes answers with no prompt. Under `denied` the SDK is never reached.
  */
 export async function refreshPush(
   config: FcmWebConfig,
   submit: (token: string) => Promise<void>,
   deps: PushDeps = browserDeps(),
 ): Promise<void> {
-  if (pushSupport(deps.environment()).kind !== "available") return;
+  const support = pushSupport(deps.environment());
+  if (support.kind !== "available" || support.permission === "denied") return;
   const registration = await deps.registration();
   if ((await registration.pushManager.getSubscription()) === null) return;
-  await submit(await deps.sdk.token(config, registration));
+  await handOver(config, registration, submit, deps.sdk);
 }
 
 /**

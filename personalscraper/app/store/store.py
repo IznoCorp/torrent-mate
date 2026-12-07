@@ -3,15 +3,16 @@
 One more SQLite file beside ``library`` and ``acquire`` (Q2/Q13: three stores by owner,
 one file per environment by suffix). It holds the application layer's own state: the
 push subscriptions, and the accounts with their roles, Plex links and sessions — a push
-subscription belongs to an account, and goes with it — and the first answers of the v1
-writes sent with an idempotency key. Each aggregate is reached through its
+subscription belongs to an account, and goes with it — the first answers of the v1
+writes sent with an idempotency key, and the suggestions each account rejected. Each aggregate is reached through its
 own repository over the one connection and its lock; :meth:`AppStore.immediate` makes calls
 across them one transaction.
 
 Concurrency model: the same as ``acquire/store.py``. WAL plus ``busy_timeout`` in the
 canonical PRAGMA set; the core ``db_lock`` is taken only briefly around open + migrate
 and released at once. It is a strict leaf, never held across another lock, so the lock
-order is ``pipeline.lock > indexer_lock > acquire.db.lock > app.db.lock``.
+order is ``pipeline.lock > tunnel lock > disk lock > indexer_lock > acquire.db.lock > app.db.lock``
+(the tunnel and disk locks are ``lock.py``'s).
 
 Lazy open: :func:`build_app_store` returns an inert handle (no directory, no connection,
 no lock, no migration); the file opens on the first access to a repository or to
@@ -33,11 +34,13 @@ from personalscraper.app.accounts.notice_repository import NoticeRepository, Pre
 from personalscraper.app.accounts.pin_repository import PlexPinRepository
 from personalscraper.app.accounts.role_repository import RoleRepository
 from personalscraper.app.accounts.session_repository import SessionRepository
+from personalscraper.app.acquisition.rejection_repository import SuggestionRejectionRepository
 from personalscraper.app.idempotency.repository import IdempotencyRepository
 from personalscraper.app.store.errors import AppMigrationError
 from personalscraper.app.store.setting_repository import SettingRepository
 from personalscraper.app.supervisor.lease_repository import LeaseRepository
 from personalscraper.app.supervisor.queue_repository import QueueRepository
+from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.core.sqlite import apply_migrations, db_lock, open_db, safe_rollback
 from personalscraper.logger import get_logger
@@ -77,6 +80,8 @@ class AppStore:
         self._notices: NoticeRepository | None = None
         self._preferences: PreferenceRepository | None = None
         self._idempotency: IdempotencyRepository | None = None
+        self._suggestion_rejections: SuggestionRejectionRepository | None = None
+        self._tunnels: TunnelRepository | None = None
         self._closed = False
         # ``db_lock`` serialises open + migrate across processes only; this one serialises
         # the threads of one process, so concurrent first accesses open a single connection.
@@ -298,6 +303,30 @@ class AppStore:
             self._idempotency = IdempotencyRepository(conn, lock=self._conn_lock)
         return self._idempotency
 
+    @property
+    def suggestion_rejections(self) -> SuggestionRejectionRepository:
+        """The suggestions each account rejected (opens, and migrates, the store on first access).
+
+        Returns:
+            The rejection repository over this store's connection.
+        """
+        conn = self._ensure_open()
+        if self._suggestion_rejections is None:
+            self._suggestion_rejections = SuggestionRejectionRepository(conn, lock=self._conn_lock)
+        return self._suggestion_rejections
+
+    @property
+    def tunnels(self) -> TunnelRepository:
+        """The tunnels and their filed releases (opens, and migrates, the store on first access).
+
+        Returns:
+            The tunnel repository over this store's connection.
+        """
+        conn = self._ensure_open()
+        if self._tunnels is None:
+            self._tunnels = TunnelRepository(conn, lock=self._conn_lock)
+        return self._tunnels
+
     def close(self) -> None:
         """Close the connection if it was opened; idempotent and fail-soft."""
         # Under the open lock: a first access still opening finishes first, and its
@@ -315,6 +344,8 @@ class AppStore:
             self._notices = None
             self._preferences = None
             self._idempotency = None
+            self._suggestion_rejections = None
+            self._tunnels = None
             if self._conn is None:
                 return
             try:

@@ -232,6 +232,142 @@ class Scraper(
             except Exception as exc:  # noqa: BLE001 — advisory: never fails the scrape
                 log.warning("scrape_provenance_run_stamp_failed", directory=stamp_path.name, error=str(exc))
 
+    def scrape_movie_folder(self, movie_dir: Path) -> ScrapeResult:
+        """Scrape one movie folder: the per-medium kernel ``process_movies`` loops over.
+
+        Gates on the registry's eligible movie providers (an empty chain is the
+        "TMDB circuit OPEN" error), forces the provenance-recorded TMDB id when
+        the folder came from a followed grab, scrapes, keeps the provenance
+        ``current_path`` live across the scrape rename, and turns a circuit that
+        opens mid-item or any unexpected error into an ``error`` result.
+
+        Args:
+            movie_dir: The movie folder.
+
+        Returns:
+            The folder's scrape result (never raises).
+        """
+        from personalscraper.api._contracts import CircuitOpenError  # noqa: PLC0415
+        from personalscraper.api.metadata._contracts import MovieDetailsProvider  # noqa: PLC0415
+
+        # Registry-driven eligibility gate (DESIGN §6.2). An empty chain
+        # means no provider can satisfy MovieDetailsProvider right now —
+        # the closest semantic equivalent of "TMDB circuit OPEN" in the
+        # legacy single-provider world. The error string keeps the legacy
+        # wording so downstream observers (logs, tests) keep matching.
+        eligible_providers = self._registry.chain(MovieDetailsProvider)  # type: ignore[type-abstract]
+        if not eligible_providers:
+            log.warning("movies_tmdb_circuit_open", directory=movie_dir.name)
+            return ScrapeResult(
+                media_path=movie_dir,
+                media_type="movie",
+                action="error",
+                error="TMDB circuit breaker OPEN",
+            )
+
+        try:
+            # scrape-follow-id (#30 / ACC-05): if this folder came from a
+            # follow-driven grab, force the recorded TMDB id (deterministic)
+            # instead of free-matching. Fail-soft → free match on any error.
+            forced_tmdb: int | None = None
+            if self._follow_movie_resolver is not None:
+                try:
+                    forced_tmdb = self._follow_movie_resolver(movie_dir)
+                except Exception as exc:  # noqa: BLE001 — never block the scrape
+                    log.warning("scrape_movie_resolver_failed", directory=movie_dir.name, error=str(exc))
+            if forced_tmdb is not None:
+                log.info("scrape_follow_forced_tmdb", directory=movie_dir.name, tmdb_id=forced_tmdb)
+                result = self.scrape_movie_forced(movie_dir, forced_tmdb)
+            else:
+                result = self.scrape_movie(movie_dir)
+            self._track_scrape_rename(movie_dir, result)
+            return result
+        except CircuitOpenError as e:
+            # Circuit opened during this item's processing
+            log.warning("movies_circuit_opened", directory=movie_dir.name, error=str(e))
+            return ScrapeResult(
+                media_path=movie_dir,
+                media_type="movie",
+                action="error",
+                error=str(e),
+            )
+        except Exception as e:
+            log.error("movies_unexpected_error", directory=movie_dir.name, error=str(e), exc_info=True)
+            return ScrapeResult(
+                media_path=movie_dir,
+                media_type="movie",
+                action="error",
+                error=str(e),
+            )
+
+    def scrape_tvshow_folder(self, show_dir: Path) -> ScrapeResult:
+        """Scrape one TV show folder: the per-medium kernel ``process_tvshows`` loops over.
+
+        Gates on the registry's eligible TV providers (an empty chain is the
+        "both circuits OPEN" error), forces the followed series' TVDB id when the
+        folder came from a follow, scrapes, keeps the provenance ``current_path``
+        live across the scrape rename, and turns a circuit that opens mid-item or
+        any unexpected error into an ``error`` result.
+
+        Args:
+            show_dir: The TV show folder.
+
+        Returns:
+            The folder's scrape result (never raises).
+        """
+        from personalscraper.api._contracts import CircuitOpenError  # noqa: PLC0415
+        from personalscraper.api.metadata._contracts import TvDetailsProvider  # noqa: PLC0415
+
+        # Registry-driven eligibility gate (DESIGN §6.2). The TV path
+        # tolerates partial eligibility — only an empty chain means no
+        # provider can satisfy TvDetailsProvider, which is the registry
+        # equivalent of "both circuits open". The legacy wording is
+        # preserved so log scrapers and characterization tests still match.
+        eligible_providers = self._registry.chain(TvDetailsProvider)  # type: ignore[type-abstract]
+        if not eligible_providers:
+            log.warning("tvshows_both_circuits_open", directory=show_dir.name)
+            return ScrapeResult(
+                media_path=show_dir,
+                media_type="tvshow",
+                action="error",
+                error="Both TVDB and TMDB circuit breakers OPEN",
+            )
+
+        try:
+            # scrape-follow-id: if this folder came from a followed series,
+            # force the follow's TVDB id (anti-split) instead of re-matching.
+            # Fail-soft: a resolver error falls back to the free match.
+            forced_tvdb: int | None = None
+            if self._follow_tvdb_resolver is not None:
+                try:
+                    forced_tvdb = self._follow_tvdb_resolver(show_dir)
+                except Exception as exc:  # noqa: BLE001 — never block the scrape
+                    log.warning("scrape_follow_resolver_failed", directory=show_dir.name, error=str(exc))
+            if forced_tvdb is not None:
+                log.info("scrape_follow_forced_tvdb", directory=show_dir.name, tvdb_id=forced_tvdb)
+                result = self.scrape_tvshow_forced(show_dir, "tvdb", forced_tvdb)
+            else:
+                result = self.scrape_tvshow(show_dir)
+            self._track_scrape_rename(show_dir, result)
+            return result
+        except CircuitOpenError as e:
+            # Both providers went down during this item
+            log.warning("tvshows_circuit_opened", directory=show_dir.name, error=str(e))
+            return ScrapeResult(
+                media_path=show_dir,
+                media_type="tvshow",
+                action="error",
+                error=str(e),
+            )
+        except Exception as e:
+            log.error("tvshows_unexpected_error", directory=show_dir.name, error=str(e), exc_info=True)
+            return ScrapeResult(
+                media_path=show_dir,
+                media_type="tvshow",
+                action="error",
+                error=str(e),
+            )
+
     def process_movies(self, movies_dir: Path) -> list[ScrapeResult]:
         """Scrape all movies in a directory using the registry chain.
 
@@ -247,9 +383,6 @@ class Scraper(
         Returns:
             List of ScrapeResult for each processed movie.
         """
-        from personalscraper.api._contracts import CircuitOpenError  # noqa: PLC0415
-        from personalscraper.api.metadata._contracts import MovieDetailsProvider  # noqa: PLC0415
-
         results: list[ScrapeResult] = []
 
         if not movies_dir.exists():
@@ -262,62 +395,7 @@ class Scraper(
         log.info("movies_start", count=len(subdirs), directory=movies_dir.name)
 
         for movie_dir in subdirs:
-            # Registry-driven eligibility gate (DESIGN §6.2). An empty chain
-            # means no provider can satisfy MovieDetailsProvider right now —
-            # the closest semantic equivalent of "TMDB circuit OPEN" in the
-            # legacy single-provider world. The error string keeps the legacy
-            # wording so downstream observers (logs, tests) keep matching.
-            eligible_providers = self._registry.chain(MovieDetailsProvider)  # type: ignore[type-abstract]
-            if not eligible_providers:
-                log.warning("movies_tmdb_circuit_open", directory=movie_dir.name)
-                results.append(
-                    ScrapeResult(
-                        media_path=movie_dir,
-                        media_type="movie",
-                        action="error",
-                        error="TMDB circuit breaker OPEN",
-                    )
-                )
-                continue
-
-            try:
-                # scrape-follow-id (#30 / ACC-05): if this folder came from a
-                # follow-driven grab, force the recorded TMDB id (deterministic)
-                # instead of free-matching. Fail-soft → free match on any error.
-                forced_tmdb: int | None = None
-                if self._follow_movie_resolver is not None:
-                    try:
-                        forced_tmdb = self._follow_movie_resolver(movie_dir)
-                    except Exception as exc:  # noqa: BLE001 — never block the scrape
-                        log.warning("scrape_movie_resolver_failed", directory=movie_dir.name, error=str(exc))
-                if forced_tmdb is not None:
-                    log.info("scrape_follow_forced_tmdb", directory=movie_dir.name, tmdb_id=forced_tmdb)
-                    result = self.scrape_movie_forced(movie_dir, forced_tmdb)
-                else:
-                    result = self.scrape_movie(movie_dir)
-                self._track_scrape_rename(movie_dir, result)
-                results.append(result)
-            except CircuitOpenError as e:
-                # Circuit opened during this item's processing
-                log.warning("movies_circuit_opened", directory=movie_dir.name, error=str(e))
-                results.append(
-                    ScrapeResult(
-                        media_path=movie_dir,
-                        media_type="movie",
-                        action="error",
-                        error=str(e),
-                    )
-                )
-            except Exception as e:
-                log.error("movies_unexpected_error", directory=movie_dir.name, error=str(e), exc_info=True)
-                results.append(
-                    ScrapeResult(
-                        media_path=movie_dir,
-                        media_type="movie",
-                        action="error",
-                        error=str(e),
-                    )
-                )
+            results.append(self.scrape_movie_folder(movie_dir))
 
         # Summary
         scraped = sum(1 for r in results if r.action == "scraped")
@@ -345,9 +423,6 @@ class Scraper(
         Returns:
             List of ScrapeResult for each processed show.
         """
-        from personalscraper.api._contracts import CircuitOpenError  # noqa: PLC0415
-        from personalscraper.api.metadata._contracts import TvDetailsProvider  # noqa: PLC0415
-
         results: list[ScrapeResult] = []
 
         if not tvshows_dir.exists():
@@ -359,62 +434,7 @@ class Scraper(
         log.info("tvshows_start", count=len(subdirs), directory=tvshows_dir.name)
 
         for show_dir in subdirs:
-            # Registry-driven eligibility gate (DESIGN §6.2). The TV path
-            # tolerates partial eligibility — only an empty chain means no
-            # provider can satisfy TvDetailsProvider, which is the registry
-            # equivalent of "both circuits open". The legacy wording is
-            # preserved so log scrapers and characterization tests still match.
-            eligible_providers = self._registry.chain(TvDetailsProvider)  # type: ignore[type-abstract]
-            if not eligible_providers:
-                log.warning("tvshows_both_circuits_open", directory=show_dir.name)
-                results.append(
-                    ScrapeResult(
-                        media_path=show_dir,
-                        media_type="tvshow",
-                        action="error",
-                        error="Both TVDB and TMDB circuit breakers OPEN",
-                    )
-                )
-                continue
-
-            try:
-                # scrape-follow-id: if this folder came from a followed series,
-                # force the follow's TVDB id (anti-split) instead of re-matching.
-                # Fail-soft: a resolver error falls back to the free match.
-                forced_tvdb: int | None = None
-                if self._follow_tvdb_resolver is not None:
-                    try:
-                        forced_tvdb = self._follow_tvdb_resolver(show_dir)
-                    except Exception as exc:  # noqa: BLE001 — never block the scrape
-                        log.warning("scrape_follow_resolver_failed", directory=show_dir.name, error=str(exc))
-                if forced_tvdb is not None:
-                    log.info("scrape_follow_forced_tvdb", directory=show_dir.name, tvdb_id=forced_tvdb)
-                    result = self.scrape_tvshow_forced(show_dir, "tvdb", forced_tvdb)
-                else:
-                    result = self.scrape_tvshow(show_dir)
-                self._track_scrape_rename(show_dir, result)
-                results.append(result)
-            except CircuitOpenError as e:
-                # Both providers went down during this item
-                log.warning("tvshows_circuit_opened", directory=show_dir.name, error=str(e))
-                results.append(
-                    ScrapeResult(
-                        media_path=show_dir,
-                        media_type="tvshow",
-                        action="error",
-                        error=str(e),
-                    )
-                )
-            except Exception as e:
-                log.error("tvshows_unexpected_error", directory=show_dir.name, error=str(e), exc_info=True)
-                results.append(
-                    ScrapeResult(
-                        media_path=show_dir,
-                        media_type="tvshow",
-                        action="error",
-                        error=str(e),
-                    )
-                )
+            results.append(self.scrape_tvshow_folder(show_dir))
 
         scraped = sum(1 for r in results if r.action == "scraped")
         skipped = sum(1 for r in results if r.action.startswith("skipped"))

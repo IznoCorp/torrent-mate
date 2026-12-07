@@ -43,7 +43,8 @@ log = get_logger("app.supervisor.service")
 #: whose request is already settled (nothing runs for it).
 PipelineAnswer = Literal["queued", "running", "idle"]
 
-_ANSWERS: Final[dict[RequestState, PipelineAnswer]] = {
+#: How an ask is answered, by the state of the request it joins (the pipeline's and the tunnels' services).
+ANSWERS: Final[dict[RequestState, PipelineAnswer]] = {
     RequestState.QUEUED: "queued",
     RequestState.RUNNING: "running",
     RequestState.SETTLED: "idle",
@@ -313,7 +314,7 @@ class RunService:
                 if joinable is not None and not asked.joins(joinable):
                     joinable = None
             if joinable is not None:
-                answer = RunAsked(uid=joinable.uid, state=_ANSWERS[joinable.state], joined=True)
+                answer = RunAsked(uid=joinable.uid, state=ANSWERS[joinable.state], joined=True)
             else:
                 runs.insert(asked)
                 answer = RunAsked(uid=asked.uid, state="queued", joined=False)

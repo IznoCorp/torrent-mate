@@ -137,6 +137,43 @@ class TestProvenanceCrud:
         row = store.provenance.by_path("/001-MOVIES/Rel")
         assert row is not None and row.info_hash == "mp"
 
+    def test_close_path_takes_the_open_rows_under_a_folder_out_of_every_folder(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """A removed folder's open rows keep their journey, in no folder; a sibling's and a landed one's stay."""
+        paths = {
+            "root": "/002-TVSHOWS/Show",
+            "nested": "/002-TVSHOWS/Show/Rel.S01E01",
+            "sibling": "/002-TVSHOWS/Show 2",
+            "landed": "/002-TVSHOWS/Show",
+        }
+        for name, path in paths.items():
+            if name == "landed":
+                continue
+            store.provenance.upsert_grab(
+                name, followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="episode", grabbed_at=1
+            )
+            store.provenance.set_ingest(name, ingest_path=path, ingested_at=2)
+        store.provenance.upsert_grab(
+            "landed", followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="episode", grabbed_at=1
+        )
+        store.provenance.set_ingest("landed", ingest_path=paths["landed"], ingested_at=2)
+        store.provenance.set_dispatch("landed", dispatch_path="/Volumes/Disk/series/Show", dispatched_at=3)
+
+        store.provenance.close_path("/002-TVSHOWS/Show")
+
+        rows = {name: store.provenance.by_hash(name) for name in paths}
+        assert {name: row and row.current_path for name, row in rows.items()} == {
+            "root": None,
+            "nested": None,
+            "sibling": paths["sibling"],
+            "landed": paths["landed"],
+        }
+        closed = rows["nested"]
+        assert closed is not None
+        assert (closed.status, closed.grabbed_at, closed.ingest_path) == ("ingested", 1, paths["nested"])
+        assert store.provenance.hashes_under("/002-TVSHOWS/Show") == []
+
     def test_record_dispatch_by_path(self, store: ConcreteAcquireStore) -> None:
         """record_dispatch_by_path (path-keyed, for dispatch) records the destination."""
         store.provenance.upsert_grab("dp", followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="movie", grabbed_at=1)
@@ -332,7 +369,7 @@ class TestMigration012RunLinkage:
         conn = store._ensure_open()  # test reaches the migrated schema
         cols = {r[1] for r in conn.execute("PRAGMA table_info('staging_provenance')")}
         assert {"grab_run_uid", "ingest_run_uid", "scrape_run_uid", "dispatch_run_uid"} <= cols
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 28  # latest chain: 028 suggestions
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 30  # latest chain: 030 gone mark
 
 
 class TestRunLinkage:

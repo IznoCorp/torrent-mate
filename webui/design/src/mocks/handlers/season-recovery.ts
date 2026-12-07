@@ -7,13 +7,15 @@
 // (demand SR1): the season's card, and `absorbedBy` on every card it covers. A
 // FOLLOWED series' ask used to queue no card at all — the one-off's guard was
 // the only path that queued one (DESIGN maquette-season-recovery § 0.1 item 1).
-import SEASONS from "../seeds/seasons.json";
-import { mockState } from "../state";
-import { acquisitionKey } from "../../lib/arrival-slots";
-import { forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, type Position } from "./ladder";
+import SEASONS from "../seeds/seasons.json" with { type: "json" };
+import { mockState } from "../state.ts";
+import { acquisitionKey } from "../../lib/arrival-slots.ts";
+import { forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, type Position } from "./ladder.ts";
 import type { components } from "../../contract/types";
+import type { HeldCard } from "../held-card";
 
-type QueueCard = components["schemas"]["QueueCard"];
+/** A card as the layer holds it, before the wire (K4b-G1, G2). */
+type QueueCard = HeldCard;
 
 // The lists an acquisition card lives in, one pair per world, and where an
 // episode it covers can wait: in flight, or takeable.
@@ -294,6 +296,17 @@ export function poseSeasonShelved(title: string, season: number): void {
 export function poseReleaseTried(title: string, name: string): void {
   const state = mockState();
   state.triedReleases[title] = [...(state.triedReleases[title] ?? []), name];
+}
+
+/**
+ * Marks a show's episode list as not known — a one-off season of it is then
+ * refused, as a server refuses it — until the layer is next reset.
+ *
+ * @param title The medium.
+ */
+export function poseUncatalogued(title: string): void {
+  const state = mockState();
+  state.uncataloguedShows = [...state.uncataloguedShows, title];
 }
 
 /** The rung a season's card is searched on, while no release is found yet. */

@@ -663,12 +663,119 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-unseeded": "invented, K5: the FCM registration token `lib/push-registration.ts` obtains through the application's own worker once the permission is granted (fcm-api.md, fcm-push DESIGN § 3.6). Posted from Profil's « Activer sur cet appareil », and again at each start while the device is subscribed (Firebase's monthly refresh). One account, several devices: the same token posted twice is one device. Asks no right: the account's own settings, a session act like signing out (the operator, 2026-10-03). The read-only instance still refuses it, by its own server (`require_not_staging`), not by a right.",
+        "x-unseeded": "invented, K5: the FCM registration token `lib/push-registration.ts` obtains through the application's own worker once the permission is granted (fcm-api.md, fcm-push DESIGN § 3.6). Posted from Profil's « Activer sur cet appareil », and again at each start while the device is subscribed (Firebase's monthly refresh). One account, several devices: the same token posted twice is one device. A token the push service declared dead (`token_dead`) is refused 409 `device.token_dead`: the device obtains a new one and posts that. Asks no right: the account's own settings, a session act like signing out (the operator, 2026-10-03). The read-only instance still refuses it, by its own server (`require_not_staging`), not by a right.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ]
+      }
+    },
+    "/notifications/devices/{token}": {
+      "delete": {
+        "operationId": "unregisterPushDevice",
+        "x-rights": null,
+        "summary": "Remove one device's push token from the signed-in account (K5-G5)",
+        "tags": [
+          "notifications"
+        ],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the FCM registration token to forget, as `registerPushDevice` posted it"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the token is no longer held for the account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented, K5-G5 (fcm-push DESIGN § 2.2 « remove one »): Profil's « Désactiver sur cet appareil » forgets the token on the device and asks the server to forget it too, so no push is sent to a device that turned notifications off. 404 `device.unknown` when the account holds no such token; one account's token is never removed by another. The server also revokes a token on its own when the push service answers `token_dead`, with no operation. Asks no right: the account's own settings, a session act like signing out (the operator, 2026-10-03). The read-only instance still refuses it, by its own server (`require_not_staging`), not by a right."
+      }
+    },
+    "/notifications/web-config": {
+      "get": {
+        "operationId": "readPushConfiguration",
+        "x-rights": null,
+        "summary": "The public Web push configuration the device needs to obtain its token (K5-G8)",
+        "tags": [
+          "notifications"
+        ],
+        "responses": {
+          "200": {
+            "description": "the configuration, or none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushConfiguration"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented, K5-G8: the Web app's `firebaseConfig` and the VAPID public key, held by the deployment's overlay (`push.fcm.web`), served to a signed-in account so the device calls `getToken` with them rather than with a copy baked into the bundle. They are public by Firebase's own statement; no secret key is ever in this answer. `web` is null while the overlay holds none: the device says notifications are unavailable, never a stand-in token. Asks no right: any signed-in account reads it."
       }
     },
     "/notices": {
@@ -2033,20 +2140,25 @@
           "acquisition"
         ],
         "responses": {
-          "200": {
-            "description": "what the search found",
+          "202": {
+            "description": "the search is queued, like a grab; what it finds is read afterwards from the follow and `readReleases`",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "found": {
-                      "type": "integer",
-                      "description": "how many conforming releases were found"
+                    "queued": {
+                      "type": "boolean",
+                      "description": "the search waits in the engine's queue (« en file ») — never « occupé » (NE-DOIT-PAS-3)"
+                    },
+                    "runUid": {
+                      "type": "string",
+                      "description": "the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it"
                     }
                   },
                   "required": [
-                    "found"
+                    "queued",
+                    "runUid"
                   ]
                 }
               }
@@ -2096,7 +2208,8 @@
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
-        "x-unseeded": "how many conforming releases were found. The engine has no fixture for a search RESULT COUNT; the figure is derived from the seeded releases."
+        "x-unseeded": "an acknowledgement naming the queued request. No fixture holds one: the layer holds no runner, so it names a run of its own, which `readAcquisitionStatus` reads running then settled, and counts one more search on the follow, which its sheet and the picker read.",
+        "description": "Queued like the grab (operator ruling O-6 B, 2026-11-27): the answer says « en file » at once, and the result arrives on the follow and in the release picker once the search has run."
       }
     },
     "/acquisition/follows/{followedId}/seasons/{season}/grab": {
@@ -2135,7 +2248,7 @@
                         "string",
                         "null"
                       ],
-                      "description": "the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Always the request's uid, never null."
+                      "description": "the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Null when the ask queued no request: a season already being recovered that the ask did not turn on, or a request the supervisor refused."
                     },
                     "reused": {
                       "type": "boolean",
@@ -2177,7 +2290,7 @@
                         "string",
                         "null"
                       ],
-                      "description": "the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Always the request's uid, never null."
+                      "description": "the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Null when the ask queued no request: a season already being recovered that the ask did not turn on, or a request the supervisor refused."
                     },
                     "reused": {
                       "type": "boolean",
@@ -2208,7 +2321,14 @@
             "$ref": "#/components/responses/Problem"
           },
           "409": {
-            "$ref": "#/components/responses/Problem"
+            "description": "refused: `acquisition.season_unknown` on a one-off request of a show whose episode list is not known yet — neither the library's aired catalogue nor an aired cache lists it, so nothing is asked for and `absorbedCount` is never answered 0, an open season included; or `follow.ambiguous`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/Problem"
@@ -2299,7 +2419,14 @@
             }
           },
           "409": {
-            "$ref": "#/components/responses/Problem"
+            "description": "refused: `acquisition.release_unavailable` when the release picked sits on an item that is not waiting to be taken (still pending or searching, already grabbed, done or abandoned), whose pick would be dropped — nothing is queued; or `follow.ambiguous`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/Problem"
@@ -2399,6 +2526,29 @@
               "type": "string"
             },
             "description": "restrict to films or to shows"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "description": "how many results the page carries, at most"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            },
+            "description": "how many of the best-ranked results to skip; one past the last answers an empty page under the same `total`"
           }
         ],
         "x-seeded-from": [
@@ -2484,14 +2634,11 @@
         ],
         "responses": {
           "200": {
-            "description": "the deck",
+            "description": "one page of the deck",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Suggestion"
-                  }
+                  "$ref": "#/components/schemas/SuggestionPage"
                 }
               }
             }
@@ -2517,18 +2664,167 @@
         },
         "parameters": [
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "continue a deck already started"
+            "description": "continue a deck already started: the `nextCursor` of the page before, sent back as it came — opaque, issued by the server, never composed or read by the client. Absent, the first page. A cursor of a deck since replaced starts the new deck at its head; one the server never issued is refused 400 `request.invalid`"
           }
         ],
         "x-seeded-from": [
           "SUGGESTIONS"
-        ]
+        ],
+        "description": "The deck, minus what the library owns, what is followed, and what the SIGNED-IN ACCOUNT rejected (`rejectSuggestion`): another account's rejection hides nothing from it."
+      }
+    },
+    "/acquisition/suggestions/{suggestionId}/rejection": {
+      "post": {
+        "operationId": "rejectSuggestion",
+        "x-rights": "acquisition.request",
+        "summary": "Reject a suggestion, for the signed-in account alone",
+        "description": "« Rejeter ». The card leaves the signed-in account's deck and no other account's, and stays out of it across refreshes of the deck. Rejecting what the account already rejected answers 200 and changes nothing.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the account's deck no longer holds it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`suggestion.not_found`: no card of the deck bears that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "suggestionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(movie|show):[^:]+:.+$"
+            },
+            "description": "the card's handle, its `Suggestion.id` as it came"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "x-unseeded": "an acknowledgement."
+      },
+      "delete": {
+        "operationId": "undoSuggestionRejection",
+        "x-rights": "acquisition.request",
+        "summary": "Undo a rejection",
+        "description": "« Annuler ». The signed-in account's rejection is removed, and the card is back in its deck while the deck holds it. It reads the account's own rejections, never the deck: a card the deck has since dropped is undone too.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the account no longer rejects it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`suggestion.not_found`: the account holds no rejection of that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "suggestionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(movie|show):[^:]+:.+$"
+            },
+            "description": "the card's handle, its `Suggestion.id` as it came"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "x-unseeded": "an acknowledgement."
       }
     },
     "/acquisition/status": {
@@ -2557,11 +2853,25 @@
                         "null"
                       ],
                       "description": "when the next search runs"
+                    },
+                    "runState": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "queued",
+                        "running",
+                        "settled",
+                        null
+                      ],
+                      "description": "where the acquisition run named by `runUid` stands, so a page that asked a search reads its result once it is `settled` (O-6 B); null with no `runUid`, or when no acquisition request answers to it"
                     }
                   },
                   "required": [
                     "cadence",
-                    "nextSearch"
+                    "nextSearch",
+                    "runState"
                   ]
                 }
               }
@@ -2588,6 +2898,17 @@
         },
         "x-seeded-from": [
           "CADENCE_CRON"
+        ],
+        "parameters": [
+          {
+            "name": "runUid",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "an acquisition run to follow, by the `runUid` its ask answered with"
+          }
         ]
       }
     },
@@ -2707,13 +3028,13 @@
                 "loaded"
               ]
             },
-            "description": "which body of data to answer with. `real` is the operator's system as it stands — calm, and what makes a REST state judgeable at all; `loaded` is a dense one, for judging density and scrolling. The prototype has always carried both, and an interface that could only ever be busy would never show its rest states."
+            "description": "THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds. In the maquette it picks the body of data to answer with: `real` is the operator's system as it stands — calm, and what makes a REST state judgeable at all; `loaded` is a dense one, for judging density and scrolling."
           }
         ],
         "description": "A stuck arrival whose reason is a step that cannot finish carries `failedStep` — seeded on Top Chef Le Concours Parallèle's real row, a DERIVATION of its reason (no episode data: the files cannot be named), and dropped whenever a pending decision names the folder. A settled arrival whose Plex match waits for his confirmation carries `plexMatch` — seeded on Star Trek: Strange New Worlds (2022)'s real settled row, a DERIVATION naming the identity the pipeline holds (a confirmation to give, not an invented wrong match)."
       }
     },
-    "/acquisition/journeys/{infoHash}": {
+    "/acquisition/journeys/{journeyId}": {
       "get": {
         "operationId": "readJourney",
         "x-rights": null,
@@ -2756,13 +3077,13 @@
         },
         "parameters": [
           {
-            "name": "infoHash",
+            "name": "journeyId",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string"
             },
-            "description": "the torrent"
+            "description": "the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey"
           }
         ],
         "x-seeded-from": [
@@ -2770,7 +3091,7 @@
         ]
       }
     },
-    "/acquisition/journeys/{infoHash}/requeue": {
+    "/acquisition/journeys/{journeyId}/requeue": {
       "post": {
         "operationId": "requeueJourney",
         "x-rights": [
@@ -2833,13 +3154,13 @@
         },
         "parameters": [
           {
-            "name": "infoHash",
+            "name": "journeyId",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string"
             },
-            "description": "the journey. The interface knows it by the medium's TITLE"
+            "description": "the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey"
           },
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -2848,7 +3169,7 @@
         "x-unseeded": "an acknowledgement. §20: a blocked tunnel « reprend là où il s'est arrêté, par l'opérateur ». No fixture covers it: the journey's own fixture holds STAGES and no record of a verb ever having been asked for, because until this lot no verb existed to ask."
       }
     },
-    "/acquisition/journeys/{infoHash}/rescrape": {
+    "/acquisition/journeys/{journeyId}/rescrape": {
       "post": {
         "operationId": "rescrapeJourney",
         "x-rights": [
@@ -2911,13 +3232,13 @@
         },
         "parameters": [
           {
-            "name": "infoHash",
+            "name": "journeyId",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string"
             },
-            "description": "the journey. The interface knows it by the medium's TITLE"
+            "description": "the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey"
           },
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -3090,7 +3411,7 @@
                 "loaded"
               ]
             },
-            "description": "which body of data to answer with. `real` is the operator's system as it stands — calm, and what makes a REST state judgeable at all; `loaded` is a dense one, for judging density and scrolling. The prototype has always carried both, and an interface that could only ever be busy would never show its rest states."
+            "description": "THE MAQUETTE'S DATA DIAL, not a parameter of the operation: v1 ignores it and answers the one body of data it holds. In the maquette it picks the body of data to answer with: `real` is the operator's system as it stands — calm, and what makes a REST state judgeable at all; `loaded` is a dense one, for judging density and scrolling."
           }
         ]
       }
@@ -3150,6 +3471,16 @@
           },
           "403": {
             "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`media.not_found`: no folder the staging holds has that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "409": {
             "$ref": "#/components/responses/Problem"
@@ -3220,6 +3551,16 @@
           "403": {
             "$ref": "#/components/responses/Problem"
           },
+          "404": {
+            "description": "`media.not_found`: no folder the staging holds has that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "$ref": "#/components/responses/Problem"
           },
@@ -3265,6 +3606,16 @@
           },
           "403": {
             "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`media.not_found`: no folder the staging holds has that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "409": {
             "$ref": "#/components/responses/Problem"
@@ -3362,6 +3713,16 @@
           },
           "403": {
             "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`media.not_found`: no folder the staging holds has that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "409": {
             "$ref": "#/components/responses/Problem"
@@ -3500,7 +3861,8 @@
       "post": {
         "operationId": "pausePipeline",
         "x-rights": "pipeline.control",
-        "summary": "Pause the run",
+        "summary": "Pause the pipeline: no tunnel admitted, the running ones stop at their next rung",
+        "description": "Under tunnels (K4b, O-6 A) the pause is the supervisor's sentinel: no new tunnel is admitted, and every running tunnel stops at its next rung boundary — never mid-step — until `resumePipeline`.",
         "tags": [
           "pipeline"
         ],
@@ -3554,7 +3916,7 @@
       "post": {
         "operationId": "resumePipeline",
         "x-rights": "pipeline.control",
-        "summary": "Resume the run",
+        "summary": "Resume the pipeline: tunnels admitted again, the paused ones continue",
         "tags": [
           "pipeline"
         ],
@@ -3608,7 +3970,8 @@
       "post": {
         "operationId": "killPipeline",
         "x-rights": "pipeline.control",
-        "summary": "Stop the run",
+        "summary": "Stop every running tunnel and pipeline worker",
+        "description": "Under tunnels (K4b, O-6 A) the pipeline is N tunnels, not one run: every running tunnel and every pipeline-lane worker is stopped; each tunnel stopped stands `step_error` on the rung it was on, resumable by `requeueJourney`. A tunnel queued, not yet admitted, is left queued.",
         "tags": [
           "pipeline"
         ],
@@ -3886,12 +4249,16 @@
                   },
                   "providerId": {
                     "type": "integer"
+                  },
+                  "via": {
+                    "$ref": "#/components/schemas/DecisionRoute"
                   }
                 },
                 "required": [
                   "provider",
                   "providerId"
-                ]
+                ],
+                "description": "the candidate chosen, and how it was reached: `via` `search_override` for one `searchForDecision` found, `pick` for one the decision offered; absent, `pick` (row 141). The settled decision's `choice.via` says it."
               }
             }
           }
@@ -5182,7 +5549,7 @@
         "operationId": "reclassifyStagedMedia",
         "x-rights": "pipeline.control",
         "summary": "File a folder that is not a medium where the sort files its kind",
-        "description": "« Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. Undone by the DELETE on the same address.",
+        "description": "« Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. Undone by the DELETE addressed by the `mediaId` it answers, the medium's id where it was filed.",
         "tags": [
           "staging"
         ],
@@ -5233,10 +5600,15 @@
                     "destination": {
                       "type": "string",
                       "description": "where it was filed"
+                    },
+                    "mediaId": {
+                      "type": "string",
+                      "description": "the medium's id where it was filed: the address its restore takes (row 106), opaque, never composed by the client"
                     }
                   },
                   "required": [
                     "destination",
+                    "mediaId",
                     "ok"
                   ]
                 }
@@ -5251,6 +5623,16 @@
           },
           "403": {
             "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`media.not_found`: no folder the staging holds has that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "409": {
             "$ref": "#/components/responses/Problem"
@@ -5314,6 +5696,16 @@
           "403": {
             "$ref": "#/components/responses/Problem"
           },
+          "404": {
+            "description": "`media.not_found`: no folder the staging holds has that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "409": {
             "$ref": "#/components/responses/Problem"
           },
@@ -5376,7 +5768,7 @@
         ]
       }
     },
-    "/acquisition/journeys/{infoHash}/plex-match": {
+    "/acquisition/journeys/{journeyId}/plex-match": {
       "post": {
         "operationId": "resolvePlexMatch",
         "x-rights": "pipeline.control",
@@ -5384,16 +5776,16 @@
         "tags": [
           "acquisition"
         ],
-        "description": "Demand E (OPEN 9, ruled B), the Plex match's correction verb: only a match that DISAGREES with the identity held waits in « À traiter ». « Confirmer » says the match is the medium: the card leaves « À traiter » and « vérifié dans Plex » is done. « Corriger » sends the correction carrying the identity HELD — no candidates screen — and the card stays in « À traiter », its last rung not done, until Plex's corrected match is checked. IN THE MAQUETTE THE DISAGREEMENT IS POSED, NOT READ (RULINGS 24): the backend compares Plex's real match with the identity held.",
+        "description": "Demand E (OPEN 9, ruled B), the Plex match's correction verb: only a match that DISAGREES with the identity held waits in « À traiter ». « Confirmer » says the match is the medium: the card leaves « À traiter » and « vérifié dans Plex » is done. « Corriger » sends the correction carrying the identity HELD — no candidates screen — and the card stays in « À traiter », its last rung not done, until Plex's corrected match is checked. Another identity than the one held is refused: its check could never pass. A correction Plex cannot take is refused 409, the match left to answer, with one code per cause: `plex_correction.no_match` (no item to correct), `plex_correction.plex_unreachable`, `plex_correction.identity_not_held`, `plex_correction.ambiguous` (several candidates for the identity held), `plex_correction.no_candidate` or `plex_correction.match_refused`. When Plex shows no item for the folder after the wait, the match is served with `found` false: there is nothing to confirm, and a confirmation is refused 409 `journey.nothing_to_confirm` (no correction's code: it is no correction); « Corriger » looks the item up again, and `requeueJourney` checks it again. IN THE MAQUETTE THE DISAGREEMENT IS POSED, NOT READ (RULINGS 24): the backend compares Plex's real match with the identity held.",
         "parameters": [
           {
-            "name": "infoHash",
+            "name": "journeyId",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string"
             },
-            "description": "the medium"
+            "description": "the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey"
           },
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -5416,7 +5808,7 @@
                   },
                   "identity": {
                     "$ref": "#/components/schemas/PlexMatch",
-                    "description": "the identity picked on the candidates screen — carried by a correction, and required by it"
+                    "description": "the identity HELD — carried by a correction, and required by it; another identity is refused. A correction is tried by its `ids` — `tvdb`, then `tmdb`, then `imdb` — and needs at least one its provider can hold (a positive integer at TVDB and TMDB, `tt` and digits at IMDb); one that does not is passed over. With none, the correction is refused 400 `request.invalid` naming `identity`"
                   }
                 },
                 "required": [
@@ -5475,24 +5867,91 @@
         "x-unseeded": "an acknowledgement naming the outcome the request asked for."
       }
     },
-    "/acquisition/journeys/{infoHash}/closure/seen": {
+    "/acquisition/journeys/{journeyId}/abandon": {
       "post": {
-        "operationId": "dismissClosure",
-        "x-rights": null,
-        "summary": "Mark one closed tunnel seen, for the caller — the seen mark stored per account (BK5); the engine closes the tunnel itself, its medium vanished (BK3) or a later choice in place (BK4)",
-        "description": "« Marquer comme vu » in a closure card's panel (Q8, Q9; maquette-blocked § 1.5, § 1.6, DECIDED 2): the account has read why the tunnel closed — its medium vanished, or a later-chosen release is in place. The queue stops answering `closure` on that acquisition for THAT account, everywhere and for good: a reload does not bring it back. Idempotent: a closure already seen answers the same. A DEMAND (BK5): the engine stores the seen mark per account; it closes the tunnel itself (BK3, BK4).",
+        "operationId": "abandonJourney",
+        "x-rights": "pipeline.control",
+        "summary": "Abandon one journey whose medium is filed: its tunnel ends, nothing on disk moves",
+        "description": "« Abandonner » on a card Plex shows no item for (the operator, 2026-11-30; DOIT-7): « Corriger » is refused while Plex shows nothing and `requeueJourney` blocks again when nothing changed. The journey's tunnel ends, an ask still queued for it given up, and its card leaves « À traiter ». NOTHING ON DISK MOVES: the medium stays filed where it is, nothing is quarantined nor deleted, no other release is asked for and the follow is left as it is. Asked only of a journey whose medium is filed: one that runs, has ended or has not filed its medium is refused 409 — a medium still in the staging is abandoned by `discardStagedMedia`, which quarantines its folder. The interface asks it after a confirmation that names the medium.",
         "tags": [
           "acquisition"
         ],
         "parameters": [
           {
-            "name": "infoHash",
+            "name": "journeyId",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string"
             },
-            "description": "the closed acquisition. The interface knows it by its key — the title, then the season or the episode it is of"
+            "description": "the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the journey is closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "an acknowledgement."
+      }
+    },
+    "/acquisition/journeys/{journeyId}/closure/seen": {
+      "post": {
+        "operationId": "dismissClosure",
+        "x-rights": null,
+        "summary": "Mark one closed tunnel seen, for the caller — the seen mark stored per account (BK5); the engine closes the tunnel itself, its medium vanished (BK3) or a later choice in place (BK4)",
+        "description": "« Marquer comme vu » in a closure card's panel (Q8, Q9; maquette-blocked § 1.5, § 1.6, DECIDED 2): the account has read why the tunnel closed — its medium vanished, or a later-chosen release is in place. The queue stops answering `closure` on that acquisition for THAT account, everywhere and for good: a reload does not bring it back. Idempotent: a closure already seen answers the same. A session write (K4b-G11): any signed-in account marks its own seen, no right asked; the read-only instance refuses it by its own server. A DEMAND (BK5): the engine stores the seen mark per account; it closes the tunnel itself (BK3, BK4).",
+        "tags": [
+          "acquisition"
+        ],
+        "parameters": [
+          {
+            "name": "journeyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey"
           },
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -5632,7 +6091,7 @@
         "operationId": "removeDownload",
         "x-rights": "trackers.control",
         "summary": "Remove one entry from the download client, its files deleted or kept",
-        "description": "« Retirer de qBittorrent » (organisation ruling 18; round 10 Q3 = B): the operator's own gesture on a torrent's entry, replacing any release of an obligation. `deleteFiles` is checked by default in the confirmation. A running obligation the entry owed is CLOSED — its `releasedAt` set, never left reading in breach (round 10 M4).",
+        "description": "« Retirer de qBittorrent » (organisation ruling 18; round 10 Q3 = B): the operator's own gesture on a torrent's entry, replacing any release of an obligation. `deleteFiles` is checked by default in the confirmation. A running obligation the entry owed is CLOSED — its `releasedAt` set, never left reading in breach (round 10 M4). The answer says what the gesture did beyond « removed » (K5-G2): which trackers held a running obligation it closed, and which entries left with their files kept and why — files under a configured library disk are never deleted (O-14).",
         "tags": [
           "trackers"
         ],
@@ -5659,7 +6118,7 @@
                 "properties": {
                   "deleteFiles": {
                     "type": "boolean",
-                    "description": "whether the entry's files leave the disk with it"
+                    "description": "whether the entry's files leave the disk with it — except files under a configured library disk, which stay and are named by `filesKept`"
                   }
                 },
                 "required": [
@@ -5682,10 +6141,39 @@
                       "items": {
                         "type": "string"
                       },
-                      "description": "the hashes of the entries that left the client"
+                      "description": "the hashes of the entries that left the client — the asked entry and every sibling sharing its files. A client that fails once a sibling has left ends the removal there: the siblings that left are named, the asked entry absent from the list"
+                    },
+                    "releasedOn": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "the trackers that held a running obligation (neither met nor broken) the removal closed, each once, in the order of `removed`; empty when none was owed (K5-G2)"
+                    },
+                    "filesKept": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "the hashes, among `removed`, whose files stayed on the disk although `deleteFiles` asked for them to go — files under a configured library disk are never deleted (O-14). Empty when `deleteFiles` is false or nothing was protected (K5-G2)"
+                    },
+                    "filesKeptBecause": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "library",
+                          "shared",
+                          "outsideSandbox"
+                        ]
+                      },
+                      "description": "every reason the files in `filesKept` stayed, each once: `library`, they sit under a configured library disk (O-14 A, « Fichiers conservés : ils sont dans la bibliothèque »); `shared`, an entry that stays in the client, of this instance or another, holds some of them; `outsideSandbox`, a sandbox instance found them outside its own marked roots. Empty exactly when `filesKept` is"
                     }
                   },
                   "required": [
+                    "filesKept",
+                    "filesKeptBecause",
+                    "releasedOn",
                     "removed"
                   ]
                 }
@@ -5714,14 +6202,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-unseeded": "an acknowledgement naming the entries that left the client. Derived from the request."
+        "x-unseeded": "an acknowledgement naming the entries that left the client, the trackers whose obligation it closed and the entries whose files it kept. Derived from the request."
       }
     },
     "/trackers": {
       "get": {
         "operationId": "readTrackers",
         "x-rights": "trackers.view",
-        "summary": "Every configured tracker, its ratio, volumes, trend, alert threshold and health",
+        "summary": "Every configured tracker, its figures (or UNKNOWN), trend, alert threshold and health",
         "tags": [
           "trackers"
         ],
@@ -6142,6 +6630,70 @@
         "x-unseeded": "the settled decision moved back to the pending list, with the candidates the seeds offer for its title."
       }
     },
+    "/decisions/{decisionId}/unresolve": {
+      "post": {
+        "operationId": "unresolveDecision",
+        "x-rights": "pipeline.control",
+        "summary": "Undo a resolve: the decision waits again, with the candidates it offered",
+        "description": "« Annuler » on a candidate just picked — the resolve's inverse, « remettre en attente » (DOIT-7, arch § 9, B-393): the settled decision goes back among the pending ones with the candidates it offered, its tunnel back to `identity_pending`. Possible until the resumed tunnel starts its scrape (O-14, the recommended window while the operator's ruling is open); after it, the decision is corrected by `reopenDecision` (« Corriger »). A decision no resolve settled, or one past the window, is refused 409.",
+        "tags": [
+          "decisions"
+        ],
+        "parameters": [
+          {
+            "name": "decisionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the settled decision, as `SettledDecision.id` names it"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the decision waits again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "an acknowledgement: the settled decision moved back to the pending list, its candidates whole."
+      }
+    },
     "/auth/plex": {
       "post": {
         "operationId": "signInWithPlex",
@@ -6306,6 +6858,16 @@
           },
           "403": {
             "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "refused: `account.unknown` when `to` is no account of the roster, `acquisition.not_found` when no acquisition of the `kind` asked answers to the `acquisition` key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "409": {
             "$ref": "#/components/responses/Problem"
@@ -7609,66 +8171,48 @@
   },
   "components": {
     "schemas": {
-      "Chip": {
-        "type": "object",
-        "properties": {
-          "tone": {
-            "type": "string",
-            "description": "INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n."
-          },
-          "text": {
-            "type": "string",
-            "description": "INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n."
-          }
-        },
-        "required": [
-          "text",
-          "tone"
-        ]
-      },
-      "PipelineStrip": {
-        "type": "array",
-        "description": "The five pipeline positions a card has reached: 0 not yet, 1 done, or a string naming the state it is stopped in.",
-        "items": {
-          "oneOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "string"
-            }
-          ]
-        },
-        "minItems": 5,
-        "maxItems": 5
-      },
       "QueueCard": {
         "type": "object",
         "properties": {
+          "journeyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the JOURNEY this card stands for — the tunnel's opaque id (O-1 A), the key `readJourney`, `requeueJourney`, `rescrapeJourney`, `resolvePlexMatch`, `abandonJourney` and `dismissClosure` are addressed by. An acquisition's journey is its current tunnel; null while no tunnel carries it yet (searching, no release, downloading), and then its card's own `ladder` is its journey. Opaque: the interface reads it off the card and never composes it (K4b-G1)"
+          },
+          "acquisitionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the ACQUISITION this card stands for — the engine's wanted row, as an opaque id, served from the request on, before any tunnel carries it (searching, no release, downloading). What `absorbedBy` names a cover by. Null for an arrival no acquisition asked for (a direct add). Opaque: the interface reads it off the card and never composes it (K4b-G4)"
+          },
+          "mediaId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the STAGED MEDIUM this card stands for — the staging's id of its folder, the key `continueStagedMedia`, `discardStagedMedia`, `deleteStagedMedia`, `readStagedMediaCopies`, `reclassifyStagedMedia` and `enqueueForResolution` are addressed by. Null where no staging folder backs the card. Opaque: the interface reads it off the card and never composes it (row 106)"
+          },
           "title": {
             "type": "string"
           },
           "secondaryLine": {
             "type": "string",
-            "description": "CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so."
+            "description": "CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. Optional (K4b-G2): a server that sends no line leaves the card's subtitle empty."
           },
           "kind": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "movie",
-              "show"
+              "show",
+              null
             ],
-            "description": "whether the medium is a film or a series — carried by the card, so a panel opened from it never loses it (B-612)"
-          },
-          "reason": {
-            "type": "string",
-            "description": "why this card is where it is, in full prose. CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so."
-          },
-          "chip": {
-            "$ref": "#/components/schemas/Chip"
-          },
-          "strip": {
-            "$ref": "#/components/schemas/PipelineStrip"
+            "description": "whether the medium is a film or a series — carried by the card, so a panel opened from it never loses it (B-612). Null when nothing says it: a folder of the ingest's or of the « other » directory no acquisition asked for (row 106)"
           },
           "withoutPoster": {
             "type": "boolean",
@@ -7752,7 +8296,7 @@
               "string",
               "null"
             ],
-            "description": "the acquisition that COVERS this one — a whole season's, while it runs — named by its title and its season (« Silo|S03 »), the key the interface composes from `title`, `season` and `episode`; null when nothing covers it. The engine holds it as the wanted row's `absorbed_by` and does not serve it yet: demand SR1. The interface reads it as is and compares no label."
+            "description": "the acquisition that COVERS this one — a whole season's, while it runs — named by ITS card's `acquisitionId` (K4b-G4), never by a title nor by a journey: the cover is typically a season pack still downloading, which no tunnel carries yet; null when nothing covers it. The engine holds it as the wanted row's `absorbed_by` (demand SR1). The interface finds the covering card by that key and compares no label."
           },
           "trigger": {
             "type": [
@@ -7786,10 +8330,12 @@
           }
         },
         "required": [
+          "acquisitionId",
           "ids",
+          "journeyId",
           "kind",
+          "mediaId",
           "poster",
-          "secondaryLine",
           "title"
         ]
       },
@@ -8069,14 +8615,18 @@
             "description": "movie or show"
           },
           "year": {
-            "oneOf": [
+            "anyOf": [
               {
                 "type": "integer"
               },
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
-            ]
+            ],
+            "description": "the year the medium is known by, or null when nothing states one"
           },
           "status": {
             "type": "string",
@@ -8124,7 +8674,7 @@
           },
           "fresh": {
             "type": "boolean",
-            "description": "added recently enough to be marked as such"
+            "description": "added recently enough to be marked as such: true for the first 24 hours after `addedAt`, false from then on; the server derives it at each answer, from its own clock"
           },
           "ids": {
             "$ref": "#/components/schemas/ProviderIds",
@@ -8265,46 +8815,67 @@
         ]
       },
       "SuggestionReason": {
-        "description": "why a title is suggested, as a run of pieces: plain text, and figures the interface emphasises.",
-        "oneOf": [
-          {
-            "type": "string"
+        "type": "object",
+        "description": "why a title is suggested: a CODE the interface words in its own strings (fr.json), and the values those words name. The server sends no sentence.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "similar_to_owned",
+              "similar_to_followed"
+            ],
+            "description": "`similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed"
           },
-          {
-            "type": "object",
-            "properties": {
-              "emphasis": {
-                "type": "string"
-              }
+          "titles": {
+            "type": "array",
+            "items": {
+              "type": "string"
             },
-            "required": [
-              "emphasis"
-            ]
+            "description": "the titles the reason rests on, which the words name; the first is the one emphasised when no `count` is given. Empty when the server can name none"
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "how many titles recommend this one, which the words then emphasise; null when they were not counted"
           }
+        },
+        "required": [
+          "code",
+          "count",
+          "titles"
         ]
       },
       "Suggestion": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "description": "the card's handle, which `rejectSuggestion` and `undoSuggestionRejection` address it by: issued by the server, opaque, sent back as it came, and the same from one deck to the next"
+          },
           "title": {
             "type": "string"
           },
           "year": {
-            "type": "string"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the release or first-air year, null when none is known"
           },
           "kind": {
             "type": "string",
-            "description": "CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so."
+            "enum": [
+              "movie",
+              "show"
+            ]
           },
           "rating": {
             "type": "number"
           },
           "why": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SuggestionReason"
-            },
-            "description": "why the title is suggested, as a run of pieces: plain text, and the figures the interface emphasises. INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n."
+            "$ref": "#/components/schemas/SuggestionReason"
           },
           "ids": {
             "oneOf": [
@@ -8333,6 +8904,7 @@
           }
         },
         "required": [
+          "id",
           "ids",
           "kind",
           "poster",
@@ -8341,6 +8913,30 @@
           "title",
           "why",
           "year"
+        ]
+      },
+      "SuggestionPage": {
+        "type": "object",
+        "description": "one page of the suggestions deck",
+        "properties": {
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Suggestion"
+            },
+            "description": "the page's cards, in deck order; empty when the deck has no more"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the `cursor` the next page is asked with, opaque; null once the server knows the deck has no more (a cursor may still lead to an empty page)"
+          }
+        },
+        "required": [
+          "nextCursor",
+          "suggestions"
         ]
       },
       "Release": {
@@ -8403,43 +8999,65 @@
       },
       "PipelineStep": {
         "type": "object",
+        "description": "one step of the pipeline, by its code: the interface words it (D-L08-5, row 106)",
         "properties": {
           "name": {
             "type": "string",
-            "description": "the step identifier"
-          },
-          "label": {
-            "type": "string",
-            "description": "INTERFACE COPY the fixture carries. The demand register asks for it to move to i18n"
-          },
-          "description": {
-            "type": "string",
-            "description": "INTERFACE COPY, as above"
+            "description": "the step's code — `ingest`, `sort`, `clean`, `scrape`, `cleanup`, `enforce`, `verify`, `trailers`, `dispatch`; the interface says it in words"
           }
         },
         "required": [
-          "description",
-          "label",
           "name"
         ]
       },
       "PipelineFact": {
         "type": "object",
+        "description": "what one step of the last run recorded, as facts: the interface composes its line from them (D-L08-5, row 106)",
         "properties": {
           "name": {
             "type": "string",
-            "description": "the step this fact reports on"
+            "description": "the step this fact reports on, by its code"
           },
-          "result": {
-            "type": "string",
-            "description": "what the step did. CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so."
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "how the step ended, as a CODE the run recorded (`success`, `error`…); null when it recorded none"
           },
-          "secondaryLine": {
-            "type": "string",
-            "description": "CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so."
+          "successCount": {
+            "type": [
+              "integer",
+              "null"
+            ]
           },
-          "blockedCount": {
-            "type": "integer"
+          "skipCount": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "errorCount": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "unmatchedCount": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "counts": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "the step's own tally, keyed by what it counted"
           }
         },
         "required": [
@@ -8453,19 +9071,20 @@
             "type": "string"
           },
           "when": {
-            "type": "string",
-            "description": "CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so."
+            "type": "number",
+            "description": "when it started — epoch seconds; the interface words it (D-L08-5, row 106)"
           },
           "duration": {
-            "type": "string",
-            "description": "CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so."
+            "type": "number",
+            "description": "how long it lasted, in seconds; the interface words it (D-L08-5, row 106)"
           },
           "trigger": {
             "type": "string",
-            "description": "what started it"
+            "description": "what started it, as a TOKEN — `completion`, `safety_net`, `cli`, `web`, `cron`…"
           },
           "outcome": {
-            "type": "string"
+            "type": "string",
+            "description": "how it ended, as a CODE — `success`, `error`, `killed`…"
           },
           "facts": {
             "type": "array",
@@ -8492,15 +9111,16 @@
               "$ref": "#/components/schemas/PipelineStep"
             }
           },
-          "triggers": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "what each trigger token is called, in French. It is the same shape as every label map the register classifies `interface`, and it is carried here because the fixture carries it inside the pipeline. INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n."
-          },
           "last": {
-            "$ref": "#/components/schemas/PipelineRunSummary"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PipelineRunSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the newest settled run; null before any run (row 106)"
           },
           "watcherEnabled": {
             "type": "boolean",
@@ -8517,8 +9137,7 @@
         },
         "required": [
           "last",
-          "steps",
-          "triggers"
+          "steps"
         ]
       },
       "PipelineExecution": {
@@ -8833,7 +9452,11 @@
             "type": "string"
           },
           "year": {
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the year the provider names; null where it names none"
           },
           "provider": {
             "type": "string"
@@ -8903,23 +9526,46 @@
       "PendingDecision": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "description": "the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` address it — the same id it keeps once settled (`SettledDecision.id`). Opaque: the interface reads it off the decision and never composes it from the folder (row 141)"
+          },
           "folder": {
             "type": "string",
             "description": "the staging folder awaiting arbitration"
           },
+          "mediaId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the STAGED MEDIUM this decision is about — the same id its folder's card serves in `QueueCard.mediaId`, derived the same way (the latest tunnel on the path; a filed tunnel names none). What « Ce n'est pas un média » (`reclassifyStagedMedia`) is addressed by. Null where the folder no longer stands in the staging. Opaque: the interface reads it off the decision and never composes it from the folder (row 126)"
+          },
+          "journeyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the JOURNEY this decision's folder is on — the opaque id of the latest tunnel opened on the folder's path, the key `readJourney` is addressed by, as `QueueCard.journeyId` serves it (O-1 A); a medium filed since keeps the journey that filed it. What the journey sheet opened from a decision, or from a medium no card serves (the Médiathèque, a settled decision), reads its ladder by. Null where no tunnel carries the folder. Opaque: the interface reads it off the decision and never composes it (row 141)"
+          },
           "kind": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "description": "whether the folder is a film or a series, in `QueueCard.kind`'s own two tokens (K4b-G7, arch § 13); the engine's `tvshow` is answered `show`"
           },
           "title": {
             "type": "string"
           },
           "reason": {
             "type": "string",
-            "description": "why the scrape could not decide alone, as a TOKEN. The engine keys its French wording by it (`REASON_LABEL`, classified `interface`) — unlike `QueueCard.reason`, which is a whole sentence."
+            "description": "why the scrape could not decide alone, as a TOKEN. The engine keys its French wording by it (`REASON_LABEL`, classified `interface`)."
           },
-          "when": {
-            "type": "string",
-            "description": "CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so."
+          "at": {
+            "type": "number",
+            "description": "when the decision was filed — epoch seconds; the interface words it (K4b-G3)"
           },
           "candidates": {
             "type": "array",
@@ -8940,12 +9586,15 @@
           }
         },
         "required": [
+          "at",
           "candidates",
           "folder",
+          "id",
+          "journeyId",
           "kind",
+          "mediaId",
           "reason",
-          "title",
-          "when"
+          "title"
         ]
       },
       "SettledDecision": {
@@ -8953,27 +9602,46 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` address it — what « Corriger » re-opens"
+            "description": "the decision, as `resolveDecision`, `dismissDecision` and `searchForDecision` addressed it while it was pending (`PendingDecision.id`) — what « Corriger » re-opens"
           },
           "folder": {
             "type": "string"
           },
+          "mediaId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the STAGED MEDIUM this decision was about — the same id its folder's card serves in `QueueCard.mediaId`, derived the same way (the latest tunnel on the path; a filed tunnel names none). What « Corriger » (`enqueueForResolution`) is addressed by on an identification the engine made alone; with none, that act is not offered. Null where the folder no longer stands in the staging. Opaque: the interface reads it off the decision and never composes it from the folder (row 126)"
+          },
+          "journeyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the JOURNEY this decision's folder is on — the opaque id of the latest tunnel opened on the folder's path, the key `readJourney` is addressed by, as `QueueCard.journeyId` serves it (O-1 A); a medium filed since keeps the journey that filed it. What the journey sheet opened from a decision, or from a medium no card serves (the Médiathèque, a settled decision), reads its ladder by. Null where no tunnel carries the folder. Opaque: the interface reads it off the decision and never composes it (row 141)"
+          },
           "kind": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "description": "whether the folder is a film or a series, in `QueueCard.kind`'s own two tokens (K4b-G7, arch § 13); the engine's `tvshow` is answered `show`"
           },
           "title": {
             "type": "string"
           },
           "reason": {
             "type": "string",
-            "description": "why the scrape could not decide alone, as a TOKEN. The engine keys its French wording by it (`REASON_LABEL`, classified `interface`) — unlike `QueueCard.reason`, which is a whole sentence."
+            "description": "why the scrape could not decide alone, as a TOKEN. The engine keys its French wording by it (`REASON_LABEL`, classified `interface`)."
           },
           "state": {
             "$ref": "#/components/schemas/DecisionState"
           },
-          "when": {
-            "type": "string",
-            "description": "CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so."
+          "at": {
+            "type": "number",
+            "description": "when the decision was settled — epoch seconds; the interface words it (K4b-G3)"
           },
           "year": {
             "type": "integer"
@@ -8993,15 +9661,17 @@
           }
         },
         "required": [
+          "at",
           "candidates",
           "folder",
           "id",
+          "journeyId",
           "kind",
+          "mediaId",
           "reason",
           "settledBy",
           "state",
-          "title",
-          "when"
+          "title"
         ]
       },
       "CastMember": {
@@ -9273,7 +9943,7 @@
       },
       "JourneyStage": {
         "type": "object",
-        "description": "ONE RUNG OF A MEDIUM'S LADDER, from the wish to Plex (ruling 4; eight rungs, OPEN 4 ruled B). The card's strip and the journey sheet read the same list; « rangé » carries the three pipeline steps it merges as `steps`. « enrichi » carries, in turn, the three things the enrichment fetched as its own `steps`: the metadata, the posters, the trailer (L24 OPEN 5 = B).",
+        "description": "ONE RUNG OF A MEDIUM'S LADDER, from the wish to Plex (ruling 4; eight rungs, OPEN 4 ruled B). The card and the journey sheet read the same list; « rangé » carries the three pipeline steps it merges as `steps`. « enrichi » carries, in turn, the three things the enrichment fetched as its own `steps`: the metadata, the posters, the trailer (L24 OPEN 5 = B).",
         "properties": {
           "rung": {
             "type": "string",
@@ -9307,13 +9977,16 @@
             ],
             "description": "passed, in motion, queued behind something else, waiting for the operator's hand, set aside by him, never lived by this medium (a direct add begins at « arrivé »), or not reached"
           },
-          "when": {
-            "type": "string",
-            "description": "CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so."
+          "at": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when the rung was passed — or, for the rung in motion, since when it runs; for a rung set aside, when he set it aside — epoch seconds. Null on a rung not reached, never lived, or that nothing recorded; the interface words every case (K4b-G3)"
           },
           "reason": {
-            "type": "string",
-            "description": "why the rung is blocked or waiting, as a token, when it is — the engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); and the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable`"
+            "$ref": "#/components/schemas/BlockReason",
+            "description": "why the rung is stopped or waits, when it is"
           },
           "tracker": {
             "type": [
@@ -9386,9 +10059,26 @@
         },
         "required": [
           "rung",
-          "state",
-          "when"
+          "state"
         ]
+      },
+      "BlockReason": {
+        "type": "string",
+        "enum": [
+          "ratio_below_threshold",
+          "insufficient_space",
+          "content_missing",
+          "library_full",
+          "tracker_unreachable",
+          "provider_unreachable",
+          "plex_unreachable",
+          "client_unreachable",
+          "identity_pending",
+          "plex_match",
+          "step_error",
+          "queued"
+        ],
+        "description": "WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null)."
       },
       "Problem": {
         "type": "object",
@@ -10094,6 +10784,10 @@
           "title": {
             "type": "string"
           },
+          "found": {
+            "type": "boolean",
+            "description": "false when Plex shows no item for the filed folder after the wait: nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match"
+          },
           "ids": {
             "oneOf": [
               {
@@ -10152,21 +10846,21 @@
               "number",
               "null"
             ],
-            "description": "the tracker's ratio as last observed, or null when never observed"
+            "description": "THE TORRENT'S OWN ratio in the download client, as the obligation sweep last judged it — the figure that decides « met » (O4: the torrent's ratio reached `requiredRatio`) — or null when the sweep never saw it (K5-G3, O-12). Never the tracker account's ratio: that is `Tracker.figures`"
           },
           "accumulatedSeedTimeSeconds": {
             "type": [
               "integer",
               "null"
             ],
-            "description": "the seed time accumulated so far, or null when never observed"
+            "description": "THE TORRENT'S OWN seed time in the download client, in seconds, as the sweep last judged it — the figure that decides « met » (O4: it reached `minimumSeedTimeSeconds`) — or null when the sweep never saw it (K5-G3, O-12). It is scoped to this torrent, never summed over the tracker"
           },
           "hitAndRunCount": {
             "type": [
               "integer",
               "null"
             ],
-            "description": "the tracker's hit-and-run count as last observed, or null when never observed"
+            "description": "the tracker ACCOUNT's hit-and-run count as the last account read published it (not the torrent's), or null when the tracker publishes none or was never read — unknown, never 0 (K5-G3, O-12)"
           },
           "addedAt": {
             "type": "number",
@@ -10267,7 +10961,7 @@
       },
       "Download": {
         "type": "object",
-        "description": "one qBittorrent ENTRY on one tracker — a torrent cross-seeded onto two trackers is two entries. The backend's `AcquisitionDownload` extended with the tracker it runs on, its ratio there, its deadline and where it comes from (a demand: none of the four exists)",
+        "description": "one qBittorrent ENTRY on one tracker — a torrent cross-seeded onto two trackers is two entries. The backend's `AcquisitionDownload` extended with the tracker it runs on, its ratio there, its deadline, where it comes from and why it is deferred (a demand: none of the five exists)",
         "properties": {
           "infoHash": {
             "type": "string",
@@ -10352,8 +11046,11 @@
             "description": "the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it"
           },
           "tracker": {
-            "type": "string",
-            "description": "the tracker this entry is active on"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the tracker this entry is active on, or null when it runs on none of the configured trackers"
           },
           "provenance": {
             "type": "string",
@@ -10374,6 +11071,17 @@
               "null"
             ],
             "description": "when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed"
+          },
+          "deferral": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DownloadDeferral"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the finished torrent is not taken in yet, or null when nothing defers it (K5-G1). Built from the same `classify_deferrals` as the journey's ladder, with the tracker's own floor (K4b O-15 A)"
           },
           "addedAt": {
             "type": [
@@ -10454,6 +11162,7 @@
           "addedAt",
           "crossSeed",
           "deadline",
+          "deferral",
           "downloadRate",
           "downloadedBytes",
           "episode",
@@ -10477,6 +11186,40 @@
           "tracker",
           "uploadRate",
           "uploadedBytes"
+        ]
+      },
+      "DownloadDeferral": {
+        "type": "object",
+        "description": "WHY A FINISHED TORRENT IS NOT TAKEN IN (K5-G1): the engine's three deferral causes of DOIT-2, as the journey's ladder says them (`JourneyStage.reason`, `tracker`, `minimumRatio`) — the interface words them",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "ratio_below_threshold",
+              "insufficient_space",
+              "content_missing"
+            ],
+            "description": "the cause: `ratio_below_threshold`, the ratio on `tracker` is under its own floor; `insufficient_space`, the staging disk cannot receive it; `content_missing`, the volume where the client downloaded it is not readable. The same tokens as `BlockReason`"
+          },
+          "tracker": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "for `ratio_below_threshold`, the tracker whose ratio is under its floor; null for the other two causes"
+          },
+          "minimumRatio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "for `ratio_below_threshold`, THAT tracker's own floor (its economy block's `min_ratio`), never the global `ingest.min_ratio`; null for the other two causes"
+          }
+        },
+        "required": [
+          "minimumRatio",
+          "reason",
+          "tracker"
         ]
       },
       "Downloads": {
@@ -10534,35 +11277,35 @@
       },
       "Tracker": {
         "type": "object",
-        "description": "one configured tracker as its own subject — nothing in the backend answers a tracker today (a demand)",
+        "description": "one configured tracker as its own subject — nothing in the backend answers a tracker today (a demand). An account the engine cannot read is UNKNOWN, said by `figures: null`, never by a zero",
         "properties": {
           "name": {
             "type": "string",
             "description": "the tracker's configured name"
           },
-          "ratio": {
-            "type": [
-              "number",
-              "null"
+          "figures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TrackerFigures"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "description": "the account's ratio on this tracker, never averaged with another, or null before anything was downloaded there"
-          },
-          "downloadedBytes": {
-            "type": "integer",
-            "description": "the account's Download volume on this tracker"
-          },
-          "uploadedBytes": {
-            "type": "integer",
-            "description": "the account's Upload volume on this tracker"
+            "description": "the account's figures as the TRACKER ITSELF published them, or null when UNKNOWN — the engine holds no account reading for this tracker (its client does not claim the capability, or never answered): the interface says « Ratio inconnu », never a zero and never a sum of torrent ratios (K5-G6, NE-DOIT-PAS-1)"
           },
           "trend": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "up",
               "stable",
-              "down"
+              "down",
+              null
             ],
-            "description": "where the ratio is heading"
+            "description": "where the ratio is heading: the latest observation against the newest one at least 24 h older, `stable` within ±0.01 (O-3); null with fewer than two observations, and when `figures` is null (K5-G6)"
           },
           "alertThreshold": {
             "type": [
@@ -10613,13 +11356,47 @@
           "brokenObligations",
           "crossSeed",
           "disabled",
-          "downloadedBytes",
           "enabled",
+          "figures",
           "name",
-          "ratio",
           "reachable",
           "trend",
-          "unreachableSince",
+          "unreachableSince"
+        ]
+      },
+      "TrackerFigures": {
+        "type": "object",
+        "description": "ONE TRACKER ACCOUNT'S FIGURES at an instant, as the tracker published them (K5-G6) — never derived from the client's torrents (NE-DOIT-PAS-1)",
+        "properties": {
+          "ratio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "the account's ratio, never averaged with another tracker's; null when the tracker published none (volumes only) or the ratio is infinite — `ratioInfinite` tells the two apart. Never 0 for an unknown"
+          },
+          "ratioInfinite": {
+            "type": "boolean",
+            "description": "true when the tracker says the ratio is infinite (nothing downloaded, something uploaded — draupnirr's `null`); `ratio` is then null"
+          },
+          "downloadedBytes": {
+            "type": "integer",
+            "description": "the account's Download volume on this tracker"
+          },
+          "uploadedBytes": {
+            "type": "integer",
+            "description": "the account's Upload volume on this tracker"
+          },
+          "observedAt": {
+            "type": "number",
+            "description": "when the engine read these figures from the tracker, Unix-epoch seconds"
+          }
+        },
+        "required": [
+          "downloadedBytes",
+          "observedAt",
+          "ratio",
+          "ratioInfinite",
           "uploadedBytes"
         ]
       },
@@ -11095,7 +11872,9 @@
         "type": "object",
         "properties": {
           "followedId": {
-            "type": "integer"
+            "type": "string",
+            "pattern": "^(tvdb|tmdb|imdb):.+$",
+            "description": "the follow's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A), as every follow operation names it in its path"
           },
           "title": {
             "type": "string"
@@ -11643,7 +12422,7 @@
         "description": "A BLOCK THE ENGINE LIFTED on one rung (Q7, maquette-blocked § 1.4): its cause, when it stopped, when it resumed. A DEMAND (BK2)",
         "properties": {
           "reason": {
-            "type": "string",
+            "$ref": "#/components/schemas/BlockReason",
             "description": "the cause's token, as the rung carried it while stopped"
           },
           "since": {
@@ -11675,9 +12454,10 @@
           "system.run_failed",
           "system.disk_full",
           "system.service_down",
+          "system.supervisor_down",
           "account.sign_in"
         ],
-        "description": "ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.\n\n- `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`\n- `tracker.disabled` — right `trackers.view`; raised by `TrackerAuthFailed` — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), never the operator's own switch; lands on `/trackers?list=trackers`\n- `crossseed.failed` — right `trackers.view`; raised by `CrossSeedRejected` of the two FAILURE families only (OPEN 8 = A) — never a mismatch, never « sans correspondance »; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`\n- `acquisition.arrived` — right `acquisition.follow`; raised by `FilmAcquired`, and `ItemDispatched` of an episode or a season of a followed series — the medium reached the library; lands on `/media/<provider>/<providerId>`\n- `acquisition.to_handle` — right `acquisition.todo.view`; raised by an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); lands on `/acquisition?tab=todo`\n- `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`\n- `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`\n- `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering; lands on `/system`\n- `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended",
+        "description": "ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.\n\n- `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`\n- `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`\n- `crossseed.failed` — right `trackers.view`; raised by `CrossSeedRejected` of the two FAILURE families only (OPEN 8 = A) — never a mismatch, never « sans correspondance »; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`\n- `acquisition.arrived` — right `acquisition.follow`; raised by `FilmAcquired`, and `ItemDispatched` of an episode or a season of a followed series — the medium reached the library; lands on `/media/<provider>/<providerId>`\n- `acquisition.to_handle` — right `acquisition.todo.view`; raised by an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); lands on `/acquisition?tab=todo`\n- `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`\n- `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`\n- `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering; lands on `/system`\n- `system.supervisor_down` — right `system.view`; raised by the supervisor's refused boot (its library store refused for good, PM2 leaves it stopped), pushed by the supervisor itself just before it exits, to the Admin accounts; lands on `/system`\n- `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended",
         "x-rights": {
           "obligation.met": "trackers.view",
           "obligation.released": "trackers.view",
@@ -11690,6 +12470,7 @@
           "system.run_failed": "system.view",
           "system.disk_full": "system.view",
           "system.service_down": "system.view",
+          "system.supervisor_down": "system.view",
           "account.sign_in": null
         }
       },
@@ -11748,6 +12529,71 @@
           "platform"
         ]
       },
+      "PushConfiguration": {
+        "type": "object",
+        "description": "THE PUBLIC WEB PUSH CONFIGURATION (K5-G8): what a device's `getToken` needs. Public by Firebase's own statement — a `firebaseConfig` is no secret and the VAPID key is the public half; the server key and the service account never appear.",
+        "properties": {
+          "web": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PushWebConfiguration"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Web app's configuration, or null while the deployment's overlay holds none"
+          }
+        },
+        "required": [
+          "web"
+        ]
+      },
+      "PushWebConfiguration": {
+        "type": "object",
+        "description": "THE WEB APP'S PUBLIC CONFIGURATION: Firebase's `firebaseConfig` and the VAPID public key.",
+        "properties": {
+          "firebase": {
+            "type": "object",
+            "description": "the Web app's `firebaseConfig`, the keys the SDK's `initializeApp` reads",
+            "properties": {
+              "apiKey": {
+                "type": "string"
+              },
+              "authDomain": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "messagingSenderId": {
+                "type": "string"
+              },
+              "appId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "apiKey",
+              "appId",
+              "authDomain",
+              "messagingSenderId",
+              "projectId"
+            ]
+          },
+          "vapidKey": {
+            "type": "string",
+            "description": "the public half of the Web Push certificate (VAPID)"
+          }
+        },
+        "required": [
+          "firebase",
+          "vapidKey"
+        ]
+      },
       "OwnSession": {
         "type": "object",
         "description": "ONE LIVE SESSION OF THE SIGNED-IN ACCOUNT, as Profil lists it (ruling Q4 A).",
@@ -11788,9 +12634,10 @@
         "type": "string",
         "enum": [
           "account.sign_in.device",
-          "account.sign_in.unknown_device"
+          "account.sign_in.unknown_device",
+          "system.supervisor.boot_refused"
         ],
-        "description": "WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`). Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`."
+        "description": "WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`), save `system.supervisor.boot_refused`, whose push carries `system.supervisor_down`. Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`; none for `system.supervisor.boot_refused`, raised for every Admin account when the supervisor's boot is refused for good (its library store is refused, PM2 leaves it stopped) — the cause is in the server log."
       },
       "Notice": {
         "type": "object",
@@ -11842,10 +12689,11 @@
           "system.run_failed",
           "system.disk_full",
           "system.service_down",
+          "system.supervisor_down",
           "account.sign_in.device",
           "account.sign_in.unknown_device"
         ],
-        "description": "THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.*`; `disk` for `system.disk_full`; `service` for `system.service_down`; `step` for `system.run_failed`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`."
+        "description": "THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.*`; `disk` for `system.disk_full`; `service` for `system.service_down`; `step` for `system.run_failed`; none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`."
       },
       "RefusalCode": {
         "type": "string",
@@ -11891,6 +12739,8 @@
           "plex.pin_expired",
           "session.unknown",
           "session.current",
+          "device.unknown",
+          "device.token_dead",
           "password.current_wrong",
           "password.required",
           "password.too_short",
@@ -11907,8 +12757,39 @@
           "acquisition.not_found",
           "acquisition.not_requester",
           "acquisition.follow_shared",
+          "acquisition.release_unavailable",
+          "acquisition.season_unknown",
           "follow.not_restorable",
-          "follow.ambiguous"
+          "follow.ambiguous",
+          "suggestion.not_found",
+          "staging.not_in_tunnel",
+          "staging.not_reclassified",
+          "staging.place_taken",
+          "staging.not_enqueueable",
+          "staging.in_tunnel",
+          "plex_correction.no_match",
+          "plex_correction.plex_unreachable",
+          "plex_correction.identity_not_held",
+          "plex_correction.ambiguous",
+          "plex_correction.no_candidate",
+          "plex_correction.match_refused",
+          "journey.ended",
+          "journey.filed",
+          "journey.not_at_plex",
+          "journey.not_closed",
+          "journey.running",
+          "journey.not_filed",
+          "journey.nothing_to_confirm",
+          "tunnel.medium_filed",
+          "decision.not_found",
+          "decision.not_pending",
+          "decision.not_settled",
+          "decision.started",
+          "decision.folder_taken",
+          "decision.medium_gone",
+          "tracker.broken_obligation_not_found",
+          "download.not_found",
+          "download.client_unavailable"
         ],
         "description": "WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them."
       },

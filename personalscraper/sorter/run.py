@@ -10,6 +10,7 @@ explicit ``staging_dir`` parameter; when config is provided, ingest_dir is
 resolved via staging_path(config, find_ingest_dir(config)).
 """
 
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,6 +23,7 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.logger import get_logger
 from personalscraper.models import SortResult, StepReport
+from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.pipeline_protocol import record
 from personalscraper.reports.sort import SortDetails
 from personalscraper.reports.sort import SortResult as SortResultPayload
@@ -216,6 +218,61 @@ def run_sort(
         errors=report.error_count,
     )
     return report
+
+
+def sort_one(
+    item: Path,
+    config: Config,
+    dry_run: bool = False,
+    *,
+    event_bus: EventBus,
+    provenance: "StagingProvenanceWriter | None" = None,
+    admit: Callable[[Path], bool] | None = None,
+) -> SortResult:
+    """Sort one item out of the ingest directory: the sort step's kernel for a tunnel.
+
+    What :func:`run_sort` does for each item, on this one alone: its ``started`` and terminal
+    events, the move into its category, the provenance moved with it and the ingest tracker
+    pruned of the path it left. The seed-pure guard is not consulted: a tunnel's release passed
+    the ingest's triage already.
+
+    Args:
+        item: The file or folder, directly under the ingest directory.
+        config: Loaded Config for the categories and the staging root.
+        dry_run: If True, simulate the move.
+        event_bus: The bus the item's events go to.
+        provenance: Optional advisory provenance writer, kept on the item's live folder.
+        admit: Judges the destination before anything moves (:meth:`Sorter.sort_item`).
+
+    Returns:
+        The item's sort result; a ``moved`` one's media folder is
+        ``media_root_for(result.destination, config.paths.staging_dir)``.
+
+    Raises:
+        SandboxGuardError: In a sandbox, the item is outside the sandbox's marked, mounted
+            roots. Nothing is touched.
+    """
+    staging_dir = config.paths.staging_dir
+    ingest_dir = staging_path(config, find_ingest_dir(config))
+    # Sandbox guard (a no-op in prod): a tunnel bypasses run_sort's, so the kernel judges its item.
+    assert_all_within_sandbox(config, staging_dir, item)
+    sorter = Sorter(config=config, cleaner=NameCleaner(), dry_run=dry_run)
+    event_bus.emit(ItemProgressed(step="sort", item=item.name, status="started"))
+    result = sorter.sort_item(item, staging_dir, admit=admit)
+    _record_sort_terminal(StepReport(name="sort"), event_bus, result)
+    if not dry_run and result.status == "moved":
+        if provenance is not None:
+            try:
+                provenance.move_path(str(result.source), str(media_root_for(result.destination, staging_dir)))
+            except Exception as exc:  # noqa: BLE001 — advisory: never fails the sort
+                log.warning("sort_provenance_move_failed", name=result.source.name, error=str(exc))
+        try:
+            from personalscraper.ingest.tracker import IngestTracker  # noqa: PLC0415
+
+            IngestTracker(config.paths.data_dir / "ingested_torrents.json").prune_consumed_dest_paths(ingest_dir)
+        except Exception as exc:  # noqa: BLE001 — the tracker is best-effort
+            log.warning("sort_tracker_prune_failed", error=str(exc))
+    return result
 
 
 def _record_sort_terminal(report: StepReport, bus: EventBus, r: SortResult) -> None:

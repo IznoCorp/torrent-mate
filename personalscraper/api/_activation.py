@@ -42,6 +42,24 @@ PROVIDER_CREDS: dict[str, list[str]] = {
     # leftovers from a decommissioned login-style tracker and are deliberately
     # not wired.
     "tr4ker": ["TR4KER_API_KEY"],
+    # Draupnirr has ONE secret: the API key IS the personal announce key (the
+    # site's profile page shows a single value), sent as the Torznab ``apikey=``
+    # query param. No separate passkey exists, hence no optional secret. A
+    # tracker without this key never activates, so shipping the client changes
+    # nothing until the operator writes the key and sets ``enabled: true``.
+    "draupnirr": ["DRAUPNIRR_API_KEY"],
+    # v3x has two secrets and only the scoped API key gates: it is sent as the ``apikey=``
+    # query param and authenticates every call. The announce passkey (embedded in the
+    # .torrent files) authenticates no API call and is deliberately not wired. A tracker
+    # without this key never activates, so shipping the client changes nothing until the
+    # operator writes the key and sets ``enabled: true``.
+    "v3x": ["V3X_API_KEY"],
+    # digitalcore has two secrets and only the API key gates: it is sent as the ``X-API-KEY``
+    # header (never in a URL) and authenticates every call. The announce passkey authenticates
+    # nothing here and lives in PROVIDER_OPTIONAL_SECRETS. A tracker without this key never
+    # activates, so shipping the client changes nothing until the operator writes the key and
+    # sets ``enabled: true``.
+    "digitalcore": ["DIGITALCORE_API_KEY"],
     "telegram": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
     "healthchecks": ["HEALTHCHECK_URL"],
 }
@@ -102,6 +120,9 @@ PROVIDER_OPTIONAL_SECRETS: dict[str, list[str]] = {
     # is TR4KER_API_KEY in PROVIDER_CREDS). Non-gating: it will feed the RSS
     # freeleech radar R1, and its absence must never deactivate the tracker.
     "tr4ker": ["TR4KER_PASSKEY"],
+    # digitalcore's passkey is its announce credential (announce / RSS): it authenticates no API
+    # call, and its absence never deactivates the tracker.
+    "digitalcore": ["DIGITALCORE_PASSKEY"],
 }
 
 

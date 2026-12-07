@@ -8,7 +8,9 @@
 // THE KEY IS THE ADDRESS, deliberately: two surfaces reading one resource share
 // its invalidations.
 import { useQuery, type QueryClient } from "@tanstack/react-query";
+import type { QueueCard } from "../../lib/engine-queue";
 import { read } from "../../lib/query-client";
+import { openedMedium, pendingDecisionOf } from "./pending-decision";
 import type { PendingDecision, SettledDecision } from "./types";
 
 /** What the decisions read answers with, once it wears the engine's names. */
@@ -56,6 +58,25 @@ export const DECISIONS_QUERY = {
 export function installDecisionLookup(queryClient: QueryClient): void {
   pendingDecisions = () =>
     (queryClient.getQueryData(["/api/v1/decisions/"]) as Decisions | undefined)?.pending ?? [];
+}
+
+/**
+ * The staged medium the decision waiting on a folder names.
+ *
+ * THE DECISION IS JOINED TO THE FOLDER AS THE RESOLUTION SCREEN JOINS IT (`pending-decision.ts`): by the
+ * staged medium the folder's cards share, never by the decision's `folder`, which the server serves as the
+ * absolute staging path and which is not the card's title.
+ *
+ * @param folder The folder (a card's title).
+ * @param cards Every card the cache holds.
+ * @returns Its `mediaId`; null where it names none; undefined where no decision waits on the folder.
+ */
+export function pendingMediumOf(
+  folder: string,
+  cards: readonly Pick<QueueCard, "title" | "mediaId">[] = [],
+): string | null | undefined {
+  const pending = pendingDecisions?.() ?? [];
+  return pendingDecisionOf(pending, folder, openedMedium(folder, undefined, cards))?.mediaId;
 }
 
 /** The pending decisions, read synchronously by the dying engine — filled at install. */

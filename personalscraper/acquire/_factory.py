@@ -9,7 +9,7 @@ boundary.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from personalscraper.acquire.context import AcquireContext
 from personalscraper.acquire.delete_authority import build_delete_authority
@@ -20,10 +20,14 @@ from personalscraper.core.ownership import NullOwnershipChecker
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from personalscraper.acquire.domain import WantedItem
     from personalscraper.acquire.service import AcquisitionService
+    from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
+    from personalscraper.api.tracker._registry import OutcomeCallback
     from personalscraper.api.transport._policy import CircuitPolicy
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
@@ -41,6 +45,9 @@ def build_acquire_context(
     cb_policy: CircuitPolicy,
     torrent_client: QBitClient | TransmissionClient | None = None,
     ownership: OwnershipChecker | None = None,
+    store: ConcreteAcquireStore | None = None,
+    health: Callable[[str], bool] | None = None,
+    on_outcome: OutcomeCallback | None = None,
 ) -> AcquireContext:
     """Build the AcquireContext at the composition-root boundary.
 
@@ -82,6 +89,13 @@ def build_acquire_context(
             layering boundary holds). ``None`` falls back to
             :class:`NullOwnershipChecker` (always ``False``), the safe default
             for unit tests and commands with no library wired.
+        store: The lazily-built acquire store to use, or ``None`` to build one from ``config.acquire``. The
+            composition root builds it first when the tracker health reads and writes the same ``acquire.db``
+            the registry is built over; the handle is the same inert one either way.
+        health: Answers ``True`` for a tracker the engine switched off for a failure (``TrackerHealth.disabled``);
+            forwarded to ``build_tracker_registry``, which skips that tracker. ``None`` skips nothing.
+        on_outcome: The registry's per-search outcome callback (``TrackerHealth.on_search_outcome``), forwarded
+            to ``build_tracker_registry``. ``None`` records nothing.
 
     Returns:
         A populated :class:`AcquireContext` with ``tracker_registry`` set, a
@@ -93,17 +107,25 @@ def build_acquire_context(
         TrackerConfigError: Any error-severity issue found in the tracker
             config (surfaced by ``build_tracker_registry``).
     """
+    # Forwarded only when given: a caller with no tracker health builds the registry exactly as it always did.
+    tracker_health_hooks: dict[str, Any] = {}
+    if health is not None:
+        tracker_health_hooks["health"] = health
+    if on_outcome is not None:
+        tracker_health_hooks["on_outcome"] = on_outcome
     tracker_registry = build_tracker_registry(
         config.tracker,
         config.ranking,
         settings=settings,
         event_bus=event_bus,
         cb_policy=cb_policy,
+        **tracker_health_hooks,
     )
     # Inert at build (no I/O): opens lazily on first sub-store access. A mock
     # config whose .acquire is never touched leaks nothing, so no path guard is
     # needed at the composition root.
-    store = build_acquire_store(config.acquire)
+    if store is None:
+        store = build_acquire_store(config.acquire)
     # Per-tracker seeding economy map (tracker_name → TrackerEconomyConfig) for
     # the dispatch-time obligation writer (DESIGN §7.2). Only trackers that
     # declare an explicit `economy` block participate; activation-only trackers
@@ -118,13 +140,14 @@ def build_acquire_context(
         torrent_client=torrent_client,
         economy=economy,
         scope=config.torrent.active_scope(),
+        event_bus=event_bus,
     )
 
     # Ratio standing of a tracker (K3): the ``ratio_state`` row read against the tracker's
     # economy. Built per call so ``store.ratio`` is not opened at boot. The ``grab --dry-run``
     # preview builds the same ``RatioStanding`` over the same ``tracker_economies`` (F4: its Top
     # is the real run's); a call is made only when a ranking criterion names
-    # ``tracker_ratio_state``, and every standing reads None until K5 writes a ratio.
+    # ``tracker_ratio_state``, and a tracker with no ``ratio_state`` row reads None.
     def _tracker_ratio_state(tracker: str) -> str | None:
         return RatioStanding(store.ratio, economy).of(tracker)
 

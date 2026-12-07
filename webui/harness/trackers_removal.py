@@ -37,6 +37,13 @@ the confirmation calls the operation.
     the interface. The subject is POSED by `poseExternalRemoval`, a derivation
     shown as one: no real obligation has been released.
 
+11. `torrent-removed-files-kept` — the server keeps the files of a library
+    entry — the toast says the entry left AND « Fichiers conservés : ils sont
+    dans la bibliothèque » (O-14 A, review 1042 r1); `-reasons` says each reason
+    it answered, and no other.
+12. `torrents-client-unavailable` — the download client does not answer — says
+    so, never « nothing in progress » (NE-DOIT-PAS-5).
+
 RE-AIMED OUT LOUD (L16-bis, the torrent card): the gesture was a text button
 « Retirer de qBittorrent » on the row (`torrents/remove`); the row is a media card
 now, and the gesture is its PANEL's action — a finger on the card's body, then on
@@ -86,8 +93,18 @@ WATCH_TOASTS = """() => { window.__seenToasts = [];
   if (toast) new MutationObserver(() => window.__seenToasts.push(toast.textContent.trim()))
     .observe(toast, {childList: true, subtree: true, characterData: true}); }"""
 TOASTS = """() => (window.__seenToasts || []).join(' | ')"""
+# The toast shown now.
+TOAST_NOW = """() => document.getElementById('toast')?.textContent?.trim() ?? ''"""
 SIBLING = next(entry for entry in DOWNLOADS[1:] if entry["name"] == REMOVED["name"])
 
+# The room between the box and the first button below it, in pixels; the dialog's blocks are spaced so.
+BLOCK_SPACING = 8
+BOX_GAP = """() => {
+  const open = document.querySelector('[data-part="dialog"][data-open]');
+  const box = open?.querySelector('[data-part="dialog/check"]');
+  const button = open?.querySelector('[data-part="dialog/button"]');
+  return box && button ? button.getBoundingClientRect().top - box.getBoundingClientRect().bottom : null;
+}"""
 ROWS = """() => [...document.querySelectorAll('#view [data-part="torrents/row"]')]
   .map(row => `${row.dataset.entry}:${row.dataset.tracker}`)"""
 BOX = """() => {
@@ -189,6 +206,9 @@ async def main():
                       and WORDS_REMOVE.get("deleteFiles", "<no copy>") in box["text"], repr(box))
         journal.check(f"{FREE['title']} owes no running obligation, and none is named",
                       FREE["title"] in text and obligation not in text, repr(text))
+        gap = await page.evaluate(BOX_GAP)
+        journal.check("the box keeps its room above the dialog's buttons, as every block of a dialog does",
+                      gap is not None and gap >= BLOCK_SPACING, f"{gap} px")
         check = page.locator('[data-part="dialog"][data-open] [data-part="dialog/check"]')
         if await check.count():
             await check.first.tap()
@@ -263,6 +283,30 @@ async def main():
                       and not await page.evaluate(ANSWERED, OPERATION)
                       and not await page.evaluate("()=>window.__mocks?.trackerRemovals?.() ?? []"),
                       repr(owed))
+
+        # ── the answer said: the files kept, and why ─────────────────────────
+        kept_words = WORDS_REMOVE.get("kept", {})
+        for state, reasons in (("torrent-removed-files-kept", ["library"]),
+                               ("torrent-removed-files-kept-reasons", ["library", "shared"])):
+            answer = await enter(page, state)
+            journal.check(f"the named state {state} exists", answer is None, answer or "")
+            await page.wait_for_function("() => (window.__owedActs ?? 0) === 0")
+            await page.wait_for_timeout(SETTLED)
+            toast = await page.evaluate(TOAST_NOW)
+            said = [kept_words.get(reason, "<no copy>") for reason in reasons]
+            unsaid = [words for reason, words in kept_words.items() if reason not in reasons]
+            journal.check(f"{state}: the toast says it left and each reason the files stayed, no other",
+                          DONE_WORDS in toast and all(words in toast for words in said)
+                          and not any(words in toast for words in unsaid), repr(toast))
+
+        # ── a download client that does not answer is said ───────────────────
+        answer = await enter(page, "torrents-client-unavailable")
+        journal.check("the named state torrents-client-unavailable exists", answer is None, answer or "")
+        await page.wait_for_timeout(SETTLED)
+        tab = await page.evaluate("()=>document.querySelector('#view')?.textContent ?? ''")
+        journal.check("an unreachable client is said, never « nothing in progress »",
+                      WORDS.get("clientUnavailable", "<no copy>") in tab and WORDS.get("empty", "<no copy>") not in tab,
+                      repr(tab[:200]))
 
         journal.check("no JS error", not errors, str(errors))
         await context.close()

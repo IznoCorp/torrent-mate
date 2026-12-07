@@ -9,7 +9,8 @@ trackers are logged and do not abort the search.
 from __future__ import annotations
 
 import xml.parsers.expat
-from typing import TYPE_CHECKING
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Final
 
 import requests
 
@@ -25,6 +26,43 @@ if TYPE_CHECKING:
     from personalscraper.api.transport._http import HttpTransport
 
 log = get_logger("api.tracker.registry")
+
+#: What the registry tells its outcome callback about one tracker's search: ``None`` when the tracker answered,
+#: else the kind of the failure (see :func:`failure_kind`).
+OutcomeCallback = Callable[[str, str | None], None]
+
+#: ``failure_kind`` of a refused identifier (HTTP 401/403, Torznab 100-102).
+KIND_AUTH: Final = "auth"
+#: ``failure_kind`` of a call the breaker refused because its circuit is open.
+KIND_CIRCUIT: Final = "circuit"
+#: ``failure_kind`` of a call that went unanswered: a timeout, a connection error or an HTTP status ≥ 500.
+KIND_TIMEOUT: Final = "timeout"
+#: ``failure_kind`` of a call the tracker answered, with an error body or an unreadable payload.
+KIND_API: Final = "api"
+
+
+def failure_kind(exc: BaseException) -> str:
+    """Name what a failed call into a tracker says about the tracker (what ``TrackerHealth`` records).
+
+    Four kinds: ``auth`` (the identifier was refused), ``circuit`` (the breaker is open), ``timeout`` (no answer:
+    a timeout, a connection error, an HTTP status ≥ 500) and ``api`` (the tracker answered, with an error body
+    or a payload that does not parse: it is up).
+
+    Args:
+        exc: The exception the call raised.
+
+    Returns:
+        One of :data:`KIND_AUTH`, :data:`KIND_CIRCUIT`, :data:`KIND_TIMEOUT`, :data:`KIND_API`.
+    """
+    if isinstance(exc, TrackerAuthError):
+        return KIND_AUTH
+    if isinstance(exc, CircuitOpenError):
+        return KIND_CIRCUIT
+    if isinstance(exc, ApiError):
+        return KIND_TIMEOUT if exc.http_status >= 500 else KIND_API
+    if isinstance(exc, requests.RequestException):
+        return KIND_TIMEOUT
+    return KIND_API
 
 
 class TrackerRegistry:
@@ -48,6 +86,8 @@ class TrackerRegistry:
         priority: list[str],
         ranking: RankingConfig,
         priority_by_media_type: dict[str, list[str]] | None = None,
+        on_outcome: OutcomeCallback | None = None,
+        health: Callable[[str], bool] | None = None,
     ) -> None:
         """Initialize the registry.
 
@@ -62,7 +102,17 @@ class TrackerRegistry:
                 :meth:`search_all`. Provider-ids feature, sub-phase 12.1
                 — DESIGN §6.7. ``None`` or ``{}`` falls back to
                 ``priority`` for every call.
+            on_outcome: Called by :meth:`search_candidates` once per tracker queried, with the tracker's name
+                and ``None`` when it answered or the failure kind when it did not (K5 health recording; the
+                seam ``TrackerHealth.on_search_outcome`` plugs into). ``None`` (the default) is today's
+                behaviour. A callback that raises is logged and never breaks the search.
+            health: Answers ``True`` for a tracker the engine switched off for a failure
+                (``TrackerHealth.disabled``); asked at every search, so a process that built the registry once
+                sees a later switch-off and a lift without a restart. Such a tracker is not queried, not counted
+                as queried and reports no outcome. ``None`` (the default) skips nothing.
         """
+        self._health = health
+        self._on_outcome = on_outcome
         self._trackers = trackers
         self._priority = priority
         self._priority_by_media_type: dict[str, list[str]] = priority_by_media_type or {}
@@ -86,6 +136,34 @@ class TrackerRegistry:
         """
         return self._ranking
 
+    def _report(self, tracker: str, kind: str | None) -> None:
+        """Tell the outcome callback one tracker's outcome; a fault in it never reaches the search.
+
+        Args:
+            tracker: The tracker's name.
+            kind: ``None`` when the tracker answered, else the failure kind.
+        """
+        if self._on_outcome is None:
+            return
+        try:
+            self._on_outcome(tracker, kind)
+        except Exception:  # recording health is a side effect: the search must not fail for it
+            log.warning("tracker_outcome_callback_failed", tracker=tracker, exc_info=True)
+
+    def _held_off(self, tracker: str) -> bool:
+        """Say whether the engine holds the tracker off for a failure right now.
+
+        Args:
+            tracker: The tracker's name.
+
+        Returns:
+            ``True`` when ``health`` is set and answers so; the tracker is then left out of the search.
+        """
+        if self._health is not None and self._health(tracker):
+            log.info("tracker_skipped_disabled_by_failure", tracker=tracker)
+            return True
+        return False
+
     def _priority_for(self, media_type: str | None) -> list[str]:
         """Return the tracker order to use for the given ``media_type``.
 
@@ -96,6 +174,17 @@ class TrackerRegistry:
         if media_type is None:
             return self._priority
         return self._priority_by_media_type.get(media_type, self._priority)
+
+    def clients(self) -> dict[str, TorrentSearchable]:
+        """Return the enabled trackers' clients the engine does not hold off for a failure right now.
+
+        For a caller that reads a capability other than search (the account-statistics poll): the same
+        clients, so the same rate limits and circuits, as a search uses.
+
+        Returns:
+            Tracker name → its client.
+        """
+        return {name: client for name, client in self._trackers.items() if not self._held_off(name)}
 
     def queryable_for(self, media_type: str) -> set[str]:
         """Return the set of tracker names queryable for *media_type*.
@@ -115,7 +204,7 @@ class TrackerRegistry:
             media type.
         """
         priority = self._priority_for(media_type)
-        return {name for name in priority if self._trackers.get(name) is not None}
+        return {name for name in priority if self._trackers.get(name) is not None and not self._held_off(name)}
 
     def search_all(
         self,
@@ -140,7 +229,7 @@ class TrackerRegistry:
         results: list[TrackerResult] = []
         for name in self._priority_for(str(media_type)):
             client = self._trackers.get(name)
-            if client is None:
+            if client is None or self._held_off(name):
                 continue
             try:
                 results.extend(client.search(query, media_type, year))
@@ -231,6 +320,8 @@ class TrackerRegistry:
             if client is None:
                 log.warning("tracker_unavailable", tracker=name)
                 continue
+            if self._held_off(name):
+                continue
             queried += 1
             queried_names.append(name)
             # Catch order is LOAD-BEARING (mirrors the chain's):
@@ -241,23 +332,28 @@ class TrackerRegistry:
             #     and the terminal ``tracker_auth`` verdict can never fire.
             try:
                 all_results.extend(client.search(query, media_type, year))
-            except CircuitOpenError:
+            except CircuitOpenError as exc:
                 # An OPEN breaker degrades the outcome instead of erasing it: the
                 # healthy trackers' results stand. When EVERY tracker is
                 # circuit-open the caller now reads ``circuit_open`` rather than a
                 # vague outage.
                 _record_failure(name, "circuit")
-            except TrackerAuthError:
+                self._report(name, failure_kind(exc))
+            except TrackerAuthError as exc:
                 # Broken passkey / API key: permanent until an operator fixes it.
                 _record_failure(name, "auth")
+                self._report(name, failure_kind(exc))
             except (
                 ApiError,
                 requests.RequestException,
                 ValueError,  # JSON decode, payload validation
                 TypeError,  # response-shape drift (wrong type returned)
                 xml.parsers.expat.ExpatError,  # malformed XML from a Torznab indexer
-            ):
+            ) as exc:
                 _record_failure(name, "api")
+                self._report(name, failure_kind(exc))
+            else:
+                self._report(name, None)
         return SearchOutcome(
             results=all_results,
             trackers_queried=queried,

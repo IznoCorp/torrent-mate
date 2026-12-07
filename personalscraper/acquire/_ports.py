@@ -43,9 +43,15 @@ from personalscraper.acquire.domain import (
     FollowKind,
     FollowRequester,
     FollowScope,
+    ObligationRecord,
     RatioState,
+    ReleasedBy,
+    SatisfiedBy,
     SeedObligation,
     SuggestionRow,
+    TrackerDisabledReason,
+    TrackerHealthRow,
+    TrackerObservation,
     WantedCandidate,
     WantedItem,
     WantedKind,
@@ -72,6 +78,10 @@ class FollowSubStore(Protocol):
         TVDB and TMDB ids match rows of the medium's kind only (with no *kind*, a
         ref holding a TVDB id is a show); IMDb ids match across kinds.
         """
+        ...
+
+    def find_all_by_refs(self, lookups: Sequence[tuple[MediaRef, FollowKind | None]]) -> list[list[FollowedSeries]]:
+        """Answer many :meth:`find_all_by_ref` lookups at once: one list of rows per lookup, in the order asked."""
         ...
 
     def find_by_ref(self, media_ref: MediaRef, *, kind: FollowKind | None = None) -> FollowedSeries | None:
@@ -280,6 +290,10 @@ class WantedSubStore(Protocol):
         """Return the lowercase hashes of every OPEN row carrying one (probe set)."""
         ...
 
+    def list_by_grabbed_hashes(self, hashes: Iterable[str]) -> list[WantedItem]:
+        """Return the rows of any status holding one of *hashes* (any letter case), oldest first."""
+        ...
+
     def mark_grabbed(self, wanted_id: int, info_hash: str) -> None:
         """Persist ``status='grabbed'`` + ``info_hash`` — the confirmation half of the two-phase claim (D2)."""
         ...
@@ -409,6 +423,10 @@ class SeedSubStore(Protocol):
         """Return the first active obligation carrying *info_hash*, or ``None``."""
         ...
 
+    def latest_dispatched_path(self, info_hash: str) -> str | None:
+        """Return where the torrent's files went, from an active obligation or a released one."""
+        ...
+
     def set_dispatched_path(self, info_hash: str, path: str) -> int:
         """Backfill ``dispatched_path`` on the active obligations for *info_hash*."""
         ...
@@ -430,8 +448,12 @@ class SeedSubStore(Protocol):
         """Return every obligation not yet released, satisfied or not."""
         ...
 
-    def mark_satisfied(self, obligation_id: int, satisfied_at: int) -> int:
-        """Set ``satisfied_at`` on an open obligation row; return the row count."""
+    def list_records(self) -> list[ObligationRecord]:
+        """Return every obligation with every fact it holds, newest first."""
+        ...
+
+    def mark_satisfied(self, obligation_id: int, satisfied_at: int, by: SatisfiedBy | None = None) -> int:
+        """Set ``satisfied_at`` (and the rule met, when given) on an open obligation row; return the row count."""
         ...
 
     def mark_absent(self, obligation_id: int, seen_at: int) -> int:
@@ -444,6 +466,18 @@ class SeedSubStore(Protocol):
 
     def mark_released(self, obligation_id: int, released_at: int) -> int:
         """Set ``released_at`` (the torrent is gone); return the row count."""
+        ...
+
+    def release(self, obligation_id: int, released_at: int, by: ReleasedBy) -> int:
+        """Set ``released_at`` and why (``removedHere`` / ``goneFromClient``); return the row count."""
+        ...
+
+    def mark_breach_seen(self, info_hash: str, tracker: str, seen_at: int) -> int:
+        """Mark a breached obligation of that tracker as seen (it stays listed); return the row count."""
+        ...
+
+    def record_observed(self, obligation_id: int, ratio: float, seed_time_s: int, observed_at: int) -> int:
+        """Keep the torrent's own ratio and seed time as the sweep last read them; return the row count."""
         ...
 
     def mark_breached(self, obligation_id: int, breached_at: int) -> None:
@@ -459,10 +493,18 @@ class SeedSubStore(Protocol):
         """
         ...
 
+    def mark_breached_rows_under(self, path: Path, breached_at: int) -> list[SeedObligation]:
+        """Breach every active obligation under *path*; return the rows this call marked.
+
+        Same match and guards as :meth:`mark_breached_under`; a row already
+        breached is not marked, so not returned.
+        """
+        ...
+
 
 @runtime_checkable
 class RatioSubStore(Protocol):
-    """Reader + upsert for the ``ratio_state`` table (data-carrier; Ratio C1)."""
+    """Reader + writer for the ``ratio_state`` table."""
 
     def get(self, tracker_name: str) -> RatioState | None:
         """Return the :class:`RatioState` for *tracker_name*, or ``None``."""
@@ -470,6 +512,10 @@ class RatioSubStore(Protocol):
 
     def upsert(self, state: RatioState) -> None:
         """Insert or replace the ``ratio_state`` row keyed on ``tracker_name``."""
+        ...
+
+    def delete(self, tracker_name: str) -> None:
+        """Remove the tracker's ``ratio_state`` row; nothing happens when there is none."""
         ...
 
 
@@ -582,6 +628,64 @@ class SuggestionSubStore(Protocol):
         """Return when the deck was last refreshed, ``None`` when it is empty."""
         ...
 
+    def holds(self, provider: str, provider_id: str, kind: str) -> bool:
+        """Whether a row of the deck bears this title's identity."""
+        ...
+
+
+@runtime_checkable
+class TrackerObservationSubStore(Protocol):
+    """Writer + reader for the tracker observation table (migration 029): an account's figures per reading."""
+
+    def append(self, observation: TrackerObservation) -> None:
+        """Record one reading; the same tracker at the same instant replaces the earlier one."""
+        ...
+
+    def latest(self, tracker: str) -> TrackerObservation | None:
+        """Return the tracker's newest reading, ``None`` when it was never read."""
+        ...
+
+    def newest_before(self, tracker: str, observed_at: int) -> TrackerObservation | None:
+        """Return the tracker's newest reading made at or before *observed_at*, ``None`` when there is none."""
+        ...
+
+    def prune_before(self, observed_at: int) -> int:
+        """Delete every tracker's readings made strictly before *observed_at*; return the row count."""
+        ...
+
+
+@runtime_checkable
+class TrackerHealthSubStore(Protocol):
+    """Writer + reader for the tracker health table (migration 029): the outcome of the calls into a tracker."""
+
+    def get(self, tracker: str) -> TrackerHealthRow | None:
+        """Return what was recorded of the tracker's health, ``None`` when nothing was."""
+        ...
+
+    def record_ok(self, tracker: str, at: int) -> None:
+        """Record a call the tracker answered: reachable, the run of refusals ends."""
+        ...
+
+    def record_failure(self, tracker: str, at: int, kind: str, *, answered: bool) -> None:
+        """Record a failed call: unreachable when unanswered, one more refusal when *kind* is ``"auth"``."""
+        ...
+
+    def disable(self, tracker: str, reason: TrackerDisabledReason, message: str, at: int) -> bool:
+        """Switch the tracker off for a failure; ``True`` when this call did it, ``False`` when already off."""
+        ...
+
+    def lift(self, tracker: str, at: int) -> bool:
+        """Lift the switch-off; ``True`` when the tracker was disabled, ``False`` when there was nothing to lift."""
+        ...
+
+    def mark_alerted(self, tracker: str, at: int) -> None:
+        """Date the ratio alert."""
+        ...
+
+    def clear_alerted(self, tracker: str, at: int) -> None:
+        """Forget the ratio alert (the ratio recovered)."""
+        ...
+
 
 @runtime_checkable
 class AcquireStore(Protocol):
@@ -656,6 +760,16 @@ class AcquireStore(Protocol):
         """``suggestion`` deck sub-store (opens on access)."""
         ...
 
+    @property
+    def tracker_observations(self) -> TrackerObservationSubStore:
+        """Tracker observation sub-store: an account's figures per reading (opens on access)."""
+        ...
+
+    @property
+    def tracker_health(self) -> TrackerHealthSubStore:
+        """Tracker health sub-store: the outcome of the calls into a tracker (opens on access)."""
+        ...
+
     def transaction(self) -> AbstractContextManager[None]:
         """One unit of work: every write of the block in one ``BEGIN IMMEDIATE``, committed together."""
         ...
@@ -712,6 +826,10 @@ class ProvenanceSubStore(Protocol):
 
     def move_path(self, old_path: str, new_path: str) -> None:
         """Re-point the tracked SUBTREE at old_path onto new_path (a directory move)."""
+        ...
+
+    def close_path(self, path: str) -> None:
+        """Take the open rows of a removed folder out of every folder, their journeys kept."""
         ...
 
     def set_scrape_run(self, staging_path: str, *, run_uid: str | None, scraped_at: int) -> None:
@@ -826,6 +944,10 @@ class DownloadMarksSubStore(Protocol):
         """Advance ``last_threshold`` forward-only; ``True`` iff THIS call advanced it."""
         ...
 
+    def try_mark_gone(self, info_hash: str) -> bool:
+        """Claim the ``TorrentRemoved`` emission; ``True`` iff THIS call won the transition."""
+        ...
+
     def prune_stale(self, active_hashes: Iterable[str]) -> int:
         """Delete marks whose hash is not in *active_hashes*; return the count."""
         ...
@@ -841,6 +963,8 @@ __all__ = [
     "RatioSubStore",
     "SeedSubStore",
     "SuggestionSubStore",
+    "TrackerHealthSubStore",
+    "TrackerObservationSubStore",
     "WantedSubStore",
     "WatchSubStore",
 ]

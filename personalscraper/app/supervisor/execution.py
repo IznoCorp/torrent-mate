@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING, Protocol
 import structlog.contextvars
 
 from personalscraper.acquire.events import WatcherRunTriggered
-from personalscraper.app.composition import build_app_context
+from personalscraper.app.composition import attach_tracker_health, build_app_context
+from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.app.supervisor.model import (
     RunOptions as RunOptions,
 )  # re-exported: the CLI and the tests import it from here
@@ -215,7 +216,7 @@ def _build_subscribers(
     # suppress Rich / Telegram output.
     # Redis event publisher (gate on web.enabled, fail-soft — Redis down
     # must never block the pipeline boot).
-    subs.redis_publisher = build_redis_publisher(event_bus, config.web)
+    subs.redis_publisher = build_redis_publisher(event_bus, config.web, origin="pipeline")
     # Plex refresh trigger (plex-refresh D3), through the single owner
     # shared with the standalone ``personalscraper dispatch`` command so
     # both dispatch entry points behave identically. The token is the
@@ -300,6 +301,12 @@ def execute_run(
     # which consumes ctx.torrent_client, so the client is resolved + validated
     # at boot here (DESIGN D3 fail-fast for the run path).
     app_context = build_app_context(config, settings, build_torrent_client=True)
+    # The run's refused downloads and the trackers' breakers on this bus are real calls (K5).
+    attach_tracker_health(app_context.tracker_health, app_context.event_bus)
+    # The run's breaches and switch-offs are pushed to the accounts that receive them (K5).
+    push_relay = attach_push_relay(
+        config, settings, app_context.event_bus, torrent_client=getattr(app_context, "torrent_client", None)
+    )
 
     # Healthcheck client (None if not configured — pings short-circuit at the call site).
     healthcheck: HealthcheckClient | None = None
@@ -408,6 +415,7 @@ def execute_run(
         if report.has_errors():
             return 1
     finally:
+        push_relay.close()
         # Dead-man's-switch: ping_fail on any non-clean exit (TrailerStepFailed, unexpected
         # exception, a non-zero return due to report errors). HealthcheckClient is itself fail-soft
         # so an unreachable hc-ping.com will not abort the caller's lock release.

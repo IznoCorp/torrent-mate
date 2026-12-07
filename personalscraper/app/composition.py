@@ -7,7 +7,9 @@ borrow it too. Every client of the application layer (CLI, web) enters here.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, closing, nullcontext
+from functools import partial
 from typing import TYPE_CHECKING, Final, cast
 
 from personalscraper.api.plex import PlexClient
@@ -23,17 +25,25 @@ from personalscraper.app.accounts.sessions import SessionService
 from personalscraper.app.accounts.sign_in_notice import SignInNotifier
 from personalscraper.app.accounts.token_vault import MalformedTokenKey, TokenVault
 from personalscraper.app.build_info import BUILD_INFO
-from personalscraper.app.idempotency.service import IdempotencyService, fingerprint_key_path
-from personalscraper.app.services import AcquisitionServices, AppServices
+from personalscraper.app.idempotency.service import IdempotencyService, fingerprint_key_path, load_or_make_key
+from personalscraper.app.notifications.devices import PushDevices
+from personalscraper.app.notifications.wiring import build_push_relay, push_channel_of
+from personalscraper.app.services import (
+    AcquisitionServices,
+    AppServices,
+    NotificationServices,
+    TrackerServices,
+    TunnelServices,
+)
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.ownership import NullOwnershipChecker
 from personalscraper.logger import get_logger
-from personalscraper.push.dispatch import UnconfiguredPush
 from personalscraper.verify.config_home import check_config_home
 
 log = get_logger("app.composition")
@@ -43,9 +53,13 @@ log = get_logger("app.composition")
 ONE_ATTEMPT: Final[RetryPolicy] = RetryPolicy(max_attempts=1)
 
 if TYPE_CHECKING:
+    from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.catalogue import ProviderLookup, TvCatalogueClient
+    from personalscraper.acquire.domain import FollowedSeries, FollowKind
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.api.torrent.qbittorrent import QBitClient
+    from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
@@ -53,9 +67,14 @@ if TYPE_CHECKING:
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.sheets import MediaSheets
     from personalscraper.app.store.store import AppStore
+    from personalscraper.app.trackers.health import TrackerHealth
+    from personalscraper.app.tunnels.levers import PipelineLevers
+    from personalscraper.app.tunnels.model import Tunnel
+    from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
     from personalscraper.conf.models.providers import ProvidersConfig
     from personalscraper.config import Settings
+    from personalscraper.core.identity import MediaRef
     from personalscraper.core.ownership import OwnershipChecker
     from personalscraper.indexer.ownership import IndexerOwnershipChecker
 
@@ -124,7 +143,48 @@ def build_app_context(
     event_bus = EventBus()
     cb_policy = _circuit_policy(config)
     provider_registry = build_provider_registry(config, settings, event_bus=event_bus, retry=provider_retry)
+    try:
+        return _finish_app_context(
+            config,
+            settings,
+            event_bus=event_bus,
+            cb_policy=cb_policy,
+            provider_registry=provider_registry,
+            build_torrent_client=build_torrent_client,
+        )
+    except BaseException:
+        # The registry holds sessions and connection pools: a step after it that raises (a torrent
+        # client that refuses, a tracker misconfigured) must not leave them open. A request-scoped
+        # caller builds a context per call and would leak one registry each time.
+        provider_registry.close()
+        raise
 
+
+def _finish_app_context(
+    config: Config,
+    settings: Settings,
+    *,
+    event_bus: EventBus,
+    cb_policy: CircuitPolicy,
+    provider_registry: ProviderRegistry,
+    build_torrent_client: bool,
+) -> AppContext:
+    """Build the rest of the :class:`AppContext` around a registry already built.
+
+    Split from :func:`build_app_context` so the caller can close the registry when a step here
+    raises. Its steps are documented there.
+
+    Args:
+        config: The typed configuration.
+        settings: The env-var settings.
+        event_bus: The process's bus.
+        cb_policy: The providers' circuit policy.
+        provider_registry: The registry built for this context, which this function never closes.
+        build_torrent_client: Whether to resolve and validate the torrent client at boot.
+
+    Returns:
+        The context.
+    """
     # D3/D9: Boot-wire the torrent client when configured; fail-fast if
     # incapable. Gated on ``build_torrent_client`` so only commands that
     # consume the client (run/ingest/torrents_list) pay the connect+login —
@@ -185,6 +245,18 @@ def build_app_context(
     # factory falls back to NullOwnershipChecker (always-False, fail-open).
     ownership = build_ownership_checker(config)
 
+    # K5 P11b: the tracker health reads and writes ``acquire.db``, so the store is built first (inert, no I/O) and
+    # handed to the acquisition context. The registry is then built with the health: its factory skips a tracker
+    # the engine switched off for a failure, and the registry reports each search's outcome to it. The process
+    # subscribes the health to its bus where it hears of real calls (:func:`attach_tracker_health`).
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — keeps --help / init-config network-light (see above)
+    from personalscraper.app.trackers.wiring import (  # noqa: PLC0415 — same
+        build_tracker_health,
+        fail_open,
+    )
+
+    acquire_store = build_acquire_store(config.acquire)
+    tracker_health = build_tracker_health(config, acquire_store, event_bus)
     acquire = build_acquire_context(
         config,
         settings,
@@ -192,6 +264,9 @@ def build_app_context(
         cb_policy=cb_policy,
         torrent_client=torrent_client,
         ownership=ownership,
+        store=acquire_store,
+        health=fail_open(tracker_health),
+        on_outcome=tracker_health.on_search_outcome,
     )
 
     # DESIGN §3.4: warn if the resolved config dir is inside an ancestor git
@@ -212,7 +287,24 @@ def build_app_context(
         provider_registry=provider_registry,
         torrent_client=torrent_client,
         acquire=acquire,
+        tracker_health=tracker_health,
     )
+
+
+def attach_tracker_health(health: TrackerHealth | None, event_bus: EventBus) -> None:
+    """Subscribe a process's tracker health to its bus, so the calls it hears of are recorded (K5 P11b).
+
+    Called by a long-lived process (``web``, the watcher, ``grab``) right after :func:`build_app_context`, with
+    the context's ``tracker_health`` and ``event_bus``: the grab's refused download (``TrackerAuthFailed``) and
+    the trackers' breakers then reach ``tracker_health``. The subscription lives as long as the bus, that is the
+    process, so no token is kept.
+
+    Args:
+        health: The context's tracker health; ``None`` (a legacy test fixture) leaves the bus alone.
+        event_bus: The process's bus.
+    """
+    if health is not None:
+        health.attach(event_bus)
 
 
 def _circuit_policy(config: Config) -> CircuitPolicy:
@@ -442,10 +534,15 @@ def build_app_services(
     accounts = RosterService(app_store, event_bus)
     roles = RoleService(app_store, event_bus)
     credentials = CredentialService(app_store, sessions)
-    # No FCM sender is configured yet: the in-app notice is written, the push is logged unsent.
-    sign_in_notifier = SignInNotifier(app_store, UnconfiguredPush())
+    # The channel the setting names: without a service account the in-app notice is written and the push is
+    # logged unsent. It is built at the first send, so ``app.db`` is not opened here.
+    push_channel = push_channel_of(app_store, settings.fcm_service_account_file)
+    sign_in_notifier = SignInNotifier(app_store, push_channel)
     sign_in_notifier.subscribe(event_bus)
-    acquisition = _build_acquisition_services(config, app_store, runs, credentials, view, event_bus)
+    # The trackers' and obligations' events of this process's bus (the web's, the supervisor's) are pushed.
+    push_relay = build_push_relay(config, app_store, push_channel)
+    push_relay.subscribe(event_bus)
+    acquisition = _build_acquisition_services(config, settings, app_store, runs, credentials, view, event_bus)
     return AppServices(
         event_bus=event_bus,
         build_info=BUILD_INFO,
@@ -467,13 +564,239 @@ def build_app_services(
             app_store, key_path=fingerprint_key_path(store_path(config.paths.data_dir, StoreName.APP))
         ),
         acquisition=acquisition,
+        tunnels=_build_tunnel_services(config, settings, app_store, credentials, event_bus, plex),
+        trackers=_build_tracker_services(config, app_store, event_bus),
+        notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web)),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
+        push_relay=push_relay,
     )
+
+
+def _build_levers(config: Config, app_store: AppStore) -> PipelineLevers:
+    """Build the pipeline's levers (K4b P21), inert: ``library.db`` is opened only to read the last run.
+
+    Args:
+        config: The typed configuration; ``indexer.db_path`` is resolved.
+        app_store: The environment's ``app.db``.
+
+    Returns:
+        The levers.
+    """
+    from personalscraper.app.tunnels.levers import PipelineLevers  # noqa: PLC0415 — the indexer loads on first use
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
+
+    index_db = config.indexer.db_path
+    assert index_db is not None  # resolved by the config loader
+    return PipelineLevers(
+        store=app_store,
+        data_dir=config.paths.data_dir,
+        open_index=LibraryIndex(index_db).reader,
+        index_path=index_db,
+    )
+
+
+def _build_tunnel_services(
+    config: Config,
+    settings: Settings,
+    app_store: AppStore,
+    credentials: CredentialService,
+    event_bus: EventBus,
+    plex: PlexClient | None,
+) -> TunnelServices:
+    """Build the tunnels' services (K4b), inert: the stores and the client are opened at each call.
+
+    Args:
+        config: The typed configuration; ``acquire.db_path`` and ``indexer.db_path`` are resolved.
+        settings: The env-var settings (the provider API keys an enqueue searches with).
+        app_store: The environment's ``app.db``.
+        credentials: Names the account a direct add or a requester-less follow is the ask of (ruling 9).
+        event_bus: The process's bus.
+        plex: The process's client of the Plex server, which a Plex match correction goes to; ``None``
+            without a ``PLEX_TOKEN``.
+
+    Returns:
+        The bundle.
+    """
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+    from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
+    from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.decisions import DecisionService  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
+        AcquireFacts,
+        ProvenanceGrabDates,
+        SharedTorrentClient,
+    )
+    from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
+    from personalscraper.ingest.tracker import tracker_file  # noqa: PLC0415 — idem
+
+    acquire_db = config.acquire.db_path
+    index_db = config.indexer.db_path
+    assert acquire_db is not None and index_db is not None  # resolved by the config loader
+    tunnels = TunnelService(store=app_store, event_bus=event_bus, requesters=AcquireRequesters(acquire_db), plex=plex)
+    search = v1_candidate_search(config, settings)
+    active = config.torrent.active and not config.torrent.active_client_disabled()
+    client = SharedTorrentClient(config.torrent) if active else None
+
+    def name_of(account: AccountId) -> str:
+        """An account's display name.
+
+        Args:
+            account: Its key.
+
+        Returns:
+            Its name; its key when the account is gone.
+        """
+        found = app_store.accounts.account(account)
+        return found.name if found is not None else account
+
+    def owner() -> AccountId:
+        """The account unattended acts are attributed to: the system actor's (ruling 9).
+
+        Returns:
+            Its key.
+        """
+        return credentials.system_actor().account_id
+
+    def open_cards() -> CardReads:
+        """Build the card reads for one call: the owner named now, the stores opened by each read.
+
+        Returns:
+            The reads.
+        """
+        owner_id = owner()
+        return CardReads(
+            app_store.tunnels,
+            AcquireFacts(open_store=lambda: build_acquire_store(config.acquire), name_of=name_of, owner=owner),
+            client if client is not None else _NoDownloads(),
+            StagingTree(config),
+            owner=CardRequester(owner_id, name_of(owner_id), RequesterVia.QBITTORRENT),
+            staging_root=config.paths.staging_dir,
+        )
+
+    return TunnelServices(
+        tunnels=tunnels,
+        staged=StagedMedia(
+            config=config,
+            store=app_store,
+            tunnels=tunnels,
+            journal=LibraryJournal(index_db),
+            search=search,
+            client=client,
+            tracker_path=tracker_file(config.paths.data_dir),
+            grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
+        ),
+        cards=open_cards,
+        levers=_build_levers(config, app_store),
+        decisions=DecisionService(
+            db_path=index_db,
+            store=app_store,
+            tunnels=tunnels,
+            search=search,
+            staging_root=config.paths.staging_dir,
+        ),
+        decision_media=lambda: DecisionMedia(
+            app_store.tunnels, StagingTree(config), staging_root=config.paths.staging_dir
+        ),
+    )
+
+
+class _NoDownloads:
+    """The card's download facts where no torrent client is configured: no torrent is held."""
+
+    def download(self, info_hash: str) -> None:
+        """Hold no torrent.
+
+        Args:
+            info_hash: The hash asked.
+
+        Returns:
+            ``None``.
+        """
+        return None
+
+
+class _AppTunnels:
+    """The tunnels of ``app.db`` as the downloads read takes them, opening the store on first use."""
+
+    def __init__(self, app_store: AppStore) -> None:
+        """Hold the store without touching it.
+
+        Args:
+            app_store: The environment's ``app.db``.
+        """
+        self._app_store = app_store
+
+    def by_hash(self, info_hash: str) -> Tunnel | None:
+        """Return a torrent's tunnel.
+
+        Args:
+            info_hash: The torrent's hash.
+
+        Returns:
+            The tunnel, or ``None``.
+        """
+        return self._app_store.tunnels.by_hash(info_hash)
+
+
+def _build_tracker_services(config: Config, app_store: AppStore, event_bus: EventBus) -> TrackerServices:
+    """Build the trackers' services (K5), inert: ``acquire.db`` and the client are opened at each call.
+
+    No tracker is called by them: every figure is what ``acquire.db`` holds.
+
+    Args:
+        config: The typed configuration; ``acquire.db_path`` and ``indexer.db_path`` are resolved.
+        app_store: The environment's ``app.db``, whose tunnels name an entry's medium.
+        event_bus: The process's bus, where a removal's events are emitted.
+
+    Returns:
+        The bundle.
+    """
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+    from personalscraper.app import torrent_session  # noqa: PLC0415 — loads the torrent clients
+    from personalscraper.app.trackers.downloads import DownloadsRead  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.roster import TrackerRoster  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.service import DownloadService, TrackerService  # noqa: PLC0415 — idem
+
+    active = config.torrent.active and not config.torrent.active_client_disabled()
+
+    def session() -> AbstractContextManager[QBitClient | TransmissionClient | None]:
+        """Borrow the process's download client.
+
+        Returns:
+            The borrowing, yielding ``None`` when no client is configured.
+        """
+        return torrent_session.shared_torrent_client(config.torrent) if active else nullcontext(None)
+
+    def open_store() -> ConcreteAcquireStore:
+        """Open ``acquire.db`` for one call.
+
+        Returns:
+            The store.
+        """
+        return build_acquire_store(config.acquire)
+
+    index_db = config.indexer.db_path
+    assert index_db is not None  # resolved by the config loader
+    roster = TrackerRoster(config, open_store, session)
+    downloads = DownloadService(
+        DownloadsRead(config, open_store, _AppTunnels(app_store), session),
+        ObligationsRead(open_store),
+        config=config,
+        session=session,
+        open_store=open_store,
+        event_bus=event_bus,
+        library_db=index_db,
+    )
+    return TrackerServices(roster=TrackerService(roster), downloads=downloads)
 
 
 def _build_acquisition_services(
     config: Config,
+    settings: Settings,
     app_store: AppStore,
     runs: RunService,
     credentials: CredentialService,
@@ -490,6 +813,7 @@ def _build_acquisition_services(
 
     Args:
         config: The typed configuration; ``acquire.db_path`` and ``indexer.db_path`` are resolved.
+        settings: The env-var settings (the provider API keys the search asks with).
         app_store: The environment's ``app.db``.
         runs: The supervisor's queue the primes are asked of.
         credentials: Names the account an unattended or requester-less act is the ask of (ruling 9).
@@ -499,6 +823,7 @@ def _build_acquisition_services(
     Returns:
         The bundle.
     """
+    from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415 — idem
     from personalscraper.acquire.store import (  # noqa: PLC0415 — the acquisition tree loads when these services are built
         build_acquire_store,
     )
@@ -506,7 +831,16 @@ def _build_acquisition_services(
         FollowCompleteness,
     )
     from personalscraper.app.acquisition.follows import FollowService  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.ranking import RankingPreview  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.rejection_repository import AccountRejections  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.releases import ReleaseOffers  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.search import (  # noqa: PLC0415 — idem
+        ProviderSearch,
+        scoped_provider_clients,
+    )
     from personalscraper.app.acquisition.seasons import IndexedShows, SeasonAsk  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.suggestions import Suggestions, cursor_key_path  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.triggers import AcquisitionRuns  # noqa: PLC0415 — idem
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
     from personalscraper.indexer.ownership import IndexerOwnershipChecker  # noqa: PLC0415 — idem
 
@@ -557,7 +891,86 @@ def _build_acquisition_services(
             owner=owner,
         ),
         completeness=FollowCompleteness(open_store=open_store, open_ownership=open_ownership, owner=owner),
+        releases=ReleaseOffers(open_store=open_store, owner=owner),
+        ranking=RankingPreview(
+            standing_of=ratio_standing_of(open_store, tracker_economies(config.tracker.providers)),
+            known_trackers=list(config.tracker.providers),
+        ),
+        search=ProviderSearch(
+            clients=lambda: scoped_provider_clients(config, settings),
+            indexer_db=index_db,
+            follows=_PerCallFollowLookup(open_store),
+        ),
+        suggestions=Suggestions(
+            open_store=open_store,
+            open_ownership=open_ownership,
+            open_index=LibraryIndex(index_db).reader,
+            cursor_key=partial(load_or_make_key, cursor_key_path(store_path(config.paths.data_dir, StoreName.APP))),
+            rejections=AccountRejections(app_store),
+            owner=owner,
+        ),
+        triggers=AcquisitionRuns(open_store=open_store, runs=runs, owner=owner),
     )
+
+
+def ratio_standing_of(
+    open_store: Callable[[], AcquireStore], economies: Mapping[str, TrackerEconomyConfig]
+) -> Callable[[str], str | None]:
+    """Build the resolver of a tracker's ratio standing, reading ``ratio_state`` on each call.
+
+    The ONE derivation :class:`~personalscraper.acquire.standing.RatioStanding` is, over a store
+    opened for the call, so a ratio written after boot is seen by the next one; a tracker that
+    declares no economy opens nothing. A tracker with no ``ratio_state`` row (its client publishes
+    no account statistics, or its ratio is infinite or absent) reads ``None``.
+
+    Args:
+        open_store: Opens the acquire store for one call (closed after it).
+        economies: Tracker name → its ``economy`` block, for the trackers that declare one.
+
+    Returns:
+        Tracker name → its standing, or ``None``.
+    """
+    from personalscraper.acquire.standing import RatioStanding  # noqa: PLC0415 — the acquisition tree loads when these services are built
+
+    def standing_of(tracker: str) -> str | None:
+        """Say where one tracker's ratio stands now.
+
+        Args:
+            tracker: The tracker's name.
+
+        Returns:
+            The standing, or ``None`` when it declares no economy or no ratio was recorded.
+        """
+        if tracker not in economies:
+            return None
+        with closing(open_store()) as store:
+            return RatioStanding(store.ratio, economies).of(tracker)
+
+    return standing_of
+
+
+class _PerCallFollowLookup:
+    """The provider search's follow lookup over an acquire store opened for each call."""
+
+    def __init__(self, open_store: Callable[[], AcquireStore]) -> None:
+        """Hold the opener; nothing is opened yet.
+
+        Args:
+            open_store: Opens the acquire store for one call (closed after it).
+        """
+        self._open_store = open_store
+
+    def find_all_by_refs(self, lookups: Sequence[tuple[MediaRef, FollowKind | None]]) -> list[list[FollowedSeries]]:
+        """Look up a page of media in one query.
+
+        Args:
+            lookups: The ``(ref, kind)`` pairs of the page.
+
+        Returns:
+            One list of rows per lookup.
+        """
+        with closing(self._open_store()) as store:
+            return store.follow.find_all_by_refs(lookups)
 
 
 def _build_plex_sign_in(

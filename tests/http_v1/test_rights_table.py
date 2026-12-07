@@ -34,6 +34,7 @@ _OVERRIDES: dict[str, Requirement] = {
     "startPlexSignIn": Public(),
     "updateNotificationPreference": SignedIn(write=True),
     "registerPushDevice": SignedIn(write=True),
+    "unregisterPushDevice": SignedIn(write=True),
     "changeOwnPassword": SignedIn(write=True),
     "setOwnLanguage": SignedIn(write=True),
     "revokeOwnSession": SignedIn(write=True),

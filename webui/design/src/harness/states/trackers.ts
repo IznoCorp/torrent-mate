@@ -139,6 +139,31 @@ function dropReads(): void {
   window.__queries?.removeQueries({ queryKey: [SETTINGS_ADDRESS] });
 }
 
+// THE ENTRY A REMOVAL THAT KEEPS ITS FILES IS POSED ON: American Dad!, owing nothing once met.
+const KEPT_ENTRY = "e5c6f4e9bc5d619c15aa476ec0e278f2267bf0bb";
+// How long after the confirmation opens a finger confirms it.
+const CONFIRM_AFTER = 600;
+
+/**
+ * Removes an entry with its files asked to go, the server answering them kept for *reasons*: the
+ * confirmation is opened, then confirmed as a finger does, and the toast says what the answer said.
+ *
+ * @param reasons The reasons the answer gives.
+ */
+function removeKeeping(reasons: ("library" | "shared" | "outsideSandbox")[]): void {
+  window.__mocks?.reset();
+  dropReads();
+  window.__mocks?.poseKeptBecause(reasons);
+  applyState({ page: "trackers", trackersTab: "torrents", phase: "ready" });
+  openRemoveConfirm(KEPT_ENTRY, "c411");
+  owed(() => {
+    const buttons = document.querySelectorAll<HTMLElement>(
+      '[data-part="dialog"][data-open] [data-part="dialog/button"][data-tone="danger"]',
+    );
+    buttons[0]?.click();
+  }, CONFIRM_AFTER);
+}
+
 /** Drags the first card left by a finger's travel, once drawn, so its right drawer rests open. */
 function swipeFirstCardOpen(): void {
   owed(() => {
@@ -647,6 +672,19 @@ export function trackersStates(): NamedState[] {
       },
     ],
     [
+      "torrent-card-no-tracker",
+      "Torrents — une entrée sur aucun des trackers configurés (POSÉ) : aucun tracker nommé sur la carte",
+      () => oneCard(SEEDING_ENTRY, { ...FIGURES, tracker: null }),
+    ],
+    [
+      "torrent-panel-no-tracker",
+      "Torrents — son panneau : pas de ligne « Tracker », « Retirer » toujours offert",
+      () => {
+        oneCard(SEEDING_ENTRY, { ...FIGURES, tracker: null });
+        openTorrentPanel(SEEDING_ENTRY, "");
+      },
+    ],
+    [
       "torrent-panel-unlinked",
       "Torrents — le panneau d'une entrée sans média, POSÉE : « Identifier » mène au dossier Backrooms",
       () => {
@@ -744,6 +782,26 @@ export function trackersStates(): NamedState[] {
         });
         openRemoveConfirm("7c1e0b2f95c438b7db4f7c855bd451d8bb1f0046", "tr4ker");
       },
+    ],
+    [
+      "torrents-client-unavailable",
+      "Torrents — qBittorrent ne répond pas (clientAvailable faux, POSÉ)",
+      () => {
+        window.__mocks?.reset();
+        dropReads();
+        window.__mocks?.setClientUnavailable(true);
+        applyState({ page: "trackers", trackersTab: "torrents", phase: "ready" });
+      },
+    ],
+    [
+      "torrent-removed-files-kept",
+      "Torrents — retiré, fichiers conservés car dans la bibliothèque (O-14 A), la raison POSÉE",
+      () => removeKeeping(["library"]),
+    ],
+    [
+      "torrent-removed-files-kept-reasons",
+      "Torrents — retiré, fichiers conservés pour deux raisons (bibliothèque, partagés), POSÉES",
+      () => removeKeeping(["library", "shared"]),
     ],
     [
       "torrents-external-removal",

@@ -1,0 +1,51 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { describe, expect, it } from "vitest";
+import { installLiveUpdates } from "../../app/live-updates";
+import { announce } from "../../lib/relay-events";
+
+// The reads the « Trackers » page and the media sheet's block make.
+const TRACKERS = "/api/v1/trackers";
+const DOWNLOADS = "/api/v1/acquisition/downloads";
+const OBLIGATIONS = "/api/v1/acquisition/obligations";
+const MEDIA_CROSS_SEED = "/api/v1/media/cross-seed";
+
+const asked: string[] = [];
+installLiveUpdates({
+  invalidateQueries: ({ queryKey }: { queryKey: readonly unknown[] }) => {
+    asked.push(String(queryKey[0]));
+    return Promise.resolve();
+  },
+} as unknown as QueryClient);
+
+let sequence = 0;
+
+/**
+ * What one event of the stream refreshes.
+ *
+ * @param type The backend's event class name.
+ * @returns The addresses asked again, sorted, each once.
+ */
+function refreshedBy(type: string): string[] {
+  asked.length = 0;
+  sequence += 1;
+  announce({ id: `1-${sequence}`, type, data: {} });
+  return [...new Set(asked)].sort();
+}
+
+describe("the events of a download client and its trackers", () => {
+  it("TorrentRemoved moves the entries, what was owed and each tracker's summary", () => {
+    expect(refreshedBy("TorrentRemoved")).toEqual([DOWNLOADS, MEDIA_CROSS_SEED, OBLIGATIONS, TRACKERS].sort());
+  });
+
+  it("DownloadRates moves the entries alone", () => {
+    expect(refreshedBy("DownloadRates")).toEqual([DOWNLOADS]);
+  });
+
+  it("SeedObligationReleased moves the obligations", () => {
+    expect(refreshedBy("SeedObligationReleased")).toEqual([OBLIGATIONS]);
+  });
+
+  it.each(["TrackerDisabled", "TrackerReenabled"])("%s moves the trackers", (type) => {
+    expect(refreshedBy(type)).toEqual([TRACKERS]);
+  });
+});

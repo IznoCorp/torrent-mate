@@ -12,23 +12,23 @@
 //
 // EVERY VALUE HERE COMES FROM A SEED. Nothing in this file invents one; the
 // only literals are the identifiers of the seeds themselves.
-import BLOCKED from "./seeds/blocked.json";
-import FOLLOWS from "./seeds/follows.json";
-import IN_FLIGHT from "./seeds/in-flight.json";
-import STUCK_LOADED from "./seeds/stuck-loaded.json";
-import SETTLED_LOADED from "./seeds/settled-loaded.json";
-import TAKEABLE from "./seeds/takeable.json";
-import PENDING_DECISIONS from "./seeds/pending-decisions.json";
-import SETTLED_DECISIONS from "./seeds/settled-decisions.json";
-import PIPELINE from "./seeds/pipeline.json";
-import PIPELINE_RUNS from "./seeds/pipeline-runs.json";
-import TMP_ORPHANS from "./seeds/tmp-orphans.json";
-import LIBRARY_ITEMS from "./seeds/library-items.json";
-import STUCK from "./seeds/stuck.json";
-import MOVING from "./seeds/moving.json";
-import SETTLED from "./seeds/settled.json";
-import SETTINGS from "./seeds/settings.json";
-import SECRETS from "./seeds/secrets.json";
+import BLOCKED from "./seeds/blocked.json" with { type: "json" };
+import FOLLOWS from "./seeds/follows.json" with { type: "json" };
+import IN_FLIGHT from "./seeds/in-flight.json" with { type: "json" };
+import STUCK_LOADED from "./seeds/stuck-loaded.json" with { type: "json" };
+import SETTLED_LOADED from "./seeds/settled-loaded.json" with { type: "json" };
+import TAKEABLE from "./seeds/takeable.json" with { type: "json" };
+import PENDING_DECISIONS from "./seeds/pending-decisions.json" with { type: "json" };
+import SETTLED_DECISIONS from "./seeds/settled-decisions.json" with { type: "json" };
+import PIPELINE from "./seeds/pipeline.json" with { type: "json" };
+import PIPELINE_RUNS from "./seeds/pipeline-runs.json" with { type: "json" };
+import TMP_ORPHANS from "./seeds/tmp-orphans.json" with { type: "json" };
+import LIBRARY_ITEMS from "./seeds/library-items.json" with { type: "json" };
+import STUCK from "./seeds/stuck.json" with { type: "json" };
+import MOVING from "./seeds/moving.json" with { type: "json" };
+import SETTLED from "./seeds/settled.json" with { type: "json" };
+import SETTINGS from "./seeds/settings.json" with { type: "json" };
+import SECRETS from "./seeds/secrets.json" with { type: "json" };
 
 /**
  * The configuration file that has MOVED on disk since it was read.
@@ -38,9 +38,10 @@ import SECRETS from "./seeds/secrets.json";
  * « le fichier a bougé » would make the ordinary case the surprising one.
  */
 const CHANGED_ON_DISK = "notify";
-import { scenario } from "./scenario";
-import { liveCrossSeedSettings } from "./cross-seed-state";
+import { scenario } from "./scenario.ts";
+import { liveCrossSeedSettings } from "./cross-seed-state.ts";
 import type { components } from "../contract/types";
+import type { HeldCard, HeldPendingDecision, HeldSettledDecision } from "./held-card";
 
 /** The contract's own vocabulary for what the pipeline is doing. */
 export type PipelineState = components["schemas"]["PipelineState"];
@@ -85,8 +86,8 @@ export type MockState = {
    * eventually would not.
    */
   removedFollows: Schemas["Follow"][];
-  pendingDecisions: Schemas["PendingDecision"][];
-  settledDecisions: Schemas["SettledDecision"][];
+  pendingDecisions: HeldPendingDecision[];
+  settledDecisions: HeldSettledDecision[];
   pipeline: Schemas["Pipeline"];
   library: Schemas["LibraryItem"][];
   /**
@@ -117,6 +118,11 @@ export type MockState = {
    * absent here is on: the seeded layer has every type on.
    */
   notificationsOff: Record<string, Schemas["NotificationType"][]>;
+  /**
+   * THE SUGGESTION IDS EACH ACCOUNT REJECTED, by account id (O-9 A): a
+   * rejection hides nothing from the other accounts.
+   */
+  rejectedSuggestions: Record<string, string[]>;
   /** The push tokens devices registered (K5), in arrival order. */
   pushDevices: Schemas["PushDevice"][];
   /**
@@ -144,16 +150,16 @@ export type MockState = {
    * read off the disk, and seeding them from the dense world would have the
    * layer answer with cards no run ever produced.
    */
-  stuck: Schemas["QueueCard"][];
-  stuckLoaded: Schemas["QueueCard"][];
-  moving: Schemas["QueueCard"][];
-  movingReel: Schemas["QueueCard"][];
-  settled: Schemas["QueueCard"][];
-  settledLoaded: Schemas["QueueCard"][];
-  takeable: Schemas["QueueCard"][];
-  blocked: Schemas["QueueCard"][];
-  inFlight: Schemas["QueueCard"][];
-  inFlightReel: Schemas["QueueCard"][];
+  stuck: HeldCard[];
+  stuckLoaded: HeldCard[];
+  moving: HeldCard[];
+  movingReel: HeldCard[];
+  settled: HeldCard[];
+  settledLoaded: HeldCard[];
+  takeable: HeldCard[];
+  blocked: HeldCard[];
+  inFlight: HeldCard[];
+  inFlightReel: HeldCard[];
   settings: Schemas["SettingsTopic"][];
   secrets: Schemas["Secret"][];
   /**
@@ -172,6 +178,8 @@ export type MockState = {
    * `pipeline_run` rows; a launched veille appends to it.
    */
   pipelineRuns: Schemas["RunDetail"][];
+  /** How many times each asked search's run was read by `readAcquisitionStatus`, by the uid its 202 named. */
+  searchRuns: Record<string, number>;
   /**
    * Whether the automatic trigger opens runs on its own. ONE field: the
    * pipeline's status projects it and the locks project it inverted (§13).
@@ -229,11 +237,18 @@ export type MockState = {
    */
   journeyStages: Record<string, Schemas["JourneyStage"][]>;
   /** When a medium's identification was settled by a choice, by the title it goes on under: its rung « identifié » carries it. */
-  identifiedAt: Record<string, string>;
+  identifiedAt: Record<string, number>;
+  /**
+   * The pending decisions a resolve settled in this layer, by the settled decision's id: what the
+   * resolve's inverse puts back (K4b-G5). A decision seeded settled was never resolved here.
+   */
+  undoableResolves: Record<string, HeldPendingDecision>;
   /** A staged folder's case, POSED by the harness (RULINGS 22) — no fixture records one. */
   stagedCopies: Record<string, string>;
   /** The releases already tried per title, which the release read no longer offers. */
   triedReleases: Record<string, string[]>;
+  /** The shows whose episode list is not known, POSED by the harness: a one-off season of one is refused. */
+  uncataloguedShows: string[];
   /**
    * When each medium's metadata was last re-read, keyed by TITLE.
    *
@@ -298,31 +313,33 @@ function copyOf<Value>(value: unknown): Value {
 const seeded = (): MockState => ({
   follows: copyOf<Schemas["Follow"][]>(FOLLOWS),
   removedFollows: [],
-  pendingDecisions: copyOf<Schemas["PendingDecision"][]>(PENDING_DECISIONS),
-  settledDecisions: copyOf<Schemas["SettledDecision"][]>(SETTLED_DECISIONS),
+  pendingDecisions: copyOf<HeldPendingDecision[]>(PENDING_DECISIONS),
+  settledDecisions: copyOf<HeldSettledDecision[]>(SETTLED_DECISIONS),
   pipeline: copyOf<Schemas["Pipeline"]>(PIPELINE),
   library: copyOf<Schemas["LibraryItem"][]>(LIBRARY_ITEMS),
   deletedTitles: [],
   deletionKept: {},
   yearlessIncomplete: [],
   notificationsOff: {},
+  rejectedSuggestions: {},
   pushDevices: [],
   libraryDatabaseAvailable: true,
-  stuck: copyOf<Schemas["QueueCard"][]>(STUCK),
-  stuckLoaded: copyOf<Schemas["QueueCard"][]>(STUCK_LOADED),
-  moving: copyOf<Schemas["QueueCard"][]>(MOVING),
+  stuck: copyOf<HeldCard[]>(STUCK),
+  stuckLoaded: copyOf<HeldCard[]>(STUCK_LOADED),
+  moving: copyOf<HeldCard[]>(MOVING),
   movingReel: [],
-  settled: copyOf<Schemas["QueueCard"][]>(SETTLED),
-  settledLoaded: copyOf<Schemas["QueueCard"][]>(SETTLED_LOADED),
-  takeable: copyOf<Schemas["QueueCard"][]>(TAKEABLE),
-  blocked: copyOf<Schemas["QueueCard"][]>(BLOCKED),
-  inFlight: copyOf<Schemas["QueueCard"][]>(IN_FLIGHT),
+  settled: copyOf<HeldCard[]>(SETTLED),
+  settledLoaded: copyOf<HeldCard[]>(SETTLED_LOADED),
+  takeable: copyOf<HeldCard[]>(TAKEABLE),
+  blocked: copyOf<HeldCard[]>(BLOCKED),
+  inFlight: copyOf<HeldCard[]>(IN_FLIGHT),
   inFlightReel: [],
   // THE CROSS-SEED SWITCHES ON: the default scenario shows the live states (L17, round 9 Q9).
   settings: liveCrossSeedSettings(copyOf<Schemas["SettingsTopic"][]>(SETTINGS)),
   secrets: copyOf<Schemas["Secret"][]>(SECRETS),
   pipelineState: IDLE,
   pipelineRuns: copyOf<Schemas["RunDetail"][]>(PIPELINE_RUNS),
+  searchRuns: {},
   watcherEnabled: true,
   watcherDown: false,
   pipelineSince: null,
@@ -336,8 +353,10 @@ const seeded = (): MockState => ({
   machineHealthy: false,
   journeyStages: {},
   identifiedAt: {},
+  undoableResolves: {},
   stagedCopies: {},
   triedReleases: {},
+  uncataloguedShows: [],
   metadataRefreshedAt: {},
   restartRequired: false,
   changedFiles: [],
@@ -395,6 +414,7 @@ export type MockDials = {
     owedUntil?: number | null,
   ) => void;
   setIncompleteYearless: (title: string) => void;
+  setFollowYearless: (title: string) => void;
 };
 
 /** Those dials, over the layer's own state. */
@@ -421,13 +441,18 @@ export const mockDials: MockDials = {
     // derived from the acquisition queue, so an empty queue is the zero case —
     // and the zero case is a real answer, not an absent one.
     const held = mockState();
-    held.takeable = empty ? [] : copyOf<Schemas["QueueCard"][]>(TAKEABLE);
-    held.inFlight = empty ? [] : copyOf<Schemas["QueueCard"][]>(IN_FLIGHT);
+    held.takeable = empty ? [] : copyOf<HeldCard[]>(TAKEABLE);
+    held.inFlight = empty ? [] : copyOf<HeldCard[]>(IN_FLIGHT);
   },
   setHistoryEmpty: (empty: boolean) => {
     // A FRESH INSTALL, which is a real state and not an error: nothing has run
     // yet, and the list says so rather than drawing a heading over nothing.
-    mockState().pipelineRuns = empty ? [] : copyOf<Schemas["RunDetail"][]>(PIPELINE_RUNS);
+    // ONE FACT, TWO READERS (§13): the pipeline's last run is the history's
+    // newest, so with no run it is null there too (row 106), never a run the
+    // history does not hold.
+    const held = mockState();
+    held.pipelineRuns = empty ? [] : copyOf<Schemas["RunDetail"][]>(PIPELINE_RUNS);
+    held.pipeline = { ...held.pipeline, last: empty ? null : copyOf<Schemas["Pipeline"]>(PIPELINE).last };
   },
   setHistoryDegraded: (degraded: boolean) => {
     mockState().historyDegraded = degraded;
@@ -446,6 +471,11 @@ export const mockDials: MockDials = {
   },
   setIncompleteYearless: (title: string) => {
     mockState().yearlessIncomplete.push(title);
+  },
+  setFollowYearless: (title: string) => {
+    // A FOLLOW WHOSE YEAR NOTHING STATES is served `year: null` (the contract's `Follow.year` admits it).
+    const follow = mockState().follows.find((one) => one.title === title);
+    if (follow !== undefined) follow.year = null;
   },
   setRunInProgress: (going: boolean) => {
     // THE SNAPSHOT HOLDS NO RUN STILL GOING: this is its first real pipeline

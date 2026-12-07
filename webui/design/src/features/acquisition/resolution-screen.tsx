@@ -44,9 +44,12 @@ import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useDecisions } from "./decision-queries";
+import { openedMedium, pendingDecisionOf } from "./pending-decision";
 import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { Candidates, DecisionCard, ReleaseCard } from "./resolution-cards";
+import { PlexNotFoundBlock } from "./plex-not-found-block";
+import { plexFoundNothing } from "./card-markup";
 import { REASON_TONE, reasonDetail, reasonLabel } from "./decision-vocabulary";
 import { actionButton, backAction, body, emptyNote, qualityHint, ruleNote, screen, screenBar, scrollport, sectionHeading, sheetActions, type ChipTone } from "../../ui/variants";
 import { Chip } from "../../ui/chip";
@@ -71,24 +74,46 @@ export function ResolutionScreen() {
   // of BOTH lists it appears on, read from the cache — and a screen opened on
   // its own, from a cold link, is the one reader that would otherwise leave the
   // cache empty: the exit would then take nothing out.
-  const scenario = String(useUiState().scen) === "loaded" ? "loaded" : "";
+  const ui = useUiState();
+  const scenario = String(ui.scen) === "loaded" ? "loaded" : "";
   const { data: staging } = useStaging(scenario);
-  useAcquisitionQueue(scenario);
+  const { data: queue } = useAcquisitionQueue(scenario);
   // A PLEX MATCH TO CORRECT opens this screen on the identity held — the one the
   // pipeline and Plex agreed on — never on « no medium identified »: the pick is
   // the correction, and « Chercher manuellement » names another.
   const held = staging?.settled.find((card) => card.title === folder)?.plexMatch ?? null;
   const heldCard = held ? staging?.settled.find((card) => card.title === folder) : undefined;
   const settledDecisions = decisions?.settled ?? [];
-  const decisionPending = (subject: string | null) =>
-    decisions?.pending.find((entry) => entry.folder === subject) ?? null;
+  // WHAT THE DOOR CARRIED, for this folder alone: the card it was opened from names its staged medium,
+  // and a medium left by another screen is not this one's.
+  const carried = String(ui.resolveTarget ?? "").normalize("NFC") === folder
+    ? (ui.resolveMedium as string | null | undefined)
+    : undefined;
   // A folder either HAS a pending decision or it has none, and the screen must
   // not borrow one. Showing another folder's candidates would be the worst
-  // possible lie on the one screen whose job is to name what is on disk.
-  const decision = decisionPending(folder);
+  // possible lie on the one screen whose job is to name what is on disk. The
+  // decision is joined to the folder's card by the staged medium they share:
+  // the server keys it by the folder's staging path, which is not the card's title.
+  const medium = openedMedium(folder, carried, [
+    ...(staging?.stuck ?? []),
+    ...(staging?.moving ?? []),
+    ...(staging?.settled ?? []),
+    ...(queue?.arrivals ?? []),
+    ...(queue?.blocked ?? []),
+    ...(queue?.inFlight ?? []),
+  ]);
+  const decision = pendingDecisionOf(decisions?.pending ?? [], folder, medium);
+  // THE STAGED MEDIUM « Ce n'est pas un média » files: the opening card's, else the waiting
+  // decision's; unsaid where neither speaks, and the verb then asks the folder's own cards. A medium
+  // the door kept for another screen's target says nothing here. WHERE IT IS NAMED AS NONE, the
+  // folder has nothing in the staging area, and the act is not offered.
+  const notMediaMedium = carried !== undefined ? carried : decision?.mediaId;
+  // WHEN PLEX SHOWS NO ITEM FOR IT, no way out below applies: « Laisser tel quel » would confirm a
+  // match that does not exist, a search would name another identity, and the folder is filed.
+  const nothingFound = !decision && plexFoundNothing(held);
   // The legacy screen picked its own subject between `decision.folder` and
   // `state.resolveTarget`; here the ROUTE PARAM is the identity, and
-  // `decisionPending` matches on that very `folder` — so the two legacy branches
+  // the decision is found through that very `folder` — so the two legacy branches
   // are one value. A target the door could not resolve at all reaches this
   // screen as the legacy's own last resort, « élément inconnu ».
   return (
@@ -120,24 +145,31 @@ export function ResolutionScreen() {
           <p className={qualityHint()}>
             {decision
               ? reasonDetail(decision.reason)
+              : nothingFound
+              ? t("screens.resolution.plexNotFound")
               : held
               ? t("screens.resolution.plexHeld", { title: held.title })
               : t("screens.resolution.noMediaIdentified")}
           </p>
-          <CardMeta as="div" className="mb-6">
-            {decision ? (
-              <Chip
-                tone={(REASON_TONE[decision.reason] ?? "neutral") as ChipTone}
-                label={reasonLabel(decision.reason)}
-              />
-            ) : (
-              ""
-            )}
-          </CardMeta>
+          {/* NOTHING FOUND DRAWS NO ROW OF CHIPS: an empty one left a hole under the sentence. */}
+          {nothingFound ? null : (
+            <CardMeta as="div" className="mb-6">
+              {decision ? (
+                <Chip
+                  tone={(REASON_TONE[decision.reason] ?? "neutral") as ChipTone}
+                  label={reasonLabel(decision.reason)}
+                />
+              ) : (
+                ""
+              )}
+            </CardMeta>
+          )}
           {/* A DECISION WITH NO CANDIDATE says so too: the providers offered
               nothing, and the manual search below is the way on (§ 3). */}
           {decision && decision.candidates.length > 0 ? (
             <Candidates decision={decision} />
+          ) : held && nothingFound ? (
+            <PlexNotFoundBlock folder={folder} held={held} card={heldCard} />
           ) : held && !decision ? (
             <ReleaseCard
               title={held.title}
@@ -150,31 +182,42 @@ export function ResolutionScreen() {
           ) : (
             <p className={ruleNote()}>{t("screens.resolution.noCandidates")}</p>
           )}
-          <div className={emptyNote()} data-part="empty-state">
-            <b>{t("screens.resolution.emptyTitle")}</b>
-            {t("screens.resolution.emptyBody")}
-            <button
-              className={`${actionButton({ kind: "cardFoot" })} mt-5`}
-              data-part="card/foot"
-              data-manual={folder || undefined}
-            >
-              {t("screens.resolution.searchManually")}
-            </button>
-          </div>
-          <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
-            <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-leave={folder || undefined}>
-              <Icon paths={icons.check} />
-              {t("screens.resolution.leaveAsIs")}
-            </button>
-            <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-not-media={folder || undefined}>
-              <Icon paths={icons.folder} />
-              {t("screens.resolution.notMedia")}
-            </button>
-          </div>
-          <div className={guidance()} data-part="guidance">
-            <b>{t("screens.resolution.note2Title")}</b>{" "}
-            {t("screens.resolution.note2Body")}
-          </div>
+          {nothingFound ? null : (
+            <>
+              <div className={emptyNote()} data-part="empty-state">
+                <b>{t("screens.resolution.emptyTitle")}</b>
+                {t("screens.resolution.emptyBody")}
+                <button
+                  className={`${actionButton({ kind: "cardFoot" })} mt-5`}
+                  data-part="card/foot"
+                  data-manual={folder || undefined}
+                >
+                  {t("screens.resolution.searchManually")}
+                </button>
+              </div>
+              <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
+                <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-leave={folder || undefined}>
+                  <Icon paths={icons.check} />
+                  {t("screens.resolution.leaveAsIs")}
+                </button>
+                {notMediaMedium === null ? null : (
+                  <button
+                    className={actionButton({ kind: "panelAction" })}
+                    data-part="sheet/action"
+                    data-not-media={folder || undefined}
+                    data-staged-medium={notMediaMedium}
+                  >
+                    <Icon paths={icons.folder} />
+                    {t("screens.resolution.notMedia")}
+                  </button>
+                )}
+              </div>
+              <div className={guidance()} data-part="guidance">
+                <b>{t("screens.resolution.note2Title")}</b>{" "}
+                {t("screens.resolution.note2Body")}
+              </div>
+            </>
+          )}
           {settledDecisions.length > 0 ? (
             <>
               <h2 className={`${sectionHeading()} mt-8`} data-part="heading">

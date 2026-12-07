@@ -19,7 +19,12 @@
 //
 // THE DEVICE'S LINE COMES FIRST because it says whether the switches below reach THIS device;
 // they are drawn whatever it says, since a choice holds on the account's other devices.
-import { useState, type ReactElement } from "react";
+//
+// IT WAITS FOR THE SERVED PUSH CONFIGURATION before it names a support or offers « Activer »: with
+// none it says notifications are unavailable, and a read that fails is SAID. With one it waits for the
+// account too, since a registration is the account's (`push-device.ts`). On a granted permission it also
+// waits for the registration to be checked: it names no support from a memory not yet confirmed.
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { read, send } from "../../lib/query-client";
@@ -28,13 +33,26 @@ import { Switch } from "../../ui/switch";
 import { actionButton, factsPanel, guidance, keyValueRow, qualityHint, section, sectionHeading, settingRow } from "../../ui/variants";
 import { chipTone } from "../../ui/fact-rows";
 import { Chip } from "../../ui/chip";
-import { deviceSupport, enablePush, poseGeneration, type DeviceSupport } from "./push-device";
+import {
+  deviceSupport,
+  enablePush,
+  lineSupport,
+  poseGeneration,
+  refreshes,
+  refreshRegistration,
+  registeredHere,
+  watchPermission,
+  type DeviceSupport,
+  type ServedPushConfiguration,
+} from "./push-device";
+import { useAccount } from "./queries";
 import type { components } from "../../contract/types";
 
 type Preferences = components["schemas"]["NotificationPreferences"];
 type NotificationType = components["schemas"]["NotificationType"];
 
 const PREFERENCES_KEY = ["/api/v1/notifications/preferences"];
+const PUSH_CONFIGURATION_KEY = ["/api/v1/notifications/web-config"];
 
 /**
  * The account's switches, read from the server.
@@ -45,6 +63,18 @@ function usePreferences() {
   return useQuery({
     queryKey: PREFERENCES_KEY,
     queryFn: () => read<Preferences>("/api/v1/notifications/preferences"),
+  });
+}
+
+/**
+ * The deployment's public Web push configuration, read from the server.
+ *
+ * @returns The query.
+ */
+function usePushConfiguration() {
+  return useQuery({
+    queryKey: PUSH_CONFIGURATION_KEY,
+    queryFn: () => read<components["schemas"]["PushConfiguration"]>("/api/v1/notifications/web-config"),
   });
 }
 
@@ -65,37 +95,93 @@ function typeKey(type: NotificationType): string {
  */
 function DeviceLine(): ReactElement {
   const { t } = useTranslation();
-  const [support, setSupport] = useState<DeviceSupport>(() => deviceSupport());
+  const configuration = usePushConfiguration();
+  const account = useAccount().data?.id;
+  // THE DEVICE'S SUPPORT AS THE LINE OPENED, replaced by what a press ends on — never read again on a
+  // draw: a press whose permission was granted and whose token failed leaves the line as it was, with
+  // « Activer » to press again.
+  const [device, setDevice] = useState<DeviceSupport>(() => deviceSupport());
+  // A PRESS OF THIS LINE THAT SUCCEEDED, held beside the browser's own memory of it.
+  const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  // WHETHER THE REGISTRATION HAS BEEN CHECKED since the line opened or the permission last moved.
+  const [checked, setChecked] = useState(() => !refreshes());
+  const [moves, setMoves] = useState(0);
+  const pressing = useRef(false);
   const words = `screens.accountPage.notifications.device`;
+  const web = configuration.data?.web;
+  const unchecked = device === "granted" && !checked && !confirmed;
+  const support = web === undefined || (web !== null && (account === undefined || unchecked))
+    ? null
+    : lineSupport(web, device, confirmed || (account !== undefined && registeredHere(account)));
+  const offered = support === "unasked" || support === "unregistered";
 
-  function enable(): void {
+  useEffect(() => {
+    if (!refreshes()) return undefined;
+    return watchPermission(() => {
+      // The press's own prompt moves the permission too: the press says what it ends on.
+      if (pressing.current) return;
+      setDevice(deviceSupport());
+      setConfirmed(false);
+      setChecked(false);
+      setMoves((count) => count + 1);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!web || account === undefined || !refreshes()) return undefined;
+    let current = true;
+    refreshRegistration(web, account)
+      // Nothing to say here: the memory is cleared, and the line offers the press.
+      .catch(() => undefined)
+      .finally(() => {
+        if (current) setChecked(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [web, account, moves]);
+
+  function enable(served: ServedPushConfiguration, holder: string): void {
+    pressing.current = true;
     setPending(true);
     setFailed(false);
     // CALLED FROM THE PRESS, before any await: iOS grants the permission only inside the gesture.
-    enablePush()
-      .then(setSupport)
+    enablePush(served, holder)
+      .then((outcome) => {
+        setDevice(outcome);
+        setConfirmed(outcome === "granted");
+      })
       .catch(() => setFailed(true))
-      .finally(() => setPending(false));
+      .finally(() => {
+        pressing.current = false;
+        setPending(false);
+      });
+  }
+
+  function said(): string | null {
+    if (failed) return t(`${words}.failed`);
+    if (support) return t(`${words}.${support}.line`);
+    return configuration.isError ? t(`${words}.unread`) : null;
   }
 
   return (
-    <div className={`${keyValueRow()} ${settingRow()}`} data-part="profile/push-device" data-support={support}>
+    <div className={`${keyValueRow()} ${settingRow()}`} data-part="profile/push-device" data-support={support ?? undefined}>
       <div className="min-w-0">
         <div className="font-semibold">{t(`${words}.label`)}</div>
         {/* THE SUPPORT UNDER THE LABEL, never beside it: its words are longer than a chip's
             room beside a phone's row, and the row's right side is the action's. */}
-        {support === "unasked" ? null : (
+        {support === null || offered ? null : (
           <div className="my-1 flex">
             <Chip tone={chipTone(support === "granted" ? "success" : "neutral")} label={t(`${words}.${support}.value`)} />
           </div>
         )}
-        <div className={qualityHint()}>{t(failed ? `${words}.failed` : `${words}.${support}.line`)}</div>
+        <div className={qualityHint()}>{said()}</div>
       </div>
-      {support === "unasked" ? (
+      {offered && web && account !== undefined ? (
         <button className={actionButton({ kind: "panelAction" })} data-part="profile/push-enable" disabled={pending}
-          onClick={enable}>
+          onClick={() => enable(web, account)}>
           {t(pending ? `${words}.enabling` : `${words}.enable`)}
         </button>
       ) : null}

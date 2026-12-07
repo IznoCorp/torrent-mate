@@ -6,6 +6,12 @@ application context is a stub (no torrent client, no provider), and no worker is
 
 from __future__ import annotations
 
+import dataclasses
+import sqlite3
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -13,6 +19,10 @@ import pytest
 from typer.testing import CliRunner
 
 from personalscraper.acquire.watcher import WatcherDecision, WatcherOutput, WatcherState
+from personalscraper.api.notify.fcm import PushMessage, PushOutcome, PushResult
+from personalscraper.app.accounts import system_notice
+from personalscraper.app.accounts.model import Account
+from personalscraper.app.accounts.system_notice import BOOT_REFUSED_CODE, SUPERVISOR_DOWN_NOTIFICATION_TYPE
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import Lease
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
@@ -21,7 +31,12 @@ from personalscraper.commands import supervise as supervise_command
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.sqlite import apply_migrations, db_lock
 from personalscraper.i18n import Language, t
+from personalscraper.indexer import db as indexer_db
+from personalscraper.indexer.migrations import MIGRATIONS_DIR
+from personalscraper.push.dispatch import PushDispatcher
+from tests.conftest import LoggedEvents
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
 _PATCH_RESOLVE_PATH = "personalscraper.conf.loader.resolve_config_path"
@@ -130,6 +145,346 @@ class TestEnvironment:
         assert not list(config.paths.data_dir.glob("app*.db"))
 
 
+def _library_one_behind(db_path: Path) -> int:
+    """Create the library store as the previous deploy left it: every migration but the newest applied.
+
+    Args:
+        db_path: Where the store is created.
+
+    Returns:
+        The schema version the code needs (the newest script's number), one above the store's.
+    """
+    scripts = sorted(MIGRATIONS_DIR.glob("*.sql"))
+    behind_dir = db_path.parent / "library-migrations-behind"
+    behind_dir.mkdir(parents=True)
+    for script in scripts[:-1]:
+        (behind_dir / script.name).write_text(script.read_text(encoding="utf-8"), encoding="utf-8")
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path)
+    apply_migrations(conn, behind_dir)
+    conn.close()
+    return len(scripts)
+
+
+def _user_version(db_path: Path) -> int:
+    """Read ``PRAGMA user_version`` of *db_path*.
+
+    Args:
+        db_path: The store.
+
+    Returns:
+        Its schema version.
+    """
+    conn = sqlite3.connect(db_path)
+    try:
+        return int(conn.execute("PRAGMA user_version").fetchone()[0])
+    finally:
+        conn.close()
+
+
+def _account(account_id: str, role_id: str) -> Account:
+    """An account on one role.
+
+    Args:
+        account_id: Its key.
+        role_id: The role it holds (``admin`` or a seeded ordinary one).
+
+    Returns:
+        The account.
+    """
+    return Account(
+        id=account_id,
+        name=account_id,
+        email=f"{account_id}@example.org",
+        avatar="",
+        role_id=role_id,
+        password_hash=None,
+        created_at=1.0,
+        updated_at=1.0,
+    )
+
+
+def _refused_library_and_admins(config: Config) -> Path:
+    """Make the library store refuse the boot for good, and seed two Admin accounts in ``app.db``.
+
+    Args:
+        config: The staging configuration.
+
+    Returns:
+        The path of the environment's ``app.db``.
+    """
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path)
+    conn.execute("PRAGMA user_version = 9999")
+    conn.close()
+    app_db = config.paths.data_dir / "app-staging.db"
+    store = AppStore(app_db)
+    try:
+        store.accounts.insert_account(_account("account-admin", "admin"))
+        store.accounts.insert_account(_account("account-second", "admin"))
+    finally:
+        store.close()
+    return app_db
+
+
+class TestLibrarySchema:
+    """The supervisor owns the library's writes in its environment, so it migrates the store at start."""
+
+    def test_a_store_one_version_behind_is_migrated_at_start(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A deploy ships a migration and restarts the supervisor: the store is at head once it has started."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        head = _library_one_behind(db_path)
+        assert _user_version(db_path) == head - 1
+
+        result = _invoke(cli_runner, config, [])
+
+        assert result.exit_code == 0, result.output
+        assert _user_version(db_path) == head
+
+    def test_a_store_newer_than_the_code_refuses_the_boot(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An older code never serves nor writes a store a newer one migrated: no lease, the store untouched."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path)
+        conn.execute("PRAGMA user_version = 9999")
+        conn.close()
+        leases: list[Lease | None] = []
+
+        result = _invoke(cli_runner, config, leases)
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        assert leases == []
+        assert _user_version(db_path) == 9999
+
+    def test_a_refused_boot_tells_the_admins_in_the_app(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """PM2 leaves the app stopped, so the log is no signal: every Admin finds a notice, no one else does."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path)
+        conn.execute("PRAGMA user_version = 9999")
+        conn.close()
+        app_db = config.paths.data_dir / "app-staging.db"
+        store = AppStore(app_db)
+        try:
+            store.accounts.insert_account(_account("account-admin", "admin"))
+            store.accounts.insert_account(_account("account-member", "household"))
+        finally:
+            store.close()
+
+        result = _invoke(cli_runner, config, [])
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        store = AppStore(app_db)
+        try:
+            admin_notices = store.notices.notices_of("account-admin", limit=10)
+            assert [(row.code, dict(row.params)) for row in admin_notices] == [(BOOT_REFUSED_CODE, {})]
+            assert store.notices.notices_of("account-member", limit=10) == []
+        finally:
+            store.close()
+
+    def test_a_refused_boot_pushes_the_admins_devices_that_kept_the_switch_on(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No one reads the log of a stopped app: the push reaches an Admin's devices, in the Admin's language."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path)
+        conn.execute("PRAGMA user_version = 9999")
+        conn.close()
+        store = AppStore(config.paths.data_dir / "app-staging.db")
+        try:
+            store.accounts.insert_account(dataclasses.replace(_account("account-admin", "admin"), language=Language.EN))
+            store.accounts.insert_account(_account("account-silent", "admin"))
+            store.accounts.insert_account(_account("account-member", "household"))
+            for account_id in ("account-admin", "account-silent", "account-member"):
+                store.push.upsert(
+                    account_id=account_id, token=f"token-{account_id}", platform="desktop", user_agent=None, now=1.0
+                )
+            store.preferences.set_enabled("account-silent", SUPERVISOR_DOWN_NOTIFICATION_TYPE, enabled=False, now=1.0)
+        finally:
+            store.close()
+        sent: list[tuple[str, PushMessage]] = []
+
+        class _Sender:
+            def send(self, token: str, message: PushMessage, *, validate_only: bool = False) -> PushResult:
+                sent.append((token, message))
+                return PushResult(PushOutcome.DELIVERED)
+
+        monkeypatch.setattr(
+            supervise_command,
+            "build_push_channel",
+            lambda subscriptions, _file: PushDispatcher(_Sender(), subscriptions),
+        )
+
+        result = _invoke(cli_runner, config, [])
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        assert [(token, message.code, message.link, message.language) for token, message in sent] == [
+            ("token-account-admin", "system.supervisor_down", "/system", "en")
+        ]
+
+    def test_a_push_channel_that_cannot_be_built_still_leaves_every_admin_their_notice(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch, logged_events: LoggedEvents
+    ) -> None:
+        """The in-app notice never depends on FCM: a push channel that fails to build costs nothing but the push."""
+        config = _staging(test_config, monkeypatch, "staging")
+        app_db = _refused_library_and_admins(config)
+
+        def cannot_be_built(_subscriptions: object, _file: str) -> object:
+            raise RuntimeError("the push channel cannot be built")
+
+        monkeypatch.setattr(supervise_command, "build_push_channel", cannot_be_built)
+
+        with logged_events() as logs:
+            result = _invoke(cli_runner, config, [])
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        store = AppStore(app_db)
+        try:
+            assert [row.code for row in store.notices.notices_of("account-admin", limit=10)] == [BOOT_REFUSED_CODE]
+            assert [row.code for row in store.notices.notices_of("account-second", limit=10)] == [BOOT_REFUSED_CODE]
+        finally:
+            store.close()
+        events = [entry["event"] for entry in logs]
+        assert "system_notice.boot_refused_push_failed" in events
+        assert "system_notice.boot_refused_not_written" not in events
+
+    def test_an_unreachable_fcm_does_not_hold_the_refused_exit(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch, logged_events: LoggedEvents
+    ) -> None:
+        """A push that hangs is given up on after the deadline: exit 78 comes at once, the notices are written."""
+        config = _staging(test_config, monkeypatch, "staging")
+        app_db = _refused_library_and_admins(config)
+        store = AppStore(app_db)
+        try:
+            for account_id in ("account-admin", "account-second"):
+                store.push.upsert(
+                    account_id=account_id, token=f"token-{account_id}", platform="desktop", user_agent=None, now=1.0
+                )
+        finally:
+            store.close()
+        release = threading.Event()
+
+        class _HangingSender:
+            def send(self, token: str, message: PushMessage, *, validate_only: bool = False) -> PushResult:
+                release.wait(timeout=3)
+                return PushResult(PushOutcome.UNREACHABLE)
+
+        monkeypatch.setattr(system_notice, "PUSH_DEADLINE_SECONDS", 0.2)
+        monkeypatch.setattr(
+            supervise_command,
+            "build_push_channel",
+            lambda subscriptions, _file: PushDispatcher(_HangingSender(), subscriptions),
+        )
+
+        started = time.monotonic()
+        try:
+            with logged_events() as logs:
+                result = _invoke(cli_runner, config, [])
+            elapsed = time.monotonic() - started
+        finally:
+            release.set()
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        assert elapsed < 2.0, f"the exit waited {elapsed:.1f}s for a push"
+        assert "system_notice.boot_refused_push_timed_out" in [entry["event"] for entry in logs]
+        store = AppStore(app_db)
+        try:
+            assert [row.code for row in store.notices.notices_of("account-second", limit=10)] == [BOOT_REFUSED_CODE]
+        finally:
+            store.close()
+
+    @pytest.mark.parametrize("breakage", ["invalid_bytes", "store_cannot_be_built"])
+    def test_an_unusable_app_db_still_exits_with_the_refused_code(
+        self,
+        cli_runner: CliRunner,
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+        logged_events: LoggedEvents,
+        breakage: str,
+    ) -> None:
+        """The notice is a courtesy: an ``app.db`` it cannot use is logged, and the exit code stays the refused one."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path)
+        conn.execute("PRAGMA user_version = 9999")
+        conn.close()
+        if breakage == "invalid_bytes":
+            (config.paths.data_dir / "app-staging.db").write_bytes(b"this is not a sqlite database" * 100)
+        else:
+
+            def cannot_be_built(_config: Config) -> AppStore:
+                raise OSError("the data directory cannot be read")
+
+            monkeypatch.setattr(supervise_command, "build_app_store", cannot_be_built)
+
+        with logged_events() as logs:
+            result = _invoke(cli_runner, config, [])
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        events = [entry["event"] for entry in logs]
+        assert "supervisor.library_migration_failed" in events
+        assert "system_notice.boot_refused_not_written" in events
+
+    def test_a_failed_script_exits_with_the_code_pm2_does_not_restart(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A script that fails does not heal by restarting: its exit code is the one PM2 is told to leave stopped."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        head = _library_one_behind(db_path)
+        broken_dir = db_path.parent / "library-migrations-behind"
+        (broken_dir / f"{head:03d}_broken.sql").write_text(
+            f"BEGIN TRANSACTION;\nINSERT INTO no_such_table VALUES (1);\nPRAGMA user_version = {head};\nCOMMIT;\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(indexer_db, "MIGRATIONS_DIR", broken_dir)
+        leases: list[Lease | None] = []
+
+        result = _invoke(cli_runner, config, leases)
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        assert leases == []
+        assert _user_version(db_path) == head - 1
+
+    def test_a_store_that_cannot_be_migrated_refuses_the_boot(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The indexer's lock held past the wait: the supervisor does not run on a stale schema."""
+        monkeypatch.setattr(indexer_db, "_MIGRATION_LOCK_TIMEOUT_S", 0.2)
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        head = _library_one_behind(db_path)
+        leases: list[Lease | None] = []
+
+        with db_lock(db_path):
+            result = _invoke(cli_runner, config, leases)
+
+        assert result.exit_code == 1
+        assert leases == []
+        assert _user_version(db_path) == head - 1
+
+
 class TestWedged:
     """A loop that gave up ends the process non-zero, so PM2 restarts it."""
 
@@ -194,11 +549,13 @@ class TestWatchHelpers:
 class TestCatalogue:
     """Every line the command prints exists in both languages."""
 
-    @pytest.mark.parametrize("key", ["help", "started", "no_client", "stopped"])
+    @pytest.mark.parametrize(
+        "key", ["help", "started", "no_client", "stopped", "library_unavailable", "library_refused"]
+    )
     def test_the_lines_exist_in_both_languages(self, key: str) -> None:
         """English and French differ, and neither is the key itself."""
-        english = t(f"cli_core.supervise.{key}", language=Language.EN, pid=1)
-        french = t(f"cli_core.supervise.{key}", language=Language.FR, pid=1)
+        english = t(f"cli_core.supervise.{key}", language=Language.EN, pid=1, error="x")
+        french = t(f"cli_core.supervise.{key}", language=Language.FR, pid=1, error="x")
 
         assert english != french
         assert f"cli_core.supervise.{key}" not in (english, french)
@@ -228,10 +585,16 @@ class TestDisabledActiveClient:
         real_from_services = Supervisor.from_services.__func__  # type: ignore[attr-defined]
 
         def spy(
-            cls: type[Supervisor], services: object, cfg: Config, launcher: object, *, watcher: object
+            cls: type[Supervisor],
+            services: object,
+            cfg: Config,
+            launcher: object,
+            *,
+            watcher: object,
+            torrent_client: object = None,
         ) -> Supervisor:
             watchers.append(watcher)
-            return real_from_services(cls, services, cfg, launcher, watcher=watcher)
+            return real_from_services(cls, services, cfg, launcher, watcher=watcher, torrent_client=torrent_client)
 
         def one_tick(self: Supervisor, should_stop: object, sleep: object = None) -> None:
             self.tick_admission()
@@ -253,3 +616,260 @@ class TestDisabledActiveClient:
         assert result.exit_code == 0, result.output
         assert watchers == [None]
         assert leases and leases[0] is not None
+
+
+class TestLiftWatch:
+    """With the tunnels on, the supervisor is built with the lift watch and the engine's probes."""
+
+    def _boot(
+        self, cli_runner: CliRunner, config: Config, during: Callable[[Supervisor], None] | None = None
+    ) -> dict[str, object]:
+        """Boot the command for one admission tick, and hand back what the supervisor was built with.
+
+        Args:
+            cli_runner: The CLI runner.
+            config: The configuration the command loads.
+            during: Run on the booted supervisor after its tick, its store still open.
+
+        Returns:
+            The keyword arguments ``from_services`` received.
+        """
+        built: dict[str, object] = {}
+        real_from_services = Supervisor.from_services.__func__  # type: ignore[attr-defined]
+
+        def spy(cls: type[Supervisor], services: object, cfg: Config, launcher: object, **kwargs: object) -> Supervisor:
+            built.update(kwargs)
+            return real_from_services(cls, services, cfg, launcher, **kwargs)
+
+        def one_tick(self: Supervisor, should_stop: object, sleep: object = None) -> None:
+            self.tick_admission()
+            if during is not None:
+                during(self)
+            self.stop()
+
+        with (
+            patch(_PATCH_RESOLVE_PATH, return_value=config.paths.data_dir / "fake.json5"),
+            patch(_PATCH_LOAD_CONFIG, return_value=config),
+            patch("personalscraper.cli.configure_logging"),
+            patch("personalscraper.api.metadata.registry.ProviderRegistry"),
+            patch("personalscraper.commands.supervise.build_redis_publisher", return_value=None),
+            patch("personalscraper.commands.supervise.signal.signal"),
+            patch.object(Supervisor, "from_services", classmethod(spy)),
+            patch.object(Supervisor, "run", one_tick),
+        ):
+            result = cli_runner.invoke(cli_app, ["supervise"])
+        assert result.exit_code == 0, result.output
+        return built
+
+    def _config(self, test_config: Config, monkeypatch: pytest.MonkeyPatch, *, tunnels: bool) -> Config:
+        """The staging config with the watcher off, no client to reach, and the tunnels on or off.
+
+        Args:
+            test_config: The synthetic configuration.
+            monkeypatch: The test's monkeypatch.
+            tunnels: ``pipeline.tunnels.enabled``.
+
+        Returns:
+            The configuration.
+        """
+        from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
+        from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
+
+        config = _staging(test_config, monkeypatch, "staging")
+        return config.model_copy(
+            update={
+                "watch": config.watch.model_copy(update={"enabled": False}),
+                "pipeline": PipelineConfig(tunnels=TunnelsConfig(enabled=tunnels)),
+                "torrent": TorrentConfig(
+                    active="qbittorrent", clients={"qbittorrent": TorrentClientEntry(enabled=False)}
+                ),
+            }
+        )
+
+    def test_the_tunnels_on_build_the_lift_watch_and_its_probes(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The supervisor is handed the lift watch and the engine's probes."""
+        from personalscraper.app.tunnels.lifts import LiftWatch
+        from personalscraper.app.tunnels.probes import EngineLiftProbes
+
+        built = self._boot(cli_runner, self._config(test_config, monkeypatch, tunnels=True))
+
+        assert isinstance(built["lifts"], LiftWatch)
+        assert isinstance(built["lift_probes"], EngineLiftProbes)
+
+    def test_the_lift_probes_read_the_engines_tracker_health(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The supervisor's ``tracker_unreachable`` probe answers from ``tracker_health`` of its own ``acquire.db``."""
+        from personalscraper.acquire.store import build_acquire_store
+        from personalscraper.app.tunnels.model import BlockReason
+
+        config = self._config(test_config, monkeypatch, tunnels=True)
+        now = int(time.time())
+        seed = build_acquire_store(config.acquire)
+        try:
+            seed.tracker_health.record_ok("c411", now)
+            seed.tracker_health.record_failure("tr4ker", now, "timeout", answered=False)
+        finally:
+            seed.close()
+        answers: dict[str, bool] = {}
+
+        def during(supervisor: Supervisor) -> None:
+            probes = supervisor._lift_probes
+            assert probes is not None
+            for tracker in ("c411", "tr4ker", "unknown"):
+                answers[tracker] = probes.answering(BlockReason.TRACKER_UNREACHABLE, tracker)
+
+        self._boot(cli_runner, config, during)
+
+        assert answers == {"c411": True, "tr4ker": False, "unknown": False}
+
+    def test_the_tunnels_off_build_no_lift_watch(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With the tunnels off the supervisor is built as before: no lift watch, no probe."""
+        built = self._boot(cli_runner, self._config(test_config, monkeypatch, tunnels=False))
+
+        assert "lifts" not in built
+        assert "lift_probes" not in built
+
+    def test_the_booted_lift_watch_resumes_a_tunnel_its_cause_left(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The watch the command wires resumes, as the system, a tunnel whose client answers again."""
+        from personalscraper.app.supervisor.model import RequestState, TunnelAction
+        from personalscraper.app.tunnels.lifts import LiftWatch, SpaceReading
+        from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
+
+        class _ClientBack:
+            """Probes where the client answers and nothing else is read."""
+
+            def answering(self, reason: BlockReason, subject: str | None) -> bool:
+                return reason is BlockReason.CLIENT_UNREACHABLE
+
+            def mounted(self, volume: str) -> bool:
+                return False
+
+            def space(self) -> SpaceReading:
+                return SpaceReading(staging_free_bytes=0)
+
+            def ratios(self, hashes: frozenset[str]) -> dict[str, float]:
+                return {}
+
+            def ratio_floor(self, tracker: str | None) -> float | None:
+                return None
+
+        seen: dict[str, object] = {}
+
+        def lift_one(supervisor: Supervisor) -> None:
+            store = supervisor._store
+            tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=900, updated_at=900, info_hash="a" * 40)
+            tunnel.advance(Rung.INGEST, 900)
+            tunnel.block(BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"}, 900)
+            store.tunnels.save(tunnel)
+            lifts = supervisor._lifts
+            assert isinstance(lifts, LiftWatch)
+            seen["resumed"] = lifts.tick(_ClientBack(), 1000)
+            stored = store.tunnels.get(TunnelId("tunnel-1"))
+            seen["state"] = stored.state if stored is not None else None
+            seen["asks"] = [
+                r.tunnel_job.action
+                for r in store.runs.open_for_tunnel(TunnelId("tunnel-1"))
+                if r.tunnel_job is not None and r.state is RequestState.QUEUED
+            ]
+
+        self._boot(cli_runner, self._config(test_config, monkeypatch, tunnels=True), lift_one)
+
+        assert seen == {"resumed": ["tunnel-1"], "state": TunnelState.QUEUED, "asks": [TunnelAction.RESUME]}
+
+    def test_the_booted_lift_watch_asks_a_tunnel_waiting_on_plex(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The watch the command wires asks, as the system, the run of a tunnel waiting inside its Plex check."""
+        from personalscraper.app.supervisor.model import TunnelAction
+        from personalscraper.app.tunnels.lifts import LiftWatch
+        from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId
+
+        asks: list[object] = []
+
+        def tick_one(supervisor: Supervisor) -> None:
+            store = supervisor._store
+            tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=900, updated_at=900, info_hash="a" * 40)
+            tunnel.advance(Rung.PLEX, 900)
+            tunnel.wait(900)
+            store.tunnels.save(tunnel)
+            lifts = supervisor._lifts
+            assert isinstance(lifts, LiftWatch)
+            lifts.tick(object(), 1000)  # type: ignore[arg-type]  # nothing is blocked: nothing is probed
+            asks.extend(
+                r.tunnel_job.action
+                for r in store.runs.open_for_tunnel(TunnelId("tunnel-1"))
+                if r.tunnel_job is not None
+            )
+
+        self._boot(cli_runner, self._config(test_config, monkeypatch, tunnels=True), tick_one)
+
+        assert asks == [TunnelAction.RESUME]
+
+    def test_the_booted_probes_ask_plex_when_it_has_a_token(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With a ``PLEX_TOKEN``, ``plex_unreachable`` lifts once the server lists its sections."""
+        from personalscraper.api.plex import PlexClient, PlexSection
+        from personalscraper.app.tunnels.model import BlockReason
+        from personalscraper.config import Settings
+
+        settings = Settings(_env_file=None, plex_token="a-token")  # type: ignore[call-arg]
+        section = PlexSection("4", "Films", ["/films"])
+
+        with (
+            patch("personalscraper.cli_helpers.get_settings", return_value=settings),
+            patch.object(PlexClient, "sections", return_value=[section]) as sections,
+        ):
+            built = self._boot(cli_runner, self._config(test_config, monkeypatch, tunnels=True))
+            answers = built["lift_probes"].answering(BlockReason.PLEX_UNREACHABLE, None)  # type: ignore[attr-defined]
+
+        assert answers is True
+        assert sections.call_count >= 1
+
+
+class TestTrackerAnswering:
+    """``_tracker_answering``: the lift probes' read of ``tracker_health``, opened lazily."""
+
+    def test_no_acquire_store_reads_not_answering(self) -> None:
+        """An acquire context with no store answers ``False``, whatever the tracker."""
+        answering = supervise_command._tracker_answering(MagicMock(store=None), EventBus())
+
+        assert answering("c411") is False
+
+    def test_the_store_is_opened_at_the_first_read_not_before(self, tmp_path: Path) -> None:
+        """Building the read touches no database: the store opens when a tracker is asked about."""
+        from personalscraper.acquire.store import build_acquire_store
+        from personalscraper.conf.models.acquire import AcquireConfig
+
+        store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+        try:
+            answering = supervise_command._tracker_answering(MagicMock(store=store), EventBus())
+            assert not (tmp_path / "acquire.db").exists()
+
+            assert answering("c411") is False
+            assert (tmp_path / "acquire.db").exists()
+        finally:
+            store.close()
+
+    def test_it_answers_from_the_last_recorded_call(self, tmp_path: Path) -> None:
+        """An answered call reads ``True``, a later unanswered one ``False``, a tracker never called ``False``."""
+        from personalscraper.acquire.store import build_acquire_store
+        from personalscraper.conf.models.acquire import AcquireConfig
+
+        store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+        try:
+            answering = supervise_command._tracker_answering(MagicMock(store=store), EventBus())
+            store.tracker_health.record_ok("c411", 1_000)
+            store.tracker_health.record_ok("tr4ker", 1_000)
+            store.tracker_health.record_failure("tr4ker", 1_100, "circuit", answered=False)
+
+            assert (answering("c411"), answering("tr4ker"), answering("draupnirr")) == (True, False, False)
+        finally:
+            store.close()

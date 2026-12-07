@@ -61,6 +61,10 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "readNotificationPreferences": SignedIn(),
         "updateNotificationPreference": SignedIn(write=True),
         "registerPushDevice": SignedIn(write=True),
+        # Forgetting one of its devices is the same session act, a write; the public Web push
+        # configuration a device reads before it registers is a plain signed-in read.
+        "unregisterPushDevice": SignedIn(write=True),
+        "readPushConfiguration": SignedIn(),
         # The roster: Comptes manages it; the reassign chooser reads it narrowly.
         "readAccounts": AnyOf(frozenset({Right.ACCOUNTS_MANAGE, Right.ACQUISITION_REASSIGN})),
         "createAccount": holds(Right.ACCOUNTS_MANAGE),
@@ -91,6 +95,8 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "readStagedMediaCopies": _ACQUISITION,
         "readStagingDestinations": _ACQUISITION,
         "readSuggestions": holds(Right.ACQUISITION_REQUEST),
+        "rejectSuggestion": holds(Right.ACQUISITION_REQUEST),
+        "undoSuggestionRejection": holds(Right.ACQUISITION_REQUEST),
         "searchProviders": holds(Right.ACQUISITION_REQUEST),
         "searchProviderById": holds(Right.ACQUISITION_REQUEST),
         "readReleases": _PILOT,
@@ -116,8 +122,10 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "reclassifyStagedMedia": holds(Right.PIPELINE_CONTROL),
         "restoreReclassifiedMedia": holds(Right.PIPELINE_CONTROL),
         "resolvePlexMatch": holds(Right.PIPELINE_CONTROL),
+        "abandonJourney": holds(Right.PIPELINE_CONTROL),
         "resolveDecision": holds(Right.PIPELINE_CONTROL),
         "reopenDecision": holds(Right.PIPELINE_CONTROL),
+        "unresolveDecision": holds(Right.PIPELINE_CONTROL),
         "enqueueForResolution": holds(Right.PIPELINE_CONTROL),
         "dismissDecision": holds(Right.PIPELINE_CONTROL),
         "searchForDecision": holds(Right.PIPELINE_CONTROL),

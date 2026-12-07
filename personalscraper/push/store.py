@@ -11,6 +11,8 @@ Rules the store keeps:
 
 - **one browser, one owner** — a token is UNIQUE; presented by another account, it moves to
   that account (the browser was signed into another account) and is un-revoked;
+- **a dead token stays dead** — one revoked as ``token_dead`` is refused when presented again
+  (:class:`DeadTokenError`): FCM never delivers to it, and a browser's SDK may still hand it back;
 - **the client re-sends its token at every start** (Firebase's monthly refresh, and iOS
   reading the permission as ``default`` after a reload): ``upsert`` refreshes ``refreshed_at``;
 - **a revoked subscription is never sent to**; ``revoke_stale`` retires those not refreshed
@@ -39,6 +41,10 @@ STALE_AFTER_SECONDS = 270 * 86_400
 
 #: Outcomes that count as one more CONSECUTIVE failure of a subscription.
 _FAILURES = frozenset({PushOutcome.REJECTED, PushOutcome.UNREACHABLE})
+
+
+class DeadTokenError(Exception):
+    """A token FCM declared dead was presented again (the message carries no token)."""
 
 
 @dataclass(frozen=True)
@@ -80,7 +86,10 @@ class PushSubscriptionStore(Protocol):
     def upsert(
         self, *, account_id: str, token: str, platform: PushPlatform, user_agent: str | None, now: float
     ) -> PushSubscription:
-        """Creates a subscription, or refreshes it, moving it to the presenting account and un-revoking it."""
+        """Creates a subscription, or refreshes it, moving it to the presenting account and un-revoking it.
+
+        Raises :class:`DeadTokenError` for a token revoked as ``token_dead``, which stays as it was.
+        """
         ...
 
     def live_for(self, account_id: str) -> list[PushSubscription]:
@@ -89,6 +98,10 @@ class PushSubscriptionStore(Protocol):
 
     def revoke(self, token: str, *, reason: RevokeReason, now: float) -> None:
         """Stops sending to a token (a no-op when unknown or already revoked)."""
+        ...
+
+    def unregister(self, *, account_id: str, token: str, now: float) -> bool:
+        """Revokes an account's own live token; False when the account holds no such one."""
         ...
 
     def record(self, token: str, result: PushResult, *, now: float) -> None:
@@ -157,11 +170,12 @@ class SqlitePushSubscriptionStore:
 
         Raises:
             ValueError: An unknown platform.
+            DeadTokenError: The token was revoked as ``token_dead``; nothing is written.
         """
         if platform not in get_args(PushPlatform):
             raise ValueError(f"unknown push platform {platform!r}")
         with self._conn:
-            self._conn.execute(
+            cursor = self._conn.execute(
                 """
                 INSERT INTO push_subscription (account_id, token, platform, user_agent, created_at, refreshed_at)
                 VALUES (?, ?, ?, ?, ?, ?)
@@ -176,9 +190,12 @@ class SqlitePushSubscriptionStore:
                     refreshed_at = excluded.refreshed_at,
                     revoked_at = NULL,
                     revoked_reason = NULL
+                WHERE push_subscription.revoked_reason IS NOT 'token_dead'
                 """,
                 (account_id, token, platform, user_agent, now, now),
             )
+        if cursor.rowcount == 0:
+            raise DeadTokenError("FCM declared this token dead")
         return self._one(token)
 
     @serialised
@@ -212,6 +229,29 @@ class SqlitePushSubscriptionStore:
                 "WHERE token = ? AND revoked_at IS NULL",
                 (now, reason, token),
             )
+
+    @serialised
+    def unregister(self, *, account_id: str, token: str, now: float) -> bool:
+        """Revokes, as ``unregistered``, a live token the account holds.
+
+        The ownership is part of the write: a token that moved to another account in the meantime
+        is left alone.
+
+        Args:
+            account_id: The account asking.
+            token: The registration token.
+            now: Epoch seconds.
+
+        Returns:
+            True when it was revoked; False when the account holds no such live token.
+        """
+        with self._conn:
+            cursor = self._conn.execute(
+                "UPDATE push_subscription SET revoked_at = ?, revoked_reason = 'unregistered' "
+                "WHERE token = ? AND account_id = ? AND revoked_at IS NULL",
+                (now, token, account_id),
+            )
+        return cursor.rowcount > 0
 
     @serialised
     def record(self, token: str, result: PushResult, *, now: float) -> None:
@@ -261,6 +301,7 @@ class SqlitePushSubscriptionStore:
 
 __all__ = [
     "STALE_AFTER_SECONDS",
+    "DeadTokenError",
     "PushPlatform",
     "PushSubscription",
     "PushSubscriptionStore",

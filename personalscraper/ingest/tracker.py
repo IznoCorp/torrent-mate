@@ -4,9 +4,18 @@ Persists torrent hashes to data_dir/ingested_torrents.json
 to avoid re-ingesting already-processed torrents. Uses atomic writes
 via :func:`personalscraper.io_utils.atomic_write_json` (temp file + fsync +
 rename + parent-dir fsync) to prevent corruption on crash.
+
+Several trackers may share one file — the batch ingest and the tunnels (K4b),
+each ingesting its own release. Every write is a read-modify-write under an
+exclusive ``fcntl.flock`` on a ``.lock`` file beside the tracker: it re-reads the
+file, applies its one change and writes the result, so a second writer never
+drops an entry the first one wrote after the second loaded.
 """
 
+import fcntl
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -15,6 +24,22 @@ from personalscraper.io_utils import atomic_write_json
 from personalscraper.logger import get_logger
 
 log = get_logger("tracker")
+
+
+#: The tracker's file name, under the configuration's data directory.
+TRACKER_FILE_NAME = "ingested_torrents.json"
+
+
+def tracker_file(data_dir: Path) -> Path:
+    """Return the tracker's file under a data directory (``Config.paths.data_dir``).
+
+    Args:
+        data_dir: The data directory.
+
+    Returns:
+        Path to ``ingested_torrents.json`` in it.
+    """
+    return data_dir / TRACKER_FILE_NAME
 
 
 def _default_tracker_file() -> Path:
@@ -35,7 +60,7 @@ def _default_tracker_file() -> Path:
     from personalscraper.conf.loader import load_config, resolve_config_path
 
     config = load_config(resolve_config_path())
-    return config.paths.data_dir / "ingested_torrents.json"
+    return tracker_file(config.paths.data_dir)
 
 
 class IngestTracker:
@@ -86,13 +111,68 @@ class IngestTracker:
             self._data = {}
         return self._data
 
-    def save(self) -> None:
-        """Save tracker data to the JSON file atomically and durably.
+    def _read_disk(self) -> dict[str, dict[str, Any]] | None:
+        """Read the tracker file as it stands on disk, for a read-modify-write.
 
-        Writes via ``atomic_write_json`` (tmp + fsync + rename + parent
-        dir fsync) so the result survives a crash mid-write. Logs an
-        error on write failure instead of crashing the ingest loop.
+        Returns:
+            The file's entries, or ``None`` when the file is missing, unreadable
+            or not a JSON object — the caller then keeps its in-memory entries as
+            the base, which is what a write did before the lock existed.
         """
+        try:
+            raw = json.loads(self.tracker_path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError, ValueError, OSError):
+            return None
+        return raw if isinstance(raw, dict) else None
+
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        """Hold the tracker's file lock and refresh the entries from disk under it.
+
+        The lock is an exclusive ``flock`` on ``<tracker>.lock``; the kernel releases
+        it when the holder dies, so a crash never leaves it stale. A lock file that
+        cannot be opened degrades to the unlocked write the tracker always did,
+        logged, rather than failing the ingest.
+
+        Yields:
+            Nothing: inside the block, ``_data`` holds the file's current entries.
+        """
+        lock_path = self.tracker_path.with_name(self.tracker_path.name + ".lock")
+        try:
+            lock_fh = lock_path.open("a")
+        except OSError as exc:
+            log.warning("tracker_lock_unavailable", path=str(lock_path), error=str(exc))
+            self._refresh()
+            yield
+            return
+        with lock_fh:
+            fcntl.flock(lock_fh, fcntl.LOCK_EX)
+            try:
+                self._refresh()
+                yield
+            finally:
+                fcntl.flock(lock_fh, fcntl.LOCK_UN)
+
+    def _refresh(self) -> None:
+        """Replace the in-memory entries by the file's, when the file is readable."""
+        on_disk = self._read_disk()
+        if on_disk is not None:
+            self._data = on_disk
+
+    def save(self) -> None:
+        """Save tracker data to the JSON file atomically and durably, under the lock.
+
+        Re-reads the file under the lock first, so the write carries every entry
+        another tracker wrote since this one loaded. Writes via
+        ``atomic_write_json`` (tmp + fsync + rename + parent dir fsync) so the
+        result survives a crash mid-write. Logs an error on write failure instead
+        of crashing the ingest loop.
+        """
+        with self._locked():
+            self._write()
+
+    def _write(self) -> None:
+        """Write the in-memory entries; the caller holds the lock."""
         tmp_path = self.tracker_path.with_suffix(self.tracker_path.suffix + ".tmp")
         try:
             atomic_write_json(self.tracker_path, self._data)
@@ -136,7 +216,7 @@ class IngestTracker:
         action: str,
         dest_path: str | None = None,
     ) -> None:
-        """Record a torrent as ingested and persist to disk.
+        """Record a torrent as ingested and persist to disk, under the lock.
 
         Args:
             torrent_hash: The torrent hash identifier.
@@ -154,8 +234,9 @@ class IngestTracker:
         }
         if dest_path is not None:
             entry["dest_path"] = dest_path
-        self._data[torrent_hash] = entry
-        self.save()
+        with self._locked():
+            self._data[torrent_hash] = entry
+            self._write()
         log.info(
             "torrent_marked",
             hash=torrent_hash,
@@ -165,7 +246,7 @@ class IngestTracker:
         )
 
     def cleanup(self, active_hashes: set[str]) -> int:
-        """Remove entries for torrents no longer in qBittorrent.
+        """Remove entries for torrents no longer in qBittorrent, under the lock.
 
         Args:
             active_hashes: Set of torrent hashes currently in qBittorrent.
@@ -173,16 +254,18 @@ class IngestTracker:
         Returns:
             Number of stale entries removed.
         """
-        stale = set(self._data.keys()) - active_hashes
-        for h in stale:
-            del self._data[h]
+        with self._locked():
+            stale = set(self._data.keys()) - active_hashes
+            for h in stale:
+                del self._data[h]
+            if stale:
+                self._write()
         if stale:
-            self.save()
             log.info("tracker_cleaned", removed=len(stale))
         return len(stale)
 
     def prune_consumed_dest_paths(self, ingest_dir: Path) -> int:
-        """Drop stale ``dest_path`` keys after sort consumes the ingest copy.
+        """Drop stale ``dest_path`` keys after sort consumes the ingest copy, under the lock.
 
         Removes ``dest_path`` keys whose recorded file inside the ingest
         staging directory has been moved away by a downstream step.
@@ -212,22 +295,24 @@ class IngestTracker:
         except OSError:
             return 0
         pruned = 0
-        for entry in self._data.values():
-            raw = entry.get("dest_path")
-            if not isinstance(raw, str) or not raw:
-                continue
-            dest = Path(raw)
-            if dest.exists():
-                continue
-            try:
-                dest.resolve().relative_to(ingest_root)
-            except (OSError, ValueError):
-                # Outside the staging dir — not consumed by sort, keep
-                # the orphan signal intact.
-                continue
-            del entry["dest_path"]
-            pruned += 1
+        with self._locked():
+            for entry in self._data.values():
+                raw = entry.get("dest_path")
+                if not isinstance(raw, str) or not raw:
+                    continue
+                dest = Path(raw)
+                if dest.exists():
+                    continue
+                try:
+                    dest.resolve().relative_to(ingest_root)
+                except (OSError, ValueError):
+                    # Outside the staging dir — not consumed by sort, keep
+                    # the orphan signal intact.
+                    continue
+                del entry["dest_path"]
+                pruned += 1
+            if pruned:
+                self._write()
         if pruned:
-            self.save()
             log.info("tracker_dest_path_pruned", removed=pruned)
         return pruned

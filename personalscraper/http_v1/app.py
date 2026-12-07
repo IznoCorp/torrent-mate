@@ -26,7 +26,23 @@ from personalscraper.http_v1.contract import V1_PREFIX as V1_PREFIX  # re-export
 from personalscraper.http_v1.idempotency import idempotency_guard, install_idempotency
 from personalscraper.http_v1.perimeter import ActorResolver, v1_perimeter
 from personalscraper.http_v1.problem import ProblemOnCrash, install_problem_handlers
-from personalscraper.http_v1.routes import accounts, authentication, library, media, notifications, pipeline, system
+from personalscraper.http_v1.routes import (
+    accounts,
+    acquisition,
+    acquisition_queue,
+    acquisition_reads,
+    acquisition_runs,
+    authentication,
+    decisions,
+    downloads,
+    library,
+    media,
+    notifications,
+    pipeline,
+    staging,
+    system,
+    trackers,
+)
 from personalscraper.http_v1.security_headers import SecurityHeaders
 from personalscraper.http_v1.session_cookie import SessionActorResolver, SessionRenewalCookie
 
@@ -168,6 +184,14 @@ def create_v1_app(
     include_v1_router(app, media.router)
     include_v1_router(app, library.router)
     include_v1_router(app, pipeline.router)
+    include_v1_router(app, acquisition.router)
+    include_v1_router(app, acquisition_reads.router)
+    include_v1_router(app, acquisition_runs.router)
+    include_v1_router(app, acquisition_queue.router)
+    include_v1_router(app, staging.router)
+    include_v1_router(app, decisions.router)
+    include_v1_router(app, trackers.router)
+    include_v1_router(app, downloads.router)
     return app
 
 

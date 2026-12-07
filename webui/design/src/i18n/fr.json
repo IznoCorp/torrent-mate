@@ -345,6 +345,8 @@
       "emptyBody": "Un torrent apparaît ici dès que le client le télécharge ou le partage.",
       "emptyFiltered": "Rien en cours sur ce tracker.",
       "emptyFilteredBody": "D'autres trackers peuvent en avoir : « Tous les trackers » lève le filtre.",
+      "clientUnavailable": "qBittorrent ne répond pas.",
+      "clientUnavailableBody": "Ses torrents ne peuvent pas être lus pour l'instant ; ils reviennent dès qu'il répond.",
       "remove": "Retirer de qBittorrent",
       "states": {
         "downloading": "En téléchargement",
@@ -389,6 +391,7 @@
         "sources": "Popularité",
         "added": "Ajouté le",
         "ratio": "Ratio sur ce tracker",
+        "ratioAlone": "Ratio du torrent",
         "obligation": "Obligation",
         "deadline": "Échéance",
         "unknown": "inconnu",
@@ -610,7 +613,7 @@
       "scopeThisFollow": "ce suivi seulement",
       "scopeAllFollows": "tous les suivis",
       "rankingWeights": "Poids du classement (global) →",
-      "rulenote": "Si ce profil n'accepte plus aucun torrent, le suivi le signale et sa recherche répond « aucun torrent trouvé ».",
+      "rulenote": "Si ce profil n'accepte plus aucun torrent, le suivi le signale une fois la recherche en file terminée.",
       "saveToast": "Profil enregistré — la prochaine recherche l'appliquera.",
       "save": "Enregistrer",
       "audioOptions": {
@@ -694,6 +697,8 @@
       "noteRest": "la liste qu'on lisait : au téléphone, on ne la voyait jamais.",
       "noMediaIdentified": "Aucun média identifié. Voici ce que les providers proposent pour ce nom.",
       "plexHeld": "Plex l'a reconnu comme « {{title}} ». Si c'est bien lui, choisissez-le ; sinon, cherchez la bonne identité.",
+      "plexNotFound": "Plex ne montre aucun élément pour ce dossier : il n'y a rien à confirmer.",
+      "plexSearched": "Titre cherché",
       "noCandidates": "Les providers n'ont renvoyé aucun candidat pour ce nom. Il n'y a rien à choisir : la recherche manuelle est la seule voie.",
       "emptyTitle": "Aucun de ceux-là ?",
       "emptyBody": "La recherche manuelle s'ouvre pré-remplie avec le nom du dossier.",
@@ -1076,6 +1081,7 @@
       "tmdbSimilar": "similaires",
       "tmdbEnd": " de ce que vous possédez, filtrés de votre médiathèque et de vos suivis. C'est moins fin, et c'est dit.\n             ",
       "nextSearch": "Prochaine recherche à {{at}}.",
+      "nextSearchNone": "Aucune recherche automatique programmée.",
       "searchesOne": "{{count}} recherche",
       "searchesMany": "{{count}} recherches",
       "emptyFilter": "Aucun suivi ne contient « {{term}} ».",
@@ -1121,6 +1127,7 @@
       "todoPlexMatch": "Match Plex à confirmer",
       "plexConfirmFoot": "Confirmer",
       "plexCorrectFoot": "Corriger",
+      "plexRecheckFoot": "Revérifier",
       "abandonFoot": "Abandonner",
       "deleteFoot": "Supprimer",
       "headerSeries_one": "{{count}} série",
@@ -1227,15 +1234,15 @@
           "cancel": "Annuler"
         },
         "notices": {
-          "heading": "Connexions récentes",
-          "loading": "Lecture de vos connexions…",
-          "loadFailed": "Vos connexions ne peuvent pas être lues pour le moment.",
+          "heading": "Avis",
+          "loading": "Lecture de vos avis…",
+          "loadFailed": "Vos avis ne peuvent pas être lus pour le moment.",
           "held": "Hors connexion : le marquage partira au retour du réseau.",
           "new": "Nouveau",
           "markAll": "Tout marquer comme lu",
           "marking": "Marquage…",
-          "markFailed": "Les connexions n'ont pas pu être marquées comme lues.",
-          "none": "Aucune connexion récente à signaler."
+          "markFailed": "Les avis n'ont pas pu être marqués comme lus.",
+          "none": "Aucun avis à signaler."
         }
       },
       "duration": "Durée",
@@ -1275,6 +1282,9 @@
             "value": "Notifications activées",
             "line": "Les types cochés ci-dessous arrivent sur cet appareil."
           },
+          "unregistered": {
+            "line": "Ce navigateur a donné sa permission, mais cet appareil n'est pas enregistré : les types cochés n'y arrivent pas tant que vous ne l'activez pas."
+          },
           "unasked": {
             "value": "Pas encore activées",
             "line": "Ce navigateur n'a pas encore donné sa permission : les types cochés arrivent sur vos autres appareils, pas sur celui-ci."
@@ -1291,6 +1301,11 @@
             "value": "Non prises en charge",
             "line": "Ce navigateur ne reçoit pas de notifications : vos choix valent pour vos autres appareils."
           },
+          "unavailable": {
+            "value": "Indisponibles",
+            "line": "Ce serveur n'a pas encore la configuration des notifications : aucun appareil ne peut les activer pour l'instant."
+          },
+          "unread": "La configuration des notifications n'a pas pu être lue : rechargez la page.",
           "enable": "Activer sur cet appareil",
           "enabling": "Activation…",
           "failed": "L'activation n'a pas abouti : réessayez dans un instant."
@@ -1695,6 +1710,7 @@
         "unknown": "origine inconnue"
       },
       "plexMatch": "Plex l'a reconnu comme « {{title}} », pas comme ce titre.",
+      "plexNotFound": "Plex ne montre aucun élément pour ce dossier. Titre cherché : « {{title}} ».",
       "failedStep": "L'étape « {{step}} » a échoué.",
       "closure": {
         "torrent_removed": "Le torrent a été retiré de qBittorrent : ce parcours est clos.",
@@ -1734,12 +1750,18 @@
       "subStep": "· · {{name}}",
       "doneUntimed": "fait",
       "nowUntimed": "en cours",
+      "nowSince_one": "en cours depuis {{count}} min",
+      "nowSince_other": "en cours depuis {{count}} min",
+      "nowJustNow": "en cours depuis moins d'une minute",
+      "nowSinceHours": "en cours depuis {{hours}} h {{minutes}}",
+      "upcoming": "à venir",
       "toConfirm": "{{rung}} — à confirmer",
+      "notFound": "{{rung}} — introuvable",
       "closed": "clos",
       "ratioWithoutThreshold": "Différé : le ratio sur {{tracker}} est trop bas, et ce tracker n'a aucun seuil réglé.",
       "reasons": {
         "queued": "En file — ce passage attend que la maintenance en cours se termine.",
-        "confirmation": "Le match Plex attend votre confirmation.",
+        "plex_match": "Le match Plex attend votre confirmation.",
         "ratio_below_threshold": "Différé : le ratio sur {{tracker}} est sous son seuil de {{minimum}}.",
         "insufficient_space": "Différé : pas assez d'espace sur le disque de staging pour le recevoir.",
         "content_missing": "Différé : le disque où qBittorrent l'a téléchargé n'est pas lisible.",
@@ -1747,7 +1769,9 @@
         "tracker_unreachable": "{{tracker}} ne répond pas : le torrent ne peut pas être récupéré.",
         "provider_unreachable": "{{provider}} ne répond pas : l'identification attend.",
         "plex_unreachable": "Plex ne répond pas : le match ne peut pas être vérifié.",
-        "client_unreachable": "qBittorrent ne répond pas : le téléchargement n'est plus suivi."
+        "client_unreachable": "qBittorrent ne répond pas : le téléchargement n'est plus suivi.",
+        "identity_pending": "L'identification attend votre choix : le scrape ne peut pas décider seul.",
+        "step_error": "Une étape a échoué : seule une relance ou un abandon la débloque."
       },
       "lifts": {
         "ratio_below_threshold": "Il repart seul dès que ce ratio dépasse {{minimum}}.",
@@ -1775,7 +1799,10 @@
     },
     "clock": {
       "timeOfDay": "{{hour}} h {{minute}}",
-      "dayAndTime": "le {{day}} à {{time}}"
+      "dayAndTime": "le {{day}} à {{time}}",
+      "stamp": "{{day}}, {{time}}",
+      "today": "aujourd'hui, {{time}}",
+      "yesterday": "hier, {{time}}"
     },
     "season": {
       "offCatalogue": "hors catalogue ({{count}})"
@@ -1980,7 +2007,7 @@
       "runNow": "Vérifier maintenant"
     },
     "suggestion": {
-      "metaRating": "{{year}} · {{kind}} · note TMDB {{rating}}",
+      "metaRating": "{{facts}} · note TMDB {{rating}}",
       "addFilm": "Ajouter",
       "followSeries": "Suivre",
       "seeSheet": "Voir la fiche",
@@ -2017,11 +2044,12 @@
       "deleteFromLibrary": "Supprimer de la médiathèque",
       "plexConfirm": "Confirmer le match Plex",
       "plexCorrect": "Corriger le match Plex",
+      "plexRecheck": "Revérifier dans Plex",
       "requeue": "Relancer l'étape",
       "abandon": "Abandonner",
       "deleteStaged": "Supprimer du disque",
       "foundNextPassAt": "Trouvé, récupéré à la prochaine passe, à {{at}}.",
-      "foundNextPass": "Trouvé, récupéré à la prochaine passe.",
+      "foundNoNextPass": "Trouvé, sans recherche automatique programmée.",
       "filmLeavesNote": "Une fois acquis, ce film quittera automatiquement votre liste.",
       "grabSeason": "Récupérer la saison {{season}}",
       "readOnly": "Cette acquisition est celle d'un autre compte : elle se lit ici, elle ne se pilote pas.",
@@ -2100,9 +2128,7 @@
     },
     "acquisition": {
       "taken": "« {{title}} » récupéré — suivez-le dans « En vol ».",
-      "searchFoundNone": "Aucun torrent trouvé pour « {{title}} ».",
-      "searchFound_one": "« {{title}} » : {{count}} torrent trouvé.",
-      "searchFound_other": "« {{title}} » : {{count}} torrents trouvés.",
+      "searchQueued": "« {{title}} » : recherche en file — le résultat arrivera sur la fiche et dans le choix des sorties.",
       "completionStarted": "« {{title}} » : recherche des épisodes manquants lancée.",
       "tmdbConnected": "Compte TMDB connecté — la réserve se remplit, vos notes sont lues.",
       "identified": "« {{target}} » identifié comme « {{title}} » — le scrape reprend, aucun suivi créé.",
@@ -2118,6 +2144,16 @@
       "plexConfirmed": "Match Plex confirmé : {{title}}",
       "reclassified": "« {{title}} » rangé dans « {{destination}} » — il quitte les acquisitions.",
       "plexCorrected": "Match Plex corrigé : {{title}} est « {{choice}} »",
+      "plexCorrectionRefused": "La correction n'a pas été faite : le serveur l'a refusée sans dire pourquoi.",
+      "plexAbandon": {
+        "bodyAfter": " reste rangé : rien n'est déplacé ni supprimé. Son parcours est clos et sa carte quitte « À traiter ».",
+        "confirm": "Abandonner",
+        "done": "« {{title}} » abandonné : le média reste rangé.",
+        "refused": "L'abandon a été refusé : la carte reste dans « À traiter ».",
+        "held": "Hors connexion : l'abandon de « {{title}} » partira au retour du réseau, sa carte reste dans « À traiter ».",
+        "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été abandonné.",
+        "gone": "« {{title}} » n'attend plus Plex : rien n'a été abandonné."
+      },
       "abandon": {
         "heading": "Abandonner « {{title}} » ?",
         "bodyBefore": "Le dossier ",
@@ -2165,7 +2201,8 @@
       "rescrapeHeld": "Re-scrape de « {{title}} » demandé — en attente du réseau, il partira au retour.",
       "rescrapeRefused": "Le re-scrape de « {{title}} » n'a pas abouti.",
       "rescrapeUnidentified": "« {{title}} » n'a aucune identité fournisseur : il n'y a rien à re-scraper tant qu'il n'est pas identifié.",
-      "seasonForbidden": "Saison {{season}} de « {{title}} » : votre rôle ne vous donne pas le droit de la récupérer."
+      "seasonForbidden": "Saison {{season}} de « {{title}} » : votre rôle ne vous donne pas le droit de la récupérer.",
+      "seasonUnknown": "Saison {{season}} de « {{title}} » : la liste des épisodes de cette série n'est pas encore connue."
     },
     "journey": {
       "requeueAsked": "Remis en file — le passage reprend où il s'est arrêté.",
@@ -2192,7 +2229,9 @@
       "loaded": "{{count}} suggestions de plus — la réserve en compte {{total}}.",
       "loadedOne": "1 suggestion de plus — la réserve en compte {{total}}.",
       "spent": "Réserve épuisée — les {{total}} suggestions chargées ont toutes été vues.",
-      "refused": "Le chargement n'a pas abouti."
+      "refused": "Le chargement n'a pas abouti.",
+      "rejectRefused": "Le rejet n'a pas abouti.",
+      "restoreRefused": "L'annulation du rejet n'a pas abouti."
     },
     "releases": {
       "taken": "« {{quality}} » retenue pour « {{title}} » — suivez-le dans « En vol »."
@@ -2221,6 +2260,8 @@
       "remove": {
         "heading": "Retirer de qBittorrent ?",
         "bodyOn": " quitte qBittorrent sur ",
+        "body": " quitte qBittorrent",
+        "sharedElsewhere": "Les mêmes fichiers sont partagés par un autre torrent : ce partage prend fin aussi.",
         "bodyFiles": ".",
         "deleteFiles": "Supprimer les fichiers",
         "shared": "Les mêmes fichiers sont partagés sur {{trackers}} : ce partage prend fin aussi.",
@@ -2228,7 +2269,14 @@
         "obligationBody": " La retirer maintenant la clôt avant qu'elle soit remplie.",
         "confirm": "Retirer",
         "cancel": "Annuler",
-        "done": "« {{title}} » a quitté qBittorrent."
+        "done": "« {{title}} » a quitté qBittorrent.",
+        "partial": "Retrait incomplet : les torrents qui partageaient ses fichiers ont quitté qBittorrent, « {{title}} » y est encore.",
+        "refused": "Le retrait n'a pas abouti.",
+        "kept": {
+          "library": "Fichiers conservés : ils sont dans la bibliothèque.",
+          "shared": "Fichiers conservés : un autre torrent les partage encore.",
+          "outsideSandbox": "Fichiers conservés : ils sont hors des dossiers de cet environnement."
+        }
       }
     },
     "reassign": {
@@ -2292,7 +2340,29 @@
     "allSeenRestExhausted": "Les {{count}} suggestions chargées ont toutes été vues — la réserve est épuisée.",
     "loadThirtyMore": "Charger 30 de plus",
     "endOfReserve": "Fin de la réserve chargée dans cette maquette — {{loaded}} des 503 suggestions réellement calculées pour vous. La passe de fond en recalcule après chaque nouvelle note TMDB.",
-    "dismissed": "« {{title}} » écarté."
+    "dismissed": "« {{title}} » écarté.",
+    "kind": {
+      "movie": "Film",
+      "show": "Série"
+    },
+    "reason": {
+      "similar_to_owned": {
+        "named": "Parce que vous avez {{titles}}.",
+        "unnamed": "Proche de ce que contient votre médiathèque.",
+        "counted_one": "Recoupé par {{figure}} titre de votre médiathèque.",
+        "counted_other": "Recoupé par {{figure}} titres de votre médiathèque.",
+        "countedNamed_one": "Recoupé par {{figure}} titre de votre médiathèque, dont {{titles}}.",
+        "countedNamed_other": "Recoupé par {{figure}} titres de votre médiathèque, dont {{titles}}."
+      },
+      "similar_to_followed": {
+        "named": "Parce que vous suivez {{titles}}.",
+        "unnamed": "Proche de ce qui est suivi.",
+        "counted_one": "Recoupé par {{figure}} titre que vous suivez.",
+        "counted_other": "Recoupé par {{figure}} titres que vous suivez.",
+        "countedNamed_one": "Recoupé par {{figure}} titre que vous suivez, dont {{titles}}.",
+        "countedNamed_other": "Recoupé par {{figure}} titres que vous suivez, dont {{titles}}."
+      }
+    }
   },
   "popover": {
     "airDateUnknown": "Date de diffusion inconnue.",
@@ -2408,6 +2478,9 @@
     }
   },
   "refusals": {
+    "suggestion": {
+      "not_found": "Cette suggestion n'est plus proposée : rien n'a été changé."
+    },
     "request": {
       "invalid": "La demande est mal formée : rien n'a été changé.",
       "cross_origin": "Demande refusée : elle ne vient pas de cette interface.",
@@ -2487,15 +2560,63 @@
     "acquisition": {
       "not_found": "Cette acquisition est inconnue : rien n'est suivi ni demandé sous cet identifiant, et la médiathèque ne le possède pas.",
       "not_requester": "Ce n'est pas votre acquisition : seuls ceux qui l'ont demandée la règlent.",
-      "follow_shared": "D'autres comptes suivent aussi ce titre : chacun le met en pause pour lui-même."
+      "follow_shared": "D'autres comptes suivent aussi ce titre : chacun le met en pause pour lui-même.",
+      "release_unavailable": "Cette release ne peut pas être récupérée maintenant : sa recherche ou sa récupération est en cours, ou terminée.",
+      "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant."
     },
     "follow": {
       "not_restorable": "Rien de retiré sous ce titre : il n'y a rien à remettre.",
       "ambiguous": "Un même identifiant désigne plusieurs suivis : réglez le doublon avant de le modifier."
     },
+    "staging": {
+      "not_in_tunnel": "Aucun traitement ne porte ce dossier : il n'y a rien à reprendre.",
+      "not_reclassified": "Ce dossier n'a jamais été reclassé à la main : il n'y a nulle part où le remettre.",
+      "place_taken": "Un dossier du même nom occupe déjà cette place : rien n'a été déplacé.",
+      "not_enqueueable": "Ce dossier n'attend pas d'identification : il ne s'envoie pas à l'arbitrage.",
+      "in_tunnel": "Un traitement en attente ou bloqué porte ce dossier : reprenez-le ou abandonnez-le avant de le reclasser."
+    },
+    "device": {
+      "unknown": "Cet appareil n'est plus inscrit à votre compte.",
+      "token_dead": "L'inscription de cet appareil n'est plus valable."
+    },
     "session": {
       "unknown": "Cette session n'existe plus ou n'est pas la vôtre.",
       "current": "Cette session est celle que vous utilisez : déconnectez-vous pour la fermer."
+    },
+    "plex_correction": {
+      "no_match": "La correction n'a pas été faite : Plex ne montre aucun élément pour ce dossier.",
+      "plex_unreachable": "La correction n'a pas été faite : Plex ne répond pas. Réessayez plus tard.",
+      "identity_not_held": "La correction n'a pas été faite : le choix envoyé n'est pas l'identité retenue pour ce média.",
+      "ambiguous": "La correction n'a pas été faite : Plex propose plusieurs matchs pour cette identité, aucun n'est choisi à votre place.",
+      "no_candidate": "La correction n'a pas été faite : Plex ne propose aucun match pour cette identité.",
+      "match_refused": "La correction n'a pas été faite : Plex a refusé le nouveau match."
+    },
+    "journey": {
+      "ended": "Ce parcours est terminé : rien ne peut plus le relancer.",
+      "filed": "Ce média est déjà rangé dans la bibliothèque : il n'est pas re-scrapé ici.",
+      "not_at_plex": "Ce parcours n'attend plus de réponse sur le match Plex.",
+      "not_closed": "Ce parcours n'est pas clos : il n'y a rien à marquer comme vu.",
+      "running": "Ce parcours est en cours : il pourra être abandonné une fois arrêté.",
+      "not_filed": "Ce titre n'est pas encore rangé dans la bibliothèque : écartez plutôt son dossier du staging.",
+      "nothing_to_confirm": "Rien à confirmer : Plex ne montre aucun élément pour ce dossier."
+    },
+    "tunnel": {
+      "medium_filed": "Ce titre est déjà rangé dans la bibliothèque : il n'est plus dans le staging."
+    },
+    "decision": {
+      "not_found": "Cette décision n'existe plus.",
+      "not_pending": "Cette décision est déjà réglée.",
+      "not_settled": "Cette décision ne peut pas être reprise : aucun choix de votre part ne l'a réglée.",
+      "started": "Trop tard pour annuler : le scrape a commencé. Utilisez « Corriger ».",
+      "folder_taken": "La correction n'a pas été faite : une autre décision tient déjà le dossier de ce média dans la bibliothèque.",
+      "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans le staging ni porté par un tunnel."
+    },
+    "tracker": {
+      "broken_obligation_not_found": "Rien n'a été changé : ce tracker ne porte aucune obligation rompue sur ce torrent."
+    },
+    "download": {
+      "not_found": "Rien n'a été retiré : qBittorrent ne tient plus ce torrent.",
+      "client_unavailable": "Le retrait n'a pas abouti : qBittorrent ne répond pas."
     }
   },
   "push": {
@@ -2567,6 +2688,10 @@
       "service_down": {
         "title": "Service injoignable",
         "body": "{{service}} ne répond plus."
+      },
+      "supervisor_down": {
+        "title": "Superviseur arrêté",
+        "body": "Le superviseur n'a pas démarré : sa bibliothèque a été refusée. Voir Système."
       }
     },
     "account": {
@@ -2636,6 +2761,10 @@
         "service_down": {
           "label": "Service injoignable",
           "description": "Un fournisseur ou un service ne répond plus."
+        },
+        "supervisor_down": {
+          "label": "Superviseur arrêté",
+          "description": "Le superviseur refuse de démarrer : sa bibliothèque est refusée et il reste arrêté."
         }
       },
       "account": {
@@ -2651,6 +2780,11 @@
       "sign_in": {
         "device": "Nouvelle connexion sur {{device}}.",
         "unknown_device": "Nouvelle connexion sur un appareil inconnu."
+      }
+    },
+    "system": {
+      "supervisor": {
+        "boot_refused": "Le superviseur n'a pas démarré : sa bibliothèque a été refusée et il reste arrêté. La cause est dans le journal du serveur."
       }
     }
   },

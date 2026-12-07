@@ -74,6 +74,18 @@ export function followStatusLabel(follow: FollowSubject): string {
 }
 
 /**
+ * The year a follow is dated by, as it is written on a card or a tile. A medium nothing dates is served
+ * `null` (the contract's `Follow.year`) and the maquette's own mocks hold an empty string for it: both say
+ * nothing — never the word « null ».
+ *
+ * @param follow The follow.
+ * @returns The year as text, or an empty string when none is known.
+ */
+export function followYear(follow: Pick<FollowSubject, "year">): string {
+  return follow.year == null ? "" : String(follow.year);
+}
+
+/**
  * A series' « held/aired » fraction. A film has none; a series whose catalogue
  * is unknown says « — » rather than a figure it does not have.
  *
@@ -166,5 +178,19 @@ export function nextSearchTime(cron: string, now: Date): string | null {
   return i18next.t("surfaces.clock.timeOfDay", {
     hour: next,
     minute: String(minute).padStart(2, "0"),
+  });
+}
+
+/**
+ * The clock time of the next search the server states, in the browser's local time.
+ *
+ * @param instant The ISO 8601 instant with its offset, as `nextSearch` carries it.
+ * @returns The hour and minute, phrased as the cadence sentence phrases its hours.
+ */
+export function nextSearchClock(instant: string): string {
+  const at = new Date(instant);
+  return i18next.t("surfaces.clock.timeOfDay", {
+    hour: at.getHours(),
+    minute: String(at.getMinutes()).padStart(2, "0"),
   });
 }

@@ -20,9 +20,10 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
-from personalscraper.api.notify.fcm import PushMessage, PushOutcome, PushResult
+from personalscraper.api.notify.fcm import FcmSender, PushMessage, PushOutcome, PushResult
 from personalscraper.logger import get_logger
 from personalscraper.push.store import PushSubscriptionStore
 
@@ -156,4 +157,21 @@ class UnconfiguredPush:
         return DispatchReport()
 
 
-__all__ = ["DispatchReport", "PushChannel", "PushDispatcher", "PushSender", "UnconfiguredPush"]
+def build_push_channel(subscriptions: PushSubscriptionStore, service_account_file: str) -> PushChannel:
+    """Build the push channel of a process outside the web server (the supervisor, before it exits).
+
+    Args:
+        subscriptions: The environment's subscription store.
+        service_account_file: The ``FCM_SERVICE_ACCOUNT_FILE`` setting; empty means no FCM.
+
+    Returns:
+        A dispatcher over a real FCM sender, or :class:`UnconfiguredPush` when the setting is empty.
+        An unreadable file still gives a dispatcher: its sends answer ``misconfigured``, which the
+        sender logs and the dispatcher reports.
+    """
+    if not service_account_file:
+        return UnconfiguredPush()
+    return PushDispatcher(FcmSender.from_service_account_file(Path(service_account_file).expanduser()), subscriptions)
+
+
+__all__ = ["DispatchReport", "PushChannel", "PushDispatcher", "PushSender", "UnconfiguredPush", "build_push_channel"]

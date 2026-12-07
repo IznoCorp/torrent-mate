@@ -15,6 +15,7 @@ from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponen
 
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.metadata.registry._events import ProviderCallCompleted
+from personalscraper.api.transport._auth import ApiKeyAuth
 from personalscraper.api.transport._policy import TransportPolicy
 from personalscraper.api.transport._rate import RateLimiter
 from personalscraper.core.circuit import CircuitBreaker
@@ -122,6 +123,41 @@ class HttpTransport:
             rate_limiter=self._rate_limiter,
             response_mapper=self._format_response,
             params=params,
+        )
+
+    def get_json_with_header_key(self, path: str, *, header: str, prefix: str = "") -> Any:
+        """Send a GET with the policy's API key in a header, and read the answer as JSON.
+
+        For an endpoint of the same provider that authenticates and answers differently from the
+        rest of its surface: the key leaves the query string for ``header``, and the body is JSON
+        whatever ``policy.response_format`` says. Circuit, rate limit, retry and error
+        classification are those of :meth:`get`. A redirect is not followed.
+
+        Args:
+            path: URL path appended to the base URL.
+            header: Name of the header carrying the key.
+            prefix: Text before the key in the header's value (``"Bearer "``).
+
+        Returns:
+            The decoded JSON body.
+
+        Raises:
+            TypeError: The policy's auth is not an :class:`ApiKeyAuth`, so there is no key to send.
+            ValueError: The body of a 2xx answer is not JSON.
+            ApiError: If the server returns a non-2xx status.
+            CircuitOpenError: If the circuit is OPEN.
+        """
+        auth = self._policy.auth
+        if not isinstance(auth, ApiKeyAuth):
+            raise TypeError(f"{self._policy.provider_name}: no API key to send in {header!r}")
+        return self._request_outer(
+            "GET",
+            path,
+            circuit=self._circuit,
+            rate_limiter=self._rate_limiter,
+            response_mapper=lambda resp: resp.json(),
+            override_url=f"{self._policy.base_url.rstrip('/')}{path}",  # no auth-param merge
+            headers=auth.header_form(header, prefix),
         )
 
     def post(self, path: str = "", data: dict[str, Any] | None = None) -> dict[str, Any] | str:
@@ -280,6 +316,7 @@ class HttpTransport:
         data: dict[str, Any] | None = None,
         override_url: str | None = None,
         stream: bool = False,
+        headers: dict[str, str] | None = None,
     ) -> _T:
         """Wrap the tenacity retry loop with circuit breaker gating.
 
@@ -306,6 +343,7 @@ class HttpTransport:
             override_url: Verbatim URL bypassing path-join and auth-param
                 merge (download path, D9/D10).
             stream: Whether to stream the response body (download path, D5).
+            headers: Headers of this request only, on top of the session's.
 
         Returns:
             The value produced by ``response_mapper``.
@@ -334,6 +372,7 @@ class HttpTransport:
                 response_mapper=response_mapper,
                 override_url=override_url,
                 stream=stream,
+                headers=headers,
             )
 
         start = time.monotonic()
@@ -364,6 +403,7 @@ class HttpTransport:
         response_mapper: Callable[[requests.Response], _T],
         override_url: str | None = None,
         stream: bool = False,
+        headers: dict[str, str] | None = None,
     ) -> _T:
         """Execute a single HTTP request and map the response.
 
@@ -386,6 +426,7 @@ class HttpTransport:
             response_mapper: Callable mapping the raw response to the result.
             override_url: Verbatim URL bypassing path-join + auth merge.
             stream: Whether to stream the response body.
+            headers: Headers of this request only, on top of the session's.
 
         Returns:
             The value produced by ``response_mapper``.
@@ -411,6 +452,9 @@ class HttpTransport:
             url,
             params=merged_params,
             json=data,
+            headers=headers,
+            # Per-request headers carry a credential: a redirect would take it to wherever it points.
+            allow_redirects=headers is None,
             timeout=self._policy.timeout_seconds,
             stream=stream,
         )

@@ -16,7 +16,7 @@ from personalscraper.config import Settings
 from personalscraper.core.delete_permit import AllowAllPermit, DeletePermit, SeedObligationRecorder
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import refuse_newer_schema
-from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort
 from personalscraper.dispatch.crash_recovery import DryRunPolicy, RootKind, SweepRoot, sweep_orphans
 from personalscraper.dispatch.disk_scanner import get_disk_configs
 from personalscraper.dispatch.dispatcher import Dispatcher
@@ -198,6 +198,78 @@ def run_dispatch(
     return report, results
 
 
+def dispatch_one(
+    verified: VerifyResult,
+    settings: Settings,
+    config: "Config",
+    *,
+    event_bus: EventBus,
+    permit: DeletePermit = AllowAllPermit(),
+    recorder: SeedObligationRecorder = AllowAllPermit(),
+    disk_lock: bool = False,
+    precedence: FilingPrecedencePort | None = None,
+) -> DispatchResult:
+    """Dispatch one verified medium: the dispatch step's kernel for a tunnel.
+
+    What :func:`run_dispatch` does for each verified item, on this one alone: the index opened
+    (rebuilt when empty), the item's ``started`` and terminal events, the outbox drained and the
+    disk it filed onto enriched after — fail-soft, logged: the filing stands whatever they raise.
+    No orphan sweep: that is the batch's, over every root.
+
+    Args:
+        verified: The medium's verify result (its path, media type and category).
+        settings: Pipeline configuration (thresholds).
+        config: Config with the disk layout and the indexer database.
+        event_bus: The bus the item's events go to.
+        permit: The delete permit consulted before a supersede.
+        recorder: The seed-obligation recorder written before the transfer.
+        disk_lock: Hold the destination disk's dispatch lock while the item is filed — a
+            tunnel's dispatch, since several file at once.
+        precedence: The last chosen wins, bound to the tunnel's release (K4b DESIGN § 2.8);
+            ``None`` files as the batch does.
+
+    Returns:
+        The item's dispatch result.
+    """
+    index_path = config.indexer.db_path
+    assert index_path is not None, "indexer.db_path must be resolved"
+    with MediaIndex(index_path, config=config, auto_rebuild=True, event_bus=event_bus) as index:
+        if index.count == 0:
+            count = index.rebuild(get_disk_configs(config), categories=config.categories)
+            log.info("index_rebuilt_on_empty", entries=count)
+        dispatcher = Dispatcher(
+            config=config,
+            settings=settings,
+            index=index,
+            event_bus=event_bus,
+            permit=permit,
+            recorder=recorder,
+        )
+        event_bus.emit(ItemProgressed(step="dispatch", item=verified.media_path.name, status="started"))
+        if not verified.category:
+            result = DispatchResult(source=verified.media_path, action="skipped", reason="No category assigned")
+        elif verified.media_type == "movie":
+            result = dispatcher.dispatch_movie(
+                verified.media_path, verified.category, disk_lock=disk_lock, precedence=precedence
+            )
+        else:
+            result = dispatcher.dispatch_tvshow(
+                verified.media_path, verified.category, disk_lock=disk_lock, precedence=precedence
+            )
+        _record_dispatch_terminal(StepReport(name="dispatch"), event_bus, result)
+        # The medium is filed now: what runs after it never undoes that. A tunnel whose dispatch
+        # raised past its filing would block, its medium filed.
+        try:
+            _drain_dispatch_outbox(config)
+        except Exception:  # the next dispatch's drain catches up
+            log.warning("dispatch.after_step_failed", step="outbox_drain", item=result.source.name, exc_info=True)
+        try:
+            _enrich_after_dispatch(config, [result], event_bus=event_bus)
+        except Exception:  # the next scan of that disk catches up
+            log.warning("dispatch.after_step_failed", step="enrich", item=result.source.name, exc_info=True)
+    return result
+
+
 def _build_dispatch_details(results: list[DispatchResult]) -> DispatchDetails:
     """Build the typed :class:`DispatchDetails` payload from dispatch results.
 
@@ -237,6 +309,7 @@ def _record_dispatch_terminal(report: StepReport, bus: EventBus, r: DispatchResu
       ``action=<pad8> <name> → <disk>``; event payload ``{dest, disk}``.
     * ``skipped`` → ``skip_count``; detail ``action=skipped  <name>: <reason>``;
       warning appended only when a reason is present; event payload ``{reason}``.
+      A tunnel's ``superseded`` (a later choice holds the place) is recorded as a skip.
     * ``error`` → ``error_count``; detail ``action=error    <name>: <reason>``;
       warning always appended; event payload ``{action, reason}``.
     * any other (unknown) action → emits an ``error`` event WITHOUT touching any
@@ -260,7 +333,8 @@ def _record_dispatch_terminal(report: StepReport, bus: EventBus, r: DispatchResu
             detail=f"action={r.action:<8} {name} → {r.disk}",
             event_details={"dest": str(r.destination) if r.destination else "", "disk": r.disk or ""},
         )
-    elif r.action == "skipped":
+    elif r.action in ("skipped", "superseded"):
+        # A tunnel's medium a later choice outranks (K4b DESIGN § 2.8) is left unfiled, as a skip is.
         record(
             report,
             bus,

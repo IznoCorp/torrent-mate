@@ -47,7 +47,7 @@ class TestPreviewRankingLogic:
         assert len(resp.known_trackers) >= 1, "known_trackers must not be empty"
         # Exact-roster pin: the response exposes the factory roster and NOTHING
         # else — removed trackers must never resurface in the select options.
-        assert resp.known_trackers == ["c411", "tr4ker"]
+        assert resp.known_trackers == ["c411", "digitalcore", "draupnirr", "tr4ker", "v3x"]
         # The samples themselves may only advertise live trackers: relabelling
         # one onto a removed tracker keeps the count and the roster intact, so
         # only this set pin catches it.
@@ -109,7 +109,7 @@ class TestPreviewRankingRoute:
         assert isinstance(data["known_trackers"], list)
         assert len(data["known_trackers"]) >= 1, "known_trackers must not be empty"
         # Exact-roster pin: only live factory trackers, removed ones stay gone.
-        assert data["known_trackers"] == ["c411", "tr4ker"]
+        assert data["known_trackers"] == ["c411", "digitalcore", "draupnirr", "tr4ker", "v3x"]
         # Every release carries leechers.
         assert all("leechers" in r and isinstance(r["leechers"], int) for r in data["ranked"])
 

@@ -79,7 +79,9 @@
     "help": "Démarre le superviseur : le seul processus qui lance les exécutions du pipeline et les re-scrapes demandés.\n\nTient le bail de l'environnement, lance la tête de la file dans un worker détaché quand\nrien ne tourne et que pipeline.lock est libre, règle chaque worker d'après son code de sortie\nou son battement, et fait tourner le sondage du watcher, dont les exécutions automatiques\nrejoignent la même file.\n\nTourne jusqu'à SIGTERM ou SIGINT ; un arrêt propre libère le bail.",
     "started": "Superviseur démarré (pid {{pid}}).",
     "no_client": "Aucun client torrent actif : le watcher est au repos, les exécutions demandées sont toujours lancées.",
-    "stopped": "Superviseur arrêté ; bail libéré."
+    "stopped": "Superviseur arrêté ; bail libéré.",
+    "library_unavailable": "La base de la bibliothèque ne peut pas être migrée : {{error}}",
+    "library_refused": "La base de la bibliothèque a été refusée et un redémarrage n'y changera rien : le superviseur reste arrêté : {{error}}"
   },
   "health_check": {
     "lookback_help": "Fenêtre des erreurs récentes.",
@@ -216,6 +218,8 @@
     "joined": "Le run {{uid}} était déjà demandé.",
     "following": "Suivi du run {{uid}} ; Ctrl-C le laisse au superviseur.",
     "step_done": "  {{step}} : {{status}}",
+    "tunnel_opened": "  tunnel {{tunnel}} ouvert : {{release}}",
+    "swept_none": "  le balayage n'a ouvert aucun tunnel",
     "finished": "Run {{uid}} terminé : {{settlement}}.",
     "detached": "Détaché du run {{uid}} ; il continue.",
     "lease_lost_queued": "Le superviseur s'est arrêté : le run {{uid}} reste en file jusqu'au retour d'un superviseur.",

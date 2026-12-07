@@ -852,6 +852,27 @@ def test_preprod_supervisor_restart_leaves_its_workers_running() -> None:
     assert app.get("treekill") is False
 
 
+def test_preprod_supervisor_is_left_stopped_by_a_refused_library_migration() -> None:
+    """PM2 leaves the preprod's supervisor stopped on the exit code of a library store that restarting cannot fix.
+
+    A failed script, a newer or a corrupt store makes the supervisor exit with that code at boot;
+    restarting it would take a snapshot of the store and restore it over the live file at every try.
+    A lock held past the wait exits 1 and stays restarted.
+    """
+    from personalscraper.commands.supervise import LIBRARY_REFUSED_EXIT
+
+    block = re.search(
+        r'name:\s*"' + re.escape(_PREPROD_WATCH) + r'".*?\n    \}',
+        _strip_js_comments(_ECOSYSTEM_PATH.read_text()),
+        re.DOTALL,
+    )
+    assert block is not None
+    stop_codes = re.search(r"stop_exit_codes\s*:\s*\[([\d,\s]*)\]", block.group(0))
+    assert stop_codes is not None, "the supervisor's entry lists the exit codes PM2 must not restart"
+    assert LIBRARY_REFUSED_EXIT in [int(code) for code in stop_codes.group(1).split(",") if code.strip()]
+    assert 1 not in [int(code) for code in stop_codes.group(1).split(",") if code.strip()]
+
+
 @pytest.mark.parametrize("app_name", sorted(_PREPROD_JOBS))
 def test_preprod_job_runs_its_job_at_its_offset(app_name: str) -> None:
     """Each preprod job runs its CLI job at the offset § 3.5 gives it.

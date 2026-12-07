@@ -7,8 +7,10 @@
 // fragile, and said: a line reworded loses the episode. The backend is asked for
 // the field on the card (DESIGN § 6.2).
 import type { components } from "../../contract/types";
+import type { HeldCard } from "../held-card";
 
-type QueueCard = components["schemas"]["QueueCard"];
+/** A card as the layer holds it, before the wire (K4b-G1, G2). */
+type QueueCard = HeldCard;
 
 // A season and an episode, as a card's line spells them.
 const EPISODE = /S\d+E\d+/i;
@@ -20,7 +22,7 @@ const EPISODE = /S\d+E\d+/i;
  * @returns « S01E02 », or an empty string.
  */
 function episodeOf(card: QueueCard): string {
-  return (card.secondaryLine.match(EPISODE)?.[0] ?? "").toUpperCase();
+  return ((card.secondaryLine ?? "").match(EPISODE)?.[0] ?? "").toUpperCase();
 }
 
 /**

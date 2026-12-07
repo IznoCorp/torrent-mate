@@ -54,7 +54,7 @@ import asyncio
 import json
 import pathlib
 
-from common import Journal, follow_segment, open_page, browser_channel, chrome_launch_args
+from common import Journal, follow_segment, journey_id, open_page, browser_channel, chrome_launch_args
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CONTRACT = ROOT.parent / "contract" / "openapi.json"
@@ -91,8 +91,11 @@ ASKED_FOR = {
     "grabForFollow": ("POST", f"/api/v1/acquisition/followed/{follow_segment('Silo')}/grab"),
     "grabSeasonForFollow": (
         "POST", f"/api/v1/acquisition/follows/{follow_segment('Silo')}/seasons/1/grab"),
-    "requeueJourney": ("POST", "/api/v1/acquisition/journeys/Silo/requeue"),
-    "rescrapeJourney": ("POST", "/api/v1/acquisition/journeys/Silo/rescrape"),
+    # A search is queued like a grab, so it answers 202 too (K3-G6, ruling O-6 B).
+    "searchForFollow": ("POST", f"/api/v1/acquisition/followed/{follow_segment('Silo')}/search"),
+    # A journey is asked by the key its card serves (K4b-G1), never by a title.
+    "requeueJourney": ("POST", f"/api/v1/acquisition/journeys/{journey_id('Silo|S03')}/requeue"),
+    "rescrapeJourney": ("POST", f"/api/v1/acquisition/journeys/{journey_id('Silo|S03')}/rescrape"),
     # ADDED BY THE COMMIT THAT DECLARED THE OPERATION, because the corpus hold
     # below FELL when it was declared without one — which is the hold doing its
     # whole job: a contract that gains a 202 and a rule that goes on exercising

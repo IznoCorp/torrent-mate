@@ -38,9 +38,13 @@ COLD_PATH = "acquisition?tab=now"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # THE DESIGN HOST'S BUILD ASKS v1 FOR WHAT v1 SERVES (`mocks/passthrough.ts`),
 # and this rule serves it with no v1 behind. On tm-design the real v1 answers:
-# the owner signed in, the version read. The dense leg stands that v1 in at the
-# browser — the seed's owner, a version, and a 404 problem for every other
-# served operation — so what is measured is the boot tm-design really makes.
+# the owner signed in, the version read, and the acquisition queue « En cours »
+# draws, since v1 serves `readAcquisitionQueue`. The dense leg stands that v1 in
+# at the browser — the seed's owner, a version, the queue, and a 404 problem for
+# every other served operation — so what is measured is the boot tm-design
+# really makes. The queue it answers is the dense one the mocks hold, read off
+# the harness's own build: a body typed here would be a second copy of the seed.
+QUEUE_PATH = "/api/v1/acquisition/to-handle"
 SEEDS = ROOT / "design" / "src" / "mocks" / "seeds"
 SCRATCH_HOME = SERVED / "_dense_boot"
 SCRATCH = SCRATCH_HOME / "webui" / "design"
@@ -110,14 +114,38 @@ def v1_owner() -> dict:
             "signInKind": seed["signInKind"], "forbiddenWrites": []}
 
 
-async def stand_in_for_v1(route) -> None:
+async def dense_queue(browser) -> dict:
+    """The dense acquisition queue the mocks hold, as v1's answer would carry it.
+
+    Asked of the harness's own build, whose requests the mock layer answers,
+    with the scenario dial on the dense world.
+
+    Args:
+        browser: A launched Playwright browser.
+
+    Returns:
+        The `readAcquisitionQueue` body.
+    """
+    context = await browser.new_context(**PHONE)
+    page = await context.new_page()
+    await page.goto(PROTOTYPE, wait_until="load")
+    body = await page.evaluate(
+        "async (path) => (await fetch(path + '?scenario=loaded')).json()", QUEUE_PATH)
+    await context.close()
+    return body
+
+
+async def stand_in_for_v1(route, queue: dict) -> None:
     """Answers one request the design host's build sends to v1.
 
     Args:
         route: The intercepted request.
+        queue: The body to answer `readAcquisitionQueue` with.
     """
     path = route.request.url.split("?", 1)[0]
-    if path.endswith("/api/v1/auth/me") or path.endswith("/api/v1/auth/login"):
+    if path.endswith(QUEUE_PATH):
+        await route.fulfill(status=200, content_type="application/json", body=json.dumps(queue))
+    elif path.endswith("/api/v1/auth/me") or path.endswith("/api/v1/auth/login"):
         await route.fulfill(status=200, content_type="application/json", body=json.dumps(v1_owner()))
     elif path.endswith("/api/v1/version"):
         await route.fulfill(status=200, content_type="application/json",
@@ -127,20 +155,21 @@ async def stand_in_for_v1(route) -> None:
             {"status": 404, "title": "not stood in", "detail": f"{path} is not answered by this rule's v1"}))
 
 
-async def boot_cold(browser, base_url: str, v1: bool = False) -> dict:
+async def boot_cold(browser, base_url: str, queue: dict | None = None) -> dict:
     """Opens `<base_url>acquisition?tab=now` fresh, with no `__go` anywhere in it.
 
     Args:
         browser: A launched Playwright browser.
         base_url: The host's root address, trailing slash included.
-        v1: Whether v1 is stood in for, as the design host's build needs.
+        queue: When given, v1 is stood in for, as the design host's build
+            needs, and answers this acquisition queue.
 
     Returns:
         What the cold load drew, and the JS errors it raised.
     """
     context = await browser.new_context(**PHONE)
-    if v1:
-        await context.route("**/api/v1/**", stand_in_for_v1)
+    if queue is not None:
+        await context.route("**/api/v1/**", lambda route: stand_in_for_v1(route, queue))
     page = await context.new_page()
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -186,9 +215,10 @@ async def main() -> None:
 
             # THE DENSE WORLD, COLD — a scratch build made the way tm-design's
             # own build will be, never through `serve.py`.
+            queue = await dense_queue(browser)
             dist = build_dense()
             with start_server(dist) as port:
-                dense = await boot_cold(browser, f"http://127.0.0.1:{port}/", v1=True)
+                dense = await boot_cold(browser, f"http://127.0.0.1:{port}/", queue)
                 journal.check(
                     "a cold tm-design boot (`--mode design-host`) opens dense, "
                     "with no __go, no JS error",

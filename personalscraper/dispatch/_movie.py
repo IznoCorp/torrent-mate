@@ -14,7 +14,9 @@ from personalscraper.dispatch._item import (
     canonical_name_from_destination,
     replace_transfer,
 )
-from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort
+from personalscraper.dispatch.crash_recovery import replace_tmp_dirs
+from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
@@ -60,6 +62,9 @@ def dispatch_movie(
     dispatcher: Dispatcher,
     movie_dir: Path,
     category_id: str,
+    *,
+    disk_lock: bool = False,
+    precedence: FilingPrecedencePort | None = None,
 ) -> DispatchResult:
     """Dispatch a movie: replace if exists, move to best disk if new.
 
@@ -76,10 +81,15 @@ def dispatch_movie(
         movie_dir: Source movie directory.
         category_id: Category ID (e.g. ``"movies"``) from the classifier.
 
+        disk_lock: Hold the destination disk's dispatch lock (a tunnel's dispatch); the batch's
+            default takes none.
+        precedence: The last chosen wins, bound to the release being filed (a tunnel's
+            dispatch); the batch's ``None`` files as it always did.
+
     Returns:
         DispatchResult with operation details.
     """
-    return _dispatch_item(dispatcher, movie_dir, category_id, _MOVIE_SPEC)
+    return _dispatch_item(dispatcher, movie_dir, category_id, _MOVIE_SPEC, disk_lock=disk_lock, precedence=precedence)
 
 
 def _is_skipped_for_illegal_names(
@@ -144,13 +154,16 @@ def replace(
 ) -> bool:
     """Crash-safe cross-filesystem replace via rsync.
 
-    Phase 1 (Transfer): rsync source → dest.new.tmp/
-    Phase 2 (Atomic swap): rename dest → dest.old.tmp, rename dest.new.tmp → dest
-    Phase 3 (Cleanup, non-critical): remove dest.old.tmp and source
+    Phase 1 (Transfer): rsync source → the new copy
+    Phase 2 (Atomic swap): rename dest → the parked original, rename the new copy → dest
+    Phase 3 (Cleanup, non-critical): remove the parked original and source
+
+    The new copy and the parked original are :func:`replace_tmp_dirs`: hidden,
+    beside the category folders, so no Plex section scans them.
 
     Phases 1-2 must succeed; Phase 3 failures are logged as warnings
     since the replace is already complete at that point. If Phase 2
-    fails mid-way, the original is restored from dest.old.tmp.
+    fails mid-way, the original is restored from the parked copy.
 
     Args:
         source: Source directory.
@@ -162,8 +175,7 @@ def replace(
     Returns:
         True if successful.
     """
-    tmp_new = dest.parent / f"{dest.name}.new.tmp"
-    tmp_old = dest.parent / f"{dest.name}.old.tmp"
+    tmp_new, tmp_old = replace_tmp_dirs(dest)
 
     # Phase 1: Transfer (critical — must succeed)
     if not _transfer.rsync(source, tmp_new, capability=capability):
@@ -210,6 +222,7 @@ def replace(
             log.warning("replace_tmp_new_cleanup_failed", path=str(tmp_new), error=str(e), exc_info=True)
         return False
 
+    announce_filed()
     # Phase 3: Cleanup (non-critical — replace already succeeded)
     try:
         if tmp_old.exists():

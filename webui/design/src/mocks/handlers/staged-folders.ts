@@ -6,8 +6,10 @@
 import { mockState } from "../state";
 import { trackersState } from "../trackers-state";
 import type { components } from "../../contract/types";
+import type { HeldCard } from "../held-card";
 
-type QueueCard = components["schemas"]["QueueCard"];
+/** A card as the layer holds it, before the wire (K4b-G1, G2). */
+type QueueCard = HeldCard;
 type Identifiers = Record<string, unknown> | null | undefined;
 
 // Which of the staging worlds a card came from. Named because the pairing with
@@ -102,7 +104,7 @@ export function arrivedOnly(cards: QueueCard[]): QueueCard[] {
   return cards.filter((card) => {
     const ids = card.ids as Identifiers;
     if (follows.some((follow) => sharedIdentifier(ids, follow.ids as Identifiers))) return true;
-    const [, season, episode] = card.secondaryLine.match(EPISODE) ?? [];
+    const [, season, episode] = (card.secondaryLine ?? "").match(EPISODE) ?? [];
     return !coming.some((entry) => sharedIdentifier(ids, entry.ids as Identifiers)
       && (entry.kind !== "episode" || (Number(season) === entry.season && Number(episode) === entry.episode)));
   });

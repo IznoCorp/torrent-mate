@@ -10,6 +10,18 @@ import { openAbandonConfirm } from "../../features/acquisition/abandon-verb";
 import { openNotMediaChoice } from "../../features/acquisition/not-media-verb";
 import { openDeleteConfirm } from "../../features/acquisition/delete-set-aside-verb";
 import { forgetOwed, owed } from "../owed";
+import { servedCard } from "../../lib/queue";
+
+/**
+ * Opens a confirmation the way a tap on a card's act does: with the staged medium that card serves
+ * (row 106), read off the served card — the act carries its card's `mediaId`, never a title.
+ *
+ * @param title The card's title.
+ * @param open The confirmation, given the card's `mediaId`.
+ */
+function confirmOnCard(title: string, open: (title: string, mediaId: string | null) => void): void {
+  void servedCard(title).then((card) => open(title, card?.mediaId ?? null));
+}
 
 // How long after « À traiter » is asked for its fold is opened: the read has to
 // answer and the tab draw before there is a fold to open.
@@ -23,7 +35,8 @@ const OPEN_AFTER = 300;
  */
 function correctFromJourney(subject: string): void {
   window.__mocks?.placeAtPlexCheck(subject);
-  applyState({ page: "acq", phase: "ready" });
+  // THE WORLD WHOSE STAGING SERVES ITS FOLDER: the journey is read by the key its card serves (K4b-G1).
+  applyState({ page: "acq", scen: "loaded", phase: "ready" });
   window.__panel.produce("journey", subject);
   // STOPPED WHEN THE NEXT STATE IS DRIVEN: a tap that fires after it lands on
   // the next state's own « Corriger », which is an act on a decision it never asked for.
@@ -36,6 +49,21 @@ function correctFromJourney(subject: string): void {
 // How long after its sheet is asked for « Corriger » is tapped: the sheet has to
 // enter and its decision block draw.
 const CORRECT_AFTER = 700;
+
+// The settled folder « Plex found nothing » is posed on, and the title it held.
+const NOTHING_FOUND_FOLDER = "Star Trek: Strange New Worlds (2022)";
+const NOTHING_FOUND_TITLE = "Star Trek: Strange New Worlds";
+
+/**
+ * Poses Plex showing no item for the settled folder, and drops the answers read before it.
+ *
+ * A DERIVATION, SHOWN AS ONE: no seeded row waits on a folder Plex never found.
+ */
+function poseNothingFound(): void {
+  window.__mocks?.posePlexNotFound(NOTHING_FOUND_FOLDER, NOTHING_FOUND_TITLE);
+  window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
+  window.__queries?.removeQueries({ queryKey: ["/api/v1/staging/media"] });
+}
 
 export function tunnelStates(): NamedState[] {
   return [
@@ -174,7 +202,8 @@ export function tunnelStates(): NamedState[] {
         // walked by finger in R228. Its read is in flight when the state
         // returns, so a measurement waits for the read, then for the panel's
         // own animation.
-        openNotMediaChoice("Backrooms.2026.MULTi.2160p.WEB-DL");
+        confirmOnCard("Backrooms.2026.MULTi.2160p.WEB-DL", (_title, mediaId) =>
+          openNotMediaChoice("Backrooms.2026.MULTi.2160p.WEB-DL", mediaId));
       },
     ],
     [
@@ -193,7 +222,7 @@ export function tunnelStates(): NamedState[] {
       "À traiter — confirmation avant d'abandonner",
       () => {
         applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" });
-        openAbandonConfirm("Top Chef Le Concours Parallèle (2026)");
+        confirmOnCard("Top Chef Le Concours Parallèle (2026)", openAbandonConfirm);
       },
     ],
     [
@@ -213,12 +242,42 @@ export function tunnelStates(): NamedState[] {
       },
     ],
     [
+      "acq-card-plex-not-found",
+      "À traiter — Plex ne montre AUCUN élément pour le dossier rangé, POSÉ sur Star Trek (le back-end le servira après l'attente — `PlexMatch.found` faux)",
+      () => {
+        poseNothingFound();
+        applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" });
+      },
+    ],
+    [
+      "acq-resolution-plex-not-found",
+      "Résolution — Plex ne montre aucun élément : le titre cherché, « Corriger », « Revérifier » et « Abandonner », POSÉ sur Star Trek",
+      () => {
+        poseNothingFound();
+        applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" });
+        window.__screens.resolution(NOTHING_FOUND_FOLDER);
+      },
+    ],
+    [
       "acq-card-identity-unknown",
       "En cours — une arrivée en vol dont l'identité n'est pas encore connue, POSÉE sur Conclave (le back-end lira le rung « identifié » en cours)",
       () => {
         // A DERIVATION, SHOWN AS ONE: every seeded arrival in flight is
         // identified, so « not known yet » is posed on a real one.
         window.__mocks?.poseUnknownIdentity("Conclave");
+        window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
+        window.__queries?.removeQueries({ queryKey: ["/api/v1/staging/media"] });
+        applyState({ page: "acq", acqTab: "now", scen: "loaded", phase: "ready" });
+      },
+    ],
+    [
+      "acq-card-dropped-by-hand",
+      "En cours — une release déposée à la main, sans identité ni genre, POSÉE sur Conclave (le serveur v1 sert `kind: null` : rien ne le dit)",
+      () => {
+        // A DERIVATION, SHOWN AS ONE: the real world's folder dropped by hand is a card with no
+        // poster, no sub-line and no kind, which no seeded arrival is (row 147).
+        window.__mocks?.reset();
+        window.__mocks?.poseDroppedByHand("Conclave", "Pluto.FRENCH.DVDRip.XviD-TMDEV");
         window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
         window.__queries?.removeQueries({ queryKey: ["/api/v1/staging/media"] });
         applyState({ page: "acq", acqTab: "now", scen: "loaded", phase: "ready" });
@@ -260,7 +319,7 @@ export function tunnelStates(): NamedState[] {
         window.__mocks?.poseKeepsItsFiles("Lucky");
         window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
         applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" });
-        openDeleteConfirm("Lucky");
+        confirmOnCard("Lucky", openDeleteConfirm);
       },
     ],
     [
@@ -270,7 +329,7 @@ export function tunnelStates(): NamedState[] {
         window.__mocks?.setAside("Top Chef Le Concours Parallèle (2026)");
         window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
         applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" });
-        openDeleteConfirm("Top Chef Le Concours Parallèle (2026)");
+        confirmOnCard("Top Chef Le Concours Parallèle (2026)", openDeleteConfirm);
       },
     ],
     [
@@ -280,7 +339,7 @@ export function tunnelStates(): NamedState[] {
         window.__mocks?.setAside("Lucky");
         window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
         applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" });
-        openDeleteConfirm("Lucky");
+        confirmOnCard("Lucky", openDeleteConfirm);
       },
     ],
   ];

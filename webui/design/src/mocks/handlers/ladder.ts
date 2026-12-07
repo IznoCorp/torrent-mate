@@ -6,9 +6,9 @@
 // one list of eight rungs, held per medium in the layer's state, so the queue's
 // card and `readJourney` answer the SAME array — and a verb that moves the
 // journey moves the card with it.
-import JOURNEY_STAGES from "../seeds/journey-stages.json";
-import JOURNEY_ENRICHMENT from "../seeds/journey-enrichment.json";
-import { mockState } from "../state";
+import JOURNEY_STAGES from "../seeds/journey-stages.json" with { type: "json" };
+import JOURNEY_ENRICHMENT from "../seeds/journey-enrichment.json" with { type: "json" };
+import { mockState } from "../state.ts";
 import type { components } from "../../contract/types";
 
 type Rung = components["schemas"]["JourneyStage"];
@@ -18,7 +18,7 @@ type RungState = Rung["state"];
  * Where a medium stands: the index of its current rung, that rung's state, and
  * — when it waits or is blocked for a reason the layer knows — the reason.
  */
-export type Position = { current: number; state: RungState; reason?: string };
+export type Position = { current: number; state: RungState; reason?: Rung["reason"] };
 
 /**
  * What of the ladder a medium's OWN row lived. A rung before it is not drawn
@@ -28,15 +28,15 @@ export type Position = { current: number; state: RungState; reason?: string };
 export type Origin = {
   /** The first rung the row lived — « attrapé » unless said otherwise. */
   from?: Rung["rung"];
-  /** When it was asked for, where the row carries it: a follow's own date. */
-  asked?: string;
+  /** When it was asked for, where the row carries it: a follow's own date, epoch seconds. */
+  asked?: number;
   /** Added by hand in the download client: nothing before « arrivé » was lived. */
   direct?: boolean;
   /**
    * The times its OWN row carries, rung by rung — a journey per acquisition
    * (SR4): the season's pack was taken at its own hour, not at the seed's.
    */
-  times?: Partial<Record<Rung["rung"], string>>;
+  times?: Partial<Record<Rung["rung"], number | null>>;
 };
 
 /**
@@ -47,7 +47,7 @@ export type Origin = {
  */
 export function ownTimeOf(card: { ladder?: Rung[] }): Origin["times"] {
   if (card.ladder === undefined) return undefined;
-  return Object.fromEntries(card.ladder.map((rung) => [rung.rung, rung.when]));
+  return Object.fromEntries(card.ladder.map((rung) => [rung.rung, rung.at ?? null]));
 }
 
 // The seed is ONE journey, followed from the wish to Plex; every ladder is laid
@@ -60,30 +60,58 @@ const BLOCKED = "blocked";
 const PENDING = "pending";
 const SKIPPED = "skipped";
 
-// The words a rung not reached is drawn with — read off the seed's last rung,
-// which no journey of the seed has reached.
-const UPCOMING_WHEN = TEMPLATE[TEMPLATE.length - 1].when;
+// THE MOMENT EACH SEED WAS WRITTEN AT, epoch seconds — what its running rungs' times are counted
+// from: the journey's « identifié » had been going 4 min, the enrichment's « rangé » 3 min.
+const SEED_MOMENT = 1786327800;
+const ENRICHMENT_MOMENT = 1786329240;
+
+/**
+ * A running rung's start, moved onto the reader's clock.
+ *
+ * A RUNG IN MOTION SAYS HOW LONG IT HAS BEEN GOING (K4b-G3), from its epoch and the reader's now:
+ * a seed's fixed instant would read months old. So the layer serves it as long ago as the seed
+ * had it going — the run list's running passage is moved the same way (B-538).
+ *
+ * @param at When the seed has it start, epoch seconds.
+ * @param moment The moment the seed was written at.
+ * @returns The start, as long before the reader's now.
+ */
+function onReaderClock(at: number, moment: number): number {
+  return Math.floor(Date.now() / 1000) - Math.max(0, moment - at);
+}
+
+/**
+ * Moves every running rung and step of a ladder onto the reader's clock, in place.
+ *
+ * @param rung The rung, with its steps.
+ * @param moment The moment its seed was written at.
+ */
+function runningOnReaderClock(rung: Rung, moment: number): void {
+  if (rung.state === RUNNING_NOW && rung.at != null) rung.at = onReaderClock(rung.at, moment);
+  for (const step of rung.steps ?? []) runningOnReaderClock(step, moment);
+}
 
 // The card strip's five positions stand on the ladder's third to seventh rungs:
 // the wish and the search come before anything is taken.
 const STRIP_OFFSET = TEMPLATE.findIndex((rung) => rung.rung === "grabbed");
 
 /**
- * The time a rung is drawn with, at the state it is laid in.
+ * The time a rung is laid with, at the state it is laid in — epoch seconds, the interface words it (K4b-G3).
  *
  * A rung the seed's own journey passed carries that journey's time; a rung not
- * reached says so; any other carries nothing rather than a borrowed time.
+ * reached carries none; any other carries nothing rather than a borrowed time.
  *
  * @param seeded The seed's rung.
  * @param state The state it is laid in.
- * @returns The time, as carried.
+ * @returns The time, or null.
  */
-function timeOf(seeded: Rung, state: RungState): string {
-  if (state === PENDING) return UPCOMING_WHEN;
+function timeOf(seeded: Rung, state: RungState): number | null {
+  const at = seeded.at ?? null;
+  if (state === PENDING) return null;
   // A RUNG LAID DONE keeps only a DONE rung's time: the template's running rung
-  // carries « en cours depuis 4 min », which is no date an ended rung can wear.
-  if (state === DONE) return seeded.state === DONE ? seeded.when : "";
-  return seeded.state === DONE || seeded.state === RUNNING_NOW ? seeded.when : "";
+  // carries the moment it started running, which is no time an ended rung can wear.
+  if (state === DONE) return seeded.state === DONE ? at : null;
+  return seeded.state === DONE || seeded.state === RUNNING_NOW ? at : null;
 }
 
 /**
@@ -95,7 +123,8 @@ function timeOf(seeded: Rung, state: RungState): string {
  * @returns The rung.
  */
 function laid(seeded: Rung, state: RungState): Rung {
-  const rung: Rung = { rung: seeded.rung, state, when: timeOf(seeded, state) };
+  const at = timeOf(seeded, state);
+  const rung: Rung = { rung: seeded.rung, state, at: state === RUNNING_NOW && at !== null ? onReaderClock(at, SEED_MOMENT) : at };
   if (seeded.steps !== undefined) {
     // AND THE STEPS' OWN STEPS, laid the same way: « enrichi » carries what the
     // enrichment fetched (L24 OPEN 5 = B).
@@ -119,7 +148,9 @@ function laid(seeded: Rung, state: RungState): Rung {
 export function placeInEnrichment(subject: string): void {
   delete mockState().journeyStages[subject];
   const ladder = ladderOf(subject, { current: rungIndex("shelved"), state: RUNNING_NOW });
-  ladder[rungIndex("shelved")] = structuredClone(JOURNEY_ENRICHMENT as Rung);
+  const enrichment = structuredClone(JOURNEY_ENRICHMENT as Rung);
+  runningOnReaderClock(enrichment, ENRICHMENT_MOMENT);
+  ladder[rungIndex("shelved")] = enrichment;
 }
 
 /**
@@ -142,17 +173,38 @@ function positioned(position: Position, origin: Origin): Rung[] {
   const arrived = rungIndex("arrived");
   const arrivedDirect = origin.direct === true && position.current >= arrived;
   return TEMPLATE.map((seeded, index) => {
-    if (arrivedDirect && index < arrived) return { rung: seeded.rung, state: SKIPPED, when: "" };
+    if (arrivedDirect && index < arrived) return { rung: seeded.rung, state: SKIPPED, at: null };
     if (index < position.current && index === asked && origin.asked !== undefined && from > asked)
-      return { rung: seeded.rung, state: DONE, when: origin.asked };
-    if (index < position.current && index < from) return { rung: seeded.rung, state: PENDING, when: "" };
+      return { rung: seeded.rung, state: DONE, at: origin.asked };
+    if (index < position.current && index < from) return { rung: seeded.rung, state: PENDING, at: null };
     // ITS OWN TIME where its row carries one: a lived rung, at its own hour.
     const own = origin.times?.[seeded.rung];
-    const source: Rung = own === undefined ? seeded : { ...seeded, when: own, state: DONE };
+    const source: Rung = own === undefined ? seeded : { ...seeded, at: own, state: DONE };
     const rung = laid(source, index < position.current ? DONE : index === position.current ? position.state : PENDING);
     if (index === position.current && position.reason !== undefined) rung.reason = position.reason;
     return rung;
   });
+}
+
+// The tokens a stopped rung carries when its card names no cause of its own (K4b-G8): a step that
+// failed, else an identity the scrape could not settle alone.
+const STEP_ERROR: Rung["reason"] = "step_error";
+const IDENTITY_PENDING: Rung["reason"] = "identity_pending";
+
+/**
+ * A position with the cause a stopped rung carries, as a token (K4b-G8).
+ *
+ * THE SEED SAID IT IN A SENTENCE, which the card no longer carries (K4b-G2): a card stopped for
+ * his hand stands on a failed step — its `failedStep` — or on an identity the scrape could not
+ * settle alone. A position already naming its cause, or not stopped, is left as it is.
+ *
+ * @param position Where the card stands, if anywhere.
+ * @param failedStep The step a tunnel error stopped it on, if any.
+ * @returns The position, its cause named.
+ */
+export function withCause(position: Position | undefined, failedStep: string | undefined): Position | undefined {
+  if (position === undefined || position.state !== BLOCKED || position.reason !== undefined) return position;
+  return { ...position, reason: failedStep === undefined ? IDENTITY_PENDING : STEP_ERROR };
 }
 
 /**
@@ -201,7 +253,7 @@ export function ladderOf(subject: string, position?: Position, origin: Origin = 
   // on a ladder laid before the choice as much as on one laid after it.
   const identified = ladder[rungIndex("identified")];
   const settledAt = state.identifiedAt[subject];
-  if (settledAt !== undefined && identified.state === DONE && identified.when === "") identified.when = settledAt;
+  if (settledAt !== undefined && identified.state === DONE && identified.at == null) identified.at = settledAt;
   state.journeyStages[subject] = ladder;
   return ladder;
 }

@@ -52,23 +52,28 @@ export const sessionRow = cva("session-row", {
 });
 
 /**
- * One sign-in notice, by whether the account has read it: an unread one leads with a bar in
- * the accent and a heavier line, a read one is muted.
+ * One notice, by whether the account has read it: an unread one leads with a bar in the accent
+ * and a heavier line, a read one is muted.
  *
- * `notice-row` is its identity and carries no style.
+ * `notice-row` is its identity. Its « New » chip keeps its own size and sits at the row's top: a
+ * long notice (a system one runs three lines on a phone) must neither stretch it into a tall pill
+ * nor squeeze it off the card's edge.
  */
-export const noticeRow = cva("notice-row", {
-  variants: {
-    unread: {
-      true: "[border-inline-start:3px_solid_var(--color-primary)] pl-4 font-semibold",
-      false: "text-muted-foreground [border-inline-start:3px_solid_transparent] pl-4",
+export const noticeRow = cva(
+  "notice-row items-start [&>[data-part='chip']]:shrink-0 [&>[data-part='chip']]:self-start",
+  {
+    variants: {
+      unread: {
+        true: "[border-inline-start:3px_solid_var(--color-primary)] pl-4 font-semibold",
+        false: "text-muted-foreground [border-inline-start:3px_solid_transparent] pl-4",
+      },
     },
+    defaultVariants: { unread: false },
   },
-  defaultVariants: { unread: false },
-});
+);
 
 /**
- * The block of sign-in notices, by where it stands. THE STATE IS THE NAMED STATE'S OWN: being
+ * The block of notices, by where it stands. THE STATE IS THE NAMED STATE'S OWN: being
  * read, unread-and-failed (said with a retry), none to report, the list, the mark being written,
  * the mark refused (said, the notices still unread) or held (said; the network is down and the
  * mark leaves with the outbox, so it is not offered twice).

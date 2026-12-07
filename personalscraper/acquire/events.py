@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from personalscraper.acquire.domain import TrackerDisabledReason
 from personalscraper.core.event_bus import Event
 from personalscraper.core.identity import MediaRef
 
@@ -214,12 +215,15 @@ class GrabFailed(Event):
     Attributes:
         media_ref: Provider-ID key; ``None`` when unbound to a specific item.
         source_tracker: Tracker name; ``None`` when failure is pre-selection.
-        reason: Human-readable failure reason.
+        reason: Human-readable failure reason, free text kept for v0.
+        code: The failure's stable code (E9): the orchestrator's machine reason
+            (``no_candidates``, ``circuit_open``, …); ``None`` from an emitter that names none.
     """
 
     media_ref: MediaRef | None
     source_tracker: str | None
     reason: str
+    code: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -296,10 +300,13 @@ class SeedObligationSatisfied(Event):
     Attributes:
         info_hash: Torrent info-hash (hex string).
         source_tracker: Tracker name (e.g. ``"c411"``).
+        satisfied_by: The arm that was met, ``"seedTime"`` or ``"ratio"``; ``None`` for an emitter
+            that does not say.
     """
 
     info_hash: str
     source_tracker: str
+    satisfied_by: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -314,10 +321,13 @@ class SeedObligationReleased(Event):
     Attributes:
         info_hash: Torrent info-hash (hex string).
         source_tracker: Tracker name (e.g. ``"c411"``).
+        released_by: Why it ended, ``"removedHere"`` or ``"goneFromClient"``; ``None`` for an emitter
+            that does not say.
     """
 
     info_hash: str
     source_tracker: str
+    released_by: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -343,17 +353,37 @@ class PreprodPurgeCompleted(Event):
 class RatioMeasured(Event):
     """A tracker ratio measurement was recorded.
 
-    Emitted by Ratio C1 after each ratio poll cycle.
+    Emitted by the account-statistics poll (``app/trackers/stats_poll.py``) for each tracker whose
+    finite ratio it read.
 
     Attributes:
         tracker: Tracker identifier string (e.g. ``"c411"``).
         observed_ratio: Latest measured upload/download ratio.
-        target_ratio: Configured minimum ratio threshold.
+        target_ratio: The tracker's ``economy.target_ratio``; the default alert threshold for a
+            tracker with no economy block.
     """
 
     tracker: str
     observed_ratio: float
     target_ratio: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class RatioAlertRaised(Event):
+    """A tracker's ratio crossed under its alert threshold (K5 DESIGN § 2.7, O-4 A).
+
+    Emitted once per crossing by ``app/trackers/alert.py``; it is re-armed once the ratio is back at
+    the threshold plus 0.05. Pushed to the accounts that see the trackers; not relayed to Telegram.
+
+    Attributes:
+        tracker: The tracker's configured name.
+        ratio: The ratio the tracker published, under *threshold*.
+        threshold: The tracker's alert threshold.
+    """
+
+    tracker: str
+    ratio: float
+    threshold: float
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -376,6 +406,39 @@ class TrackerAuthFailed(Event):
     tracker: str
     http_status: int
     media_ref: MediaRef
+
+
+@dataclass(frozen=True, kw_only=True)
+class TrackerDisabled(Event):
+    """The engine switched a tracker off for a failure (K5 DESIGN § 2.4, E7).
+
+    Emitted once by ``TrackerHealth.disable_if_persistent`` when a tracker's identifier was refused on two
+    passes at least ten minutes apart, or when it stayed unreachable for an hour. Nothing is written into
+    the operator's overlay: the state lives in ``acquire.db`` ``tracker_health``.
+
+    Attributes:
+        tracker: The tracker's configured name (e.g. ``"c411"``).
+        reason: ``"identifierRefused"`` (waits for the operator) or ``"unreachable"`` (lifts itself).
+        since: Unix epoch seconds of the switch-off.
+    """
+
+    tracker: str
+    reason: TrackerDisabledReason
+    since: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class TrackerReenabled(Event):
+    """A tracker the engine had switched off is served again (K5 DESIGN § 2.4, E7).
+
+    Emitted when an ``unreachable`` switch-off lifts on the tracker's next answer, or when the operator's
+    switch lifts an ``identifierRefused`` one after a fresh probe passed.
+
+    Attributes:
+        tracker: The tracker's configured name.
+    """
+
+    tracker: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -535,16 +598,72 @@ class DownloadCompleted(Event):
     kind: str
 
 
+@dataclass(frozen=True, kw_only=True)
+class TorrentRemoved(Event):
+    """A torrent left the download client, so its row leaves the live views (K5 E6).
+
+    Emitted by ``DownloadRemoval`` for each entry it removes (``by = "removedHere"``) and by the
+    reconcile pass that sees a hash gone from the client (``by = "goneFromClient"``). It says nothing
+    of the seed obligation: the removal releases it itself, the sweep releases it after its
+    confirmation delay.
+
+    Attributes:
+        info_hash: Torrent info-hash (hex string).
+        tracker: The configured tracker the entry ran on, or ``None`` when none is known.
+        by: Who ended it, ``"removedHere"`` (an application gesture) or ``"goneFromClient"``
+            (an outside removal, seen by a poll).
+    """
+
+    info_hash: str
+    tracker: str | None
+    by: str
+
+
+@dataclass(frozen=True)
+class DownloadRate:
+    """One torrent's current rates, an entry of :class:`DownloadRates`.
+
+    Attributes:
+        info_hash: Torrent info-hash (hex string).
+        download_rate: Current download rate in bytes per second; ``0`` when the torrent is not
+            downloading, or when the client does not serve the figure.
+        upload_rate: Current upload rate in bytes per second; ``0`` when the torrent is not
+            uploading, or when the client does not serve the figure.
+    """
+
+    info_hash: str
+    download_rate: int
+    upload_rate: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class DownloadRates(Event):
+    """The torrents moving bytes at one watcher poll, batched (K5 E10, DESIGN O-16 A).
+
+    Emitted by the supervisor's watcher cycle from the listings its poll already made: no client
+    call is added for it. It carries only the entries with a non-zero rate, so a poll that saw
+    none emits nothing and an idle client is silent. One event per poll, never one per torrent.
+
+    Attributes:
+        entries: The torrents with a non-zero download or upload rate, in the client's order.
+    """
+
+    entries: tuple[DownloadRate, ...]
+
+
 __all__ = [
     "CrossSeedInjected",
     "CrossSeedRejected",
     "DownloadCompleted",
     "DownloadProgressed",
+    "DownloadRate",
+    "DownloadRates",
     "DownloadStarted",
     "FilmAcquired",
     "GrabFailed",
     "GrabSucceeded",
     "PreprodPurgeCompleted",
+    "RatioAlertRaised",
     "RatioMeasured",
     "SeasonAbsorbedEpisodes",
     "SeasonEscalatedAfterEpisodeFailures",
@@ -554,7 +673,10 @@ __all__ = [
     "SeedObligationSatisfied",
     "SeriesFollowed",
     "SeriesUnfollowed",
+    "TorrentRemoved",
     "TrackerAuthFailed",
+    "TrackerDisabled",
+    "TrackerReenabled",
     "WantedAbandoned",
     "WantedEnqueued",
     "WatcherRunTriggered",

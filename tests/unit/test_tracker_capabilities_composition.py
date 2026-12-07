@@ -8,8 +8,8 @@ capabilities it actually implements (DESIGN §4). These tests pin the
 implements ``FreeleechAware`` or ``TorrentDetailsProvider`` — the negative
 assertions below are what keeps that honest. Likewise for
 ``AccountStatsReadable`` (the ratio AS THE TRACKER RECOGNISES IT,
-NE-DOIT-PAS-1): a client claims it only on a documented endpoint, and none
-has one today — a stub would be a locally invented figure.
+NE-DOIT-PAS-1): a client claims it only on a documented and captured endpoint
+(draupnirr, v3x) — a stub would be a locally invented figure.
 """
 
 from __future__ import annotations
@@ -28,7 +28,10 @@ from personalscraper.api.tracker._contracts import (
     TorrentSearchable,
 )
 from personalscraper.api.tracker.c411 import C411Client
+from personalscraper.api.tracker.digitalcore import DigitalCoreClient
+from personalscraper.api.tracker.draupnirr import DraupnirrClient
 from personalscraper.api.tracker.tr4ker import Tr4kerClient
+from personalscraper.api.tracker.v3x import V3xClient
 from personalscraper.core.units import ByteSize
 
 
@@ -40,6 +43,21 @@ def _c411() -> C411Client:
 def _tr4ker() -> Tr4kerClient:
     transport = MagicMock()
     return Tr4kerClient(transport=transport)
+
+
+def _draupnirr() -> DraupnirrClient:
+    transport = MagicMock()
+    return DraupnirrClient(transport=transport)
+
+
+def _v3x() -> V3xClient:
+    transport = MagicMock()
+    return V3xClient(transport=transport)
+
+
+def _digitalcore() -> DigitalCoreClient:
+    transport = MagicMock()
+    return DigitalCoreClient(transport=transport)
 
 
 def test_tr4ker_client_is_torrent_searchable_isinstance() -> None:
@@ -101,10 +119,31 @@ def test_monolithic_tracker_client_protocol_dropped() -> None:
     )
 
 
-@pytest.mark.parametrize("make", [_c411, _tr4ker], ids=["c411", "tr4ker"])
-def test_no_existing_client_claims_account_stats(make) -> None:
-    """Neither c411 nor tr4ker publishes the account's ratio: neither claims the capability."""
+@pytest.mark.parametrize("make", [_c411, _tr4ker, _digitalcore], ids=["c411", "tr4ker", "digitalcore"])
+def test_a_client_without_a_captured_endpoint_does_not_claim_account_stats(make) -> None:
+    """No captured account endpoint, no claim (NE-DOIT-PAS-1).
+
+    C411 and tr4ker wait for the operator's ruling (K5 O-1); digitalcore has no such endpoint
+    for a normal key at all (T-1 = A): its client never claims it.
+    """
     assert not isinstance(make(), AccountStatsReadable)
+
+
+@pytest.mark.parametrize("make", [_draupnirr, _v3x], ids=["draupnirr", "v3x"])
+def test_a_client_with_a_captured_endpoint_claims_account_stats(make) -> None:
+    """Draupnirr and v3x read ``GET /api/me``, captured in ``docs/reference/_samples/``."""
+    assert isinstance(make(), AccountStatsReadable)
+
+
+@pytest.mark.parametrize("make", [_draupnirr, _v3x, _digitalcore], ids=["draupnirr", "v3x", "digitalcore"])
+def test_a_new_tracker_client_composes_search_and_categories_only(make) -> None:
+    """A tracker of the trackers-t1 brick composes the two search capabilities and nothing else."""
+    client = make()
+
+    assert isinstance(client, TorrentSearchable)
+    assert isinstance(client, CategoryListable)
+    assert not isinstance(client, FreeleechAware)
+    assert not isinstance(client, TorrentDetailsProvider)
 
 
 def test_a_client_with_account_stats_satisfies_the_capability() -> None:

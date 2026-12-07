@@ -22,6 +22,7 @@ import { store } from "../../lib/store-access";
 import { currentRung } from "../../lib/current-rung";
 import i18next from "i18next";
 import type { PanelCache } from "../../ui/panel/contract";
+import type { QueueCard } from "../../lib/engine-queue";
 import { followsQuery, incompleteShowsQuery } from "./queries";
 
 // THE FEATURE'S OWN RECORD, not a looser copy of it. A slice declared here
@@ -32,7 +33,7 @@ import { followsQuery, incompleteShowsQuery } from "./queries";
 import type { Follow, FollowSubject } from "./types";
 import { followFraction } from "./follow-vocabulary";
 import { acquisitionKey, inFlightCards, keyTitle, liveCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
-import { originLine } from "./card-markup";
+import { originLine, plexFoundNothing } from "./card-markup";
 import { followOffered } from "./follow-offer";
 
 // The contract's token for a season asked once, in the application.
@@ -65,8 +66,23 @@ export type FollowFacts = {
   toResolve: boolean;
   /** In « À traiter », a Plex match to confirm or correct. */
   plexMatch: boolean;
-  /** In « À traiter », a step that cannot finish: relaunched or abandoned, never resolved. */
+  /** And Plex shows no item for the folder: nothing to confirm, corrected or checked again. */
+  plexNotFound: boolean;
+  /**
+   * In « À traiter », a step that cannot finish: relaunched or abandoned, never resolved. Read over
+   * EVERY card there answering to the subject, never the first one: their order says nothing.
+   */
   tunnelError: boolean;
+  /**
+   * The staged medium of each card the panel acts on (row 106) — the card in error « Abandonner »
+   * quarantines, the card set aside « Supprimer » deletes, the card « Résoudre » continues: the
+   * card's own `mediaId`, carried by the act, never re-found by title at the tap. Null where the
+   * card serves none, and where the cards answering to the subject do not serve one single id
+   * (`oneMediumOf`).
+   */
+  errorMedium: string | null;
+  setAsideMedium: string | null;
+  resolveMedium: string | null;
   /** In « À traiter », a tunnel closed and not yet seen (Q8, Q9): its acquisition's key, else null. */
   closure: string | null;
   /** In the folded « Mis de côté »: kept on the disk until he deletes it or handles it. */
@@ -85,6 +101,45 @@ export type FollowFacts = {
    */
   journey: string;
 };
+
+/**
+ * The cards a panel's subject names: those its acquisition's key names, else every card of its title.
+ *
+ * Args:
+ *     cards: The cards of one section the act reads.
+ *     subject: The panel's subject, a title or an acquisition's key.
+ *
+ * Returns:
+ *     The answering cards, none when no card answers to the subject.
+ */
+function answeringCards(cards: readonly QueueCard[], subject: string): readonly QueueCard[] {
+  const keyed = cards.filter((one) => acquisitionKey(one) === subject);
+  if (keyed.length > 0) return keyed;
+  const title = keyTitle(subject);
+  return cards.filter((one) => one.title === title);
+}
+
+/**
+ * The one staged medium the cards answering to a panel's subject serve (row 106).
+ *
+ * A panel is addressed by a title — or, from a closed card, by its acquisition's key — and two
+ * cards of one title (two episodes of a series) name two folders: the first one's id would let
+ * « Abandonner » or « Supprimer » move or destroy a folder the operator did not tap. The cards its
+ * key names answer first, else every card of its title; they must all serve the same id, as
+ * `heldMediaIdOf` asks of a door opened from no card. A null carried makes the verb refuse.
+ *
+ * Args:
+ *     cards: The cards of one section the act reads.
+ *     subject: The panel's subject, a title or an acquisition's key.
+ *
+ * Returns:
+ *     Their one `mediaId`, or null when none or several are served.
+ */
+function oneMediumOf(cards: readonly QueueCard[], subject: string): string | null {
+  const served = new Set(answeringCards(cards, subject).map((one) => one.mediaId ?? null));
+  const [only] = served;
+  return served.size === 1 ? only ?? null : null;
+}
 
 /**
  * Gathers what is true about one medium.
@@ -132,6 +187,10 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
   // A MEDIUM IN FLIGHT IS NOT « À JOUR » NOR « ACQUIS »: until its ladder's last
   // rung is passed it is being acquired, at the rung its card stands on.
   const ladder = (acquisition ?? arrival)?.ladder;
+  const standing = ladder !== undefined && ladder.length > 0
+    ? i18next.t(`surfaces.ladder.rungs.${ladder[currentRung(ladder)].rung}`)
+    : null;
+  const nothingFound = plexFoundNothing(todo?.plexMatch);
   const inFlight = ladder !== undefined && ladder.length > 0 && ladder[ladder.length - 1].state !== "done";
   const follow: FollowSubject =
     followed.find((one) => one.title === title) ??
@@ -143,10 +202,13 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     // THE KIND IS THE MEDIUM'S OWN: its acquisition card carries it — a film
     // added by hand and still in flight was drawn as a series (B-612) — else
     // the library answers it for this very title (B-581), and a series only
-    // when neither holds it.
+    // when one of them says so. A release dropped by hand in the ingest
+    // directory is served `kind: null` (nothing says it, row 106) and the
+    // library does not know it: it draws as a film — « Série · — épisodes » and
+    // « Aucune donnée de saison » were claims nothing made (row 147).
     {
       title,
-      kind: (acquisition ?? arrival)?.kind ?? membership.kind ?? "show",
+      kind: (acquisition ?? arrival)?.kind ?? membership.kind ?? "movie",
       year: "",
       status: inFlight ? "acquiring" : "up_to_date",
     };
@@ -175,9 +237,9 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
   // WHAT MAY BE OFFERED « Suivre »: an arrival, or a season asked once — a
   // one-off acquisition of a series nobody follows (round 10 Q2).
   const offered = arrival ?? (acquisition?.requester?.via === ASKED_ONCE ? acquisition : undefined);
-  const toResolve = queue.blocked
-    .concat(queue.stuck ?? [])
-    .some((one) => one.title === title);
+  const resolvable = queue.blocked.concat(queue.stuck ?? []);
+  const toResolve = resolvable.some((one) => one.title === title);
+  const setAsideCard = answer ? setAsideCards(answer).find((one) => one.title === title) : undefined;
   const held = seasons.reduce((total, season) => total + season[2], 0);
   const aired = seasons.reduce((total, season) => total + (season[1] ?? 0), 0);
   return {
@@ -190,19 +252,29 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     inLibrary,
     // A CLOSED TUNNEL SAYS « CLOS », as its card does — never the rung it
     // stopped on, which reads as one still running.
+    // AND A CHECK PLEX FOUND NOTHING IN never reads « vérifié dans Plex » alone (NE-DOIT-PAS-1):
+    // its card's own words.
     stage: closed !== undefined
       ? i18next.t("surfaces.ladder.closed")
-      : !isFollowed && inFlight && ladder
-      ? i18next.t(`surfaces.ladder.rungs.${ladder[currentRung(ladder)].rung}`)
+      : !isFollowed && inFlight
+      ? nothingFound ? i18next.t("surfaces.ladder.notFound", { rung: standing }) : standing
       : null,
     toTake,
     toResolve,
     // THE SAME CARD, THE SAME ANSWERS: what « À traiter » offers at a card's
     // foot, its panel offers too (R43, one card, one behaviour).
     plexMatch: todo?.plexMatch !== undefined,
-    tunnelError: todo?.failedStep !== undefined,
+    plexNotFound: nothingFound,
+    tunnelError: answer
+      ? answeringCards(todoCards(answer), subject).some((one) => one.failedStep !== undefined)
+      : false,
+    // OVER EVERY ANSWERING CARD, in error or not: beside a card of another folder, the panel names
+    // none, so « Abandonner » opened from that other card moves no folder.
+    errorMedium: answer ? oneMediumOf(todoCards(answer), subject) : null,
+    setAsideMedium: answer ? oneMediumOf(setAsideCards(answer), subject) : null,
+    resolveMedium: oneMediumOf(resolvable, subject),
     closure: closed === undefined ? null : acquisitionKey(closed),
-    setAside: answer ? setAsideCards(answer).some((one) => one.title === title) : false,
+    setAside: setAsideCard !== undefined,
     hasSheet: (follow.ids ?? heldIdentity(title)?.ids) != null,
     // THE SAME OFFER THE CARD'S FOOT MAKES, from the same derivation (R43).
     followOffer: offered !== undefined && followOffered(offered, followed) ? offered.ids ?? null : null,

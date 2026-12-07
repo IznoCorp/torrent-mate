@@ -2,13 +2,14 @@
 
 The deck is built over a real acquire store on ``tmp_path``; the library is a fake ownership
 reader (no ``library.db`` is opened). Owned and followed are told by provider id, never by
-title. The per-account rejection store waits O-9: what is tested here is the seam it plugs
-into, with a fake filter standing for it.
+title. The per-account rejection store has its own tests (``test_suggestion_rejections``): what is
+tested here is how a read leaves out what the seam tells it, with a fake filter standing for it.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Literal
 
@@ -76,6 +77,18 @@ class _Library:
         self.closed = True
 
 
+class _NoTitles:
+    """A fake index reader that holds no row, so a reason names no title."""
+
+    def holders(self, provider: str, provider_id: str) -> list[object]:
+        """No row bears any id."""
+        return []
+
+    def live_folders(self, item_ids: Sequence[int]) -> dict[int, set[str]]:
+        """No row holds a file."""
+        return {}
+
+
 class _Rejections:
     """A fake rejection filter, per account: what an account rejected, by key."""
 
@@ -118,14 +131,17 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 
 
 def _service(
-    tmp_path: Path, library: _Library | None = None, rejections: _Rejections | None = None
+    tmp_path: Path, library: _Library | None = None, rejections: _Rejections | None = None, key: bytes = b"k" * 32
 ) -> tuple[Suggestions, _Library]:
     """The service over the test's acquire store path and a fake library."""
     held = library if library is not None else _Library()
     service = Suggestions(
         open_store=lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")),
         open_ownership=lambda: held,
-        rejections=rejections,
+        open_index=lambda: nullcontext(_NoTitles()),
+        cursor_key=lambda: key,
+        rejections=rejections if rejections is not None else _Rejections({}),
+        owner=lambda: "account-owner",
     )
     return service, held
 
@@ -333,6 +349,17 @@ class TestPaging:
         store.suggestions.replace_deck([_row("tmdb", "new1"), _row("tmdb", "new2")])
 
         assert _titles(service.read(_actor(), stale).items) == ["new1", "new2"]
+
+    def test_a_cursor_is_read_under_the_key_it_was_issued_under_and_no_other(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """Another service holding the same key (a restart) continues the deck; one holding another refuses."""
+        store.suggestions.replace_deck([_row("tmdb", str(i)) for i in range(3)])
+        cursor = _service(tmp_path)[0].read(_actor(), None, limit=1).after
+
+        assert _titles(_service(tmp_path)[0].read(_actor(), cursor).items) == ["1", "2"]
+        with pytest.raises(AppBadRequest):
+            _service(tmp_path, key=b"o" * 32)[0].read(_actor(), cursor)
 
     @pytest.mark.parametrize("after", ["", "abc", "-1", "1.5"])
     def test_a_cursor_that_is_not_one_is_a_bad_request(

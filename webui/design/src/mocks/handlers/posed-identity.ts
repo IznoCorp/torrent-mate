@@ -32,3 +32,25 @@ export function poseUnknownIdentity(title: string): void {
   });
   forgetLadder(title);
 }
+
+/**
+ * Poses a release dropped in the staging area by hand, until the layer is next reset: what the v1
+ * server serves for a folder nobody asked for and nothing identified (row 147).
+ *
+ * The seeded arrival it stands on becomes a folder with no identity, no kind (the server's `null`:
+ * nothing says it, row 106), no sub-line and no acquisition behind it — the card the real world
+ * showed as a series, with a band under its ladder, and no mock card was until now.
+ *
+ * @param title The seeded arrival in flight it takes the place of.
+ * @param folder The folder's own name, which becomes the card's title.
+ */
+export function poseDroppedByHand(title: string, folder: string): void {
+  poseUnknownIdentity(title);
+  const state = mockState();
+  state.moving = state.moving.map((card) => {
+    if (card.title !== title) return card;
+    const { secondaryLine: _line, ...bare } = card;
+    return { ...bare, title: folder, kind: null, poster: null, droppedByHand: true, withoutPoster: true };
+  });
+  forgetLadder(folder);
+}

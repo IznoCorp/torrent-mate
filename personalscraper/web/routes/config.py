@@ -104,6 +104,9 @@ RESTART_IMPACT: dict[str, bool] = {
     "web": True,
     "paths": True,
     "indexer": True,
+    # The PWA's public FCM web config is served by the web process: fail-safe until a
+    # reader proves it is read per request.
+    "push": True,
     # All others → False ("effective next run"):
     "acquire": False,
     "anime_rule": False,
@@ -119,6 +122,7 @@ RESTART_IMPACT: dict[str, bool] = {
     "library": False,
     "metadata": False,
     "notify": False,
+    "pipeline": False,
     "process_clean": False,
     "providers": False,
     "ranking": False,

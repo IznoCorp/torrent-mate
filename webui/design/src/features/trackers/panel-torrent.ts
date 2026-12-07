@@ -19,7 +19,7 @@ import { registerProducer, type Action, type FactLine, type PanelCache, type Pan
 import { read } from "../../lib/query-client";
 import { sizeOf, written } from "../../lib/byte-size";
 import { dayOf } from "./format";
-import { downloadsKey, obligationsKey, type Download, type Obligation } from "./queries";
+import { downloadsKey, entryKey, obligationsKey, type Download, type Obligation } from "./queries";
 import { ORIGIN_MARK, episodeCode, owedBy, sourcesOf, transferOf } from "./torrent-card";
 import { isSeeding } from "./cross-seed-state";
 import { messageOf } from "./obligation-outcome";
@@ -66,7 +66,7 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
   const lines: FactLine[] = [
     { c: say("name"), v: entry.name },
     { c: say("medium"), v: medium },
-    { c: say("tracker"), v: entry.tracker },
+    ...(entry.tracker === null ? [] : [{ c: say("tracker"), v: entry.tracker }]),
     { c: say("origin"), v: i18next.t(`screens.torrents.${ORIGIN_MARK[entry.provenance].word}`) },
     {
       c: say("state"),
@@ -82,7 +82,8 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
     { c: say("sources"), v: sourcesOf(entry) },
     // THE LABEL SAYS « AJOUTÉ LE », so the value is the day alone (B-614) — the card's sentence is the card's.
     { c: say("added"), v: entry.addedAt === null ? say("unknown") : dayOf(entry.addedAt) },
-    { c: say("ratio"), v: written(entry.ratio, 2) },
+    // « SUR CE TRACKER » only where there is one.
+    { c: say(entry.tracker === null ? "ratioAlone" : "ratio"), v: written(entry.ratio, 2) },
     { c: say("obligation"), v: obligationOf(obligation) },
     ...(obligation?.crossSeedOf ? [{ c: say("crossSeedOf"), v: obligation.crossSeedOf.title }] : []),
     {
@@ -131,7 +132,7 @@ function gonePanel(obligation: Obligation, subject: string): PanelDescriptor {
 function pairOf(subject: string, cache: PanelCache): { entry: Download | undefined; owed: Obligation | undefined } {
   const [infoHash, tracker] = subject.split(":");
   const downloads = cache.held<Schemas["Downloads"]>(downloadsKey)?.downloads;
-  const entry = downloads?.find((one) => one.infoHash === infoHash && one.tracker === tracker);
+  const entry = downloads?.find((one) => entryKey(one) === `${infoHash}:${tracker}`);
   const obligations = cache.held<Schemas["Obligations"]>(obligationsKey)?.items ?? [];
   const owed = entry !== undefined
     ? owedBy(entry, obligations)
@@ -166,14 +167,14 @@ function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   return {
     address: `torrent:${subject}`,
     title: entry.title,
-    meta: entry.tracker,
+    meta: entry.tracker ?? undefined,
     blocs: [
       // THE OUTCOME LEADS: it is what the push sent the reader here to read.
       message === null ? null : { type: "obligationOutcome", message },
       { type: "faits", lignes: factsOf(entry, owed) },
       path === null ? { type: "note", text: say("noFolder") } : null,
       // AN ORIGIN'S CROSS-SEED, tracker by tracker — never repeated on a cross-seed's own entry.
-      entry.crossSeed === null ? null : {
+      entry.crossSeed === null || entry.tracker === null ? null : {
         type: "crossSeed",
         origin: {
           infoHash: entry.infoHash, name: entry.name, tracker: entry.tracker, progress: entry.progress,
@@ -192,7 +193,7 @@ function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             text: i18next.t("screens.torrents.remove"),
             icone: icons.trash,
             ton: "danger",
-            target: { "torrent-remove": `${entry.infoHash}:${entry.tracker}` },
+            target: { "torrent-remove": entryKey(entry) },
           },
         ],
       },

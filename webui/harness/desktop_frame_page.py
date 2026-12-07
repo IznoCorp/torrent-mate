@@ -231,6 +231,14 @@ OUTSIDE = """(argument)=>{
   return !document.querySelector(device)
             .contains(document.querySelector(switchSelector));
 }"""
+# WHAT THE STATE STILL HAS COMING, asked right before a state is read: an act it
+# armed and has not run (`harness/owed.ts` counts them) will redraw the page
+# under the reading, and a crossing view transition takes every hit test.
+STILL_ARRIVING = """()=>{
+  const owed = window.__owedActs ?? 0;
+  const crossing = document.documentElement.matches(':active-view-transition');
+  return owed || crossing ? {actsOwed: owed, viewTransition: crossing} : null;
+}"""
 # NOR A VIEW TRANSITION STILL TO START. `startViewTransition` captures the old
 # page at the next rendering update and starts its animations only once the
 # new one has committed: asked in between, `getAnimations()` holds nothing and

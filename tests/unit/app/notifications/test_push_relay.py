@@ -1,0 +1,365 @@
+"""``PushRelay``: the five ``trackers.view`` events pushed to the accounts that may and want to receive them."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from personalscraper.acquire.events import (
+    RatioAlertRaised,
+    SeedObligationBreached,
+    SeedObligationReleased,
+    SeedObligationSatisfied,
+    TrackerDisabled,
+)
+from personalscraper.api.notify.fcm import PushMessage
+from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID, RoleKind
+from personalscraper.app.accounts.ids import RoleId
+from personalscraper.app.accounts.model import Account, Role
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
+from personalscraper.app.store.store import AppStore
+from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.i18n import Language
+from personalscraper.push.dispatch import DispatchReport
+from tests.conftest import LoggedEvents
+
+_VIEWER = "account-viewer"
+_ADMIN = "account-admin"
+_BLIND = "account-blind"
+_HASH = "A" * 40
+
+
+class _Push:
+    """Records each fan-out; raises for the accounts in :attr:`broken`.
+
+    Attributes:
+        sent: ``(account_id, message)`` per call.
+        broken: Accounts whose send raises.
+    """
+
+    def __init__(self) -> None:
+        """Start with nothing sent."""
+        self.sent: list[tuple[str, PushMessage]] = []
+        self.broken: set[str] = set()
+
+    def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+        """Record the fan-out.
+
+        Args:
+            account_id: The account.
+            message: The message.
+
+        Returns:
+            An empty report.
+
+        Raises:
+            RuntimeError: For an account in :attr:`broken`.
+        """
+        if account_id in self.broken:
+            raise RuntimeError("the channel broke")
+        self.sent.append((account_id, message))
+        return DispatchReport()
+
+
+def _account(account_id: str, role_id: str, language: Language) -> Account:
+    """An account on one role, speaking one language.
+
+    Args:
+        account_id: Its key.
+        role_id: Its role.
+        language: Its language.
+
+    Returns:
+        The account.
+    """
+    return Account(
+        id=account_id,
+        name=account_id,
+        email=f"{account_id}@example.org",
+        avatar="",
+        role_id=role_id,
+        password_hash=None,
+        created_at=1.0,
+        updated_at=1.0,
+        language=language,
+    )
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[AppStore]:
+    """An ``app.db`` with a French viewer of the trackers and an account without ``trackers.view``.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The store.
+    """
+    app_store = AppStore(tmp_path / "app.db")
+    app_store.roles.insert_role(
+        Role(id=RoleId("role-seeder"), name="seeder", kind=RoleKind.ORDINARY, rights=frozenset({Right.TRACKERS_VIEW})),
+        now=1.0,
+    )
+    app_store.accounts.insert_account(_account(_VIEWER, "role-seeder", Language.FR))
+    app_store.accounts.insert_account(_account(_BLIND, "household", Language.EN))
+    try:
+        yield app_store
+    finally:
+        app_store.close()
+
+
+@pytest.fixture
+def push() -> _Push:
+    """The push channel's fake.
+
+    Returns:
+        The fake.
+    """
+    return _Push()
+
+
+@pytest.fixture
+def bus(store: AppStore, push: _Push) -> EventBus:
+    """A bus with the relay listening, its sends run at once and its titles faked.
+
+    Args:
+        store: The store.
+        push: The fake channel.
+
+    Returns:
+        The bus.
+    """
+    event_bus = EventBus()
+    relay = PushRelay(
+        AppStoreAccounts(store),
+        AppStoreSwitches(store),
+        push,
+        title_of=lambda info_hash, dispatched_path: f"title of {info_hash[:4]}",
+        defer=lambda send: send(),
+    )
+    relay.subscribe(event_bus)
+    return event_bus
+
+
+_OBLIGATION_LINK = f"/trackers?panel=torrent:{_HASH.lower()}:c411"
+_TITLED = {"title": f"title of {_HASH[:4].lower()}", "tracker": "c411"}
+
+
+@pytest.mark.parametrize(
+    ("event", "code", "params", "link"),
+    [
+        (
+            SeedObligationSatisfied(info_hash=_HASH, source_tracker="c411", satisfied_by="seedTime"),
+            "obligation.met.seed_time",
+            _TITLED,
+            _OBLIGATION_LINK,
+        ),
+        (
+            SeedObligationSatisfied(info_hash=_HASH, source_tracker="c411", satisfied_by="ratio"),
+            "obligation.met.ratio",
+            _TITLED,
+            _OBLIGATION_LINK,
+        ),
+        (
+            SeedObligationReleased(info_hash=_HASH, source_tracker="c411", released_by="removedHere"),
+            "obligation.released.removed_here",
+            _TITLED,
+            _OBLIGATION_LINK,
+        ),
+        (
+            SeedObligationReleased(info_hash=_HASH, source_tracker="c411", released_by="goneFromClient"),
+            "obligation.released.gone_from_client",
+            _TITLED,
+            _OBLIGATION_LINK,
+        ),
+        (
+            SeedObligationBreached(info_hash=_HASH, source_tracker="c411", dispatched_path=None),
+            "obligation.breached",
+            _TITLED,
+            _OBLIGATION_LINK,
+        ),
+        (
+            RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2),
+            "tracker.ratio_low",
+            {"tracker": "v3x", "ratio": 1.1, "threshold": 1.2},
+            "/trackers?list=trackers",
+        ),
+        (
+            TrackerDisabled(tracker="v3x", reason="unreachable", since=5),
+            "tracker.disabled",
+            {"tracker": "v3x"},
+            "/trackers?list=trackers",
+        ),
+    ],
+)
+def test_each_event_is_pushed_with_its_code_params_and_link(
+    bus: EventBus, push: _Push, event: Event, code: str, params: dict[str, object], link: str
+) -> None:
+    """DESIGN § 2.7's five events, each with the code the worker words and the page its tap lands on."""
+    bus.emit(event)
+
+    assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [(_VIEWER, code, params, link)]
+
+
+def test_an_account_without_the_right_receives_nothing(bus: EventBus, push: _Push) -> None:
+    """Two accounts, one without ``trackers.view``: one push."""
+    bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+
+    assert [account for account, _ in push.sent] == [_VIEWER]
+
+
+def test_the_admin_receives_every_type(bus: EventBus, push: _Push, store: AppStore) -> None:
+    """The Admin role bypasses the list of rights."""
+    store.accounts.insert_account(_account(_ADMIN, SYSTEM_ROLE_ID, Language.EN))
+
+    bus.emit(TrackerDisabled(tracker="v3x", reason="unreachable", since=5))
+
+    assert sorted(account for account, _ in push.sent) == [_ADMIN, _VIEWER]
+
+
+def test_an_account_whose_access_was_cut_receives_nothing(bus: EventBus, push: _Push, store: AppStore) -> None:
+    """A cut account may not sign in: its devices are told nothing more."""
+    store.accounts.set_sign_in_allowed(_VIEWER, allowed=False, now=2.0)
+
+    bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+
+    assert push.sent == []
+
+
+def test_a_switch_off_silences_that_type_alone(bus: EventBus, push: _Push, store: AppStore) -> None:
+    """The account's switch of the type is honoured."""
+    store.preferences.set_enabled(_VIEWER, "tracker.ratio_low", enabled=False, now=2.0)
+
+    bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+    assert push.sent == []
+    bus.emit(TrackerDisabled(tracker="v3x", reason="unreachable", since=5))
+
+    assert [m.code for _, m in push.sent] == ["tracker.disabled"]
+
+
+def test_the_message_is_in_the_accounts_language(bus: EventBus, push: _Push, store: AppStore) -> None:
+    """Each account is told in the language it speaks."""
+    store.accounts.insert_account(_account(_ADMIN, SYSTEM_ROLE_ID, Language.EN))
+
+    bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+
+    assert sorted((account, m.language) for account, m in push.sent) == [(_ADMIN, "en"), (_VIEWER, "fr")]
+
+
+def test_a_channel_fault_leaves_the_emitter_running_and_costs_no_other_account(
+    bus: EventBus, push: _Push, store: AppStore, logged_events: LoggedEvents
+) -> None:
+    """One account's send raises: logged, the others are still pushed, nothing reaches the emitter."""
+    store.accounts.insert_account(_account(_ADMIN, SYSTEM_ROLE_ID, Language.EN))
+    push.broken = {_VIEWER}
+
+    with logged_events() as logs:
+        bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+
+    assert [account for account, _ in push.sent] == [_ADMIN]
+    assert "push_relay.send_failed" in [entry["event"] for entry in logs]
+
+
+def test_a_fault_before_the_send_never_reaches_the_emitter(push: _Push, logged_events: LoggedEvents) -> None:
+    """An ``app.db`` that cannot be read is logged by the relay itself."""
+
+    class _BrokenAccounts:
+        def holding(self, right: Right) -> list[Account]:
+            """Fail."""
+            raise RuntimeError("app.db unreadable")
+
+    relay = PushRelay(_BrokenAccounts(), None, push, defer=lambda send: send())  # type: ignore[arg-type]
+
+    with logged_events() as logs:
+        relay.on_ratio_alert_raised(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+
+    assert push.sent == []
+    assert "push_relay.failed" in [entry["event"] for entry in logs]
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        SeedObligationSatisfied(info_hash=_HASH, source_tracker="c411"),
+        SeedObligationReleased(info_hash=_HASH, source_tracker="c411"),
+    ],
+)
+def test_an_event_that_does_not_say_why_is_not_pushed(bus: EventBus, push: _Push, event: Event) -> None:
+    """The code carries the why; none is invented for an emitter that gave none."""
+    bus.emit(replace(event))
+
+    assert push.sent == []
+
+
+class _SlowPush(_Push):
+    """A channel whose send waits for :attr:`answer`, as one waiting on FCM does.
+
+    Attributes:
+        answer: Set to let the pending send go on.
+    """
+
+    def __init__(self) -> None:
+        """Start with the answer withheld."""
+        super().__init__()
+        self.answer = threading.Event()
+
+    def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+        """Wait for the answer, then record the fan-out.
+
+        Args:
+            account_id: The account.
+            message: The message.
+
+        Returns:
+            An empty report.
+        """
+        # Bounded, so a send made on the emitter's thread fails the test instead of hanging it.
+        self.answer.wait(timeout=2.0)
+        return super().notify_account(account_id, message)
+
+
+def test_a_send_is_deferred_off_the_emitter_and_drained_by_close(store: AppStore) -> None:
+    """The emitter does not wait for the channel; ``close`` does, and then stops listening."""
+    push = _SlowPush()
+    event_bus = EventBus()
+    relay = PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), push)
+    relay.subscribe(event_bus)
+
+    event_bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.1, threshold=1.2))
+    sent_when_emit_returned = list(push.sent)
+    answer = threading.Timer(0.2, push.answer.set)
+    answer.start()
+    relay.close()
+    sent_when_close_returned = [m.params["ratio"] for _, m in push.sent]
+    answer.join()
+    event_bus.emit(RatioAlertRaised(tracker="v3x", ratio=1.0, threshold=1.2))
+
+    assert sent_when_emit_returned == []
+    assert sent_when_close_returned == [1.1]
+    assert len(push.sent) == 1
+
+
+@pytest.mark.parametrize(("language", "label"), [(Language.FR, "Un torrent"), (Language.EN, "A torrent")])
+def test_a_torrent_nothing_names_is_labelled_in_the_accounts_language(
+    store: AppStore, push: _Push, language: Language, label: str
+) -> None:
+    """No title known: a neutral label in the recipient's language, never a hash."""
+    store.accounts.set_language(_VIEWER, language, now=2.0)
+    event_bus = EventBus()
+    relay = PushRelay(
+        AppStoreAccounts(store),
+        AppStoreSwitches(store),
+        push,
+        title_of=lambda info_hash, dispatched_path: None,
+        defer=lambda send: send(),
+    )
+    relay.subscribe(event_bus)
+
+    event_bus.emit(SeedObligationReleased(info_hash=_HASH, source_tracker="c411", released_by="goneFromClient"))
+
+    assert [dict(m.params) for _, m in push.sent] == [{"title": label, "tracker": "c411"}]

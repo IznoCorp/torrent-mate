@@ -205,7 +205,7 @@ export function accountStates(): NamedState[] {
     ],
     [
       "profile-notices-loading",
-      "Profil — « Connexions récentes » : le serveur n'a pas encore répondu",
+      "Profil — « Avis » : le serveur n'a pas encore répondu",
       () => {
         window.__mocks?.setOperationOutcome("readNotices", { latencyMilliseconds: HELD_FOR });
         applyState({ page: "profile", phase: "ready" });
@@ -213,7 +213,7 @@ export function accountStates(): NamedState[] {
     ],
     [
       "profile-notices-load-failed",
-      "Profil — « Connexions récentes » : les connexions ne se lisent pas, un bouton pour réessayer",
+      "Profil — « Avis » : les avis ne se lisent pas, un bouton pour réessayer",
       () => {
         window.__mocks?.setOperationOutcome("readNotices", { status: 500 });
         applyState({ page: "profile", phase: "ready" });
@@ -221,7 +221,7 @@ export function accountStates(): NamedState[] {
     ],
     [
       "profile-notices-empty",
-      "Profil — « Connexions récentes » : aucune connexion à signaler, les sessions restent listées",
+      "Profil — « Avis » : aucun avis à signaler, les sessions restent listées",
       () => {
         window.__mocks?.poseNoNotices();
         applyState({ page: "profile", phase: "ready" });
@@ -229,7 +229,7 @@ export function accountStates(): NamedState[] {
     ],
     [
       "profile-notices-marking",
-      "Profil — « Connexions récentes » : « Tout marquer comme lu » est pressé, le serveur n'a pas encore répondu",
+      "Profil — « Avis » : « Tout marquer comme lu » est pressé, le serveur n'a pas encore répondu",
       () => {
         window.__mocks?.setOperationOutcome("markNoticesRead", { latencyMilliseconds: HELD_FOR });
         markNoticesRead();
@@ -237,7 +237,7 @@ export function accountStates(): NamedState[] {
     ],
     [
       "profile-notices-mark-failed",
-      "Profil — « Connexions récentes » : le serveur refuse le marquage, les connexions restent à lire et le disent",
+      "Profil — « Avis » : le serveur refuse le marquage, les avis restent à lire et le disent",
       () => {
         window.__mocks?.setOperationOutcome("markNoticesRead", { status: 500 });
         markNoticesRead();
@@ -245,7 +245,7 @@ export function accountStates(): NamedState[] {
     ],
     [
       "profile-notices-held",
-      "Profil — « Connexions récentes » : hors connexion, le marquage est retenu et dit comme tel, le bouton ne se presse plus",
+      "Profil — « Avis » : hors connexion, le marquage est retenu et dit comme tel, le bouton ne se presse plus",
       () => {
         markNoticesRead();
         // THE NETWORK GOES DOWN AFTER THE LIST IS READ: the mark is then held, not refused.
@@ -258,7 +258,7 @@ export function accountStates(): NamedState[] {
     ],
     [
       "profile-notices-read",
-      "Profil — « Connexions récentes » : toutes lues, plus de bouton pour les marquer",
+      "Profil — « Avis » : toutes lues, plus de bouton pour les marquer",
       () => {
         window.__mocks?.poseNoticesRead();
         applyState({ page: "profile", phase: "ready" });
@@ -273,6 +273,11 @@ export function accountStates(): NamedState[] {
       "profile-notifications-unasked",
       "Profil — « Notifications » : cet appareil n'a pas encore été autorisé, « Activer sur cet appareil »",
       () => profileOn({ environment: { ...ANDROID, permission: "default" }, answer: "granted" }),
+    ],
+    [
+      "profile-notifications-unregistered",
+      "Profil — « Notifications » : permission donnée, appareil non enregistré, « Activer sur cet appareil »",
+      () => profileOn({ environment: ANDROID, answer: "granted", registered: false }),
     ],
     [
       "profile-notifications-denied",

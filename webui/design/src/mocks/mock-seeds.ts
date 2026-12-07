@@ -23,15 +23,16 @@ import INCOMPLETE_SHOWS from "./seeds/incomplete-shows.json";
 import { seasonsHeld, type SeasonsAnswer } from "../lib/season-rows";
 import { renameAccount } from "./account";
 import { mockState } from "./state";
-import { poseDisagreement, poseStuckFolders, setAside } from "./handlers/staging";
+import { poseCorrectionRefusal, poseDisagreement, posePlexNotFound } from "./handlers/plex-question";
+import { poseStuckFolders, setAside } from "./handlers/staging";
 import { poseTunnelError } from "./handlers/follow-errors";
-import { poseUnknownIdentity } from "./handlers/posed-identity";
+import { poseDroppedByHand, poseUnknownIdentity } from "./handlers/posed-identity";
 import { liftBlock, liftCause, poseBlock, poseServiceDown } from "./handlers/posed-block";
 import { poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
 import { sameItem } from "./handlers/same-item";
 import {
   SEARCHING, poseAutomatic, poseBeforeAsk, poseSeasonArrived, poseSeasonAt, poseSeasonBlocked, poseSeasonEnded,
-  poseSeasonShelved, poseReleaseTried,
+  poseSeasonShelved, poseReleaseTried, poseUncatalogued,
 } from "./handlers/season-recovery";
 import { poseKeepsItsFiles } from "./handlers/staged-folders";
 import { confirmInPlex, placeAtPlexCheck, placeInEnrichment } from "./handlers/ladder";
@@ -66,10 +67,16 @@ export type MockSeeds = {
   poseKeepsItsFiles: (title: string) => void;
   /** Poses a Plex match that DISAGREES with the identity held — a DERIVATION, never read (RULINGS 24). */
   poseDisagreement: (title: string, match: { title: string; ids: Record<string, string | number> }) => void;
+  /** Poses a folder Plex shows no item for after the wait — a DERIVATION, never read: the server serves `found` false. */
+  posePlexNotFound: typeof posePlexNotFound;
+  /** Poses the cause Plex refuses the next corrections with — a DERIVATION, never read: the server answers 409 with its code. */
+  poseCorrectionRefusal: typeof poseCorrectionRefusal;
   /** Poses a tunnel error on a follow's folder in flight — a DERIVATION, never read (RULINGS 26). */
   poseTunnelError: typeof poseTunnelError;
   /** Poses an arrival in flight whose identity is not known yet — a DERIVATION, never read: the backend reads the « identifié » rung in progress. */
   poseUnknownIdentity: typeof poseUnknownIdentity;
+  /** A release dropped by hand: a folder with no identity and no kind (row 147). */
+  poseDroppedByHand: typeof poseDroppedByHand;
   /** Poses an external block on an acquisition — a deferral or one of Q7's causes — a DERIVATION, never read: the backend serves the cause (BK1). */
   poseBlock: typeof poseBlock;
   /** Poses one dependency down — a DERIVATION, never read: the backend serves its reachability (BK6). */
@@ -102,6 +109,7 @@ export type MockSeeds = {
     ended: typeof poseSeasonEnded;
     shelved: typeof poseSeasonShelved;
     releaseTried: typeof poseReleaseTried;
+    uncatalogued: typeof poseUncatalogued;
   };
   /** Whether two queue cards stand for one item — the layer's own rapprochement (R238). */
   sameItem: typeof sameItem;
@@ -174,8 +182,11 @@ export const mockSeeds: MockSeeds = {
   poseStuckFolders,
   poseKeepsItsFiles,
   poseDisagreement,
+  posePlexNotFound,
+  poseCorrectionRefusal,
   poseTunnelError,
   poseUnknownIdentity,
+  poseDroppedByHand,
   poseBlock,
   poseServiceDown,
   liftBlock,
@@ -194,6 +205,7 @@ export const mockSeeds: MockSeeds = {
     ended: poseSeasonEnded,
     shelved: poseSeasonShelved,
     releaseTried: poseReleaseTried,
+    uncatalogued: poseUncatalogued,
   },
   sameItem,
   placeAtPlexCheck,

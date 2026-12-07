@@ -48,6 +48,9 @@ class ProviderName(str, Enum):
     TRANSMISSION = "transmission"
     C411 = "c411"
     TR4KER = "tr4ker"
+    DRAUPNIRR = "draupnirr"
+    V3X = "v3x"
+    DIGITALCORE = "digitalcore"
     TELEGRAM = "telegram"
     HEALTHCHECKS = "healthchecks"
 

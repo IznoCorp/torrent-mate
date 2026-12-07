@@ -42,6 +42,8 @@ vi.mock("../../lib/verbs", () => ({
 vi.mock("../../lib/queue", () => ({
   queueNow: () => ({ settled: [{ title: "Lucky", ids: {}, plexMatch: null }] }),
   queueKey: () => [],
+  journeyIdOf: async () => "tunnel-lucky",
+  journeyAddress: (journeyId: string, verb: string) => `/api/v1/acquisition/journeys/${journeyId}/${verb}`,
 }));
 vi.mock("../../ui/panel/contract", () => ({ registerProducer: () => undefined }));
 

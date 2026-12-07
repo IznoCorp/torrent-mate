@@ -62,6 +62,7 @@ import asyncio
 import json
 import pathlib
 import time
+from urllib.parse import quote
 
 from common import Journal, follow_segment, open_page, browser_channel, chrome_launch_args
 
@@ -217,8 +218,19 @@ async def main():
                 "resolveDecision",
                 (None, None, None),
                 ("/api/v1/decisions/", "GET", None),
-                lambda _first, second: any(
-                    "choice" in entry for entry in second["settled"]),
+                # THE DECISION'S OWN ADDRESS, not the seeds': ten settled decisions
+                # already carry a `choice`, so « some entry has a choice » held
+                # whatever the resolve answered, 200 or 400. This one falls unless
+                # the resolve settled THIS decision on THIS candidate. `one` and
+                # `candidate` are bound in the branch below, before it is read.
+                lambda first, second: (
+                    len(second["settled"]) == len(first) + 1
+                    and any(
+                        entry["id"] == one["id"]
+                        and entry.get("choice", {}).get("id") == candidate["id"]
+                        for entry in second["settled"]
+                    )
+                ),
             ),
             (
                 "discardStagedMedia",
@@ -235,7 +247,7 @@ async def main():
                 first = pending["settled"]
                 await body_of(
                     page,
-                    f"/api/v1/decisions/{one['folder']}/resolve",
+                    f"/api/v1/decisions/{quote(one['id'], safe='')}/resolve",
                     json.dumps({
                         "method": "POST",
                         "body": json.dumps({

@@ -4,34 +4,80 @@
   //   key (Mon compte → Paramètres), sent as the Torznab `apikey=` query param.
   //   It authenticates API requests. The announce passkey is a DIFFERENT secret
   //   (see below) and never authenticates the search API.
+  // PROVIDER_CREDS (activation-gating): draupnirr → DRAUPNIRR_API_KEY — the account's
+  //   announce key (profile page, settings): the site has ONE secret, sent as the Torznab
+  //   `apikey=` query param. Shipped off: nothing changes until the key AND `enabled`.
+  // PROVIDER_CREDS (activation-gating): v3x → V3X_API_KEY — a scoped API key (settings,
+  //   integrations page) with the `torznab` scope, sent as the `apikey=` query param. The
+  //   announce passkey is a DIFFERENT secret and never authenticates the API. Shipped off:
+  //   nothing changes until the key AND `enabled`.
+  // PROVIDER_CREDS (activation-gating): digitalcore → DIGITALCORE_API_KEY — an API key
+  //   (Settings → Security → Generate a new API Key), sent as the `X-API-KEY` header, never in
+  //   a URL. Shipped off: nothing changes until the key AND `enabled`.
   // PROVIDER_OPTIONAL_SECRETS (non-gating, RP2): c411 → C411_PASSKEY,
   //   tr4ker → TR4KER_PASSKEY (embedded in the .torrent files, identifies the
-  //   account; future RSS freeleech radar)
+  //   account; future RSS freeleech radar), digitalcore → DIGITALCORE_PASSKEY (announce /
+  //   RSS; authenticates nothing here)
   // A missing passkey never deactivates a tracker (DESIGN §Non-Goals, D3).
   tracker: {
     providers: {
       c411: {
         enabled: false,
         cross_seed: false,
+        accepts_uploads: false, // opt-in: the operator uploads to this tracker
         // economy: {
         //   target_ratio: 2.0,        // Ratio-C1 loops toward this
         //   min_ratio: 1.0,           // deletion floor (O2)
         //   min_seed_time: "72h",     // humanized: s/m/h/d/w → stored as seconds
         //   hit_and_run_grace: "48h", // grace after download before H&R counting
+        //   alert_threshold: 1.2,     // ratio alert under this; null switches it off
+        //                             // (absent = 1.2, which also applies with no economy block)
         // },
       },
       tr4ker: {
         enabled: false,
         cross_seed: false,
+        accepts_uploads: false,
         // economy: {
         //   target_ratio: 2.0,
         //   min_ratio: 1.0,
         //   min_seed_time: "72h",
         //   hit_and_run_grace: "48h",
+        //   alert_threshold: 1.2,
+        // },
+      },
+      draupnirr: {
+        enabled: false,
+        cross_seed: false,
+        // economy: {                 // fill from the site's rules, signed in
+        //   target_ratio: 2.0,
+        //   min_ratio: 0.4,          // wiki: floor 0.4 beyond 5 GB downloaded, while enforcement is on
+        //   min_seed_time: "48h",    // wiki + `minimumseedtime` 172800 s per item in the captures
+        //   hit_and_run_grace: "48h",
+        // },
+      },
+      v3x: {
+        enabled: false,
+        cross_seed: false,
+        // economy: {                 // fill from the site's rules, signed in
+        //   target_ratio: 1.0,       // wiki: aim for a ratio of at least 1
+        //   min_ratio: 0.5,          // wiki: new downloads refused below 0.5 beyond 50 GiB (warning at 0.7)
+        //   min_seed_time: "48h",    // wiki: every completed download is seeded 48 h cumulated
+        //   hit_and_run_grace: "14d", // ... within 14 days of its completion
+        // },
+      },
+      digitalcore: {
+        enabled: false,
+        cross_seed: false,
+        // economy: {                  // fill from the site's rules, signed in
+        //   target_ratio: 1.0,        // the ratio target stays yours
+        //   min_ratio: 0.5,           // rules: required ratio 0.5, then a 5-day watch before leeching is revoked
+        //   min_seed_time: "5d",      // rules: HIT AND RUN = under 5 days AND under 1:1 after >= 10 % downloaded
+        //   hit_and_run_grace: "10d", // rules: 10 days to seed it back; freeleech is not exempt
         // },
       },
     },
-    priority: ["c411", "tr4ker"],
+    priority: ["c411", "tr4ker", "draupnirr", "v3x", "digitalcore"],
     priority_by_media_type: {
       // movie: ["c411", "tr4ker"],
       // tv:    ["c411", "tr4ker"],

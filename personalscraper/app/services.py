@@ -7,6 +7,7 @@ field and its builder line.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -33,13 +34,27 @@ from personalscraper.core.event_bus import EventBus
 if TYPE_CHECKING:
     from personalscraper.app.acquisition.completeness import FollowCompleteness
     from personalscraper.app.acquisition.follows import FollowService
+    from personalscraper.app.acquisition.ranking import RankingPreview
+    from personalscraper.app.acquisition.releases import ReleaseOffers
+    from personalscraper.app.acquisition.search import ProviderSearch
     from personalscraper.app.acquisition.seasons import SeasonAsk
+    from personalscraper.app.acquisition.suggestions import Suggestions
+    from personalscraper.app.acquisition.triggers import AcquisitionRuns
     from personalscraper.app.composition import LazyProviders
+    from personalscraper.app.decisions.staged_medium import DecisionMedia
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.sheets import MediaSheets
+    from personalscraper.app.notifications.devices import PushDevices
+    from personalscraper.app.notifications.push_events import PushRelay
+    from personalscraper.app.trackers.service import DownloadService, TrackerService
+    from personalscraper.app.tunnels.decisions import DecisionService
+    from personalscraper.app.tunnels.levers import PipelineLevers
+    from personalscraper.app.tunnels.read_model import CardReads
+    from personalscraper.app.tunnels.service import TunnelService
+    from personalscraper.app.tunnels.staging import StagedMedia
 
 
 @dataclass(frozen=True)
@@ -50,11 +65,68 @@ class AcquisitionServices:
         follows: The follows, their requesters, quality, pause, removal, restore and reassign.
         seasons: A season asked by medium, of a follow or as a one-off request.
         completeness: A follow's aired catalogue against the library, season by season.
+        releases: The release candidates of a wanted item, each named by a handle.
+        ranking: The ranking editor's preview, its samples scored with each tracker's ratio standing.
+        search: The metadata providers' search and lookup by identifier.
+        suggestions: The deck of titles worth following.
+        triggers: The detect, search and grab passes asked of the supervisor, and the schedule.
     """
 
     follows: FollowService
     seasons: SeasonAsk
     completeness: FollowCompleteness
+    releases: ReleaseOffers
+    ranking: RankingPreview
+    search: ProviderSearch
+    suggestions: Suggestions
+    triggers: AcquisitionRuns
+
+
+@dataclass(frozen=True)
+class TunnelServices:
+    """The tunnels' services (K4b DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
+
+    Attributes:
+        tunnels: Start, resume, requeue, rescrape and abandon a tunnel.
+        staged: The staged medium's verbs.
+        cards: Builds the card reads for one call (the owner is named, and the stores read, then).
+        levers: The pipeline's state and its global levers over every lane: pause, resume, kill and the
+            automatic trigger.
+        decisions: The decisions on the tunnel path: read, resolve, unresolve, reopen, dismiss and search.
+        decision_media: Builds the read of the staged medium each decision's folder is, as its staging card
+            names it, for one call (the store is opened by the read, never at the build).
+    """
+
+    tunnels: TunnelService
+    staged: StagedMedia
+    cards: Callable[[], CardReads]
+    levers: PipelineLevers
+    decisions: DecisionService
+    decision_media: Callable[[], DecisionMedia]
+
+
+@dataclass(frozen=True)
+class TrackerServices:
+    """The trackers' services (K5 DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
+
+    Attributes:
+        roster: The configured trackers, and a broken obligation marked seen.
+        downloads: The download client's entries, the seed obligations, and « Retirer de qBittorrent ».
+    """
+
+    roster: TrackerService
+    downloads: DownloadService
+
+
+@dataclass(frozen=True)
+class NotificationServices:
+    """The push notifications' services (K5 DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
+
+    Attributes:
+        devices: The signed-in account's push devices and switches, and the public web push config.
+    """
+
+    devices: PushDevices
 
 
 @dataclass(frozen=True)
@@ -81,8 +153,12 @@ class AppServices:
         notices: The signed-in account's in-app notices.
         runs: The in-process enqueue of a run or an item rescrape.
         sign_in_notifier: The Plex sign-in notifier, whose pending pushes ``close`` drains.
+        push_relay: The relay of the trackers' events, whose pending pushes ``close`` drains.
         idempotency: The v1 writes' idempotency keys and their first answers.
         acquisition: The acquisition's services (K3).
+        tunnels: The tunnels' services (K4b).
+        trackers: The trackers' services (K5).
+        notifications: The push notifications' services (K5).
         owned_providers: The provider registry these services built for themselves, closed
             with them; ``None`` when the process handed its own over, which its owner closes.
     """
@@ -105,8 +181,12 @@ class AppServices:
     runs: RunService
     idempotency: IdempotencyService
     acquisition: AcquisitionServices
+    tunnels: TunnelServices
+    trackers: TrackerServices
+    notifications: NotificationServices
     owned_providers: LazyProviders | None = None
     sign_in_notifier: SignInNotifier | None = None
+    push_relay: PushRelay | None = None
 
     def close(self) -> None:
         """Release what the services hold: the catalogue view, ``app.db`` and their own registry, if opened.
@@ -117,6 +197,8 @@ class AppServices:
         # First: a push still pending is sent before the store goes, not lost on restart.
         if self.sign_in_notifier is not None:
             self.sign_in_notifier.close()
+        if self.push_relay is not None:
+            self.push_relay.close()
         self.catalogue_view.close()
         self.app_store.close()
         if self.owned_providers is not None:

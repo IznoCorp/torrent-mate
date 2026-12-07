@@ -214,12 +214,18 @@ export const candidateCard = cva("text-left p-0 [font:inherit] text-inherit");
 export const pickPlace = cva("flex-none self-end mr-5 mb-5 [&>button]:w-auto");
 
 /**
- * Two feet on one line. A card of « À traiter » that offers two answers —
- * confirm or correct a match, relaunch or abandon a step — lays them side by
- * side: stacked, they made the card taller than its poster can follow. Each
- * foot keeps the touch floor.
+ * Two or three feet on one line. A card of « À traiter » that offers several
+ * answers — confirm or correct a match, relaunch or abandon a step — lays them
+ * side by side: stacked, they made the card taller than its poster can follow.
+ * Each foot keeps the touch floor.
+ *
+ * THREE LABELS TAKE LESS SIDE PADDING: at the screen size's own, « Corriger »,
+ * « Revérifier » and « Abandonner » ran past the card's edge. A card too narrow
+ * even so wraps the row, and never lets a foot leave the card.
  */
-export const footRow = cva("flex gap-4 [&>*]:flex-1 [&>*]:min-h-[44px]");
+export const footRow = cva(
+  "flex flex-wrap gap-4 [&>*]:flex-1 [&>*]:min-h-[44px] [&:has(>:nth-child(3))>*]:px-4",
+);
 
 /**
  * An origin beside its one foot. A card of « À traiter » that offers one answer

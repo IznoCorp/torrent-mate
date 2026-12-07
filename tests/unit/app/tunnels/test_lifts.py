@@ -1,0 +1,748 @@
+"""Unit tests for the lift watch, :class:`LiftWatch` (K4b P9, DESIGN § 2.5, BK2).
+
+ONE probe per cause per cycle, whatever the number of tunnels it blocks (NE-DOIT-PAS-8): a counting
+fake probe. A lifted cause resumes every tunnel it held — a ``TunnelJob(resume)`` asked, the block
+moved among the lifted ones with its ``resumed_at`` — and none held by another cause; a probe that
+fails keeps its blocks; a block that waits on a judgement is never probed. Over a ``tmp_path``
+``app.db`` and the real :class:`TunnelService`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+from pathlib import Path
+
+import pytest
+
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import RequestState, TunnelAction
+from personalscraper.app.tunnels.events import TunnelResumed
+from personalscraper.app.tunnels.lifts import LiftWatch, SpaceReading
+from personalscraper.app.tunnels.model import (
+    BlockDetails,
+    BlockReason,
+    LiftedBlock,
+    Rung,
+    Tunnel,
+    TunnelId,
+    TunnelState,
+)
+from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.core.event_bus import EventBus
+
+_ADMIN = Actor.system(
+    InstanceCeiling(forbidden=frozenset(), read_only=False), account_id=AccountId("account-admin"), name="admin"
+)
+
+#: When the tunnels were blocked, and when the watch ticks.
+_BLOCKED_AT = 1000
+_NOW = 2000
+
+_GIB = 1024**3
+
+
+class _Probes:
+    """A counting fake of every probe: each call is recorded, each answer set by the test.
+
+    Attributes:
+        calls: Every probe call, in order, with what it was asked.
+        answering_: The services that answer, by ``(reason, subject)``.
+        mounted_: The volumes mounted.
+        reading: What the space probe reads.
+        ratios_: The live ratio of each torrent.
+        ratio_floors_: The ratio floor now in force, by tracker (``None``: no tracker's own).
+        failing: The probes that raise, by name.
+    """
+
+    def __init__(self) -> None:
+        """Answer nothing, read no room, mount nothing."""
+        self.calls: list[tuple[str, object]] = []
+        self.answering_: set[tuple[BlockReason, str | None]] = set()
+        self.mounted_: set[str] = set()
+        self.reading = SpaceReading(staging_free_bytes=0, disk_free_gb={}, category_disks={})
+        self.ratios_: dict[str, float] = {}
+        self.ratio_floors_: dict[str | None, float] = {}
+        self.failing: set[str] = set()
+
+    def _call(self, name: str, asked: object) -> None:
+        """Record a call, and raise if that probe fails.
+
+        Args:
+            name: The probe.
+            asked: What it was asked.
+
+        Raises:
+            OSError: The probe is set to fail.
+        """
+        self.calls.append((name, asked))
+        if name in self.failing:
+            raise OSError(f"the {name} probe broke")
+
+    def answering(self, reason: BlockReason, subject: str | None) -> bool:
+        """Say whether a service answers.
+
+        Args:
+            reason: The cause, naming the kind of service.
+            subject: Which one.
+
+        Returns:
+            Whether it answers.
+        """
+        self._call("answering", (reason, subject))
+        return (reason, subject) in self.answering_
+
+    def mounted(self, volume: str) -> bool:
+        """Say whether a volume is mounted.
+
+        Args:
+            volume: The volume.
+
+        Returns:
+            Whether it is.
+        """
+        self._call("mounted", volume)
+        return volume in self.mounted_
+
+    def space(self) -> SpaceReading:
+        """Read the room in the staging and on the disks.
+
+        Returns:
+            The reading.
+        """
+        self._call("space", None)
+        return self.reading
+
+    def ratios(self, hashes: frozenset[str]) -> Mapping[str, float]:
+        """Read the live ratio of some torrents.
+
+        Args:
+            hashes: The torrents.
+
+        Returns:
+            The ratio of each one the client knows.
+        """
+        self._call("ratios", hashes)
+        return {h: r for h, r in self.ratios_.items() if h in hashes}
+
+    def ratio_floor(self, tracker: str | None) -> float | None:
+        """Read the ratio floor now in force for a torrent of a tracker.
+
+        Args:
+            tracker: The tracker; ``None`` for a torrent under no tracker's own floor.
+
+        Returns:
+            The floor the test set for it; ``None`` when it set none.
+        """
+        return self.ratio_floors_.get(tracker)
+
+    def count(self, name: str) -> int:
+        """Count the calls of one probe.
+
+        Args:
+            name: The probe.
+
+        Returns:
+            How many times it was called.
+        """
+        return sum(1 for called, _ in self.calls if called == name)
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[AppStore]:
+    """A fresh ``app.db`` on ``tmp_path``.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The store.
+    """
+    app_store = AppStore(tmp_path / "app.db")
+    try:
+        yield app_store
+    finally:
+        app_store.close()
+
+
+@pytest.fixture
+def watch(store: AppStore) -> LiftWatch:
+    """The lift watch over the store, resuming through the real tunnel service as the system.
+
+    Args:
+        store: The store.
+
+    Returns:
+        The watch.
+    """
+    service = TunnelService(store=store, event_bus=EventBus(), clock=lambda: float(_NOW))
+    return LiftWatch(store.tunnels, resume=lambda tunnel: service.lift(_ADMIN, tunnel))
+
+
+def _blocked(
+    store: AppStore,
+    tunnel_id: str,
+    reason: BlockReason,
+    details: BlockDetails | None = None,
+    *,
+    rung: Rung = Rung.INGEST,
+    info_hash: str | None = None,
+    blocked_at: int = _BLOCKED_AT,
+) -> Tunnel:
+    """Store a tunnel blocked on *rung* for *reason*.
+
+    Args:
+        store: The store.
+        tunnel_id: Its id.
+        reason: Why it is blocked.
+        details: What the block names.
+        rung: The rung it is blocked on.
+        info_hash: Its torrent; derived from its id when ``None``.
+        blocked_at: When it was blocked.
+
+    Returns:
+        The stored tunnel.
+    """
+    tunnel = Tunnel(
+        id=TunnelId(tunnel_id),
+        created_at=900,
+        updated_at=900,
+        info_hash=info_hash if info_hash is not None else tunnel_id.ljust(40, "0"),
+    )
+    tunnel.advance(rung, blocked_at)
+    tunnel.block(reason, details or {}, blocked_at)
+    store.tunnels.save(tunnel)
+    return tunnel
+
+
+def _state(store: AppStore, tunnel_id: str) -> TunnelState:
+    """Read a tunnel's state back.
+
+    Args:
+        store: The store.
+        tunnel_id: Its id.
+
+    Returns:
+        Its state.
+    """
+    tunnel = store.tunnels.get(TunnelId(tunnel_id))
+    assert tunnel is not None
+    return tunnel.state
+
+
+def _resume_asks(store: AppStore, tunnel_id: str) -> list[TunnelAction]:
+    """The open requests of a tunnel, by the action each asks.
+
+    Args:
+        store: The store.
+        tunnel_id: The tunnel.
+
+    Returns:
+        Their actions.
+    """
+    return [
+        request.tunnel_job.action
+        for request in store.runs.open_for_tunnel(TunnelId(tunnel_id))
+        if request.tunnel_job is not None and request.state is RequestState.QUEUED
+    ]
+
+
+def test_the_client_back_resumes_its_six_tunnels_on_one_probe_call(store: AppStore, watch: LiftWatch) -> None:
+    """Six tunnels held by the client, one by the staging's room: the client back resumes the six alone."""
+    held_by_client = [f"client-{n}" for n in range(6)]
+    for tunnel_id in held_by_client:
+        _blocked(store, tunnel_id, BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
+    _blocked(store, "space-1", BlockReason.INSUFFICIENT_SPACE, {"size_bytes": 10 * _GIB, "min_free_gb": 50})
+    probes = _Probes()
+    probes.answering_.add((BlockReason.CLIENT_UNREACHABLE, None))
+
+    resumed = watch.tick(probes, _NOW)
+
+    assert sorted(resumed) == held_by_client
+    assert probes.count("answering") == 1
+    assert probes.count("space") == 1
+    for tunnel_id in held_by_client:
+        assert _state(store, tunnel_id) is TunnelState.QUEUED
+        assert _resume_asks(store, tunnel_id) == [TunnelAction.RESUME]
+    assert _state(store, "space-1") is TunnelState.BLOCKED
+    assert _resume_asks(store, "space-1") == []
+
+
+def test_a_lifted_block_moves_among_the_lifted_with_its_resume_time(store: AppStore, watch: LiftWatch) -> None:
+    """The block the client held is kept on the tunnel's trace (``tunnel_block``), resumed at the tick."""
+    _blocked(store, "client-1", BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
+    probes = _Probes()
+    probes.answering_.add((BlockReason.CLIENT_UNREACHABLE, None))
+
+    watch.tick(probes, _NOW)
+
+    tunnel = store.tunnels.get(TunnelId("client-1"))
+    assert tunnel is not None
+    assert tunnel.block_reason is None
+    assert tunnel.blocks == [
+        LiftedBlock(Rung.INGEST, BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"}, _BLOCKED_AT, _NOW)
+    ]
+
+
+def test_a_probe_failing_keeps_its_blocks(store: AppStore, watch: LiftWatch) -> None:
+    """The client probe raises: the tunnels it holds stay blocked, nothing is asked."""
+    for n in range(3):
+        _blocked(store, f"client-{n}", BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
+    probes = _Probes()
+    probes.answering_.add((BlockReason.CLIENT_UNREACHABLE, None))
+    probes.failing.add("answering")
+
+    assert watch.tick(probes, _NOW) == []
+    assert probes.count("answering") == 1
+    for n in range(3):
+        assert _state(store, f"client-{n}") is TunnelState.BLOCKED
+        assert _resume_asks(store, f"client-{n}") == []
+
+
+def test_a_cause_still_there_keeps_its_blocks(store: AppStore, watch: LiftWatch) -> None:
+    """The client still does not answer: nothing is resumed."""
+    _blocked(store, "client-1", BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
+
+    assert watch.tick(_Probes(), _NOW) == []
+    assert _state(store, "client-1") is TunnelState.BLOCKED
+
+
+def test_each_provider_is_probed_once_and_resumes_its_own(store: AppStore, watch: LiftWatch) -> None:
+    """Two tunnels wait on TMDB, one on TVDB: one probe each; TMDB back resumes its two."""
+    _blocked(store, "tmdb-1", BlockReason.PROVIDER_UNREACHABLE, {"provider": "tmdb"}, rung=Rung.SCRAPE)
+    _blocked(store, "tmdb-2", BlockReason.PROVIDER_UNREACHABLE, {"provider": "tmdb"}, rung=Rung.SCRAPE)
+    _blocked(store, "tvdb-1", BlockReason.PROVIDER_UNREACHABLE, {"provider": "tvdb"}, rung=Rung.SCRAPE)
+    probes = _Probes()
+    probes.answering_.add((BlockReason.PROVIDER_UNREACHABLE, "tmdb"))
+
+    assert sorted(watch.tick(probes, _NOW)) == ["tmdb-1", "tmdb-2"]
+    assert sorted(asked for name, asked in probes.calls if name == "answering") == [
+        (BlockReason.PROVIDER_UNREACHABLE, "tmdb"),
+        (BlockReason.PROVIDER_UNREACHABLE, "tvdb"),
+    ]
+    assert _state(store, "tvdb-1") is TunnelState.BLOCKED
+
+
+def test_the_ratios_are_read_in_one_call_each_against_its_own_threshold(store: AppStore, watch: LiftWatch) -> None:
+    """Two torrents at ratio 1.5: the one under its tracker's 2.0 waits, the one under 1.0 resumes."""
+    _blocked(store, "strict", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "c411", "threshold": 2.0, "ratio": 1.0})
+    _blocked(store, "lenient", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": None, "threshold": 1.0, "ratio": 0.5})
+    probes = _Probes()
+    probes.ratios_ = {"strict".ljust(40, "0"): 1.5, "lenient".ljust(40, "0"): 1.5}
+
+    assert watch.tick(probes, _NOW) == ["lenient"]
+    assert probes.calls == [("ratios", frozenset({"strict".ljust(40, "0"), "lenient".ljust(40, "0")}))]
+    assert _state(store, "strict") is TunnelState.BLOCKED
+
+
+def test_a_ratio_block_lifts_on_the_floor_in_force_not_the_one_recorded_at_block_time(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """Blocked while ``ingest.min_ratio`` was 1.0, put back to 0.0: a ratio of 0.0 lifts it."""
+    _blocked(store, "no-tracker", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": None, "threshold": 1.0, "ratio": 0.0})
+    probes = _Probes()
+    probes.ratios_ = {"no-tracker".ljust(40, "0"): 0.0}
+    probes.ratio_floors_ = {None: 0.0}
+
+    assert watch.tick(probes, _NOW) == ["no-tracker"]
+
+
+def test_a_ratio_block_lifts_on_its_trackers_floor_now_and_holds_when_it_was_raised(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """Two torrents at 1.5, recorded floor 2.0: the tracker's floor lowered to 1.0 lifts one, raised to 3.0 holds."""
+    _blocked(store, "lowered", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "c411", "threshold": 2.0, "ratio": 1.0})
+    _blocked(store, "raised", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "tr4ker", "threshold": 1.0, "ratio": 0.5})
+    probes = _Probes()
+    probes.ratios_ = {"lowered".ljust(40, "0"): 1.5, "raised".ljust(40, "0"): 1.5}
+    probes.ratio_floors_ = {"c411": 1.0, "tr4ker": 3.0}
+
+    assert watch.tick(probes, _NOW) == ["lowered"]
+    assert _state(store, "raised") is TunnelState.BLOCKED
+
+
+def test_a_torrent_the_ratio_read_no_longer_finds_is_resumed_for_its_ingest_to_close(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """Removed while it waited on its floor: resumed, so its ingest closes it, never left blocked for good."""
+    _blocked(store, "gone", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "c411", "threshold": 1.0, "ratio": 0.5})
+    _blocked(store, "held", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "c411", "threshold": 1.0, "ratio": 0.5})
+    probes = _Probes()
+    probes.ratios_ = {"held".ljust(40, "0"): 0.6}
+
+    assert watch.tick(probes, _NOW) == ["gone"]
+    assert probes.count("ratios") == 1
+    assert _resume_asks(store, "gone") == [TunnelAction.RESUME]
+    assert _state(store, "held") is TunnelState.BLOCKED
+
+
+def test_each_volume_is_probed_once_and_resumes_its_own(store: AppStore, watch: LiftWatch) -> None:
+    """Two tunnels wait on one volume, one on another: the first mounted resumes its two."""
+    for tunnel_id, volume in (("a-1", "/Volumes/A"), ("a-2", "/Volumes/A"), ("b-1", "/Volumes/B")):
+        _blocked(store, tunnel_id, BlockReason.CONTENT_MISSING, {"path": f"{volume}/x", "volume": volume})
+    probes = _Probes()
+    probes.mounted_.add("/Volumes/A")
+
+    assert sorted(watch.tick(probes, _NOW)) == ["a-1", "a-2"]
+    assert sorted(asked for name, asked in probes.calls if name == "mounted") == ["/Volumes/A", "/Volumes/B"]
+    assert _state(store, "b-1") is TunnelState.BLOCKED
+
+
+def test_the_staging_room_resumes_only_the_needs_it_holds(store: AppStore, watch: LiftWatch) -> None:
+    """Room for one 10 GiB release over the floor, two waiting: one resumes, the other keeps waiting."""
+    _blocked(store, "space-1", BlockReason.INSUFFICIENT_SPACE, {"size_bytes": 10 * _GIB, "min_free_gb": 5})
+    _blocked(store, "space-2", BlockReason.INSUFFICIENT_SPACE, {"size_bytes": 10 * _GIB, "min_free_gb": 5})
+    probes = _Probes()
+    probes.reading = SpaceReading(staging_free_bytes=20 * _GIB, disk_free_gb={}, category_disks={})
+
+    assert watch.tick(probes, _NOW) == ["space-1"]
+    assert probes.count("space") == 1
+    assert _state(store, "space-2") is TunnelState.BLOCKED
+
+
+def test_the_staging_room_goes_to_the_longest_blocked_first(store: AppStore, watch: LiftWatch) -> None:
+    """Room for one: space-2, blocked earlier though stored after space-1, takes it."""
+    details: BlockDetails = {"size_bytes": 10 * _GIB, "min_free_gb": 5}
+    _blocked(store, "space-1", BlockReason.INSUFFICIENT_SPACE, details, blocked_at=_BLOCKED_AT + 100)
+    _blocked(store, "space-2", BlockReason.INSUFFICIENT_SPACE, details, blocked_at=_BLOCKED_AT)
+    probes = _Probes()
+    probes.reading = SpaceReading(staging_free_bytes=20 * _GIB, disk_free_gb={}, category_disks={})
+
+    assert watch.tick(probes, _NOW) == ["space-2"]
+    assert _state(store, "space-1") is TunnelState.BLOCKED
+
+
+class _Unordered:
+    """Blocked tunnels handed in the order given, whatever their block's time."""
+
+    def __init__(self, tunnels: list[Tunnel]) -> None:
+        """Hold the tunnels.
+
+        Args:
+            tunnels: In the order they are handed.
+        """
+        self._tunnels = tunnels
+
+    def blocked_on_their_own(self) -> list[Tunnel]:
+        """Hand the tunnels as held.
+
+        Returns:
+            The tunnels.
+        """
+        return list(self._tunnels)
+
+
+def test_the_room_is_shared_by_block_time_whatever_order_the_tunnels_are_read_in(store: AppStore) -> None:
+    """The newer block read first: the watch still hands the room to the older one."""
+    details: BlockDetails = {"size_bytes": 10 * _GIB, "min_free_gb": 5}
+    newer = _blocked(store, "space-1", BlockReason.INSUFFICIENT_SPACE, details, blocked_at=_BLOCKED_AT + 100)
+    older = _blocked(store, "space-2", BlockReason.INSUFFICIENT_SPACE, details, blocked_at=_BLOCKED_AT)
+    service = TunnelService(store=store, event_bus=EventBus(), clock=lambda: float(_NOW))
+    watch = LiftWatch(_Unordered([newer, older]), resume=lambda tunnel: service.lift(_ADMIN, tunnel))
+    probes = _Probes()
+    probes.reading = SpaceReading(staging_free_bytes=20 * _GIB, disk_free_gb={}, category_disks={})
+
+    assert watch.tick(probes, _NOW) == ["space-2"]
+
+
+def test_the_library_room_is_taken_by_each_tunnel_it_lifts(store: AppStore, watch: LiftWatch) -> None:
+    """One disk with 20 GB, two movies needing 15 to file 10: the older resumes, the room left holds no other."""
+    details: BlockDetails = {"size_gb": 10.0, "needed_gb": 15.0, "disk": None, "category": "movies"}
+    _blocked(store, "movie-1", BlockReason.LIBRARY_FULL, details, rung=Rung.DISPATCH, blocked_at=_BLOCKED_AT + 100)
+    _blocked(store, "movie-2", BlockReason.LIBRARY_FULL, details, rung=Rung.DISPATCH, blocked_at=_BLOCKED_AT)
+    probes = _Probes()
+    probes.reading = SpaceReading(
+        staging_free_bytes=0, disk_free_gb={"disk_a": 20.0}, category_disks={"movies": ("disk_a",)}
+    )
+
+    assert watch.tick(probes, _NOW) == ["movie-2"]
+    assert probes.count("space") == 1
+    assert _state(store, "movie-1") is TunnelState.BLOCKED
+
+
+def test_a_library_full_block_lifts_on_the_current_floor_not_the_one_recorded_at_block_time(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """P22: blocked while the floor was 5000 GB, the floor put back to 100 GB: 3328 GB free lifts it."""
+    details: BlockDetails = {"size_gb": 0.281, "needed_gb": 5000.0, "disk": None, "category": "movies"}
+    _blocked(store, "movie-1", BlockReason.LIBRARY_FULL, details, rung=Rung.DISPATCH)
+    probes = _Probes()
+    probes.reading = SpaceReading(
+        staging_free_bytes=0,
+        disk_free_gb={"disk_a": 3328.0},
+        category_disks={"movies": ("disk_a",)},
+        min_free_disk_gb=100.0,
+    )
+
+    assert watch.tick(probes, _NOW) == ["movie-1"]
+
+
+def test_a_library_full_block_holds_while_the_current_floor_is_still_above_the_room(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """The floor raised since the block: the room the old need was met by no longer lifts it."""
+    details: BlockDetails = {"size_gb": 10.0, "needed_gb": 15.0, "disk": None, "category": "movies"}
+    _blocked(store, "movie-1", BlockReason.LIBRARY_FULL, details, rung=Rung.DISPATCH)
+    probes = _Probes()
+    probes.reading = SpaceReading(
+        staging_free_bytes=0,
+        disk_free_gb={"disk_a": 200.0},
+        category_disks={"movies": ("disk_a",)},
+        min_free_disk_gb=500.0,
+    )
+
+    assert watch.tick(probes, _NOW) == []
+    assert _state(store, "movie-1") is TunnelState.BLOCKED
+
+
+def test_a_library_full_block_needs_one_and_a_half_times_its_size_when_that_exceeds_the_floor(
+    store: AppStore, watch: LiftWatch
+) -> None:
+    """A 100 GB release over a 10 GB floor needs 150 GB: 120 GB free does not lift it, 160 GB does."""
+    details: BlockDetails = {"size_gb": 100.0, "needed_gb": 5000.0, "disk": None, "category": "movies"}
+    _blocked(store, "movie-1", BlockReason.LIBRARY_FULL, details, rung=Rung.DISPATCH)
+    probes = _Probes()
+    probes.reading = SpaceReading(
+        staging_free_bytes=0,
+        disk_free_gb={"disk_a": 120.0},
+        category_disks={"movies": ("disk_a",)},
+        min_free_disk_gb=10.0,
+    )
+
+    assert watch.tick(probes, _NOW) == []
+
+    probes.reading = SpaceReading(
+        staging_free_bytes=0,
+        disk_free_gb={"disk_a": 160.0},
+        category_disks={"movies": ("disk_a",)},
+        min_free_disk_gb=10.0,
+    )
+
+    assert watch.tick(probes, _NOW) == ["movie-1"]
+
+
+def test_an_insufficient_space_block_lifts_on_the_current_staging_floor(store: AppStore, watch: LiftWatch) -> None:
+    """Blocked while the staging floor was 500 GB, put back to 5 GB: 20 GiB free for 10 GiB lifts it."""
+    _blocked(store, "space-1", BlockReason.INSUFFICIENT_SPACE, {"size_bytes": 10 * _GIB, "min_free_gb": 500})
+    probes = _Probes()
+    probes.reading = SpaceReading(staging_free_bytes=20 * _GIB, min_free_staging_gb=5.0)
+
+    assert watch.tick(probes, _NOW) == ["space-1"]
+
+
+def test_a_raising_ratio_probe_keeps_its_blocks(store: AppStore, watch: LiftWatch) -> None:
+    """The ratio read raises (no client): the torrents waiting on their floor stay blocked."""
+    _blocked(store, "ratio-1", BlockReason.RATIO_BELOW_THRESHOLD, {"tracker": "c411", "threshold": 1.0, "ratio": 0.5})
+    probes = _Probes()
+    probes.ratios_["ratio-1".ljust(40, "0")] = 2.0
+    probes.failing.add("ratios")
+
+    assert watch.tick(probes, _NOW) == []
+    assert probes.count("ratios") == 1
+    assert _state(store, "ratio-1") is TunnelState.BLOCKED
+    assert _resume_asks(store, "ratio-1") == []
+
+
+def test_a_raising_space_probe_keeps_its_blocks(store: AppStore, watch: LiftWatch) -> None:
+    """The space read raises: the staging and the library waits stay blocked."""
+    _blocked(store, "space-1", BlockReason.INSUFFICIENT_SPACE, {"size_bytes": 10 * _GIB, "min_free_gb": 5})
+    _blocked(
+        store,
+        "movie-1",
+        BlockReason.LIBRARY_FULL,
+        {"size_gb": 10.0, "needed_gb": 15.0, "disk": None, "category": "movies"},
+        rung=Rung.DISPATCH,
+    )
+    probes = _Probes()
+    probes.reading = SpaceReading(
+        staging_free_bytes=100 * _GIB, disk_free_gb={"disk_a": 100.0}, category_disks={"movies": ("disk_a",)}
+    )
+    probes.failing.add("space")
+
+    assert watch.tick(probes, _NOW) == []
+    assert probes.count("space") == 1
+    assert _state(store, "space-1") is TunnelState.BLOCKED
+    assert _state(store, "movie-1") is TunnelState.BLOCKED
+
+
+def test_the_library_room_is_read_on_the_disks_that_may_take_the_medium(store: AppStore, watch: LiftWatch) -> None:
+    """A supersede waits on its own disk; a new medium on any disk of its category; one space read."""
+    _blocked(
+        store,
+        "replace",
+        BlockReason.LIBRARY_FULL,
+        {"size_gb": 10.0, "needed_gb": 15.0, "disk": "disk_a", "category": "movies"},
+        rung=Rung.DISPATCH,
+    )
+    _blocked(
+        store,
+        "new",
+        BlockReason.LIBRARY_FULL,
+        {"size_gb": 10.0, "needed_gb": 15.0, "disk": None, "category": "movies"},
+        rung=Rung.DISPATCH,
+    )
+    _blocked(
+        store,
+        "show",
+        BlockReason.LIBRARY_FULL,
+        {"size_gb": 10.0, "needed_gb": 15.0, "disk": None, "category": "tv_shows"},
+        rung=Rung.DISPATCH,
+    )
+    probes = _Probes()
+    probes.reading = SpaceReading(
+        staging_free_bytes=0,
+        disk_free_gb={"disk_a": 1.0, "disk_b": 100.0, "disk_c": 2.0},
+        category_disks={"movies": ("disk_a", "disk_b"), "tv_shows": ("disk_c",)},
+    )
+
+    assert watch.tick(probes, _NOW) == ["new"]
+    assert probes.count("space") == 1
+    assert _state(store, "replace") is TunnelState.BLOCKED
+    assert _state(store, "show") is TunnelState.BLOCKED
+
+
+def test_a_block_waiting_on_a_judgement_is_never_probed(store: AppStore, watch: LiftWatch) -> None:
+    """A ``step_error`` or a pending identity is lifted by hand alone: no probe, no resume."""
+    _blocked(store, "error", BlockReason.STEP_ERROR, {"error": "boom"}, rung=Rung.CLEAN)
+    _blocked(store, "identity", BlockReason.IDENTITY_PENDING, rung=Rung.SCRAPE)
+    probes = _Probes()
+
+    assert watch.tick(probes, _NOW) == []
+    assert probes.calls == []
+    assert _state(store, "error") is TunnelState.BLOCKED
+
+
+def test_a_block_whose_details_name_no_subject_is_kept(store: AppStore, watch: LiftWatch) -> None:
+    """A provider block naming no provider has nothing to probe: it is kept, never resumed blind."""
+    _blocked(store, "nameless", BlockReason.PROVIDER_UNREACHABLE, {}, rung=Rung.SCRAPE)
+    probes = _Probes()
+
+    assert watch.tick(probes, _NOW) == []
+    assert probes.calls == []
+
+
+def test_a_resume_refused_for_one_tunnel_resumes_the_others(store: AppStore) -> None:
+    """One resume raising (the tunnel ended meanwhile) is logged; the others of its cause resume."""
+    for n in range(3):
+        _blocked(store, f"client-{n}", BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
+    service = TunnelService(store=store, event_bus=EventBus(), clock=lambda: float(_NOW))
+
+    def _resume(tunnel: Tunnel) -> object:
+        if tunnel.id == "client-1":
+            raise RuntimeError("refused")
+        return service.lift(_ADMIN, tunnel)
+
+    probes = _Probes()
+    probes.answering_.add((BlockReason.CLIENT_UNREACHABLE, None))
+
+    assert sorted(LiftWatch(store.tunnels, resume=_resume).tick(probes, _NOW)) == ["client-0", "client-2"]
+    assert _state(store, "client-1") is TunnelState.BLOCKED
+
+
+class _Reblocking(_Probes):
+    """Probes that, while the client probe waits, see the tunnel resumed by hand, run and blocked again."""
+
+    def __init__(self, store: AppStore, tunnel_id: str, reason: BlockReason, at: int) -> None:
+        """Re-block *tunnel_id* on *reason* at *at* during the client probe.
+
+        Args:
+            store: The store.
+            tunnel_id: The tunnel.
+            reason: Its new block.
+            at: When it is blocked again.
+        """
+        super().__init__()
+        self._store = store
+        self._tunnel_id = TunnelId(tunnel_id)
+        self._reason = reason
+        self._at = at
+
+    def answering(self, reason: BlockReason, subject: str | None) -> bool:
+        """Re-block the tunnel, then answer as the client back.
+
+        Args:
+            reason: The cause, naming the kind of service.
+            subject: Which one.
+
+        Returns:
+            ``True``: the client answers.
+        """
+        tunnel = self._store.tunnels.get(self._tunnel_id)
+        assert tunnel is not None
+        tunnel.resume(self._at - 2)
+        tunnel.advance(Rung.SORT, self._at - 1)
+        tunnel.block(self._reason, {"error": "boom"} if self._reason is BlockReason.STEP_ERROR else {}, self._at)
+        self._store.tunnels.save(tunnel)
+        super().answering(reason, subject)
+        return True
+
+
+def test_a_block_changed_to_one_waiting_on_a_person_is_not_lifted(store: AppStore, watch: LiftWatch) -> None:
+    """Read on ``client_unreachable``, blocked ``step_error`` meanwhile: the client back resumes nothing."""
+    _blocked(store, "client-1", BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
+    probes = _Reblocking(store, "client-1", BlockReason.STEP_ERROR, _BLOCKED_AT + 500)
+
+    assert watch.tick(probes, _NOW) == []
+    tunnel = store.tunnels.get(TunnelId("client-1"))
+    assert tunnel is not None
+    assert tunnel.state is TunnelState.BLOCKED
+    assert tunnel.block_reason is BlockReason.STEP_ERROR
+    assert _resume_asks(store, "client-1") == []
+
+
+def test_a_block_posed_again_on_the_same_cause_is_not_the_one_probed(store: AppStore, watch: LiftWatch) -> None:
+    """Read on ``client_unreachable``, blocked again on it later: not the block probed, nothing resumed."""
+    _blocked(store, "client-1", BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
+    probes = _Reblocking(store, "client-1", BlockReason.CLIENT_UNREACHABLE, _BLOCKED_AT + 500)
+
+    assert watch.tick(probes, _NOW) == []
+    tunnel = store.tunnels.get(TunnelId("client-1"))
+    assert tunnel is not None
+    assert tunnel.blocked_since == _BLOCKED_AT + 500
+    assert _resume_asks(store, "client-1") == []
+
+
+def test_a_lift_announces_the_block_it_lifted(store: AppStore) -> None:
+    """The client back: the tunnel's ``TunnelResumed`` names the cause lifted; a stale one announces nothing."""
+    _blocked(store, "client-1", BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
+    _blocked(store, "client-2", BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"})
+    bus = EventBus()
+    resumed: list[TunnelResumed] = []
+    bus.subscribe(TunnelResumed, resumed.append)
+    service = TunnelService(store=store, event_bus=bus, clock=lambda: float(_NOW))
+    probes = _Reblocking(store, "client-2", BlockReason.STEP_ERROR, _BLOCKED_AT + 500)
+
+    assert LiftWatch(store.tunnels, resume=lambda tunnel: service.lift(_ADMIN, tunnel)).tick(probes, _NOW) == [
+        "client-1"
+    ]
+    assert [(event.tunnel_id, event.reason) for event in resumed] == [("client-1", BlockReason.CLIENT_UNREACHABLE)]
+
+
+def test_a_refused_recheck_leaves_the_other_waiting_tunnels_asked(store: AppStore) -> None:
+    """One waiting tunnel refused: the next is asked all the same, and the cycle ends."""
+    for index, tunnel_id in enumerate(("wait-1", "wait-2")):
+        tunnel = Tunnel(id=TunnelId(tunnel_id), created_at=900, updated_at=900, info_hash=tunnel_id.ljust(40, "0"))
+        tunnel.advance(Rung.PLEX, _BLOCKED_AT + index)
+        tunnel.wait(_BLOCKED_AT + index)
+        store.tunnels.save(tunnel)
+    asked: list[str] = []
+
+    def recheck(tunnel: Tunnel) -> None:
+        """Refuse the first waiting tunnel.
+
+        Args:
+            tunnel: The tunnel asked.
+
+        Raises:
+            RuntimeError: For ``wait-1``.
+        """
+        asked.append(tunnel.id)
+        if tunnel.id == "wait-1":
+            raise RuntimeError("refused")
+
+    watch = LiftWatch(store.tunnels, resume=lambda tunnel: None, recheck=recheck)
+
+    assert watch.tick(_Probes(), _NOW) == []
+    assert asked == ["wait-1", "wait-2"]

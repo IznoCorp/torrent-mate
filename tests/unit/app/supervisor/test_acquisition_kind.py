@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -239,6 +239,14 @@ class TestTheJob:
         """A prime with no follow, a limit on a detect or below 1, a release off a one-follow grab."""
         with pytest.raises(ValueError):
             AcquisitionJob(**kwargs)  # type: ignore[arg-type]
+
+    def test_a_row_is_named_only_beside_a_release_and_travels_with_the_job(self) -> None:
+        """``wanted_id`` binds a person's pick to its row: without a release it binds nothing and is refused."""
+        job = AcquisitionJob(JobKind.GRAB, followed_id=7, release="a", wanted_id=41)
+
+        assert RunRequest.ask(RunKind.ACQUISITION, RunTrigger.WEB, job, AccountId("a"), 1.0).job == job
+        with pytest.raises(ValueError, match="release"):
+            AcquisitionJob(JobKind.GRAB, followed_id=7, wanted_id=41)
 
     def test_options_and_job_are_not_interchangeable(self) -> None:
         """A request of one kind refuses the other's payload, and reads only its own."""
@@ -699,17 +707,18 @@ def _engine(
     return AcquisitionEngine(detect=fake, search=fake, grab=fake if grab else None)
 
 
-def _running(store: AppStore, job: AcquisitionJob) -> RunRequest:
+def _running(store: AppStore, job: AcquisitionJob, *, trigger: RunTrigger = RunTrigger.WEB) -> RunRequest:
     """Store an acquisition request and admit it, as the supervisor would.
 
     Args:
         store: The store.
         job: The job.
+        trigger: Who asked.
 
     Returns:
         The running request.
     """
-    request = RunRequest.ask(RunKind.ACQUISITION, RunTrigger.WEB, job, AccountId("account-a"), 100.0)
+    request = RunRequest.ask(RunKind.ACQUISITION, trigger, job, AccountId("account-a"), 100.0)
     store.runs.insert(request)
     request.admit(os.getpid(), 100.0)
     store.runs.save(request)
@@ -841,6 +850,38 @@ class TestWorker:
         assert calls == [
             ("grab", {"limit": None, "followed_id": 7, "run_uid": request.uid, "release": "Show.S01E01.1080p"})
         ]
+
+    def test_a_pick_bound_to_a_row_hands_the_grab_that_row(self, store: AppStore, test_config: Config) -> None:
+        """K3 P13: the job names the wanted row the pick was made on, and the grab service gets it."""
+        request = _running(
+            store, AcquisitionJob(JobKind.GRAB, followed_id=7, release="Show.S01E01.1080p", wanted_id=41)
+        )
+        calls: list[tuple[str, dict[str, object]]] = []
+
+        code = _run_worker(store, test_config, request.uid, _engine(calls))
+
+        assert code == 0
+        [(name, kwargs)] = calls
+        assert (name, kwargs["release"], kwargs["wanted_id"]) == ("grab", "Show.S01E01.1080p", 41)
+
+    def test_a_pick_of_one_namesake_hands_the_grab_its_handle(self, store: AppStore, test_config: Config) -> None:
+        """The job names the very release picked by its handle, and the grab service gets it."""
+        job = AcquisitionJob(
+            JobKind.GRAB, followed_id=7, release="Show.S01E01.1080p", wanted_id=41, release_id="41:abc"
+        )
+        request = _running(store, job)
+        calls: list[tuple[str, dict[str, object]]] = []
+
+        code = _run_worker(store, test_config, request.uid, _engine(calls))
+
+        assert code == 0
+        [(name, kwargs)] = calls
+        assert (name, kwargs["wanted_id"], kwargs["release_id"]) == ("grab", 41, "41:abc")
+
+    def test_a_handle_is_named_only_beside_a_wanted_row(self) -> None:
+        """A handle names a release on one wanted row: with no row it is refused."""
+        with pytest.raises(ValueError, match="wanted_id"):
+            AcquisitionJob(JobKind.GRAB, followed_id=7, release="a", release_id="41:abc")
 
     def test_a_named_release_that_is_gone_fails_the_request_and_says_why(
         self, store: AppStore, test_config: Config, logged_events: LoggedEvents
@@ -1158,3 +1199,46 @@ class TestOpenEngine:
     def test_the_default_bodies_run_acquisition_through_this_opener(self) -> None:
         """``Bodies()`` carries an acquisition body: a request of that kind is never run by the pipeline body."""
         assert worker.Bodies().acquisition is not worker.Bodies().pipeline
+
+
+def test_the_engines_events_are_pushed_while_it_is_open(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The acquisition worker's bus carries the push relay (K5), closed with the engine."""
+    context = _Context(_Acquire(grab=_GrabCore()))
+    attached: list[object] = []
+    handle = MagicMock()
+    monkeypatch.setattr(worker, "attach_push_relay", lambda config, settings, bus, **kw: attached.append(bus) or handle)
+
+    @contextmanager
+    def _boundary(config: object, settings: object, **kwargs: object) -> Iterator[_Context]:
+        yield context
+
+    monkeypatch.setattr("personalscraper.cli_helpers.per_step_boundary", _boundary)
+
+    with worker.open_engine(test_config, None, _GRAB_7):  # type: ignore[arg-type]
+        assert attached == [context.event_bus]
+        handle.close.assert_not_called()
+
+    handle.close.assert_called_once_with()
+
+
+def test_the_engines_pushes_name_torrents_from_its_client(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The acquisition worker's push relay is handed the context's torrent client."""
+    context = _Context(_Acquire(grab=_GrabCore()))
+    context.torrent_client = client = object()  # type: ignore[attr-defined]
+    handed: list[object] = []
+    monkeypatch.setattr(
+        worker,
+        "attach_push_relay",
+        lambda config, settings, bus, **kw: handed.append(kw["torrent_client"]) or MagicMock(),
+    )
+
+    @contextmanager
+    def _boundary(config: object, settings: object, **kwargs: object) -> Iterator[_Context]:
+        yield context
+
+    monkeypatch.setattr("personalscraper.cli_helpers.per_step_boundary", _boundary)
+
+    with worker.open_engine(test_config, None, _GRAB_7):  # type: ignore[arg-type]
+        pass
+
+    assert handed == [client]

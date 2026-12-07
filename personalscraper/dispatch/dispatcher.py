@@ -28,9 +28,10 @@ from personalscraper.config import Settings
 from personalscraper.core.delete_permit import AllowAllPermit, DeletePermit, SeedObligationRecorder
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.dispatch import _movie, _transfer, _tv
-from personalscraper.dispatch._types import DispatchError, DispatchResult
-from personalscraper.dispatch.crash_recovery import DISPATCH_TMP_PREFIX
+from personalscraper.dispatch._types import DispatchError, DispatchResult, FilingPrecedencePort
+from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.dispatch.disk_scanner import get_disk_configs
+from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability, resolve_capability
 from personalscraper.logger import get_logger
@@ -275,7 +276,14 @@ class Dispatcher:
     # Dispatch dispatchers (delegates to extracted sub-modules)
     # ------------------------------------------------------------------
 
-    def dispatch_movie(self, movie_dir: Path, category_id: str) -> DispatchResult:
+    def dispatch_movie(
+        self,
+        movie_dir: Path,
+        category_id: str,
+        *,
+        disk_lock: bool = False,
+        precedence: FilingPrecedencePort | None = None,
+    ) -> DispatchResult:
         """Dispatch a movie: replace if exists, move to best disk if new.
 
         Delegates to :func:`_movie.dispatch_movie`.
@@ -283,13 +291,22 @@ class Dispatcher:
         Args:
             movie_dir: Source movie directory.
             category_id: Category ID (e.g. ``"movies"``) from the classifier.
+            disk_lock: Hold the destination disk's dispatch lock (a tunnel's dispatch).
+            precedence: The last chosen wins, bound to the release being filed (a tunnel's dispatch).
 
         Returns:
             DispatchResult with operation details.
         """
-        return _movie.dispatch_movie(self, movie_dir, category_id)
+        return _movie.dispatch_movie(self, movie_dir, category_id, disk_lock=disk_lock, precedence=precedence)
 
-    def dispatch_tvshow(self, show_dir: Path, category_id: str) -> DispatchResult:
+    def dispatch_tvshow(
+        self,
+        show_dir: Path,
+        category_id: str,
+        *,
+        disk_lock: bool = False,
+        precedence: FilingPrecedencePort | None = None,
+    ) -> DispatchResult:
         """Dispatch a TV show: merge if exists, move to best disk if new.
 
         Delegates to :func:`_tv.dispatch_tvshow`.
@@ -297,11 +314,13 @@ class Dispatcher:
         Args:
             show_dir: Source TV show directory.
             category_id: Category ID (e.g. ``"tv_shows"``) from the classifier.
+            disk_lock: Hold the destination disk's dispatch lock (a tunnel's dispatch).
+            precedence: The last chosen wins, bound to the release being filed (a tunnel's dispatch).
 
         Returns:
             DispatchResult with operation details.
         """
-        return _tv.dispatch_tvshow(self, show_dir, category_id)
+        return _tv.dispatch_tvshow(self, show_dir, category_id, disk_lock=disk_lock, precedence=precedence)
 
     # ------------------------------------------------------------------
     # Delegator methods (kept so ``_move_new`` and tests still work)
@@ -386,8 +405,9 @@ class Dispatcher:
     ) -> bool:
         """Move a new media item to disk via staging->commit pattern.
 
-        Writes to a temporary directory first (``DISPATCH_TMP_PREFIX`` + name),
-        then atomically renames to the final destination. If rsync
+        Writes to a temporary directory first (:func:`dispatch_tmp_dir`: hidden,
+        beside the category folders, so no Plex section scans it), then
+        atomically renames to the final destination. If rsync
         fails, the temp directory is cleaned up and the disk is left
         in a consistent state.
 
@@ -401,7 +421,7 @@ class Dispatcher:
         Returns:
             True if successful.
         """
-        tmp_dir = dest.parent / f"{DISPATCH_TMP_PREFIX}{dest.name}"
+        tmp_dir = dispatch_tmp_dir(dest)
 
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -422,6 +442,7 @@ class Dispatcher:
 
             # Verify and clean source
             if self._verify_transfer(source, dest):
+                announce_filed()
                 _transfer.force_rmtree(source)
                 return True
 

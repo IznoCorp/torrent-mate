@@ -206,6 +206,7 @@ class DiskCircuitBreaker:
                     failure_count=emit_count,
                     last_error_class="OSError",
                     last_error_message=f"disk I/O failure threshold reached ({emit_count}/{self.failure_threshold})",
+                    cooldown_seconds=self.cooldown_seconds,
                 ),
             )
 

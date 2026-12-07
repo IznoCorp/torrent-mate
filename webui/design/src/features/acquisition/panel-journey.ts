@@ -16,7 +16,8 @@
 //
 // A PER-SUBJECT READ, so its need is a FUNCTION of the subject: a journey is
 // read per medium and a boot cannot know which one will be asked for.
-import { momentOf } from "../../lib/clock";
+import { dayOf, momentOf, runningSince, stampOf } from "../../lib/clock";
+import { currentRung } from "../../lib/current-rung";
 import { heldAcquisition, offeredActs } from "./act-rights";
 import { reassignAction } from "./reassign";
 import { accountQuery, heldRights } from "../../lib/account";
@@ -25,7 +26,7 @@ import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { read } from "../../lib/query-client";
 import { acquisitionKey, tabHolding } from "../../lib/arrival-slots";
-import { queueKey, type AcquisitionQueue } from "../../lib/queue";
+import { cardOfSubject, everyCard, heldRead, journeyAddress, queueKey, servedCard, type AcquisitionQueue } from "../../lib/queue";
 import { store } from "../../lib/store-access";
 import type { Schemas } from "../../lib/contract-schemas";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
@@ -50,6 +51,9 @@ const STAGE_PIP: Record<Stage["state"], string> = {
 // Between the tab and the acquisition a landing names, in a dial.
 const DIAL_SEPARATOR = ":";
 
+// The rungs whose line says a day alone: the wish is dated by its follow's day.
+const DAY_ONLY: ReadonlySet<Stage["rung"]> = new Set(["requested"]);
+
 // The mark of a time nobody recorded — never a reconstructed one.
 const NO_TIME = "—";
 
@@ -63,17 +67,42 @@ const WITHOUT_TIME: Partial<Record<Stage["state"], string>> = {
 };
 
 /**
+ * What a rung's line says of its time, from the epoch it carries (K4b-G3).
+ *
+ * A rung passed says when; the one in motion, for how long — relative, from its epoch and now; one
+ * not reached, that it is to come — and one its acquisition never lived, before the rung it stands
+ * on, keeps the mark of no time.
+ *
+ * @param stage The rung or the step.
+ * @param lived Whether its acquisition lived it — false for a rung before the one it stands on.
+ * @returns The words.
+ */
+function timeWords(stage: Stage, lived: boolean): string {
+  if (stage.at != null) {
+    // A DAY, NEVER AN HOUR, where the line only ever said the day: a follow's « demandé » is dated
+    // by the day it was added, and a folder set aside by the day he did it.
+    if (DAY_ONLY.has(stage.rung) || stage.state === "aside") return dayOf(stage.at);
+    return stage.state === "now"
+      ? runningSince(stage.at)
+      : stampOf(stage.at);
+  }
+  if (stage.state === "pending") return lived ? i18next.t("surfaces.ladder.upcoming") : NO_TIME;
+  const words = WITHOUT_TIME[stage.state];
+  return words ? i18next.t(words) : NO_TIME;
+}
+
+/**
  * One rung as a line of the sheet — or, for a step of « rangé », a line under it.
  *
  * @param stage The rung or the step.
  * @param name Its name, as the line spells it.
+ * @param lived Whether its acquisition lived it; a step always was.
  * @returns The line.
  */
-function stageLine(stage: Stage, name: string) {
-  const words = WITHOUT_TIME[stage.state];
+function stageLine(stage: Stage, name: string, lived = true) {
   return {
     c: name,
-    v: stage.when || (words ? i18next.t(words) : NO_TIME),
+    v: timeWords(stage, lived),
     pip: STAGE_PIP[stage.state] ?? "neutral",
     terne: stage.state === "pending" || stage.state === "skipped",
   };
@@ -95,6 +124,22 @@ function stageLine(stage: Stage, name: string) {
 function releaseOf(title: string, decisions: Decisions | undefined): string | null {
   const pending = decisions?.pending.find((decision) => decision.title === title || decision.folder === title);
   return pending?.folder ?? settledDecisionOf(decisions, { title })?.folder ?? null;
+}
+
+/**
+ * The journey a medium's decision names, for a medium no card serves (row 101).
+ *
+ * A MEDIUM OPENED FROM A DECISION — its folder, or a shelved medium the Médiathèque names — has no
+ * card in the queue or the staging, and so no `journeyId` of a card. Its decision names the journey
+ * its folder's tunnel is (row 141): the one waiting on that folder, else its latest settled decision.
+ *
+ * @param decisions The decisions read, both lists.
+ * @param subject The medium.
+ * @returns The journey's key, or null where no decision names one.
+ */
+export function decisionJourneyOf(decisions: Decisions | undefined, subject: string): string | null {
+  const pending = decisions?.pending.find((decision) => decision.title === subject || decision.folder === subject);
+  return (pending ?? settledDecisionOf(decisions, { title: subject }))?.journeyId ?? null;
 }
 
 /**
@@ -143,12 +188,27 @@ function identifiedDone(stages: Stage[]): boolean {
   return stages.some((stage) => stage.rung === "identified" && stage.state === "done");
 }
 
-/** The stages of one journey, as a query definition. */
+/**
+ * The stages of one journey, as a query definition.
+ *
+ * CACHED BY THE ACQUISITION, READ BY ITS JOURNEY'S KEY (K4b-G1): the sheet is addressed by the
+ * acquisition the interface names, and the read by the opaque key its card serves. A card no tunnel
+ * carries yet answers its own ladder — the same list the journey would. A medium no card serves is
+ * read by the journey its decision names, and draws no rung where none does.
+ *
+ * @param subject The acquisition's key.
+ * @returns The query.
+ */
 function journeyQuery(subject: string): PanelNeed {
   return {
     queryKey: ["/api/v1/acquisition/journeys", subject],
-    queryFn: async () =>
-      read<Stage[]>(`/api/v1/acquisition/journeys/${encodeURIComponent(subject)}`),
+    queryFn: async () => {
+      const card = await servedCard(subject);
+      if (card !== undefined) return card.journeyId != null ? read<Stage[]>(journeyAddress(card.journeyId)) : card.ladder ?? [];
+      // NO CARD SERVES IT: the journey its decision names, read by that key (row 101).
+      const journeyId = decisionJourneyOf(await heldRead(DECISIONS_QUERY), subject);
+      return journeyId === null ? [] : read<Stage[]>(journeyAddress(journeyId));
+    },
   };
 }
 
@@ -190,14 +250,19 @@ function itemOf(key: string): string {
  * @returns Its own card, the tab holding its cover now, and the cards it covers.
  */
 function coverOf(subject: string, queue: AcquisitionQueue | undefined) {
-  const cards = queue ? [...queue.inFlight, ...queue.arrivals, ...queue.blocked, ...queue.takeable] : [];
-  const own = cards.find((card) => acquisitionKey(card) === subject);
+  const cards = everyCard(queue);
+  const own = cardOfSubject(cards, subject);
+  // THE POINTER NAMES THE COVERING ACQUISITION (K4b-G4), not its journey: a season pack still
+  // downloading has none yet. The card found by that key names the acquisition a landing is dialled to.
   const cover = own?.absorbedBy ?? undefined;
+  const covering = cover === undefined ? undefined : cards.find((card) => card.acquisitionId === cover);
+  const coverKey = covering === undefined ? undefined : acquisitionKey(covering);
   return {
     own,
     cover,
-    tab: queue && cover ? tabHolding(queue, cover) : undefined,
-    covered: cards.filter((card) => card.absorbedBy === subject),
+    coverKey,
+    tab: queue && coverKey ? tabHolding(queue, coverKey) : undefined,
+    covered: own?.acquisitionId == null ? [] : cards.filter((card) => card.absorbedBy === own.acquisitionId),
   };
 }
 
@@ -245,7 +310,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   if (stages === undefined) return null;
   const translate = i18next.t.bind(i18next);
   const title = subject.split(KEY_SEPARATOR)[0];
-  const { own, cover, tab, covered } = coverOf(subject, cache.held<AcquisitionQueue>(queueQuery().queryKey));
+  const { own, cover, coverKey, tab, covered } = coverOf(subject, cache.held<AcquisitionQueue>(queueQuery().queryKey));
+  // THE TUNNEL'S VERBS ARE ADDRESSED BY ITS KEY (K4b-G1): a card no tunnel carries yet offers none.
+  const tunnelled = own?.journeyId != null;
+  const standing = stages.length === 0 ? 0 : currentRung(stages);
   const season = own?.season ?? null;
   const decisions = cache.held<Decisions>(DECISIONS_QUERY.queryKey);
   const release = own?.release || releaseOf(title, decisions);
@@ -258,7 +326,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         note: translate("panels.journey.absorbedBy", { season }),
         action: {
           text: translate("panels.journey.seeSeasonCard"), icone: icons.eye, ton: "primary" as const,
-          target: { go: "acq", dial: `${tab}${DIAL_SEPARATOR}${cover}` },
+          target: { go: "acq", dial: `${tab}${DIAL_SEPARATOR}${coverKey}` },
         },
       }
     : {
@@ -283,8 +351,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         // pipeline steps it merges, from the same answer the card reads. A
         // covered episode's stops at the rung it had reached: the season's
         // progress is the season's to say.
-        lignes: stages.flatMap((stage) => [
-          stageLine(stage, translate(`surfaces.ladder.rungs.${stage.rung}`)),
+        lignes: stages.flatMap((stage, index) => [
+          stageLine(stage, translate(`surfaces.ladder.rungs.${stage.rung}`), index >= standing),
           // EACH BLOCK THE ENGINE LIFTED ON THIS RUNG, its trace (Q7,
           // maquette-blocked § 1.4): « bloqué — <cause> » and « repris », timed.
           ...(stage.blocks ?? []).flatMap((block) => [
@@ -338,17 +406,17 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           // `lib/verbs`: a verb that never existed in the engine had no branch
           // to move there. A DOWNLOAD STILL RUNNING has not stopped: nothing is
           // put back in the queue while it goes on.
-          ...(running(stages) ? [] : [{
+          ...(running(stages) || !tunnelled ? [] : [{
             text: translate("panels.journey.requeue"),
             icone: icons.refresh,
             ton: "primary" as const,
             target: { "journey-requeue": subject },
           }]),
-          {
+          ...(tunnelled ? [{
             text: translate("panels.journey.rescrape"),
             icone: icons.search,
             target: { "journey-rescrape": subject },
-          },
+          }] : []),
           ...(toSheet === null ? [] : [{
             text: translate("panels.journey.seeSheet"),
             icone: icons.eye,
