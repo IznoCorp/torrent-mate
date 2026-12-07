@@ -100,8 +100,10 @@ def _pm2(*, online: bool) -> Callable[..., MagicMock]:
     Returns:
         The stand-in for ``subprocess.run``.
     """
-    entry = {"name": "personalscraper-watch", "pid": 12 if online else None, "pm2_env": {"status": "online"}}
-    return lambda *args, **kwargs: MagicMock(stdout=json.dumps([entry]))
+    # One PM2 runs every environment's daemon.
+    names = ("personalscraper-watch", "personalscraper-preprod-watch", "torrentmate-supervisor-dev")
+    entries = [{"name": name, "pid": 12 if online else None, "pm2_env": {"status": "online"}} for name in names]
+    return lambda *args, **kwargs: MagicMock(stdout=json.dumps(entries))
 
 
 def _run(
