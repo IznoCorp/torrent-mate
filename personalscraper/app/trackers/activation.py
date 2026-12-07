@@ -142,7 +142,7 @@ class TrackerActivation:
         return ProbeReport(probed=probed, failed=failed)
 
     def _probe(self, name: str) -> tuple[bool, str | None]:
-        """Make one fresh call into a tracker and record its outcome.
+        """Probe a tracker with one fresh call and record its outcome (see the module docstring for the second).
 
         Args:
             name: The tracker's configured name.

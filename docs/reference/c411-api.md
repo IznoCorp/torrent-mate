@@ -27,7 +27,7 @@ difference is named where it appears. What no source says is written « not docu
 | Capability           | Endpoint                                        | Used by                                                       |
 | -------------------- | ----------------------------------------------- | ------------------------------------------------------------- |
 | Search (Torznab)     | `GET /api?t=search\|movie\|tvsearch`            | `C411Client.search()` → `list[TrackerResult]`                 |
-| Capabilities         | `GET /api?t=caps`                               | `C411Client.get_categories()`, also the connection probe      |
+| Capabilities         | `GET /api?t=caps`                               | `C411Client.get_categories()`; the probe when the profile is refused |
 | `.torrent` download  | `GET /api?t=get&id=<infohash>&apikey=<key>`     | `resolve_source`, from the URL a search result carries        |
 | Music, book search   | `GET /api?t=music\|book`                        | documented, not wired                                         |
 | Lookup by TMDB id    | `GET /api/torrents/by-tmdb`                     | documented, not wired                                         |
