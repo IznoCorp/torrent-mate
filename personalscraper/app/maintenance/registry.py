@@ -1,4 +1,4 @@
-"""Maintenance action registry — typed models for the 32 ``library-*`` CLI commands.
+"""Maintenance action registry — typed models for the 33 ``library-*`` CLI commands.
 
 Each :class:`MaintenanceAction` entry models a single Typer-registered
 ``library-*`` command with its risk classification, dry-run capability,
@@ -22,6 +22,8 @@ Category mapping (from module to registry category):
 * ``dedup_titles.py`` → ``"fix"``
 * ``duplicates_by_id.py`` → ``"query"`` (read-only report of provider ids held by
   two rows or two media folders)
+* ``idless.py`` → ``"fix"`` (lists the media holding no provider id and writes
+  into the rows the ids their NFO holds)
 * ``remove_phantom_rows.py`` → ``"fix"`` (removes the 0-file index rows beside a
   row of the same provider id that holds files)
 * ``keep_best_copy.py`` → ``"fix"`` (deletes the lower-ranked copies of a medium one
@@ -139,7 +141,7 @@ def canonical_options_json(options: dict[str, object]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Registry — 32 library-* commands registered on the Typer app.
+# Registry — 33 library-* commands registered on the Typer app.
 # Ground truth: @app.command decorators in personalscraper/commands/library/*.py
 # (NOT __all__, which is stale at 23 entries).
 # ---------------------------------------------------------------------------
@@ -748,6 +750,19 @@ REGISTRY: list[MaintenanceAction] = [
         risk="ro",
         long_running=False,
         dry_run="unsupported",
+        options=[],
+    ),
+    # ── idless.py (1 command) ─────────────────────────────────────────────
+    MaintenanceAction(
+        id="library-idless",
+        # french-ok: web maintenance registry copy, the registry has no translation layer
+        title="Médias sans identifiant fournisseur",
+        # french-ok: web maintenance registry copy, the registry has no translation layer
+        description="Liste les médias sans identifiant TVDB/TMDB/IMDB et répare ceux dont le NFO en porte un.",
+        category="fix",
+        risk="write",
+        long_running=True,
+        dry_run="supported",
         options=[],
     ),
     # ── keep_best_copy.py (1 command) ─────────────────────────────────────

@@ -5,7 +5,7 @@ other one attaches one to its own bus with :func:`attach_push_relay`: the one-sh
 ``per_step_boundary``, the run, the sweep and the supervisor's workers, the watcher, the web daemon, the index and
 trailers commands. A bus carries one relay, the last one subscribed to it. Nothing is opened before an event is
 relayed: ``app.db``, ``acquire.db`` and the FCM service account are read
-at the first push.
+at the first push. Every relay shares the environment's :class:`~.push_memory.PushMemory`.
 """
 
 from __future__ import annotations
@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING
 
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
-from personalscraper.app.notifications.titles import medium_title
+from personalscraper.app.notifications.push_memory import HEALTH_FINDING, push_memory_of
+from personalscraper.app.notifications.titles import disk_name, medium_title
 from personalscraper.app.store.store import build_app_store
 from personalscraper.logger import get_logger
 from personalscraper.push.dispatch import PushChannel, UnconfiguredPush, build_push_channel
@@ -30,7 +31,14 @@ if TYPE_CHECKING:
     from personalscraper.core.event_bus import EventBus
     from personalscraper.push.dispatch import DispatchReport
 
-__all__ = ["AttachedRelay", "attach_push_relay", "build_push_relay", "push_channel_of", "push_health_finding"]
+__all__ = [
+    "AttachedRelay",
+    "attach_push_relay",
+    "build_push_relay",
+    "push_channel_of",
+    "push_health_finding",
+    "rearm_health_finding",
+]
 
 log = get_logger("app.notifications.wiring")
 
@@ -82,7 +90,7 @@ def push_channel_of(store: AppStore, service_account_file: str) -> PushChannel:
 def build_push_relay(
     config: Config, store: AppStore, channel: PushChannel, *, torrent_client: TorrentLister | None = None
 ) -> PushRelay:
-    """Build the relay over the environment's accounts, naming media from its ``acquire.db``.
+    """Build the relay over the environment's accounts, naming media from its ``acquire.db``, disks from its index.
 
     Args:
         config: The typed configuration; ``config.acquire`` names ``acquire.db``.
@@ -99,6 +107,8 @@ def build_push_relay(
         AppStoreSwitches(store),
         channel,
         title_of=partial(medium_title, lambda: build_acquire_store(config.acquire), torrent_client=torrent_client),
+        memory=push_memory_of(config),
+        disk_name_of=partial(disk_name, config),
     )
 
 
@@ -179,3 +189,17 @@ def push_health_finding(config: Config, settings: Settings, code: str, params: M
             store.close()
     except Exception:  # the check's own outcome stands: alerting never crashes it
         log.warning("push_health_finding_failed", code=code, exc_info=True)
+
+
+def rearm_health_finding(config: Config) -> None:
+    """Let the health check's next finding be pushed, the one already pushed included; a healthy pass calls it.
+
+    Fail-soft, as the push itself.
+
+    Args:
+        config: The typed configuration.
+    """
+    try:
+        push_memory_of(config).forget(HEALTH_FINDING)
+    except Exception:  # the check's own outcome stands
+        log.warning("health_finding_not_rearmed", exc_info=True)

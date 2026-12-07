@@ -261,6 +261,15 @@
     "dryRun": false
   },
   {
+    "id": "library-idless",
+    "label": "Médias sans identifiant fournisseur",
+    "description": "Liste les médias sans identifiant TVDB/TMDB/IMDB et répare ceux dont le NFO en porte un.",
+    "group": "fix",
+    "risk": "write",
+    "long": true,
+    "dryRun": true
+  },
+  {
     "id": "library-keep-best-copy",
     "label": "Garder la meilleure copie",
     "description": "Supprime les copies les moins bien notées d'un média tenu dans plusieurs dossiers.",
