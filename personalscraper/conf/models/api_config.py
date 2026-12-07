@@ -436,8 +436,9 @@ class TrackerEconomyConfig(_StrictModel):
 
     target_ratio: float
     min_ratio: float = 1.0
-    min_seed_time: int
-    hit_and_run_grace: int = 0
+    # Marked ``duration``, the setting type Réglages reads: the file writes them with a unit.
+    min_seed_time: int = Field(json_schema_extra={"duration": True})
+    hit_and_run_grace: int = Field(default=0, json_schema_extra={"duration": True})
     alert_threshold: float | None = DEFAULT_ALERT_THRESHOLD
 
     @field_validator("min_seed_time", "hit_and_run_grace", mode="before")
