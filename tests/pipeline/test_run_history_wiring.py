@@ -32,8 +32,10 @@ from personalscraper.models import StepReport
 from personalscraper.pipeline import Pipeline, _PipelineInterrupted
 from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.pipeline_protocol import StepContext
+from personalscraper.pipeline_steps import VerifyStep
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.trailers.state import TrailerStepFailed
+from personalscraper.verify.verifier import VerifyResult
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -342,6 +344,41 @@ class TestHistoryWriterUpdateStep:
                     assert s["status"] == "success"
                 elif s["name"] == "dispatch":
                     assert s["status"] == "skipped"
+
+    def test_verify_blocked_count_is_stored_in_steps_json(self) -> None:
+        """What verify blocked is stored as ``counts.blocked`` of its step entry.
+
+        The real verify step runs (only its ``Verifier`` is faked), so the count travels
+        from ``run_verify`` to the stored row.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "library.db"
+            _create_db(db_path)
+
+            app = _stub_app()
+            writer = PipelineRunWriter(db_path)
+            pipeline = Pipeline(app)
+            blocked = [
+                VerifyResult(media_path=Path(tmp) / name, media_type="movie", status="blocked")
+                for name in ("first", "second")
+            ]
+
+            with (
+                patch("personalscraper.verify.run.Verifier") as verifier,
+                patch("personalscraper.verify.run._has_items_to_verify", return_value=True),
+                patch("personalscraper.verify.run.find_by_file_type"),
+                patch("personalscraper.verify.run.folder_name", return_value="movies"),
+            ):
+                verifier.return_value.verify_all_movies.return_value = blocked
+                verifier.return_value.verify_all_tvshows.return_value = []
+                verifier.get_dispatchable.return_value = []
+                _run_with_writer(pipeline, {**_step_registry(), "verify": VerifyStep()}, writer)
+
+            row = _fetch_row(db_path, pipeline._run_uid)
+            assert row is not None
+            verify_entry = next(s for s in json.loads(row["steps_json"]) if s["name"] == "verify")
+            assert verify_entry["counts"] == {"blocked": 2}
+            assert verify_entry["skip_count"] == 2
 
     def test_step_timestamps_are_epoch_not_monotonic(self) -> None:
         """R12 — steps_json timestamps are Unix-epoch, never ``time.monotonic()``.

@@ -268,8 +268,9 @@ def _record_verify_terminal(report: StepReport, bus: EventBus, r: VerifyResult) 
       ``[fixed] <name>[cat] — <fixes>``.
     * ``blocked`` → ``skip_count`` (NOT an error — content awaiting manual
       attention, already excluded from ``dispatchable`` and surfaced in
-      ``warnings``); ``blocked`` event with ``{errors}``; detail
-      ``[blocked] <name> — <errs>`` + warning ``<name>: <errs>``.
+      ``warnings``), also counted in ``counts["blocked"]``; ``blocked``
+      event with ``{errors}``; detail ``[blocked] <name> — <errs>`` +
+      warning ``<name>: <errs>``.
 
     ``error_count`` is never incremented (verify has no error terminal).
 
@@ -307,3 +308,5 @@ def _record_verify_terminal(report: StepReport, bus: EventBus, r: VerifyResult) 
             warning=f"{name}: {errs}",
             event_details={"errors": list(r.errors)},
         )
+        # skip_count also holds ordinary skips: the history needs the blocked media apart.
+        report.counts["blocked"] = report.counts.get("blocked", 0) + 1
