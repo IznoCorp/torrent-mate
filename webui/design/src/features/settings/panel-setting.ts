@@ -93,6 +93,9 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
       readOnly ? null : { type: "field", setting },
       {
         type: "faits",
+        // The field above carries no bottom margin, nor does the chip a read-only instance leaves
+        // above: the box keeps the panel's block gap itself.
+        spacedAbove: true,
         lignes: [
           // WHAT EACH LINE IS, SAID (B-341). The panel printed the PENDING
           // value under « Valeur actuelle » and the stored one under « Valeur
