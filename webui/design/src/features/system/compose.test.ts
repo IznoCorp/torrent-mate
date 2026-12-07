@@ -95,7 +95,8 @@ describe("a scheduled job", () => {
 
   it("composes its cadence and its last pass", () => {
     const row = schedulerRow(job({}));
-    expect(row).toMatchObject({ label: "Récupération des releases", value: "à l'heure", tone: "success" }); // french-ok: the rendered words
+    // french-ok: the rendered words
+    expect(row).toMatchObject({ label: "Récupération des releases", value: "à l'heure", tone: "success" });
     expect(row.secondaryLine).toBe(`à 03 h 20 et 15 h 20 · dernier passage : ${momentOf(SINCE)}`); // french-ok: the rendered line
   });
 
@@ -179,6 +180,7 @@ describe("a passage's row", () => {
 
   it("names the step a failed run stopped on", () => {
     expect(whatItDid(run({ outcome: "error", failedStep: "verify", steps: [] }), say))
-      .toBe("arrêté à l'étape « Vérification » · 1 min 44"); // french-ok: the rendered line
+      // french-ok: the rendered line
+      .toBe("arrêté à l'étape « Vérification » · 1 min 44");
   });
 });
