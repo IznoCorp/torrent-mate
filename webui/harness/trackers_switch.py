@@ -20,7 +20,7 @@ R-L16bis-g — the switch, one write two doors:
 R-L16bis-h — a failing tracker says why:
 6. `tracker-off-by-failure` (lacale): its switch off, « Désactivé » in the danger
    tone, and why — « Injoignable depuis le … »; `tracker-off-by-operator`
-   (draupnirr.xyz) says « Désactivé » in the neutral tone, and no failure;
+   (v3x.club) says « Désactivé » in the neutral tone, and no failure;
 7. a finger turns digitalcore.club back on and saves: the engine REFUSES (422),
    the switch stays off, the served tracker stays off, and the engine's words are
    drawn under the row — still there seconds later, never in a toast;
@@ -37,7 +37,7 @@ R-L16bis-i — the design system is reused:
     system's: its tab strip the one `Tabs`, a torrent the card in its swipe row,
     the switch the one switch, the legend the one legend.
 
-RE-AIMED OUT LOUD: `trackers_roster.py`'s « two entries » is six now; the refused
+RE-AIMED OUT LOUD: `trackers_roster.py`'s « two entries » is five now; the refused
 identifier of R-L16-d (`trackers_alert.py`) is read on `disabled.reason`, folded.
 
 A TRACKER THE ENGINE SWITCHED OFF OVER A SETTING READING ON (v1's answer, posed
@@ -63,7 +63,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1] / "design/src"
 FEATURE = ROOT / "features/trackers"
 WORDS = json.loads((ROOT / "i18n/fr.json").read_text(encoding="utf-8"))["screens"]["trackers"]
 TRACKERS = {tracker["name"]: tracker for tracker in json.loads((ROOT / "mocks/seeds/trackers.json").read_text(encoding="utf-8"))}
-OFF_BY_OPERATOR = "draupnirr.xyz"
+OFF_BY_OPERATOR = "v3x.club"
 OFF_BY_FAILURE = "lacale"
 REFUSING = "digitalcore.club"
 # How long a refusal must stay drawn to be more than a toast.
@@ -155,7 +155,7 @@ async def main():
         journal.check("tracker-active: the row ends on its switch, on",
                       answer is None and row is not None and row["switch"] is True and row["switchPart"] == "trackers/switch",
                       answer or repr(row))
-        await enter(page, "trackers-roster")
+        await enter(page, "tracker-off-by-operator")
         await tap(page, f'#view [data-tracker-switch="{OFF_BY_OPERATOR}"]')
         row = await page.evaluate(ROW, OFF_BY_OPERATOR)
         bar = await page.evaluate(SAVE_BAR)
@@ -220,14 +220,14 @@ async def main():
                       row is not None and words in (row["refusal"] or "") and words not in seen,
                       f"{row and row['refusal']!r} · toasts {seen!r}")
 
-        await enter(page, "trackers-roster")
+        await enter(page, "tracker-off-by-operator")
         await page.wait_for_timeout(ACTED)
         served = await page.evaluate(SERVED)
         badge = await page.evaluate(BADGE)
         failed = [one["name"] for one in served if one["by"] == "failure"]
         journal.check(f"the badge counts one per tracker a failure switched off ({', '.join(failed)}), none for the operator's",
                       # RE-AIMED OUT LOUD (L17): the cross-seed's failures join the badge beside them.
-                      len(failed) == 2 and badge == str(len(failed) + sum(one["crossSeedFailed"] for one in served)),
+                      len(failed) == 2 and any(one["by"] == "operator" for one in served) and badge == str(len(failed) + sum(one["crossSeedFailed"] for one in served)),
                       f"badge {badge!r} · served {served}")
 
         # ── off by the engine while the setting reads on ─────────────────────
@@ -257,7 +257,7 @@ async def main():
                       status == 409, f"status {status}")
 
         # ── c: the legend on « Trackers » ────────────────────────────────────
-        for state in ("trackers-roster", "trackers-legend"):
+        for state in ("trackers-roster", "trackers-legend", "tracker-off-by-operator"):
             answer = await enter(page, state)
             legend = await page.evaluate(LEGEND)
             journal.check(f"{state}: every chip tone a row draws has its entry, above the roster, none idle",

@@ -17,7 +17,7 @@
     "unreachableSince": null
   },
   {
-    "name": "tr4ker",
+    "name": "draupnirr.xyz",
     "figures": {
       "ratio": 0.55,
       "ratioInfinite": false,
@@ -62,28 +62,6 @@
     "alertThreshold": null,
     "enabled": true,
     "disabled": null,
-    "brokenObligations": [],
-    "reachable": true,
-    "unreachableSince": null
-  },
-  {
-    "name": "draupnirr.xyz",
-    "figures": {
-      "ratio": 1.05,
-      "ratioInfinite": false,
-      "downloadedBytes": 9663676416,
-      "uploadedBytes": 10146860236,
-      "observedAt": 1790860800
-    },
-    "trend": "stable",
-    "alertThreshold": null,
-    "enabled": false,
-    "disabled": {
-      "by": "operator",
-      "reason": null,
-      "message": null,
-      "since": null
-    },
     "brokenObligations": [],
     "reachable": true,
     "unreachableSince": null

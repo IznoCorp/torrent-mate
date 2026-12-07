@@ -32,7 +32,7 @@ function roster(pose: () => void = () => undefined): void {
 const OPEN_AFTER = 300;
 
 // THE ENTRIES THE STATES OPEN, each a seeded entry: President Curtis cross-seeding
-// on two trackers, Star Trek refused three ways, and President Curtis's copy on tr4ker.
+// on two trackers, Star Trek refused three ways, and President Curtis's copy on draupnirr.xyz.
 export const CROSS_SEEDING = "66e23ab395c438b7db4f7c855bd451d8bb1f0046";
 export const REFUSED = "8d51568b1a4f46e1fb7e7b535b52a5203312fc28";
 export const COPY = "7c1e0b2f95c438b7db4f7c855bd451d8bb1f0046";
@@ -51,7 +51,7 @@ export const UPLOADABLE = "e5c6f4e9bc5d619c15aa476ec0e278f2267bf0bb";
  */
 function completeUnsearched(): void {
   window.__mocks?.poseEntry(UNSEARCHED, { state: "seeding", progress: 1 });
-  for (const tracker of ["tr4ker", "v3x.club"]) window.__mocks?.poseCrossSeedPair(UNSEARCHED, tracker, { waitReason: null });
+  for (const tracker of ["draupnirr.xyz", "v3x.club"]) window.__mocks?.poseCrossSeedPair(UNSEARCHED, tracker, { waitReason: null });
 }
 
 /**
@@ -116,22 +116,22 @@ export function crossSeedStates(): NamedState[] {
     [
       "torrents-obligation-cross-seed",
       "Torrents — une obligation née d'un cross-seed, son origine et le chemin vers sa fiche (INVENTÉ)",
-      () => torrentPanel(`${COPY}:tr4ker`),
+      () => torrentPanel(`${COPY}:draupnirr.xyz`),
     ],
     [
       "tracker-cross-seed-switch-off",
-      "Tracker — l'interrupteur cross-seed de tr4ker est coupé, le cross-seed déjà actif continue (INVENTÉ)",
-      () => trackerPanel("tr4ker", () => window.__mocks?.poseCrossSeedSwitchOff("tr4ker")),
+      "Tracker — l'interrupteur cross-seed de draupnirr.xyz est coupé, le cross-seed déjà actif continue (INVENTÉ)",
+      () => trackerPanel("draupnirr.xyz", () => window.__mocks?.poseCrossSeedSwitchOff("draupnirr.xyz")),
     ],
     [
       "tracker-cross-seed-switch-confirm",
-      "Tracker — confirmer la coupure sur tr4ker, avec ou sans les cross-seeds en cours, l'obligation nommée (INVENTÉ)",
-      () => trackerPanel("tr4ker", () => undefined, () => openSwitchConfirm("tr4ker")),
+      "Tracker — confirmer la coupure sur draupnirr.xyz, avec ou sans les cross-seeds en cours, l'obligation nommée (INVENTÉ)",
+      () => trackerPanel("draupnirr.xyz", () => undefined, () => openSwitchConfirm("draupnirr.xyz")),
     ],
     [
       "torrents-cross-seed-cut-confirm",
-      "Torrents — couper le cross-seed de President Curtis sur tr4ker : sans ses fichiers, l'obligation nommée (INVENTÉ)",
-      () => torrentPanel(`${CROSS_SEEDING}:c411`, () => undefined, () => openCutConfirm(CROSS_SEEDING, "tr4ker")),
+      "Torrents — couper le cross-seed de President Curtis sur draupnirr.xyz : sans ses fichiers, l'obligation nommée (INVENTÉ)",
+      () => torrentPanel(`${CROSS_SEEDING}:c411`, () => undefined, () => openCutConfirm(CROSS_SEEDING, "draupnirr.xyz")),
     ],
     [
       "torrents-cross-seed-exclude",
@@ -149,7 +149,7 @@ export function crossSeedStates(): NamedState[] {
       () => torrentPanel(`${UNSEARCHED}:c411`, () => {
         completeUnsearched();
         window.__mocks?.poseCrossSeedQuotaSpent();
-        window.__mocks?.poseCrossSeedPair(UNSEARCHED, "tr4ker", { searching: true });
+        window.__mocks?.poseCrossSeedPair(UNSEARCHED, "draupnirr.xyz", { searching: true });
       }),
     ],
     // ── L23: « Créer et publier un torrent » (§ 19 point 5, round 11) ──
@@ -187,10 +187,10 @@ export function crossSeedStates(): NamedState[] {
     ],
     [
       "torrents-cross-seed-published",
-      "Torrents — un torrent publié par vous sur tr4ker, sa marque d'origine à part (INVENTÉ, POSÉ, round 11 OPEN 5)",
-      () => torrentPanel(`${COPY}:tr4ker`, () => {
+      "Torrents — un torrent publié par vous sur draupnirr.xyz, sa marque d'origine à part (INVENTÉ, POSÉ, round 11 OPEN 5)",
+      () => torrentPanel(`${COPY}:draupnirr.xyz`, () => {
         window.__mocks?.poseEntry(COPY, { provenance: "published" });
-        window.__mocks?.poseCrossSeedPair(CROSS_SEEDING, "tr4ker", { via: "upload" });
+        window.__mocks?.poseCrossSeedPair(CROSS_SEEDING, "draupnirr.xyz", { via: "upload" });
       }),
     ],
   ];

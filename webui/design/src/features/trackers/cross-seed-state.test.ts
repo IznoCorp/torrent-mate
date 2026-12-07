@@ -24,7 +24,7 @@ const REASONS = (pairSchema.reason.oneOf[0] as { enum: CrossSeedReason[] }).enum
  */
 function refused(reason: CrossSeedReason): CrossSeedPair {
   return {
-    tracker: "tr4ker", state: "error", reason, candidate: null, via: "search", trackerReason: null, waitReason: null,
+    tracker: "draupnirr.xyz", state: "error", reason, candidate: null, via: "search", trackerReason: null, waitReason: null,
     at: null, stoppedAt: null, stopCause: null, entryHash: null, excluded: false, searching: false, uploading: false,
   };
 }

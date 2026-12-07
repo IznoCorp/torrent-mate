@@ -62,8 +62,8 @@ POSED by `setObligationSatisfied`, a derivation shown as one in both states;
 the backend reads `seed_obligation.satisfied_at`.
 
 RE-AIMED OUT LOUD (L16-bis, the roster grows — successor R-L16bis-g/h in
-`trackers_switch.py`): the roster holds six trackers, one with nothing measured
-(its ratio said unknown, never counted in the mean) and three switched off, which
+`trackers_switch.py`): the roster holds five trackers, one with nothing measured
+(its ratio said unknown, never counted in the mean) and, on `tracker-off-by-operator`, three switched off, which
 say so under their name in place of their trend and volumes.
 
 RE-AIMED OUT LOUD (L16-bis, the selector — successor R-L16bis-b in
@@ -91,6 +91,8 @@ from playwright.async_api import async_playwright
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
 TRACKERS = json.loads((SOURCE / "mocks/seeds/trackers.json").read_text(encoding="utf-8"))
 DOWNLOADS = json.loads((SOURCE / "mocks/seeds/downloads.json").read_text(encoding="utf-8"))
+# The tracker `tracker-off-by-operator` poses off: the seed holds none the operator switched off.
+SWITCHED_OFF = "v3x.club"
 # RE-AIMED OUT LOUD (L17): the obligations the layer answers are the real ones AND
 # the invented ones a cross-seed created (`mocks/seeds/cross-seed.json`).
 OBLIGATIONS = (json.loads((SOURCE / "mocks/seeds/obligations.json").read_text(encoding="utf-8"))
@@ -301,8 +303,8 @@ async def main():
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
 
-        answer = await enter(page, "trackers-roster")
-        journal.check("the named state trackers-roster exists", answer is None, answer or "")
+        answer = await enter(page, "tracker-off-by-operator")
+        journal.check("the named state tracker-off-by-operator exists", answer is None, answer or "")
         drawn = await page.evaluate(ENTRIES)
         journal.check("one entry per tracker, in the answer's order",
                       [entry["name"] for entry in drawn] == [tracker["name"] for tracker in TRACKERS],
@@ -324,7 +326,7 @@ async def main():
                               own in ratio and (mean == own or mean not in ratio), repr(ratio))
             journal.check(f"{tracker['name']}: its ratio sits on its name's own line, inside its row",
                           entry.get("onLine") is True, repr(entry.get("onLine")))
-            if not tracker["enabled"]:
+            if not tracker["enabled"] or tracker["name"] == SWITCHED_OFF:
                 # AN OFF TRACKER SAYS IT IS OFF under its name, in place of its facts.
                 journal.check(f"{tracker['name']}: off, it says so under its name in place of its trend and volumes",
                               entry.get("trend") is None and entry.get("volumes") is None, repr(entry))

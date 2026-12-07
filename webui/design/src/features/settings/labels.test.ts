@@ -24,7 +24,7 @@ describe("a tracker's subject", () => {
   });
 
   it("names a dotless tracker as before, and records no domain as unnamed", () => {
-    expect(settingLabels.subject(trackerSetting("tracker.providers.tr4ker.cross_seed"))).toBe("Tr4ker");
+    expect(settingLabels.subject(trackerSetting("tracker.providers.c411.cross_seed"))).toBe("C411");
     expect(settingLabels.subject(trackerSetting("tracker.providers.c411.economy.min_ratio"))).toMatch(/^C411 · /);
     expect([...settingLabels.unnamedSubjects].filter((segment) => ["v3x", "club", "xyz"].includes(segment))).toEqual([]);
   });

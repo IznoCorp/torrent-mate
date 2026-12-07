@@ -83,18 +83,18 @@ describe("an entry on no configured tracker", () => {
 describe("one hash on two trackers", () => {
   // REVIEW 1042 R1 FINDING 13: an entry binds its own tracker's obligation, never its twin's.
   const onC411: Download = { ...seeded, tracker: "c411", crossSeed: null };
-  const onTr4ker: Download = { ...seeded, tracker: "tr4ker", crossSeed: null };
+  const onDraupnirr: Download = { ...seeded, tracker: "draupnirr.xyz", crossSeed: null };
 
   it("binds the obligation to the entry on its tracker alone", () => {
     expect(bindsEntry(owed, onC411)).toBe(true);
-    expect(bindsEntry(owed, onTr4ker)).toBe(false);
-    expect(owedBy(onTr4ker, [owed])).toBeUndefined();
+    expect(bindsEntry(owed, onDraupnirr)).toBe(false);
+    expect(owedBy(onDraupnirr, [owed])).toBeUndefined();
   });
 
   it("marks the breach on the entry on its tracker alone", () => {
     const broken = { ...owed, breachedAt: 1790900000 };
 
-    expect([...alertOf([], [onTr4ker], [broken]).breached]).toEqual([]);
-    expect([...alertOf([], [onC411, onTr4ker], [broken]).breached]).toEqual([`${owed.infoHash}:c411`]);
+    expect([...alertOf([], [onDraupnirr], [broken]).breached]).toEqual([]);
+    expect([...alertOf([], [onC411, onDraupnirr], [broken]).breached]).toEqual([`${owed.infoHash}:c411`]);
   });
 });

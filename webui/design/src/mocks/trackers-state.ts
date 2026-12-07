@@ -83,6 +83,7 @@ export type TrackerDials = {
   poseIdentifierRefused: (tracker: string) => void;
   poseSwitchedOffByEngine: (tracker: string) => void;
   poseRecovered: (tracker: string) => void;
+  poseSwitchedOff: (tracker: string) => void;
   poseOneTracker: (tracker: string) => void;
   setObligationBreached: (infoHash: string) => void;
   poseBrokenObligation: (infoHash: string) => void;
@@ -257,6 +258,11 @@ export const trackerDials: TrackerDials = {
     // ONE TRACKER LEFT IN THE CONFIGURATION, a seeded one: the roster at its smallest.
     const held = trackersState();
     held.trackers = held.trackers.filter((one) => one.name === tracker);
+  },
+  poseSwitchedOff: (tracker: string) => {
+    // A DERIVATION, SHOWN AS ONE: the operator's own switch-off, written where the
+    // switch writes it; no seeded tracker is off by his hand.
+    setEnabled(tracker, false);
   },
   poseRecovered: (tracker: string) => {
     // A DERIVATION, SHOWN AS ONE: the failure that switched the tracker off is

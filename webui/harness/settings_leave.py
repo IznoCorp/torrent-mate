@@ -63,8 +63,8 @@ SETTINGS_WORDS = {key: WORDS["screens"]["settings"].get(key, f"<{key}>") for key
 PAGE_NAMES = WORDS["navigation"]["pages"]
 # The setting every walk files: a threshold of Réglages' own « acquisition » rubric.
 EDITED = "thresholds:thresholds.min_free_space_staging_gb"
-# A tracker the operator switched off: a finger turns it back on, as a pending edit.
-OFF_BY_OPERATOR = "draupnirr.xyz"
+# A tracker of the seeded roster: a finger on its switch files a pending edit.
+SWITCHED = "v3x.club"
 
 WHERE = """() => ({
   page: window.state?.page ?? null,
@@ -253,7 +253,7 @@ async def hold_the_bar(browser, journal):
 
     context, page, errors = await open_at(browser, "trackers")
     await tap(page, '[data-trackers-tab="trackers"]')
-    switched = await tap(page, f'#view [data-tracker-switch="{OFF_BY_OPERATOR}"]')
+    switched = await tap(page, f'#view [data-tracker-switch="{SWITCHED}"]')
     trackers = await where(page)
     journal.check("R-C1-a 1: on Trackers, a finger on a tracker's switch raises the frame's bar",
                   switched and trackers["page"] == "trackers" and trackers["bar"] is not None
@@ -292,7 +292,7 @@ async def hold_nothing_under_the_bar(browser, journal):
 
     context, page, errors = await open_at(browser, "trackers")
     await tap(page, '[data-trackers-tab="trackers"]')
-    await tap(page, f'#view [data-tracker-switch="{OFF_BY_OPERATOR}"]')
+    await tap(page, f'#view [data-tracker-switch="{SWITCHED}"]')
     await tap(page, '[data-trackers-tab="torrents"]', PANEL_IN)
     torrents = await page.evaluate(LAST_CONTROL)
     journal.check("R-C1-a 8: Trackers › Torrents, at the bottom under the bar — the last control's centre "
@@ -473,7 +473,7 @@ async def hold_save(browser, journal):
 
     context, page, errors = await open_at(browser, "trackers")
     await tap(page, '[data-trackers-tab="trackers"]')
-    await tap(page, f'#view [data-tracker-switch="{OFF_BY_OPERATOR}"]')
+    await tap(page, f'#view [data-tracker-switch="{SWITCHED}"]')
     await tap(page, '[data-part="shell/tab-bar"] [data-page="acq"]')
     seen = await where(page)
     journal.check("R-C1-a 4: leaving Trackers by the bar asks, its third choice « Rester sur Trackers »",
