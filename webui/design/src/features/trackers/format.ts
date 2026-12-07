@@ -14,7 +14,7 @@ const STEP = 1024;
 const GIGABYTE = STEP ** 3;
 
 /**
- * An account volume, as the tracker's site writes it: « 708 Go », « 1,164 To ».
+ * An account volume, as the tracker's site writes it: « 512 Go », « 1,500 To ».
  *
  * @param bytes The volume in bytes.
  * @returns In « Go » with at most one decimal; from 1024 Go on, in « To » with three.

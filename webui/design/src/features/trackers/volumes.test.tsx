@@ -1,7 +1,7 @@
 // A tracker's account volumes, written as the tracker's own site writes them.
 //
-// Counted in thousands, the row and the panel read « 760,2 Go » and « 1 280,1 Go »
-// where C411 shows « 708 Go » and « 1,164 To »: the trackers count in 1024s.
+// Counted in thousands, the row and the panel read « 549,8 Go » and « 1 649,3 Go »
+// where a tracker's site shows « 512 Go » and « 1,500 To »: the trackers count in 1024s.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -16,9 +16,9 @@ const seeded = TRACKERS[0] as unknown as Tracker;
 const tracker: Tracker = {
   ...seeded,
   crossSeed: { enabled: false, acceptsUploads: false, engineEnabled: false, active: 0, failed: 0, lastInjectedAt: null },
-  figures: { ...seeded.figures!, downloadedBytes: 760_226_745_252, uploadedBytes: 1_280_105_250_185 },
+  figures: { ...seeded.figures!, downloadedBytes: 549_755_813_888, uploadedBytes: 1_649_267_441_664 },
 };
-const SAID = "Téléchargé 708 Go · Envoyé 1,164 To"; // french-ok: the rendered line
+const SAID = "Téléchargé 512 Go · Envoyé 1,500 To"; // french-ok: the rendered line
 
 vi.mock("./queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./queries")>()),
