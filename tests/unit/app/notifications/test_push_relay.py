@@ -412,7 +412,7 @@ _SYSTEM_EVENTS = [
     (
         DiskFullWarning(disk_path=Path("/Volumes/Disk 2"), free_bytes=0, threshold_bytes=0),
         "system.disk_full",
-        {"disk": "/Volumes/Disk 2"},
+        {"disk": "Disk 2"},
     ),
     (_breaker_opened(), "system.service_down", {"service": "tmdb"}),
 ]

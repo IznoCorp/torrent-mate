@@ -22,7 +22,8 @@ PM2 can surface it too). The alert and the push are best-effort and never affect
 the exit code.
 
 The push says one thing a run: the services that do not answer, named together, else
-what was found in the log (``contract/openapi.json`` ``PushCode``).
+what was found in the log (``contract/openapi.json`` ``PushCode``). A finding that
+persists is pushed once, again when it changes, and after a healthy pass.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ from typing import TYPE_CHECKING, Final
 import typer
 
 from personalscraper import cli_helpers
-from personalscraper.app.notifications.wiring import push_health_finding
+from personalscraper.app.notifications.wiring import attach_push_relay, push_health_finding, rearm_health_finding
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.disk_full import signal_full_disks
@@ -269,9 +270,16 @@ def health_check(
     if not no_alert:
         assert state.config is not None
         event_bus = EventBus()
-        signal_full_disks(state.config, event_bus)
+        push_relay = attach_push_relay(state.config, cli_helpers.get_settings(), event_bus)
+        try:
+            signal_full_disks(state.config, event_bus)
+        finally:
+            push_relay.close()
 
     if not anomalies:
+        if not no_alert:
+            assert state.config is not None
+            rearm_health_finding(state.config)
         log.info("health_check_ok")
         typer.echo(t("cli_core.health_check.ok"))
         return

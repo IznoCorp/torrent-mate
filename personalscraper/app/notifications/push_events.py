@@ -10,10 +10,11 @@
 - ``TrackerDisabled`` → ``tracker.disabled``;
 - ``StepErrored`` → ``system.run_failed``;
 - ``DiskFullWarning`` → ``system.disk_full``;
-- ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``.
+- ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``, and at
+  most once every six hours across the processes that share a :class:`~.push_memory.PushMemory`.
 
 The health check has no event: it hands what it found to :meth:`PushRelay.push_health_finding`, as
-``system.service_down`` or one of its variants.
+``system.service_down`` or one of its variants, pushed once until what is found changes or a healthy pass.
 
 A push goes to every account that holds the type's right (``trackers.view``, or ``system.view`` for the
 ``system.*`` types), may sign in and has not switched the type off, in the account's language. The sends run
@@ -36,8 +37,10 @@ from personalscraper.acquire.events import (
     TrackerDisabled,
 )
 from personalscraper.api.notify.fcm import PushMessage
+from personalscraper.app.notifications.push_memory import HEALTH_FINDING
 from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, NotificationType
 from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
+from personalscraper.core.sqlite import volume_name
 from personalscraper.i18n import t
 from personalscraper.indexer.events import DiskFullWarning
 from personalscraper.logger import get_logger
@@ -46,6 +49,7 @@ from personalscraper.pipeline_events import StepErrored
 if TYPE_CHECKING:
     from personalscraper.app.accounts.model import Account
     from personalscraper.app.accounts.rights import Right
+    from personalscraper.app.notifications.push_memory import PushMemory
     from personalscraper.app.store.store import AppStore
     from personalscraper.core.event_bus import EventBus, SubscriptionToken
     from personalscraper.push.dispatch import PushChannel
@@ -75,6 +79,12 @@ _TRACKERS_LINK: Final = "/trackers?list=trackers"
 
 #: Where a system push lands.
 _SYSTEM_LINK: Final = "/system"
+
+#: How long a service pushed as down is not pushed again, whatever the process.
+_REPEAT_AFTER_S: Final = 6 * 3600
+
+#: A health finding holds until it changes or a healthy pass: no clock ends it.
+_UNTIL_REARMED_S: Final = 100 * 365 * 24 * 3600
 
 #: The relay listening on each bus. A bus carries one, so an event emitted once is pushed once. Weak on both
 #: sides: a relay nobody closed goes with its bus.
@@ -172,6 +182,7 @@ class PushRelay:
         *,
         title_of: Callable[[str, str | None], str | None] = _no_title,
         defer: Callable[[Callable[[], None]], None] | None = None,
+        memory: PushMemory | None = None,
     ) -> None:
         """Build the relay; nothing is read until the first event.
 
@@ -183,11 +194,14 @@ class PushRelay:
                 carries, ``None`` when nothing names it; it never raises.
             defer: Runs the sends apart from the emitter; by default a single worker thread of the
                 relay's own. A test passes a direct call to read the pushes at once.
+            memory: What the environment's processes already pushed; ``None`` remembers within this
+                relay only.
         """
         self._accounts = accounts
         self._preferences = preferences
         self._channel = channel
         self._title_of = title_of
+        self._memory = memory
         self._executor: ThreadPoolExecutor | None = None
         self._defer = defer if defer is not None else self._submit
         self._bus: EventBus | None = None
@@ -304,21 +318,37 @@ class PushRelay:
         Args:
             event: The full disk.
         """
-        self._relay(_DISK_FULL, _DISK_FULL, lambda: {"disk": str(event.disk_path)}, _SYSTEM_LINK)
+        self._relay(_DISK_FULL, _DISK_FULL, lambda: {"disk": volume_name(event.disk_path)}, _SYSTEM_LINK)
 
     def on_breaker_opened(self, event: CircuitBreakerOpened) -> None:
         """Push ``system.service_down``, once for an outage.
 
-        A failed probe re-opens a breaker at every cooldown, which a long-lived process (the web, the
-        supervisor) would otherwise push again and again for the one outage.
+        A failed probe re-opens a breaker at every cooldown, and every other process that calls the service
+        trips its own breaker: neither pushes the one outage again.
 
         Args:
             event: The trip.
         """
-        if event.breaker in self._down:
+        breaker = event.breaker
+        if breaker in self._down:
             return
-        self._down.add(event.breaker)
-        self._relay(_SERVICE_DOWN, _SERVICE_DOWN, lambda: {"service": event.breaker}, _SYSTEM_LINK)
+        memory, key = self._memory, f"breaker:{breaker}"
+        if memory is not None and memory.recall(key) is not None:
+            return
+        self._down.add(breaker)
+
+        def settled(asked: bool) -> None:
+            """Remember the push, or let the next trip ask again.
+
+            Args:
+                asked: Whether the push was asked successfully.
+            """
+            if not asked:
+                self._down.discard(breaker)
+            elif memory is not None:
+                memory.remember(key, True, _REPEAT_AFTER_S)
+
+        self._relay(_SERVICE_DOWN, _SERVICE_DOWN, lambda: {"service": breaker}, _SYSTEM_LINK, settled=settled)
 
     def on_breaker_closed(self, event: CircuitBreakerClosed) -> None:
         """Let the breaker's next outage be pushed.
@@ -327,15 +357,33 @@ class PushRelay:
             event: The recovery.
         """
         self._down.discard(event.breaker)
+        if self._memory is not None:
+            self._memory.forget(f"breaker:{event.breaker}")
 
     def push_health_finding(self, code: str, params: Mapping[str, str | float]) -> None:
         """Push what the health check found, under ``system.service_down``'s right and switch.
+
+        A finding already pushed is not pushed again: what is found is the code and the services named,
+        never a count.
 
         Args:
             code: ``system.service_down`` or one of its variants (the contract's ``PushCode``).
             params: The code's parameters.
         """
-        self._relay(_SERVICE_DOWN, code, lambda: params, _SYSTEM_LINK)
+        memory, found = self._memory, [code, str(params.get("service", ""))]
+        if memory is not None and memory.recall(HEALTH_FINDING) == found:
+            return
+
+        def settled(asked: bool) -> None:
+            """Remember the finding once its push was asked.
+
+            Args:
+                asked: Whether the push was asked successfully.
+            """
+            if asked and memory is not None:
+                memory.remember(HEALTH_FINDING, found, _UNTIL_REARMED_S)
+
+        self._relay(_SERVICE_DOWN, code, lambda: params, _SYSTEM_LINK, settled=settled)
 
     def _relay_obligation(
         self, notification_type: str, code: str, info_hash: str, tracker: str, dispatched_path: str | None
@@ -367,6 +415,8 @@ class PushRelay:
         code: str,
         params_of: Callable[[], Mapping[str, str | float | None]],
         link: str,
+        *,
+        settled: Callable[[bool], None] | None = None,
     ) -> None:
         """Find who receives the type, then push each of them; never raises.
 
@@ -378,6 +428,8 @@ class PushRelay:
             params_of: The code's parameters, read only when somebody receives it. A ``None`` one is a
                 title nothing named: each recipient gets the neutral label in its language.
             link: The page the tap opens.
+            settled: Told, once the sends are done, whether the push was asked successfully: a device took
+                it, or nothing refused it. Not called when nobody receives the type.
         """
         try:
             right = NOTIFICATION_RIGHTS[NotificationType(notification_type)]
@@ -393,6 +445,7 @@ class PushRelay:
 
             def send_all() -> None:
                 """Push each account in turn, each failure logged on its own."""
+                answered, delivered, refused = False, 0, 0
                 for account_id, language in recipients:
                     try:
                         worded = {
@@ -400,7 +453,10 @@ class PushRelay:
                             for name, value in params.items()
                         }
                         message = PushMessage(code=code, params=worded, link=link, language=language.value)
-                        self._channel.notify_account(account_id, message)
+                        report = self._channel.notify_account(account_id, message)
+                        answered = True
+                        delivered += report.delivered
+                        refused += report.failed + report.deferred
                     except Exception as exc:  # one account's push must not cost the next its own
                         log.warning(
                             "push_relay.send_failed",
@@ -409,10 +465,14 @@ class PushRelay:
                             error=type(exc).__name__,
                             exc_info=True,
                         )
+                if settled is not None:
+                    settled(delivered > 0 or (answered and not refused))
 
             self._defer(send_all)
         except Exception as exc:  # the relay is a side signal: the emitter's work goes on
             log.warning("push_relay.failed", code=code, error=type(exc).__name__, exc_info=True)
+            if settled is not None:
+                settled(False)
 
     def _submit(self, send: Callable[[], None]) -> None:
         """Run a send on the relay's worker, started on first use.

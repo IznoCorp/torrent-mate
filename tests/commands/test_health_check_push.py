@@ -7,6 +7,7 @@ import os
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -201,3 +202,44 @@ def test_nothing_is_pushed_without_an_anomaly_or_under_no_alert(
     _run(test_config, tmp_path / "absent", *args, online=online)
 
     assert push.sent == []
+
+
+def test_a_full_disk_is_pushed_naming_its_volume(
+    test_config: Config, push: _Push, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disk under its floor reaches the devices under the name of its volume, never its path."""
+    volume = tmp_path / "Medias1"
+    (volume / "medias").mkdir(parents=True)
+    disk = test_config.disks[0].model_copy(update={"path": volume / "medias"})
+    config = test_config.model_copy(update={"disks": [disk]})
+    usage = SimpleNamespace(total=1000 * 1024**3, used=950 * 1024**3, free=50 * 1024**3)
+    monkeypatch.setattr("personalscraper.core.sqlite._fs_probe._is_mount_root", lambda path: path == str(volume))
+    monkeypatch.setattr("shutil.disk_usage", lambda path: usage)
+
+    assert _run(config, tmp_path / "absent") == 0
+
+    assert _said(push) == [("system.disk_full", {"disk": "Medias1"}, "/system")]
+
+
+def test_a_persisting_finding_is_pushed_again_only_when_it_changes_or_after_a_healthy_pass(
+    test_config: Config, push: _Push, tmp_path: Path
+) -> None:
+    """The same finding every hour is one push; another service or kind is a new one; a healthy pass re-arms."""
+    logs = tmp_path / "logs"
+    watch = ("system.service_down", {"service": "personalscraper-watch"}, "/system")
+
+    def pushed(**kwargs: object) -> list[tuple[str, dict[str, object], str]]:
+        push.sent.clear()
+        _run(test_config, kwargs.pop("logs", tmp_path / "absent"), **kwargs)  # type: ignore[arg-type]
+        return _said(push)
+
+    assert pushed(online=False) == [watch]
+    assert pushed(online=False) == []
+    assert pushed(online=False, lock_held=True) == [
+        ("system.service_down", {"service": "personalscraper-watch, pipeline"}, "/system")
+    ]
+    assert pushed(logs=_log_errors(logs, 3)) == [("system.service_down.log_errors", {"count": 3}, "/system")]
+    assert pushed(logs=_log_errors(logs, 7)) == []
+    assert pushed() == []
+    assert pushed(logs=logs) == [("system.service_down.log_errors", {"count": 7}, "/system")]
+    assert pushed(online=False) == [watch]
