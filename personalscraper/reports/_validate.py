@@ -8,8 +8,11 @@ attaches the wrong payload type fails loud rather than shipping silently.
 from __future__ import annotations
 
 import dataclasses
+from typing import TYPE_CHECKING
 
-from personalscraper.models import StepReport
+if TYPE_CHECKING:
+    # Type-only: ``models`` imports ``reports.reasons``, which runs this package.
+    from personalscraper.models import StepReport
 
 
 class StepReportContractError(Exception):

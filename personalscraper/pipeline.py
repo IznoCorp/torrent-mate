@@ -40,6 +40,7 @@ from personalscraper.pipeline_events import (
 from personalscraper.pipeline_protocol import StepContext
 from personalscraper.pipeline_steps import DEFAULT_STEPS, STEP_SPECS, apply_step_overrides
 from personalscraper.reports import STEP_REPORT_CONTRACT
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.pipeline_history import PipelineRunWriter
@@ -643,7 +644,12 @@ class Pipeline:
         """
         self._log.warning("step_skipped", step=name, reason=reason)
         self._app.event_bus.emit(StepStarted(step=name))
-        step_report = StepReport(name=name, skip_count=1, details=[f"Skipped: {reason}"])
+        step_report = StepReport(
+            name=name,
+            skip_count=1,
+            details=[f"Skipped: {reason}"],
+            reasons=[StepReason(StepReasonCode.SKIPPED)],
+        )
         step_report = self._with_details_payload(name, step_report)
         report.add_step(name, step_report)
         self._app.event_bus.emit(StepCompleted(step=name, report=step_report, elapsed_s=0.0))
@@ -663,6 +669,7 @@ class Pipeline:
                 error_count=step_report.error_count,
                 unmatched_count=len(step_report.unmatched_paths),
                 counts=dict(step_report.counts),
+                reason_codes=step_report.reasons,
             )
 
     def _run_step(
@@ -766,6 +773,8 @@ class Pipeline:
                     code=STEP_ERROR_CODE,
                 ),
             )
+            # The class only: the message can carry a URL with a key.
+            crash_reason = StepReason(StepReasonCode.CRASHED, {"errorClass": type(exc).__name__})
             # Run-history step record (pipe-control sub-phase 1.3b):
             # capture the step failure with elapsed wall-clock time.
             if self._history_writer is not None:
@@ -782,12 +791,14 @@ class Pipeline:
                     skip_count=0,
                     error_count=1,
                     unmatched_count=0,
+                    reason_codes=[crash_reason],
                 )
             error_msg = f"{type(exc).__name__}: {exc}"
             step_report = StepReport(
                 name=name,
                 error_count=1,
                 details=[f"Fatal: {error_msg}"],
+                reasons=[crash_reason],
             )
             step_report = self._with_details_payload(name, step_report)
             report.add_step(name, step_report)
@@ -822,6 +833,7 @@ class Pipeline:
                     unmatched_count=len(step_report.unmatched_paths),
                     counts=dict(step_report.counts),
                     reasons=reasons or None,
+                    reason_codes=step_report.reasons,
                 )
 
         ok = step_report.success_count

@@ -30,6 +30,7 @@ from personalscraper.models import StepReport
 from personalscraper.pipeline import Pipeline, _PipelineInterrupted
 from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.pipeline_protocol import StepContext
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -504,3 +505,94 @@ class TestHistoryWriterOutputTail:
             ).fetchone()[0]
             conn.close()
             assert tail == "captured tail line"
+
+
+class _ReportStep:
+    """PipelineStep stub returning the report it was given."""
+
+    def __init__(self, report: StepReport) -> None:
+        self.name = report.name
+        self._report = report
+
+    def __call__(self, ctx: StepContext) -> StepReport:
+        return self._report
+
+
+class TestHistoryWriterReasonCodes:
+    """Each step's entry stores ``reason_codes`` beside the ``reasons`` text."""
+
+    @staticmethod
+    def _entries(tmp: str, registry: dict) -> dict[str, dict]:
+        """Run *registry* into a fresh history and return its step entries by name."""
+        db_path = Path(tmp) / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+
+        _run_with_writer(pipeline, registry, PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        return {s["name"]: s for s in json.loads(row["steps_json"])}
+
+    def _ingest_entry(self, tmp: str, report: StepReport) -> dict:
+        """Return the stored entry of an ingest step that reported *report*."""
+        return self._entries(tmp, {**_step_registry(), "ingest": _ReportStep(report)})["ingest"]
+
+    def test_both_keys_are_stored_and_the_text_is_unchanged(self) -> None:
+        """The codes are an addition: ``reasons`` stays the warnings then the details."""
+        report = StepReport(
+            name="ingest",
+            warnings=["A: insufficient disk space"],
+            details=["B → copied"],
+            reasons=[
+                StepReason(StepReasonCode.INGEST_INSUFFICIENT_SPACE, {"name": "A"}),
+                StepReason(StepReasonCode.INGEST_COPIED, {"name": "B"}),
+            ],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self._ingest_entry(tmp, report)
+
+        assert entry["reasons"] == ["A: insufficient disk space", "B → copied"]
+        assert entry["reason_codes"] == [
+            {"code": "step.ingest.insufficient_space", "params": {"name": "A"}},
+            {"code": "step.ingest.copied", "params": {"name": "B"}},
+        ]
+
+    def test_a_step_with_no_reason_stores_none(self) -> None:
+        """No code, no key."""
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self._ingest_entry(tmp, StepReport(name="ingest", details=["B → copied"]))
+
+        assert "reason_codes" not in entry
+
+    def test_twenty_reasons_are_stored_whole(self) -> None:
+        """The cap itself fits: nothing is cut."""
+        reasons = [StepReason(StepReasonCode.INGEST_COPIED, {"name": str(i)}) for i in range(20)]
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self._ingest_entry(tmp, StepReport(name="ingest", reasons=reasons))
+
+        assert [r["params"]["name"] for r in entry["reason_codes"]] == [str(i) for i in range(20)]
+
+    def test_the_cut_is_said(self) -> None:
+        """25 reasons store 19 and ``step.more`` counting the six left out."""
+        reasons = [StepReason(StepReasonCode.INGEST_COPIED, {"name": str(i)}) for i in range(25)]
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self._ingest_entry(tmp, StepReport(name="ingest", reasons=reasons))
+
+        stored = entry["reason_codes"]
+        assert [r["params"]["name"] for r in stored[:-1]] == [str(i) for i in range(19)]
+        assert stored[-1] == {"code": "step.more", "params": {"count": 6}}
+
+    def test_a_crash_stores_its_class_and_not_its_message(self) -> None:
+        """A crashed step stores ``step.crashed {errorClass}``."""
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self._entries(tmp, _step_registry(raise_on="scrape"))["scrape"]
+
+        assert entry["reason_codes"] == [{"code": "step.crashed", "params": {"errorClass": "RuntimeError"}}]
+
+    def test_a_skipped_step_stores_its_reason(self) -> None:
+        """The dispatch with nothing verified says it was not run."""
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self._entries(tmp, _step_registry())["dispatch"]
+
+        assert entry["reason_codes"] == [{"code": "step.skipped", "params": {}}]

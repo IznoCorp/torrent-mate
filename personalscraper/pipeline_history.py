@@ -42,6 +42,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 from personalscraper.core.sqlite import refuse_newer_schema
@@ -50,10 +51,11 @@ from personalscraper.indexer.db import IndexerLockError, ensure_library_schema
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 log = get_logger("pipeline_history")
 
-#: Max per-step reason strings persisted into ``steps_json`` (§8). A run with
+#: Max per-step reason strings, and reason codes, persisted into ``steps_json`` (§8). A run with
 #: thousands of per-item warnings would otherwise bloat the row; the raw log
 #: tail (``output_tail``) keeps the exhaustive detail.
 _MAX_PERSISTED_REASONS = 20
@@ -61,6 +63,22 @@ _MAX_PERSISTED_REASONS = 20
 
 #: Library DB paths this process failed to ensure: reported once, then every write skips silently.
 _UNENSURABLE: set[Path] = set()
+
+
+def _capped_reason_codes(reasons: list[StepReason]) -> list[dict[str, object]]:
+    """Shape the reason codes of a step for ``steps_json``, saying what the cap cut.
+
+    Args:
+        reasons: The step's reasons, in the order it gave them.
+
+    Returns:
+        One ``{code, params}`` object per reason, :data:`_MAX_PERSISTED_REASONS` at most; past it,
+        the last one is ``step.more`` counting the reasons left out.
+    """
+    if len(reasons) > _MAX_PERSISTED_REASONS:
+        kept = _MAX_PERSISTED_REASONS - 1
+        reasons = [*reasons[:kept], StepReason(StepReasonCode.MORE, {"count": len(reasons) - kept})]
+    return [asdict(reason) for reason in reasons]
 
 
 class _DbMissing(Exception):
@@ -239,6 +257,7 @@ class PipelineRunWriter:
         unmatched_count: int | None = None,
         counts: dict[str, int] | None = None,
         reasons: list[str] | None = None,
+        reason_codes: list[StepReason] | None = None,
     ) -> None:
         """Append a step timing record to the row's ``steps_json`` array.
 
@@ -279,6 +298,9 @@ class PipelineRunWriter:
                 operator sees the "why" after the live WS stream is gone (§8);
                 without this the reasons died with the process and history
                 showed bare counts. ``None``/empty omits the key.
+            reason_codes: The step's :class:`~personalscraper.reports.reasons.StepReason`
+                list, stored beside ``reasons`` under its own key and capped the
+                same, the cut said by ``step.more``. ``None``/empty omits the key.
         """
         entry: dict[str, object] = {
             "name": step_name,
@@ -303,6 +325,8 @@ class PipelineRunWriter:
             # bloat steps_json; the operator needs the representative reasons,
             # not every line (the raw log tail keeps the full detail).
             entry["reasons"] = list(reasons[:_MAX_PERSISTED_REASONS])
+        if reason_codes:
+            entry["reason_codes"] = _capped_reason_codes(reason_codes)
         try:
             conn = self._connect()
             row = conn.execute(
