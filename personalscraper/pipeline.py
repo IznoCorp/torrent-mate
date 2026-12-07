@@ -474,6 +474,11 @@ class Pipeline:
             run_outcome = "error"
             self._record_error(exc)
             raise
+        except BaseException:
+            # Ctrl-C in a dry run, which installs no SIGINT handler, or an exit raised
+            # by a step: the run was cut short and is not a success.
+            run_outcome = "killed"
+            raise
         finally:
             if report.finished_at is None:
                 report.finished_at = datetime.now()
@@ -587,7 +592,22 @@ class Pipeline:
         Returns:
             True when the run is about to be aborted on this report.
         """
-        return name == "trailers" and step_report.status == "error" and not self.continue_on_trailer_error
+        return self._reports_failure(name, step_report) and not self.continue_on_trailer_error
+
+    def _reports_failure(self, name: str, step_report: StepReport) -> bool:
+        """Tell whether a step that returned its report failed all the same.
+
+        Only the trailers step does: it swallows its own crash and reports
+        ``status == "error"``, whether or not the run then carries on.
+
+        Args:
+            name: Step name.
+            step_report: The report the step returned.
+
+        Returns:
+            True when the step's history record is ``error``.
+        """
+        return name == "trailers" and step_report.status == "error"
 
     def _record_error(self, exc: Exception) -> None:
         """Keep the run's first crash for the history row.
@@ -866,7 +886,7 @@ class Pipeline:
                     name,
                     step_started_at,
                     step_started_at + elapsed,
-                    "error" if self._aborts_the_run(name, step_report) else "success",
+                    "error" if self._reports_failure(name, step_report) else "success",
                     success_count=step_report.success_count,
                     skip_count=step_report.skip_count,
                     error_count=step_report.error_count,

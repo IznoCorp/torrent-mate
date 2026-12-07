@@ -157,6 +157,7 @@ def _run_with_writer(
     *,
     dry_run: bool = False,
     trigger_reason: str = "test",
+    continue_on_trailer_error: bool = False,
 ) -> None:
     """Run the pipeline with stub steps, injecting the history writer."""
     with (
@@ -169,6 +170,7 @@ def _run_with_writer(
             dry_run=dry_run,
             trigger_reason=trigger_reason,
             history_writer=history_writer,
+            continue_on_trailer_error=continue_on_trailer_error,
         )
 
 
@@ -587,6 +589,43 @@ class TestHistoryWriterCrashedRun:
         steps = json.loads(row["steps_json"])
         assert steps[-1]["name"] == "trailers"
         assert steps[-1]["status"] == "error"
+
+    def test_a_carried_on_trailers_error_marks_its_step(self, tmp_path: Path) -> None:
+        """Opting out of the abort lets dispatch run; the trailers step is still ``'error'``."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+        registry = _step_registry()
+        registry["trailers"] = lambda ctx: StepReport(name="trailers", status="error", error_count=1)  # type: ignore[assignment]
+
+        _run_with_writer(pipeline, registry, PipelineRunWriter(db_path), continue_on_trailer_error=True)
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        steps = {s["name"]: s["status"] for s in json.loads(row["steps_json"])}
+        assert len(steps) == 9
+        assert steps["trailers"] == "error"
+        assert steps["dispatch"] != "error"
+
+    @pytest.mark.parametrize("escaping", [KeyboardInterrupt, SystemExit])
+    def test_an_interrupted_run_is_killed(self, tmp_path: Path, escaping: type[BaseException]) -> None:
+        """A ``BaseException`` escaping the run (Ctrl-C in a dry run) is not a success."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+        registry = _step_registry()
+
+        def _interrupted(ctx: StepContext) -> StepReport:
+            raise escaping
+
+        registry["scrape"] = _interrupted  # type: ignore[assignment]
+
+        with pytest.raises(escaping):
+            _run_with_writer(pipeline, registry, PipelineRunWriter(db_path), dry_run=True)
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["outcome"] == "killed"
 
     def test_items_in_error_without_a_crash_stay_success(self, tmp_path: Path) -> None:
         """A step that ran to its end with items in error changes nothing."""
