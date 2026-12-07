@@ -126,6 +126,7 @@ RESTART_IMPACT: dict[str, bool] = {
     "process_clean": False,
     "providers": False,
     "ranking": False,
+    "schedules": False,
     "scraper": False,
     "sort": False,
     "staging_dirs": False,

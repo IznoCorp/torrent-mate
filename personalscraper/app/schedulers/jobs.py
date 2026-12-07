@@ -74,7 +74,8 @@ _SPECS: Final = (
     JobSpec(JobId.SEED_SWEEP, "45 * * * *", "50 * * * *", quiet=True),
     # The command is refused outside staging (commands/seed.py).
     JobSpec(JobId.SEED_PURGE, "0 2 * * *", "0 2 * * *", enabled_in=frozenset({Environment.STAGING})),
-    JobSpec(JobId.CATALOGUE_REFRESH, "0 6 * * 0", "30 6 * * 0"),
+    # Daily: a run reads a bounded number of the shows due only, so a weekly one takes weeks to fill.
+    JobSpec(JobId.CATALOGUE_REFRESH, "0 6 * * *", "30 6 * * *"),
 )
 
 #: Every scheduled job, by id.

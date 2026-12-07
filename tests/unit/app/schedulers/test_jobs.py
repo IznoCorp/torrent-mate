@@ -66,7 +66,7 @@ def test_each_default_is_the_cron_pm2_runs() -> None:
         (JobId.INDEX_ENRICH, "30 4 * * 0", "0 5 * * 0"),
         (JobId.BACKFILL_IDS, "0 5 * * 0", "30 5 * * 0"),
         (JobId.SUGGESTIONS_REFRESH, "30 5 * * 0", "0 6 * * 0"),
-        (JobId.CATALOGUE_REFRESH, "0 6 * * 0", "30 6 * * 0"),
+        (JobId.CATALOGUE_REFRESH, "0 6 * * *", "30 6 * * *"),
     ],
 )
 def test_the_four_jobs_new_to_preprod_run_half_an_hour_after_prod(job: JobId, prod: str, preprod: str) -> None:
