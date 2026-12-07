@@ -135,7 +135,7 @@ def _print(groups: Sequence[GroupReport], *, apply: bool, count: int) -> None:
     ``typer.echo``, not the Rich console: a folder such as ``Title [UNCUT]`` is not markup.
     """
     for group in groups:
-        typer.echo(f"{group.title} ({group.provider} {group.provider_id})")
+        typer.echo(" ".join((group.title, group.provider, group.provider_id)))  # data only, no words
         for copy in group.copies:
             label = t_code("cli_library.keep_best_copy.verdict", copy.verdict)
             score = "?" if copy.score is None else copy.score
