@@ -27,7 +27,7 @@ from personalscraper.models import PipelineReport
 
 @runtime_checkable
 class Notifier(Protocol):
-    """Protocol for notification providers (Telegram, Slack, …).
+    """Protocol for notification providers that send a text message.
 
     Required members:
         provider_name: Class-level provider identifier (matches every

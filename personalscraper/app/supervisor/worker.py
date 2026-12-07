@@ -10,7 +10,7 @@ Under the lock it runs today's body, unchanged: a pipeline run (:func:`execute_r
 ``--no-console`` semantics) or the rescrape of one item (:func:`rescrape_item`). An acquisition request
 takes no lock (its lane is beside the pipeline's): it runs its pass in-process through the engine's
 services (:func:`run_acquisition_job`), never as a CLI step, with what the commands ran around it (the
-reconcile and reswitch, the Telegram and Redis subscribers). A tunnel request takes no
+reconcile and reswitch, the Redis subscriber). A tunnel request takes no
 ``pipeline.lock`` either (N tunnels run at once): it runs the rung runner
 (:func:`~personalscraper.app.tunnels.steps.run_tunnel`), which takes the tunnel's own lock — a lock
 it cannot take exits :data:`LOST_LOCK_EXIT` too, and a block exits 0; a pause at a rung boundary
@@ -379,7 +379,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
     search never does, as their commands never did. The search service is built as the ``search`` command builds it
     (no client), the grab's from the boundary's grab core. Around the passes runs what the commands ran
     (:mod:`personalscraper.commands.acquisition_surroundings`): the Redis publisher for the whole job, the
-    ownership reconcile before a search, and for a grab the Telegram subscriber, the reconcile and the reswitch.
+    ownership reconcile before a search, and for a grab the reconcile and the reswitch.
 
     Args:
         config: Loaded configuration.
@@ -459,20 +459,6 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
             surroundings.reswitch_before_run(acquire, context.event_bus, console, scope=scope)
             return reconciled
 
-        @contextmanager
-        def _grab_listeners() -> Iterator[None]:
-            """Let Telegram hear the grab, when it is configured.
-
-            Yields:
-                Once, the subscriber listening.
-            """
-            subscriber = surroundings.build_acq_telegram_subscriber(config, settings, context.event_bus)
-            if subscriber is None:
-                yield
-                return
-            with closing(subscriber):
-                yield
-
         redis_publisher = build_redis_publisher(context.event_bus, config.web, origin="worker")
         try:
             yield AcquisitionEngine(
@@ -481,7 +467,6 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 grab=core.service if core is not None else None,
                 before_search=_before_search,
                 before_grab=_before_grab,
-                grab_listeners=_grab_listeners,
             )
         finally:
             if redis_publisher is not None:

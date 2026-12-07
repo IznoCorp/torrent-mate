@@ -168,8 +168,7 @@ class SeasonFellBackToEpisodes(Event):
 
     Emitted when a season wanted reaches its cutoff — the season row
     transitions to ``fallback_episodes`` and the missing episodes are
-    re-enqueued individually. Telegram notification fires per existing
-    cutoff path.
+    re-enqueued individually.
 
     Attributes:
         season_wanted_id: Rowid of the season ``wanted`` row.
@@ -294,8 +293,8 @@ class SeedObligationSatisfied(Event):
 
     Emitted by the obligation sweep (``acquire.obligations``) after it writes
     ``satisfied_at`` — the client reports the seed-time floor or the ratio
-    reached. Not relayed to Telegram (operator ruling O6: FCM and in-app
-    messages on the torrent instead).
+    reached. Told by FCM and in-app messages on the torrent (operator ruling
+    O6).
 
     Attributes:
         info_hash: Torrent info-hash (hex string).
@@ -315,8 +314,8 @@ class SeedObligationReleased(Event):
 
     Emitted by the obligation sweep (``acquire.obligations``) after it writes
     ``released_at`` — the torrent stayed absent for the confirmation delay, so
-    nothing seeds any more (« released », never « breached »). Not relayed to
-    Telegram (operator ruling O6).
+    nothing seeds any more (« released », never « breached »). Told by FCM and
+    in-app messages (operator ruling O6).
 
     Attributes:
         info_hash: Torrent info-hash (hex string).
@@ -373,7 +372,7 @@ class RatioAlertRaised(Event):
     """A tracker's ratio crossed under its alert threshold (K5 DESIGN § 2.7, O-4 A).
 
     Emitted once per crossing by ``app/trackers/alert.py``; it is re-armed once the ratio is back at
-    the threshold plus 0.05. Pushed to the accounts that see the trackers; not relayed to Telegram.
+    the threshold plus 0.05. Pushed to the accounts that see the trackers.
 
     Attributes:
         tracker: The tracker's configured name.

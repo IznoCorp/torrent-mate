@@ -2,7 +2,7 @@
 
 Self-subscribes on construction to :class:`ItemDispatched` and asks Plex to scan
 the ONE folder the dispatcher just wrote. Modelled on
-:class:`~personalscraper.subscribers.telegram.TelegramSubscriber`: constructor
+:class:`~personalscraper.subscribers.redis_stream.RedisEventPublisher`: constructor
 injection of a ready client, self-subscription, ``close()`` unsubscribing.
 
 **Fail-soft is absolute.** Plex down, token refused, path in no section, a bug in
@@ -10,7 +10,7 @@ the client — every one of them is a warning and nothing else. The transfer
 already happened; reporting it as a failure because its notifier could not reach
 a media server would be a lie about what the pipeline did.
 
-Work is scheduled off-thread, like the Telegram subscriber, so a slow Plex can
+Work is scheduled off-thread, so a slow Plex can
 never back up the bus (the performance contract: subscribers return fast or hand
 the work to a thread).
 """
@@ -110,7 +110,7 @@ def build_plex_subscriber(bus: EventBus, settings: Settings) -> PlexSubscriber |
     in Plex, which is the exact bug this feature closes (Margin Call).
 
     The gate is the token alone, deliberately NOT ``--headless``: the other
-    subscribers produce OPERATOR OUTPUT (console, Telegram) that a cron run
+    subscribers produce OPERATOR OUTPUT (the console) that a cron run
     legitimately silences, whereas this one makes the dispatched media visible
     in Plex — a headless run needs it exactly as much.
 

@@ -94,7 +94,7 @@ def build_app_context(
     ``provider_retry=ONE_ATTEMPT``), which hands the context's bus and registry
     over to v1's services. The :class:`EventBus` is built here, the process's
     only one; subscriber wiring (``RichConsoleSubscriber``,
-    ``TelegramSubscriber``, …) is the caller's responsibility.
+    ``PlexSubscriber``, …) is the caller's responsibility.
 
     The :class:`ProviderRegistry` is instantiated here from ``settings`` +
     ``config.providers`` so the whole process shares ONE registry (DESIGN

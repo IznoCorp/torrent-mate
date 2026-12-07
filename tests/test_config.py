@@ -5,7 +5,7 @@ from personalscraper.config import Settings
 
 def test_settings_defaults(monkeypatch):
     """Settings loads secret/credential defaults when no .env file is present."""
-    for key in ("TMDB_API_KEY", "TVDB_API_KEY", "YOUTUBE_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
+    for key in ("TMDB_API_KEY", "TVDB_API_KEY", "YOUTUBE_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     settings = Settings(_env_file=None)
     assert settings.qbit_host == "localhost"
@@ -67,15 +67,15 @@ def test_repr_masks_secret_fields(monkeypatch):
     """
     monkeypatch.setenv("QBIT_PASSWORD", "supersecret")
     monkeypatch.setenv("TMDB_API_KEY", "tmdb-key")
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "bot12345:abc")
+    monkeypatch.setenv("WEB_JWT_SECRET", "jwt12345:abc")
     s = Settings(_env_file=None)  # type: ignore[call-arg]
 
     r = repr(s)
     assert "qbit_password=<masked>" in r
     assert "tmdb_api_key=<masked>" in r
-    assert "telegram_bot_token=<masked>" in r
+    assert "web_jwt_secret=<masked>" in r
     assert "supersecret" not in r
     assert "tmdb-key" not in r
-    assert "bot12345" not in r
+    assert "jwt12345" not in r
     # Non-secret fields visible
     assert "qbit_host='localhost'" in r or "qbit_host=localhost" in r

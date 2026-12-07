@@ -1,4 +1,4 @@
-"""``health-check`` pushes what it found to the ``system.view`` accounts: one push a run, as its Telegram alert."""
+"""``health-check`` pushes what it found to the ``system.view`` accounts: one push a run."""
 
 from __future__ import annotations
 
@@ -112,7 +112,7 @@ def _run(
     lock_held: bool = False,
     pm2: Callable[..., MagicMock] | None = None,
 ) -> int:
-    """Run ``health-check`` over faked PM2, log directory and lock, its Telegram alert stubbed.
+    """Run ``health-check`` over faked PM2, log directory and lock.
 
     Args:
         test_config: The synthetic configuration.
@@ -138,7 +138,6 @@ def _run(
         patch("personalscraper.cli.configure_logging"),
         patch("subprocess.run", pm2 or _pm2(online=online)),
         patch.object(hc, "LOGS_DIR", logs),
-        patch.object(hc, "_send_alert"),
         patch("personalscraper.lock.is_lock_held", return_value=lock_held),
     ):
         return make_cli_runner().invoke(cli_app, ["health-check", *args]).exit_code
@@ -209,7 +208,7 @@ def test_a_log_that_cannot_be_read_is_pushed(test_config: Config, push: _Push, t
 def test_nothing_is_pushed_without_an_anomaly_or_under_no_alert(
     test_config: Config, push: _Push, tmp_path: Path, args: tuple[str, ...], online: bool
 ) -> None:
-    """``--no-alert`` silences the push as it does Telegram, and a healthy run says nothing."""
+    """``--no-alert`` silences the push, and a healthy run says nothing."""
     _run(test_config, tmp_path / "absent", *args, online=online)
 
     assert push.sent == []

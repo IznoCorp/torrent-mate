@@ -131,7 +131,7 @@ class TestLibraryIndexCommandBusPassThrough:
     call site (open_db x2, scan x1). Effect: ``DiskFullWarning``,
     ``LibraryScanCompleted``, and every disk-breaker ``CircuitBreaker*`` event
     emitted during a ``personalscraper library-index`` run landed on a bus
-    with no subscribers, silently breaking the launchd→Telegram contract.
+    with no subscribers, silently breaking the launchd→alert contract.
     """
 
     def test_library_index_command_forwards_bus_to_scan_and_open_db(self, tmp_path) -> None:

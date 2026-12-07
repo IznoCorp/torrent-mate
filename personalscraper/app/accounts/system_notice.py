@@ -9,8 +9,8 @@ script, a store newer than the code, a corrupt store, a bad path) the supervisor
 leaves it stopped, so the log event is read by nobody. The notice is written in ``app.db``, which
 the refusal does not touch, and so reaches the Admins without the library it failed to open.
 
-The Admins are also pushed (the operator's ruling O6: the signal is FCM and the application, never
-Telegram): the push type ``system.supervisor_down`` is gated by ``system.view`` like the other
+The Admins are also pushed (the operator's ruling O6: the signal is FCM and the application): the
+push type ``system.supervisor_down`` is gated by ``system.view`` like the other
 ``system.*`` types, which the Admin role holds, and each account's switch for it is honoured. The
 push comes after every notice is written and is waited for no longer than a short deadline: the
 process is about to exit, so there is no later for a deferred send, and an unreachable FCM must
