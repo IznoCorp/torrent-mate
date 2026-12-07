@@ -351,9 +351,15 @@ export const avatarImage = cva(
 /**
  * An entry that is COMING says so instead of being absent: a menu that grows an
  * item later teaches its shape twice.
+ *
+ * `beside` — it follows its label, for a button stacked with centred ones: the far end otherwise.
  */
 export const comingSoon = cva(
-  "soon ml-auto text-1 font-bold tracking-[0.03em] py-1 px-3 rounded-full bg-muted text-muted-foreground",
+  "soon text-1 font-bold tracking-[0.03em] py-1 px-3 rounded-full bg-muted text-muted-foreground",
+  {
+    variants: { beside: { true: "", false: "ml-auto" } },
+    defaultVariants: { beside: false },
+  },
 );
 
 /** The sheet's actions. `secondary` separates what is not the main path. */

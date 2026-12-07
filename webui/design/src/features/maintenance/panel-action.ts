@@ -138,6 +138,8 @@ function maintenancePanel(
                 desactive: true,
                 infobulle: translate("panels.maintenance.runForRealHint"),
                 mention: translate("panels.maintenance.runForRealMention"),
+                // « Lancer à blanc » above is centred: so is this label.
+                mentionBeside: true,
               }
             : null,
         ],
