@@ -342,8 +342,9 @@ export const drawerGroup = cva(
  *  and its bottom one, so the control does not rest on the footer's border (B-711). */
 export const drawerAppearance = cva("px-4 pb-6");
 
-/** The appearance selector, under its heading and aligned with it. */
-export const drawerAppearanceSwitch = cva("mx-6");
+/** The appearance selector, under its heading and aligned with it. As wide as its
+ *  choices: stretched to the menu, its track ran on past the last one. */
+export const drawerAppearanceSwitch = cva("mx-6 w-fit");
 
 export const drawerGroupTitle = cva(
   "sect pt-5 px-6 pb-2 text-1 font-medium uppercase tracking-[0.08em] "

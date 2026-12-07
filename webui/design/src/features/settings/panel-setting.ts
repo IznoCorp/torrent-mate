@@ -19,7 +19,7 @@ import { configurationStatusQuery, settingsQuery, writeConfigurationFile } from 
 import type { Setting, SettingsTopic } from "./types";
 import { dialog, panel, toast, redraw, icons } from "../../lib/shell-doors";
 import { settingLabels } from "./labels";
-import { settingInWords } from "./format";
+import { settingInWords } from "../../lib/setting-words";
 import { changeSetting } from "./pending-edits";
 import { SETTINGS_STATE, changedFiles, fileName, typedValue } from "./state";
 import { editsWritten } from "../../lib/pending-edits-door";
@@ -82,6 +82,7 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
   const readOnly = !heldRights().holds("configuration.write");
   const shown = valueShown(setting, pending);
   const changed = pending.has(identifier);
+  const words = (value: unknown): string => settingInWords(setting.type, value, setting.precision);
   return {
     address: "setting:" + identifier,
     title: settingLabels.label(setting),
@@ -109,14 +110,14 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
             c: translate(changed
               ? "panels.setting.pendingValue"
               : "panels.setting.storedValue"),
-            // A switch flipped and not yet written is a boolean: said in the
-            // switch's word, as the saved value is, never « true ».
-            v: typeof shown === "boolean" ? settingInWords(setting.type, shown) : String(shown),
+            // What is not yet written is said as the saved value is: a flipped
+            // switch in the switch's word, never « true ».
+            v: words(shown),
           },
           ...(changed
             ? [{
                 c: translate("panels.setting.storedValue"),
-                v: String(setting.displayedValue),
+                v: words(setting.raw),
                 terne: true,
               }]
             : []),

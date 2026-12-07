@@ -54,7 +54,8 @@ import asyncio
 import json
 import pathlib
 
-from common import SETTLED, Journal, browser_channel, chrome_launch_args, open_page, ready
+from common import READY_CEILING_MS, SETTLED, Journal, browser_channel, chrome_launch_args, open_page, ready
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from playwright.async_api import async_playwright
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -97,6 +98,30 @@ def number(value):
     return value if isinstance(value, str) else f"{value:g}".replace(".", ",")
 
 
+async def until(page, condition, argument=None):
+    """Waits for what a reading is about, bounded: past the bound it is read and judged as it is.
+
+    Args:
+        page: The Playwright page.
+        condition: The in-page function that answers true once it is there.
+        argument: What the function takes, if anything.
+    """
+    try:
+        await page.wait_for_function(condition, arg=argument, timeout=READY_CEILING_MS)
+    except PlaywrightTimeoutError:
+        pass
+
+
+async def arrived(page):
+    """Waits the floor a named state is given, then for the page to say it has arrived.
+
+    Args:
+        page: The Playwright page.
+    """
+    await page.wait_for_timeout(SETTLED)
+    await ready(page)
+
+
 async def main():
     journal = Journal("R266 — the ranking editor lists what ranking.json5 holds")
     async with async_playwright() as playwright:
@@ -129,12 +154,12 @@ async def main():
         # ── the two ways in, by a finger (B-298) ─────────────────────────
         async def lands(start, locator, label):
             await page.evaluate(f"()=>window.__go('{start}')")
-            await page.wait_for_timeout(SETTLED)
+            await arrived(page)
             before = await page.evaluate("()=>history.length")
             target = page.locator(locator, has_text=label)
             if await target.count():
                 await target.first.tap()
-                await page.wait_for_timeout(SETTLED)
+                await arrived(page)
             return await page.evaluate("""()=>({path: location.pathname, length: history.length,
                 rows: document.querySelectorAll('[data-part="ranking/criterion"]').length,
                 toast: document.querySelector('#toast[data-shown]')?.textContent.trim() || null})"""), before
@@ -146,7 +171,7 @@ async def main():
         weights = page.locator('[data-part="card/foot"]', has_text=WEIGHTS)
         if await weights.count():
             await weights.first.tap()
-            await page.wait_for_timeout(SETTLED)
+            await arrived(page)
         where = await page.evaluate("""()=>({path: location.pathname, length: history.length,
             rows: document.querySelectorAll('[data-part="ranking/criterion"]').length})""")
         journal.check(f"and there « {WEIGHTS} » lands on the editor, as an arrival",
@@ -162,6 +187,8 @@ async def main():
             answer = await page.evaluate(
                 f"()=>{{try{{window.__go('{state}');return null}}catch(error){{return String(error)}}}}")
             await page.wait_for_timeout(SETTLED)
+            shown = "[data-skeleton]" if wanted == "loading" else '[data-part="surface-error"]'
+            await until(page, "(part)=>!!document.querySelector(part)", f'[data-part="screen"] {shown}')
             seen = await page.evaluate("""()=>({rows: document.querySelectorAll('[data-part="ranking/criterion"]').length,
                 skeleton: document.querySelector('[data-part="screen"] [data-skeleton]') !== null,
                 error: document.querySelector('[data-part="screen"] [data-part="surface-error"]') !== null})""")
@@ -173,7 +200,7 @@ async def main():
         async def enter(state):
             answer = await page.evaluate(
                 f"()=>{{try{{window.__go('{state}');return null}}catch(error){{return String(error)}}}}")
-            await page.wait_for_timeout(SETTLED)
+            await arrived(page)
             return answer
 
         target = criteria[0]
@@ -188,7 +215,7 @@ async def main():
             await page.keyboard.type(str(typed))
         if walked["save"]:
             await page.locator('[data-part="ranking/save"]').first.tap()
-            await page.wait_for_timeout(SETTLED)
+            await until(page, "()=>!!document.querySelector('#toast[data-shown]')?.textContent.includes('ranking.json5')")
         written = await page.evaluate(
             """(n)=>window.__mocks.answered().slice(n).filter((one) => one.operationId === 'updateConfigurationFile')
                  .map((one) => one.path)""", calls)
@@ -197,7 +224,7 @@ async def main():
                       len(written) == 1 and written[0].endswith("/ranking.json5") and toast is not None
                       and "ranking.json5" in toast, f"walked {walked}: {written} · toast {toast!r}")
         await page.evaluate(REREAD)
-        await page.wait_for_timeout(SETTLED)
+        await arrived(page)
         readAgain = {row["field"]: row["weight"] for row in await page.evaluate(ROWS)}
         wanted = {criterion["field"]: number(criterion["weight"]) for criterion in criteria}
         wanted[target["field"]] = number(typed)
@@ -212,6 +239,8 @@ async def main():
                       stale.get("conflict") is True and kept == typed, f"answered {stale} · read {kept!r}")
 
         answer = await enter("ranking-editor-saving")
+        await until(page, """(words)=>document.querySelector('[data-part="ranking/save"]')?.textContent.trim() === words""",
+                    SAVING)
         seen = await page.evaluate(f"""()=>({{field: document.querySelector('{weight}')?.value ?? null,
             save: document.querySelector('[data-part="ranking/save"]')?.textContent.trim() ?? null,
             closed: document.querySelector('[data-part="ranking/save"]')?.disabled ?? null}})""")
@@ -220,6 +249,7 @@ async def main():
                       f"{answer or ''} {seen}")
 
         answer = await enter("ranking-editor-save-conflict")
+        await until(page, """()=>!!document.querySelector('[data-part="screen"] [data-part="load-error"]')""")
         banner = await page.evaluate("""()=>document.querySelector('[data-part="screen"] [data-part="load-error"]')
             ?.textContent.trim() ?? null""")
         # THE LAYER, not the screen: after a conflict the screen keeps the typed
@@ -245,7 +275,7 @@ async def main():
             await page.keyboard.type(str(typed))
         if await page.locator('[data-part="ranking/save"]').count():
             await page.locator('[data-part="ranking/save"]').first.tap()
-        await page.wait_for_timeout(SETTLED)
+        await until(page, "(words)=>(window.__seenToasts || []).some((one) => one.includes(words))", REFUSED)
         seen = await page.evaluate(f"""()=>({{save: document.querySelector('[data-part="ranking/save"]')?.textContent.trim() ?? null,
             closed: document.querySelector('[data-part="ranking/save"]')?.disabled ?? null,
             field: document.querySelector('{weight}')?.value ?? null,

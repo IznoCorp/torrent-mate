@@ -65,7 +65,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from common import ROOT, Journal, open_page, browser_channel, chrome_launch_args
+from common import ROOT, Journal, open_page, browser_channel, chrome_launch_args, ready
 
 from playwright.async_api import async_playwright
 
@@ -94,6 +94,17 @@ LAYERS = {
     "confirmation": "#dlg",
 }
 
+# WHAT CARRIES EACH LAYER'S EXIT, and the least it lasts: three frames at 60 Hz
+# for the two layers of the long press, two for the others. The sheet's is its
+# `visibility`: on a path that navigates, `base.css` silences the live sheet's
+# slide and the view transition draws the departure.
+CARRIED_BY = {"scrim": "opacity", "sheet": "visibility", "message": "opacity",
+              "drawer": "transform", "confirmation": "opacity"}
+LONG_FLOOR_MS = 50
+SHORT_FLOOR_MS = 33
+# The most the sampler waits for an exit to have started.
+EXIT_CEILING_MS = 5000
+
 # One reading per animation frame, for as long as the exit lasts — and the
 # EXIT IS STARTED BY THE SAMPLER, inside the window it reads (B-277). The walk
 # counted 24 frames from a sampling started in one CDP round trip while the act
@@ -104,11 +115,27 @@ LAYERS = {
 # 333 ms) — so a loaded machine yields fewer frames over the same exit, never
 # frames that miss it. Each reading carries `at`, its milliseconds since the act
 # (`null` for the one before it).
+#
+# HOW LONG AN EXIT LASTS IS READ ON ITS OWN CLOCK, never counted in frames: a
+# slow runner painted 3 frames of an exit that lasts 450 ms. `exits` holds, per
+# layer asked for, the end time of every transition the act started on it, taken
+# as the attribute changes — before a frame could be missed.
 LONG_WINDOW_MS = 400
 SHORT_WINDOW_MS = 333
-SAMPLE = """([act, layers, windowMs])=>new Promise((done)=>{
+SAMPLE = """([act, layers, windowMs, closing, ceiling])=>new Promise((done)=>{
   const seen = [];
+  const exits = {};
   let actedAt = null;
+  let before = null;
+  const timed = () => {
+    for (const name of closing) {
+      for (const one of document.querySelector(layers[name])?.getAnimations() ?? []) {
+        if (!one.transitionProperty || before.has(one)) continue;
+        (exits[name] ??= {})[one.transitionProperty] = one.effect.getComputedTiming().endTime;
+      }
+    }
+  };
+  const watcher = new MutationObserver(timed);
   const read = () => {
     const of = (selector) => {
       const node = document.querySelector(selector);
@@ -128,9 +155,16 @@ SAMPLE = """([act, layers, windowMs])=>new Promise((done)=>{
     frame.journeyDrawn = !!document.querySelector(
       '#sheetin [data-part="key-value"]');
     frame.at = actedAt === null ? null : performance.now() - actedAt;
-    if (frame.at !== null && frame.at >= windowMs) return done(seen);
-    seen.push(frame);
-    if (actedAt === null) {
+    if (frame.at === null || frame.at < windowMs) seen.push(frame);
+    if (actedAt !== null) {
+      timed();
+      if (frame.at >= windowMs && (closing.every((name) => exits[name]) || frame.at >= ceiling)) {
+        watcher.disconnect();
+        return done({frames: seen, exits});
+      }
+    } else {
+      before = new Set(document.getAnimations());
+      watcher.observe(document.documentElement, {attributes: true, subtree: true});
       actedAt = performance.now();
       (new Function('return ' + act))()();
     }
@@ -194,6 +228,19 @@ def leaving(frames, layer):
     ]
 
 
+def held_visible(exit_of):
+    """Whether a layer's `visibility` lasts as long as everything else it moves by.
+
+    Args:
+        exit_of: The end time of each transition of one layer's exit, by property.
+
+    Returns:
+        True when the layer turns hidden no sooner than its exit ends.
+    """
+    held = exit_of.get("visibility", 0)
+    return held > 0 and held >= max(exit_of.get("opacity", 0), exit_of.get("transform", 0))
+
+
 async def main():
     journal = Journal("R103 — a layer's exit is seen (B-249)")
     # READ FIRST AND WITHOUT A BROWSER, so a restored wait is named even when
@@ -212,8 +259,10 @@ async def main():
 
         await page.evaluate("()=>window.__go('lib-grid')")
         await page.wait_for_timeout(500)
+        await ready(page)
         await page.evaluate(LONG_PRESS)
         await page.wait_for_timeout(900)
+        await ready(page)
         raised = await page.evaluate("""()=>{
           const sheet = document.querySelector('#sheet');
           return {open: sheet.hasAttribute('data-open'),
@@ -224,24 +273,27 @@ async def main():
             raised["open"] and len(raised["actions"]) > 1,
             str(raised["actions"]))
 
-        frames = await page.evaluate(SAMPLE, [
+        sampled = await page.evaluate(SAMPLE, [
             """()=>[...document.querySelectorAll(
                  '#sheet [data-part="sheet/action"]')][0].click()""",
-            LAYERS, LONG_WINDOW_MS])
+            LAYERS, LONG_WINDOW_MS, ["scrim", "sheet"], EXIT_CEILING_MS])
+        frames = sampled["frames"]
 
         # The sheet and the scrim leave TOGETHER on this path — one gesture, two
         # layers — so both are read from the same walk. The other three are
         # driven one by one below, each into its own exit.
         for layer in ("scrim", "sheet"):
             moving = leaving(frames, layer)
+            exit_of = sampled["exits"].get(layer, {})
             journal.check(
                 f"the {layer}'s exit really animates, so the hold below has "
                 "something to measure",
-                len(moving) > 3,
-                f"{len(moving)} frame(s)")
+                exit_of.get(CARRIED_BY[layer], 0) > LONG_FLOOR_MS,
+                f"ms by property: {exit_of}")
             journal.check(
                 f"the {layer} is still VISIBLE while it is leaving (B-249)",
-                all(frame[layer]["visibility"] == "visible" for frame in moving),
+                held_visible(exit_of)
+                and all(frame[layer]["visibility"] == "visible" for frame in moving),
                 str([(frame["at"], frame[layer]) for frame in moving
                      if frame[layer]["visibility"] != "visible"][:4]
                     or [frame[layer]["visibility"] for frame in moving][:6]))
@@ -296,13 +348,15 @@ async def main():
         ):
             await page.evaluate(drive)
             await page.wait_for_timeout(600)
+            await ready(page)
             reachable = await page.evaluate(
                 f"""()=>!!document.querySelector('#sheet [data-{verb}]')""")
             journal.check(
                 f"a « {verb} » action is REACHABLE from a panel, so this walk "
                 "drives the delegation and not the seam",
                 reachable)
-            walked = await page.evaluate(SAMPLE, [tap, LAYERS, LONG_WINDOW_MS])
+            walked = (await page.evaluate(
+                SAMPLE, [tap, LAYERS, LONG_WINDOW_MS, [], EXIT_CEILING_MS]))["frames"]
             # THE PANEL IS REPLACED, not raised: one panel closes and the
             # journey's opens. So what is read is the moment its CONTENT is the
             # journey's, which is what a wait delays and what a reader sees.
@@ -338,8 +392,10 @@ async def main():
         for name, raise_it, close_it in others:
             await page.evaluate("()=>window.__go('lib-grid')")
             await page.wait_for_timeout(300)
+            await ready(page)
             await page.evaluate(raise_it)
             await page.wait_for_timeout(500)
+            await ready(page)
             up = await page.evaluate(
                 "(selector)=>{const node = document.querySelector(selector);"
                 " return node ? getComputedStyle(node).visibility : null;}",
@@ -348,16 +404,19 @@ async def main():
                 f"the {name} really opens, so its exit has a subject",
                 up == "visible",
                 f"visibility while open: {up!r}")
-            leaving_frames = leaving(
-                await page.evaluate(SAMPLE, [close_it, LAYERS, SHORT_WINDOW_MS]), name)
+            sampled = await page.evaluate(
+                SAMPLE, [close_it, LAYERS, SHORT_WINDOW_MS, [name], EXIT_CEILING_MS])
+            leaving_frames = leaving(sampled["frames"], name)
+            exit_of = sampled["exits"].get(name, {})
             journal.check(
                 f"the {name}'s exit really animates",
-                len(leaving_frames) > 2,
-                f"{len(leaving_frames)} frame(s)")
+                exit_of.get(CARRIED_BY[name], 0) > SHORT_FLOOR_MS,
+                f"ms by property: {exit_of}")
             journal.check(
                 f"the {name} is still VISIBLE while it is leaving (B-249)",
-                all(frame[name]["visibility"] == "visible"
-                    for frame in leaving_frames),
+                held_visible(exit_of)
+                and all(frame[name]["visibility"] == "visible"
+                        for frame in leaving_frames),
                 str([(frame["at"], frame[name]) for frame in leaving_frames
                      if frame[name]["visibility"] != "visible"][:4]
                     or [frame[name]["visibility"] for frame in leaving_frames][:6]))
