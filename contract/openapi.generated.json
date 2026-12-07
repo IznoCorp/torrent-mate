@@ -6097,7 +6097,7 @@
       },
       "TrackerFiguresModel": {
         "additionalProperties": false,
-        "description": "The contract's ``TrackerFigures``: an account's figures, as the tracker published them.\n\nAttributes:\n    ratio: The account's ratio; ``None`` when none was published, or it is infinite.\n    ratio_infinite: The tracker says the ratio is infinite.\n    downloaded_bytes: The account's Download volume.\n    uploaded_bytes: The account's Upload volume.\n    observed_at: When the engine read them (epoch seconds).",
+        "description": "The contract's ``TrackerFigures``: an account's figures, as the tracker published them.\n\nAttributes:\n    ratio: The account's ratio; ``None`` when none was published (C411 excepted: its site's formula\n        over its own totals), or it is infinite.\n    ratio_infinite: The tracker says the ratio is infinite.\n    downloaded_bytes: The account's Download volume.\n    uploaded_bytes: The account's Upload volume.\n    observed_at: When the engine read them (epoch seconds).",
         "properties": {
           "downloadedBytes": {
             "title": "Downloadedbytes",

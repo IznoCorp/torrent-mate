@@ -2913,7 +2913,7 @@ export interface components {
         Tracker: {
             /** @description the tracker's configured name */
             name: string;
-            /** @description the account's figures as the TRACKER ITSELF published them, or null when UNKNOWN — the engine holds no account reading for this tracker (its client does not claim the capability, or never answered): the interface says « Ratio inconnu », never a zero and never a sum of torrent ratios (K5-G6, NE-DOIT-PAS-1) */
+            /** @description the account's figures as the TRACKER ITSELF published them (C411's ratio excepted: its site's formula over its own totals), or null when UNKNOWN — the engine holds no account reading for this tracker (its client does not claim the capability, or never answered): the interface says « Ratio inconnu », never a zero and never a sum of torrent ratios (K5-G6, NE-DOIT-PAS-1) */
             figures: components["schemas"]["TrackerFigures"] | null;
             /**
              * @description where the ratio is heading: the latest observation against the newest one at least 24 h older, `stable` within ±0.01 (O-3); null with fewer than two observations, and when `figures` is null (K5-G6)
@@ -2934,9 +2934,9 @@ export interface components {
             /** @description since when the tracker does not answer, epoch seconds; null while it answers. A DEMAND (BK6) */
             unreachableSince: number | null;
         };
-        /** @description ONE TRACKER ACCOUNT'S FIGURES at an instant, as the tracker published them (K5-G6) — never derived from the client's torrents (NE-DOIT-PAS-1) */
+        /** @description ONE TRACKER ACCOUNT'S FIGURES at an instant, as the tracker published them (K5-G6; C411 publishes no ratio, the engine applies its site's formula to its totals) — never derived from the client's torrents (NE-DOIT-PAS-1) */
         TrackerFigures: {
-            /** @description the account's ratio, never averaged with another tracker's; null when the tracker published none (volumes only) or the ratio is infinite — `ratioInfinite` tells the two apart. Never 0 for an unknown */
+            /** @description the account's ratio, never averaged with another tracker's; null when the tracker published none (volumes only; C411 excepted, whose site's formula is applied to its totals) or the ratio is infinite — `ratioInfinite` tells the two apart. Never 0 for an unknown */
             ratio: number | null;
             /** @description true when the tracker says the ratio is infinite (nothing downloaded, something uploaded — draupnirr's `null`); `ratio` is then null */
             ratioInfinite: boolean;
