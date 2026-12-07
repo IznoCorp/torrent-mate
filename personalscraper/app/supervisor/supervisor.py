@@ -23,6 +23,9 @@ One loop, two cadences (:meth:`Supervisor.run`):
   once the running tunnels end), and no pipeline-lane request starts while a tunnel runs (its worker
   would lose ``pipeline.lock`` to the tunnel's lock). The admission is saved BEFORE the worker is
   started, so a crash in between leaves a running request that goes stale, never a worker on a queued one.
+  A worker that died without finishing (killed by a signal, or found gone) finalized nothing: its
+  request settled, its ``pipeline_run`` row still ``running`` is closed ``killed``, and the
+  ``pipeline.lock`` naming its dead pid is removed.
 - **The watcher**, every ``watch.poll_interval_s`` (:meth:`Supervisor.tick_watcher`): today's poll and
   decision engine, unchanged, behind the :class:`WatcherHalf` port; a ``FIRE_RUN`` becomes an ask of
   the run service instead of a spawned ``run``, and the input's « pipeline lock held » becomes « a
@@ -86,6 +89,7 @@ from personalscraper.indexer.library_view import IndexUnavailable
 from personalscraper.lock import (
     any_scrape_resolve_active,
     is_lock_held,
+    release_lock,
     scrape_locks_dir_for,
     tunnel_locks_dir_for,
     tunnel_waits_on_held,
@@ -701,7 +705,8 @@ class Supervisor:
                 # Signalled mid-climb, or killed with its block refused: the tunnel resumes from its rung.
                 self._requeue_interrupted_tunnel(request)
             elif code is not None:
-                self._settle(request, _settlement_of(code), now, exit_code=code)
+                # A signal kills before anything is finalized; a worker that exits has run its own cleanup.
+                self._settle(request, _settlement_of(code), now, exit_code=code, dead_pid=pid if code < 0 else None)
             else:
                 # Not a child of this process (adopted), or a pid never recorded: its pid tells it is
                 # gone at once; its heartbeat tells it went silent.
@@ -791,6 +796,8 @@ class Supervisor:
             now: The tick's epoch.
             gone: Whether its worker's pid no longer runs (else its heartbeat is stale).
         """
+        # A silent worker still alive owns its row and its lock.
+        dead_pid = request.worker_pid if gone else None
         try:
             outcome = self._row_outcome(request)
         except IndexUnavailable:
@@ -800,7 +807,7 @@ class Supervisor:
             if reads >= MAX_UNREADABLE_ROW_READS:
                 self._unreadable_reads.pop(request.uid, None)
                 log.error("supervisor.run_row_unreadable_settled", uid=request.uid, reads=reads)
-                self._settle(request, Settlement.INTERRUPTED, now, exit_code=None)
+                self._settle(request, Settlement.INTERRUPTED, now, exit_code=None, dead_pid=dead_pid)
             return
         self._unreadable_reads.pop(request.uid, None)
         # Only a lane that takes ``pipeline.lock`` can lose it: an acquisition worker that vanished
@@ -818,7 +825,7 @@ class Supervisor:
         settlement = (
             Settlement.INTERRUPTED if outcome is None else _ROW_SETTLEMENTS.get(outcome, Settlement.INTERRUPTED)
         )
-        self._settle(request, settlement, now, exit_code=None)
+        self._settle(request, settlement, now, exit_code=None, dead_pid=dead_pid)
 
     def _row_outcome(self, request: RunRequest) -> str | None:
         """The outcome of *request*'s ``pipeline_run`` row, read through the row's owner.
@@ -837,7 +844,37 @@ class Supervisor:
             return None
         return PipelineRunWriter(Path(db_path)).outcome(request.uid)
 
-    def _settle(self, request: RunRequest, settlement: Settlement, now: float, *, exit_code: int | None) -> None:
+    def _close_dead_run(self, request: RunRequest, pid: int) -> None:
+        """Close what a dead worker left open: its ``running`` row, then its ``pipeline.lock``.
+
+        The row is closed ``killed`` (what it never finalized was cut short, however its request
+        settled). The lock is removed only when it names *pid* and *pid* no longer runs.
+
+        Args:
+            request: The settled request; its uid is the row's.
+            pid: Its worker's process id.
+        """
+        db_path = self._config.indexer.db_path
+        if db_path is not None and PipelineRunWriter(Path(db_path)).close_abandoned(request.uid, "killed"):
+            log.info("supervisor.run_row_closed", uid=request.uid, worker_pid=pid)
+        lock_file = self._config.paths.data_dir / "pipeline.lock"
+        try:
+            holder = int(lock_file.read_text().strip())
+        except (OSError, ValueError):
+            return  # no lock, or one that names nobody: ``acquire_lock`` reclaims it
+        if holder == pid and not self._pid_alive(pid):
+            release_lock(lock_file)
+            log.info("supervisor.dead_lock_removed", uid=request.uid, worker_pid=pid)
+
+    def _settle(
+        self,
+        request: RunRequest,
+        settlement: Settlement,
+        now: float,
+        *,
+        exit_code: int | None,
+        dead_pid: int | None = None,
+    ) -> None:
         """Settle *request*, publish it, and feed a successful pipeline run to the watcher's safety net.
 
         Args:
@@ -845,11 +882,20 @@ class Supervisor:
             settlement: How it ended.
             now: The tick's epoch.
             exit_code: The worker's exit code; ``None`` when it was judged by its pid or heartbeat.
+            dead_pid: The pid of a worker that died without finishing; ``None`` otherwise.
         """
         request.settle(settlement, now)
-        self._save_settled(request, settlement, now, exit_code=exit_code)
+        self._save_settled(request, settlement, now, exit_code=exit_code, dead_pid=dead_pid)
 
-    def _save_settled(self, request: RunRequest, settlement: Settlement, now: float, *, exit_code: int | None) -> None:
+    def _save_settled(
+        self,
+        request: RunRequest,
+        settlement: Settlement,
+        now: float,
+        *,
+        exit_code: int | None,
+        dead_pid: int | None = None,
+    ) -> None:
         """Save a request just settled, publish it, and feed a successful pipeline run to the safety net.
 
         Args:
@@ -857,9 +903,13 @@ class Supervisor:
             settlement: How it ended (its ``settlement``).
             now: The tick's epoch.
             exit_code: The worker's exit code, if one was read.
+            dead_pid: The pid of a worker that died without finishing; its row and lock are closed
+                once the settlement is saved, before it is published.
         """
         if not self._store.runs.save(request):
             return
+        if dead_pid is not None:
+            self._close_dead_run(request, dead_pid)
         log.info("supervisor.settled", uid=request.uid, kind=request.kind, settlement=settlement, exit_code=exit_code)
         self._bus.emit(RunSettled(uid=request.uid, kind=request.kind, settlement=settlement))
         if (
