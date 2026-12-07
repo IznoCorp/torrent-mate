@@ -1,16 +1,22 @@
-"""The push relay: the engine's tracker events pushed to the accounts that receive them (K5 DESIGN § 2.7).
+"""The push relay: the engine's events pushed to the accounts that receive them (K5 DESIGN § 2.7).
 
-:class:`PushRelay` maps five events to their notification type, push code, parameters and link
+:class:`PushRelay` maps eight events to their notification type, push code, parameters and link
 (``contract/openapi.json`` ``NotificationType`` / ``PushCode``; the device's worker words them):
 
 - ``SeedObligationSatisfied`` → ``obligation.met``;
 - ``SeedObligationReleased`` → ``obligation.released``;
 - ``SeedObligationBreached`` → ``obligation.breached``;
 - ``RatioAlertRaised`` → ``tracker.ratio_low``;
-- ``TrackerDisabled`` → ``tracker.disabled``.
+- ``TrackerDisabled`` → ``tracker.disabled``;
+- ``StepErrored`` → ``system.run_failed``;
+- ``DiskFullWarning`` → ``system.disk_full``;
+- ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``.
 
-All are of the right ``trackers.view``: a push goes to every account that holds it, may sign in and has not
-switched the type off, in the account's language. The sends run on a worker of the relay's own, so an
+The health check has no event: it hands what it found to :meth:`PushRelay.push_health_finding`, as
+``system.service_down`` or one of its variants.
+
+A push goes to every account that holds the type's right (``trackers.view``, or ``system.view`` for the
+``system.*`` types), may sign in and has not switched the type off, in the account's language. The sends run on a worker of the relay's own, so an
 emitter (a dispatch, a sweep) never waits on FCM; ``close`` drains them. Nothing here raises into the
 emitter: a fault is logged.
 """
@@ -29,12 +35,16 @@ from personalscraper.acquire.events import (
     TrackerDisabled,
 )
 from personalscraper.api.notify.fcm import PushMessage
-from personalscraper.app.accounts.rights import Right
+from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, NotificationType
+from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
 from personalscraper.i18n import t
+from personalscraper.indexer.events import DiskFullWarning
 from personalscraper.logger import get_logger
+from personalscraper.pipeline_events import StepErrored
 
 if TYPE_CHECKING:
     from personalscraper.app.accounts.model import Account
+    from personalscraper.app.accounts.rights import Right
     from personalscraper.app.store.store import AppStore
     from personalscraper.core.event_bus import EventBus, SubscriptionToken
     from personalscraper.push.dispatch import PushChannel
@@ -49,6 +59,9 @@ _RELEASED: Final = "obligation.released"
 _BREACHED: Final = "obligation.breached"
 _RATIO_LOW: Final = "tracker.ratio_low"
 _DISABLED: Final = "tracker.disabled"
+_RUN_FAILED: Final = "system.run_failed"
+_DISK_FULL: Final = "system.disk_full"
+_SERVICE_DOWN: Final = "system.service_down"
 
 #: The variant of a satisfied obligation's code, by the arm that met it.
 _MET_VARIANTS: Final = {"seedTime": "seed_time", "ratio": "ratio"}
@@ -58,6 +71,9 @@ _RELEASED_VARIANTS: Final = {"removedHere": "removed_here", "goneFromClient": "g
 
 #: Where a tracker's push lands.
 _TRACKERS_LINK: Final = "/trackers?list=trackers"
+
+#: Where a system push lands.
+_SYSTEM_LINK: Final = "/system"
 
 
 class PushAccounts(Protocol):
@@ -141,7 +157,7 @@ def _no_title(info_hash: str, dispatched_path: str | None) -> None:
 
 
 class PushRelay:
-    """Pushes the trackers' and obligations' events to the accounts that receive them."""
+    """Pushes the trackers', obligations' and system's events to the accounts that receive them."""
 
     def __init__(
         self,
@@ -171,9 +187,11 @@ class PushRelay:
         self._defer = defer if defer is not None else self._submit
         self._bus: EventBus | None = None
         self._tokens: tuple[SubscriptionToken, ...] = ()
+        #: The breakers pushed as down and not closed since.
+        self._down: set[str] = set()
 
     def subscribe(self, bus: EventBus) -> None:
-        """Listen for the five events on a bus.
+        """Listen for the mapped events on a bus, and for the closing of a breaker.
 
         Args:
             bus: The process's bus.
@@ -185,6 +203,10 @@ class PushRelay:
             bus.subscribe(SeedObligationBreached, self.on_obligation_breached),
             bus.subscribe(RatioAlertRaised, self.on_ratio_alert_raised),
             bus.subscribe(TrackerDisabled, self.on_tracker_disabled),
+            bus.subscribe(StepErrored, self.on_step_errored),
+            bus.subscribe(DiskFullWarning, self.on_disk_full),
+            bus.subscribe(CircuitBreakerOpened, self.on_breaker_opened),
+            bus.subscribe(CircuitBreakerClosed, self.on_breaker_closed),
         )
 
     def close(self) -> None:
@@ -246,6 +268,53 @@ class PushRelay:
         """
         self._relay(_DISABLED, _DISABLED, lambda: {"tracker": event.tracker}, _TRACKERS_LINK)
 
+    def on_step_errored(self, event: StepErrored) -> None:
+        """Push ``system.run_failed``.
+
+        Args:
+            event: The failed step.
+        """
+        self._relay(_RUN_FAILED, _RUN_FAILED, lambda: {"step": event.step}, _SYSTEM_LINK)
+
+    def on_disk_full(self, event: DiskFullWarning) -> None:
+        """Push ``system.disk_full``.
+
+        Args:
+            event: The full disk.
+        """
+        self._relay(_DISK_FULL, _DISK_FULL, lambda: {"disk": str(event.disk_path)}, _SYSTEM_LINK)
+
+    def on_breaker_opened(self, event: CircuitBreakerOpened) -> None:
+        """Push ``system.service_down``, once for an outage.
+
+        A failed probe re-opens a breaker at every cooldown, which a long-lived process (the web, the
+        supervisor) would otherwise push again and again for the one outage.
+
+        Args:
+            event: The trip.
+        """
+        if event.breaker in self._down:
+            return
+        self._down.add(event.breaker)
+        self._relay(_SERVICE_DOWN, _SERVICE_DOWN, lambda: {"service": event.breaker}, _SYSTEM_LINK)
+
+    def on_breaker_closed(self, event: CircuitBreakerClosed) -> None:
+        """Let the breaker's next outage be pushed.
+
+        Args:
+            event: The recovery.
+        """
+        self._down.discard(event.breaker)
+
+    def push_health_finding(self, code: str, params: Mapping[str, str | float]) -> None:
+        """Push what the health check found, under ``system.service_down``'s right and switch.
+
+        Args:
+            code: ``system.service_down`` or one of its variants (the contract's ``PushCode``).
+            params: The code's parameters.
+        """
+        self._relay(_SERVICE_DOWN, code, lambda: params, _SYSTEM_LINK)
+
     def _relay_obligation(
         self, notification_type: str, code: str, info_hash: str, tracker: str, dispatched_path: str | None
     ) -> None:
@@ -289,9 +358,11 @@ class PushRelay:
             link: The page the tap opens.
         """
         try:
+            right = NOTIFICATION_RIGHTS[NotificationType(notification_type)]
+            assert right is not None  # every type relayed here asks a right
             recipients = [
                 (account.id, account.language)
-                for account in self._accounts.holding(Right.TRACKERS_VIEW)
+                for account in self._accounts.holding(right)
                 if self._preferences.enabled(account.id, notification_type)
             ]
             if not recipients:

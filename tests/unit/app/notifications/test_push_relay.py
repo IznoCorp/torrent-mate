@@ -23,8 +23,11 @@ from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
 from personalscraper.app.store.store import AppStore
+from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.i18n import Language
+from personalscraper.indexer.events import DiskFullWarning
+from personalscraper.pipeline_events import StepErrored
 from personalscraper.push.dispatch import DispatchReport
 from tests.conftest import LoggedEvents
 
@@ -363,3 +366,105 @@ def test_a_torrent_nothing_names_is_labelled_in_the_accounts_language(
     event_bus.emit(SeedObligationReleased(info_hash=_HASH, source_tracker="c411", released_by="goneFromClient"))
 
     assert [dict(m.params) for _, m in push.sent] == [{"title": label, "tracker": "c411"}]
+
+
+_OPERATOR = "account-operator"
+
+
+@pytest.fixture
+def operator(store: AppStore) -> str:
+    """An English account holding ``system.view`` alone, beside the trackers' viewer.
+
+    Args:
+        store: The store.
+
+    Returns:
+        Its key.
+    """
+    store.roles.insert_role(
+        Role(id=RoleId("role-operator"), name="operator", kind=RoleKind.ORDINARY, rights=frozenset({Right.SYSTEM_VIEW})),
+        now=1.0,
+    )
+    store.accounts.insert_account(_account(_OPERATOR, "role-operator", Language.EN))
+    return _OPERATOR
+
+
+def _breaker_opened(breaker: str = "tmdb") -> CircuitBreakerOpened:
+    """A breaker tripping.
+
+    Args:
+        breaker: Its name.
+
+    Returns:
+        The event.
+    """
+    return CircuitBreakerOpened(
+        breaker=breaker, failure_count=5, last_error_class="Timeout", last_error_message="no answer"
+    )
+
+
+_SYSTEM_EVENTS = [
+    (
+        StepErrored(step="scrape", error_class="OSError", error_message="boom", code="step_error"),
+        "system.run_failed",
+        {"step": "scrape"},
+    ),
+    (
+        DiskFullWarning(disk_path=Path("/Volumes/Disk 2"), free_bytes=0, threshold_bytes=0),
+        "system.disk_full",
+        {"disk": "/Volumes/Disk 2"},
+    ),
+    (_breaker_opened(), "system.service_down", {"service": "tmdb"}),
+]
+
+
+@pytest.mark.parametrize(("event", "code", "params"), _SYSTEM_EVENTS)
+def test_each_system_event_is_pushed_to_system_view_holders_alone(
+    bus: EventBus, push: _Push, operator: str, event: Event, code: str, params: dict[str, object]
+) -> None:
+    """The three system events: their code and parameter, the tap on Système, never to a trackers' viewer."""
+    bus.emit(event)
+
+    assert [(account, m.code, dict(m.params), m.link, m.language) for account, m in push.sent] == [
+        (operator, code, params, "/system", "en")
+    ]
+
+
+@pytest.mark.parametrize(("event", "code", "params"), _SYSTEM_EVENTS)
+def test_a_system_type_switched_off_is_not_sent(
+    bus: EventBus, push: _Push, store: AppStore, operator: str, event: Event, code: str, params: dict[str, object]
+) -> None:
+    """The account's switch of each system type is honoured."""
+    store.preferences.set_enabled(operator, code, enabled=False, now=2.0)
+
+    bus.emit(event)
+
+    assert push.sent == []
+
+
+def test_a_breaker_that_stays_open_is_pushed_once_until_it_closes(bus: EventBus, push: _Push, operator: str) -> None:
+    """A failed half-open probe re-opens the breaker every cooldown: one outage is one push, per service."""
+    bus.emit(_breaker_opened())
+    bus.emit(_breaker_opened())
+    bus.emit(_breaker_opened("tvdb"))
+    assert [m.params["service"] for _, m in push.sent] == ["tmdb", "tvdb"]
+
+    bus.emit(CircuitBreakerClosed(breaker="tmdb"))
+    bus.emit(_breaker_opened())
+
+    assert [m.params["service"] for _, m in push.sent] == ["tmdb", "tvdb", "tmdb"]
+
+
+def test_the_health_checks_finding_is_a_service_down_push(
+    store: AppStore, push: _Push, operator: str
+) -> None:
+    """``push_health_finding``: the variant's code and parameters, under ``system.service_down``'s switch."""
+    relay = PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), push, defer=lambda send: send())
+
+    relay.push_health_finding("system.service_down.log_errors", {"count": 3})
+    store.preferences.set_enabled(operator, "system.service_down", enabled=False, now=2.0)
+    relay.push_health_finding("system.service_down.log_unreadable", {})
+
+    assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [
+        (operator, "system.service_down.log_errors", {"count": 3}, "/system")
+    ]
