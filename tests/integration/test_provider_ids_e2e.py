@@ -431,13 +431,9 @@ def test_e2e_notify_clients_match_capabilities() -> None:
     capability it does not implement.
     """
     from personalscraper.api.notify.healthchecks import HealthcheckClient  # noqa: PLC0415
-    from personalscraper.api.notify.telegram import TelegramNotifier  # noqa: PLC0415
 
-    telegram = TelegramNotifier(transport=MagicMock(), chat_id="42")
     healthcheck = HealthcheckClient(transport=MagicMock())
 
-    assert isinstance(telegram, Notifier)
-    assert not isinstance(telegram, HealthChecker)
     assert isinstance(healthcheck, HealthChecker)
     assert not isinstance(healthcheck, Notifier)
 

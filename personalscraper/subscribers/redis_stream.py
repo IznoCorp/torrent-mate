@@ -10,7 +10,7 @@ thread drains the queue and performs the blocking Redis I/O. This keeps
 the bus fast-subscriber contract (DESIGN §Performance contract — subscribers
 MUST be fast or schedule work off-thread).
 
-Fail-soft contract (same as Telegram): Redis unreachable → warn once
+Fail-soft contract: Redis unreachable → warn once
 (``redis_publish_failed``), drop events, never raise, never block the
 pipeline. Queue overrun → warn once (``redis_publish_queue_full``).
 """
@@ -52,7 +52,7 @@ def build_redis_publisher(
     daemon, acquisition commands) uses the same guarded pattern.  When
     ``web.enabled`` is ``False`` or construction raises, ``None`` is returned
     and a warning is logged — Redis down must never block the caller's boot
-    sequence (fail-soft contract, same as Telegram).
+    sequence (fail-soft contract).
 
     Args:
         event_bus: The in-process :class:`EventBus` to subscribe to.

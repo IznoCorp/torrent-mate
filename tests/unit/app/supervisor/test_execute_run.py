@@ -101,7 +101,6 @@ def harness(test_config, monkeypatch: pytest.MonkeyPatch) -> _Harness:
     )
     monkeypatch.setattr("personalscraper.logger.cleanup_old_logs", lambda: None)
     monkeypatch.setattr("personalscraper.api.notify.healthchecks.HealthcheckClient.is_configured", lambda s: False)
-    monkeypatch.setattr("personalscraper.api.notify.telegram.TelegramNotifier.is_configured", lambda s: False)
     monkeypatch.setattr("personalscraper.subscribers.plex.build_plex_subscriber", lambda bus, settings: None)
     monkeypatch.setattr("personalscraper.subscribers.redis_stream.build_redis_publisher", lambda bus, web, origin: None)
 
@@ -133,7 +132,7 @@ def harness(test_config, monkeypatch: pytest.MonkeyPatch) -> _Harness:
 
 def _run(config, trigger: str = "", console: Console | None = None, **kwargs: object) -> int:
     """Call ``execute_run`` with a settings double and the flags a test varies."""
-    settings = SimpleNamespace(telegram_bot_token="unused", telegram_chat_id="unused", healthcheck_url="")
+    settings = SimpleNamespace(healthcheck_url="")
     return execute_run(config, settings, RunOptions(), trigger=trigger, console=console, verbose=False, **kwargs)
 
 
@@ -195,7 +194,7 @@ def test_the_log_tail_is_captured_for_the_run_row_and_the_handler_is_removed(har
 
 
 def _install_closeable_subscribers(harness: _Harness, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Wire the redis publisher and the rich, telegram and acquire subscribers as doubles recording their ``close``."""
+    """Wire the redis publisher and the rich subscriber as doubles recording their ``close``."""
     monkeypatch.setattr(
         "personalscraper.subscribers.redis_stream.build_redis_publisher",
         lambda bus, web, origin: _closeable(harness, "redis"),
@@ -204,28 +203,17 @@ def _install_closeable_subscribers(harness: _Harness, monkeypatch: pytest.Monkey
         "personalscraper.subscribers.rich_console.RichConsoleSubscriber",
         lambda *a, **kw: _closeable(harness, "rich"),
     )
-    monkeypatch.setattr("personalscraper.api.notify.telegram.TelegramNotifier.is_configured", lambda s: True)
-    monkeypatch.setattr("personalscraper.api.notify.telegram.TelegramNotifier.policy", staticmethod(lambda token: None))
-    monkeypatch.setattr("personalscraper.api.transport.HttpTransport", lambda *a, **kw: MagicMock())
-    monkeypatch.setattr(
-        "personalscraper.subscribers.telegram.TelegramSubscriber",
-        lambda *a, **kw: _closeable(harness, "telegram"),
-    )
-    monkeypatch.setattr(
-        "personalscraper.subscribers.acquire.AcquisitionTelegramSubscriber",
-        lambda *a, **kw: _closeable(harness, "acquire_telegram"),
-    )
 
 
 def test_the_publisher_and_the_subscribers_are_closed_when_the_run_ends(
     harness: _Harness, test_config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The redis publisher, the rich and the telegram subscribers are closed, so a long-lived caller leaks none."""
+    """The redis publisher and the rich subscriber are closed, so a long-lived caller leaks none."""
     _install_closeable_subscribers(harness, monkeypatch)
 
     assert _run(test_config, console=Console(file=StringIO())) == 0
 
-    assert sorted(harness.closed) == ["acquire_telegram", "redis", "rich", "telegram"]
+    assert sorted(harness.closed) == ["redis", "rich"]
 
 
 def test_a_run_that_raises_still_uninstalls_the_tail_and_closes_the_subscribers(
@@ -241,7 +229,7 @@ def test_a_run_that_raises_still_uninstalls_the_tail_and_closes_the_subscribers(
 
     assert len(harness.root_handlers_during_run) == len(handlers_before) + 1
     assert logging.root.handlers == handlers_before
-    assert sorted(harness.closed) == ["acquire_telegram", "redis", "rich", "telegram"]
+    assert sorted(harness.closed) == ["redis", "rich"]
 
 
 def test_a_run_starts_when_the_active_torrent_client_is_disabled(

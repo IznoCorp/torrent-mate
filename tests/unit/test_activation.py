@@ -49,10 +49,10 @@ class TestResolveActive:
     def test_multiple_required_missing(self, caplog: pytest.LogCaptureFixture) -> None:
         """Multiple required creds, partial missing → not active, all missing listed."""
         caplog.set_level(logging.WARNING)
-        providers = {"telegram": _FakeProvider(enabled=True)}
-        result = resolve_active(providers, "notify", env={"TELEGRAM_BOT_TOKEN": "tok"})
+        providers = {"qbittorrent": _FakeProvider(enabled=True)}
+        result = resolve_active(providers, "torrent", env={"QBIT_USERNAME": "user"})
         assert result == []
-        assert "TELEGRAM_CHAT_ID" in caplog.text
+        assert "QBIT_PASSWORD" in caplog.text
 
     def test_all_creds_present(self) -> None:
         """All required creds present → active. Trakt app-only needs only CLIENT_ID."""
@@ -85,13 +85,13 @@ class TestProviderCreds:
     """PROVIDER_CREDS structure tests."""
 
     def test_has_13_entries(self) -> None:
-        """PROVIDER_CREDS has exactly 14 entries (draupnirr, v3x and digitalcore included).
+        """PROVIDER_CREDS has exactly 13 entries (draupnirr, v3x and digitalcore included).
 
         The two extra entries (``imdb`` and ``rotten_tomatoes``) are
         façades over the OMDb HTTP backend introduced by the
         ``provider-ids`` feature ; they share OMDb's credential.
         """
-        assert len(PROVIDER_CREDS) == 14
+        assert len(PROVIDER_CREDS) == 13
 
     def test_known_providers(self) -> None:
         """Expected provider keys are present."""
@@ -108,7 +108,6 @@ class TestProviderCreds:
             "draupnirr",
             "v3x",
             "digitalcore",
-            "telegram",
             "healthchecks",
         }
         assert set(PROVIDER_CREDS) == expected

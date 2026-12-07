@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Final, Protocol
@@ -204,8 +204,6 @@ class AcquisitionEngine:
         grab: The grab pass.
         before_search: Runs before a search; answers what it reconciled.
         before_grab: Runs before a grab; answers what it reconciled.
-        grab_listeners: Opens the subscribers that hear the grab, from before :attr:`before_grab` (which
-            emits download events) until the grab ends.
     """
 
     detect: DetectPass | None = None
@@ -213,7 +211,6 @@ class AcquisitionEngine:
     grab: GrabPass | None = None
     before_search: Callable[[], ReconcileSummary] = _nothing_reconciled
     before_grab: Callable[[], ReconcileSummary] = _nothing_reconciled
-    grab_listeners: Callable[[], AbstractContextManager[object]] = nullcontext
 
 
 #: Opens the engine for one job, and closes it after: the worker's boundary (the CLI's ``per_step_boundary``).
@@ -278,9 +275,8 @@ def run_acquisition_job(
                 raise AcquisitionUnavailable("the engine has no grab service")
             log.warning("worker.acquisition_grab_skipped", uid=run_uid, followed_id=job.followed_id, reason="no_client")
             return 1
-        with engine.grab_listeners():
-            reconciled = engine.before_grab()
-            grabbed = _grab(job, engine.grab, run_uid)
+        reconciled = engine.before_grab()
+        grabbed = _grab(job, engine.grab, run_uid)
         _log_pass("grab", job, run_uid, asdict(grabbed))
         record(PASS_COMMANDS[JobKind.GRAB], grab_counts(grabbed, reconciled))
         if job.release is not None and not grabbed.grabbed:

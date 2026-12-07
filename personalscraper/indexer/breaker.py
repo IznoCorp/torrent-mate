@@ -257,7 +257,7 @@ def bind_global_disk_breaker_to_bus(event_bus: EventBus) -> None:
     after building the AppContext bus with its subscribers attached. After
     this call, every per-disk ``CircuitBreakerOpened`` / ``CircuitBreakerClosed``
     / ``CircuitBreakerHalfOpened`` emit from the singleton lands on the
-    subscriber-wired bus, restoring the Telegram-alert delivery contract.
+    subscriber-wired bus, restoring the alert delivery contract (the push relay).
 
     Args:
         event_bus: The run's :class:`EventBus`.

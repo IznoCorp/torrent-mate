@@ -56,7 +56,7 @@ module.exports = {
         PYTHONUNBUFFERED: "1",
         PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
         PERSONALSCRAPER_ENV: "prod",
-        // The operator's Telegram is French and the engine defaults to English
+        // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
         PERSONALSCRAPER_LANG: "fr",
       },
@@ -186,7 +186,7 @@ module.exports = {
         PYTHONUNBUFFERED: "1",
         PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
         PERSONALSCRAPER_ENV: "prod",
-        // The operator's Telegram is French and the engine defaults to English
+        // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
         PERSONALSCRAPER_LANG: "fr",
       },
@@ -205,7 +205,7 @@ module.exports = {
         PYTHONUNBUFFERED: "1",
         PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
         PERSONALSCRAPER_ENV: "prod",
-        // The operator's Telegram is French and the engine defaults to English
+        // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
         PERSONALSCRAPER_LANG: "fr",
       },
@@ -224,7 +224,7 @@ module.exports = {
         PYTHONUNBUFFERED: "1",
         PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
         PERSONALSCRAPER_ENV: "prod",
-        // The operator's Telegram is French and the engine defaults to English
+        // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
         PERSONALSCRAPER_LANG: "fr",
       },
@@ -249,7 +249,7 @@ module.exports = {
         PYTHONUNBUFFERED: "1",
         PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
         PERSONALSCRAPER_ENV: "prod",
-        // The operator's Telegram is French and the engine defaults to English
+        // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
         PERSONALSCRAPER_LANG: "fr",
       },
@@ -272,7 +272,7 @@ module.exports = {
         PYTHONUNBUFFERED: "1",
         PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
         PERSONALSCRAPER_ENV: "prod",
-        // The operator's Telegram is French and the engine defaults to English
+        // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
         PERSONALSCRAPER_LANG: "fr",
       },
@@ -293,7 +293,7 @@ module.exports = {
         PYTHONUNBUFFERED: "1",
         PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
         PERSONALSCRAPER_ENV: "prod",
-        // The operator's Telegram is French and the engine defaults to English
+        // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
         PERSONALSCRAPER_LANG: "fr",
       },
@@ -313,15 +313,15 @@ module.exports = {
         PYTHONUNBUFFERED: "1",
         PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
         PERSONALSCRAPER_ENV: "prod",
-        // The operator's Telegram is French and the engine defaults to English
+        // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
         PERSONALSCRAPER_LANG: "fr",
       },
     },
 
     // ---- Proactive health monitor ----
-    // Hourly liveness + log-anomaly check; alerts Telegram on any anomaly the
-    // pipeline's own event alerting does not cover (dead watcher, stuck lock).
+    // Hourly liveness + log-anomaly check; pushes any anomaly the pipeline's own
+    // event alerting does not cover (dead watcher, stuck lock).
     {
       name: "personalscraper-health-check",
       script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
@@ -335,7 +335,7 @@ module.exports = {
         PYTHONUNBUFFERED: "1",
         PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
         PERSONALSCRAPER_ENV: "prod",
-        // The operator's Telegram is French and the engine defaults to English
+        // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
         PERSONALSCRAPER_LANG: "fr",
       },
@@ -360,7 +360,7 @@ module.exports = {
         PYTHONUNBUFFERED: "1",
         PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
         PERSONALSCRAPER_ENV: "prod",
-        // The operator's Telegram is French and the engine defaults to English
+        // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
         PERSONALSCRAPER_LANG: "fr",
       },

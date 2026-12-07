@@ -45,11 +45,9 @@ if TYPE_CHECKING:
     from personalscraper.config import Settings
     from personalscraper.core.app_context import AppContext
     from personalscraper.core.event_bus import EventBus
-    from personalscraper.subscribers.acquire import AcquisitionTelegramSubscriber
     from personalscraper.subscribers.plex import PlexSubscriber
     from personalscraper.subscribers.redis_stream import RedisEventPublisher
     from personalscraper.subscribers.rich_console import RichConsoleSubscriber
-    from personalscraper.subscribers.telegram import TelegramSubscriber
 
 
 def _open_history_writer(config: Config) -> PipelineRunWriter | None:
@@ -145,8 +143,6 @@ class _RunSubscribers:
     """The event subscribers one pipeline run wires on its bus, closed together after the run."""
 
     rich: RichConsoleSubscriber | None = None
-    telegram: TelegramSubscriber | None = None
-    acquisition_telegram: AcquisitionTelegramSubscriber | None = None
     plex: PlexSubscriber | None = None
     debug: DebugLogSubscriber | None = None
     redis_publisher: RedisEventPublisher | None = None
@@ -155,10 +151,6 @@ class _RunSubscribers:
         """Close every subscriber that was built, in the order they were wired."""
         if self.rich is not None:
             self.rich.close()
-        if self.telegram is not None:
-            self.telegram.close()
-        if self.acquisition_telegram is not None:
-            self.acquisition_telegram.close()
         if self.plex is not None:
             self.plex.close()
         if self.debug is not None:
@@ -187,19 +179,14 @@ def _build_subscribers(
         settings: Loaded settings.
         console: Where the run prints; ``None`` builds no Rich subscriber.
         verbose: Build the DEBUG event logger and give the Rich subscriber its details.
-        headless: Build no console or Telegram subscriber (silent cron / CI runs).
-        no_console: Build no Rich subscriber but keep Telegram (the watcher daemon).
+        headless: Build no console subscriber (silent cron / CI runs).
+        no_console: Build no Rich subscriber (the watcher daemon).
         dry_run: Whether the run is a dry run, shown by the Rich subscriber.
         run_id: The run's id, shown by the Rich subscriber.
 
     Returns:
         The subscribers that were built, to close once the run ends.
     """
-    from personalscraper.api.notify.telegram import TelegramNotifier  # noqa: PLC0415 — patched at source by tests
-    from personalscraper.api.transport import HttpTransport  # noqa: PLC0415 — patched at source by tests
-    from personalscraper.subscribers.acquire import (  # noqa: PLC0415 — patched at source by tests
-        AcquisitionTelegramSubscriber,
-    )
     from personalscraper.subscribers.plex import build_plex_subscriber  # noqa: PLC0415 — patched at source by tests
     from personalscraper.subscribers.redis_stream import (  # noqa: PLC0415 — patched at source by tests
         build_redis_publisher,
@@ -207,13 +194,12 @@ def _build_subscribers(
     from personalscraper.subscribers.rich_console import (  # noqa: PLC0415 — patched at source by tests
         RichConsoleSubscriber,
     )
-    from personalscraper.subscribers.telegram import TelegramSubscriber  # noqa: PLC0415 — patched at source by tests
 
     subs = _RunSubscribers()
     # ``--verbose`` activates the DebugLogSubscriber which logs every
     # emitted event at DEBUG. Registered independently of ``--headless``
     # so verbose log streams work even in cron / CI contexts that
-    # suppress Rich / Telegram output.
+    # suppress Rich output.
     # Redis event publisher (gate on web.enabled, fail-soft — Redis down
     # must never block the pipeline boot).
     subs.redis_publisher = build_redis_publisher(event_bus, config.web, origin="pipeline")
@@ -226,27 +212,14 @@ def _build_subscribers(
     subs.plex = build_plex_subscriber(event_bus, settings)
     if verbose:
         subs.debug = DebugLogSubscriber(event_bus)
-    if not headless:
-        if console is not None and not no_console:
-            subs.rich = RichConsoleSubscriber(
-                event_bus,
-                console=console,
-                verbose=verbose,
-                dry_run=dry_run,
-                run_id=run_id,
-            )
-        if TelegramNotifier.is_configured(settings):
-            tg_transport = HttpTransport(
-                TelegramNotifier.policy(settings.telegram_bot_token),
-                event_bus=event_bus,
-            )
-            tg_notifier = TelegramNotifier(tg_transport, settings.telegram_chat_id)
-            subs.telegram = TelegramSubscriber(event_bus, tg_notifier)
-            subs.acquisition_telegram = AcquisitionTelegramSubscriber(
-                event_bus,
-                notifier=tg_notifier,
-                enabled=config.notify.acquire_notify_enabled,
-            )
+    if not headless and not no_console and console is not None:
+        subs.rich = RichConsoleSubscriber(
+            event_bus,
+            console=console,
+            verbose=verbose,
+            dry_run=dry_run,
+            run_id=run_id,
+        )
     return subs
 
 
@@ -273,7 +246,7 @@ def execute_run(
         verbose: Log every emitted event at DEBUG and print the step details.
         headless: Build no subscriber (silent cron / CI runs).
         interactive: Confirm low-confidence matches.
-        no_console: Disable the Rich console subscriber but keep Telegram active (the watcher daemon).
+        no_console: Disable the Rich console subscriber (the watcher daemon).
 
     Returns:
         The exit code: 0 on success, 1 when the report holds errors, 2 when the trailers step
@@ -294,9 +267,9 @@ def execute_run(
     # The :class:`AppContext` is built once per invocation, here at the top of the run,
     # via :func:`build_app_context` (Sub-phase 2.4 — boundary-only
     # rule from DESIGN §Architecture, enforced by the AST allowlist landed
-    # in Sub-phase 2.6). Constructed early so the healthcheck and Telegram
-    # transports built below can plumb ``app_context.event_bus`` into their
-    # circuit breakers (Sub-phase 4.1).
+    # in Sub-phase 2.6). Constructed early so the healthcheck transport built
+    # below can plumb ``app_context.event_bus`` into its circuit breaker
+    # (Sub-phase 4.1).
     # build_torrent_client=True: the full pipeline includes the ingest step,
     # which consumes ctx.torrent_client, so the client is resolved + validated
     # at boot here (DESIGN D3 fail-fast for the run path).
@@ -336,15 +309,9 @@ def execute_run(
         effective_skip_trailers = skip_trailers or config.trailers.pipeline.skip
         effective_continue_on_trailer_error = continue_on_trailer_error or config.trailers.pipeline.continue_on_error
 
-        # Build subscribers — both self-subscribe in their constructors via the
-        # shared AppContext bus. ``--headless`` skips subscriber construction
-        # for silent cron / CI runs.
-        #
-        # ``--no-console`` (used by the Watcher daemon) disables the Rich
-        # console subscriber but keeps Telegram subscribers active.
-        # ``--headless`` disables both; if both flags are passed, ``--headless``
-        # wins (the outer ``not headless`` gate prevents all subscriber
-        # construction).
+        # Build subscribers — they self-subscribe in their constructors via the
+        # shared AppContext bus. ``--headless`` (silent cron / CI runs) and
+        # ``--no-console`` (the Watcher daemon) build no Rich console subscriber.
         subscribers = _build_subscribers(
             app_context.event_bus,
             config,
@@ -359,8 +326,8 @@ def execute_run(
 
         # Emit ``WatcherRunTriggered`` before ``PipelineStarted`` when the
         # run is spawned by the Watcher daemon (``--trigger-reason`` set).
-        # Subscribers (Telegram, Rich console) are already wired at this
-        # point, so they will observe and forward the event.
+        # Subscribers are already wired at this point, so they will observe
+        # and forward the event.
         if trigger_reason:
             app_context.event_bus.emit(WatcherRunTriggered(reason=trigger_reason))
 

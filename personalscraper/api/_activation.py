@@ -50,7 +50,6 @@ PROVIDER_CREDS: dict[str, list[str]] = {
     # activates, so shipping the client changes nothing until the operator writes the key and
     # sets ``enabled: true``.
     "digitalcore": ["DIGITALCORE_API_KEY"],
-    "telegram": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
     "healthchecks": ["HEALTHCHECK_URL"],
 }
 
