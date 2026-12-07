@@ -1,7 +1,8 @@
 """The rules on a tracker's recorded figures, and what the trackers' read side answers (K5 DESIGN § 2.1).
 
 :class:`Trend` says where a tracker's ratio is heading, from two readings the tracker itself published
-(``tracker_observation``). Nothing here computes a ratio from volumes. :class:`Tracker` is the contract's
+(``tracker_observation``; C411's ratio is its client's, its site's formula over its own totals). Nothing here
+computes a ratio from volumes. :class:`Tracker` is the contract's
 ``Tracker``, built by :class:`~personalscraper.app.trackers.roster.TrackerRoster`: an account the engine
 holds no reading of is UNKNOWN (``figures`` absent), never zero.
 """
@@ -74,7 +75,8 @@ class AccountFigures:
     """A tracker account's figures at an instant, as the tracker published them (the contract's ``TrackerFigures``).
 
     Attributes:
-        ratio: The account's ratio; ``None`` when the tracker published none, or it is infinite.
+        ratio: The account's ratio; ``None`` when the tracker published none (C411 excepted: its client
+            divides its totals), or it is infinite.
         ratio_infinite: The tracker says the ratio is infinite (``ratio`` is then ``None``).
         downloaded_bytes: The account's Download volume.
         uploaded_bytes: The account's Upload volume.

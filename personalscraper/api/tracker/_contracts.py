@@ -6,8 +6,8 @@ Decomposes the historical monolithic ``TrackerClient`` Protocol
 the capabilities it actually implements (DESIGN §4 "Composition par
 client") :
 
-- ``C411Client(TorrentSearchable, CategoryListable)`` — and every other
-  Torznab config, through ``TorznabClient``
+- ``C411Client(TorrentSearchable, CategoryListable, AccountStatsReadable)``
+  — the first two being every Torznab config's, through ``TorznabClient``
 
 Two of the four capabilities derive from the existing ``TrackerClient``
 methods (``search`` → :class:`TorrentSearchable`, ``get_categories`` →

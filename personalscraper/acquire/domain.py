@@ -446,7 +446,7 @@ class ObligationRecord:
 
 @dataclass(frozen=True)
 class RatioState:
-    """Per-tracker ratio state: the latest finite ratio the tracker published.
+    """Per-tracker ratio state: the latest finite ratio the tracker published (C411's: its client's quotient).
 
     Written by the account-statistics poll (``app/trackers/stats_poll.py``); the history of readings
     is ``tracker_observation``.
@@ -620,17 +620,18 @@ class SuggestionRow:
 class TrackerObservation:
     """One reading of an account's figures, as the tracker published them (migration 029).
 
-    Nothing is derived: a tracker whose client does not publish a figure leaves it ``None``.
+    Nothing is derived: a tracker whose client does not publish a figure leaves it ``None``. The one
+    exception is C411's ratio, its site's formula over its own totals, applied by its client.
 
     Attributes:
         tracker: The tracker's name.
         observed_at: Unix epoch seconds of the reading (with ``tracker``, the row's key).
         uploaded_bytes: Bytes the account uploaded.
         downloaded_bytes: Bytes the account downloaded.
-        ratio: The account's ratio; ``None`` when the tracker published volumes and no ratio, or
-            when the ratio is infinite.
-        ratio_infinite: ``True`` when the tracker published an infinite ratio (draupnirr's ``null``),
-            as distinct from an absent one.
+        ratio: The account's ratio; ``None`` when the tracker published volumes and no ratio (C411
+            excepted, see above), or when the ratio is infinite.
+        ratio_infinite: ``True`` when the tracker's ratio is infinite (draupnirr's ``null``, C411's
+            total download of 0), as distinct from an absent one.
         bonus: The bonus-point balance, ``None`` when the tracker does not publish one.
         hnr_count: The hit-and-run count, ``None`` when the tracker does not publish one.
     """

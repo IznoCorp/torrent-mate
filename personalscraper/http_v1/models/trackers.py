@@ -22,7 +22,8 @@ class TrackerFiguresModel(ContractModel):
     """The contract's ``TrackerFigures``: an account's figures, as the tracker published them.
 
     Attributes:
-        ratio: The account's ratio; ``None`` when none was published, or it is infinite.
+        ratio: The account's ratio; ``None`` when none was published (C411 excepted: its site's formula
+            over its own totals), or it is infinite.
         ratio_infinite: The tracker says the ratio is infinite.
         downloaded_bytes: The account's Download volume.
         uploaded_bytes: The account's Upload volume.
