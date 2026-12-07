@@ -377,7 +377,7 @@ class RatioAlertRaised(Event):
 
     Attributes:
         tracker: The tracker's configured name.
-        ratio: The ratio the tracker published, under *threshold*.
+        ratio: The ratio the tracker published (C411's: its client's quotient of its totals), under *threshold*.
         threshold: The tracker's alert threshold.
     """
 

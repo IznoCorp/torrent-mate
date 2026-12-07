@@ -135,3 +135,18 @@ def test_a_digitalcore_entry_resolves_by_the_host_of_its_base_url() -> None:
 
     assert TRACKER_BASE_URLS["digitalcore"] == "https://digitalcore.club"
     assert EntryTracker(config).of(_item(tracker_url="https://digitalcore.club/announce/PASSKEY")) == "digitalcore"
+
+
+def test_a_c411_entry_on_the_reserve_announce_host_is_matched() -> None:
+    """C411 announces on a second domain too: an untagged entry reporting it is still C411's."""
+    item = _item(tracker_url="https://tk.c411.tw/announce/PASSKEY")
+
+    assert EntryTracker(_config()).of(item) == "c411"
+
+
+def test_the_reserve_host_names_no_tracker_when_c411_is_not_configured() -> None:
+    """The reserve host belongs to C411 alone, and only a configured tracker resolves."""
+    config = Config.model_construct(tracker=TrackerConfig(providers={"digitalcore": TrackerProviderConfig()}))
+
+    assert EntryTracker(config).of(_item(tracker_url="https://tk.c411.tw/announce/PASSKEY")) is None
+    assert EntryTracker(_config()).of(_item(tracker_url="https://evil.c411.tw/announce/PASSKEY")) is None

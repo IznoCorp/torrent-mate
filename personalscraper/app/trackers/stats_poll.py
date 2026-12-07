@@ -9,6 +9,10 @@ client's own transport, then:
   row when the ratio it published is infinite or absent;
 - records the call's outcome in the tracker's health, a failure writing no figure.
 
+A key that lacks the right to the statistics alone (C411's without the profile scope) gets a second call,
+``t=caps``, and that call's outcome is what the health records: the pass still ends a run of refusals when the
+key works. The tracker is counted as failed.
+
 A tracker whose client does not claim the capability is UNKNOWN: nothing is derived, read or written for it
 (NE-DOIT-PAS-1). Readings older than :data:`OBSERVATION_RETENTION_SECONDS` are pruned.
 """
@@ -24,7 +28,8 @@ import requests
 
 from personalscraper.acquire.domain import RatioState, TrackerObservation
 from personalscraper.acquire.events import RatioMeasured
-from personalscraper.api.tracker import AccountStatsReadable, failure_kind
+from personalscraper.api.tracker import AccountStatsReadable, CategoryListable, failure_kind
+from personalscraper.app.trackers.activation import PROBE_FAILURES, lacks_statistics_right
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.conf.models.api_config import DEFAULT_ALERT_THRESHOLD
 from personalscraper.core import ApiError, CircuitOpenError
@@ -114,15 +119,15 @@ class AccountStatsPoll:
         return StatsPollReport(observed=observed, unknown=unknown, failed=failed)
 
     def _read(self, name: str, client: AccountStatsReadable) -> bool:
-        """Make the one account call of a tracker and keep what it answered.
+        """Make the account call of a tracker and keep what it answered.
 
         Args:
             name: The tracker's configured name.
             client: Its client.
 
         Returns:
-            ``True`` when the figures were kept, ``False`` when the call failed (recorded on its health, no
-            figure written).
+            ``True`` when the figures were kept, ``False`` when the call failed (no figure written; the health
+            records that failure, or what ``t=caps`` answered when the key lacks the statistics right alone).
         """
         health = TrackerHealth(self._store.tracker_health, self._clock, event_bus=self._bus)
         try:
@@ -130,8 +135,11 @@ class AccountStatsPoll:
         except (ApiError, CircuitOpenError, requests.RequestException) as exc:
             # The kind only: a connection error's text carries the request URL.
             kind = failure_kind(exc)
-            health.record_failure(name, kind)
             log.warning("tracker_stats_failed", tracker=name, kind=kind)
+            if lacks_statistics_right(exc) and isinstance(client, CategoryListable):
+                _record_caps(health, name, client)
+            else:
+                health.record_failure(name, kind)
             return False
         # Recorded as a real call, so the pass's health probe does not call the tracker a second time.
         health.record_ok(name)
@@ -169,3 +177,19 @@ class AccountStatsPoll:
         target = economy.target_ratio if economy is not None else DEFAULT_ALERT_THRESHOLD
         self._bus.emit(RatioMeasured(tracker=name, observed_ratio=ratio, target_ratio=target))
         return True
+
+
+def _record_caps(health: TrackerHealth, name: str, client: CategoryListable) -> None:
+    """Ask ``t=caps`` and record its outcome as the tracker's health.
+
+    Args:
+        health: Where the outcome is recorded.
+        name: The tracker's configured name.
+        client: Its client.
+    """
+    try:
+        client.get_categories()
+    except PROBE_FAILURES as exc:
+        health.record_failure(name, failure_kind(exc))
+    else:
+        health.record_ok(name)

@@ -27,11 +27,11 @@ difference is named where it appears. What no source says is written « not docu
 | Capability           | Endpoint                                        | Used by                                                       |
 | -------------------- | ----------------------------------------------- | ------------------------------------------------------------- |
 | Search (Torznab)     | `GET /api?t=search\|movie\|tvsearch`            | `C411Client.search()` → `list[TrackerResult]`                 |
-| Capabilities         | `GET /api?t=caps`                               | `C411Client.get_categories()`, also the connection probe      |
+| Capabilities         | `GET /api?t=caps`                               | `C411Client.get_categories()`; the probe when the profile is refused |
 | `.torrent` download  | `GET /api?t=get&id=<infohash>&apikey=<key>`     | `resolve_source`, from the URL a search result carries        |
 | Music, book search   | `GET /api?t=music\|book`                        | documented, not wired                                         |
 | Lookup by TMDB id    | `GET /api/torrents/by-tmdb`                     | documented, not wired                                         |
-| Account statistics   | `GET /api/user/profile`                         | documented, not wired                                         |
+| Account statistics   | `GET /api/user/profile`                         | `C411Client.account_stats()` → `TrackerAccountStats`          |
 | Categories, options  | `GET /api/categories`, `…/{subcategoryId}/options` | documented, not wired                                      |
 | Upload               | `POST /api/torrents`                            | documented, not wired (the pipeline never uploads)            |
 | Upload drafts        | `/api/user/drafts`, `/api/user/drafts/{id}`     | documented, not wired                                         |
@@ -58,9 +58,8 @@ difference is named where it appears. What no source says is written « not docu
   carries the passkey. The site's headless qBittorrent procedure is deliberately not copied here: it
   needs « Bypass authentication for clients on localhost », which this machine must never enable
   ([`qbittorrent-api.md`](qbittorrent-api.md)).
-- TorrentMate recognises an untagged client entry as C411's when its announce host equals the host
-  of the client's base URL, `c411.org` (`app/trackers/entry_tracker.py`). An entry reporting the
-  `tk.c411.tw` address and carrying no tracker tag is not recognised.
+- TorrentMate recognises an untagged client entry as C411's when its announce host is the host of
+  the client's base URL, `c411.org`, or the reserve one, `tk.c411.tw` (`app/trackers/entry_tracker.py`).
 
 **Indexer URL for third-party tools** (guide): Prowlarr, Sonarr and Radarr take `https://c411.org`
 **without** `/api` (they append it); Jackett takes `https://c411.org/api`. TorrentMate drives the
@@ -222,8 +221,8 @@ Errors: not documented.
 
 ## Account statistics — `GET /api/user/profile`
 
-Not wired: `C411Client` does not claim `AccountStatsReadable`. Not captured: the shape is the
-guide's.
+`C411Client.account_stats()` claims `AccountStatsReadable`: the poll of `seed sweep` reads it once
+per pass. Not captured: the shape is the guide's.
 
 ```
 GET https://c411.org/api/user/profile
@@ -236,6 +235,57 @@ Authorization: Bearer <key>
   120 per minute the key shares with Torznab. The data is refreshed at most every 30 seconds.
 - **Errors**: `401` key absent or invalid; `403` the key lacks `profile:read`; `429` limit reached,
   retry in a minute.
+
+### What the client does with it
+
+| Answer field              | `TrackerAccountStats` field                                           |
+| ------------------------- | --------------------------------------------------------------------- |
+| `transfer.uploaded.total` | `uploaded` (bytes)                                                    |
+| `transfer.downloaded.total` | `downloaded` (bytes)                                                |
+| the two totals            | `ratio` = uploaded / downloaded; a download of 0 is `infinite=True`   |
+| —                         | `bonus` and `hnr_count` stay absent (Zen is not read as a bonus)      |
+
+- `401` raises `TrackerAuthError`. `403` raises a plain `ApiError`, « the key lacks the profile
+  scope »: the key still searches, and two auth errors would switch the tracker off.
+- On that `403` both the sweep's poll and the switch-on probe ask `t=caps`, and its answer is what
+  the tracker's health records (`app/trackers/stats_poll.py`, `app/trackers/activation.py`).
+
+### Example answer (guide)
+
+The guide's own example, its values invented by the guide:
+
+```json
+{
+  "id": 48213,
+  "username": "membre",
+  "avatarUrl": "/avatars/48213.webp",
+  "memberSince": "2025-03-14T09:12:44.000Z",
+  "level": { "level": 37, "xp": 18420, "xpIntoLevel": 310, "xpToNextLevel": 239 },
+  "class": {
+    "slug": "team_mainstream",
+    "effectiveSlug": "team_resident_mainstream",
+    "foundation": "seed",
+    "treeBonusBp": 250,
+    "progress": { "questsCompleted": 23, "questsTotal": 40, "stars": 2, "grade": { "tier": "argent", "level": 2 } },
+    "voies": {
+      "seed": { "star": true, "questsCompleted": 8, "questsTotal": 8 },
+      "upload": { "star": false, "questsCompleted": 5, "questsTotal": 11 },
+      "specialization": { "star": true, "questsCompleted": 6, "questsTotal": 6 },
+      "competitivity": { "star": false, "questsCompleted": 4, "questsTotal": 15 }
+    }
+  },
+  "team": { "name": "Example Team", "slug": "example-team", "tag": "EXT", "role": "member" },
+  "zen": { "balance": 1840, "totalEarned": 12650, "totalSpent": 10810 },
+  "transfer": {
+    "uploaded": { "actual": 5497558138880, "credit": 107374182400, "total": 5604932321280 },
+    "downloaded": { "actual": 3298534883328, "credit": 53687091200, "total": 3244847792128 }
+  },
+  "download": { "allowed": true, "blockedReason": null },
+  "freeleech": { "active": true, "sources": ["campaign"] },
+  "silverLeech": false,
+  "leechBonuses": []
+}
+```
 
 ### Fields
 
@@ -270,7 +320,8 @@ Authorization: Bearer <key>
 
 **The API publishes volumes but no ratio field.** The ratio the site displays equals
 `transfer.uploaded.total / transfer.downloaded.total` (checked against the site's own panel,
-2026-12-07): the site's formula over the site's totals. The panel also shows a margin,
+2026-12-07): the site's formula over the site's totals. The client computes exactly that, for C411
+alone: the one tracker whose ratio TorrentMate divides itself. The panel also shows a margin,
 **upload / 0.8 − download**, and downloading blocks when upload falls under 80 % of download
 (panel). The API publishes no margin field. The panel labels its upload « Upload (crédit de
 téléchargement inclus) »; how that wording maps onto the API's two `credit` fields, and what the
@@ -304,9 +355,9 @@ C411 has two numberings: **Torznab** ids (search results, capabilities) and **na
 ### Torznab ids
 
 `get_categories()` reads `GET /api?t=caps` and flattens the tree to `French label → id`. Several
-labels repeat under two parents (`Audio`, `Windows`, `Linux`, `Divers`, `VR`…); the last one read
-wins. Many sub-categories also share one id, so neither the id nor the label alone identifies a
-category: the pair (parent, label) does.
+labels repeat under two parents (`Audio`, `Windows`, `Linux`, `Divers`, `VR`…): such a sub-category
+is keyed `<parent> > <label>`, every other entry by its bare label. Many sub-categories also share
+one id, so neither the id nor the label alone identifies a category: the pair (parent, label) does.
 
 The guide's table of ids for the *arr apps (TorrentMaker gives the same):
 
@@ -514,7 +565,7 @@ In TorrentMate: the `economy` block of `tracker.json5` holds the values the oper
 (`min_seed_time: "72h"`, `min_ratio: 1.0` for the per-torrent obligation). An obligation is met on
 seed time or on ratio; the scheduled sweep asks 0.1 over `min_ratio` (1.1) as a safety margin and
 adds no grace to the seed time (`acquire/obligations.py`). The commented example in
-`config.example/tracker.json5` shows a 48 h grace, not the wiki's 24 h.
+`config.example/tracker.json5` shows the wiki's 24 h grace.
 
 ---
 
@@ -590,7 +641,7 @@ adds no grace to the seed time (`acquire/obligations.py`). The commented example
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | HTTP `401` + `<error code="100" description="Invalid API Key"/>` | Wrong key on Torznab (capture `error-auth.xml`). The client raises `TrackerAuthError` on `401`/`403`. |
 | `<error>` root in a successful HTTP answer                     | The client raises: `TrackerAuthError` for codes 100–102, `ApiError` otherwise. Which codes C411 sends besides 100 is not documented. |
-| Profile `401` / `403` / `429`                                  | Key absent or invalid / no `profile:read` / limit reached.                                 |
+| Profile `401` / `403` / `429`                                  | Key absent or invalid (`TrackerAuthError`) / no `profile:read` (`ApiError`) / limit reached. |
 | Upload `403` with `descriptionFormat=html`                     | The account lacks `torrent:use_html_prez`.                                                 |
 | Prowlarr, Sonarr, Radarr or Jackett connection test fails      | Wrong URL form (see « Hosts ») or wrong key.                                               |
 | Downloads refused                                              | Upload under 80 % of download (`insufficient_balance`).                                    |

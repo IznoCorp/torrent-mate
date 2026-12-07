@@ -6,8 +6,8 @@ Decomposes the historical monolithic ``TrackerClient`` Protocol
 the capabilities it actually implements (DESIGN §4 "Composition par
 client") :
 
-- ``C411Client(TorrentSearchable, CategoryListable)`` — and every other
-  Torznab config, through ``TorznabClient``
+- ``C411Client(TorrentSearchable, CategoryListable, AccountStatsReadable)``
+  — the first two being every Torznab config's, through ``TorznabClient``
 
 Two of the four capabilities derive from the existing ``TrackerClient``
 methods (``search`` → :class:`TorrentSearchable`, ``get_categories`` →
@@ -72,9 +72,9 @@ class TorrentSearchable(Protocol):
 class CategoryListable(Protocol):
     """Capability — enumerate the tracker's category catalog.
 
-    Returns ``{category_id: category_label}`` — the keys are the
-    tracker-side identifiers used in :class:`TrackerResult.category`,
-    the values are display labels.
+    Returns ``{category_label: category_id}`` — the keys are display
+    labels (ids repeat across a tracker's tree), the values the
+    tracker-side identifiers used in :class:`TrackerResult.category`.
     """
 
     def get_categories(self) -> dict[str, str]: ...
@@ -110,9 +110,12 @@ class AccountStatsReadable(Protocol):
     """Capability — read the account's standing from the tracker itself.
 
     Composed by a client ONLY where the tracker documents a statistics
-    endpoint and a capture of it exists (``DraupnirrClient``, ``V3xClient``). Raises the family's existing
-    errors (``TrackerAuthError`` on 401/403, ``ApiError`` otherwise,
-    ``CircuitOpenError``) — never a locally computed fallback.
+    endpoint: a capture of it exists (``DraupnirrClient``, ``V3xClient``), or the
+    tracker publishes its example answer (``C411Client``). Raises the family's
+    existing errors (``TrackerAuthError`` on 401/403, ``ApiError`` otherwise,
+    ``CircuitOpenError``) — never a locally computed fallback. C411 differs twice:
+    its 403 is a plain ``ApiError`` (a key without the profile scope still
+    searches), and its ratio is its site's formula over its own totals.
     """
 
     def account_stats(self) -> TrackerAccountStats: ...

@@ -1,7 +1,8 @@
 """The ``trackers`` tag's routes: the configured trackers, and a broken obligation marked seen.
 
-§ 18, DOIT-13, NE-DOIT-PAS-1: each tracker says its own figures or that they are unknown, never a
-computed or summed one, and neither route calls a tracker. Each makes ONE call to
+§ 18, DOIT-13, NE-DOIT-PAS-1: each tracker says its own figures or that they are unknown, never one
+computed or summed here (C411's client alone applies its site's ratio formula to its site's totals),
+and neither route calls a tracker. Each makes ONE call to
 :class:`~personalscraper.app.trackers.service.TrackerService`.
 """
 

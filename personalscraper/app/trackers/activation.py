@@ -6,7 +6,10 @@ Two callers, one probe:
   :data:`~personalscraper.app.trackers.health.PROBE_IDLE_SECONDS` gets ONE call, ``account_stats`` where its
   client claims it, else ``t=caps``. Never one call per reader or per tunnel (NE-DOIT-PAS-8). It is also how a
   tracker the factory skips (it is switched off for a failure) can answer again: the probe builds its own
-  fresh client, which the factory never withholds.
+  fresh client, which the factory never withholds. One case makes a second call: statistics answered 403 with
+  no auth error (C411's key without the profile scope, :func:`lacks_statistics_right`) leave the key's other
+  rights untouched, so ``t=caps`` is then asked and its answer is the probe's. The sweep's stats poll applies the
+  same rule to the call it makes itself.
 - **The operator's switch** (:meth:`TrackerActivation.refusal`): K8's configuration write asks it before it lets
   ``enabled`` turn true, and answers the 422 with the message it returns.
 
@@ -23,17 +26,23 @@ from typing import Final
 
 import requests
 
-from personalscraper.api.tracker import AccountStatsReadable, CategoryListable, TrackerConfigError, failure_kind
+from personalscraper.api.tracker import (
+    AccountStatsReadable,
+    CategoryListable,
+    TrackerAuthError,
+    TrackerConfigError,
+    failure_kind,
+)
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.core import ApiError, CircuitOpenError
 from personalscraper.logger import get_logger
 
-__all__ = ["ProbeReport", "TrackerActivation"]
+__all__ = ["PROBE_FAILURES", "ProbeReport", "TrackerActivation", "lacks_statistics_right"]
 
 log = get_logger("app.trackers.activation")
 
 #: What a fresh probe may raise for the tracker's own reasons: an outcome to record, not a bug to propagate.
-_PROBE_FAILURES: Final = (
+PROBE_FAILURES: Final = (
     ApiError,
     CircuitOpenError,
     requests.RequestException,
@@ -51,6 +60,21 @@ _MESSAGES: Final = {
 }
 _NO_ANSWER_MESSAGE: Final = "{tracker} did not answer."
 _UNPROBEABLE_MESSAGE: Final = "{tracker} cannot be probed: its client has neither account stats nor categories."
+
+
+def lacks_statistics_right(exc: BaseException) -> bool:
+    """Say whether a statistics call was refused for want of that one right, the key itself being good.
+
+    A 403 that is no auth error: C411's key without the profile scope. v3x and draupnirr raise their 403 as an
+    auth error, so this is never true of them.
+
+    Args:
+        exc: What ``account_stats()`` raised.
+
+    Returns:
+        ``True`` when the tracker's other calls are the ones to judge the key by.
+    """
+    return isinstance(exc, ApiError) and not isinstance(exc, TrackerAuthError) and exc.http_status == 403
 
 
 @dataclass(frozen=True)
@@ -134,7 +158,7 @@ class TrackerActivation:
         return ProbeReport(probed=probed, failed=failed)
 
     def _probe(self, name: str) -> tuple[bool, str | None]:
-        """Make one fresh call into a tracker and record its outcome.
+        """Probe a tracker with one fresh call and record its outcome (see the module docstring for the second).
 
         Args:
             name: The tracker's configured name.
@@ -150,13 +174,18 @@ class TrackerActivation:
             return False, "; ".join(issue.message for issue in exc.issues)
         try:
             if isinstance(client, AccountStatsReadable):
-                client.account_stats()
+                try:
+                    client.account_stats()
+                except ApiError as exc:
+                    if not lacks_statistics_right(exc) or not isinstance(client, CategoryListable):
+                        raise
+                    client.get_categories()
             elif isinstance(client, CategoryListable):
                 client.get_categories()
             else:
                 log.debug("tracker_probe_unsupported", tracker=name)
                 return False, _UNPROBEABLE_MESSAGE.format(tracker=name)
-        except _PROBE_FAILURES as exc:
+        except PROBE_FAILURES as exc:
             kind = failure_kind(exc)
             self._health.record_failure(name, kind)
             return True, _MESSAGES.get(kind, _NO_ANSWER_MESSAGE).format(tracker=name)

@@ -645,3 +645,81 @@ def test_a_dropped_identifier_inside_a_key_is_hidden(tmp_path: Path) -> None:
     assert USERNAME not in files["account-stats.json"]
     stats = json.loads(files["account-stats.json"])
     assert stats["uploaded"] == 1 and stats["ratio"] == 0.5 and "DROPPED_KEY1" in stats
+
+
+class _FakeC411(_FakeTracker):
+    """C411's Torznab path and its profile, which echoes the account's identifiers next to the figures."""
+
+    def get(self, url: str, **kwargs: Any) -> _Response:
+        """Records the call; answers the profile for the Bearer key, else an empty Torznab document.
+
+        Args:
+            url: The absolute URL.
+            **kwargs: ``params``, ``headers``, ``timeout``, ``allow_redirects``.
+
+        Returns:
+            The fake answer.
+        """
+        self.calls.append({"url": url, **kwargs})
+        if not url.endswith("/api/user/profile"):
+            return _Response(200, "<rss><channel></channel></rss>", "application/xml")
+        if (kwargs.get("headers") or {}).get("Authorization") != f"Bearer {C411_KEY}":
+            return _Response(401, json.dumps({"error": "unauthorized"}), "application/json")
+        profile = {
+            "id": ACCOUNT_ID,
+            "username": USERNAME,
+            "avatarUrl": f"/avatars/{ACCOUNT_ID}.webp",
+            "memberSince": "2025-03-14T09:12:44.000Z",
+            "level": {"level": 37, "xp": 18420},
+            "team": {"name": "Planted Team", "tag": "PTM"},
+            "zen": {"balance": 1840},
+            "transfer": {
+                "uploaded": {"actual": 3000, "credit": 500, "total": 3500},
+                "downloaded": {"actual": 2000, "credit": 100, "total": 1900},
+            },
+            "download": {"allowed": False, "blockedReason": "insufficient_balance"},
+            "freeleech": {"active": True, "sources": ["campaign"]},
+            "silverLeech": False,
+            "leechBonuses": [],
+        }
+        return _Response(200, json.dumps(profile), "application/json")
+
+
+def test_c411_account_stats_keeps_the_volumes_and_the_download_state_only(tmp_path: Path) -> None:
+    """The id, username, avatar, membership date, level, team and Zen are dropped; the figures stay."""
+    files = _capture_account("c411", tmp_path, _FakeC411())
+
+    assert json.loads(files["account-stats.json"]) == {
+        "id": "DROPPED",
+        "username": "DROPPED",
+        "avatarUrl": "DROPPED",
+        "memberSince": "DROPPED",
+        "level": {"level": "DROPPED", "xp": "DROPPED"},
+        "team": {"name": "DROPPED", "tag": "DROPPED"},
+        "zen": {"balance": "DROPPED"},
+        "transfer": {
+            "uploaded": {"actual": 3000, "credit": 500, "total": 3500},
+            "downloaded": {"actual": 2000, "credit": 100, "total": 1900},
+        },
+        "download": {"allowed": False, "blockedReason": "insufficient_balance"},
+        "freeleech": {"active": True, "sources": ["campaign"]},
+        "silverLeech": False,
+        "leechBonuses": [],
+    }
+    for name, text in files.items():
+        for planted in (USERNAME, str(ACCOUNT_ID), "Planted Team", *WIRED_SECRETS):
+            assert planted not in text, f"{planted[:4]}… leaked into c411/{name}"
+
+
+def test_c411_asks_the_profile_with_a_bearer_header_and_torznab_on_its_api_path(tmp_path: Path) -> None:
+    """The profile gets ``Authorization: Bearer <key>`` and no query; the searches ask ``/api``."""
+    fake = _FakeC411()
+    files = _capture_account("c411", tmp_path, fake)
+
+    (profile,) = [c for c in fake.calls if c["url"].endswith("/api/user/profile")]
+    assert profile["url"] == "https://c411.org/api/user/profile"
+    assert profile["headers"]["Authorization"] == f"Bearer {C411_KEY}"
+    assert not profile.get("params") and profile["allow_redirects"] is False
+    searches = [c for c in fake.calls if c["url"] == "https://c411.org/api"]
+    assert [c["params"]["t"] for c in searches] == ["caps", "movie", "tvsearch", "tvsearch"]
+    assert json.loads(files["index.json"])["account-stats.json"]["request"] == "GET /api/user/profile"
