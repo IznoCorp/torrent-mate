@@ -393,10 +393,18 @@ export const guidance = cva(
     "text-2 leading-[1.5] text-foreground",
 );
 
-/** A note stating a rule, set off by a rule of its own. */
+/**
+ * A note stating a rule, set off by a rule of its own.
+ *
+ * `spacedAbove` — the panel's block gap above it, for a note that follows a chip (see `sheetFacts`).
+ */
 export const ruleNote = cva(
-  "rulenote mt-0 mx-0 mb-7 text-3 leading-[1.45] text-muted-foreground " +
+  "rulenote mx-0 mb-7 text-3 leading-[1.45] text-muted-foreground " +
     "border-l-2 border-border pt-1 pr-0 pb-1 pl-5",
+  {
+    variants: { spacedAbove: { true: "mt-7", false: "mt-0" } },
+    defaultVariants: { spacedAbove: false },
+  },
 );
 
 /**

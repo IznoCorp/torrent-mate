@@ -144,7 +144,7 @@ function NoteBlock({
   block: Extract<PanelBlock, { type: "note" }>;
 }) {
   return (
-    <p className={ruleNote()}>
+    <p className={ruleNote({ spacedAbove: block.spacedAbove })}>
       <RichText value={block.text} />
     </p>
   );
