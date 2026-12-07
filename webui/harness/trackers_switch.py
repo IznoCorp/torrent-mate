@@ -48,6 +48,11 @@ by `poseSwitchedOffByEngine`):
     pending edit's `kept` dropped, the ask being deleted as no change;
 13. its cross-seed search is refused (409), as on any tracker off.
 
+THE CHIPS OF ONE ROW (row 230, P23 D2):
+14. `trackers-legend`, at 1440 and at 390: two chips of one row keep the design's
+    gap between them (`--spacing-2`, read off the document), side by side at
+    1440 and wrapped onto two lines at 390.
+
 Red before the move: no row carries a switch, the roster holds two trackers, and
 the feature draws with its own variants.
 """
@@ -56,7 +61,7 @@ import json
 import pathlib
 import re
 
-from common import ACTED, SETTLED, Journal, browser_channel, chrome_launch_args, open_page
+from common import ACTED, SETTLED, Journal, browser_channel, chrome_launch_args, open_desktop, open_page
 from playwright.async_api import async_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -115,6 +120,24 @@ LEGEND = """() => {
   const box = document.querySelector('#view [data-part="legend"]')?.getBoundingClientRect();
   const roster = document.querySelector('#view [data-part="trackers/roster"]')?.getBoundingClientRect();
   return {drawn, legend, above: box && roster ? box.bottom <= roster.top : null};
+}"""
+# A sub-pixel layout rounds; more than this is a gap lost.
+TOLERANCE_PX = 0.5
+CHIP_PAIRS = """() => {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:absolute;visibility:hidden;height:var(--spacing-2)';
+  document.body.appendChild(probe);
+  const gap = probe.getBoundingClientRect().height;
+  probe.remove();
+  const pairs = [...document.querySelectorAll('#view [data-part="trackers/entry"]')].flatMap(row => {
+    const chips = [...row.querySelectorAll('[data-part="trackers/body"] [data-tone]')].map(chip => chip.getBoundingClientRect());
+    return chips.slice(1).map((next, index) => {
+      const chip = chips[index];
+      const wrapped = next.top >= chip.bottom - 1;
+      return {tracker: row.dataset.tracker, wrapped, between: wrapped ? next.top - chip.bottom : next.left - chip.right};
+    });
+  });
+  return {gap, pairs};
 }"""
 PARTS = """() => ({
   tablist: [...document.querySelectorAll('#view [role="tablist"]')].map(list => list.className.split(' ')[0]),
@@ -263,6 +286,19 @@ async def main():
             journal.check(f"{state}: every chip tone a row draws has its entry, above the roster, none idle",
                           answer is None and bool(legend["drawn"]) and set(legend["drawn"]) == set(legend["legend"])
                           and legend["above"] is True, answer or repr(legend))
+
+        # ── the chips of one row ─────────────────────────────────────────────
+        desktop_context, desktop = await open_desktop(browser)
+        desktop.on("pageerror", lambda error: errors.append(str(error)))
+        for width, surface, wraps in (("1440", desktop, False), ("390", page, True)):
+            answer = await enter(surface, "trackers-legend")
+            read = await surface.evaluate(CHIP_PAIRS)
+            journal.check(f"trackers-legend at {width}: two chips of one row keep their gap, "
+                          f"{'wrapped onto two lines' if wraps else 'side by side'}",
+                          answer is None and read["gap"] > 0 and any(pair["wrapped"] is wraps for pair in read["pairs"])
+                          and all(pair["between"] >= read["gap"] - TOLERANCE_PX for pair in read["pairs"]),
+                          answer or repr(read))
+        await desktop_context.close()
 
         # ── i: the design system is reused ───────────────────────────────────
         own = sorted(path.name for path in FEATURE.glob("*.ts*")
