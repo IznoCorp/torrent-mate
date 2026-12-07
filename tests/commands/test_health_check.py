@@ -53,6 +53,32 @@ class TestCheckDaemons:
             out = hc._check_daemons()
         assert len(out) == 1 and "not registered" in out[0]
 
+    @pytest.mark.parametrize(
+        ("env", "own"),
+        [
+            ("prod", "personalscraper-watch"),
+            ("staging", "personalscraper-preprod-watch"),
+            ("dev", "torrentmate-supervisor-dev"),
+        ],
+    )
+    def test_each_environment_watches_its_own_daemon(self, env: str, own: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Only the environment's own daemon is read: another's death is not said, its own is."""
+        monkeypatch.setenv("PERSONALSCRAPER_ENV", env)
+        names = ("personalscraper-watch", "personalscraper-preprod-watch", "torrentmate-supervisor-dev")
+
+        def jlist(dead: set[str]) -> MagicMock:
+            return MagicMock(
+                stdout=json.dumps(
+                    [{"name": n, "pid": None if n in dead else 1, "pm2_env": {"status": "online"}} for n in names]
+                )
+            )
+
+        with patch("subprocess.run", return_value=jlist(set(names) - {own})):
+            assert hc._check_daemons() == []
+        with patch("subprocess.run", return_value=jlist({own})):
+            out = hc._check_daemons()
+        assert len(out) == 1 and out[0].startswith(f"{own}:")
+
     def test_pm2_failure_reported_not_raised(self) -> None:
         """A pm2 invocation failure is reported, never raised."""
         with patch("subprocess.run", side_effect=OSError("no pm2")):

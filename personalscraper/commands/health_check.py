@@ -40,6 +40,7 @@ from personalscraper import cli_helpers
 from personalscraper.app.notifications.push_memory import push_memory_of
 from personalscraper.app.notifications.wiring import attach_push_relay, push_health_finding, rearm_health_finding
 from personalscraper.cli_app import command_with_telemetry
+from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.disk_full import signal_full_disks
 from personalscraper.i18n import t
@@ -51,9 +52,14 @@ if TYPE_CHECKING:
 
 log = get_logger("health_check")
 
-# The long-running daemon that MUST have a live process. Cron apps (follow-detect,
-# grab, index-enrich, backfill-ids) legitimately sit ``pid=None`` between fires.
-_REQUIRED_DAEMONS = ("personalscraper-watch",)
+# The long-running daemon of each environment that MUST have a live process. Cron apps
+# (follow-detect, grab, index-enrich, backfill-ids) legitimately sit ``pid=None`` between
+# fires. One PM2 runs them all: a check reads its own environment's daemon only.
+_REQUIRED_DAEMONS: Final[dict[Environment, tuple[str, ...]]] = {
+    Environment.PROD: ("personalscraper-watch",),
+    Environment.STAGING: ("personalscraper-preprod-watch",),
+    Environment.DEV: ("torrentmate-supervisor-dev",),
+}
 
 # Events that are noise, not failures, and must not trigger an alert.
 _BENIGN_EVENTS = frozenset(
@@ -98,7 +104,7 @@ class _Anomaly(str):
 
 
 def _check_daemons() -> list[str]:
-    """Return anomaly strings for any required daemon that is not truly running.
+    """Return anomaly strings for any daemon this environment requires that is not truly running.
 
     Returns:
         One string per unhealthy required daemon (empty when all are live).
@@ -117,7 +123,7 @@ def _check_daemons() -> list[str]:
         line = f"pm2 jlist failed ({type(exc).__name__}: {exc}) — cannot verify daemons"
         return [_Anomaly(line, _SERVICE_DOWN, service="PM2")]
 
-    for name in _REQUIRED_DAEMONS:
+    for name in _REQUIRED_DAEMONS[current_environment()]:
         app_entry = apps.get(name)
         if app_entry is None:
             anomalies.append(_Anomaly(f"{name}: not registered in PM2", _SERVICE_DOWN, service=name))
