@@ -331,8 +331,13 @@ export const factValue = cva("fr text-3 text-right", {
   defaultVariants: { blocked: false },
 });
 
-/** A fact's sub-line. A reason never truncates (§12, R48): it wraps and the row grows. */
-export const factDetail = cva("fs col-span-full text-2 text-muted-foreground [overflow-wrap:anywhere]");
+/**
+ * A fact's sub-line. A reason never truncates (§12, R48): it wraps and the row grows.
+ * One holding chips keeps their gap, side by side or wrapped: two chips never touch.
+ */
+export const factDetail = cva("fs col-span-full text-2 text-muted-foreground [overflow-wrap:anywhere]", {
+  variants: { holds: { chips: "flex flex-wrap items-center gap-2" } },
+});
 
 /**
  * A fact row's own acts, stacked with their gap: a pair of the cross-seed may

@@ -178,7 +178,7 @@ function TrackerRow({ tracker, alert }: { tracker: Tracker; alert: Alert }): Rea
           {rosterLine(tracker.crossSeed)}
         </span>
         {marks.length > 0 ? (
-          <span className={factDetail()}>
+          <span className={factDetail({ holds: "chips" })}>
             {marks.map((mark) => (
               <span key={mark.part} className={chip({ tone: mark.tone })} data-part={mark.part} data-tone={mark.tone}
                 data-reason={mark.part === "trackers/disabled" ? tracker.disabled?.reason ?? "" : undefined}>
