@@ -153,6 +153,11 @@ class TestRecommendSubtitles:
         assert result.total_recommendations == 1
         assert any("subtitle" in r.lower() for r in result.items[0].reasons)
 
+    def test_required_subtitle_is_met_whatever_its_spelling(self) -> None:
+        """A French subtitle tagged otherwise than the preference meets it."""
+        items = [_make_movie(audio_profile="multi", sub_languages=["fr-FR"])]
+        assert generate_recommendations(items, LibraryPrefs()).total_recommendations == 0
+
 
 class TestEncodingRules:
     """Tests for override rule matching."""

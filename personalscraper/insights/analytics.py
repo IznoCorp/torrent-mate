@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from personalscraper.core.languages import language_code
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS
 from personalscraper.insights.models import (
     AnalysisResult,
@@ -36,8 +37,7 @@ from personalscraper.logger import get_logger
 
 log = get_logger("insights.analytics")
 
-# French language codes (ISO 639-2/T and /B variants)
-_FRENCH_CODES = frozenset({"fra", "fre"})
+_FRENCH = "fr"
 
 
 # ---------------------------------------------------------------------------
@@ -254,7 +254,8 @@ def deduce_audio_profile(
     if not audio_tracks:
         return "vo"
 
-    languages = {t.get("language", "und") for t in audio_tracks}
+    # A file may write one language several ways ("fr", "fre", "fr-FR"): compared once folded.
+    languages = {language_code(t.get("language")) for t in audio_tracks}
 
     # Multi: 2+ different languages
     if len(languages) >= 2:
@@ -262,12 +263,11 @@ def deduce_audio_profile(
 
     # Single language
     lang = next(iter(languages))
-    if lang in _FRENCH_CODES:
+    if lang == _FRENCH:
         return "vf"
 
     # Check subtitles for VOSTFR
-    sub_languages = {s.get("language", "und") for s in subtitle_tracks}
-    if sub_languages & _FRENCH_CODES:
+    if _FRENCH in {language_code(s.get("language")) for s in subtitle_tracks}:
         return "vostfr"
 
     return "vo"
