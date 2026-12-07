@@ -1432,14 +1432,6 @@
       },
       {
         "file": "notify",
-        "key": "notify.telegram.enabled",
-        "type": "boolean",
-        "raw": true,
-        "name": "enabled",
-        "displayedValue": "actif"
-      },
-      {
-        "file": "notify",
         "key": "notify.healthchecks.enabled",
         "type": "boolean",
         "raw": true,
