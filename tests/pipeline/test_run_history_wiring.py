@@ -22,6 +22,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
@@ -30,6 +32,7 @@ from personalscraper.models import StepReport
 from personalscraper.pipeline import Pipeline, _PipelineInterrupted
 from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.pipeline_protocol import StepContext
+from personalscraper.trailers.state import TrailerStepFailed
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -435,6 +438,135 @@ class TestHistoryWriterFinalize:
             assert row is not None
             assert row["outcome"] == "killed"
             assert row["ended_at"] is not None
+
+
+class TestHistoryWriterCrashedRun:
+    """A run in which a step crashed is finalized ``'error'`` and names the first crash.
+
+    The step runner catches a step's exception, so the run's own ``except`` never
+    saw it and the history recorded ``'success'`` for a run the CLI exited 1 on.
+    """
+
+    @pytest.mark.parametrize(
+        ("crashing", "recorded"),
+        [("ingest", ("ingest",)), ("sort", ("ingest", "sort"))],
+    )
+    def test_critical_step_crash_finalizes_error(
+        self, tmp_path: Path, crashing: str, recorded: tuple[str, ...]
+    ) -> None:
+        """A crashed critical step ends the run there, ``'error'``, with its class."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+
+        _run_with_writer(pipeline, _step_registry(raise_on=crashing), PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["outcome"] == "error"
+        assert row["error"] == f"RuntimeError: boom in {crashing}"
+        steps = json.loads(row["steps_json"])
+        assert tuple(s["name"] for s in steps) == recorded
+        assert steps[-1]["status"] == "error"
+
+    def test_non_critical_step_crash_finalizes_error(self, tmp_path: Path) -> None:
+        """A crashed scrape lets the nine steps run and the run is still ``'error'``."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+
+        _run_with_writer(pipeline, _step_registry(raise_on="scrape"), PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["outcome"] == "error"
+        assert row["error"] == "RuntimeError: boom in scrape"
+        assert len(json.loads(row["steps_json"])) == 9
+
+    def test_first_crash_is_the_one_named(self, tmp_path: Path) -> None:
+        """Two crashed steps: ``error`` keeps the first one's class and message."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+        registry = _step_registry(raise_on="scrape")
+        registry["enforce"] = _NoOpStep("enforce", raises=True)
+
+        _run_with_writer(pipeline, registry, PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["error"] == "RuntimeError: boom in scrape"
+
+    def test_crash_does_not_leak_into_the_next_run(self, tmp_path: Path) -> None:
+        """The same ``Pipeline`` instance records a clean run after a crashed one."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        writer = PipelineRunWriter(db_path)
+        pipeline = Pipeline(_stub_app())
+
+        _run_with_writer(pipeline, _step_registry(raise_on="scrape"), writer)
+        _run_with_writer(pipeline, _step_registry(), writer)
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["outcome"] == "success"
+        assert row["error"] is None
+
+    def test_credential_in_crash_message_is_not_persisted(self, tmp_path: Path) -> None:
+        """A key carried by a URL in the exception message is redacted in the row."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+
+        def _leaky(ctx: StepContext) -> StepReport:
+            raise RuntimeError("GET https://example.invalid/search?api_key=not-a-real-key failed")
+
+        registry = _step_registry()
+        registry["scrape"] = _leaky  # type: ignore[assignment]
+
+        _run_with_writer(pipeline, registry, PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["error"].startswith("RuntimeError: GET https://example.invalid/search?api_key=")
+        assert "not-a-real-key" not in row["error"]
+
+    def test_aborting_trailers_error_marks_its_step(self, tmp_path: Path) -> None:
+        """A trailers error that aborts the run is recorded ``'error'`` on its step."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+        registry = _step_registry()
+        registry["trailers"] = lambda ctx: StepReport(name="trailers", status="error", error_count=1)  # type: ignore[assignment]
+
+        with pytest.raises(TrailerStepFailed):
+            _run_with_writer(pipeline, registry, PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["outcome"] == "error"
+        assert row["error"].startswith("TrailerStepFailed: ")
+        steps = json.loads(row["steps_json"])
+        assert steps[-1]["name"] == "trailers"
+        assert steps[-1]["status"] == "error"
+
+    def test_items_in_error_without_a_crash_stay_success(self, tmp_path: Path) -> None:
+        """A step that ran to its end with items in error changes nothing."""
+        db_path = tmp_path / "library.db"
+        _create_db(db_path)
+        pipeline = Pipeline(_stub_app())
+        registry = _step_registry()
+        registry["scrape"] = lambda ctx: StepReport(name="scrape", error_count=2)  # type: ignore[assignment]
+
+        _run_with_writer(pipeline, registry, PipelineRunWriter(db_path))
+
+        row = _fetch_row(db_path, pipeline._run_uid)
+        assert row is not None
+        assert row["outcome"] == "success"
+        assert row["error"] is None
+        scrape = next(s for s in json.loads(row["steps_json"]) if s["name"] == "scrape")
+        assert scrape["status"] == "success"
+        assert scrape["error_count"] == 2
 
 
 class TestHistoryWriterEdgeCases:

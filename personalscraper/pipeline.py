@@ -26,7 +26,7 @@ from personalscraper.conf.staging import ensure_staging_tree, find_ingest_dir, s
 from personalscraper.config import Settings
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import current_correlation_id, current_pipeline_run_uid
-from personalscraper.logger import get_logger
+from personalscraper.logger import get_logger, redact_secrets
 from personalscraper.models import PipelineReport, StepReport
 from personalscraper.pause import PauseController
 from personalscraper.pipeline_events import (
@@ -114,6 +114,10 @@ class Pipeline:
         # read by ``_run_step`` for per-step timing records.
         self._run_uid: str | None = None
         self._history_writer: PipelineRunWriter | None = None
+        # ``<class>: <message>`` of the run's first crash, or ``None``. A step's
+        # exception is caught by ``_run_step`` and never reaches ``run``'s own
+        # ``except``, so this is what makes the finalized outcome ``error``.
+        self._first_error: str | None = None
         # Zero-arg callable returning the captured log tail for the
         # ``output_tail`` column; injected per-run alongside the writer.
         self._output_tail_provider: Callable[[], str | None] | None = None
@@ -343,6 +347,7 @@ class Pipeline:
         # they never alter process-wide signal state.
         self._shutdown_requested = False
         self._shutdown_reason = None
+        self._first_error = None
         # Wire the pause controller's shutdown gate to the pipeline's own
         # ``_check_shutdown_requested`` so that a SIGINT / programmatic
         # shutdown during a pause raises ``_PipelineInterrupted`` and the
@@ -462,10 +467,11 @@ class Pipeline:
                 reason=str(exc),
                 completed_steps=list(report.steps.keys()),
             )
-        except Exception:
+        except Exception as exc:
             # Unhandled exception during pipeline body — record error
             # outcome so the finally block's history writer sees it.
             run_outcome = "error"
+            self._record_error(exc)
             raise
         finally:
             if report.finished_at is None:
@@ -496,7 +502,12 @@ class Pipeline:
                             # Fail-soft: a tail-capture error must never
                             # prevent the row from being finalized.
                             self._log.warning("output_tail_provider_failed", exc_info=True)
-                    self._history_writer.finalize(self._run_uid, run_outcome, output_tail=output_tail)
+                    self._history_writer.finalize(
+                        self._run_uid,
+                        "error" if self._first_error is not None else run_outcome,
+                        error=self._first_error,
+                        output_tail=output_tail,
+                    )
             finally:
                 current_correlation_id.reset(token)
                 current_pipeline_run_uid.reset(run_uid_token)
@@ -549,7 +560,7 @@ class Pipeline:
         trailers_step = report.steps.get("trailers")
         if trailers_step is None or trailers_step.status != "error":
             return
-        if not self.continue_on_trailer_error:
+        if self._aborts_the_run("trailers", trailers_step):
             from personalscraper.trailers.state import TrailerStepFailed  # noqa: PLC0415
 
             raise TrailerStepFailed(
@@ -561,6 +572,34 @@ class Pipeline:
             status=trailers_step.status,
             hint="continue_on_trailer_error=True — dispatch will proceed despite trailer errors",
         )
+
+    def _aborts_the_run(self, name: str, step_report: StepReport) -> bool:
+        """Tell whether a step that returned its report still aborts the run.
+
+        Only the trailers step does: it reports ``status == "error"`` without
+        raising, and the run stops there unless the caller opted out.
+
+        Args:
+            name: Step name.
+            step_report: The report the step returned.
+
+        Returns:
+            True when the run is about to be aborted on this report.
+        """
+        return name == "trailers" and step_report.status == "error" and not self.continue_on_trailer_error
+
+    def _record_error(self, exc: Exception) -> None:
+        """Keep the run's first crash for the history row.
+
+        The message is scrubbed like a log line: it is persisted and served, and
+        a transport error can quote a URL carrying an API key.
+
+        Args:
+            exc: The exception a step or the run body raised.
+        """
+        if self._first_error is None:
+            scrubbed = redact_secrets(None, "error", {"error": f"{type(exc).__name__}: {exc}"})
+            self._first_error = scrubbed["error"]
 
     def _revert_unmatched_recleans(self, report: PipelineReport) -> None:
         """Revert reclean renames the scraper could not match (F3, CLI parity).
@@ -754,6 +793,7 @@ class Pipeline:
             report.add_step(name, step_report)
         except Exception as exc:
             crashed = True
+            self._record_error(exc)
             # The event carries the exception class + message; the structlog
             # call carries the traceback via ``exc_info`` (DESIGN §Logging
             # convention — distinct info, NOT duplicated info, see 3.8 audit).
@@ -815,7 +855,7 @@ class Pipeline:
                     name,
                     step_started_at,
                     step_started_at + elapsed,
-                    "success",
+                    "error" if self._aborts_the_run(name, step_report) else "success",
                     success_count=step_report.success_count,
                     skip_count=step_report.skip_count,
                     error_count=step_report.error_count,
