@@ -377,6 +377,9 @@ def test_run_headless_disables_all_observers(mock_pipeline_run, mock_rich):
     assert not mock_rich.called, "--headless must skip the console subscriber's construction"
     _, kwargs = mock_pipeline_run.call_args
     assert "observers" not in kwargs, "Pipeline.run must not accept an observers kwarg"
+    # Control: the same run without the flag builds it, so its absence above is the flag's doing.
+    assert runner.invoke(app, ["run"]).exit_code == 0
+    assert mock_rich.called
 
 
 def test_run_pings_healthcheck_success_on_clean_run(_hc_for_run):
