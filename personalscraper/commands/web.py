@@ -25,6 +25,7 @@ import uvicorn
 
 from personalscraper.app.accounts.passwords import hash_password
 from personalscraper.app.composition import ONE_ATTEMPT, attach_tracker_health, build_app_context
+from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.cli_telemetry import cli_telemetry
 from personalscraper.conf.envfile import write_env_keys
@@ -142,6 +143,9 @@ def web(
     # What a person does by hand (a resume, a requeue, an abandon) is announced on the stream like the
     # supervisor's and the workers' moves are (fail-soft: Redis down never blocks the boot).
     redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="web")
+    # What the process's bus carries is pushed (K5). With v1 mounted, its services' relay takes this one's
+    # place on the same bus (``create_app``): a bus carries one.
+    push_relay = attach_push_relay(config, settings, app_context.event_bus)
 
     try:
         log.info("web_starting", host=bind_host, port=bind_port)
@@ -156,6 +160,7 @@ def web(
             log_config=None,
         )
     finally:
+        push_relay.close()
         if redis_publisher is not None:
             redis_publisher.close()
         app_context.provider_registry.close()

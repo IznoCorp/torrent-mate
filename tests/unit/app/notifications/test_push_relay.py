@@ -381,9 +381,9 @@ def operator(store: AppStore) -> str:
     Returns:
         Its key.
     """
+    rights = frozenset({Right.SYSTEM_VIEW})
     store.roles.insert_role(
-        Role(id=RoleId("role-operator"), name="operator", kind=RoleKind.ORDINARY, rights=frozenset({Right.SYSTEM_VIEW})),
-        now=1.0,
+        Role(id=RoleId("role-operator"), name="operator", kind=RoleKind.ORDINARY, rights=rights), now=1.0
     )
     store.accounts.insert_account(_account(_OPERATOR, "role-operator", Language.EN))
     return _OPERATOR
@@ -455,9 +455,7 @@ def test_a_breaker_that_stays_open_is_pushed_once_until_it_closes(bus: EventBus,
     assert [m.params["service"] for _, m in push.sent] == ["tmdb", "tvdb", "tmdb"]
 
 
-def test_the_health_checks_finding_is_a_service_down_push(
-    store: AppStore, push: _Push, operator: str
-) -> None:
+def test_the_health_checks_finding_is_a_service_down_push(store: AppStore, push: _Push, operator: str) -> None:
     """``push_health_finding``: the variant's code and parameters, under ``system.service_down``'s switch."""
     relay = PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), push, defer=lambda send: send())
 
@@ -468,3 +466,21 @@ def test_the_health_checks_finding_is_a_service_down_push(
     assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [
         (operator, "system.service_down.log_errors", {"count": 3}, "/system")
     ]
+
+
+def test_a_bus_carries_one_relay_the_last_subscribed(store: AppStore, push: _Push, operator: str) -> None:
+    """A second relay on a bus takes the first one's place; closing the first afterwards silences nothing."""
+    event_bus = EventBus()
+    first, second = (
+        PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), push, defer=lambda send: send()) for _ in range(2)
+    )
+    first.subscribe(event_bus)
+    second.subscribe(event_bus)
+
+    event_bus.emit(_breaker_opened())
+    first.close()
+    event_bus.emit(_breaker_opened("tvdb"))
+    second.close()
+    event_bus.emit(_breaker_opened("trakt"))
+
+    assert [m.params["service"] for _, m in push.sent] == ["tmdb", "tvdb"]

@@ -16,9 +16,9 @@ The health check has no event: it hands what it found to :meth:`PushRelay.push_h
 ``system.service_down`` or one of its variants.
 
 A push goes to every account that holds the type's right (``trackers.view``, or ``system.view`` for the
-``system.*`` types), may sign in and has not switched the type off, in the account's language. The sends run on a worker of the relay's own, so an
-emitter (a dispatch, a sweep) never waits on FCM; ``close`` drains them. Nothing here raises into the
-emitter: a fault is logged.
+``system.*`` types), may sign in and has not switched the type off, in the account's language. The sends run
+on a worker of the relay's own, so an emitter (a dispatch, a sweep) never waits on FCM; ``close`` drains
+them. Nothing here raises into the emitter: a fault is logged.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Final, Protocol
+from weakref import WeakKeyDictionary
 
 from personalscraper.acquire.events import (
     RatioAlertRaised,
@@ -74,6 +75,9 @@ _TRACKERS_LINK: Final = "/trackers?list=trackers"
 
 #: Where a system push lands.
 _SYSTEM_LINK: Final = "/system"
+
+#: The relay listening on each bus. A bus carries one, so an event emitted once is pushed once.
+_LISTENING: Final[WeakKeyDictionary[EventBus, PushRelay]] = WeakKeyDictionary()
 
 
 class PushAccounts(Protocol):
@@ -193,9 +197,16 @@ class PushRelay:
     def subscribe(self, bus: EventBus) -> None:
         """Listen for the mapped events on a bus, and for the closing of a breaker.
 
+        The relay already listening on the bus stops: a boundary attaches one to every context it opens,
+        and a host that attaches its own on top takes its place.
+
         Args:
             bus: The process's bus.
         """
+        previous = _LISTENING.get(bus)
+        if previous is not None:
+            previous._unsubscribe()
+        _LISTENING[bus] = self
         self._bus = bus
         self._tokens = (
             bus.subscribe(SeedObligationSatisfied, self.on_obligation_satisfied),
@@ -211,13 +222,21 @@ class PushRelay:
 
     def close(self) -> None:
         """Stop listening, wait for the sends already asked, then release the worker; idempotent."""
-        if self._bus is not None:
-            for token in self._tokens:
-                self._bus.unsubscribe(token)
-            self._tokens = ()
+        self._unsubscribe()
         if self._executor is not None:
             self._executor.shutdown(wait=True)
             self._executor = None
+
+    def _unsubscribe(self) -> None:
+        """Stop listening; the sends already asked go on."""
+        if self._bus is None:
+            return
+        for token in self._tokens:
+            self._bus.unsubscribe(token)
+        self._tokens = ()
+        if _LISTENING.get(self._bus) is self:
+            del _LISTENING[self._bus]
+        self._bus = None
 
     def on_obligation_satisfied(self, event: SeedObligationSatisfied) -> None:
         """Push ``obligation.met``, worded by the arm that met it.

@@ -1,8 +1,10 @@
 """The processes' push wiring: the channel the setting names, and the relay on the process's bus.
 
-The web and the supervisor build their relay with their services (``app/composition.py``); the sweep and the
-supervisor's workers, which have no services, attach one to their own bus with :func:`attach_push_relay`.
-Nothing is opened before an event is relayed: ``app.db``, ``acquire.db`` and the FCM service account are read
+The processes with services (the supervisor, v1) build their relay with them (``app/composition.py``). Every
+other one attaches one to its own bus with :func:`attach_push_relay`: the one-shot commands through
+``per_step_boundary``, the run, the sweep and the supervisor's workers, the watcher, the web daemon, the index and
+trailers commands. A bus carries one relay, the last one subscribed to it. Nothing is opened before an event is
+relayed: ``app.db``, ``acquire.db`` and the FCM service account are read
 at the first push.
 """
 
