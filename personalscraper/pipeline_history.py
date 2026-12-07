@@ -389,6 +389,40 @@ class PipelineRunWriter:
             except Exception:
                 pass
 
+    def close_abandoned(self, run_uid: str, outcome: str) -> bool:
+        """Close the row of a run whose process died before finalizing it.
+
+        Only a row still ``running`` is written: what the process recorded itself stands. A store
+        that does not exist holds no row, so none is created. Fail-soft — never raises.
+
+        Args:
+            run_uid: Unique run identifier.
+            outcome: Final outcome (``'success'``, ``'error'``, or ``'killed'``).
+
+        Returns:
+            ``True`` when this call closed the row.
+        """
+        if not self._db_path.exists():
+            return False
+        try:
+            conn = self._connect()
+            closed = conn.execute(
+                "UPDATE pipeline_run SET ended_at = ?, outcome = ? WHERE run_uid = ? AND outcome = 'running'",
+                (time.time(), outcome, run_uid),
+            ).rowcount
+            conn.commit()
+            return closed > 0
+        except _DbMissing:
+            return False  # already logged once by _connect as pipeline_history.library_db_unavailable
+        except Exception:
+            log.warning("pipeline_history.close_abandoned_failed", run_uid=run_uid, outcome=outcome, exc_info=True)
+            return False
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
     def outcome(self, run_uid: str) -> str | None:
         """Read the outcome of one run's row — the one read of this writer, and the one that raises.
 
