@@ -69,20 +69,20 @@ def test_a_tracker_with_an_economy_and_no_recorded_ratio_has_no_standing(
     tmp_path: Path, opened: list[ConcreteAcquireStore]
 ) -> None:
     """Until K5 writes ``ratio_state`` every standing reads ``None``."""
-    assert ratio_standing_of(_opener(tmp_path, opened), {"tr4ker": _ECONOMY})("tr4ker") is None
+    assert ratio_standing_of(_opener(tmp_path, opened), {"draupnirr": _ECONOMY})("draupnirr") is None
 
 
 def test_a_recorded_ratio_is_read_against_the_trackers_own_economy(
     tmp_path: Path, opened: list[ConcreteAcquireStore]
 ) -> None:
     """The standing follows the ratio as written, read afresh at each call."""
-    standing_of = ratio_standing_of(_opener(tmp_path, opened), {"tr4ker": _ECONOMY})
+    standing_of = ratio_standing_of(_opener(tmp_path, opened), {"draupnirr": _ECONOMY})
     writer = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
     opened.append(writer)
 
-    writer.ratio.upsert(RatioState("tr4ker", 0.4, 0, 0, 1))
-    assert standing_of("tr4ker") == "under_floor"
-    writer.ratio.upsert(RatioState("tr4ker", 1.5, 0, 0, 2))
-    assert standing_of("tr4ker") == "under_target"
-    writer.ratio.upsert(RatioState("tr4ker", 3.0, 0, 0, 3))
-    assert standing_of("tr4ker") == "comfortable"
+    writer.ratio.upsert(RatioState("draupnirr", 0.4, 0, 0, 1))
+    assert standing_of("draupnirr") == "under_floor"
+    writer.ratio.upsert(RatioState("draupnirr", 1.5, 0, 0, 2))
+    assert standing_of("draupnirr") == "under_target"
+    writer.ratio.upsert(RatioState("draupnirr", 3.0, 0, 0, 3))
+    assert standing_of("draupnirr") == "comfortable"

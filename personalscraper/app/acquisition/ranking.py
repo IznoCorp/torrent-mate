@@ -71,12 +71,12 @@ def _sample(
 
 
 #: The preview's fixed samples: twelve releases spanning every scored axis (resolution, codec,
-#: language, source, provider, seeders, freeleech) across two trackers. Same set as v0's preview.
+#: language, source, provider, seeders, freeleech) across two trackers. v0's set, one tracker relabelled.
 _SAMPLES: tuple[TrackerResult, ...] = (
     _sample(
         "s1",
-        "tr4ker",
-        "Sample.2024.MULTi.2160p.UHD.BluRay.x265 — tr4ker",
+        "draupnirr",
+        "Sample.2024.MULTi.2160p.UHD.BluRay.x265 — draupnirr",
         15,
         40,
         2,
@@ -88,8 +88,8 @@ _SAMPLES: tuple[TrackerResult, ...] = (
     ),
     _sample(
         "s2",
-        "tr4ker",
-        "Sample.2024.MULTi.1080p.WEB-DL.x265 — tr4ker",
+        "draupnirr",
+        "Sample.2024.MULTi.1080p.WEB-DL.x265 — draupnirr",
         4.5,
         120,
         5,
@@ -115,8 +115,8 @@ _SAMPLES: tuple[TrackerResult, ...] = (
     _sample("s5", "c411", "Sample.2024.VOSTFR.720p.HDTV.x264 — c411", 1.5, 15, 0, "720p", "x264", "HDTV", "VOSTFR"),
     _sample(
         "s6",
-        "tr4ker",
-        "Sample.2024.MULTi.2160p.BluRay.x265 — tr4ker (low seed)",
+        "draupnirr",
+        "Sample.2024.MULTi.2160p.BluRay.x265 — draupnirr (low seed)",
         16,
         3,
         0,
@@ -127,8 +127,8 @@ _SAMPLES: tuple[TrackerResult, ...] = (
     ),
     _sample(
         "s7",
-        "tr4ker",
-        "Demo.2025.TRUEFRENCH.2160p.REMUX.BluRay.x265 — tr4ker",
+        "draupnirr",
+        "Demo.2025.TRUEFRENCH.2160p.REMUX.BluRay.x265 — draupnirr",
         52,
         200,
         10,
@@ -139,8 +139,8 @@ _SAMPLES: tuple[TrackerResult, ...] = (
     ),
     _sample(
         "s8",
-        "tr4ker",
-        "Demo.S01.FRENCH.1080p.WEB-DL.x264 Season.Pack — tr4ker",
+        "draupnirr",
+        "Demo.S01.FRENCH.1080p.WEB-DL.x264 Season.Pack — draupnirr",
         80,
         25,
         6,
@@ -165,8 +165,8 @@ _SAMPLES: tuple[TrackerResult, ...] = (
     _sample("s10", "c411", "Demo.2025.VFF.720p.HDTV.x264 — c411", 2.2, 4, 1, "720p", "x264", "HDTV", "VFF"),
     _sample(
         "s11",
-        "tr4ker",
-        "Demo.2025.MULTi.2160p.WEB-DL.x265 — tr4ker",
+        "draupnirr",
+        "Demo.2025.MULTi.2160p.WEB-DL.x265 — draupnirr",
         12,
         35,
         8,

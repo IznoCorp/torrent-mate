@@ -377,7 +377,7 @@ class TestDraupnirrAuthError:
 
 
 class TestDraupnirrCapabilities:
-    """Capability composition — the same accurate shape as C411 / Tr4ker."""
+    """Capability composition — the same accurate shape as C411."""
 
     def test_is_torrent_searchable(self) -> None:
         """``DraupnirrClient`` satisfies the ``TorrentSearchable`` capability."""

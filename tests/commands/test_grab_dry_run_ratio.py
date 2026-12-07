@@ -69,13 +69,13 @@ def _candidate(provider: str, tracker_id: str, group: str, seeders: int) -> Trac
 
 # The starved tracker lists FIRST and holds the most seeders: only its standing sinks it.
 _STARVED = _candidate("c411", "s1", "QTSTARVED", 800)
-_FED = _candidate("tr4ker", "f2", "QTFED", 5)
+_FED = _candidate("draupnirr", "f2", "QTFED", 5)
 
 
 def _acquire(tmp_path: Path) -> tuple[AcquireContext, dict[str, SimpleNamespace]]:
     """Build the acquire context the way production does, over a temp ``acquire.db``.
 
-    The ``c411`` ratio is under its floor, the ``tr4ker`` one above its target.
+    The ``c411`` ratio is under its floor, the ``draupnirr`` one above its target.
 
     Args:
         tmp_path: Pytest temp directory.
@@ -89,7 +89,7 @@ def _acquire(tmp_path: Path) -> tuple[AcquireContext, dict[str, SimpleNamespace]
     config.ranking = _RANKING
     providers = {
         "c411": SimpleNamespace(economy=_ECONOMY),
-        "tr4ker": SimpleNamespace(economy=_ECONOMY),
+        "draupnirr": SimpleNamespace(economy=_ECONOMY),
     }
     config.tracker.providers = providers
     config.torrent.active_scope.return_value = None
@@ -103,7 +103,7 @@ def _acquire(tmp_path: Path) -> tuple[AcquireContext, dict[str, SimpleNamespace]
         ctx = build_acquire_context(
             config, MagicMock(), event_bus=EventBus(), cb_policy=MagicMock(), torrent_client=MagicMock()
         )
-    for tracker, ratio in (("c411", 0.3), ("tr4ker", 5.0)):
+    for tracker, ratio in (("c411", 0.3), ("draupnirr", 5.0)):
         ctx.store.ratio.upsert(  # type: ignore[union-attr]
             RatioState(
                 tracker_name=tracker,
@@ -127,7 +127,7 @@ def test_dry_run_top_is_the_one_the_real_grab_picks(tmp_path: Path) -> None:
 
         real_top = ctx.grab.orchestrator.search(item, QualityProfile()).chosen
         assert real_top is not None
-        assert real_top.provider == "tr4ker", "fixture: the standing must sink the 800-seeder c411 release"
+        assert real_top.provider == "draupnirr", "fixture: the standing must sink the 800-seeder c411 release"
 
         out = io.StringIO()
         _run_dry(ctx, Console(file=out, width=300), limit=None, tracker_providers=providers)

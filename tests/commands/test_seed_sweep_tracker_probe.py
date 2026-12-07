@@ -85,7 +85,7 @@ def _invoke_sweep(
         }
     )
     monkeypatch.setenv("C411_API_KEY", "fake-key")
-    monkeypatch.setenv("TR4KER_API_KEY", "fake-key")
+    monkeypatch.setenv("DRAUPNIRR_API_KEY", "fake-key")
     store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
     bus = EventBus()
     client = MagicMock()

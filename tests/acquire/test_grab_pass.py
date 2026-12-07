@@ -256,7 +256,7 @@ def test_success_seeds_the_provenance_with_the_chosen_release_name(
 
     rowid = _available_item(store, tvdb_id=99, found=5)
     chosen = TrackerResult(
-        provider="tr4ker",
+        provider="draupnirr",
         tracker_id="t1",
         title="Ninja.Turtles.2014.MULTi.1080p.BluRay-GRP",
         size=ByteSize(5_000_000_000),
@@ -264,7 +264,7 @@ def test_success_seeds_the_provenance_with_the_chosen_release_name(
         leechers=0,
         resolution="1080p",
         info_hash="abc123",
-        download_url="https://tr4ker.test/d/1",
+        download_url="https://draupnirr.test/d/1",
     )
 
     orch = MagicMock(spec=GrabOrchestrator)

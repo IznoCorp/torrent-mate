@@ -27,7 +27,7 @@ _SECRET_KEY_EXACT_RE = re.compile(r"^(api[_-]?key|authorization|cookie|secret|to
 # Compound FIELD names. ``(?!count)`` keeps the hard-won exclusion of legitimate
 # counters (``token_count``, ``secret_count``…) while covering the names the
 # process actually holds: qbit_password, telegram_bot_token, plex_token,
-# web_jwt_secret, tr4ker_passkey, access_token…
+# web_jwt_secret, c411_passkey, access_token…
 _SECRET_KEY_COMPOUND_RE = re.compile(
     r"(?i)(^|[_\-])(api[_\-]?key|authorization|cookies?[_\-]file|passkey|password|token|secret|credentials?)"
     r"($|[_\-](?!count\b))"
@@ -49,7 +49,7 @@ _MIN_SECRET_VALUE_LEN = 8
 #
 # The previous form was ``([?&])key=[^&]*`` — it required the separator to sit
 # IMMEDIATELY before ``key=``, so ``?apikey=<secret>`` never matched (the char
-# before ``key`` is an ``i``). That is exactly how four tr4ker API keys reached
+# before ``key`` is an ``i``). That is exactly how four tracker API keys reached
 # the production log in clear text on 2026-08-02, inside the ``url`` field of an
 # ``api_error_body_unparsable`` event.
 #
@@ -207,7 +207,7 @@ def _register_settings_secrets() -> None:
     Every env-file credential is already in ``os.environ`` by the time this runs
     — ``personalscraper/__init__.py`` loads at package import the explicit
     ``PERSONALSCRAPER_ENV_FILE`` alone when it is set, else the clone's ``.env``,
-    so TMDB_API_KEY, TR4KER_API_KEY, TELEGRAM_BOT_TOKEN, QBIT_PASSWORD, and all
+    so TMDB_API_KEY, C411_API_KEY, TELEGRAM_BOT_TOKEN, QBIT_PASSWORD, and all
     tracker credentials are present under their own names.
 
     Fail-soft by construction: logging must never be the thing that breaks a

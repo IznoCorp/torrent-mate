@@ -82,14 +82,14 @@ def test_the_sweep_publishes_its_release_and_tracker_events_on_the_stream(
     config = make_test_config_with_db(test_config, db_path).model_copy(
         update={
             "tracker": TrackerConfig(
-                providers={name: TrackerProviderConfig(enabled=True) for name in ("c411", "tr4ker")},
-                priority=["c411", "tr4ker"],
+                providers={name: TrackerProviderConfig(enabled=True) for name in ("c411", "draupnirr")},
+                priority=["c411", "draupnirr"],
             ),
             "web": test_config.web.model_copy(update={"enabled": True}),
         }
     )
     monkeypatch.setenv("C411_API_KEY", "fake-key")
-    monkeypatch.setenv("TR4KER_API_KEY", "fake-key")
+    monkeypatch.setenv("DRAUPNIRR_API_KEY", "fake-key")
     now = int(time.time())
     store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
     # Absent from the client for an hour: this pass releases it.
@@ -97,14 +97,14 @@ def test_the_sweep_publishes_its_release_and_tracker_events_on_the_stream(
     obligation = store.seed.list_unreleased()[0]
     assert obligation.id is not None
     store.seed.mark_absent(obligation.id, now - 3600)
-    # c411 has been silent for two hours and stays so; tr4ker was switched off for that and answers again.
+    # c411 has been silent for two hours and stays so; draupnirr was switched off for that and answers again.
     store.tracker_health.record_failure("c411", now - 7200, "timeout", answered=False)
-    store.tracker_health.record_failure("tr4ker", now - 7200, "timeout", answered=False)
-    store.tracker_health.disable("tr4ker", "unreachable", "silent", now - 3600)
+    store.tracker_health.record_failure("draupnirr", now - 7200, "timeout", answered=False)
+    store.tracker_health.disable("draupnirr", "unreachable", "silent", now - 3600)
     torrents = MagicMock()
     torrents.get_by_hashes.side_effect = lambda hashes: []
     app_context = SimpleNamespace(torrent_client=torrents, acquire=SimpleNamespace(store=store), event_bus=EventBus())
-    clients = {"c411": _CapsClient(requests.ConnectionError()), "tr4ker": _CapsClient()}
+    clients = {"c411": _CapsClient(requests.ConnectionError()), "draupnirr": _CapsClient()}
     redis = _Redis()
     import personalscraper.cli as _cli  # noqa: F401 — registers the command groups
     from personalscraper.cli_app import app
@@ -132,4 +132,4 @@ def test_the_sweep_publishes_its_release_and_tracker_events_on_the_stream(
     assert {"SeedObligationReleased", "TrackerDisabled", "TrackerReenabled"} <= published.keys()
     assert published["SeedObligationReleased"]["released_by"] == "goneFromClient"
     assert published["TrackerDisabled"]["tracker"] == "c411"
-    assert published["TrackerReenabled"]["tracker"] == "tr4ker"
+    assert published["TrackerReenabled"]["tracker"] == "draupnirr"

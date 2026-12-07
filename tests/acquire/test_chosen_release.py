@@ -48,8 +48,8 @@ _BEST = "Severance S02E05 MULTi 1080p WEB-DL x265-AAA"
 _SECOND = "Severance S02E05 MULTi 1080p WEB-DL x265-BBB"
 _OTHER_EPISODE = "Severance S02E06 MULTi 1080p WEB-DL x265-CCC"
 _GONE = "Severance S02E05 MULTi 2160p WEB-DL x265-ZZZ"
-_PREFER_TR4KER = RankingConfig(
-    min_seeders=0, criteria=[RankingCriterion(field="provider", weight=1.0, values={"tr4ker": 50, "c411": 10})]
+_PREFER_DRAUPNIRR = RankingConfig(
+    min_seeders=0, criteria=[RankingCriterion(field="provider", weight=1.0, values={"draupnirr": 50, "c411": 10})]
 )
 
 
@@ -536,7 +536,7 @@ def test_a_picked_release_that_cannot_be_downloaded_takes_no_namesake(store: Con
     """The walk past a dead download never reaches a namesake: the picked one is all there is to try."""
     wanted_id = _available(store, 5, candidates=[_BEST])
     namesake = _result(_BEST, seeders=90)
-    picked = _twin(_result(_BEST, seeders=40, provider="tr4ker"), info_hash="hash-picked", size_bytes=8_000_000_000)
+    picked = _twin(_result(_BEST, seeders=40, provider="draupnirr"), info_hash="hash-picked", size_bytes=8_000_000_000)
     client = _Client()
 
     summary, _ = _grab(
@@ -546,7 +546,7 @@ def test_a_picked_release_that_cannot_be_downloaded_takes_no_namesake(store: Con
         release=_BEST,
         wanted_id=wanted_id,
         release_id=_handle_of(wanted_id, picked),
-        fetch_fails=frozenset({"tr4ker"}),
+        fetch_fails=frozenset({"draupnirr"}),
     )
 
     assert (summary.grabbed, client.added) == (0, [])
@@ -557,7 +557,7 @@ def test_a_picked_release_another_copy_now_represents_is_still_the_one_added(sto
     """The dedup now prefers another tracker's copy of the same cut: the copy picked is offered, so it is taken."""
     wanted_id = _available(store, 5, candidates=[_BEST])
     picked = _result(_BEST, seeders=40)
-    other = _result(_BEST, seeders=90, provider="tr4ker")
+    other = _result(_BEST, seeders=90, provider="draupnirr")
     preferred = _twin(other, info_hash="hash-other", size_bytes=picked.size.bytes)
     client = _Client()
 
@@ -1022,14 +1022,14 @@ def test_a_named_release_offered_by_two_trackers_is_added_once_from_the_ranked_o
     client = _Client()
     offered = [
         _result(_BEST, seeders=60, provider="c411"),
-        _result(_BEST, seeders=90, provider="tr4ker"),
+        _result(_BEST, seeders=90, provider="draupnirr"),
         _result(_SECOND, seeders=99, provider="c411"),
     ]
 
-    summary, _ = _grab(store, client, offered, release=_BEST, ranking=_PREFER_TR4KER)
+    summary, _ = _grab(store, client, offered, release=_BEST, ranking=_PREFER_DRAUPNIRR)
 
     assert summary.grabbed == 1
-    assert client.added == ["hash-aaa-tr4ker"]
+    assert client.added == ["hash-aaa-draupnirr"]
 
 
 @pytest.mark.parametrize("near", [_BEST.lower(), _BEST + ".mkv", _BEST.replace("S02E05", "S02E05 "), _BEST[:-4]])
@@ -1127,12 +1127,12 @@ def test_the_ranking_not_the_offered_order_picks_the_best(store: ConcreteAcquire
     summary, _ = _grab(
         store,
         client,
-        [_result(_BEST, seeders=90), _result(_SECOND, seeders=40, provider="tr4ker")],
-        ranking=_PREFER_TR4KER,
+        [_result(_BEST, seeders=90), _result(_SECOND, seeders=40, provider="draupnirr")],
+        ranking=_PREFER_DRAUPNIRR,
     )
 
     assert summary.grabbed == 1
-    assert client.added == ["hash-bbb-tr4ker"]
+    assert client.added == ["hash-bbb-draupnirr"]
 
 
 def test_an_engine_choice_that_is_gone_is_rechosen_by_the_ranking_not_the_offered_order(
@@ -1145,12 +1145,12 @@ def test_an_engine_choice_that_is_gone_is_rechosen_by_the_ranking_not_the_offere
     summary, _ = _grab(
         store,
         client,
-        [_result(_BEST, seeders=90), _result(_SECOND, seeders=40, provider="tr4ker")],
-        ranking=_PREFER_TR4KER,
+        [_result(_BEST, seeders=90), _result(_SECOND, seeders=40, provider="draupnirr")],
+        ranking=_PREFER_DRAUPNIRR,
     )
 
     assert (summary.grabbed, summary.release_gone) == (1, 0)
-    assert client.added == ["hash-bbb-tr4ker"]
+    assert client.added == ["hash-bbb-draupnirr"]
     assert _last_grab(store, wanted_id)[0] is None
 
 

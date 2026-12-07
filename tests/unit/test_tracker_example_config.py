@@ -3,7 +3,7 @@
 The three trackers of the trackers-t1 brick ship inert: ``enabled: false``,
 ``cross_seed: false``, their ``economy`` block commented (the operator fills it
 from the site's rules), and their names LAST in ``priority`` (T-4 = A) so that
-nothing about the existing ranking of c411 / tr4ker moves. This file pins the
+nothing about the existing ranking of c411 moves. This file pins the
 names that have landed so far; the others join it with their own phase.
 """
 
@@ -31,7 +31,7 @@ def test_the_example_validates_as_a_tracker_config() -> None:
     """``TrackerConfig`` accepts the example, which validates ``priority`` against ``providers``."""
     config = TrackerConfig.model_validate(_raw())
 
-    assert {"c411", "tr4ker", *_NEW_TRACKERS} <= set(config.providers)
+    assert {"c411", *_NEW_TRACKERS} <= set(config.providers)
 
 
 @pytest.mark.parametrize("name", _NEW_TRACKERS)
@@ -46,11 +46,11 @@ def test_a_new_tracker_ships_inert(name: str) -> None:
 
 
 def test_the_new_names_come_last_in_the_priority() -> None:
-    """The existing trackers keep their ranks: the new names are appended after them."""
+    """The existing tracker keeps its rank: the new names are appended after them."""
     config = TrackerConfig.model_validate(_raw())
 
-    assert config.priority[:2] == ["c411", "tr4ker"]
-    assert config.priority[2:] == _NEW_TRACKERS
+    assert config.priority[:1] == ["c411"]
+    assert config.priority[1:] == _NEW_TRACKERS
 
 
 @pytest.mark.parametrize("name", _NEW_TRACKERS)

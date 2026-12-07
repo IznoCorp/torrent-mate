@@ -28,7 +28,6 @@ log = get_logger("api.tracker.factory")
 
 _TRACKER_CLASSES: dict[str, str] = {
     "c411": "personalscraper.api.tracker.c411:C411Client",
-    "tr4ker": "personalscraper.api.tracker.tr4ker:Tr4kerClient",
     "draupnirr": "personalscraper.api.tracker.draupnirr:DraupnirrClient",
     "v3x": "personalscraper.api.tracker.v3x:V3xClient",
     "digitalcore": "personalscraper.api.tracker.digitalcore:DigitalCoreClient",
@@ -93,7 +92,7 @@ def _build_client(
     # Uniform construction contract (TrackerConstructible.from_env): every
     # tracker builds itself from resolved env creds + its provider config.
     # No provider-name literal, no cred-style branch — every current tracker
-    # (c411/tr4ker) is api-key style and builds a single-key transport
+    # (c411, v3x…) is api-key style and builds a single-key transport
     # eagerly. The contract also covers a login-style tracker that would
     # self-build its authed transport lazily and read extra options off
     # provider_cfg; none is wired today.

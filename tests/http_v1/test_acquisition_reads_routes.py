@@ -837,7 +837,7 @@ class TestPreviewRanking:
         monkeypatch.setattr(
             composition,
             "ratio_standing_of",
-            lambda open_store, economies: lambda tracker: "under_floor" if tracker == "tr4ker" else None,
+            lambda open_store, economies: lambda tracker: "under_floor" if tracker == "draupnirr" else None,
         )
         ranking = _ranking(
             criteria=[{"field": "trackerRatioState", "weight": 1, "values": {"under_floor": -1000}}], minSeeders=0
@@ -846,7 +846,7 @@ class TestPreviewRanking:
         rows = v1_client(rights=_CONFIGURE).post("/acquisition/ranking/preview", json=ranking).json()["ranked"]
 
         by_tracker = {row["provider"]: (row["trackerRatioState"], row["score"]) for row in rows if not row["freeleech"]}
-        assert by_tracker["tr4ker"] == ("under_floor", -1000)
+        assert by_tracker["draupnirr"] == ("under_floor", -1000)
         assert by_tracker["c411"] == (None, 0)
 
     def test_a_size_criterion_by_its_contract_name_scores_the_size(self, v1_client: Callable[..., TestClient]) -> None:
@@ -866,7 +866,7 @@ class TestPreviewRanking:
         rows = v1_client(rights=_CONFIGURE).post("/acquisition/ranking/preview", json=ranking).json()["ranked"]
 
         scored = {row["title"]: row["score"] for row in rows}
-        assert scored["Demo.2025.TRUEFRENCH.2160p.REMUX.BluRay.x265 — tr4ker"] == 7  # 52 GB
+        assert scored["Demo.2025.TRUEFRENCH.2160p.REMUX.BluRay.x265 — draupnirr"] == 7  # 52 GB
         assert scored["Sample.2024.VFF.1080p.WEB-DL.x264 — c411"] == 0  # 4 GB
 
     def test_a_malformed_ranking_is_request_invalid(self, v1_client: Callable[..., TestClient]) -> None:

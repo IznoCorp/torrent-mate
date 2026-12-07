@@ -1,9 +1,5 @@
 {
   // PROVIDER_CREDS (activation-gating): c411 → C411_API_KEY
-  // PROVIDER_CREDS (activation-gating): tr4ker → TR4KER_API_KEY — the profile API
-  //   key (Mon compte → Paramètres), sent as the Torznab `apikey=` query param.
-  //   It authenticates API requests. The announce passkey is a DIFFERENT secret
-  //   (see below) and never authenticates the search API.
   // PROVIDER_CREDS (activation-gating): draupnirr → DRAUPNIRR_API_KEY — the account's
   //   announce key (profile page, settings): the site has ONE secret, sent as the Torznab
   //   `apikey=` query param. Shipped off: nothing changes until the key AND `enabled`.
@@ -15,9 +11,7 @@
   //   (Settings → Security → Generate a new API Key), sent as the `X-API-KEY` header, never in
   //   a URL. Shipped off: nothing changes until the key AND `enabled`.
   // PROVIDER_OPTIONAL_SECRETS (non-gating, RP2): c411 → C411_PASSKEY,
-  //   tr4ker → TR4KER_PASSKEY (embedded in the .torrent files, identifies the
-  //   account; future RSS freeleech radar), digitalcore → DIGITALCORE_PASSKEY (announce /
-  //   RSS; authenticates nothing here)
+  //   digitalcore → DIGITALCORE_PASSKEY (announce / RSS; authenticates nothing here)
   // A missing passkey never deactivates a tracker (DESIGN §Non-Goals, D3).
   tracker: {
     providers: {
@@ -32,18 +26,6 @@
         //   hit_and_run_grace: "48h", // grace after download before H&R counting
         //   alert_threshold: 1.2,     // ratio alert under this; null switches it off
         //                             // (absent = 1.2, which also applies with no economy block)
-        // },
-      },
-      tr4ker: {
-        enabled: false,
-        cross_seed: false,
-        accepts_uploads: false,
-        // economy: {
-        //   target_ratio: 2.0,
-        //   min_ratio: 1.0,
-        //   min_seed_time: "72h",
-        //   hit_and_run_grace: "48h",
-        //   alert_threshold: 1.2,
         // },
       },
       draupnirr: {
@@ -77,10 +59,10 @@
         // },
       },
     },
-    priority: ["c411", "tr4ker", "draupnirr", "v3x", "digitalcore"],
+    priority: ["c411", "draupnirr", "v3x", "digitalcore"],
     priority_by_media_type: {
-      // movie: ["c411", "tr4ker"],
-      // tv:    ["c411", "tr4ker"],
+      // movie: ["c411", "v3x"],
+      // tv:    ["c411", "v3x"],
     },
     max_total_results: 50,
     max_per_tracker: 30,

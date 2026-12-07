@@ -142,8 +142,8 @@ def test_a_tracker_answering_lifts_tracker_unreachable(config: Config) -> None:
     )
 
     assert probes.answering(BlockReason.TRACKER_UNREACHABLE, "c411") is True
-    assert probes.answering(BlockReason.TRACKER_UNREACHABLE, "tr4ker") is False
-    assert asked == ["c411", "tr4ker"]
+    assert probes.answering(BlockReason.TRACKER_UNREACHABLE, "draupnirr") is False
+    assert asked == ["c411", "draupnirr"]
 
 
 def test_a_tracker_block_with_no_subject_or_no_health_reads_not_lifted(config: Config) -> None:

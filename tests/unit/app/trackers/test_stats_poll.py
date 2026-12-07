@@ -321,13 +321,13 @@ def test_volumes_without_a_ratio_are_observed_and_nothing_divides_them(store: Co
 @pytest.mark.parametrize("infinite", [True, False], ids=["infinite", "absent"])
 def test_a_finite_ratio_followed_by_none_leaves_no_ratio_row(store: ConcreteAcquireStore, infinite: bool) -> None:
     """The latest reading has no finite ratio: the earlier one is stale, and the standing is unknown again."""
-    store.ratio.upsert(RatioState("tr4ker", 3.0, 0, 0, _NOW))
+    store.ratio.upsert(RatioState("digitalcore", 3.0, 0, 0, _NOW))
     _poll({"v3x": _Claiming(_stats())}, store)
 
     _poll({"v3x": _Claiming(_stats(ratio=None, infinite=infinite, observed_at=_NOW + 3600))}, store, now=_NOW + 3600)
 
     assert store.ratio.get("v3x") is None
-    assert store.ratio.get("tr4ker") is not None
+    assert store.ratio.get("digitalcore") is not None
 
 
 def test_a_failed_call_keeps_the_ratio_row(store: ConcreteAcquireStore) -> None:
@@ -354,11 +354,11 @@ def test_observations_older_than_thirty_days_are_pruned(store: ConcreteAcquireSt
     assert OBSERVATION_RETENTION_SECONDS == 30 * 24 * 60 * 60
     cutoff = _NOW - OBSERVATION_RETENTION_SECONDS
     for at in (cutoff - 1, cutoff):
-        store.tracker_observations.append(TrackerObservation("tr4ker", at, 1, 1, ratio=1.0))
+        store.tracker_observations.append(TrackerObservation("digitalcore", at, 1, 1, ratio=1.0))
 
     _poll({"v3x": _Claiming(_stats())}, store)
 
-    kept = store.tracker_observations.newest_before("tr4ker", cutoff)
+    kept = store.tracker_observations.newest_before("digitalcore", cutoff)
     assert kept is not None
     assert kept.observed_at == cutoff
-    assert store.tracker_observations.newest_before("tr4ker", cutoff - 1) is None
+    assert store.tracker_observations.newest_before("digitalcore", cutoff - 1) is None

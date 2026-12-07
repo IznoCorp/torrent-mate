@@ -1,6 +1,6 @@
 """Redaction guard for the structured logger — no credential may reach disk.
 
-Written after a production leak: on 2026-08-02 four tr4ker API keys landed in
+Written after a production leak: on 2026-08-02 four API keys of a since-removed tracker landed in
 ``logs/personalscraper.json`` in clear text, inside the ``url`` field of an
 ``api_error_body_unparsable`` event. The redactor DID exist; it simply could not
 see them. Its URL rule was ``([?&])key=[^&]*`` — the separator had to sit
@@ -25,7 +25,7 @@ from personalscraper.logger import redact_secrets
 REDACTED = "***REDACTED***"
 
 # The literal shape that leaked in production (key replaced by a placeholder).
-LEAKED_URL = "https://tr4ker.net/api/torznab?apikey=SUPERSECRETKEY123&t=tvsearch&q=Some+Show+S01"
+LEAKED_URL = "https://draupnirr.xyz/torznab/api?apikey=SUPERSECRETKEY123&t=tvsearch&q=Some+Show+S01"
 
 
 def _redact(**fields: object) -> dict[str, object]:
@@ -46,7 +46,7 @@ class TestTheProductionLeak:
         """Only the VALUE goes — the line stays useful for debugging."""
         # Redaction must stay useful for debugging: only the VALUE goes.
         url = str(_redact(url=LEAKED_URL)["url"])
-        assert url.startswith("https://tr4ker.net/api/torznab?apikey=")
+        assert url.startswith("https://draupnirr.xyz/torznab/api?apikey=")
         assert "t=tvsearch" in url and "q=Some+Show+S01" in url
 
     def test_the_old_rule_would_have_missed_it(self) -> None:

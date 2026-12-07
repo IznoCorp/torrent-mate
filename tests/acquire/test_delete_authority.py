@@ -700,7 +700,7 @@ def test_mark_breach_emits_one_event_per_obligation_marked(store: ConcreteAcquir
     """A supersede over unmet obligations: exactly one ``SeedObligationBreached`` per row marked."""
     folder = tmp_path / "Show"
     store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA", source_tracker="c411"))
-    store.seed.add(_obligation(str(folder / "S01E02.mkv"), info_hash="hashB", source_tracker="tr4ker"))
+    store.seed.add(_obligation(str(folder / "S01E02.mkv"), info_hash="hashB", source_tracker="draupnirr"))
     # Not marked: already breached, already released, and outside the folder.
     store.seed.add(_obligation(str(folder / "S01E03.mkv"), info_hash="hashC", breached_at=5))
     store.seed.add(_obligation(str(folder / "S01E04.mkv"), info_hash="hashD", released_at=5))
@@ -711,7 +711,7 @@ def test_mark_breach_emits_one_event_per_obligation_marked(store: ConcreteAcquir
 
     assert sorted((e.info_hash, e.source_tracker, e.dispatched_path) for e in seen) == [
         ("hashA", "c411", str(folder / "S01E01.mkv")),
-        ("hashB", "tr4ker", str(folder / "S01E02.mkv")),
+        ("hashB", "draupnirr", str(folder / "S01E02.mkv")),
     ]
 
 

@@ -1,6 +1,6 @@
 """Draupnirr tracker client — a named config of the generic Torznab client.
 
-Like ``c411.py`` and ``tr4ker.py``, this module holds no search logic: that lives
+Like ``c411.py``, this module holds no search logic: that lives
 in ``api/tracker/torznab.py`` and Draupnirr contributes its
 :class:`~personalscraper.api.tracker.torznab.TorznabDescriptor`, its activation
 credential and the one thing Torznab does not carry, the account statistics. It is
@@ -15,7 +15,7 @@ guessed, and no tracker is called to write or test this client:
 - Natively Torznab, ``GET /torznab/api?t=search|movie|tvsearch|caps``,
   authenticated by ``apikey=`` in the query string.
 - ``DRAUPNIRR_API_KEY`` is the personal announce key: the site has one secret,
-  not a profile key plus a passkey (unlike tr4ker). The same value is embedded in
+  not a profile key plus a passkey. The same value is embedded in
   every ``.torrent`` URL the search returns (``enclosure[@url]`` carries
   ``?apikey=…``), so the structured logger's URL redaction is what keeps it out of
   the logs.
@@ -32,13 +32,13 @@ guessed, and no tracker is called to write or test this client:
 - ``caps`` lists ``cat`` among the supported parameters of ``t=search`` only, and
   not of ``t=movie`` / ``t=tvsearch``: narrowing is by ``t=`` alone, so
   ``search_categories`` stays empty (an invented ``cat=`` is exactly the kind of
-  guess that silently returns nothing, as tr4ker found).
+  guess that silently returns nothing).
 - Published limit: 120 requests / minute / key, with a 300 / minute per-IP bucket
   shared with the JSON surface. The 0.5 rps of the defensive profile (30 / minute)
   stays far under it (NE-DOIT-PAS-8).
 - The site's media bot rewrites published film / series names, so a cross-seed
   search by release name can miss an identical release; candidates are verified by
-  file layout, which is never renamed. A lower hit rate than on c411 / tr4ker is
+  file layout, which is never renamed. A lower hit rate than on c411 is
   expected, not an error.
 - Account statistics: ``GET /api/me`` with the key in ``X-Api-Key``, answered in JSON,
   volumes in bytes (capture of 2026-12-03). The published ``ratio`` counts

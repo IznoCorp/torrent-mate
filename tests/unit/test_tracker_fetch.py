@@ -412,39 +412,39 @@ class TestResolveSource:
     """Provider routing over the transport map (D6/D8)."""
 
     def test_routes_c411_to_correct_transport(self) -> None:
-        """The c411 transport is used; the tr4ker transport is left untouched."""
+        """The c411 transport is used; the draupnirr transport is left untouched."""
         raw, _ = _make_torrent()
         c411 = _fake_transport("c411")
         c411.get_bytes.return_value = raw
-        tr4ker = _fake_transport("tr4ker")
-        transports = {"c411": c411, "tr4ker": tr4ker}
+        draupnirr = _fake_transport("draupnirr")
+        transports = {"c411": c411, "draupnirr": draupnirr}
         source = resolve_source(_result(provider="c411"), transports)
         assert source.file_bytes == raw
         c411.get_bytes.assert_called_once()
-        tr4ker.get_bytes.assert_not_called()
+        draupnirr.get_bytes.assert_not_called()
 
-    def test_routes_tr4ker_to_correct_transport(self) -> None:
-        """A relative download URL routes to the tr4ker transport."""
+    def test_routes_draupnirr_to_correct_transport(self) -> None:
+        """A relative download URL routes to the draupnirr transport."""
         raw, _ = _make_torrent()
-        tr4ker = _fake_transport("tr4ker")
-        tr4ker.get_bytes.return_value = raw
+        draupnirr = _fake_transport("draupnirr")
+        draupnirr.get_bytes.return_value = raw
         c411 = _fake_transport("c411")
-        transports = {"c411": c411, "tr4ker": tr4ker}
-        result = _result(provider="tr4ker", download_url="/api/download/abc")
+        transports = {"c411": c411, "draupnirr": draupnirr}
+        result = _result(provider="draupnirr", download_url="/api/download/abc")
         source = resolve_source(result, transports)
         assert source.file_bytes == raw
-        tr4ker.get_bytes.assert_called_once_with("/api/download/abc")
+        draupnirr.get_bytes.assert_called_once_with("/api/download/abc")
         c411.get_bytes.assert_not_called()
 
     def test_missing_provider_raises_torrent_fetch_error_with_available_keys(self) -> None:
         """An unmapped provider raises TorrentFetchError listing the missing + available keys."""
         c411 = _fake_transport("c411")
         transports = {"c411": c411}
-        result = _result(provider="tr4ker")
+        result = _result(provider="draupnirr")
         with pytest.raises(TorrentFetchError) as exc_info:
             resolve_source(result, transports)
         message = str(exc_info.value)
-        assert "tr4ker" in message  # the missing provider
+        assert "draupnirr" in message  # the missing provider
         assert "c411" in message  # the available key
 
     def test_missing_download_url_raises_torrent_fetch_error(self) -> None:

@@ -60,7 +60,7 @@ class TrackerResult:
 
     Attributes:
         provider: Tracker provider name as the lowercase wire value
-            (e.g. "c411", "tr4ker"). This is the key used to look up the
+            (e.g. "c411", "v3x"). This is the key used to look up the
             matching transport in ``resolve_source``'s ``transports`` map.
         tracker_id: Provider-specific identifier for this torrent.
         title: Human-readable torrent title.
@@ -90,8 +90,8 @@ class TrackerResult:
             score ``field: "language"`` to prefer ``MULTI`` releases — a
             preference the codec-only ``audio`` field could never serve.
         tmdb_id: TMDB id when the tracker exposes it, else None. The generic
-            Torznab client maps the ``tmdbid`` attr (2026-07-28), so c411 and
-            tr4ker both populate this whenever their indexer publishes it —
+            Torznab client maps the ``tmdbid`` attr (2026-07-28), so every Torznab
+            client populates this whenever its indexer publishes it —
             which restores the TMDB identity hard-filter (the anti-remake
             guard) that lost its only producer when a legacy tracker was
             decommissioned. A

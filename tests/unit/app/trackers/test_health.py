@@ -66,7 +66,9 @@ class Rig:
         self.events: list[object] = []
         self.bus.subscribe(TrackerDisabled, self.events.append)
         self.bus.subscribe(TrackerReenabled, self.events.append)
-        self.health = TrackerHealth(store.tracker_health, self.clock, event_bus=self.bus, trackers=("c411", "tr4ker"))
+        self.health = TrackerHealth(
+            store.tracker_health, self.clock, event_bus=self.bus, trackers=("c411", "draupnirr")
+        )
 
     def disabled_events(self) -> list[TrackerDisabled]:
         """Return the ``TrackerDisabled`` events seen so far.
@@ -357,10 +359,10 @@ def test_refused_is_true_only_for_an_identifier_refused_switch_off(rig: Rig) -> 
     """``refused`` separates the switch-off only the operator lifts from the one that lifts itself."""
     assert rig.health.refused("c411") is False
 
-    rig.health.record_failure("tr4ker", "timeout")
+    rig.health.record_failure("draupnirr", "timeout")
     rig.clock.advance(UNREACHABLE_SECONDS)
-    rig.health.disable_if_persistent("tr4ker")
-    assert rig.health.refused("tr4ker") is False
+    rig.health.disable_if_persistent("draupnirr")
+    assert rig.health.refused("draupnirr") is False
 
     rig.health.record_failure("c411", "auth")
     rig.clock.advance(REFUSAL_SPAN_SECONDS)
