@@ -128,6 +128,22 @@ describe("the layer, installed", () => {
     expect(network).not.toHaveBeenCalled();
   });
 
+  it("on the design host, sends a foreign origin's request to the network, untouched", async () => {
+    vi.stubGlobal("__DESIGN_HOST__", true);
+    const address = "https://firebaseinstallations.googleapis.com/v1/projects/any/installations";
+    const { installMockNetwork } = await import("./index");
+    installMockNetwork();
+    const options = { method: "POST", body: "{}" };
+    expect((await globalThis.fetch(address, options)).status).toBe(299);
+    expect(network.mock.calls).toEqual([[address, options]]);
+  });
+
+  it("anywhere else, refuses a foreign origin by name and reaches nothing", async () => {
+    vi.stubGlobal("__DESIGN_HOST__", false);
+    expect((await ask("https://firebaseinstallations.googleapis.com/v1/projects/any/installations")).status).toBe(502);
+    expect(network).not.toHaveBeenCalled();
+  });
+
   it("anywhere else, answers a served operation from the mocks", async () => {
     vi.stubGlobal("__DESIGN_HOST__", false);
     expect((await ask("/api/v1/version")).status).toBe(200);
