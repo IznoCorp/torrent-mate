@@ -51,6 +51,7 @@ from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir, replace_tm
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.verify.verifier import VerifyResult
+from tests._provider_ids import seed_entry, write_id_nfo
 
 
 @pytest.fixture(autouse=True)
@@ -1252,14 +1253,15 @@ class TestDispatchExistingItemBranches:
         dest_dir.mkdir(parents=True)
         (dest_dir / "Movie.mkv").write_bytes(b"old")
 
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="drive_a",
                 category="movies",
                 path=str(dest_dir),
                 media_type="movie",
-            )
+            ),
         )
 
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
@@ -1292,14 +1294,15 @@ class TestDispatchExistingItemBranches:
         dest_dir.mkdir(parents=True)
         (dest_dir / "Movie.mkv").write_bytes(b"old")
 
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="drive_a",
                 category="movies",
                 path=str(dest_dir),
                 media_type="movie",
-            )
+            ),
         )
 
         d = Dispatcher(test_config, mock_settings, idx, dry_run=True, event_bus=EventBus())
@@ -1332,14 +1335,15 @@ class TestDispatchExistingItemBranches:
         dest_dir.mkdir(parents=True)
         (dest_dir / "S01E01.mkv").write_bytes(b"old")
 
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Show (2024)",
                 disk="drive_a",
                 category="tv_shows",
                 path=str(dest_dir),
                 media_type="tvshow",
-            )
+            ),
         )
 
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
@@ -1372,14 +1376,15 @@ class TestDispatchExistingItemBranches:
         dest_dir.mkdir(parents=True)
         (dest_dir / "S01E01.mkv").write_bytes(b"old")
 
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Show (2024)",
                 disk="drive_a",
                 category="tv_shows",
                 path=str(dest_dir),
                 media_type="tvshow",
-            )
+            ),
         )
 
         d = Dispatcher(test_config, mock_settings, idx, dry_run=True, event_bus=EventBus())
@@ -1452,14 +1457,15 @@ class TestDispatchOutboxPublish:
         dest_dir.mkdir(parents=True)
         (dest_dir / "Movie.mkv").write_bytes(b"old")
 
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="drive_a",
                 category="movies",
                 path=str(dest_dir),
                 media_type="movie",
-            )
+            ),
         )
 
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
@@ -1499,14 +1505,15 @@ class TestDispatchOutboxPublish:
         dest_dir.mkdir(parents=True)
         (dest_dir / "S01E01.mkv").write_bytes(b"old")
 
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Show (2024)",
                 disk="drive_a",
                 category="tv_shows",
                 path=str(dest_dir),
                 media_type="tvshow",
-            )
+            ),
         )
 
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
@@ -1652,17 +1659,17 @@ class TestResolveExistingOnFilesystem:
         from personalscraper.dispatch.media_index import IndexEntry
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
-        dest = tmp_path / "disk" / "Films" / "Movie (2024)"
-        dest.mkdir(parents=True)
+        dest = write_id_nfo(tmp_path / "disk" / "Films" / "Movie (2024)")
 
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="disk",
                 category="movies",
                 path=str(dest),
                 media_type="movie",
-            )
+            ),
         )
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
 
@@ -1682,14 +1689,15 @@ class TestResolveExistingOnFilesystem:
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
         # Index points to old location that no longer exists.
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="disk_a",
                 category="movies",
                 path=str(tmp_path / "disk_a" / "Films" / "Movie (2024)"),
                 media_type="movie",
-            )
+            ),
         )
 
         # Item actually lives on disk_b.
@@ -1709,14 +1717,15 @@ class TestResolveExistingOnFilesystem:
         from personalscraper.dispatch.media_index import IndexEntry
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="disk_a",
                 category="movies",
                 path=str(tmp_path / "disk_a" / "Films" / "Movie (2024)"),
                 media_type="movie",
-            )
+            ),
         )
 
         disk_a = DiskConfig(id="disk_a", path=tmp_path / "disk_a" / "medias", categories=["movies"])
@@ -1748,14 +1757,15 @@ class TestResolveExistingOnFilesystem:
         from personalscraper.dispatch.media_index import IndexEntry
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="disk_a",
                 category="movies",
                 path=str(tmp_path / "disk_a" / "Films" / "Movie (2024)"),
                 media_type="movie",
-            )
+            ),
         )
 
         # Create a disk cfg pointing to nonexistent path.
@@ -1771,14 +1781,15 @@ class TestResolveExistingOnFilesystem:
         from personalscraper.dispatch.media_index import IndexEntry
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
-        idx.add(
+        seed_entry(
+            idx,
             IndexEntry(
                 name="Movie (2024)",
                 disk="disk_a",
                 category="movies",
                 path=str(tmp_path / "disk_a" / "Films" / "Movie (2024)"),
                 media_type="movie",
-            )
+            ),
         )
 
         disk = DiskConfig(id="disk", path=tmp_path / "disk", categories=["movies"])

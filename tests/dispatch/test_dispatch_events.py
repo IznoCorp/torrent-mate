@@ -30,6 +30,7 @@ from personalscraper.core.event_bus import (
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
+from tests._provider_ids import seed_entry
 from tests.fixtures.event_bus import CollectingSubscriber, assert_event_round_trip
 from tests.fixtures.event_samples import EVENT_SAMPLE_FACTORIES
 
@@ -119,7 +120,8 @@ def test_dispatch_movie_emits_item_dispatched_replaced(test_config, tmp_path: Pa
     existing_path.mkdir(parents=True)
 
     # Seed the index with the existing entry so the dispatcher hits the replace branch.
-    dispatcher.index.add(
+    seed_entry(
+        dispatcher.index,
         IndexEntry(
             name="Inception (2010)",
             disk="drive_a",
@@ -170,7 +172,8 @@ def test_dispatch_tv_emits_item_dispatched_merged(test_config, tmp_path: Path) -
     existing_path = disk_root / "tv_shows" / "Severance"
     existing_path.mkdir(parents=True)
 
-    dispatcher.index.add(
+    seed_entry(
+        dispatcher.index,
         IndexEntry(
             name="Severance",
             disk="drive_a",

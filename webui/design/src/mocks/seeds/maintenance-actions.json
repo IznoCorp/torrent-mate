@@ -261,6 +261,15 @@
     "dryRun": false
   },
   {
+    "id": "library-idless",
+    "label": "Médias sans identifiant fournisseur",
+    "description": "Liste les médias sans identifiant TVDB/TMDB/IMDB et répare ceux dont le NFO en porte un.",
+    "group": "fix",
+    "risk": "write",
+    "long": true,
+    "dryRun": true
+  },
+  {
     "id": "library-remove-phantom-rows",
     "label": "Supprimer les lignes fantômes",
     "description": "Retire de l'index les lignes sans fichier d'un identifiant porté par une ligne avec fichiers.",

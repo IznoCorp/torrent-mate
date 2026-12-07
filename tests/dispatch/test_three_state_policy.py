@@ -28,6 +28,7 @@ from personalscraper.dispatch import _item, _movie, _tv
 from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
+from tests._provider_ids import seed_entry
 
 
 @pytest.fixture(autouse=True)
@@ -134,14 +135,15 @@ def _seed_existing_movie(dispatcher: Dispatcher, tmp_path: Path) -> tuple[Path, 
     existing_dir.mkdir(parents=True)
     (existing_dir / "old.mkv").write_bytes(b"\x00" * 16)
 
-    dispatcher.index.add(
+    seed_entry(
+        dispatcher.index,
         IndexEntry(
             name=folder,
             disk="drive_a",
             category=CID.MOVIES,
             path=str(existing_dir),
             media_type="movie",
-        )
+        ),
     )
     return staging_dir, existing_dir
 
@@ -165,14 +167,15 @@ def _seed_existing_show(dispatcher: Dispatcher, tmp_path: Path) -> tuple[Path, P
     (existing_dir / "Season 01").mkdir(parents=True)
     (existing_dir / "Season 01" / "Fallout S01E01.mkv").write_bytes(b"\x00" * 16)
 
-    dispatcher.index.add(
+    seed_entry(
+        dispatcher.index,
         IndexEntry(
             name=folder,
             disk="drive_a",
             category=CID.TV_SHOWS,
             path=str(existing_dir),
             media_type="tvshow",
-        )
+        ),
     )
     return staging_dir, existing_dir
 
