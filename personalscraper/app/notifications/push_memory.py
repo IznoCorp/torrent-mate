@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
     from personalscraper.conf.models.config import Config
 
-__all__ = ["HEALTH_FINDING", "UNTIL_REARMED_S", "PushMemory", "push_memory_of"]
+__all__ = ["HEALTH_FINDING", "UNTIL_REARMED_S", "PushMemory", "component_entry", "push_memory_of"]
 
 log = get_logger("app.notifications.push_memory")
 
@@ -28,6 +28,18 @@ HEALTH_FINDING: Final = "health"
 
 #: An entry that no clock ends: what it holds back is re-armed by what happens.
 UNTIL_REARMED_S: Final = 100 * 365 * 24 * 3600
+
+
+def component_entry(component: str) -> str:
+    """Name the entry of a component pushed as down, held until it answers again.
+
+    Args:
+        component: The service's or the dependency's id.
+
+    Returns:
+        The entry's key.
+    """
+    return f"component:{component}"
 
 
 def _disk_entry(path: Path) -> str:

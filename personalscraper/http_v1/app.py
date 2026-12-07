@@ -19,6 +19,7 @@ from fastapi.routing import APIRoute
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import Public
 from personalscraper.app.services import AppServices
+from personalscraper.app.system.components import ComponentWatch, LeaseWatch
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
@@ -203,13 +204,18 @@ async def v1_lifespan(v1_app: FastAPI | None) -> AsyncIterator[None]:
         v1_app: The mounted sub-application, or ``None`` where v1 is not mounted.
 
     Yields:
-        Nothing; on exit, the sub-application's services are closed.
+        Nothing; while it serves, the supervisor's lease is watched (K8 DESIGN § 2.5, O-2); on exit, the
+        sub-application's services are closed.
     """
     if v1_app is None:
         yield
         return
     services: AppServices = v1_app.state.services
+    lease_watch = LeaseWatch(services.app_store, ComponentWatch(services.app_store, services.event_bus))
+    lease_watch.start()
     try:
         yield
     finally:
+        # First: its look reads the store the services close, and its push goes out through their relay.
+        lease_watch.stop()
         services.close()

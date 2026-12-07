@@ -23,6 +23,7 @@ from personalscraper.api.notify.fcm import PushMessage, PushOutcome, PushResult
 from personalscraper.app.accounts import system_notice
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.accounts.system_notice import BOOT_REFUSED_CODE, SUPERVISOR_DOWN_NOTIFICATION_TYPE
+from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import Lease
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
@@ -338,6 +339,8 @@ class TestLibrarySchema:
         assert [(token, message.code, message.link, message.language) for token, message in sent] == [
             ("token-account-admin", "system.supervisor_down", "/system", "en")
         ]
+        # The web's lease watch sees the same outage a moment later: it must not push it a second time.
+        assert push_memory_of(config).recall(component_entry("supervisor")) is True
 
     def test_a_push_channel_that_cannot_be_built_still_leaves_every_admin_their_notice(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch, logged_events: LoggedEvents

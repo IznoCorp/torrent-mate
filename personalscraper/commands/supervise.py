@@ -24,15 +24,24 @@ from personalscraper import cli_helpers
 from personalscraper.api.plex import PlexClient
 from personalscraper.app.accounts.system_notice import push_admins_boot_refused, tell_admins_boot_refused
 from personalscraper.app.composition import attach_tracker_health, build_app_context, build_app_services
+from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
+from personalscraper.app.system.components import (
+    SUPERVISOR,
+    ComponentWatch,
+    SupervisorLooks,
+    dependency_probes,
+    service_apps,
+)
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.tunnels.lifts import LiftWatch
 from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.commands import watch as watch_command
+from personalscraper.conf.environment import current_environment
 from personalscraper.conf.isolation import assert_isolated
 from personalscraper.core.sqlite import SqliteCorruptError, SqliteInvalidPathError, SqliteMigrationError
 from personalscraper.i18n import t
@@ -199,7 +208,9 @@ def _tell_admins_boot_refused(config: Config, settings: Settings) -> None:
             # must never cost an Admin the in-app notice already written.
             try:
                 push = build_push_channel(store.push, settings.fcm_service_account_file)
-                push_admins_boot_refused(store, push, told)
+                if push_admins_boot_refused(store, push, told):
+                    # The web's lease watch sees this outage next: one outage, one push.
+                    push_memory_of(config).remember(component_entry(SUPERVISOR), True, UNTIL_REARMED_S)
             except Exception:  # the notices are written, the refusal logged and its exit decided
                 log.warning("system_notice.boot_refused_push_failed", exc_info=True)
         finally:
@@ -300,6 +311,7 @@ def supervise(ctx: typer.Context) -> None:
         else:
             watcher = WatchHelpers(config, app_context.torrent_client, acquire.store if acquire is not None else None)
 
+    plex = partial(PlexClient, settings.plex_url, settings.plex_token) if settings.plex_token else None
     # The arrival watch (tunnels on) reads the same client the watcher half polls.
     if tunnels_on:
         # The lift watch resumes, as the system, the tunnels whose external cause lifted (K4b P9), and
@@ -313,7 +325,7 @@ def supervise(ctx: typer.Context) -> None:
             config,
             torrent_client=app_context.torrent_client,
             registry=app_context.provider_registry,
-            plex=partial(PlexClient, settings.plex_url, settings.plex_token) if settings.plex_token else None,
+            plex=plex,
             tracker_answering=_tracker_answering(acquire, app_context.event_bus) if acquire is not None else None,
         )
         supervisor = Supervisor.from_services(
@@ -329,6 +341,14 @@ def supervise(ctx: typer.Context) -> None:
         supervisor = Supervisor.from_services(
             services, config, ProcessWorkerLauncher(), watcher=watcher, torrent_client=app_context.torrent_client
         )
+    # The services and dependencies of this site, looked at under the lease (K8 DESIGN § 2.5).
+    supervisor.attach_components(
+        SupervisorLooks(
+            ComponentWatch(services.app_store, app_context.event_bus),
+            services=service_apps(current_environment()),
+            dependencies=dependency_probes(config, registry=app_context.provider_registry, plex=plex),
+        )
+    )
     typer.echo(t("cli_core.supervise.started", pid=os.getpid()))
     try:
         supervisor.run(lambda: _stop_requested)

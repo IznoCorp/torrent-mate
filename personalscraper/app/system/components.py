@@ -1,0 +1,456 @@
+"""The component watch: the services and the dependencies of this site, and when each changed (K8 DESIGN § 2.5).
+
+One look for everyone, never one per reader. Two processes watch each other (O-2):
+
+- **the supervisor** (:class:`SupervisorLooks`): every minute the other PM2 services of its site, every
+  five minutes the dependencies, in one thread with a time limit, so a dead Plex never delays an
+  admission;
+- **the web** (:class:`LeaseWatch`): every 15 s the supervisor's lease in ``app.db``.
+
+:class:`ComponentWatch` holds the one rule: offline after two failed looks in a row, since the first;
+reachable after one success; a look that cannot tell (a PM2 that does not answer, a dependency this
+environment does not configure) leaves it unknown, never offline. It writes ``component_state``, then
+emits ``ServiceStateChanged`` — one per transition. The push relay sends the offline ones.
+
+The dependencies are asked by the calls the tunnels' lift probes make
+(:class:`~personalscraper.app.tunnels.probes.EngineLiftProbes`), Redis by a ``PING``.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Mapping
+from functools import partial
+from typing import TYPE_CHECKING, Final
+
+from personalscraper.app.store.component_repository import Component, ComponentKind, ComponentState
+from personalscraper.app.system.events import ServiceState, ServiceStateChanged
+from personalscraper.app.torrent_session import shared_torrent_client
+from personalscraper.app.tunnels.model import BlockReason
+from personalscraper.app.tunnels.probes import EngineLiftProbes
+from personalscraper.conf.environment import Environment
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.api.plex import PlexClient
+    from personalscraper.app.store.store import AppStore
+    from personalscraper.conf.models.config import Config
+    from personalscraper.core.event_bus import EventBus
+
+__all__ = [
+    "SUPERVISOR",
+    "ComponentWatch",
+    "LeaseWatch",
+    "SupervisorLooks",
+    "dependency_probes",
+    "read_pm2",
+    "service_apps",
+]
+
+log = get_logger("app.system.components")
+
+#: The services' ids, as the contract's ``ServiceFact`` names them.
+WEB: Final = "web"
+SUPERVISOR: Final = "supervisor"
+AUTODEPLOY: Final = "autodeploy"
+
+#: Seconds between two looks at the PM2 services, at the dependencies, and at the supervisor's lease.
+SERVICE_LOOK_INTERVAL_S: Final = 60.0
+DEPENDENCY_LOOK_INTERVAL_S: Final = 300.0
+LEASE_LOOK_INTERVAL_S: Final = 15.0
+
+#: The time limit of ``pm2 jlist``, and of one dependency's probe.
+PM2_TIMEOUT_S: Final = 10.0
+PROBE_TIMEOUT_S: Final = 30.0
+
+#: The time limit of Redis's connection and of its ``PING``.
+_REDIS_TIMEOUT_S: Final = 5.0
+
+#: How long a stop waits for the look in flight.
+_CLOSE_TIMEOUT_S: Final = 5.0
+
+#: The failed looks in a row that make a component offline.
+_FAILED_LOOKS_FOR_OFFLINE: Final = 2
+
+#: The PM2 app of each service of each site (O-7 A): its website, its engine, and the automatic
+#: deployment production and preprod share. Dev is deployed by no poller.
+_SERVICE_APPS: Final[dict[Environment, dict[str, str]]] = {
+    Environment.PROD: {
+        WEB: "torrentmate-web",
+        SUPERVISOR: "personalscraper-watch",
+        AUTODEPLOY: "torrentmate-autodeploy",
+    },
+    Environment.STAGING: {
+        WEB: "torrentmate-web-staging",
+        SUPERVISOR: "personalscraper-preprod-watch",
+        AUTODEPLOY: "torrentmate-autodeploy",
+    },
+    Environment.DEV: {WEB: "torrentmate-v1-dev", SUPERVISOR: "torrentmate-supervisor-dev"},
+}
+
+#: A dependency's probe: whether it answers, ``None`` when there is nothing to ask.
+Probe = Callable[[], bool | None]
+
+
+def service_apps(environment: Environment) -> Mapping[str, str]:
+    """Give the services of a site, each by the PM2 app that runs it.
+
+    Args:
+        environment: The site.
+
+    Returns:
+        Service id → PM2 app name.
+    """
+    return _SERVICE_APPS[environment]
+
+
+def read_pm2() -> Mapping[str, bool] | None:
+    """Read once which PM2 apps run: online, with a live pid.
+
+    Returns:
+        App name → whether it runs; ``None`` when PM2 does not answer within :data:`PM2_TIMEOUT_S`.
+    """
+    try:
+        raw = subprocess.run(["pm2", "jlist"], capture_output=True, text=True, timeout=PM2_TIMEOUT_S, check=False)
+        listed = json.loads(raw.stdout)
+        return {str(app["name"]): app["pm2_env"]["status"] == "online" and bool(app.get("pid")) for app in listed}
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
+        # The class alone: a PM2 listing carries every app's environment.
+        log.warning("component_watch.pm2_unread", error=type(exc).__name__)
+        return None
+
+
+class ComponentWatch:
+    """Judges each look, writes what changed in ``app.db``, and announces each change."""
+
+    def __init__(self, store: AppStore, event_bus: EventBus, *, clock: Callable[[], float] = time.time) -> None:
+        """Hold the store without opening it.
+
+        Args:
+            store: The environment's ``app.db``.
+            event_bus: Where each change is announced, once written.
+            clock: The epoch clock.
+        """
+        self._store = store
+        self._bus = event_bus
+        self._clock = clock
+
+    def saw(self, kind: ComponentKind, component_id: str, answering: bool | None) -> None:
+        """Record one look at a component, and announce it when its state changed.
+
+        Args:
+            kind: A service or a dependency.
+            component_id: Its id.
+            answering: Whether it answered; ``None`` when the look could not tell.
+        """
+        with self._store.immediate():
+            before = self._store.components.get(kind, component_id)
+            after = self._judged(before, kind, component_id, answering)
+            self._store.components.save(after)
+        if after.state is (None if before is None else before.state):
+            return
+        state = ServiceState.UNKNOWN if after.state is None else ServiceState(after.state.value)
+        log.info("component_watch.changed", component=component_id, kind=kind, state=state)
+        self._bus.emit(ServiceStateChanged(component=component_id, kind=kind, state=state, since=after.since))
+
+    def _judged(
+        self, before: Component | None, kind: ComponentKind, component_id: str, answering: bool | None
+    ) -> Component:
+        """Apply one look to what was known of a component.
+
+        Args:
+            before: Its row; ``None`` before its first look.
+            kind: Its kind.
+            component_id: Its id.
+            answering: Whether it answered; ``None`` when the look could not tell.
+
+        Returns:
+            The row to store.
+        """
+        now = self._clock()
+        if answering is None:
+            return Component(kind, component_id, None, None, now)
+        state = None if before is None else before.state
+        since = None if before is None else before.since
+        if answering:
+            if state is not ComponentState.REACHABLE:
+                since = now
+            return Component(kind, component_id, ComponentState.REACHABLE, since, now)
+        failures = 1 if before is None else before.failures + 1
+        if state is not ComponentState.OFFLINE and before is not None and failures >= _FAILED_LOOKS_FOR_OFFLINE:
+            # Offline since the first of the failed looks: the row's own ``checked_at``.
+            state, since = ComponentState.OFFLINE, before.checked_at
+        return Component(kind, component_id, state, since, now, failures)
+
+
+def dependency_probes(
+    config: Config, *, registry: ProviderRegistry | None, plex: Callable[[], PlexClient] | None
+) -> Mapping[str, Probe]:
+    """Build the probe of each dependency, over the calls the lift probes make.
+
+    The torrent client is borrowed from the process's shared session, never the one the supervisor's loop
+    uses from its own thread.
+
+    Args:
+        config: Loaded configuration (the web stream's Redis, the active torrent client).
+        registry: The supervisor's provider registry; ``None`` when none was built.
+        plex: Builds a fresh Plex client; ``None`` without a ``PLEX_TOKEN``.
+
+    Returns:
+        Dependency id → probe, in the contract's order.
+    """
+
+    def redis_answers() -> bool | None:
+        """Ping the event stream's Redis.
+
+        Returns:
+            Whether it answers; ``None`` with the web off.
+        """
+        if not config.web.enabled:
+            return None
+        import redis  # noqa: PLC0415 — loaded only where the web is on
+
+        client = redis.Redis.from_url(
+            config.web.redis_url, socket_connect_timeout=_REDIS_TIMEOUT_S, socket_timeout=_REDIS_TIMEOUT_S
+        )
+        try:
+            return bool(client.ping())
+        finally:
+            client.close()
+
+    def torrent_client_answers() -> bool | None:
+        """List the active torrent client's hashes.
+
+        Returns:
+            Whether it answers; ``None`` when no client is active.
+        """
+        if not config.torrent.active or config.torrent.active_client_disabled():
+            return None
+        with shared_torrent_client(config.torrent) as client:
+            probes = EngineLiftProbes(config, torrent_client=client, registry=None)
+            return probes.answering(BlockReason.CLIENT_UNREACHABLE, None)
+
+    def plex_answers() -> bool | None:
+        """List the Plex server's sections.
+
+        Returns:
+            Whether it answers; ``None`` without a token.
+        """
+        if plex is None:
+            return None
+        probes = EngineLiftProbes(config, torrent_client=None, registry=None, plex=plex)
+        return probes.answering(BlockReason.PLEX_UNREACHABLE, None)
+
+    def provider_answers(name: str) -> bool | None:
+        """Search one metadata provider once.
+
+        Args:
+            name: The provider, as the registry names it.
+
+        Returns:
+            Whether it answers; ``None`` when the registry does not hold it.
+        """
+        from personalscraper.api.metadata.registry import UnknownProviderError  # noqa: PLC0415
+
+        if registry is None:
+            return None
+        try:
+            registry.get(name)
+        except UnknownProviderError:
+            return None
+        probes = EngineLiftProbes(config, torrent_client=None, registry=registry)
+        return probes.answering(BlockReason.PROVIDER_UNREACHABLE, name)
+
+    return {
+        "redis": redis_answers,
+        "qbittorrent": torrent_client_answers,
+        "plex": plex_answers,
+        "tmdb": partial(provider_answers, "tmdb"),
+        "tvdb": partial(provider_answers, "tvdb"),
+    }
+
+
+class SupervisorLooks:
+    """The supervisor's looks at the PM2 services and the dependencies, handed to one thread."""
+
+    def __init__(
+        self,
+        watch: ComponentWatch,
+        *,
+        services: Mapping[str, str],
+        dependencies: Mapping[str, Probe],
+        pm2: Callable[[], Mapping[str, bool] | None] = read_pm2,
+        timeout_s: float = PROBE_TIMEOUT_S,
+    ) -> None:
+        """Hold what is looked at; nothing is asked until the first tick.
+
+        Args:
+            watch: Where each look is recorded.
+            services: The site's services (:func:`service_apps`); the supervisor's own is left to the web.
+            dependencies: Each dependency's probe.
+            pm2: Reads which PM2 apps run.
+            timeout_s: The time limit of one dependency's probe.
+        """
+        self._watch = watch
+        self._services = {component: app for component, app in services.items() if component != SUPERVISOR}
+        self._dependencies = dependencies
+        self._pm2 = pm2
+        self._timeout_s = timeout_s
+        self._next_services = 0.0
+        self._next_dependencies = 0.0
+        self._thread: threading.Thread | None = None
+        #: The probes past their time limit, still waiting: none is asked again beside itself.
+        self._hanging: dict[str, threading.Thread] = {}
+
+    def tick(self, now: float) -> None:
+        """Start the looks that are due, in a thread of their own; never waits for them.
+
+        Args:
+            now: The tick's epoch.
+        """
+        if self._thread is not None and self._thread.is_alive():
+            return
+        services = now >= self._next_services
+        dependencies = now >= self._next_dependencies
+        if not services and not dependencies:
+            return
+        if services:
+            self._next_services = now + SERVICE_LOOK_INTERVAL_S
+        if dependencies:
+            self._next_dependencies = now + DEPENDENCY_LOOK_INTERVAL_S
+        self._thread = threading.Thread(
+            target=self._look, args=(services, dependencies), name="component-looks", daemon=True
+        )
+        self._thread.start()
+
+    def join(self, timeout_s: float | None = None) -> None:
+        """Wait for the looks in flight.
+
+        Args:
+            timeout_s: How long at most; ``None`` waits for them to end.
+        """
+        if self._thread is not None:
+            self._thread.join(timeout_s)
+
+    def close(self) -> None:
+        """Wait a moment for the looks in flight, so a stop does not close the store under them."""
+        self.join(_CLOSE_TIMEOUT_S)
+
+    def _look(self, services: bool, dependencies: bool) -> None:
+        """Make the due looks, each recorded on its own: one fault costs the others nothing.
+
+        Args:
+            services: Whether the PM2 services are due.
+            dependencies: Whether the dependencies are due.
+        """
+        if services:
+            apps = self._pm2()
+            for component, app in self._services.items():
+                self._record(ComponentKind.SERVICE, component, None if apps is None else apps.get(app, False))
+        if dependencies:
+            for component, probe in self._dependencies.items():
+                self._record(ComponentKind.DEPENDENCY, component, self._bounded(component, probe))
+
+    def _record(self, kind: ComponentKind, component: str, answering: bool | None) -> None:
+        """Hand one look to the watch.
+
+        Args:
+            kind: The component's kind.
+            component: Its id.
+            answering: What the look saw.
+        """
+        try:
+            self._watch.saw(kind, component, answering)
+        except Exception as exc:  # a locked store costs this look alone; the next one writes
+            log.warning("component_watch.unrecorded", component=component, error=type(exc).__name__, exc_info=True)
+
+    def _bounded(self, component: str, probe: Probe) -> bool | None:
+        """Ask one probe within its time limit.
+
+        Args:
+            component: The dependency.
+            probe: Its probe.
+
+        Returns:
+            What it answered; ``False`` when it raised or did not answer in time.
+        """
+        hanging = self._hanging.get(component)
+        if hanging is not None and hanging.is_alive():
+            return False
+        answers: list[bool | None] = []
+
+        def ask() -> None:
+            """Run the probe; its fault is a failed look."""
+            try:
+                answers.append(probe())
+            except Exception as exc:  # noqa: BLE001 — any fault is a failed look; its text may hold an address or a key
+                log.warning("component_watch.probe_failed", component=component, error=type(exc).__name__)
+                answers.append(False)
+
+        thread = threading.Thread(target=ask, name=f"component-probe-{component}", daemon=True)
+        thread.start()
+        thread.join(self._timeout_s)
+        if thread.is_alive():
+            log.warning("component_watch.probe_timed_out", component=component)
+            self._hanging[component] = thread
+            return False
+        return answers[0]
+
+
+class LeaseWatch:
+    """The web's watch of the supervisor: its lease read every 15 s; no live lease, no supervisor."""
+
+    def __init__(
+        self,
+        store: AppStore,
+        watch: ComponentWatch,
+        *,
+        clock: Callable[[], float] = time.time,
+        interval_s: float = LEASE_LOOK_INTERVAL_S,
+    ) -> None:
+        """Hold the store without opening it; nothing is read until the first look.
+
+        Args:
+            store: The environment's ``app.db``, whose lease is read.
+            watch: Where each look is recorded.
+            clock: The epoch clock.
+            interval_s: Seconds between two looks.
+        """
+        self._store = store
+        self._watch = watch
+        self._clock = clock
+        self._interval_s = interval_s
+        self._stopped = threading.Event()
+        self._thread = threading.Thread(target=self._keep_looking, name="supervisor-lease-watch", daemon=True)
+
+    @property
+    def running(self) -> bool:
+        """Whether the watch's thread runs."""
+        return self._thread.is_alive()
+
+    def look(self) -> None:
+        """Read the lease once: live, the supervisor answers; expired or released, it does not."""
+        lease = self._store.lease.read()
+        self._watch.saw(ComponentKind.SERVICE, SUPERVISOR, lease is not None and lease.live(self._clock()))
+
+    def start(self) -> None:
+        """Look every interval from a thread; the first look comes after one interval."""
+        self._thread.start()
+
+    def stop(self) -> None:
+        """End the thread, waiting for the look in flight."""
+        self._stopped.set()
+        if self._thread.is_alive():
+            self._thread.join(_CLOSE_TIMEOUT_S)
+
+    def _keep_looking(self) -> None:
+        """Look until stopped; a failed look is logged and the next one tried."""
+        while not self._stopped.wait(self._interval_s):
+            try:
+                self.look()
+            except Exception as exc:  # the watch outlives a locked store
+                log.warning("component_watch.lease_unread", error=type(exc).__name__, exc_info=True)

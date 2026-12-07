@@ -70,7 +70,7 @@ def tell_admins_boot_refused(store: AppStore, *, now: float) -> list[AccountId]:
     return told
 
 
-def push_admins_boot_refused(store: AppStore, push: PushChannel, told: list[AccountId]) -> None:
+def push_admins_boot_refused(store: AppStore, push: PushChannel, told: list[AccountId]) -> bool:
     """Push the accounts whose switch is on, giving up after :data:`PUSH_DEADLINE_SECONDS` in all.
 
     The sends run on a daemon thread the caller waits for up to the deadline: an unreachable FCM
@@ -83,7 +83,11 @@ def push_admins_boot_refused(store: AppStore, push: PushChannel, told: list[Acco
         store: The environment's ``app.db``.
         push: The push channel: the dispatcher, or :class:`UnconfiguredPush` without FCM.
         told: The accounts to push, the ones :func:`tell_admins_boot_refused` returned.
+
+    Returns:
+        Whether a device took the push within the deadline.
     """
+    taken: list[int] = []
 
     def send_all() -> None:
         """Push each account in turn, each failure logged on its own."""
@@ -95,7 +99,7 @@ def push_admins_boot_refused(store: AppStore, push: PushChannel, told: list[Acco
                 message = PushMessage(
                     code=SUPERVISOR_DOWN_NOTIFICATION_TYPE, link=_SYSTEM_LINK, language=account.language.value
                 )
-                push.notify_account(account_id, message)
+                taken.append(push.notify_account(account_id, message).delivered)
             except Exception as exc:  # one account's push must not cost the next its own
                 log.warning(
                     "system_notice.boot_refused_push_failed",
@@ -109,3 +113,4 @@ def push_admins_boot_refused(store: AppStore, push: PushChannel, told: list[Acco
     worker.join(PUSH_DEADLINE_SECONDS)
     if worker.is_alive():
         log.warning("system_notice.boot_refused_push_timed_out", deadline_seconds=PUSH_DEADLINE_SECONDS)
+    return any(taken)
