@@ -86,10 +86,10 @@
   "health_check": {
     "lookback_help": "Recent-error window.",
     "max_run_help": "Held-lock age considered stuck.",
-    "no_alert_help": "Do not send the Telegram alert nor the push (check only).",
+    "no_alert_help": "Do not send the push (check only).",
     "ok": "health-check: OK",
     "anomalies": "health-check: ANOMALIES\n{{anomalies}}",
-    "help": "Check daemon liveness + recent log errors + stuck lock; alert on anomalies.\n\nExits 0 when healthy, 1 when any anomaly is found (Telegram alert and push sent unless\n``--no-alert``). Intended to run under PM2 on an hourly cron.\n\nArgs:\n    ctx: Typer context carrying the loaded config on ``ctx.obj``.\n    lookback_minutes: Recent-error scan window.\n    max_run_minutes: Held-lock age beyond which the pipeline is stuck.\n    no_alert: Suppress the Telegram alert and the push (still logs + exits non-zero)."
+    "help": "Check daemon liveness + recent log errors + stuck lock; alert on anomalies.\n\nExits 0 when healthy, 1 when any anomaly is found (a push sent unless\n``--no-alert``). Intended to run under PM2 on an hourly cron.\n\nArgs:\n    ctx: Typer context carrying the loaded config on ``ctx.obj``.\n    lookback_minutes: Recent-error scan window.\n    max_run_minutes: Held-lock age beyond which the pipeline is stuck.\n    no_alert: Suppress the push (still logs + exits non-zero)."
   },
   "init_config": {
     "example_missing": "Example directory not found: {{example}}",
@@ -180,8 +180,8 @@
       "no_post_maintenance": "Skip automatic index maintenance after dispatch (scan/relink/fix).",
       "skip_trailers": "Skip the trailers pipeline step for this invocation.",
       "continue_on_trailer_error": "Do not abort dispatch when the trailers step crashes.",
-      "headless": "Run with no subscribers (silent mode for cron / CI). Disables Rich console output and Telegram notifications.",
-      "no_console": "Disable Rich console output (progress bars, live tables). Telegram notifications remain active. Used by the Watcher daemon (``personalscraper watch``) when spawning pipeline runs; contrast with ``--headless`` which disables both Rich and Telegram. If both are passed, ``--headless`` wins.",
+      "headless": "Run with no console output (silent mode for cron / CI). Disables Rich console output; pushes are still sent.",
+      "no_console": "Disable Rich console output (progress bars, live tables). Pushes are still sent. Used by the Watcher daemon (``personalscraper watch``) when spawning pipeline runs. Same effect as ``--headless``.",
       "trigger_reason": "Set by the Watcher daemon to attribute this run.",
       "detach": "Queue the run and return at once instead of following it (needs a running supervisor)."
     },

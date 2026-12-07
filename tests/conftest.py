@@ -315,23 +315,21 @@ def _neutralize_external_notify_creds(monkeypatch: pytest.MonkeyPatch) -> None:
     """Force external-notification credentials empty for every test.
 
     This module calls :func:`load_dotenv` (top of file) so the real ``.env`` —
-    including ``TELEGRAM_BOT_TOKEN`` / ``TELEGRAM_CHAT_ID`` / ``HEALTHCHECK_URL`` —
+    including ``HEALTHCHECK_URL`` / ``FCM_SERVICE_ACCOUNT_FILE`` —
     leaks into ``os.environ`` for the whole session. Any test that invokes the
-    real ``run`` command (e.g. the E2E dry-run staging tests) then builds a
-    *real* ``TelegramNotifier`` from :class:`~personalscraper.config.Settings`
-    and POSTs a pipeline report to the operator's chat — firing on every local
-    ``pytest`` run, i.e. every ``git push`` via the pre-push hook.
+    real ``run`` command (e.g. the E2E dry-run staging tests) would then ping the
+    operator's healthcheck or push to his devices — on every local ``pytest``
+    run, i.e. every ``git push`` via the pre-push hook.
 
     Setting these vars to ``""`` makes the corresponding ``Settings`` fields
     empty (an explicit environment variable overrides the on-disk ``.env`` in
-    pydantic-settings), so ``TelegramNotifier.is_configured`` /
-    ``HealthcheckClient.is_configured`` return ``False`` and no external send is
-    ever attempted. Tests that genuinely exercise the notifier construct it
-    directly with explicit arguments and are unaffected; tests asserting the
-    "configured" branch patch ``is_configured`` themselves, overriding this
-    default.
+    pydantic-settings), so ``HealthcheckClient.is_configured`` returns ``False``
+    and no external send is ever attempted. Tests that genuinely exercise a
+    notifier construct it directly with explicit arguments and are unaffected;
+    tests asserting the "configured" branch patch ``is_configured`` themselves,
+    overriding this default.
     """
-    for _var in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL", "FCM_SERVICE_ACCOUNT_FILE"):
+    for _var in ("HEALTHCHECK_URL", "FCM_SERVICE_ACCOUNT_FILE"):
         monkeypatch.setenv(_var, "")
 
 
@@ -527,7 +525,6 @@ def _stub_pipeline_steps(request, monkeypatch):
     * ``personalscraper.pipeline.Pipeline.run``  → returns a minimal ``PipelineReport``
     * ``personalscraper.api.notify.healthchecks.HealthcheckClient.is_configured`` → returns ``False``
     * ``personalscraper.logger.cleanup_old_logs``               → returns ``0``
-    * ``personalscraper.api.notify.telegram.TelegramNotifier.is_configured`` → returns ``False``
 
     Per-test ``@patch`` decorators override these defaults where a test must
     assert on specific call arguments or return values (wiring tests).
@@ -607,21 +604,6 @@ def _stub_pipeline_steps(request, monkeypatch):
         staticmethod(lambda *a, **kw: False),
     )
     monkeypatch.setattr("personalscraper.logger.cleanup_old_logs", lambda *a, **kw: 0)
-    monkeypatch.setattr(
-        "personalscraper.api.notify.telegram.TelegramNotifier.is_configured",
-        staticmethod(lambda *a, **kw: False),
-    )
-
-    # TelegramSubscriber.close is only called when the subscriber was constructed
-    # (i.e. __init__ ran, not patched to return None).  Patching close here as a
-    # no-op means tests that patch __init__ → None (the common case) no longer
-    # need a redundant @patch for close — the ``is not None`` guard in the CLI
-    # ``finally`` block (commands/pipeline.py:518) already skips it.
-    monkeypatch.setattr(
-        "personalscraper.subscribers.telegram.TelegramSubscriber.close",
-        lambda self, *a, **kw: None,
-    )
-
     yield
 
 

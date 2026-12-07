@@ -181,7 +181,6 @@
       "tvdb": "TVDB",
       "omdb": "OMDb",
       "trakt": "Trakt",
-      "telegram": "Telegram",
       "healthchecks": "Healthchecks",
       "movies": "Movies",
       "movies_animation": "Animated movies",
@@ -2767,7 +2766,7 @@
         },
         "service_down": {
           "label": "Service unreachable",
-          "description": "A provider or a service is no longer answering."
+          "description": "A provider or a service is no longer answering, or the log shows a problem."
         },
         "supervisor_down": {
           "label": "Supervisor stopped",

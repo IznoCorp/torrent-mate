@@ -181,7 +181,6 @@
       "tvdb": "TVDB",
       "omdb": "OMDb",
       "trakt": "Trakt",
-      "telegram": "Telegram",
       "healthchecks": "Healthchecks",
       "movies": "Films",
       "movies_animation": "Films d'animation",
@@ -2767,7 +2766,7 @@
         },
         "service_down": {
           "label": "Service injoignable",
-          "description": "Un fournisseur ou un service ne répond plus."
+          "description": "Un fournisseur ou un service ne répond plus, ou le journal signale un problème."
         },
         "supervisor_down": {
           "label": "Superviseur arrêté",

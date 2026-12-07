@@ -26,7 +26,7 @@ _SECRET_KEY_EXACT_RE = re.compile(r"^(api[_-]?key|authorization|cookie|secret|to
 # which are legitimate integer fields that must NOT be redacted.
 # Compound FIELD names. ``(?!count)`` keeps the hard-won exclusion of legitimate
 # counters (``token_count``, ``secret_count``…) while covering the names the
-# process actually holds: qbit_password, telegram_bot_token, plex_token,
+# process actually holds: qbit_password, tmdb_api_key, plex_token,
 # web_jwt_secret, c411_passkey, access_token…
 _SECRET_KEY_COMPOUND_RE = re.compile(
     r"(?i)(^|[_\-])(api[_\-]?key|authorization|cookies?[_\-]file|passkey|password|token|secret|credentials?)"
@@ -200,14 +200,14 @@ def _register_settings_secrets() -> None:
     because that function is ``@lru_cache``'d.  Calling it during logging setup
     primes the cache with the ambient ``.env`` credentials BEFORE the test-suite
     fixture ``_neutralize_external_notify_creds`` can blank them, which would
-    cause the pipeline to build a REAL ``TelegramNotifier`` and attempt a real
-    send during tests (the "phantom Telegram reports on every git push" incident
-    this repo already fixed once).
+    cause the pipeline to build a REAL notifier and attempt a real send during
+    tests (messages sent on every git push, an incident this repo already fixed
+    once).
 
     Every env-file credential is already in ``os.environ`` by the time this runs
     — ``personalscraper/__init__.py`` loads at package import the explicit
     ``PERSONALSCRAPER_ENV_FILE`` alone when it is set, else the clone's ``.env``,
-    so TMDB_API_KEY, C411_API_KEY, TELEGRAM_BOT_TOKEN, QBIT_PASSWORD, and all
+    so TMDB_API_KEY, C411_API_KEY, PLEX_TOKEN, QBIT_PASSWORD, and all
     tracker credentials are present under their own names.
 
     Fail-soft by construction: logging must never be the thing that breaks a

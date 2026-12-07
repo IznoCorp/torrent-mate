@@ -719,14 +719,14 @@ def test_web_apps_run_from_their_deploy_clones() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Tests — Telegram language of the engine processes
+# Tests — language of the engine processes
 # ---------------------------------------------------------------------------
 
 
-def test_engine_apps_that_can_write_telegram_speak_french_explicitly() -> None:
+def test_engine_apps_speak_french_explicitly() -> None:
     """Every ``personalscraper-*`` app (watch daemon + scheduled jobs) pins ``PERSONALSCRAPER_LANG: "fr"``.
 
-    The operator's Telegram is French, but the engine's default language is English
+    The operator reads French, but the engine's default language is English
     (``DEFAULT_LANGUAGE`` in ``personalscraper/i18n/__init__.py``). The processes used to
     inherit ``LANG=fr_FR.UTF-8`` from the PM2 daemon; a PM2 started without ``LANG`` would
     have switched his messages to English silently, so the language is set explicitly.
@@ -800,7 +800,7 @@ def test_preprod_apps_run_in_the_staging_environment(app_name: str) -> None:
 
     ``PERSONALSCRAPER_ENV=staging`` picks the ``-staging`` stores and arms the isolation
     guard; ``PERSONALSCRAPER_CONFIG`` names the preprod's overlay; ``PERSONALSCRAPER_ENV_FILE``
-    keeps the canonical ``.env`` beside prod's overlay — prod's Telegram, Healthchecks and
+    keeps the canonical ``.env`` beside prod's overlay — prod's Healthchecks and
     web secret — out of reach (k2-prep DESIGN § 2.2). The read-only role of the retired
     :8711 clone is gone: the preprod writes, inside its own roots.
 

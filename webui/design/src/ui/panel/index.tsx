@@ -144,7 +144,7 @@ function NoteBlock({
   block: Extract<PanelBlock, { type: "note" }>;
 }) {
   return (
-    <p className={ruleNote()}>
+    <p className={ruleNote({ spacedAbove: block.spacedAbove })}>
       <RichText value={block.text} />
     </p>
   );
@@ -156,7 +156,7 @@ function FactsBlock({
   block: Extract<PanelBlock, { type: "faits" }>;
 }) {
   return (
-    <div className={`${factsPanel()} ${sheetFacts()}`} data-part="panel">
+    <div className={`${factsPanel()} ${sheetFacts({ spacedAbove: block.spacedAbove })}`} data-part="panel">
       {(block.lignes ?? []).map((line, index) => (
         <div
           key={index}

@@ -88,7 +88,8 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
     meta: [{ m: `${setting.file}.json5 · ${setting.key}` }],
     ...(changed ? { puce: ["info", translate("panels.setting.edited")] } : {}),
     blocs: [
-      setting.note ? { type: "note", text: setting.note } : null,
+      // An edit waiting draws a chip just above: the note then keeps the panel's block gap from it.
+      setting.note ? { type: "note", text: setting.note, spacedAbove: changed } : null,
       readOnly ? null : { type: "field", setting },
       {
         type: "faits",

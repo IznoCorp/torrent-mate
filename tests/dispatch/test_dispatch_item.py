@@ -63,6 +63,7 @@ from personalscraper.dispatch.run import dispatch_one
 from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH, OP_OVERWRITE, list_recent
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.verify.verifier import VerifyResult
+from tests._provider_ids import seed_entry
 
 _GB = 1024**3
 
@@ -168,7 +169,7 @@ def _seed_index(db_path: Path, entry: IndexEntry) -> None:
     """Seed the DB-backed MediaIndex with a single existing-media entry."""
     index = MediaIndex(db_path, event_bus=EventBus())
     try:
-        index.add(entry)
+        seed_entry(index, entry)
     finally:
         index.close()
 

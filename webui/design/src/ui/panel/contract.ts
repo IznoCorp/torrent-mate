@@ -88,8 +88,8 @@ export type Choice = { text: string; hint?: string; checked: boolean; target: Re
  * renderer registered is refused at render time, loudly, by `refuseBlock`.
  */
 export interface PanelBlockMap {
-  note: { text: RichTextValue };
-  faits: { lignes: FactLine[] };
+  note: { text: RichTextValue; spacedAbove?: boolean };
+  faits: { lignes: FactLine[]; spacedAbove?: boolean };
   actions: { actions: (Action | null | undefined)[]; secondary?: boolean };
   choices: { options: Choice[] };
 }

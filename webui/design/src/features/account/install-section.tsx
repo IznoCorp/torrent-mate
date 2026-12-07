@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import { applyUpdate, installFace, promptInstall, subscribeInstall } from "../../app/install-state";
 import { toast } from "../../lib/shell-doors";
 import { actionButton, factsPanel, guidance, keyValueRow, qualityHint, section, sectionHeading, settingRow } from "../../ui/variants";
-import { actionRow } from "./variants";
+import { actionRow, installSteps } from "./variants";
 
 /** The steps of the manual route, in order: the keys under `screens.accountPage.install.steps`. */
 const STEPS = ["share", "addToHome", "confirm"] as const;
@@ -58,7 +58,7 @@ export function InstallSection(): ReactElement | null {
         </div>
       </div>
       {face === "ios" && showSteps ? (
-        <ol className={guidance()} data-part="profile/install-steps">
+        <ol className={`${guidance()} ${installSteps()}`} data-part="profile/install-steps">
           {STEPS.map((step) => <li key={step}>{t(`${words}.steps.${step}`)}</li>)}
         </ol>
       ) : null}

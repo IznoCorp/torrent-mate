@@ -1069,7 +1069,7 @@ def rescrape_library(
         max_items: Maximum items to process. None = unlimited.
         event_bus: Required :class:`EventBus` propagated to TMDB/TVDB
             transports so circuit-breaker trips during a long rescrape
-            reach the run's Telegram / RichConsole subscribers.
+            reach the run's push relay and RichConsole subscribers.
         registry: Configured :class:`ProviderRegistry` for resolving metadata
             clients (TMDB, TVDB).
 

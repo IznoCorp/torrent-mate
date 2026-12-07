@@ -56,7 +56,6 @@ _PATCH_CLI_RUN_INGEST = "personalscraper.cli_helpers.run_ingest"
 
 # Patches for the `run` command (delegates to Pipeline)
 _PATCH_PIPELINE_RUN = "personalscraper.pipeline.Pipeline.run"
-_PATCH_NOTIFIER_CONFIGURED = "personalscraper.api.notify.telegram.TelegramNotifier.is_configured"
 _PATCH_HC_CONFIGURED = "personalscraper.api.notify.healthchecks.HealthcheckClient.is_configured"
 _PATCH_HC_PING_FAIL = "personalscraper.api.notify.healthchecks.HealthcheckClient.ping_fail"
 _PATCH_HC_PING_SUCCESS = "personalscraper.api.notify.healthchecks.HealthcheckClient.ping_success"
@@ -368,46 +367,19 @@ def test_run_lock_blocked(_cli_lock_blocked):
     assert "Another instance" in result.output
 
 
-@patch("personalscraper.subscribers.telegram.TelegramSubscriber.__init__", return_value=None)
-@patch(_PATCH_NOTIFIER_CONFIGURED, return_value=True)
+@patch("personalscraper.subscribers.rich_console.RichConsoleSubscriber")
 @patch(_PATCH_PIPELINE_RUN)
-def test_run_sends_telegram_when_configured(mock_pipeline_run, mock_notifier_cfg, mock_tg_sub_init):
-    """TelegramSubscriber is constructed on the event bus when notifier is configured.
-
-    ``TelegramSubscriber`` self-subscribes in ``__init__`` against the
-    AppContext bus. The CLI bootstrap should build it when
-    ``TelegramNotifier.is_configured`` is True. ``Pipeline.run`` has no
-    ``observers`` kwarg — the bus is the sole emit substrate.
-    """
-    mock_pipeline_run.return_value = _make_pipeline_report()
-    result = runner.invoke(app, ["run"])
-    assert result.exit_code == 0, result.output
-    assert mock_tg_sub_init.called, "TelegramSubscriber was not constructed"
-    _, kwargs = mock_pipeline_run.call_args
-    assert "observers" not in kwargs, "Pipeline.run must not accept an observers kwarg"
-
-
-@patch("personalscraper.subscribers.telegram.TelegramSubscriber.__init__", return_value=None)
-@patch(_PATCH_PIPELINE_RUN)
-def test_run_no_telegram_when_not_configured(mock_pipeline_run, mock_tg_sub_init):
-    """is_configured gating: when notifier is not configured, no TelegramSubscriber is wired."""
-    mock_pipeline_run.return_value = _make_pipeline_report()
-    result = runner.invoke(app, ["run"])
-    assert result.exit_code == 0
-    assert not mock_tg_sub_init.called, "TelegramSubscriber must not be constructed when notifier is not configured"
-
-
-@patch("personalscraper.subscribers.telegram.TelegramSubscriber.__init__", return_value=None)
-@patch(_PATCH_NOTIFIER_CONFIGURED, return_value=True)
-@patch(_PATCH_PIPELINE_RUN)
-def test_run_headless_disables_all_observers(mock_pipeline_run, mock_cfg, mock_tg_sub_init):
+def test_run_headless_disables_all_observers(mock_pipeline_run, mock_rich):
     """``--headless`` skips subscriber construction and Pipeline.run still has no ``observers`` kwarg."""
     mock_pipeline_run.return_value = _make_pipeline_report()
     result = runner.invoke(app, ["run", "--headless"])
     assert result.exit_code == 0
-    assert not mock_tg_sub_init.called, "--headless must skip TelegramSubscriber construction"
+    assert not mock_rich.called, "--headless must skip the console subscriber's construction"
     _, kwargs = mock_pipeline_run.call_args
     assert "observers" not in kwargs, "Pipeline.run must not accept an observers kwarg"
+    # Control: the same run without the flag builds it, so its absence above is the flag's doing.
+    assert runner.invoke(app, ["run"]).exit_code == 0
+    assert mock_rich.called
 
 
 def test_run_pings_healthcheck_success_on_clean_run(_hc_for_run):

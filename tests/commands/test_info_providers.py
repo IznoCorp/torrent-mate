@@ -76,8 +76,6 @@ def test_info_providers_exits_nonzero_on_missing_creds_real_validation(
         qbit_password="dummy_qbit_password",
         tmdb_api_key="",  # ← the regression target
         tvdb_api_key="dummy_tvdb_key",
-        telegram_bot_token="dummy_telegram_token",
-        telegram_chat_id="dummy_chat_id",
         healthcheck_url="https://example.invalid/ping/dummy",
     )
     # Also clear the env var so the real ``_credential_value`` lookup

@@ -710,6 +710,24 @@ def _nfo_facts(nfo_path: Path) -> dict[str, Any]:
     return facts
 
 
+def idless_reason(nfo_status: NfoStatus) -> str:
+    """Name why a media directory gives no provider id.
+
+    Args:
+        nfo_status: The status :func:`_nfo_metadata_for_dir` returned for it.
+
+    Returns:
+        ``"nfo_missing"``, ``"nfo_incomplete"`` (unreadable, or no usable
+        ``<uniqueid>``) or ``"no_provider_id"`` (its ids name no TVDB, TMDB or
+        IMDB id).
+    """
+    if nfo_status == "missing":
+        return ISSUE_NFO_MISSING
+    if nfo_status == "invalid":
+        return ISSUE_NFO_INCOMPLETE
+    return "no_provider_id"
+
+
 def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple[dict[str, Any], NfoStatus]:
     """Resolve the NFO for a media dir and return its metadata + DB status.
 
@@ -764,7 +782,7 @@ def scan_and_stage_dir(
     category_id: str,
     kind: MediaItemKind,
     now_s: int | None = None,
-) -> int:
+) -> int | None:
     """Scan a single media directory and stage its full DB end-state.
 
     High-level port that folds ``scan_movie_dir`` / ``scan_tvshow_dir`` +
@@ -776,8 +794,10 @@ def scan_and_stage_dir(
        ``_ATTR_DISPATCH_*`` flex attributes (path = abs media dir,
        disk = ``disk_cfg.id``, norm_title = NFC-lower-stripped title — parity
        with scanner.py lines 699-708).
-    4. **Never drop** a NFO-less directory: it is still indexed via the
-       folder-name fallback and flagged (``nfo_missing`` /  ``nfo_incomplete``).
+    4. A NFO-less directory that an item already owns (or matches by title and
+       year) updates it and is flagged (``nfo_missing`` / ``nfo_incomplete``).
+       One that would **create** an item holding no provider id is skipped,
+       logged with its reason, and listed by ``library-idless``.
     5. For shows, scan + upsert seasons and episode stubs.
 
     :func:`_ensure_disk_row` is called first so FK-bearing writes have a disk row.
@@ -792,7 +812,8 @@ def scan_and_stage_dir(
             ``int(time.time())``.
 
     Returns:
-        PK of the inserted-or-updated ``media_item`` row.
+        PK of the inserted-or-updated ``media_item`` row, or ``None`` when the
+        directory is skipped for holding no provider id.
     """
     stamp = int(time.time()) if now_s is None else now_s
     is_tvshow = kind == "show"
@@ -845,7 +866,11 @@ def scan_and_stage_dir(
         item_repo._ATTR_DISPATCH_NORM_TITLE: norm_title,
     }
 
-    item_id = upsert_item_with_attrs(conn, row, attrs, issues=issues, now_s=stamp)
+    try:
+        item_id = upsert_item_with_attrs(conn, row, attrs, issues=issues, now_s=stamp)
+    except item_repo.MissingProviderIdError:
+        log.warning("indexer.item.skipped_no_provider_id", media_dir=str(media_dir), reason=idless_reason(nfo_status))
+        return None
 
     if is_tvshow:
         seasons = _scan_seasons(media_dir)
@@ -964,8 +989,8 @@ def stage_library_items(conn: sqlite3.Connection, config: Config, now_s: int | N
                 if not media_dir.is_dir() or media_dir.name.startswith("."):
                     continue
                 try:
-                    scan_and_stage_dir(conn, media_dir, disk_cfg, category_id, kind, now_s)
-                    staged += 1
+                    if scan_and_stage_dir(conn, media_dir, disk_cfg, category_id, kind, now_s) is not None:
+                        staged += 1
                 except OSError as exc:
                     log.warning(
                         "item_stage_item_error",

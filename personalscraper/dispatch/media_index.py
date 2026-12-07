@@ -33,6 +33,7 @@ from personalscraper.indexer.repos.item_repo import (
 from personalscraper.indexer.scanner._modes._item_stage import (
     _nfo_metadata_for_dir,
     build_item_row,
+    idless_reason,
     scan_and_stage_dir,
 )
 from personalscraper.indexer.schema import ItemAttributeRow, MediaItemKind, MediaItemRow
@@ -149,6 +150,21 @@ class IndexEntry:
     path: str
     media_type: str
     last_updated: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
+def _may_still_exist(path: Path) -> bool:
+    """Return whether *path* is a folder, or cannot be told not to be one.
+
+    Args:
+        path: A media folder.
+
+    Returns:
+        ``False`` only when the filesystem answers that no folder is there.
+    """
+    try:
+        return path.is_dir()
+    except OSError:
+        return True
 
 
 class MediaIndex:
@@ -621,7 +637,15 @@ class MediaIndex:
             # ``upsert`` reuses the owner only when it is the same work (kind,
             # compatible year, no conflicting provider id).
             owner_id = item_repo.find_id_by_dispatch_path(self._conn, entry.path)
-            item_id = item_repo.upsert(self._conn, MediaItemRow(**row), existing_id=owner_id, dispatch_path=entry.path)
+            try:
+                item_id = item_repo.upsert(
+                    self._conn, MediaItemRow(**row), existing_id=owner_id, dispatch_path=entry.path
+                )
+            except item_repo.MissingProviderIdError:
+                log.warning(
+                    "indexer.item.skipped_no_provider_id", media_dir=entry.path, reason=idless_reason(nfo_status)
+                )
+                return
 
         # Write dispatch-specific attributes (upsert replaces on conflict).
         for key, value in (
@@ -641,7 +665,8 @@ class MediaIndex:
         Deletes all dispatch-attributed items from the DB, then re-walks each
         disk directory and re-stages each media dir via the shared
         ``_item_stage.scan_and_stage_dir`` (full rich rows — seasons, episodes,
-        ``item_issue``).
+        ``item_issue``). A row holding no provider id, and a row whose folder is
+        there but cannot be staged back, are kept.
 
         Every category directory present on a disk is walked, whatever the
         disk's ``categories`` (they gate where NEW media go, not what is indexed).
@@ -661,10 +686,50 @@ class MediaIndex:
         Returns:
             Total number of entries indexed.
         """
-        # Remove all previously dispatch-attributed items.
-        for item_row, _disk, _path in item_repo.list_all_dispatch_items(self._conn):
-            item_repo.remove_by_id(self._conn, item_row.id)
+        before = [(row, path) for row, _disk, path in item_repo.list_all_dispatch_items(self._conn)]
+        # A row holding no provider id is never removed: the walk could not create it again.
+        kept = {row.id for row, _path in before if not item_repo.holds_provider_id(row.external_ids_json)}
+        while True:
+            doomed = [(row, path) for row, path in before if row.id not in kept]
+            if not doomed:
+                # Nothing to remove: no transaction, so no write lock held over the walk.
+                staged = self._stage_disks(disk_configs, categories)
+                break
+            self._conn.execute("SAVEPOINT media_index_rebuild")
+            for item_row, _path in doomed:
+                item_repo.remove_by_id(self._conn, item_row.id)
+            staged = self._stage_disks(disk_configs, categories)
+            # A removed row whose folder is there but was not staged back (a missing
+            # or half-written NFO, an I/O error) is restored and kept by a new pass.
+            lost = {
+                row.id
+                for row, path in doomed
+                if path and item_repo.dispatch_path_key(path) not in staged and _may_still_exist(Path(path))
+            }
+            if lost:
+                self._conn.execute("ROLLBACK TO SAVEPOINT media_index_rebuild")
+            self._conn.execute("RELEASE SAVEPOINT media_index_rebuild")
+            if not lost:
+                break
+            kept |= lost
 
+        log.info("index_rebuilt", entries=len(staged))
+        return len(staged)
+
+    def _stage_disks(
+        self,
+        disk_configs: list[DiskConfig],
+        categories: dict[str, CategoryConfig] | None,
+    ) -> list[str]:
+        """Stage every media folder of the mounted disks into the index.
+
+        Args:
+            disk_configs: List of DiskConfig objects.
+            categories: Categories dict used to resolve a folder name back to its id.
+
+        Returns:
+            The :func:`item_repo.dispatch_path_key` of each folder staged.
+        """
         # Build folder_name → category_id reverse map (one-shot per rebuild).
         folder_to_id: dict[str, str] = {}
         if categories:
@@ -672,7 +737,7 @@ class MediaIndex:
                 folder_to_id[cat.folder_name.lower()] = cid
 
         now_ts = int(time.time())
-        count = 0
+        staged: list[str] = []
         for config in disk_configs:
             if not is_mounted(config.path):
                 log.info("disk_not_mounted", disk=config.id)
@@ -725,6 +790,8 @@ class MediaIndex:
                             kind=kind,
                             now_s=now_ts,
                         )
+                        if item_id is None:
+                            continue
                         # Dispatch rows key on the FULL folder name (incl. year)
                         # so the dispatch exact-match lookup (``find`` →
                         # ``_normalize_key``) and ``add()`` dedup find them.
@@ -742,13 +809,12 @@ class MediaIndex:
                                 value=_normalize_key(media_dir.name),
                             ),
                         )
-                        count += 1
+                        staged.append(item_repo.dispatch_path_key(str(media_dir)))
                     except OSError:
                         log.warning("dispatch_rebuild_item_error", media_dir=str(media_dir), exc_info=True)
                         continue
 
-        log.info("index_rebuilt", entries=count)
-        return count
+        return staged
 
     def remove_stale(self, disk_configs: list[DiskConfig]) -> int:
         """Remove entries for paths that no longer exist.

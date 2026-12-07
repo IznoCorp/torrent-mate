@@ -225,7 +225,7 @@ def test_grab_failure_reason_is_persisted_on_the_row(store: ConcreteAcquireStore
     """A non-success grab leaves its reason ON the row (§8: rien en silence).
 
     Regression (Ninja Turtles 2026-08-08): four identical fetch failures and
-    the card had ZERO on-screen trace — the reason only ever reached Telegram.
+    the card had ZERO on-screen trace — the reason only ever reached a chat message.
     """
     rowid = _available_item(store, tvdb_id=99, found=5, outcome="available")
 

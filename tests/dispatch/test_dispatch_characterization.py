@@ -56,6 +56,7 @@ from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer.destructive_journal import list_recent
+from tests._provider_ids import seed_entry
 
 _GB = 1024**3
 
@@ -194,7 +195,7 @@ def _seed_index(db_path: Path, entry: IndexEntry) -> None:
     """
     index = MediaIndex(db_path, event_bus=EventBus())
     try:
-        index.add(entry)
+        seed_entry(index, entry)
     finally:
         index.close()
 

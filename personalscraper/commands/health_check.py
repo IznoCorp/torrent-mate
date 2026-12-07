@@ -1,9 +1,9 @@
 """``personalscraper health-check`` — proactive local health monitor.
 
 Designed to run under PM2 on a cron cadence. It checks the things the pipeline's
-own Telegram/healthcheck alerting does NOT cover — daemon liveness and recent
-log anomalies — and sends a single Telegram alert, and a single push to the
-``system.view`` accounts, when something is wrong.
+own event and healthcheck alerting does NOT cover — daemon liveness and recent
+log anomalies — and sends a single push to the ``system.view`` accounts when
+something is wrong.
 
 Checks (all fail-soft — a check that itself errors is reported, never crashes):
 
@@ -14,13 +14,16 @@ Checks (all fail-soft — a check that itself errors is reported, never crashes)
    "error"`` within the lookback window, minus known-benign events.
 3. **Stuck pipeline** — ``pipeline.lock`` held for longer than a run should take
    (a crashed run that never released the lock).
+4. **Full disk** — a disk under its free-space threshold is signalled as
+   ``DiskFullWarning`` on the process's bus until its push was asked, once per
+   crossing; it is not an anomaly of this report.
 
 Exit code is 0 when healthy, 1 when any anomaly was found (so healthchecks.io /
-PM2 can surface it too). The alert and the push are best-effort and never affect
-the exit code.
+PM2 can surface it too). The push is best-effort and never affects the exit code.
 
 The push says one thing a run: the services that do not answer, named together, else
-what was found in the log (``contract/openapi.json`` ``PushCode``).
+what was found in the log (``contract/openapi.json`` ``PushCode``). A finding that
+persists is pushed once, again when it changes, and after a healthy pass.
 """
 
 from __future__ import annotations
@@ -34,8 +37,11 @@ from typing import TYPE_CHECKING, Final
 import typer
 
 from personalscraper import cli_helpers
-from personalscraper.app.notifications.wiring import push_health_finding
+from personalscraper.app.notifications.push_memory import push_memory_of
+from personalscraper.app.notifications.wiring import attach_push_relay, push_health_finding, rearm_health_finding
 from personalscraper.cli_app import command_with_telemetry
+from personalscraper.core.event_bus import EventBus
+from personalscraper.dispatch.disk_full import signal_full_disks
 from personalscraper.i18n import t
 from personalscraper.logger import LOGS_DIR, get_logger
 
@@ -78,7 +84,7 @@ class _Anomaly(str):
         """Build the line with its push.
 
         Args:
-            line: The anomaly, as logged, printed and sent to Telegram.
+            line: The anomaly, as logged and printed.
             code: The push code.
             **params: The code's parameters.
 
@@ -197,29 +203,6 @@ def _check_stuck_lock(state: AppCtx, max_run_minutes: int) -> list[str]:
     return []
 
 
-def _send_alert(config_obj: object, anomalies: list[str]) -> None:
-    """Best-effort Telegram alert; failures are logged and swallowed.
-
-    Args:
-        config_obj: Unused placeholder kept for call-site symmetry.
-        anomalies: The anomaly lines to include in the alert body.
-    """
-    from personalscraper.api.notify.telegram import TelegramNotifier  # noqa: PLC0415
-    from personalscraper.api.transport._http import HttpTransport  # noqa: PLC0415
-    from personalscraper.core.event_bus import EventBus  # noqa: PLC0415
-
-    settings = cli_helpers.get_settings()
-    if not TelegramNotifier.is_configured(settings):
-        log.warning("health_check_telegram_unconfigured")
-        return
-    body = "⚠️ <b>personalscraper health-check</b>\n" + "\n".join(anomalies)
-    try:
-        transport = HttpTransport(TelegramNotifier.policy(settings.telegram_bot_token), event_bus=EventBus())
-        TelegramNotifier(transport, settings.telegram_chat_id).send(body)
-    except Exception as exc:  # alerting must never crash the check
-        log.warning("health_check_alert_failed", error=str(exc), exc_info=True)
-
-
 def _push(config: Config, anomalies: list[str]) -> None:
     """Push what the run found, once: the services that do not answer, else the log's finding.
 
@@ -247,14 +230,14 @@ def health_check(
 ) -> None:
     """Check daemon liveness + recent log errors + stuck lock; alert on anomalies.
 
-    Exits 0 when healthy, 1 when any anomaly is found (Telegram alert and push sent unless
+    Exits 0 when healthy, 1 when any anomaly is found (a push sent unless
     ``--no-alert``). Intended to run under PM2 on an hourly cron.
 
     Args:
         ctx: Typer context carrying the loaded config on ``ctx.obj``.
         lookback_minutes: Recent-error scan window.
         max_run_minutes: Held-lock age beyond which the pipeline is stuck.
-        no_alert: Suppress the Telegram alert and the push (still logs + exits non-zero).
+        no_alert: Suppress the push (still logs + exits non-zero).
     """
     state: AppCtx = ctx.obj
 
@@ -262,8 +245,20 @@ def health_check(
     anomalies += _check_daemons()
     anomalies += _check_recent_errors(lookback_minutes)
     anomalies += _check_stuck_lock(state, max_run_minutes)
+    # --no-alert signals nothing, and so leaves the next pass its crossing to signal.
+    if not no_alert:
+        assert state.config is not None
+        event_bus = EventBus()
+        push_relay = attach_push_relay(state.config, cli_helpers.get_settings(), event_bus)
+        try:
+            signal_full_disks(state.config, event_bus, push_memory_of(state.config))
+        finally:
+            push_relay.close()
 
     if not anomalies:
+        if not no_alert:
+            assert state.config is not None
+            rearm_health_finding(state.config)
         log.info("health_check_ok")
         typer.echo(t("cli_core.health_check.ok"))
         return
@@ -271,7 +266,6 @@ def health_check(
     log.warning("health_check_anomalies", count=len(anomalies), anomalies=anomalies)
     typer.echo(t("cli_core.health_check.anomalies", anomalies="\n".join(anomalies)))
     if not no_alert:
-        _send_alert(state.config, anomalies)
         assert state.config is not None
         _push(state.config, anomalies)
     raise typer.Exit(1)

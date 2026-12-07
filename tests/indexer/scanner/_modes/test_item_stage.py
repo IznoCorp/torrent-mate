@@ -34,6 +34,7 @@ from personalscraper.indexer.scanner._modes._item_stage_types import (
     ISSUE_NTFS_UNSAFE,
     ISSUE_RELEASE_ARTIFACT,
 )
+from tests.conftest import LoggedEvents
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 # tests/indexer/scanner/_modes/ → parents[4] == repo root
@@ -101,8 +102,20 @@ def test_upsert_item_with_attrs_creates_row() -> None:
     assert nt == "breaking bad"
 
 
-def test_upsert_item_nfo_missing_flags_issue() -> None:
-    """NFO-less dirs must be indexed (folder-name fallback) AND flagged — never dropped."""
+def _skips(events: list[dict[str, object]]) -> list[tuple[object, object]]:
+    """Return the ``(folder, reason)`` of each folder skipped for holding no provider id.
+
+    Args:
+        events: The captured log events.
+
+    Returns:
+        One pair per skip event.
+    """
+    return [(e["media_dir"], e["reason"]) for e in events if e["event"] == "indexer.item.skipped_no_provider_id"]
+
+
+def test_upsert_item_without_provider_id_is_refused() -> None:
+    """A row holding no provider id is never created, and nothing is written for it."""
     conn = _make_db()
     row = build_item_row(
         title="Unknown Show",
@@ -114,19 +127,12 @@ def test_upsert_item_nfo_missing_flags_issue() -> None:
         nfo_default=None,
         nfo_status="missing",
     )
-    item_id = upsert_item_with_attrs(
-        conn,
-        row,
-        attrs={},
-        issues=[{"type": "nfo_missing", "detail": None}],
-    )
-    # item must exist (folder-name fallback) — never silently dropped.
-    assert conn.execute("SELECT COUNT(*) FROM media_item WHERE id=?", (item_id,)).fetchone()[0] == 1
-    # issue must be flagged with a detected_at timestamp.
-    issue_count = conn.execute(
-        "SELECT COUNT(*) FROM item_issue WHERE item_id=? AND type='nfo_missing'", (item_id,)
-    ).fetchone()[0]
-    assert issue_count >= 1
+
+    with pytest.raises(item_repo.MissingProviderIdError):
+        upsert_item_with_attrs(conn, row, attrs={}, issues=[{"type": "nfo_missing", "detail": None}])
+
+    assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM item_issue").fetchone()[0] == 0
 
 
 # ===========================================================================
@@ -603,13 +609,8 @@ def test_stage_library_idempotent_second_call(tmp_path: Path) -> None:
     assert count == 1, f"expected 1 after two calls (upsert), got {count}"
 
 
-def test_stage_library_nfo_missing_status(tmp_path: Path) -> None:
-    """Movie without NFO gets nfo_status='missing' AND an nfo_missing issue.
-
-    Migrated from ``test_scanner.test_nfo_missing_status``. The new path adds
-    the ``nfo_missing`` item_issue (DESIGN §4.3 decision #2) — a documented
-    superset of the legacy behaviour, asserted here.
-    """
+def test_stage_library_skips_a_movie_without_nfo(tmp_path: Path, logged_events: LoggedEvents) -> None:
+    """A movie with no NFO is skipped: no row, and its folder logged with its reason."""
     conn = _make_db()
     config = _scanner_config(tmp_path)
     disk_a = config.disks[0].path
@@ -618,17 +619,12 @@ def test_stage_library_nfo_missing_status(tmp_path: Path) -> None:
     movie.mkdir()
     (movie / "NoNfo.mkv").write_bytes(b"\x00" * 1000)
 
-    stage_library_items(conn, config, now_s=1000)
+    with logged_events() as events:
+        staged = stage_library_items(conn, config, now_s=1000)
 
-    conn.row_factory = sqlite3.Row
-    row = conn.execute("SELECT id, nfo_status FROM media_item WHERE title = 'NoNfo'").fetchone()
-    assert row is not None
-    assert row["nfo_status"] == "missing"
-    nfo_missing = conn.execute(
-        "SELECT COUNT(*) FROM item_issue WHERE item_id = ? AND type = ?",
-        (row["id"], ISSUE_NFO_MISSING),
-    ).fetchone()[0]
-    assert nfo_missing >= 1
+    assert staged == 0
+    assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 0
+    assert _skips(events) == [(str(movie), ISSUE_NFO_MISSING)]
 
 
 def test_stage_library_dispatch_attrs_written_for_each_item(tmp_path: Path) -> None:
@@ -772,34 +768,24 @@ def test_scan_and_stage_dir_complete_movie(tmp_path: Path) -> None:
     assert season_count == 0
 
 
-def test_scan_and_stage_dir_missing_nfo_flagged(tmp_path: Path) -> None:
-    """A movie dir with no NFO → nfo_status='missing' + nfo_missing issue.
-
-    Migrated from ``test_scanner.TestScanMovieDir.test_movie_missing_nfo``.
-    """
+def test_scan_and_stage_dir_missing_nfo_skipped(tmp_path: Path, logged_events: LoggedEvents) -> None:
+    """A movie dir with no NFO → no row, skipped for ``nfo_missing``."""
     conn = _make_db()
     disk_cfg = _movie_cfg(tmp_path)
     movie = tmp_path / "films" / "NoNfo (2024)"
     movie.mkdir(parents=True)
     (movie / "NoNfo.mkv").write_bytes(b"\x00" * 1000)
 
-    item_id = scan_and_stage_dir(conn, movie, disk_cfg, CID.MOVIES, "movie", now_s=1000)
+    with logged_events() as events:
+        item_id = scan_and_stage_dir(conn, movie, disk_cfg, CID.MOVIES, "movie", now_s=1000)
 
-    conn.row_factory = sqlite3.Row
-    row = conn.execute("SELECT nfo_status FROM media_item WHERE id = ?", (item_id,)).fetchone()
-    assert row["nfo_status"] == "missing"
-    issue_types = {
-        r["type"] for r in conn.execute("SELECT type FROM item_issue WHERE item_id = ?", (item_id,)).fetchall()
-    }
-    assert ISSUE_NFO_MISSING in issue_types
+    assert item_id is None
+    assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 0
+    assert _skips(events) == [(str(movie), ISSUE_NFO_MISSING)]
 
 
-def test_scan_and_stage_dir_incomplete_nfo_flagged(tmp_path: Path) -> None:
-    """A movie dir with a present-but-incomplete NFO → nfo_status='invalid' + nfo_incomplete.
-
-    Exercises the ``ISSUE_NFO_INCOMPLETE`` branch of ``scan_and_stage_dir``
-    (no legacy 1:1 test; the legacy nfo_status string covered it implicitly).
-    """
+def test_scan_and_stage_dir_incomplete_nfo_skipped(tmp_path: Path, logged_events: LoggedEvents) -> None:
+    """A movie dir whose NFO holds no usable ``<uniqueid>`` → no row, skipped for ``nfo_incomplete``."""
     conn = _make_db()
     disk_cfg = _movie_cfg(tmp_path)
     movie = tmp_path / "films" / "Incomplete (2024)"
@@ -808,15 +794,12 @@ def test_scan_and_stage_dir_incomplete_nfo_flagged(tmp_path: Path) -> None:
     # Present NFO but no usable <uniqueid> → is_nfo_complete is False.
     (movie / "Incomplete.nfo").write_text("<movie><title>Incomplete</title></movie>")
 
-    item_id = scan_and_stage_dir(conn, movie, disk_cfg, CID.MOVIES, "movie", now_s=1000)
+    with logged_events() as events:
+        item_id = scan_and_stage_dir(conn, movie, disk_cfg, CID.MOVIES, "movie", now_s=1000)
 
-    conn.row_factory = sqlite3.Row
-    row = conn.execute("SELECT nfo_status FROM media_item WHERE id = ?", (item_id,)).fetchone()
-    assert row["nfo_status"] == "invalid"
-    issue_types = {
-        r["type"] for r in conn.execute("SELECT type FROM item_issue WHERE item_id = ?", (item_id,)).fetchall()
-    }
-    assert ISSUE_NFO_INCOMPLETE in issue_types
+    assert item_id is None
+    assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 0
+    assert _skips(events) == [(str(movie), ISSUE_NFO_INCOMPLETE)]
 
 
 def test_scan_and_stage_dir_complete_show_seasons_episodes(tmp_path: Path) -> None:

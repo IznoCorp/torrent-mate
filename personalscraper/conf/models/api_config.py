@@ -9,6 +9,7 @@ ranking share one source of truth.
 
 import math
 from pathlib import Path
+from typing import Final
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
@@ -570,6 +571,10 @@ class TrackerConfig(_StrictModel):
 # ---------------------------------------------------------------------------
 
 
+#: Keys of ``notify.json5`` that are no longer read: the removed Telegram channel's.
+_RETIRED_NOTIFY_KEYS: Final = frozenset({"telegram", "acquire_notify_enabled"})
+
+
 class NotifyProviderConfig(_StrictModel):
     """Per-notifier toggle in notify.json5.
 
@@ -584,20 +589,26 @@ class NotifyConfig(_StrictModel):
     """Top-level notify.json5 model.
 
     Attributes:
-        telegram: Telegram bot configuration.
         healthchecks: Healthchecks ping configuration.
-        acquire_notify_enabled: Whether the muted acquisition Telegram subscriber
-            is allowed to send messages. Default ``False`` (muted) until producers
-            arrive in waves 4–5.
     """
 
-    telegram: NotifyProviderConfig = Field(default_factory=NotifyProviderConfig)
     healthchecks: NotifyProviderConfig = Field(default_factory=NotifyProviderConfig)
-    acquire_notify_enabled: bool = Field(
-        default=False,
-        description="Enable Telegram notifications for acquisition events (RP4+). "
-        "Default False — muted until wave-4/5 producers are active.",
-    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_retired_keys(cls, data: object) -> object:
+        """Drop the keys of the removed Telegram channel, which overlays written before it still hold.
+
+        Args:
+            data: The raw section.
+
+        Returns:
+            The section without the retired keys; anything else, an unknown key included, is left to
+            validation.
+        """
+        if not isinstance(data, dict):
+            return data
+        return {key: value for key, value in data.items() if key not in _RETIRED_NOTIFY_KEYS}
 
 
 # ---------------------------------------------------------------------------

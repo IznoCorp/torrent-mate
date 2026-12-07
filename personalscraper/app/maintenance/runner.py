@@ -124,6 +124,7 @@ _DRY_RUN_STYLE: dict[str, str] = {
     "library-relink": "apply",
     "library-merge-duplicate-items": "apply",
     "library-remove-phantom-rows": "apply",
+    "library-idless": "apply",
 }
 
 # ---------------------------------------------------------------------------
