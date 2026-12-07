@@ -177,7 +177,7 @@ def test_pm2_unread_is_pm2_not_answering(test_config: Config, push: _Push, tmp_p
 
 
 def test_log_errors_are_pushed_with_their_count(test_config: Config, push: _Push, tmp_path: Path) -> None:
-    """Errors in the log alone: their number, never « ne répond plus »."""
+    """Errors in the log alone: their number, never worded as a service that does not answer."""
     assert _run(test_config, _log_errors(tmp_path / "logs", 7)) == 1
 
     assert _said(push) == [("system.service_down.log_errors", {"count": 7}, "/system")]
