@@ -53,7 +53,9 @@ def standing_success(get: Callable[[str], Any], repository: str, head: str, curr
     """The latest run at this head whose jobs all passed, unless something since contradicts it.
 
     Each run is read at its latest attempt. A status label's run is never the proof: one
-    that relied on another run is green without having run anything.
+    that relied on another run is green without having run anything. « Since » is the
+    start of the oldest result the proof rests on: a partial re-run moves the run's own
+    start, not that of the jobs it carries over.
 
     Args:
         get: Reads an API path.
@@ -94,11 +96,11 @@ def standing_success(get: Callable[[str], Any], repository: str, head: str, curr
         jobs = whole_list(get(f"repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"), "jobs")
         # A draft's jobs are skipped.
         if jobs and all(job["conclusion"] == "success" for job in jobs):
+            since = min(job["started_at"] for job in jobs)
             # A skipped run ran no job, so it saw nothing red: a draft's `opened` run ends
             # after the run `run-ci-on-draft` starts.
             contradicted = any(
-                other["conclusion"] not in ("success", "skipped") and other["updated_at"] >= run["run_started_at"]
-                for other in others
+                other["conclusion"] not in ("success", "skipped") and other["updated_at"] >= since for other in others
             )
             if contradicted or not all(may_be_the_swap(get, repository, pending, run) for pending in swapped):
                 return None
