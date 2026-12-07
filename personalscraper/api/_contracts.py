@@ -50,7 +50,6 @@ class ProviderName(str, Enum):
     DRAUPNIRR = "draupnirr"
     V3X = "v3x"
     DIGITALCORE = "digitalcore"
-    TELEGRAM = "telegram"
     HEALTHCHECKS = "healthchecks"
 
     def __str__(self) -> str:

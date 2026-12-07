@@ -38,8 +38,7 @@ The pipeline reads this via `Settings.healthcheck_url`. An empty string
 disables pings silently — `HealthcheckClient.is_configured()` returns `False`
 and the client is never constructed, so no HTTP call is made.
 
-Implementation: `auth = NoAuth()`. The UUID lives in `base_url` exactly the
-way Telegram embeds the bot token.
+Implementation: `auth = NoAuth()`. The UUID lives in `base_url`.
 
 ---
 
@@ -113,8 +112,8 @@ unnecessary.
   silently. **Do not retry** — the URL will not become valid by retrying.
 - **5xx** — transient outage at hc-ping.com. The default `RetryPolicy`
   (5xx + 429 + 504) handles it; tenacity backoff is sufficient.
-- **Connection errors / timeout** — network glitch. Same fail-soft contract as
-  Telegram: log a warning, return — pipeline never aborts.
+- **Connection errors / timeout** — network glitch. Fail-soft: log a warning,
+  return — pipeline never aborts.
 
 **Critical fail-soft contract** (`HealthChecker` Protocol, DESIGN §7.1):
 `ping_start()`, `ping_success()`, `ping_fail()` MUST NEVER raise. They are
@@ -147,12 +146,10 @@ var to the exact prefix accepted by their installation. Suffixes (`/start`,
    `_SECRET_FIELDS` set in `personalscraper/config.py` already lists
    `healthcheck_url` to redact it from `__repr__`.
 
-3. **`base_url` includes the UUID**. Identical pattern to Telegram's
-   token-in-URL: `base_url = settings.healthcheck_url`, suffixes appended via
-   `path` argument to `transport.get(path="/start")` etc.
+3. **`base_url` includes the UUID**: `base_url = settings.healthcheck_url`,
+   suffixes appended via `path` argument to `transport.get(path="/start")` etc.
 
-4. **No `chat_id` equivalent**. The URL fully identifies the target. Client
-   construction is just `HealthcheckClient(transport)`.
+4. **The URL fully identifies the target.** Client construction is just `HealthcheckClient(transport)`.
 
 5. **No JSON parsing**. The transport returns `str`, not `dict[str, Any]`.
    The provider does not even need to inspect it — a 200 response is success

@@ -2,8 +2,8 @@
 
 The queued path must lose nothing of the direct one: the pass's ``pipeline_run`` row with its counts
 (under the request's uid, so a supervisor adopting the worker settles it from there), the ownership
-reconcile before a search, the reconcile then the reswitch before a grab, and the Telegram and Redis
-subscribers. Each test falls when its behaviour is removed.
+reconcile before a search, the reconcile then the reswitch before a grab, and the Redis
+subscriber. Each test falls when its behaviour is removed.
 """
 
 from __future__ import annotations
@@ -125,26 +125,12 @@ def _hooked(order: list[str], fake: _Fake, **extra: Any) -> AcquisitionEngine:
         order.append("before_grab")
         return ReconcileSummary(closed_owned=2, requeued_missing=4, confirmed_grabbed=5, fell_back_to_episodes=6)
 
-    @contextmanager
-    def _listeners() -> Iterator[None]:
-        """Record when the grab's subscribers listen.
-
-        Yields:
-            Once.
-        """
-        order.append("listeners_on")
-        try:
-            yield
-        finally:
-            order.append("listeners_off")
-
     fields: dict[str, Any] = {
         "detect": fake,
         "search": fake,
         "grab": fake,
         "before_search": _before_search,
         "before_grab": _before_grab,
-        "grab_listeners": _listeners,
     }
     fields.update(extra)
     return AcquisitionEngine(**fields)
@@ -322,10 +308,8 @@ class TestTheRow:
 class TestTheSurroundings:
     """What ran around the engine call in the commands runs around it in the worker."""
 
-    def test_a_search_is_reconciled_first_and_hears_no_grab_listener(
-        self, store: AppStore, test_config: Config
-    ) -> None:
-        """The ownership reconcile precedes the search; the grab's subscribers do not listen."""
+    def test_a_search_is_reconciled_first(self, store: AppStore, test_config: Config) -> None:
+        """The ownership reconcile precedes the search."""
         order: list[str] = []
         request = _running(store, AcquisitionJob(JobKind.SEARCH))
 
@@ -333,37 +317,27 @@ class TestTheSurroundings:
 
         assert order == ["before_search", "search"]
 
-    def test_a_grab_is_reconciled_and_reswitched_first_under_its_listeners(
-        self, store: AppStore, test_config: Config
-    ) -> None:
-        """The subscribers listen before the reconcile, which emits download events, and until the grab ends."""
+    def test_a_grab_is_reconciled_and_reswitched_first(self, store: AppStore, test_config: Config) -> None:
+        """The reconcile and the reswitch precede the grab."""
         order: list[str] = []
         request = _running(store, AcquisitionJob(JobKind.GRAB))
 
         _run_worker(store, test_config, request.uid, _hooked(order, _Logging(order)))
 
-        assert order == ["listeners_on", "before_grab", "grab", "listeners_off"]
+        assert order == ["before_grab", "grab"]
 
-    def test_a_primes_listeners_hear_its_grab_alone(self, store: AppStore, test_config: Config) -> None:
-        """As v0's three processes: only the grab's sent Telegram."""
+    def test_a_primes_grab_is_reconciled_after_its_search(self, store: AppStore, test_config: Config) -> None:
+        """As v0's three processes: detect, then the search and its reconcile, then the grab and its own."""
         order: list[str] = []
         request = _running(store, AcquisitionJob(JobKind.PRIME, followed_id=7))
 
         _run_worker(store, test_config, request.uid, _hooked(order, _Logging(order)))
 
-        assert order == [
-            "detect",
-            "before_search",
-            "search",
-            "listeners_on",
-            "before_grab",
-            "grab",
-            "listeners_off",
-        ]
+        assert order == ["detect", "before_search", "search", "before_grab", "grab"]
 
 
 class _Closing:
-    """A subscriber or publisher that records its closing.
+    """A publisher that records its closing.
 
     Attributes:
         log: Where it records.
@@ -398,7 +372,6 @@ def _opened(
     context: _Context | None = None,
     settings: object | None = None,
     handed: _Handed | None = None,
-    telegram_configured: bool = True,
 ) -> Iterator[AcquisitionEngine]:
     """The default opener over a fake CLI boundary, its surroundings replaced by recorders.
 
@@ -409,7 +382,6 @@ def _opened(
         context: The boundary's context; a fresh one when ``None``.
         settings: The settings the opener is given.
         handed: Receives what each stand-in is handed, when a test reads it.
-        telegram_configured: Whether the Telegram builder answers a subscriber.
 
     Yields:
         The engine.
@@ -444,7 +416,6 @@ def _opened(
         return _call
 
     context = context if context is not None else _Context(_Acquire(grab=_GrabCore()))
-    subscriber = _Closing(order, "telegram") if telegram_configured else None
     surroundings = "personalscraper.commands.acquisition_surroundings"
     reconciled = ReconcileSummary(closed_owned=1)
     with (
@@ -453,7 +424,6 @@ def _opened(
         patch(f"{surroundings}.reconcile_before_search", _recorder("reconcile_before_search", reconciled)),
         patch(f"{surroundings}.reconcile_before_run", _recorder("reconcile_before_run", reconciled)),
         patch(f"{surroundings}.reswitch_before_run", _recorder("reswitch_before_run", None)),
-        patch(f"{surroundings}.build_acq_telegram_subscriber", _recorder("telegram_built", subscriber)),
         patch(
             "personalscraper.subscribers.redis_stream.build_redis_publisher",
             _recorder("redis_built", _Closing(order, "redis")),
@@ -494,16 +464,6 @@ class TestOpenEngineSurroundings:
 
         assert order == ["redis_built", "reconcile_before_run", "reswitch_before_run", "redis_closed"]
 
-    def test_the_grab_listeners_are_telegram_closed_after(self, test_config: Config) -> None:
-        """The subscriber is built when the grab's listeners open and closed when they end, even on a failure."""
-        order: list[str] = []
-        with _opened(test_config, AcquisitionJob(JobKind.GRAB), order) as engine:
-            with pytest.raises(RuntimeError), engine.grab_listeners():
-                order.append("grabbing")
-                raise RuntimeError("grab failed")
-
-        assert order == ["redis_built", "telegram_built", "grabbing", "telegram_closed", "redis_closed"]
-
     def test_the_redis_publisher_is_closed_when_the_pass_raises(self, test_config: Config) -> None:
         """The publisher streams every event of the pass and is closed whatever happens."""
         order: list[str] = []
@@ -511,15 +471,6 @@ class TestOpenEngineSurroundings:
             raise RuntimeError("detect failed")
 
         assert order == ["redis_built", "redis_closed"]
-
-    def test_a_grab_without_telegram_listens_to_nothing_and_ends_cleanly(self, test_config: Config) -> None:
-        """No subscriber is built where Telegram is not configured: the grab runs and nothing is closed for it."""
-        order: list[str] = []
-        with _opened(test_config, AcquisitionJob(JobKind.GRAB), order, telegram_configured=False) as engine:
-            with engine.grab_listeners():
-                order.append("grabbing")
-
-        assert order == ["redis_built", "telegram_built", "grabbing", "redis_closed"]
 
     def test_the_search_reconcile_and_the_publisher_are_on_the_passs_bus(self, test_config: Config) -> None:
         """On another bus the publisher would stream nothing and the sweep's events would be lost."""
@@ -540,19 +491,6 @@ class TestOpenEngineSurroundings:
 
         for name in ("reconcile_before_run", "reswitch_before_run"):
             _assert_same(handed[name][0][:2], context.acquire, context.event_bus)
-
-    def test_telegram_listens_on_the_passs_bus_with_the_workers_settings(self, test_config: Config) -> None:
-        """The subscriber is built from the worker's configuration and settings, on the bus the grab emits on."""
-        context = _Context(_Acquire(grab=_GrabCore()))
-        settings = object()
-        handed: _Handed = {}
-        with _opened(
-            test_config, AcquisitionJob(JobKind.GRAB), [], context=context, settings=settings, handed=handed
-        ) as engine:
-            with engine.grab_listeners():
-                pass
-
-        _assert_same(handed["telegram_built"][0], test_config, settings, context.event_bus)
 
     def test_the_grab_reconciles_and_reswitches_under_the_instances_torrent_scope(self, test_config: Config) -> None:
         """In a shared client, an unscoped reswitch could delete another instance's torrent."""

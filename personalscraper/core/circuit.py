@@ -16,7 +16,7 @@ State machine:
 Event-bus integration: every breaker carries a required ``EventBus``.
 State transitions emit :class:`CircuitBreakerOpened` /
 :class:`CircuitBreakerClosed` / :class:`CircuitBreakerHalfOpened` so
-subscribers (Telegram alerts, debug log, future Web UI) can react. The
+subscribers (push relay, debug log, Web UI) can react. The
 ContextVar ``current_correlation_id`` is captured at event construction
 time, so trips inside a pipeline run carry that run's ``correlation_id``
 even though the breaker itself is a long-lived singleton (DESIGN
@@ -129,7 +129,7 @@ class CircuitBreaker:
             name: Provider name (e.g. "TMDB", "TVDB"). Default ``"anonymous"``
                 keeps lazy / test-only constructions valid; production sites
                 pass a meaningful name so :class:`CircuitBreakerOpened` events
-                carry an actionable ``breaker`` field for Telegram alerts.
+                carry an actionable ``breaker`` field for the alerts.
             failure_threshold: Number of consecutive failures to trigger OPEN.
             cooldown_seconds: Seconds to wait before allowing a test call.
             event_bus: :class:`EventBus` used to publish state transitions
@@ -151,7 +151,7 @@ class CircuitBreaker:
         # indexer scanner exercises shared breakers from a ThreadPoolExecutor
         # (DESIGN deviation): without the lock, two concurrent ``state``
         # reads after cooldown can both transition OPEN→HALF_OPEN and both
-        # emit ``CircuitBreakerHalfOpened`` → duplicate Telegram alerts.
+        # emit ``CircuitBreakerHalfOpened`` → duplicate alerts.
         self._lock = threading.Lock()
 
     @property

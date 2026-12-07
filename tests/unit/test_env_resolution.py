@@ -117,11 +117,11 @@ class TestExplicitEnvFileIsolation:
         """The preprod reads .env-staging alone: a key the checkout's .env defines never leaks in."""
         _clear_env(monkeypatch)
         # OS env vars outrank env_file in pydantic-settings; clear the keys under test.
-        monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+        monkeypatch.delenv("TVDB_API_KEY", raising=False)
         monkeypatch.delenv("QBIT_USERNAME", raising=False)
         local = tmp_path / "checkout" / ".env"
         local.parent.mkdir()
-        local.write_text("TELEGRAM_CHAT_ID=from_local\nQBIT_USERNAME=local_user\n", encoding="utf-8")
+        local.write_text("TVDB_API_KEY=from_local\nQBIT_USERNAME=local_user\n", encoding="utf-8")
         monkeypatch.setattr(config_module, "_local_env_path", lambda: local)
         explicit = tmp_path / "env-staging"
         explicit.write_text("QBIT_USERNAME=preprod_user\n", encoding="utf-8")
@@ -129,21 +129,21 @@ class TestExplicitEnvFileIsolation:
 
         settings = Settings(_env_file=_resolve_env_files())  # type: ignore[call-arg]
 
-        assert settings.telegram_chat_id == ""
+        assert settings.tvdb_api_key == ""
         assert settings.qbit_username == "preprod_user"
 
     def test_without_env_file_the_local_env_still_loads(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """No PERSONALSCRAPER_ENV_FILE: the checkout's .env is read, as before."""
         _clear_env(monkeypatch)
-        monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+        monkeypatch.delenv("TVDB_API_KEY", raising=False)
         local = tmp_path / "checkout" / ".env"
         local.parent.mkdir()
-        local.write_text("TELEGRAM_CHAT_ID=from_local\n", encoding="utf-8")
+        local.write_text("TVDB_API_KEY=from_local\n", encoding="utf-8")
         monkeypatch.setattr(config_module, "_local_env_path", lambda: local)
 
         settings = Settings(_env_file=_resolve_env_files())  # type: ignore[call-arg]
 
-        assert settings.telegram_chat_id == "from_local"
+        assert settings.tvdb_api_key == "from_local"
 
 
 class TestImportTimeLoad:

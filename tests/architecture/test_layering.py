@@ -794,7 +794,7 @@ def test_planted_require_dependency_is_flagged() -> None:
 # ---------------------------------------------------------------------------
 # i18n/ layering guard — the translation layer is a leaf
 #
-# Every surface (CLI, Telegram, app, web) imports ``personalscraper.i18n``; if it
+# Every surface (CLI, app, web) imports ``personalscraper.i18n``; if it
 # imported any of them back, the layer would close a cycle. It may import the
 # logger only.
 # ---------------------------------------------------------------------------

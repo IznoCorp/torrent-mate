@@ -451,7 +451,7 @@ class TestWiring:
         assert "plex_refresh_disabled" in source
 
     def test_subscriber_is_closed_with_the_others(self) -> None:
-        """Teardown parity with the Telegram subscriber."""
+        """Teardown parity with the other subscribers."""
         import inspect
 
         from personalscraper.commands import pipeline

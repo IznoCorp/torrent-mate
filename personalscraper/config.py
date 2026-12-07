@@ -131,8 +131,6 @@ class Settings(BaseSettings):
         youtube_api_key: YouTube Data API v3 key for trailer discovery.
         youtube_cookies_file: Path to a Netscape-format cookies.txt for yt-dlp.
         youtube_cookies_from_browser: Browser profile name for live cookie extraction.
-        telegram_bot_token: Telegram bot token for notifications.
-        telegram_chat_id: Telegram chat/user ID for notifications.
         healthcheck_url: Healthchecks.io ping URL for scheduling monitoring.
         plex_url: Plex server root for the post-dispatch library refresh.
         plex_token: Plex auth token; empty disables the refresh subscriber.
@@ -163,10 +161,6 @@ class Settings(BaseSettings):
     youtube_cookies_file: str = ""
     youtube_cookies_from_browser: str = ""
 
-    # Telegram (optional)
-    telegram_bot_token: str = ""
-    telegram_chat_id: str = ""
-
     # Monitoring (optional)
     healthcheck_url: str = ""
 
@@ -190,7 +184,6 @@ class Settings(BaseSettings):
             "tmdb_api_key",
             "tvdb_api_key",
             "youtube_api_key",
-            "telegram_bot_token",
             "healthcheck_url",
             "plex_token",
             "plex_token_keys",

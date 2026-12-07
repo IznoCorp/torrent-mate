@@ -2,7 +2,7 @@
 
 :func:`handle_disk_full` takes a required :class:`EventBus` and emits
 :class:`DiskFullWarning` on every disk-full path so cross-component
-subscribers (Telegram alerts, future Web UI) react reliably.
+subscribers (push relay, Web UI) react reliably.
 """
 
 from __future__ import annotations

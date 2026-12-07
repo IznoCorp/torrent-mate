@@ -185,7 +185,7 @@ git: a path cited `path@sha` is read with `git show sha:path`.
 | Trailers | `docs/production/trailers.md` |
 | Indexer, JSON column shapes | `docs/production/indexer.md`, `docs/production/indexer-json-shapes.md` |
 | Cross-provider IDs, ratings | `docs/production/external-ids-flow.md` |
-| Providers and clients | `docs/reference/<provider>-api.md` (tmdb, tvdb, omdb, trakt, qbittorrent, transmission, c411, plex, telegram, healthchecks, ffprobe) |
+| Providers and clients | `docs/reference/<provider>-api.md` (tmdb, tvdb, omdb, trakt, qbittorrent, transmission, c411, plex, healthchecks, ffprobe) |
 | Insights | `docs/production/insights.md` |
 | Maintenance ops | `docs/production/maintenance.md` |
 | Config overlay | `docs/production/config-overlay-layout.md` |

@@ -25,9 +25,6 @@ from personalscraper.cli_helpers import (
 from personalscraper.cli_state import state
 from personalscraper.commands import acquisition_queue
 from personalscraper.commands._cli_run_row import cli_run_row
-from personalscraper.commands.acquisition_surroundings import (
-    build_acq_telegram_subscriber as _build_acq_telegram_subscriber,
-)
 from personalscraper.commands.acquisition_surroundings import reconcile_before_run as _reconcile_before_run
 from personalscraper.commands.acquisition_surroundings import reswitch_before_run as _reswitch_before_run
 from personalscraper.i18n import t
@@ -39,7 +36,6 @@ if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
     from personalscraper.api.tracker._base import TrackerResult
     from personalscraper.conf.models.api_config import TrackerProviderConfig
-    from personalscraper.subscribers.acquire import AcquisitionTelegramSubscriber
 
 
 @command_with_telemetry("grab", help=t("cli_acquisition.grab.help"))
@@ -82,14 +78,7 @@ def grab(
         per_step_boundary(config, settings, build_torrent_client=not dry_run) as app_context,
     ):
         redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
-        # D8 — the reconcile pass below emits DownloadCompleted; without this
-        # subscriber the event had no Telegram consumer on the grab path (the
-        # pipeline command wires it, but never calls reconcile_wanted). Built
-        # INSIDE the try (pipeline.py pattern) so a construction failure still
-        # reaches the finally and closes the redis publisher.
-        acq_telegram_subscriber: AcquisitionTelegramSubscriber | None = None
         try:
-            acq_telegram_subscriber = _build_acq_telegram_subscriber(config, settings, app_context.event_bus)
             acquire = app_context.acquire
             if acquire is None:
                 msg = t("cli_acquisition.grab.no_context")
@@ -148,8 +137,6 @@ def grab(
                 # row when spawned by POST /followed/{id}/search).
                 run_rec.record_counts(grab_counts(summary, reconcile))
         finally:
-            if acq_telegram_subscriber is not None:
-                acq_telegram_subscriber.close()
             if redis_publisher is not None:
                 redis_publisher.close()
 
