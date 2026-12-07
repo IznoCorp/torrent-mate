@@ -1,0 +1,94 @@
+"""The ``suggestions-refresh`` job: rebuild the suggestions deck from the providers' recommendations."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.acquire.suggestions_refresh import DEFAULT_MAX_SEEDS, Recommender, refresh_suggestions
+from personalscraper.api.metadata.registry import RecommendationProvider
+from personalscraper.app.acquisition.held_titles import held_titles
+from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
+from personalscraper.core.event_bus import EventBus
+from personalscraper.i18n import t
+from personalscraper.indexer.library_view import LibraryIndex
+
+if TYPE_CHECKING:
+    from personalscraper.app.supervisor.execution import RunRecorder
+    from personalscraper.conf.models.config import Config
+    from personalscraper.config import Settings
+
+
+def run(
+    config: Config,
+    settings: Settings,
+    *,
+    event_bus: EventBus,
+    row: RunRecorder | None,
+    max_seeds: int = DEFAULT_MAX_SEEDS,
+    force: bool = False,
+    step_boundary: JobBoundary | None = None,
+    index_factory: Callable[[Path], LibraryIndex] = LibraryIndex,
+    on_warning: Callable[[str], None] | None = None,
+    on_report: Callable[[dict[str, int | bool]], None] | None = None,
+) -> JobResult:
+    """Rebuild the suggestions deck, asking at most *max_seeds* seeds.
+
+    A provider failure on one seed is counted and the run goes on; a run in which no provider
+    answered leaves the previous deck as it was.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+        event_bus: Hears what the refresh emits.
+        row: The caller's run row, or ``None``.
+        max_seeds: The most seeds asked in this run.
+        force: Ask even when the deck was refreshed less than six days ago.
+        step_boundary: Opens the context; ``None`` opens ``per_step_boundary``.
+        index_factory: Opens the library index the seeds are read through.
+        on_warning: Told that no recommendation provider is configured, in words.
+        on_report: Told the run's summary (asked, failed, stored, remaining, fresh).
+
+    Returns:
+        Code 0 with the summary's figures; 1 when ``acquire.db_path`` or ``indexer.db_path``
+        is not configured.
+    """
+    if config.acquire.db_path is None or config.indexer.db_path is None:
+        return JobResult(1)
+
+    with job_boundary(step_boundary, config, settings, event_bus=event_bus, build_torrent_client=False) as app_context:
+        # The registry's unfiltered list: a provider whose circuit is open fails its ask, which
+        # the refresh counts and goes on from.
+        providers = cast("list[Recommender]", list(app_context.provider_registry.providers_for(RecommendationProvider)))
+        if not providers and on_warning is not None:
+            on_warning(t("cli_acquisition.suggestions_refresh.no_provider"))
+        index = index_factory(Path(config.indexer.db_path))
+        store = build_acquire_store(config.acquire)
+        try:
+            report = refresh_suggestions(
+                store,
+                lambda: held_titles(index),
+                providers,
+                now=int(time.time()),
+                max_seeds=max_seeds,
+                force=force,
+            )
+        finally:
+            store.close()
+
+        summary: dict[str, int | bool] = {
+            "asked": report.asked,
+            "failed": report.failed,
+            "stored": report.stored,
+            "remaining": report.remaining,
+            "fresh": report.fresh,
+        }
+        if on_report is not None:
+            on_report(summary)
+        counts = {k: int(v) for k, v in summary.items()}
+        if row is not None:
+            row.record_counts(counts)
+    return JobResult(0, counts)

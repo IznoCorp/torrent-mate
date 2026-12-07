@@ -1,0 +1,189 @@
+"""The ``seed-sweep`` job: one obligation sweep, then the trackers' statistics and health."""
+
+from __future__ import annotations
+
+import dataclasses
+import time
+from collections.abc import Callable
+from contextlib import closing
+from typing import TYPE_CHECKING, Any
+
+from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, sweep_obligations
+from personalscraper.acquire.standing import tracker_economies
+from personalscraper.api.tracker import build_tracker_client, resolve_active
+from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
+from personalscraper.app.notifications.wiring import AttachedRelay, attach_push_relay
+from personalscraper.app.trackers.activation import TrackerActivation
+from personalscraper.app.trackers.alert import RatioAlert
+from personalscraper.app.trackers.health import TrackerHealth
+from personalscraper.app.trackers.stats_poll import AccountStatsPoll
+from personalscraper.core.event_bus import EventBus
+from personalscraper.i18n import t
+from personalscraper.logger import get_logger
+from personalscraper.subscribers.redis_stream import build_redis_publisher
+
+if TYPE_CHECKING:
+    from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.context import AcquireContext
+    from personalscraper.app.supervisor.execution import RunRecorder
+    from personalscraper.conf.models.config import Config
+    from personalscraper.config import Settings
+
+# The seed commands' logger: the sweep's lines keep the name they are read by.
+log = get_logger("cli.seed")
+
+
+def probe_trackers(
+    config: Config,
+    store: AcquireStore,
+    event_bus: EventBus,
+    *,
+    build_client: Callable[..., Any] = build_tracker_client,
+) -> None:
+    """Look after the trackers' health at the sweep's pass: one bounded probe per idle tracker, then T2's judgement.
+
+    A tracker no real call touched for 30 minutes gets ONE call (``t=caps``, or ``account_stats`` where its
+    client claims it); a tracker unreachable for an hour or refusing its identifier on two passes is switched
+    off, and an unreachable one lifts on its answer (K5 DESIGN § 2.4, O-6 A, O-7 A). Fail-soft: the pass is a
+    side job of the sweep, whose report and exit code it never changes.
+
+    Args:
+        config: Loaded configuration (the trackers' ``enabled`` flags and credentials).
+        store: The acquire store holding ``tracker_health``.
+        event_bus: Where ``TrackerDisabled`` / ``TrackerReenabled`` are emitted.
+        build_client: Builds a tracker's client for its probe.
+    """
+    try:
+        names = resolve_active(config.tracker.providers, "tracker")
+        if not names:
+            return
+        health = TrackerHealth(store.tracker_health, time.time, event_bus=event_bus, trackers=names)
+        activation = TrackerActivation(health, lambda name: build_client(name, config.tracker, event_bus=event_bus))
+        report = activation.probe_idle(names)
+        log.info("seed_sweep_tracker_probe", trackers=len(names), probed=report.probed, failed=report.failed)
+    except Exception:
+        log.warning("seed_sweep_tracker_probe_failed", exc_info=True)
+
+
+def poll_account_stats(
+    config: Config, acquire: AcquireContext | None, store: AcquireStore, event_bus: EventBus
+) -> dict[str, int]:
+    """Read the claiming trackers' account statistics at the sweep's pass, one call each.
+
+    A key lacking the right to the statistics alone gets one ``t=caps`` call more (:class:`AccountStatsPoll`).
+
+    The ratios it measures raise the ratio alert (:class:`RatioAlert`) on the same bus.
+
+    Fail-soft: the poll is a side job of the sweep. A poll that raises is logged, adds no count to the
+    report line and leaves the exit code alone.
+
+    Args:
+        config: Loaded configuration (the trackers' economy blocks).
+        acquire: The acquisition context holding the tracker registry.
+        store: The acquire store the figures are kept in.
+        event_bus: Where ``RatioMeasured``, ``RatioAlertRaised`` and T2's events are emitted.
+
+    Returns:
+        The report line's ``observed`` / ``unknown`` / ``failed`` counts, empty when the poll raised.
+    """
+    try:
+        assert acquire is not None  # the store the caller checked comes from it
+        RatioAlert(store.tracker_health, config.tracker, event_bus=event_bus).subscribe()
+        poll = AccountStatsPoll(
+            acquire.tracker_registry,
+            store,
+            event_bus,
+            time.time,
+            economy=tracker_economies(config.tracker.providers),
+        )
+        return dataclasses.asdict(poll.run())
+    except Exception:
+        log.warning("seed_sweep_stats_poll_failed", exc_info=True)
+        return {}
+
+
+def run(
+    config: Config,
+    settings: Settings,
+    *,
+    event_bus: EventBus,
+    row: RunRecorder | None,
+    step_boundary: JobBoundary | None = None,
+    attach_relay: Callable[..., AttachedRelay] = attach_push_relay,
+    poll: Callable[[Config, AcquireContext | None, AcquireStore, EventBus], dict[str, int]] = poll_account_stats,
+    probe: Callable[[Config, AcquireStore, EventBus], None] = probe_trackers,
+    on_refusal: Callable[[str], None] | None = None,
+    on_report: Callable[[dict[str, Any]], None] | None = None,
+) -> JobResult:
+    """Run one seed-obligation sweep.
+
+    Asks the torrent client once about every open obligation, then reads the account statistics of
+    the trackers that publish them and looks after the trackers' health. The pass's events are
+    pushed to the accounts that receive them and published on the web's live stream.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+        event_bus: Hears what the sweep emits.
+        row: The caller's run row, or ``None``.
+        step_boundary: Opens the context; ``None`` opens ``per_step_boundary``.
+        attach_relay: Attaches the push relay to the sweep's bus.
+        poll: Reads the account statistics.
+        probe: Looks after the trackers' health.
+        on_refusal: Told why the sweep cannot run, in words.
+        on_report: Told the report line (the sweep's figures, then the poll's).
+
+    Returns:
+        Code 0 with the sweep's figures; 1 with none when no torrent client or no acquire store
+        is configured, or the client failed (nothing was written).
+    """
+    with (
+        job_boundary(step_boundary, config, settings, event_bus=event_bus, build_torrent_client=True) as app_context,
+        closing(
+            attach_relay(config, settings, app_context.event_bus, torrent_client=app_context.torrent_client)
+        ) as relay,
+    ):
+        store = app_context.acquire.store if app_context.acquire is not None else None
+        if app_context.torrent_client is None or store is None:
+            log.error(
+                "seed_sweep_not_configured",
+                has_client=app_context.torrent_client is not None,
+                has_store=store is not None,
+            )
+            if on_refusal is not None:
+                on_refusal(t("cli_acquisition.seed.sweep.not_configured"))
+            return JobResult(1)
+        # Built by hand, not through the boundary's ``stream_events``: it is flushed before the report line.
+        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
+        try:
+            report = sweep_obligations(
+                store,
+                app_context.torrent_client,
+                now=int(time.time()),
+                rule=DEFAULT_SEED_RULE,
+                event_bus=app_context.event_bus,
+                scope=config.torrent.active_scope(),
+            )
+            # Before the probe: a tracker the poll just called is no longer idle, so it is called once per pass.
+            polled = poll(config, app_context.acquire, store, app_context.event_bus)
+            probe(config, store, app_context.event_bus)
+        finally:
+            if redis_publisher is not None:
+                redis_publisher.close()
+        # Drained here: the pass's pushes are sent, and nothing the relay logs follows the report line.
+        relay.close()
+        if on_report is not None:
+            on_report({**dataclasses.asdict(report), **polled})
+        if report.client_error:
+            return JobResult(1)
+        # §5 « résultat chiffré »: the pass's numbers on its pipeline_run row, so
+        # Système shows the sweep's last run like the other scheduled jobs.
+        counts = {
+            "open": report.open,
+            "satisfied": report.satisfied,
+            "marked_absent": report.marked_absent,
+            "released": report.released,
+        }
+        if row is not None:
+            row.record_counts(counts)
+    return JobResult(0, counts)
