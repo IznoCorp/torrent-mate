@@ -18,7 +18,7 @@ import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { Skeletons } from "../../ui/state-surfaces";
 import { crossReference, crossReferenceLink, factList } from "../../ui/variants";
 import { useLocks } from "./locks-queries";
-import { ageInWords, lockHolderLine } from "./compose";
+import { ageInWords, lockHolderLine, orphanKind } from "./compose";
 import type { ReactElement } from "react";
 
 /**
@@ -99,7 +99,7 @@ export function LocksBlock(): ReactElement {
               rows={locks.sweep.orphans.map((orphan) => ({
                 label: orphan.path,
                 value: ageInWords(orphan.ageS, t),
-                secondaryLine: orphan.prefix,
+                secondaryLine: orphanKind(orphan.prefix),
                 part: "locks/orphan",
               }))}
             />

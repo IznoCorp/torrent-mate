@@ -7,21 +7,27 @@ import { describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
 import { momentOf } from "../../lib/clock";
 import type { Schemas } from "../../lib/contract-schemas";
+import DISKS from "../../mocks/seeds/disks.json";
+import RUNS from "../../mocks/seeds/pipeline-runs.json";
+import { systemLiveRules } from "./live";
 import {
+  commandName,
   dependencyRow,
   diskRow,
   errorRows,
   indexRow,
   lockHolderLine,
+  orphanKind,
   schedulerRow,
   serviceRow,
 } from "./compose";
 import { reasonInWords } from "./reasons";
-import { whatItDid } from "./run-list";
+import { whatItDid, whatRan } from "./run-list";
 
 await i18next.changeLanguage("fr");
 
 const SINCE = Date.parse("2026-08-10T07:36:00Z") / 1000;
+const say = i18next.t.bind(i18next) as unknown as Parameters<typeof whatItDid>[1];
 const AGO_3_DAYS = 3 * 86400 + 60;
 /** A figure's narrow spaces, flattened to the plain one an expectation is written with. */
 const flat = (text: string | undefined) => (text ?? "").replace(/\s/g, " ");
@@ -124,7 +130,7 @@ describe("the errors", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ value: "des erreurs", tone: "alert" }); // french-ok: the rendered words
     expect(rows[0].secondaryLine).toBe(
-      `14 exécutions sur 425 · la dernière ${momentOf(SINCE)} — commande grab, ` // french-ok: the rendered line
+      `14 exécutions sur 425 · la dernière ${momentOf(SINCE)} — commande « Récupération des releases », ` // french-ok: the rendered line
       + "étape « Récupération », une étape a planté"); // french-ok: the rendered line
   });
 
@@ -172,7 +178,6 @@ describe("a passage's row", () => {
     outcome: "success", durationS: 104, kind: "pipeline", command: null, subject: null, failedStep: null,
     blockedCount: 0, steps: [{ name: "dispatch", status: "success", successCount: 1 }], ...extra,
   });
-  const say = i18next.t.bind(i18next) as unknown as Parameters<typeof whatItDid>[1];
 
   it("counts the blocked media the run answers, never verify's errors", () => {
     expect(whatItDid(run({ blockedCount: 2 }), say)).toBe("1 rangé · 2 bloqués · 1 min 44"); // french-ok: the rendered line
@@ -182,5 +187,71 @@ describe("a passage's row", () => {
     expect(whatItDid(run({ outcome: "error", failedStep: "verify", steps: [] }), say))
       // french-ok: the rendered line
       .toBe("arrêté à l'étape « Vérification » · 1 min 44");
+  });
+});
+
+describe("what the review asked of the system page's lines", () => {
+  it("counts one failed run in the singular", () => {
+    const rows = errorRows({ total: 1, outOf: 425, latest: { at: SINCE, runUid: "a", command: null, step: null, code: null } });
+    expect(rows[0].secondaryLine).toContain("1 exécution sur 425"); // french-ok: the rendered words
+    expect(rows[0].secondaryLine).not.toContain("1 exécutions"); // french-ok: the rendered words
+  });
+
+  it("names a command by its words: an action's title, a job's name, a command's own", () => {
+    expect(commandName("library-clean")).toBe("Nettoyer les disques"); // french-ok: the rendered words
+    expect(commandName("follow-detect")).toBe("Détection des suivis"); // french-ok: the rendered words
+    expect(commandName("prime")).toBe("amorce d'un suivi"); // french-ok: the rendered words
+    expect(commandName("no-such-command")).toBe("no-such-command");
+  });
+
+  it("words the command a job holds the lock with", () => {
+    expect(lockHolderLine({ held: true, ageS: 1, stale: false, pid: null, holder: "maintenance", command: "follow-detect", runUid: null }))
+      .toBe("tenu par la commande « Détection des suivis »"); // french-ok: the rendered words
+  });
+
+  it("words the command of the errors row and of a passage", () => {
+    const rows = errorRows({ total: 2, outOf: 3, latest: { at: SINCE, runUid: "a", command: "library-clean", step: null, code: null } });
+    expect(rows[0].secondaryLine).toContain("commande « Nettoyer les disques »"); // french-ok: the rendered words
+    expect(whatRan({ subject: null, kind: "maintenance", command: "prime", trigger: "web" }, say as never))
+      .toBe("commande « amorce d'un suivi »"); // french-ok: the rendered words
+  });
+
+  it("names no step for a failed command whose step is its own argument line", () => {
+    const line = whatItDid({
+      runUid: "a", trigger: "web", dryRun: false, startedAt: "2026-08-14T05:08:22+00:00", endedAt: null,
+      outcome: "error", durationS: 4, kind: "maintenance", command: "library-clean", subject: null,
+      failedStep: "library-clean --apply", blockedCount: 0, steps: [],
+    }, say as never);
+    expect(line).toBe("4 s");
+  });
+
+  it("agrees « aucun » with the two masculine figures, and keeps « aucune » for the others", () => {
+    const none = (id: Schemas["IndexFact"]["id"]) =>
+      indexRow({ id, count: 0, state: "none", parts: null, at: null, mode: null }).value;
+    expect([none("soft_deleted"), none("unidentified")]).toEqual(["aucun", "aucun"]); // french-ok: the rendered words
+    expect([none("repair_queue"), none("outbox")]).toEqual(["aucune", "aucune"]); // french-ok: the rendered words
+  });
+
+  it("names a disk in a reason as the system page names it", () => {
+    expect(reasonInWords({ code: "step.dispatch.moved", params: { name: "Silo", disk: "downloads" } }))
+      .toContain(diskRow({ id: "downloads", state: "room", freeBytes: null, totalBytes: null }).label);
+  });
+
+  it("seeds each dispatch reason on a disk the disks read answers", () => {
+    const held = new Set(DISKS.map((disk) => disk.id));
+    const named = RUNS.flatMap((run) => run.steps).flatMap((step) => (step as { reasons?: Schemas["StepReason"][] }).reasons ?? [])
+      .map((reason) => reason.params.disk).filter((disk) => disk !== undefined);
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((disk) => !held.has(String(disk)))).toEqual([]);
+  });
+
+  it("says what a temporary entry is left of, not its bare prefix", () => {
+    expect(orphanKind("_tmp_dispatch_")).toBe("reste d'un rangement interrompu"); // french-ok: the rendered words
+    expect(orphanKind("_tmp_unknown_")).toBe("_tmp_unknown_");
+  });
+
+  it("reads the errors tally again when a run settles", () => {
+    const keys = systemLiveRules.filter((rule) => rule.types.includes("RunSettled")).flatMap((rule) => rule.keys.map(String));
+    expect(keys).toContain("/api/v1/system/errors");
   });
 });

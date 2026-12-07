@@ -87,6 +87,13 @@ export const systemLiveRules: readonly LiveRule[] = [
       + "a screen showing « libre » over a running pipeline would get wrong",
   },
   {
+    types: ["RunSettled"],
+    keys: [ERRORS_KEY],
+    because:
+      "a maintenance run or a scheduled job that settles failed is one more "
+      + "failed run in the tally, and no step of the pipeline errored to say so",
+  },
+  {
     types: ["StepErrored", "TrackerAuthFailed", "LockedCapabilityUnresolved"],
     keys: [ERRORS_KEY],
     because:

@@ -743,7 +743,7 @@
       "services": "Services",
       "schedulers": "Planificateurs",
       "schedulerLead": "Un planificateur entre deux passages n'est pas arrêté.",
-      "schedulerRest": " Un service se juge sur « tourne-t-il », un planificateur sur « a-t-il tourné ».",
+      "schedulerRest": " Un service se juge sur « tourne-t-il », un planificateur sur « a-t-il tourné ».",
       "runs": "Exécutions du pipeline",
       "toAcquisition": "Le pipeline se pilote ici, depuis ses leviers ; ce qu'il fait à un média se lit sur sa carte, dans Acquisition. ",
       "toAcquisitionLink": "Acquisition →",
@@ -765,21 +765,20 @@
       "codeErrors": "Erreurs de code",
       "errorsRaised": "Du code a levé",
       "errorsValue": "des erreurs",
-      "errorsDetail": "{{total}} exécutions sur {{over}} · la dernière {{last}} — {{what}}",
       "settings": "Réglages",
       "settingsSubtitle": "Ce que le pipeline fait, et comment — l'heure des passages programmés comprise. Rangés par ce qu'on veut changer, pas par fichier.",
       "arrow": "→",
       "pipeline": "Le pipeline",
       "pipelineGuidance": "Ces réglages valent pour tous les médias à la fois.",
       "pipelineLock": "Verrou du pipeline",
-      "lockFree": "Libre",
-      "lockHeld": "Pris — {{age}}",
-      "lockStale": "Verrou obsolète",
+      "lockFree": "libre",
+      "lockHeld": "pris — {{age}}",
+      "lockStale": "verrou obsolète",
       "lockStaleLine": "Le fichier est là, le processus qui l'a pris ne tourne plus : rien ne peut démarrer tant qu'il reste.",
       "pauseSentinel": "Pause",
       "tmpOrphans": "Entrées temporaires",
-      "orphansNone": "Aucune.",
-      "orphansFound_one": "Une entrée est restée",
+      "orphansNone": "aucune",
+      "orphansFound_one": "une entrée est restée",
       "orphansFound_other": "{{count}} entrées sont restées",
       "toLocksRepair": "Retirer ce qu'un plantage a laissé se fait depuis Maintenance. ",
       "ageNow": "à l'instant",
@@ -823,7 +822,7 @@
       "runMinutes_other": "{{count}} min",
       "runMinutesSeconds_one": "{{count}} min {{seconds}}",
       "runMinutesSeconds_other": "{{count}} min {{seconds}}",
-      "runCommand": "commande {{command}}",
+      "runCommand": "commande « {{command}} »",
       "runRunningSince_one": "en cours depuis {{count}} min",
       "runRunningSince_other": "en cours depuis {{count}} min",
       "runRunningJustNow": "en cours depuis moins d'une minute",
@@ -835,7 +834,9 @@
         "cli": "en ligne de commande",
         "cron": "le planificateur",
         "scrape-resolve": "une reprise d'identification",
-        "schedule": "le planificateur"
+        "schedule": "le planificateur",
+        "manual": "une demande à la main",
+        "system": "le système"
       },
       "service": {
         "web": "Site web",
@@ -938,6 +939,26 @@
         "seed-sweep": "Suivi des obligations de seed",
         "seed-purge": "Purge des torrents de la préproduction",
         "library-catalogue-refresh": "Rafraîchissement du catalogue diffusé"
+      },
+      "errorsDetail_one": "{{total}} exécution sur {{over}} · la dernière {{last}} — {{what}}",
+      "errorsDetail_other": "{{total}} exécutions sur {{over}} · la dernière {{last}} — {{what}}",
+      "command": {
+        "prime": "amorce d'un suivi",
+        "detect": "détection des suivis",
+        "rescrape": "nouvelle identification",
+        "requeue": "remise en file",
+        "dispatch": "rangement sur les disques",
+        "scrape-resolve": "reprise d'identification",
+        "library-search": "recherche dans la médiathèque",
+        "library-show": "fiche d'un titre",
+        "library-rescrape-item": "nouvelle identification d'un titre",
+        "library-refresh-path": "relecture de dossiers"
+      },
+      "orphanPrefix": {
+        "_tmp_dispatch_": "reste d'un rangement interrompu",
+        "_tmp_ingest_": "reste d'une arrivée interrompue",
+        "_tmp_cleanup_": "reste d'un nettoyage interrompu",
+        "_tmp_new_": "reste d'un remplacement interrompu"
       }
     },
     "run": {
@@ -994,7 +1015,8 @@
         "waiting": "en attente",
         "grabbed": "récupérés",
         "rc": "code de sortie",
-        "blocked": "bloqués"
+        "blocked_one": "{{count}} bloqué",
+        "blocked_other": "{{count}} bloqués"
       },
       "nothingCounted": "aucun élément",
       "error": "Erreur enregistrée",
@@ -1496,7 +1518,8 @@
         "disk-clean": "par le nettoyage des disques",
         "maintenance": "par la maintenance",
         "preprod-purge": "par la purge de la préproduction",
-        "web": "depuis l'interface"
+        "web": "depuis l'interface",
+        "cli": "en ligne de commande"
       },
       "actions": {
         "library-status": {
@@ -1529,11 +1552,11 @@
         },
         "library-clean": {
           "title": "Nettoyer les disques",
-          "description": "Supprime les répertoires .actors/, dossiers vides et fichiers junk des disques."
+          "description": "Supprime les répertoires .actors/, les dossiers vides et les fichiers indésirables des disques."
         },
         "library-validate": {
           "title": "Valider la bibliothèque",
-          "description": "Vérifie la conformité des NFO, artworks et nommages des éléments."
+          "description": "Vérifie la conformité des fiches, des visuels et des noms. Lancée pour de vrai, elle corrige les noms et supprime les dossiers vides."
         },
         "library-reconcile": {
           "title": "Réconcilier index ↔ disques",
@@ -1627,7 +1650,8 @@
           "title": "Re-projeter les suivis",
           "description": "Réécrit chaque suivi à partir de ses demandeurs."
         }
-      }
+      },
+      "indexEntry": "entrée d'index nº {{id}}"
     },
     "settings": {
       "searchPlaceholder": "Chercher un réglage",
@@ -2063,7 +2087,8 @@
     "offline": "hors ligne",
     "late": "en retard",
     "unknown": "inconnu",
-    "failed": "échoué"
+    "failed": "échoué",
+    "none_masculine": "aucun"
   },
   "settingValue": {
     "undefined": "non défini",

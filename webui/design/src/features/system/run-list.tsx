@@ -19,6 +19,7 @@ import { FactRows } from "../../ui/fact-rows";
 import { guidance } from "../../ui/variants/layout";
 import { OUTCOME_TONE, outcomeWord } from "./outcome";
 import { usePipelineHistory } from "./queries";
+import { commandName } from "./compose";
 import "./run-verbs";
 import type { ReactElement } from "react";
 import type { components } from "../../contract/types";
@@ -110,18 +111,16 @@ function runningSince(startedAt: string, say: (key: string, options?: { count: n
  * @returns The composite line.
  */
 export function whatItDid(run: RunSummary,
-                   say: (key: string, options?: { count?: number; step?: string }) => string,
+                   say: (key: string, options?: { count?: number; step?: string; defaultValue?: string }) => string,
                    now: number = Date.now()): string {
   const steps = run.steps ?? [];
   const duration = run.outcome === "running"
     ? runningSince(run.startedAt, say, now)
     : durationInWords(run.durationS, say);
   // A FAILED RUN SAYS WHERE IT STOPPED, before anything it counted.
-  const stopped = run.failedStep
-    ? say("screens.system.runStopped", {
-        step: say(`screens.run.step.${run.failedStep}`),
-      })
-    : null;
+  // A COMMAND'S STEP IS ITS OWN ARGUMENT LINE: with no word for it, no step is named.
+  const step = run.failedStep ? say(`screens.run.step.${run.failedStep}`, { defaultValue: "" }) : "";
+  const stopped = step === "" ? null : say("screens.system.runStopped", { step });
   // PER KIND. A detection counts what it detected, and « rien de nouveau »
   // over a count is the report contradicting itself; a run still going and a
   // command whose steps count nothing have nothing to report yet but their time.
@@ -161,7 +160,9 @@ export function whatItDid(run: RunSummary,
 export function whatRan(run: Pick<RunSummary, "subject" | "kind" | "command" | "trigger">,
                         say: (key: string, options?: Record<string, string>) => string): string {
   if (run.subject) return run.subject;
-  if (run.kind === MAINTENANCE && run.command) return say("screens.system.runCommand", { command: run.command });
+  if (run.kind === MAINTENANCE && run.command) {
+    return say("screens.system.runCommand", { command: commandName(run.command) });
+  }
   return say(`screens.system.trigger.${run.trigger}`, { defaultValue: run.trigger });
 }
 

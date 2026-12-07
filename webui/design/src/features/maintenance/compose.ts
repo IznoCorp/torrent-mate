@@ -24,6 +24,36 @@ export function actionWords(id: string): { title: string; description: string } 
   };
 }
 
+/** The path of a row deleted from the index, which names no folder. */
+const INDEX_PATH = "index:";
+
+/**
+ * What a command's row says under its title.
+ *
+ * @param action The command's id, and whether it may be long.
+ * @returns Its description, and the « may be long » mark with no full stop before it.
+ */
+export function actionLine(action: { id: string; long: boolean }): string {
+  const { description } = actionWords(action.id);
+  return action.long
+    ? description.replace(/\.$/, "") + i18next.t("screens.maintenance.mayBeLong")
+    : description;
+}
+
+/**
+ * What a journal row is about: the medium, else the folder, else the index entry.
+ *
+ * @param row The entry.
+ * @returns The name.
+ */
+function subjectOf(row: DeletionJournal["rows"][number]): string {
+  if (row.title !== null) return row.title;
+  const last = row.path.split("/").filter(Boolean).pop() ?? row.path;
+  return row.path.startsWith(INDEX_PATH)
+    ? i18next.t("screens.maintenance.indexEntry", { id: last })
+    : last;
+}
+
 /**
  * One row of the deletion journal.
  *
@@ -32,7 +62,7 @@ export function actionWords(id: string): { title: string; description: string } 
  */
 export function journalRow(row: DeletionJournal["rows"][number]): FactRow {
   return {
-    label: row.title ?? row.path.split("/").filter(Boolean).pop() ?? row.path,
+    label: subjectOf(row),
     value: dayStampOf(row.at),
     secondaryLine: [
       i18next.t(`screens.maintenance.op.${row.op}`),

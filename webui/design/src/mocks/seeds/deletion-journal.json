@@ -2,7 +2,7 @@
   "total": 27,
   "rows": [
     {
-      "at": 1786627500,
+      "at": 1786339500,
       "op": "metadata-refresh",
       "path": "/medias/series/Star Trek Strange New Worlds (2022)",
       "title": "Star Trek Strange New Worlds (2022)",
@@ -10,7 +10,7 @@
       "runUid": null
     },
     {
-      "at": 1786541460,
+      "at": 1786282260,
       "op": "metadata-refresh",
       "path": "/medias/series/Ted Lasso (2020)",
       "title": "Ted Lasso (2020)",
@@ -18,7 +18,7 @@
       "runUid": null
     },
     {
-      "at": 1786541220,
+      "at": 1786282020,
       "op": "metadata-refresh",
       "path": "/medias/series/Futurama (1999)",
       "title": "Futurama (1999)",
@@ -26,7 +26,7 @@
       "runUid": null
     },
     {
-      "at": 1786368300,
+      "at": 1786109100,
       "op": "metadata-refresh",
       "path": "/medias/series/President Curtis (2026)",
       "title": "President Curtis (2026)",
@@ -34,11 +34,19 @@
       "runUid": null
     },
     {
-      "at": 1786368240,
+      "at": 1786109040,
       "op": "metadata-refresh",
       "path": "/medias/series/Furious (2026)",
       "title": "Furious (2026)",
       "actor": "dispatch",
+      "runUid": null
+    },
+    {
+      "at": 1786006920,
+      "op": "delete",
+      "path": "index:media_item/12",
+      "title": null,
+      "actor": "web",
       "runUid": null
     }
   ]

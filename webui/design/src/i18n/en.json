@@ -765,21 +765,20 @@
       "codeErrors": "Code errors",
       "errorsRaised": "Code raised",
       "errorsValue": "errors",
-      "errorsDetail": "{{total}} runs out of {{over}} · the last {{last}} — {{what}}",
       "settings": "Settings",
       "settingsSubtitle": "What the pipeline does, and how — including the time of the scheduled passes. Grouped by what you want to change, not by file.",
       "arrow": "→",
       "pipeline": "The pipeline",
       "pipelineGuidance": "These settings apply to every title at once.",
       "pipelineLock": "Pipeline lock",
-      "lockFree": "Free",
-      "lockHeld": "Held — {{age}}",
-      "lockStale": "Stale lock",
+      "lockFree": "free",
+      "lockHeld": "held — {{age}}",
+      "lockStale": "stale lock",
       "lockStaleLine": "The file is there, the process that took it is no longer running: nothing can start while it remains.",
       "pauseSentinel": "Pause",
       "tmpOrphans": "Temporary entries",
-      "orphansNone": "None.",
-      "orphansFound_one": "One entry was left behind",
+      "orphansNone": "none",
+      "orphansFound_one": "one entry was left behind",
       "orphansFound_other": "{{count}} entries were left behind",
       "toLocksRepair": "Removing what a crash left behind is done from Maintenance. ",
       "ageNow": "just now",
@@ -823,7 +822,7 @@
       "runMinutes_other": "{{count}} min",
       "runMinutesSeconds_one": "{{count}} min {{seconds}}",
       "runMinutesSeconds_other": "{{count}} min {{seconds}}",
-      "runCommand": "{{command}} command",
+      "runCommand": "“{{command}}” command",
       "runRunningSince_one": "running for {{count}} min",
       "runRunningSince_other": "running for {{count}} min",
       "runRunningJustNow": "running for less than a minute",
@@ -835,7 +834,9 @@
         "cli": "on the command line",
         "cron": "the scheduler",
         "scrape-resolve": "an identification resume",
-        "schedule": "the scheduler"
+        "schedule": "the scheduler",
+        "manual": "a request by hand",
+        "system": "the system"
       },
       "service": {
         "web": "Website",
@@ -938,6 +939,26 @@
         "seed-sweep": "Seed obligations follow-up",
         "seed-purge": "Preprod torrent purge",
         "library-catalogue-refresh": "Aired catalogue refresh"
+      },
+      "errorsDetail_one": "{{total}} run out of {{over}} · the last {{last}} — {{what}}",
+      "errorsDetail_other": "{{total}} runs out of {{over}} · the last {{last}} — {{what}}",
+      "command": {
+        "prime": "follow priming",
+        "detect": "follow detection",
+        "rescrape": "re-identification",
+        "requeue": "requeue",
+        "dispatch": "filing to the disks",
+        "scrape-resolve": "identification resume",
+        "library-search": "library search",
+        "library-show": "a title’s sheet",
+        "library-rescrape-item": "re-identification of a title",
+        "library-refresh-path": "folder re-read"
+      },
+      "orphanPrefix": {
+        "_tmp_dispatch_": "left by an interrupted filing",
+        "_tmp_ingest_": "left by an interrupted arrival",
+        "_tmp_cleanup_": "left by an interrupted cleanup",
+        "_tmp_new_": "left by an interrupted replacement"
       }
     },
     "run": {
@@ -994,7 +1015,8 @@
         "waiting": "waiting",
         "grabbed": "grabbed",
         "rc": "exit code",
-        "blocked": "blocked"
+        "blocked_one": "{{count}} blocked",
+        "blocked_other": "{{count}} blocked"
       },
       "nothingCounted": "no items",
       "error": "Recorded error",
@@ -1496,7 +1518,8 @@
         "disk-clean": "by the disk cleanup",
         "maintenance": "by maintenance",
         "preprod-purge": "by the preprod purge",
-        "web": "from the interface"
+        "web": "from the interface",
+        "cli": "from the command line"
       },
       "actions": {
         "library-status": {
@@ -1533,7 +1556,7 @@
         },
         "library-validate": {
           "title": "Validate the library",
-          "description": "Checks that the items' NFO files, artwork and names conform."
+          "description": "Checks that NFO files, artwork and names conform. Run for real, it fixes names and deletes empty folders."
         },
         "library-reconcile": {
           "title": "Reconcile index ↔ disks",
@@ -1627,7 +1650,8 @@
           "title": "Re-project the follows",
           "description": "Rewrites every follow from its requesters."
         }
-      }
+      },
+      "indexEntry": "index entry no. {{id}}"
     },
     "settings": {
       "searchPlaceholder": "Search for a setting",
@@ -2063,7 +2087,8 @@
     "offline": "offline",
     "late": "late",
     "unknown": "unknown",
-    "failed": "failed"
+    "failed": "failed",
+    "none_masculine": "none"
   },
   "settingValue": {
     "undefined": "not set",

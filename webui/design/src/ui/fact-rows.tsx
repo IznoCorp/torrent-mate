@@ -13,6 +13,7 @@
 // IT KNOWS NO DOMAIN (invariant 10): a row is a label, a value and a tone word.
 import type { ReactElement } from "react";
 import { Chip } from "./chip";
+import { unbroken } from "../lib/unbroken";
 import {
   factDetail,
   factKey,
@@ -90,7 +91,7 @@ export function FactRows({ rows }: { rows: FactRow[] }): ReactElement {
           Object.entries(row.target ?? {}).map(([name, value]) => [`data-${name}`, String(value)]),
         ) as Record<`data-${string}`, string>;
         const Body = withTarget ? "button" : "span";
-        const value = row.value || "—";
+        const value = unbroken(row.value || "—");
         return (
           <li
             key={index}
@@ -101,14 +102,14 @@ export function FactRows({ rows }: { rows: FactRow[] }): ReactElement {
             data-blocked={blocked ? "" : undefined}
           >
             <Body className={factRowBody({ withTarget })} data-part="flux/row-body" {...attributes}>
-              <span className={factName({ empty })} data-part="flux/name">{row.label}</span>
+              <span className={factName({ empty })} data-part="flux/name">{unbroken(row.label)}</span>
               <span className={factValue({ blocked })} data-part="flux/value">
                 {row.tone ? <Chip tone={CHIP_TONE[row.tone]} label={value} /> : value}
               </span>
               <span className={factDetail()} data-part="flux/detail">
                 {row.k ? <span className={factKey()} data-part="flux/key">{row.k}</span> : null}
                 {row.k && row.secondaryLine ? " · " : null}
-                {row.secondaryLine || null}
+                {row.secondaryLine ? unbroken(row.secondaryLine) : null}
               </span>
             </Body>
           </li>

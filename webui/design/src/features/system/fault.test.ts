@@ -37,6 +37,7 @@ describe("the fault falls on the named row, in any order", () => {
       const late = schedulersDown(list).filter((row) => factTone(row) === "alert");
       expect(late).toHaveLength(1);
       expect(late[0].id).toBe(LATE_JOB);
+      expect(late[0].state).toBe("late");
       expect(late[0].cron).toBe(list.find((row) => row.id === LATE_JOB)!.cron);
     });
 

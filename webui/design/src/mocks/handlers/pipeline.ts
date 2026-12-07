@@ -262,6 +262,9 @@ function holderOf(
   if (!held) return { holder: null, command: null, runUid: null };
   // A STALE LOCK'S PROCESS IS GONE: nothing says what it was.
   if (state.lockStale) return { holder: "unknown", command: null, runUid: null };
+  if (state.maintenanceCommand !== null) {
+    return { holder: "maintenance", command: state.maintenanceCommand, runUid: null };
+  }
   if (state.pipelineState === IDLE && maintenance !== undefined) {
     return { holder: "maintenance", command: maintenance.command ?? null, runUid: maintenance.runUid };
   }
@@ -289,6 +292,7 @@ export function pipelineRoutes(): MockRoute[] {
       const state = mockState();
       if (state.pipelineState !== IDLE) return refused(409, RUN_ALREADY_GOING);
       state.pipelineState = maintenanceInFlight(state) === undefined ? RUNNING : QUEUED;
+      state.maintenanceCommand = null;
       state.pipelineSince = scenario().now;
       return { state: state.pipelineState, uid: null };
     }),

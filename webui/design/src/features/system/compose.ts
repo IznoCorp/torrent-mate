@@ -102,6 +102,38 @@ export const dependencyRow = (fact: DependencyFact): FactRow =>
   componentRow(fact, i18next.t(`screens.system.dependency.${fact.id}`));
 
 /**
+ * A disk's name, the same wherever it is named: a configured disk as its
+ * configuration names it, the two volumes the pipeline works in by their words.
+ *
+ * @param id The disk's id.
+ * @returns The name.
+ */
+export const diskName = (id: string): string =>
+  i18next.t(`screens.system.disk.${id}`, { defaultValue: id });
+
+/**
+ * A command's words: a maintenance action's title, else a scheduled job's name,
+ * else the command's own word; the id only when none exists.
+ *
+ * @param id The command.
+ * @returns The words.
+ */
+export function commandName(id: string): string {
+  const own = i18next.t(`screens.system.command.${id}`, { defaultValue: id });
+  const job = i18next.t(`screens.system.job.${id}`, { defaultValue: own });
+  return i18next.t(`screens.maintenance.actions.${id}.title`, { defaultValue: job });
+}
+
+/**
+ * What a temporary entry is left of, from the prefix it was written with.
+ *
+ * @param prefix The prefix.
+ * @returns The words; the prefix itself when none exists.
+ */
+export const orphanKind = (prefix: string): string =>
+  i18next.t(`screens.system.orphanPrefix.${prefix}`, { defaultValue: prefix });
+
+/**
  * One disk's row: its name, its state, and the room its figures say.
  *
  * @param fact The disk.
@@ -118,9 +150,7 @@ export function diskRow(fact: DiskFact): FactRow {
     });
   }
   return {
-    // A CONFIGURED DISK IS NAMED AS ITS CONFIGURATION NAMES IT; the two volumes
-    // the pipeline works in have words of their own.
-    label: i18next.t(`screens.system.disk.${fact.id}`, { defaultValue: fact.id }),
+    label: diskName(fact.id),
     value: i18next.t(`states.${fact.state}`),
     tone: factTone(fact),
     secondaryLine: line,
@@ -160,6 +190,9 @@ function indexLine(fact: IndexFact): string | undefined {
     : counted(`screens.system.indexSome.${fact.id}`, fact.count);
 }
 
+/** The figures whose « none » is said in the masculine. */
+const MASCULINE_FIGURES: ReadonlySet<IndexFact["id"]> = new Set(["soft_deleted", "unidentified"]);
+
 /**
  * One row of the index's health: a quantity, or a state with what it counts.
  *
@@ -167,12 +200,14 @@ function indexLine(fact: IndexFact): string | undefined {
  * @returns The row.
  */
 export function indexRow(fact: IndexFact): FactRow {
+  // « aucun fichier », « aucun titre »: the word agrees with what the row counts.
+  const context = MASCULINE_FIGURES.has(fact.id) ? "masculine" : undefined;
   // THE LIBRARY'S SIZE IS A QUANTITY, not a state: it carries its figure.
   const value = fact.id === "items"
     ? counted("screens.system.indexTitles", fact.count ?? 0)
     : fact.state === null
       ? i18next.t("screens.run.outcome.running")
-      : i18next.t(`states.${fact.state}`);
+      : i18next.t(`states.${fact.state}`, { context });
   return {
     label: i18next.t(`screens.system.indexFact.${fact.id}`),
     value,
@@ -238,7 +273,9 @@ export function errorRows(errors: Schemas["CodeErrors"]): FactRow[] {
     }];
   }
   const what = [
-    latest.command === null ? null : i18next.t("screens.system.runCommand", { command: latest.command }),
+    latest.command === null
+      ? null
+      : i18next.t("screens.system.runCommand", { command: commandName(latest.command) }),
     latest.step === null ? null : i18next.t("screens.system.errorStep", {
       step: i18next.t(`screens.run.step.${latest.step}`, { defaultValue: latest.step }),
     }),
@@ -251,6 +288,7 @@ export function errorRows(errors: Schemas["CodeErrors"]): FactRow[] {
     value: i18next.t("screens.system.errorsValue"),
     tone: "alert",
     secondaryLine: i18next.t("screens.system.errorsDetail", {
+      count: errors.total,
       total: errors.total,
       over: errors.outOf,
       last: momentOf(latest.at),
@@ -268,9 +306,7 @@ export function errorRows(errors: Schemas["CodeErrors"]): FactRow[] {
 export function lockHolderLine(lock: Schemas["LockState"]): string | undefined {
   if (!lock.held || lock.holder === null) return undefined;
   if (lock.holder === "maintenance" && lock.command !== null) {
-    return i18next.t("screens.system.lockHeldByCommand", {
-      command: i18next.t(`screens.maintenance.actions.${lock.command}.title`, { defaultValue: lock.command }),
-    });
+    return i18next.t("screens.system.lockHeldByCommand", { command: commandName(lock.command) });
   }
   return i18next.t(`screens.system.lockHolder.${lock.holder}`);
 }

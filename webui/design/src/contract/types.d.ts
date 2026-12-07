@@ -2267,8 +2267,11 @@ export interface components {
             path: string;
             /** @description the medium's title, when the server knows it */
             title: string | null;
-            /** @description what did it, as a code: `dispatch`, `disk-clean`, `maintenance`, `preprod-purge`, `web` */
-            actor: string;
+            /**
+             * @description what did it, as a code. The engine stores some with the account that asked (`web:<account>`, `cli:<account>`): the server serves the code without that suffix
+             * @enum {string}
+             */
+            actor: "cli" | "dispatch" | "disk-clean" | "maintenance" | "preprod-purge" | "web";
             runUid: string | null;
         };
         DeletionJournal: {
@@ -5960,7 +5963,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         state: components["schemas"]["PipelineState"];
-                        /** @description the run's identifier once it has one. Null here: a run that has just been asked for has no record yet, and answering the PREVIOUS run's identifier made a maintenance action claim the pipeline's last run as its own */
+                        /** @description the identifier of the run this ask queued, and the same one when the ask is replayed under its idempotency key. Never another run's identifier; null when the server holds no run for the ask */
                         uid: string | null;
                     };
                 };

@@ -3,6 +3,7 @@ import DELETION_JOURNAL from "../seeds/deletion-journal.json";
 import MAINTENANCE_ACTIONS from "../seeds/maintenance-actions.json";
 import { GET, POST, field, route } from "./shared";
 import { mockState } from "../state";
+import { scenario } from "../scenario";
 import { refused, type MockRoute } from "../router";
 import type { components } from "../../contract/types";
 
@@ -49,6 +50,11 @@ export function maintenanceRoutes(): MockRoute[] {
         // interface lying about what it just did.
         if (field(request.body, "dryRun") === true) {
           return { state: held.pipelineState, uid: null };
+        }
+        // THE LOCK IS THE COMMAND'S when it starts at once; queued behind a run, it is not yet.
+        if (held.pipelineState === IDLE) {
+          held.maintenanceCommand = known.id;
+          held.pipelineSince = scenario().now;
         }
         held.pipelineState = held.pipelineState === IDLE ? RUNNING : QUEUED;
         // NOT the last run's identifier. A run that has just been asked for has

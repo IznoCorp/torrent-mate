@@ -7,6 +7,7 @@
 import i18next from "i18next";
 
 import type { Schemas } from "../../lib/contract-schemas";
+import { diskName } from "./compose";
 
 type StepReason = Schemas["StepReason"];
 
@@ -62,5 +63,8 @@ export function reasonInWords(reason: StepReason): string {
     if (said !== undefined) values[`${name}Said`] = said;
   }
   if (reason.code === SCRAPED) values.found = found(reason.params);
+  // A DISK IS NAMED AS SYSTÈME NAMES IT, never by its id where it has a name.
+  if (typeof reason.params.disk === "string") values.disk = diskName(reason.params.disk);
+  if (Array.isArray(reason.params.disks)) values.disksSaid = reason.params.disks.map(diskName).join(", ");
   return i18next.t(`reasons.${reason.code}`, { ...values, defaultValue: reason.code });
 }

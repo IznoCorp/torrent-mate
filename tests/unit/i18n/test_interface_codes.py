@@ -18,6 +18,7 @@ from _repo_paths import DESIGN_SRC
 
 import personalscraper.verify.checks  # noqa: F401 — registers the checks
 from personalscraper.app.maintenance.registry import REGISTRY
+from personalscraper.app.supervisor.model import RunTrigger
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.indexer import destructive_journal
 from personalscraper.reports import reasons
@@ -146,6 +147,21 @@ def test_every_journal_operation_has_a_word(language: str) -> None:
     assert operations, "the journal declares no operation: the test would check nothing"
     for operation in operations:
         assert _said(language, f"screens.maintenance.op.{operation}"), f"{operation} has no word in {language}"
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+@pytest.mark.parametrize("trigger", list(RunTrigger), ids=str)
+def test_every_run_trigger_has_a_word(language: str, trigger: RunTrigger) -> None:
+    """A passage says in words who asked for it."""
+    assert _said(language, f"screens.system.trigger.{trigger.value}"), f"{trigger.value} has no word in {language}"
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+def test_every_journal_actor_has_a_word(language: str) -> None:
+    """Each actor the contract declares is named in words."""
+    actors = _CONTRACT["components"]["schemas"]["JournalRow"]["properties"]["actor"]["enum"]
+    for actor in actors:
+        assert _said(language, f"screens.maintenance.actor.{actor}"), f"{actor} has no word in {language}"
 
 
 def test_the_contract_declares_the_engine_s_codes() -> None:

@@ -7,7 +7,7 @@ import i18next from "../../lib/unit-words";
 import { dayStampOf } from "../../lib/clock";
 import ACTIONS from "../../mocks/seeds/maintenance-actions.json";
 import JOURNAL from "../../mocks/seeds/deletion-journal.json";
-import { actionWords, journalRow } from "./compose";
+import { actionLine, actionWords, journalRow } from "./compose";
 
 await i18next.changeLanguage("fr");
 
@@ -17,7 +17,7 @@ describe("a command", () => {
   it("is named and described by the interface, from its id", () => {
     expect(actionWords("library-clean")).toEqual({
       title: "Nettoyer les disques", // french-ok: the rendered words
-      description: "Supprime les répertoires .actors/, dossiers vides et fichiers junk des disques.", // french-ok: the rendered words
+      description: "Supprime les répertoires .actors/, les dossiers vides et les fichiers indésirables des disques.", // french-ok: the rendered words
     });
   });
 
@@ -51,5 +51,31 @@ describe("a row of the deletion journal", () => {
     for (const row of JOURNAL.rows) {
       expect(Object.keys(row).sort()).toEqual(["actor", "at", "op", "path", "runUid", "title"]);
     }
+  });
+});
+
+describe("what the review asked of Maintenance's lines", () => {
+  it("words a deletion made from the command line", () => {
+    expect(journalRow({ at: AT, op: "delete", path: "/medias/movies/Silo", title: "Silo", actor: "cli", runUid: null }).secondaryLine)
+      .toBe("supprimé · en ligne de commande"); // french-ok: the rendered line
+  });
+
+  it("names an index row's deletion as what it is, never a bare number", () => {
+    expect(journalRow({ at: AT, op: "delete", path: "index:media_item/12", title: null, actor: "web", runUid: null }).label)
+      // french-ok: the rendered words
+      .toBe("entrée d'index nº 12");
+    expect(JOURNAL.rows.some((row) => row.path.startsWith("index:"))).toBe(true);
+  });
+
+  it("puts no full stop before the « can be long » mark", () => {
+    expect(actionLine({ id: "library-clean", long: true }))
+      .toBe("Supprime les répertoires .actors/, les dossiers vides et les fichiers indésirables des disques · peut être long"); // french-ok: the rendered line
+    expect(actionLine({ id: "library-clean", long: false })).toMatch(/des disques\.$/);
+  });
+
+  it("describes the commands in French, and says what the validation can delete", () => {
+    const said = ACTIONS.map((action) => actionWords(action.id).description).join(" ");
+    expect(said).not.toMatch(/\bjunk\b|\bartworks\b/i);
+    expect(actionWords("library-validate").description).toContain("supprime les dossiers vides"); // french-ok: the rendered words
   });
 });

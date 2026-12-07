@@ -211,7 +211,7 @@
             "code": "step.dispatch.moved",
             "params": {
               "name": "Stuart Fails to Save the Universe (2026)",
-              "disk": "disk_1"
+              "disk": "Disk1"
             }
           }
         ]
@@ -407,7 +407,7 @@
             "code": "step.dispatch.merged",
             "params": {
               "name": "Star Trek Strange New Worlds (2022)",
-              "disk": "disk_3"
+              "disk": "Disk3"
             }
           }
         ]
@@ -632,14 +632,14 @@
             "code": "step.dispatch.moved",
             "params": {
               "name": "Ricky Gervais Alley Cats (2026)",
-              "disk": "disk_1"
+              "disk": "Disk1"
             }
           },
           {
             "code": "step.dispatch.merged",
             "params": {
               "name": "Ted Lasso (2020)",
-              "disk": "disk_1"
+              "disk": "Disk1"
             }
           }
         ]
@@ -835,7 +835,7 @@
             "code": "step.dispatch.merged",
             "params": {
               "name": "Futurama (1999)",
-              "disk": "disk_2"
+              "disk": "Disk2"
             }
           }
         ]
@@ -1222,14 +1222,14 @@
             "code": "step.dispatch.merged",
             "params": {
               "name": "Furious (2026)",
-              "disk": "disk_1"
+              "disk": "Disk1"
             }
           },
           {
             "code": "step.dispatch.merged",
             "params": {
               "name": "President Curtis (2026)",
-              "disk": "disk_1"
+              "disk": "Disk1"
             }
           }
         ]

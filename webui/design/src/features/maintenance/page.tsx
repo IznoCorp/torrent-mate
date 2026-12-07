@@ -38,7 +38,7 @@ const MAINTENANCE_TOPICS = ["query", "scan", "repair", "clean", "fix", "analyze"
 // page and the panel read one derivation of « what does this command risk »
 // rather than a copy each (§13).
 import { riskLabel } from "./risks";
-import { actionWords, journalRow } from "./compose";
+import { actionLine, actionWords, journalRow } from "./compose";
 import { bridge } from "../../lib/shell-doors";
 
 export function MaintenancePage(): ReactElement | null {
@@ -97,9 +97,7 @@ export function MaintenancePage(): ReactElement | null {
             label: actionWords(action.id).title,
             k: action.id,
             value: riskLabel(action.risk),
-            secondaryLine:
-              actionWords(action.id).description +
-              (action.long ? t("screens.maintenance.mayBeLong") : ""),
+            secondaryLine: actionLine(action),
             state: action.risk === "destructive" ? "danger" : "",
             // The row IS the control — see the note at the top of this file.
             target: { maintact: action.id },

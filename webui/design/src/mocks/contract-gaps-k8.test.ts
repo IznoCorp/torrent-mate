@@ -8,6 +8,7 @@ import contract from "../../../../contract/openapi.json";
 import { routes } from "./handlers";
 import { poseServiceDown } from "./handlers/posed-block";
 import { resolve, settled } from "./router";
+import { scenario } from "./scenario";
 import { mockState, resetMockState } from "./state";
 
 type Answer = { status: number; payload: any };
@@ -36,6 +37,25 @@ const shapes = (path: string) => [...new Set((call("GET", path).payload as objec
   .map((row) => Object.keys(row).sort().join()))];
 
 beforeEach(() => resetMockState());
+
+describe("what the review asked of the layer", () => {
+  it("names the command asked as the lock's holder", () => {
+    call("POST", "/maintenance/actions/library-clean/run", "", { dryRun: false });
+    expect(call("GET", "/maintenance/locks").payload.pipelineLock)
+      .toMatchObject({ held: true, holder: "maintenance", command: "library-clean" });
+  });
+
+  it("journals nothing after the layer's today, newest first", () => {
+    const rows = call("GET", "/maintenance/destructive-log").payload.rows as { at: number }[];
+    const endOfToday = Date.parse(`${scenario().now}T23:59:59+02:00`) / 1000;
+    expect(rows.filter((row) => row.at > endOfToday)).toEqual([]);
+    expect(rows.map((row) => row.at)).toEqual([...rows.map((row) => row.at)].sort((a, b) => b - a));
+  });
+
+  it("lists the command line among the journal's actors", () => {
+    expect(SCHEMAS.JournalRow.properties.actor.enum).toContain("cli");
+  });
+});
 
 describe("the five reads answer facts, never sentences (K8-G1)", () => {
   it("no schema carries the fixture's sentences", () => {

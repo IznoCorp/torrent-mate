@@ -190,6 +190,8 @@ export type MockState = {
   watcherDown: boolean;
   /** When the pipeline took its lock, or null while it is idle. */
   pipelineSince: string | null;
+  /** The maintenance command asked and holding the lock, when one is. */
+  maintenanceCommand: string | null;
   /** When the pipeline was paused, or null while it is not. */
   pausedSince: string | null;
   /** When the automatic trigger was turned off, or null while it is on. */
@@ -343,6 +345,7 @@ const seeded = (): MockState => ({
   watcherEnabled: true,
   watcherDown: false,
   pipelineSince: null,
+  maintenanceCommand: null,
   pausedSince: null,
   watcherPausedSince: null,
   runEndingsSeen: 0,
@@ -422,6 +425,7 @@ export const mockDials: MockDials = {
   setPipelineState: (state: PipelineState) => {
     const held = mockState();
     held.pipelineState = state;
+    held.maintenanceCommand = null;
     held.pipelineSince = state === IDLE ? null : scenario().now;
     held.pausedSince = state === PAUSED ? scenario().now : null;
   },
