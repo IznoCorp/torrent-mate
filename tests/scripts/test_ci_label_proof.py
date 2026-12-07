@@ -141,6 +141,12 @@ def _proof(get: Callable[[str], Any], tmp_path: Path, monkeypatch: pytest.Monkey
         # The Ready/Not Ready swap: `labeled` and `unlabeled` start together.
         pytest.param([_run(1, 10), _run(2, 11, None, title=LABEL_TITLE)], id="the-swap's-other-run-pending"),
         pytest.param([_run(1, 10), _run(2, 11, title=LABEL_TITLE)], id="green-then-a-label-run"),
+        # A draft opened then given `run-ci-on-draft`: the `opened` run, all skipped,
+        # ended after the real one had started (torrent-mate#1091).
+        pytest.param(
+            [_run(2, 9, "skipped", jobs=SKIPPED, ended=10), _run(1, 10)],
+            id="a-draft's-skipped-run-ending-after-the-green-started",
+        ),
     ],
 )
 def test_a_standing_success_is_relied_on(

@@ -65,8 +65,11 @@ def standing_success(get: Callable[[str], Any], repository: str, head: str, curr
         jobs = whole_list(get(f"repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"), "jobs")
         # A draft's jobs are skipped.
         if jobs and all(job["conclusion"] == "success" for job in jobs):
+            # A skipped run ran no job, so it saw nothing red: a draft's `opened` run ends
+            # after the run `run-ci-on-draft` starts.
             contradicted = any(
-                other["conclusion"] != "success" and other["updated_at"] >= run["run_started_at"] for other in others
+                other["conclusion"] not in ("success", "skipped") and other["updated_at"] >= run["run_started_at"]
+                for other in others
             )
             return None if contradicted else run
     return None
