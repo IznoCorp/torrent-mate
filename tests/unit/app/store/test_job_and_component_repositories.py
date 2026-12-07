@@ -74,7 +74,9 @@ class TestComponents:
         assert store.components.get(ComponentKind.SERVICE, "web") == web
         assert store.components.get(ComponentKind.DEPENDENCY, "web") == redis
 
-        failed = Component(ComponentKind.SERVICE, "web", ComponentState.REACHABLE, 10.0, 130.0, failures=1)
+        failed = Component(
+            ComponentKind.SERVICE, "web", ComponentState.OFFLINE, since=130.0, checked_at=130.0, failures=2
+        )
         store.components.save(failed)
         assert store.components.all() == (redis, failed)
 
