@@ -101,7 +101,7 @@ class PushMemory:
                 log.warning("push_memory_undeletable", path=str(self._path), error=str(unlink_exc))
 
     def remember_full_disk(self, path: Path) -> None:
-        """Keep a disk's crossing as signalled, once its push was asked successfully.
+        """Keep a disk's crossing as signalled, once a device took its push.
 
         Args:
             path: The disk's configured path.

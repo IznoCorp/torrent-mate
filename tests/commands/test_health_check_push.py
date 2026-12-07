@@ -35,7 +35,7 @@ class _Push:
     def __init__(self) -> None:
         """Start with nothing sent."""
         self.sent: list[PushMessage] = []
-        self.report = DispatchReport()
+        self.report = DispatchReport(delivered=1)
 
     def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
         """Record the fan-out.
@@ -248,12 +248,15 @@ def test_a_full_disk_is_pushed_naming_its_volume(
     assert _said(push) == [_FULL_DISK]
 
 
-def test_a_full_disk_whose_push_was_refused_is_asked_again_at_the_next_pass(
-    test_config: Config, push: _Push, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "untaken", [DispatchReport(failed=1), DispatchReport(revoked=1), DispatchReport()], ids=["refused", "dead", "none"]
+)
+def test_a_full_disk_whose_push_no_device_took_is_asked_again_at_the_next_pass(
+    test_config: Config, push: _Push, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, untaken: DispatchReport
 ) -> None:
     """The crossing is remembered once the push was taken, not before."""
     config = _full_disk(test_config, tmp_path, monkeypatch)
-    push.report = DispatchReport(failed=1)
+    push.report = untaken
     _run(config, tmp_path / "absent")
     _run(config, tmp_path / "absent")
     assert _said(push) == [_FULL_DISK, _FULL_DISK]

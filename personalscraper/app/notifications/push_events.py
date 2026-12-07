@@ -9,7 +9,7 @@
 - ``RatioAlertRaised`` → ``tracker.ratio_low``;
 - ``TrackerDisabled`` → ``tracker.disabled``;
 - ``StepErrored`` → ``system.run_failed``;
-- ``DiskFullWarning`` → ``system.disk_full``, the disk's crossing remembered once the push was asked;
+- ``DiskFullWarning`` → ``system.disk_full``, the disk's crossing remembered once a device took it;
 - ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``, and at
   most once every six hours across the processes that share a :class:`~.push_memory.PushMemory`.
 
@@ -336,13 +336,13 @@ class PushRelay:
         """
         memory = self._memory
 
-        def settled(asked: bool) -> None:
-            """Remember the crossing once its push was asked.
+        def settled(taken: bool) -> None:
+            """Remember the crossing once a device took its push.
 
             Args:
-                asked: Whether the push was asked successfully.
+                taken: Whether a device took the push.
             """
-            if asked and memory is not None:
+            if taken and memory is not None:
                 memory.remember_full_disk(event.disk_path)
 
         self._relay(
@@ -370,13 +370,13 @@ class PushRelay:
             return
         self._down.add(breaker)
 
-        def settled(asked: bool) -> None:
+        def settled(taken: bool) -> None:
             """Remember the push, or let the next trip ask again.
 
             Args:
-                asked: Whether the push was asked successfully.
+                taken: Whether a device took the push.
             """
-            if not asked:
+            if not taken:
                 self._down.discard(breaker)
             elif memory is not None:
                 memory.remember(key, True, _REPEAT_AFTER_S)
@@ -417,13 +417,13 @@ class PushRelay:
         if memory is not None and memory.recall(HEALTH_FINDING) == found:
             return
 
-        def settled(asked: bool) -> None:
-            """Remember the finding once its push was asked.
+        def settled(taken: bool) -> None:
+            """Remember the finding once a device took its push.
 
             Args:
-                asked: Whether the push was asked successfully.
+                taken: Whether a device took the push.
             """
-            if asked and memory is not None:
+            if taken and memory is not None:
                 memory.remember(HEALTH_FINDING, found, UNTIL_REARMED_S)
 
         self._relay(_SERVICE_DOWN, code, lambda: params, _SYSTEM_LINK, settled=settled)
@@ -471,8 +471,8 @@ class PushRelay:
             params_of: The code's parameters, read only when somebody receives it. A ``None`` one is a
                 title or a disk nothing named: each recipient gets the neutral label in its language.
             link: The page the tap opens.
-            settled: Told, once the sends are done, whether the push was asked successfully: a device took
-                it, or nothing refused it. Not called when nobody receives the type.
+            settled: Told, once the sends are done, whether a device took the push: with no
+                device, a dead token or no Firebase, nobody was told. Not called when nobody receives the type.
         """
         try:
             right = NOTIFICATION_RIGHTS[NotificationType(notification_type)]
@@ -488,7 +488,7 @@ class PushRelay:
 
             def send_all() -> None:
                 """Push each account in turn, each failure logged on its own."""
-                answered, delivered, refused = False, 0, 0
+                delivered = 0
                 for account_id, language in recipients:
                     try:
                         worded = {
@@ -496,10 +496,7 @@ class PushRelay:
                             for name, value in params.items()
                         }
                         message = PushMessage(code=code, params=worded, link=link, language=language.value)
-                        report = self._channel.notify_account(account_id, message)
-                        answered = True
-                        delivered += report.delivered
-                        refused += report.failed + report.deferred
+                        delivered += self._channel.notify_account(account_id, message).delivered
                     except Exception as exc:  # one account's push must not cost the next its own
                         log.warning(
                             "push_relay.send_failed",
@@ -509,7 +506,7 @@ class PushRelay:
                             exc_info=True,
                         )
                 if settled is not None:
-                    settled(delivered > 0 or (answered and not refused))
+                    settled(delivered > 0)
 
             self._defer(send_all)
         except Exception as exc:  # the relay is a side signal: the emitter's work goes on
