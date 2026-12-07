@@ -31,6 +31,7 @@ from personalscraper.conf.models.paths import PathConfig
 from personalscraper.conf.models.pipeline import PipelineConfig
 from personalscraper.conf.models.preferences import LibraryPrefs
 from personalscraper.conf.models.providers import ProvidersConfig
+from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.conf.models.scraper import (
     IngestConfig,
     ProcessCleanConfig,
@@ -79,6 +80,7 @@ class Config(_StrictModel):
             Disabled by default (enabled=False).
         web: TorrentMate web UI server configuration (tm-shell feature).
         pipeline: The pipeline's tunnels (K4b). Off by default (tunnels.enabled=False).
+        schedules: The scheduled jobs' cadences (K8). Off by default (enabled=False).
     """
 
     config_version: int = Field(default=1, description="Schéma version pour migration future.")
@@ -130,6 +132,7 @@ class Config(_StrictModel):
     watch: WatchConfig = Field(default_factory=WatchConfig)
     web: WebConfig = Field(default_factory=WebConfig)
     pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
+    schedules: SchedulesConfig = Field(default_factory=SchedulesConfig)
 
     metadata: MetadataConfig = Field(default_factory=MetadataConfig)
     torrent: TorrentConfig = Field(default_factory=TorrentConfig)

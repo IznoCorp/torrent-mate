@@ -1,0 +1,135 @@
+"""Tests for the catalogue of scheduled jobs (K8 P7, DESIGN § 1.4 and § 2.2).
+
+Where ``ecosystem.config.js`` still schedules a job, the catalogue's default is that cron: the
+move from PM2 to the application's scheduler changes no time.
+"""
+
+from datetime import datetime
+
+import pytest
+
+from personalscraper.app.schedulers.jobs import JOBS, Cadence, cadence
+from personalscraper.conf.environment import Environment
+from personalscraper.conf.models.schedules import JobId, SchedulesConfig
+from personalscraper.scheduler import next_fire
+from tests.indexer.test_ecosystem import _ECOSYSTEM_PATH, _job_schedule, _parse_ecosystem_apps
+
+#: The command a PM2 ``schedule`` app runs (its first words), as the job it is.
+_JOB_OF_COMMAND: dict[tuple[str, ...], JobId] = {
+    ("library-index", "--mode", "full"): JobId.INDEX_FULL,
+    ("library-index", "--mode", "enrich"): JobId.INDEX_ENRICH,
+    ("library-backfill-ids",): JobId.BACKFILL_IDS,
+    ("acquisition-suggestions-refresh",): JobId.SUGGESTIONS_REFRESH,
+    ("follow", "detect"): JobId.FOLLOW_DETECT,
+    ("search",): JobId.SEARCH,
+    ("grab",): JobId.GRAB,
+    ("health-check",): JobId.HEALTH_CHECK,
+    ("seed", "sweep"): JobId.SEED_SWEEP,
+    ("seed", "purge"): JobId.SEED_PURGE,
+}
+
+
+def _pm2_crons() -> dict[tuple[Environment, JobId], str]:
+    """Read the cron of every scheduled app of the ecosystem file.
+
+    Returns:
+        The cron of each (environment, job) PM2 schedules.
+    """
+    crons: dict[tuple[Environment, JobId], str] = {}
+    for app in _parse_ecosystem_apps(_ECOSYSTEM_PATH):
+        if not str(app.get("args", "")).startswith("schedule "):
+            continue
+        cron, argv = _job_schedule(app)
+        (job,) = [job for words, job in _JOB_OF_COMMAND.items() if tuple(argv[: len(words)]) == words]
+        crons[(Environment(str(app["PERSONALSCRAPER_ENV"])), job)] = cron
+    return crons
+
+
+def test_the_catalogue_holds_the_eleven_jobs() -> None:
+    """One entry per job id, under its own id."""
+    assert len(JOBS) == 11
+    assert set(JOBS) == set(JobId)
+    assert [job for job, spec in JOBS.items() if spec.id is not job] == []
+
+
+def test_each_default_is_the_cron_pm2_runs() -> None:
+    """Where PM2 schedules a job, on prod or on preprod, the default is its cron and it is on."""
+    crons = _pm2_crons()
+    assert {environment for environment, _ in crons} <= {Environment.PROD, Environment.STAGING}
+    defaults = {(environment, job): JOBS[job].default(environment) for environment, job in crons}
+    assert defaults == {key: Cadence(enabled=True, cron=cron) for key, cron in crons.items()}
+
+
+@pytest.mark.parametrize(
+    ("job", "prod", "preprod"),
+    [
+        (JobId.INDEX_ENRICH, "30 4 * * 0", "0 5 * * 0"),
+        (JobId.BACKFILL_IDS, "0 5 * * 0", "30 5 * * 0"),
+        (JobId.SUGGESTIONS_REFRESH, "30 5 * * 0", "0 6 * * 0"),
+        (JobId.CATALOGUE_REFRESH, "0 6 * * 0", "30 6 * * 0"),
+    ],
+)
+def test_the_four_jobs_new_to_preprod_run_half_an_hour_after_prod(job: JobId, prod: str, preprod: str) -> None:
+    """O-10 A: the preprod runs them all, half an hour off prod's times.
+
+    Args:
+        job: The job.
+        prod: Its prod cron.
+        preprod: Its preprod cron.
+    """
+    assert JOBS[job].default(Environment.PROD) == Cadence(enabled=True, cron=prod)
+    assert JOBS[job].default(Environment.STAGING) == Cadence(enabled=True, cron=preprod)
+
+
+def test_the_purge_is_on_in_preprod_alone() -> None:
+    """``seed purge`` is refused outside ``staging``: off elsewhere."""
+    enabled = {environment for environment in Environment if JOBS[JobId.SEED_PURGE].default(environment).enabled}
+    assert enabled == {Environment.STAGING}
+
+
+def test_dev_runs_none_by_itself() -> None:
+    """Every job is off on dev and still has a cadence, so switching it on is enough."""
+    for job, spec in JOBS.items():
+        default = spec.default(Environment.DEV)
+        assert default.enabled is False, job
+        assert next_fire(default.cron, datetime(2026, 1, 1))
+
+
+def test_every_default_cron_is_valid() -> None:
+    """Each default passes the scheduler's own arithmetic."""
+    for spec in JOBS.values():
+        for environment in Environment:
+            assert next_fire(spec.default(environment).cron, datetime(2026, 1, 1))
+
+
+def test_the_heavy_and_the_quiet_jobs() -> None:
+    """Heavy: the index writers (DESIGN § 2.2). Quiet: the hourly passes (O-5)."""
+    assert {job for job, spec in JOBS.items() if spec.heavy} == {
+        JobId.INDEX_FULL,
+        JobId.INDEX_ENRICH,
+        JobId.BACKFILL_IDS,
+    }
+    assert {job for job, spec in JOBS.items() if spec.quiet} == {JobId.SEED_SWEEP, JobId.HEALTH_CHECK}
+
+
+def test_a_job_the_file_does_not_name_follows_the_default() -> None:
+    """Absent means the environment's default."""
+    assert cadence(JobId.SEARCH, Environment.STAGING, SchedulesConfig()) == Cadence(enabled=True, cron="40 3,15 * * *")
+
+
+@pytest.mark.parametrize(
+    ("override", "expected"),
+    [
+        ({"enabled": False}, Cadence(enabled=False, cron="10 3,15 * * *")),
+        ({"cron": "5 * * * *"}, Cadence(enabled=True, cron="5 * * * *")),
+    ],
+)
+def test_a_key_the_file_sets_replaces_that_default_alone(override: dict[str, object], expected: Cadence) -> None:
+    """The other key keeps the environment's default.
+
+    Args:
+        override: What the file says of the job.
+        expected: The cadence that results.
+    """
+    schedules = SchedulesConfig.model_validate({"jobs": {"search": override}})
+    assert cadence(JobId.SEARCH, Environment.PROD, schedules) == expected
