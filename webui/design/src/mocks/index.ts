@@ -19,9 +19,9 @@
 // that answers something to everything hides a missing handler, and one that
 // throws hides the reason.
 //
-// ONE PASS-THROUGH, ON THE DESIGN HOST ALONE (Q1 = A): there, an operation the
-// real v1 serves goes to it (`passthrough.ts`). In every other build the
-// sentence above holds whole.
+// PASS-THROUGHS ON THE DESIGN HOST ALONE (Q1 = A): there, an operation the real
+// v1 serves goes to it (`passthrough.ts`), and a foreign origin's request goes to
+// that origin. In every other build the sentence above holds whole.
 import { resolve, settled, type MockRoute } from "./router";
 import { outcomeFor, resetScenario, scenario, setDefaultLatency, setOperationOutcome } from "./scenario";
 import { mockSeeds, type MockSeeds } from "./mock-seeds";
@@ -141,6 +141,9 @@ async function answer(input: RequestInfo | URL, options?: RequestInit): Promise<
   }
   const address = new URL(request.href, globalThis.location.origin);
   if (address.origin !== globalThis.location.origin) {
+    // THE DESIGN HOST'S OWN FOREIGN CALLS ARE FIREBASE'S, made by the real push channel it runs
+    // (`pushChannel`); what else may leave the page is the Content-Security-Policy's to refuse.
+    if (__DESIGN_HOST__) return network(input, options);
     // Matching a foreign address on its PATH alone would have this layer answer
     // for a server it knows nothing about, and would hide a call that was never
     // meant to come here at all.
