@@ -152,6 +152,8 @@ def test_a_standing_success_is_relied_on(
     [
         pytest.param([], id="no-earlier-run"),
         pytest.param([_run(1, 10), _run(2, 11, None)], id="one-pending"),
+        # Older than the green run, so the contradiction rule alone would not refuse it.
+        pytest.param([_run(2, 9, None), _run(1, 10)], id="an-older-one-still-pending"),
         pytest.param([_run(1, 10), _run(2, 11, "failure")], id="green-then-red"),
         pytest.param([_run(1, 10), _run(2, 11, "cancelled")], id="green-then-cancelled"),
         pytest.param([_run(1, 10), _run(2, 11, "skipped")], id="green-then-skipped"),
@@ -183,12 +185,28 @@ def _unreadable(path: str) -> Any:
     raise OSError("HTTP 502")
 
 
+def _without_current(path: str) -> Any:
+    """A stale API: its list holds a green run but not the run that is reading it.
+
+    Args:
+        path: The path asked for.
+
+    Returns:
+        The answer.
+    """
+    answer = _api([_run(1, 10)])(path)
+    if "workflow_runs" not in answer:
+        return answer
+    runs = [run for run in answer["workflow_runs"] if run["id"] != CURRENT]
+    return {"total_count": len(runs), "workflow_runs": runs}
+
+
 @pytest.mark.parametrize(
     "get",
     [
         pytest.param(_unreadable, id="unreadable"),
         pytest.param(lambda path: {"message": "Not Found"}, id="not-a-run-list"),
-        pytest.param(lambda path: {"total_count": 0, "workflow_runs": []}, id="current-run-not-listed"),
+        pytest.param(_without_current, id="current-run-not-listed"),
         pytest.param(
             lambda path: {**_api([_run(1, 10)])(path), "total_count": 101},
             id="list-truncated",
