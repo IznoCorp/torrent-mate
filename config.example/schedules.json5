@@ -1,0 +1,24 @@
+{
+  // The scheduled jobs the application fires itself (K8).
+  // Off by default: nothing is fired, and the PM2 `schedule` apps of ecosystem.config.js stay the
+  // only scheduler. Never switch it on where those apps still run: each job would run twice.
+  schedules: {
+    enabled: false,
+    // One entry per job that differs from the environment's default
+    // (personalscraper/app/schedulers/jobs.py); either key alone is enough.
+    // Crons are 5 fields, in the machine's local time. The values below are prod's defaults.
+    jobs: {
+      // "index-full": { enabled: true, cron: "0 1 * * 1" }, // full walk of the library
+      // "index-enrich": { enabled: true, cron: "30 4 * * 0" },
+      // "backfill-ids": { enabled: true, cron: "0 5 * * 0" },
+      // "suggestions-refresh": { enabled: true, cron: "30 5 * * 0" },
+      // "library-catalogue-refresh": { enabled: true, cron: "0 6 * * *" },
+      // "follow-detect": { enabled: true, cron: "0 3 * * *" },
+      // "search": { enabled: true, cron: "10 3,15 * * *" },
+      // "grab": { enabled: true, cron: "20 3,15 * * *" },
+      // "health-check": { enabled: true, cron: "15 * * * *" },
+      // "seed-sweep": { enabled: true, cron: "45 * * * *" },
+      // "seed-purge": { enabled: false, cron: "0 2 * * *" }, // refused outside the preprod
+    },
+  },
+}
