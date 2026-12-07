@@ -104,9 +104,9 @@ function maintenancePanel(
             ],
           }
         : null,
+      refused === undefined ? null : { type: "note", text: [refused] },
       // RUNNING A COMMAND IS A WRITE (`pipeline.control`): the panel still says
       // what the command is and costs, and offers no run to an account that may not.
-      refused === undefined ? null : { type: "note", text: [refused] },
       !heldRights().holds("pipeline.control") ? null : {
         type: "actions",
         actions: [
