@@ -663,7 +663,7 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-unseeded": "invented, K5: the FCM registration token `lib/push-registration.ts` obtains through the application's own worker once the permission is granted (fcm-api.md, fcm-push DESIGN § 3.6). Posted from Profil's « Activer sur cet appareil », and again at each start while the device is subscribed (Firebase's monthly refresh). One account, several devices: the same token posted twice is one device. Asks no right: the account's own settings, a session act like signing out (the operator, 2026-10-03). The read-only instance still refuses it, by its own server (`require_not_staging`), not by a right.",
+        "x-unseeded": "invented, K5: the FCM registration token `lib/push-registration.ts` obtains through the application's own worker once the permission is granted (fcm-api.md, fcm-push DESIGN § 3.6). Posted from Profil's « Activer sur cet appareil », and again at each start while the device is subscribed (Firebase's monthly refresh). One account, several devices: the same token posted twice is one device. A token the push service declared dead (`token_dead`) is refused 409 `device.token_dead`: the device obtains a new one and posts that. Asks no right: the account's own settings, a session act like signing out (the operator, 2026-10-03). The read-only instance still refuses it, by its own server (`require_not_staging`), not by a right.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -12740,6 +12740,7 @@
           "session.unknown",
           "session.current",
           "device.unknown",
+          "device.token_dead",
           "password.current_wrong",
           "password.required",
           "password.too_short",

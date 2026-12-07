@@ -53,6 +53,7 @@ import { installMockNetwork } from "../mocks";
 import { scenario } from "../mocks/scenario";
 import { bootClock } from "../lib/clock";
 import { installSignedInAvatar } from "../features/account/avatar";
+import { installPushRefresh } from "../features/account/push-device";
 import { router } from "./router-tree";
 import {
   history,
@@ -242,6 +243,7 @@ installQueueActions(queryClient);
 installSuggestionsLookup(queryClient);
 installFollowActions(queryClient);
 installSignedInAvatar(queryClient);
+installPushRefresh(queryClient);
 /* THE GESTURES COME BEFORE THE TAP REGISTRY, and the order is load-bearing
    rather than tidy. The swipe's guard swallows the click that ends a drag, and
    it says so with `stopImmediatePropagation` — which stops the listeners

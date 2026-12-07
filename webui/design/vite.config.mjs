@@ -1,11 +1,11 @@
 // The shell builds `index.html` and `src/`: the document is Vite's own, and
 // nothing is injected into it any more.
-import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import { isLeftOut, keptBlocks, leftOutModules } from "./app-bundle.mjs";
 import { buildIdentity } from "./build-identity.mjs";
-import { pushCatalogues, substituteWorker } from "./worker-source.mjs";
+import { pushCatalogues, shellBundles, substituteWorker } from "./worker-source.mjs";
 // Tailwind v4 as a Vite plugin. WHAT CONFINES ITS SCAN IS `source(none)` on
 // the import in `src/styles/theme.css`, and NOT the `@source` rules beside it:
 // v4 scans the project root automatically, and an `@source` rule ADDS to that
@@ -87,16 +87,14 @@ function buildWorker() {
     // on disk before it can name them — `writeBundle` is the hook that runs once
     // they are, where `closeBundle` read the PREVIOUS build's `dist/vite` when
     // one was left, and failed when none was (B-318).
-    writeBundle() {
+    writeBundle(_options, bundle) {
       const output = resolve(ROOT, "dist");
       // THE BUNDLE NAMES ARE READ, NEVER WRITTEN BY HAND. They carry content
       // hashes, so a list kept in the worker source would be wrong the moment
       // anything changed — and wrong in the silent direction, precaching a file
       // that no longer exists while the one that does goes uncached.
-      const bundles = readdirSync(resolve(output, "vite"))
-        .filter((name) => name.endsWith(".js") || name.endsWith(".css"))
-        .sort()
-        .map((name) => `/vite/${name}`);
+      // Read off what THIS write emitted (`worker-source.mjs`, `shellBundles`).
+      const bundles = shellBundles(bundle);
       if (bundles.length === 0) {
         // Loud, and it has to be: an empty shell would precache the document
         // alone, install cleanly, and serve a blank page offline.
