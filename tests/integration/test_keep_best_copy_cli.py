@@ -26,6 +26,7 @@ from personalscraper.acquire.store import build_acquire_store
 from personalscraper.conf.models._ranking import RankingConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.i18n import Language, t, use_language
+from personalscraper.indexer.repair import repair_content_drift
 from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, run_cli
 
 _RANKING = Path(__file__).resolve().parents[2] / "config.example" / "ranking.json5"
@@ -123,14 +124,15 @@ class Shelf:
         path = self.roots[disk] / rel_dir / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"x" * size)
+        modified = path.stat().st_mtime_ns
         self.conn.execute("INSERT OR IGNORE INTO path(disk_id, rel_path) VALUES (?, ?)", (disk, rel_dir))
         (path_id,) = self.conn.execute(
             "SELECT id FROM path WHERE disk_id = ? AND rel_path = ?", (disk, rel_dir)
         ).fetchone()
         file_id = self.conn.execute(
             "INSERT INTO media_file(release_id, path_id, filename, size_bytes, mtime_ns, oshash, scan_generation,"
-            " last_verified_at) VALUES (?, ?, ?, ?, 1, '0', 1, 1)",
-            (release, path_id, name, size),
+            " last_verified_at, enriched_at) VALUES (?, ?, ?, ?, ?, '0', 1, 1, ?)",
+            (release, path_id, name, size, modified, modified // 1_000_000_000),
         ).lastrowid
         self.conn.execute(
             "INSERT INTO media_stream(file_id, idx, kind, codec, width, height, duration_ms)"
@@ -389,6 +391,25 @@ def _language_written_as_not_known(shelf: Shelf) -> None:
     shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, audio=(("A_AC3", "unk"),))
 
 
+def _replaced_since_enrichment(shelf: Shelf) -> None:
+    """The better copy was replaced and re-read by the drift repair; its streams describe the old file."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv")
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    best.write_bytes(b"y" * 15)
+    (file_id,) = shelf.conn.execute("SELECT min(id) FROM media_file").fetchone()
+    repair_content_drift(shelf.conn, file_id)
+
+
+def _replaced_since_the_last_scan(shelf: Shelf) -> None:
+    """The better copy was replaced by a file of the same size the index has not seen yet."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv")
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    later = best.stat().st_mtime + 60
+    os.utime(best, (later, later))
+
+
 @pytest.mark.parametrize(
     ("seed", "reason"),
     [
@@ -410,6 +431,8 @@ def _language_written_as_not_known(shelf: Shelf) -> None:
         (_wrapper_naming_no_codec, "facts_missing"),
         (_private_language_code, "facts_missing"),
         (_language_written_as_not_known, "facts_missing"),
+        (_replaced_since_enrichment, "facts_missing"),
+        (_replaced_since_the_last_scan, "facts_missing"),
     ],
 )
 def test_a_group_the_facts_do_not_settle_is_kept_whole(
@@ -426,3 +449,59 @@ def test_a_group_the_facts_do_not_settle_is_kept_whole(
     assert done["deleted"] == 0
     assert sorted(path for root in shelf.roots.values() for path in root.rglob("*")) == before
     assert shelf.journal() == []
+
+
+def test_a_file_the_deletion_would_lose_keeps_the_group_whole(shelf: Shelf) -> None:
+    """A lesser copy goes with its metadata and extras alone; any other file keeps the group, and is named."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv")
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    for disposable in ("Film.nfo", "poster.jpg", ".DS_Store", "Film-trailer.mp4"):
+        lesser.with_name(disposable).write_bytes(b"x")
+    audio = lesser.with_name("Film.eng.mka")
+    audio.write_bytes(b"x")
+
+    kept = shelf.payload("--apply")
+
+    [group] = kept["groups"]
+    assert (group["reason"], group["detail"]) == ("other_files", f"Disk2:{_FOLDER}/Film.eng.mka")
+    assert kept["deleted"] == 0 and lesser.exists() and shelf.journal() == []
+
+    audio.unlink()
+
+    assert shelf.payload("--apply")["deleted"] == 1
+    assert not lesser.parent.exists()
+
+
+def test_a_half_failed_deletion_points_nothing_at_the_emptied_folder(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A folder that cannot be removed has lost its video: the index and the dispatch follow the copy kept."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv")
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    lesser.with_name("ghost.jpg").write_bytes(b"x")
+    shelf.conn.execute(
+        "INSERT INTO item_attribute(item_id, key, value) VALUES (1, 'dispatch_path', ?), (1, 'dispatch_disk', 'Disk2')",
+        (str(lesser.parent),),
+    )
+    unlink = os.unlink
+
+    def unreachable_entry(path: Any, *args: Any, **kwargs: Any) -> None:
+        # An entry NTFS-macFUSE lists but cannot unlink: the folder's final rmdir then fails.
+        if os.fspath(path).endswith("ghost.jpg"):
+            raise FileNotFoundError(path)
+        unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", unreachable_entry)
+
+    done = shelf.payload("--apply")
+
+    assert [copy["verdict"] for copy in done["groups"][0]["copies"]] == ["keep", "failed"]
+    assert lesser.parent.exists() and not lesser.exists()
+    attributes = dict(shelf.conn.execute("SELECT key, value FROM item_attribute").fetchall())
+    assert attributes == {"dispatch_path": str(best.parent), "dispatch_disk": "Disk1"}
+    live = shelf.conn.execute(
+        "SELECT p.disk_id FROM media_file f JOIN path p ON p.id = f.path_id WHERE f.deleted_at IS NULL"
+    ).fetchall()
+    assert live == [(1,)]

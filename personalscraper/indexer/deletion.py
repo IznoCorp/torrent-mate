@@ -343,7 +343,7 @@ def remove_items(db_path: Path, item_ids: Sequence[ItemId], *, actor: str, reaso
 def forget_copy_files(
     db_path: Path, item_id: ItemId, file_ids: Sequence[int], *, kept_disk: str, kept_folder: Path
 ) -> int:
-    """Tombstone the files of a medium's deleted copies and point its dispatch folder at the copy kept.
+    """Tombstone the files a medium's lesser copies lost and point its dispatch folder at the copy kept.
 
     The medium's row stays. Its ``dispatch_disk`` / ``dispatch_path`` attributes, when it
     has them, are repointed in the same transaction: left on a deleted folder, the next
@@ -352,7 +352,7 @@ def forget_copy_files(
     Args:
         db_path: Path of ``library.db``.
         item_id: The medium's row.
-        file_ids: The ``media_file`` rows of the deleted folders.
+        file_ids: The ``media_file`` rows of the files that left the disk, possibly none.
         kept_disk: ``disk.label`` of the copy kept.
         kept_folder: The media folder kept.
 
@@ -380,6 +380,7 @@ def forget_copy_files(
         except Exception:
             conn.execute("ROLLBACK")
             raise
+    forgotten = max(forgotten, 0)  # ``executemany`` over no row reports -1
     log.info("app.library.delete_copy_files_forgotten", item_id=item_id, files=forgotten)
     return forgotten
 

@@ -30,9 +30,11 @@ from personalscraper.app.library.copies import (
     GroupReport,
     KeptWhole,
     indexed_videos,
+    names_on_disk,
     read_folder,
     settle,
     translate,
+    unaccounted,
 )
 from personalscraper.app.library.deletion import (
     TOMBSTONE_REASON,
@@ -90,14 +92,37 @@ class _CopyPlan(_DeletionPlan):
     """The deletion of a medium's lesser copies: its targets are their folders, and its row stays.
 
     Attributes:
-        files: Each target folder's index files.
+        files: Each target folder's index files, ``{file id: path below the folder}``.
         kept_disk: ``disk.label`` of the copy kept.
         kept_folder: The media folder kept.
     """
 
-    files: Mapping[Path, tuple[int, ...]]
+    files: Mapping[Path, Mapping[int, str]]
     kept_disk: str
     kept_folder: Path
+
+
+def _files_gone(plan: _CopyPlan, deleted: Sequence[Path]) -> list[int]:
+    """The index files of the lesser copies that are no longer on disk.
+
+    Args:
+        plan: The copies' deletion plan.
+        deleted: The folders that went whole.
+
+    Returns:
+        Their ``media_file`` ids: every one of a deleted folder, and of a folder that stands
+        (a deletion that failed half way) those it no longer holds.
+    """
+    gone: list[int] = []
+    for root, directory in plan.targets:
+        files = plan.files[directory]
+        if directory in deleted:
+            gone.extend(files)
+            continue
+        present = names_on_disk(root, directory)
+        if present is not None:
+            gone.extend(file_id for file_id, name in files.items() if name not in present)
+    return gone
 
 
 @dataclass(frozen=True)
@@ -553,6 +578,9 @@ class LibraryDeletion:
         best, reason, detail = settle(reports, group.kind)
         if best is None:
             return replace(report, reason=reason, detail=detail), None
+        lost = unaccounted(reports, contents, best)
+        if lost is not None:
+            return replace(report, reason=KeptWhole.OTHER_FILES, detail=lost), None
 
         kept = copies[best]
         assert kept.mount_path is not None  # its folder resolved above
@@ -563,7 +591,7 @@ class LibraryDeletion:
             targets=tuple(targets[index] for index in lesser),
             unresolved=0,
             unreachable=0,
-            files={targets[index][1]: tuple(one.file_id for one in copies[index].files) for index in lesser},
+            files={targets[index][1]: {one.file_id: one.name for one in copies[index].files} for index in lesser},
             kept_disk=kept.disk_label,
             kept_folder=Path(kept.mount_path) / kept.spellings[0],
         )
@@ -615,8 +643,9 @@ class LibraryDeletion:
     def _delete_one(self, actor: Actor, plan: _DeletionPlan, permit: _Decided) -> _Deleted:
         """Delete one validated medium's folders, its emptied parents and, when nothing was kept, its rows.
 
-        A :class:`_CopyPlan` deletes the lesser copies' folders alone: their files are
-        tombstoned (``rows_removed`` counts them) and the medium's row stays.
+        A :class:`_CopyPlan` deletes the lesser copies' folders alone. Whatever their outcomes,
+        the files that left the disk are tombstoned (``rows_removed`` counts them), the medium's
+        dispatch folder points at the copy kept and its row stays.
 
         An index write failure (``sqlite3.Error`` from :func:`~personalscraper.indexer.deletion.remove_items` or
         :func:`~personalscraper.indexer.deletion.forget_copy_files`) is logged and never raised:
@@ -669,14 +698,13 @@ class LibraryDeletion:
                 folders.append(directory)
         unreachable = plan.unreachable
         rows = 0
-        whole = not isinstance(plan, _CopyPlan) and vetoed + failed + unreachable == 0
-        if whole or (isinstance(plan, _CopyPlan) and folders):
+        if isinstance(plan, _CopyPlan) or vetoed + failed + unreachable == 0:
             try:
                 if isinstance(plan, _CopyPlan):
                     rows = forget_copy_files(
                         self._index_db,
                         plan.item_id,
-                        [file_id for folder in folders for file_id in plan.files[folder]],
+                        _files_gone(plan, folders),
                         kept_disk=plan.kept_disk,
                         kept_folder=plan.kept_folder,
                     )

@@ -101,7 +101,8 @@ class DuplicateGroup:
 
 # Every live file of one item, with its disk and, for an episode's file, its numbers.
 _ITEM_FILES_SQL = """
-SELECT f.id, f.filename, f.size_bytes, p.rel_path, d.id, d.label, d.mount_path, d.is_mounted, s.number, e.number
+SELECT f.id, f.filename, f.size_bytes, p.rel_path, d.id, d.label, d.mount_path, d.is_mounted, s.number, e.number,
+       f.mtime_ns, f.enriched_at IS NULL OR f.enriched_at < (f.mtime_ns / 1000000000)
 FROM media_file f
 JOIN media_release r ON r.id = f.release_id
 LEFT JOIN episode e ON e.id = r.episode_id
@@ -149,6 +150,9 @@ class IndexFile:
         season: Its season number, ``None`` when it is no episode's file.
         episode: Its first episode number, ``None`` likewise.
         streams: Its streams, in order.
+        mtime_ns: Its indexed modification time.
+        stale: Whether its streams predate that time, or were never read (the enrich pass's
+            own pending condition): they may describe a file since replaced.
     """
 
     file_id: int
@@ -157,6 +161,8 @@ class IndexFile:
     season: int | None
     episode: int | None
     streams: tuple[IndexStream, ...]
+    mtime_ns: int
+    stale: bool
 
 
 @dataclass(frozen=True)
@@ -195,9 +201,8 @@ def item_copies(conn: sqlite3.Connection, item_id: int) -> list[IndexCopy]:
     disks: dict[tuple[int, str], tuple[str, str | None, bool]] = {}
     spellings: dict[tuple[int, str], dict[str, None]] = {}
     files: dict[tuple[int, str], list[IndexFile]] = {}
-    for file_id, filename, size, rel_path, disk_id, label, mount, mounted, season, episode in conn.execute(
-        _ITEM_FILES_SQL, (item_id, item_id)
-    ).fetchall():
+    for row in conn.execute(_ITEM_FILES_SQL, (item_id, item_id)).fetchall():
+        file_id, filename, size, rel_path, disk_id, label, mount, mounted, season, episode, mtime_ns, stale = row
         parts = rel_path.strip("/").split("/")
         spelling = "/".join(parts[:_MEDIA_FOLDER_DEPTH])
         key = (disk_id, unicodedata.normalize("NFC", spelling))
@@ -212,7 +217,9 @@ def item_copies(conn: sqlite3.Connection, item_id: int) -> list[IndexCopy]:
             )
         )
         name = unicodedata.normalize("NFC", "/".join([*parts[_MEDIA_FOLDER_DEPTH:], filename]))
-        files.setdefault(key, []).append(IndexFile(file_id, name, size, season, episode, streams))
+        files.setdefault(key, []).append(
+            IndexFile(file_id, name, size, season, episode, streams, mtime_ns, bool(stale))
+        )
     return [
         IndexCopy(key[0], *disks[key][:2], disks[key][2], key[1], tuple(spellings[key]), tuple(files[key]))
         for key in sorted(files)

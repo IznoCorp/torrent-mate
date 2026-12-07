@@ -254,6 +254,7 @@
       "folder_unresolved": "a folder is not a plain directory of a mounted disk",
       "folder_shared": "another medium holds files in one of the folders",
       "files_differ": "the videos on disk are not those the index holds",
+      "other_files": "a copy to delete holds a file that would be lost with it",
       "episodes_differ": "the copies hold different episodes",
       "durations_differ": "the copies' durations differ by more than 5 %",
       "several_videos": "a copy holds several videos of the same film or episode",

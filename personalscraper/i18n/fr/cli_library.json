@@ -254,6 +254,7 @@
       "folder_unresolved": "un dossier n'est pas un simple répertoire d'un disque monté",
       "folder_shared": "un autre média tient des fichiers dans l'un des dossiers",
       "files_differ": "les vidéos sur le disque ne sont pas celles de l'index",
+      "other_files": "une copie à supprimer contient un fichier qui serait perdu avec elle",
       "episodes_differ": "les copies ne contiennent pas les mêmes épisodes",
       "durations_differ": "les durées des copies s'écartent de plus de 5 %",
       "several_videos": "une copie contient plusieurs vidéos du même film ou épisode",

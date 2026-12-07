@@ -17,7 +17,7 @@ import os
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from itertools import product
 from pathlib import Path, PurePosixPath
@@ -63,6 +63,8 @@ class KeptWhole(StrEnum):
     """Another index row holds files in one of the folders."""
     FILES_DIFFER = "files_differ"
     """The videos on disk are not those the index holds (or one is reached through a symlink)."""
+    OTHER_FILES = "other_files"
+    """A lesser copy holds a file that is neither its video nor disposable beside it."""
     EPISODES_DIFFER = "episodes_differ"
     """A show's copies hold different episodes."""
     DURATIONS_DIFFER = "durations_differ"
@@ -202,10 +204,14 @@ class FolderContent:
     Attributes:
         videos: Each video's path below the folder (NFC) and its size.
         subtitles: Each subtitle file's path below the folder (NFC).
+        modified: Each video's modification time on disk, in whole seconds.
+        others: Every other file a deletion would lose (NFC), sorted.
     """
 
     videos: Mapping[str, int]
     subtitles: tuple[str, ...]
+    modified: Mapping[str, int]
+    others: tuple[str, ...]
 
 
 #: How far apart, in percent of the shorter, two copies of one video may run and still be compared.
@@ -213,6 +219,12 @@ _DURATION_TOLERANCE_PERCENT: Final[int] = 5
 
 #: Subtitle files that may sit beside a video.
 _SUBTITLE_EXTENSIONS: Final[frozenset[str]] = frozenset({"srt", "sub", "idx", "ass", "ssa", "vtt", "sup", "smi"})
+
+#: What may go with a deleted copy beside its videos: its metadata, artwork and subtitles. An
+#: allow-list: an unknown file (external audio, disc image, archive) keeps the group whole.
+_DISPOSABLE_EXTENSIONS: Final[frozenset[str]] = _SUBTITLE_EXTENSIONS | frozenset(
+    {"nfo", "txt", "jpg", "jpeg", "png", "gif", "webp", "bmp", "tbn"}
+)
 
 #: A video codec id (casefolded) and the release spellings it answers to, the shown one first.
 _HEVC: Final[tuple[str, ...]] = ("HEVC", "x265", "H265", "H.265")
@@ -271,6 +283,29 @@ _SUBTITLE_FLAGS: Final[frozenset[str]] = frozenset({"forced", "sdh", "cc", "hi",
 _NOT_A_WORD: Final[re.Pattern[str]] = re.compile(r"[^a-z0-9]+")
 
 
+def _is_extra(path: PurePosixPath) -> bool:
+    """Whether a path below a media folder is a trailer or a sample."""
+    if any(part.casefold() == TV_TRAILER_SUBFOLDER.casefold() for part in path.parts[:-1]):
+        return True
+    return is_trailer_filename(path.name) or is_sample_path(Path(path))
+
+
+def _is_disposable(name: str) -> bool:
+    """Whether a file below a media folder, not one of its videos, may go with the copy.
+
+    Args:
+        name: The path below the media folder.
+
+    Returns:
+        Whether it is metadata, artwork, a subtitle, a trailer, a sample or macOS's own file.
+    """
+    path = PurePosixPath(name)
+    extension = path.suffix.lstrip(".").casefold()
+    if path.name == ".DS_Store" or path.name.startswith("._") or extension in _DISPOSABLE_EXTENSIONS:
+        return True
+    return extension in VIDEO_EXTENSIONS and _is_extra(path)
+
+
 def _is_video(name: str) -> bool:
     """Whether a path below a media folder is the medium's video: no trailer, sample or hidden file.
 
@@ -281,11 +316,7 @@ def _is_video(name: str) -> bool:
         Whether a copy must account for it.
     """
     path = PurePosixPath(name)
-    if any(part.startswith(".") for part in path.parts):
-        return False
-    if any(part.casefold() == TV_TRAILER_SUBFOLDER.casefold() for part in path.parts[:-1]):
-        return False
-    if is_trailer_filename(path.name) or is_sample_path(Path(name)):
+    if any(part.startswith(".") for part in path.parts) or _is_extra(path):
         return False
     return path.suffix.lstrip(".").casefold() in VIDEO_EXTENSIONS
 
@@ -303,7 +334,7 @@ def indexed_videos(copy: IndexCopy) -> dict[str, int]:
 
 
 def read_folder(directory: Path) -> FolderContent | None:
-    """Read the videos and subtitles a media folder holds on disk.
+    """Read what a media folder holds on disk: its videos, its subtitles and what else would be lost.
 
     Args:
         directory: The media folder.
@@ -318,6 +349,8 @@ def read_folder(directory: Path) -> FolderContent | None:
 
     videos: dict[str, int] = {}
     subtitles: list[str] = []
+    modified: dict[str, int] = {}
+    others: list[str] = []
     try:
         for current, folders, names in os.walk(directory, onerror=failed):
             base = Path(current)
@@ -329,12 +362,69 @@ def read_folder(directory: Path) -> FolderContent | None:
                 if _is_video(relative):
                     if path.is_symlink():
                         return None
-                    videos[relative] = path.stat().st_size
+                    found = path.stat()
+                    videos[relative] = found.st_size
+                    modified[relative] = found.st_mtime_ns // 1_000_000_000
                 elif not name.startswith(".") and path.suffix.lstrip(".").casefold() in _SUBTITLE_EXTENSIONS:
                     subtitles.append(relative)
+                elif not _is_disposable(relative):
+                    others.append(relative)
     except OSError:
         return None
-    return FolderContent(videos=videos, subtitles=tuple(sorted(subtitles)))
+    return FolderContent(
+        videos=videos, subtitles=tuple(sorted(subtitles)), modified=modified, others=tuple(sorted(others))
+    )
+
+
+def names_on_disk(root: Path, directory: Path) -> frozenset[str] | None:
+    """The files still in a media folder, after a deletion that did not remove it.
+
+    Args:
+        root: The disk's root.
+        directory: The media folder.
+
+    Returns:
+        Their paths below the folder (NFC), none of them a listed entry that cannot be
+        reached; ``None`` when the disk or the folder cannot be read.
+    """
+
+    def failed(error: OSError) -> None:
+        raise error
+
+    try:
+        if not root.is_dir():
+            return None
+        if not os.path.lexists(directory):
+            return frozenset()
+        return frozenset(
+            unicodedata.normalize("NFC", (Path(current) / name).relative_to(directory).as_posix())
+            for current, _folders, names in os.walk(directory, onerror=failed)
+            for name in names
+            if os.path.lexists(Path(current) / name)
+        )
+    except OSError:
+        return None
+
+
+def unaccounted(reports: Sequence[CopyReport], contents: Sequence[FolderContent | None], best: int) -> str | None:
+    """The first file a lesser copy holds that its deletion would lose, ``None`` when none does.
+
+    Args:
+        reports: The copies.
+        contents: Their folders on disk, in the same order.
+        best: The index of the copy kept, which may hold anything.
+
+    Returns:
+        ``"<folder>/<file>"``, or ``None``.
+    """
+    return next(
+        (
+            f"{report.folder}/{content.others[0]}"
+            for index, (report, content) in enumerate(zip(reports, contents, strict=True))
+            if index != best and content is not None and content.others
+        ),
+        None,
+    )
 
 
 def _resolution(width: int, height: int) -> str:
@@ -521,6 +611,7 @@ def _translate(file: IndexFile, sidecars: Sequence[_Subtitle], ranking: RankingC
     duration = next((one.duration_ms for one in file.streams if one.kind == "video"), None) or None
     missing = missing_video + missing_audio + ([] if duration else ["duration"])
     missing += ["episode"] if kind == "show" and episode is None else []
+    missing += ["streams read since the file changed"] if file.stale else []
     extension = PurePosixPath(file.name).suffix.lstrip(".").casefold()
     score = None
     if not missing and resolution is not None and language_token is not None:
@@ -569,7 +660,16 @@ def translate(
     """
     videos = indexed_videos(copy)
     sidecars = _sidecars(content, kind) if content is not None else {}
-    return tuple(_translate(one, sidecars.get(one.name, []), ranking, kind) for one in copy.files if one.name in videos)
+    modified = content.modified if content is not None else {}
+    files = (
+        # A file whose time on disk is not the indexed one was replaced since the last scan.
+        replace(one, stale=True)
+        if modified.get(one.name, one.mtime_ns // 1_000_000_000) != one.mtime_ns // 1_000_000_000
+        else one
+        for one in copy.files
+        if one.name in videos
+    )
+    return tuple(_translate(one, sidecars.get(one.name, []), ranking, kind) for one in files)
 
 
 def _unalike_content(copy: CopyReport, kind: str) -> tuple[KeptWhole, str] | None:
