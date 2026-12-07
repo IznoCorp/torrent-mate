@@ -355,9 +355,13 @@ def test_seed_purge_gives_its_counts(test_config: Config, tmp_path: Path, monkey
     assert row.counts == [{"purged": 1, "kept": 1}]
 
 
-def test_seed_purge_outside_the_preprod_gives_2(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Refused before any client: no boundary opened, nothing purged."""
+def test_seed_purge_outside_the_preprod_gives_2(
+    test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refused before any client, its journal present: no boundary opened, nothing purged."""
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
+    journal = tmp_path / "library.db"
+    journal.touch()
     asked: list[bool] = []
     purge, refusals = MagicMock(), []
 
@@ -368,6 +372,7 @@ def test_seed_purge_outside_the_preprod_gives_2(test_config: Config, monkeypatch
         row=None,
         step_boundary=_boundary(SimpleNamespace(), asked),
         purge=purge,
+        resolve_store=lambda *_a: journal,
         on_refusal=refusals.append,
     )
 
