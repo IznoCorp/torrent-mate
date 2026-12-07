@@ -100,7 +100,8 @@
     "current": "The current session is ended by signing out, not from this list."
   },
   "device": {
-    "unknown": "No device of this account holds that token."
+    "unknown": "No device of this account holds that token.",
+    "token_dead": "The push service declared this token dead."
   },
   "plex_correction": {
     "no_match": "Plex shows no item to correct.",

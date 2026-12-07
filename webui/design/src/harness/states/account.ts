@@ -275,6 +275,11 @@ export function accountStates(): NamedState[] {
       () => profileOn({ environment: { ...ANDROID, permission: "default" }, answer: "granted" }),
     ],
     [
+      "profile-notifications-unregistered",
+      "Profil — « Notifications » : permission donnée, appareil non enregistré, « Activer sur cet appareil »",
+      () => profileOn({ environment: ANDROID, answer: "granted", registered: false }),
+    ],
+    [
       "profile-notifications-denied",
       "Profil — « Notifications » : la permission refusée par le navigateur",
       () => profileOn({ environment: { ...ANDROID, permission: "denied" }, answer: "denied" }),

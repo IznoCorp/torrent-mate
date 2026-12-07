@@ -9,12 +9,13 @@ the device's line, for every account that receives pushes, its types filtered by
 R521-a — the device's line, one per support of this device:
 1. `profile-notifications` — push granted here: the section's FIRST row is the device's line,
    `data-support` « granted », its words those of `fr.json`;
-2. `profile-notifications-unasked`, `-denied`, `-needs-install`, `-unsupported` — each its own
-   `data-support` and its own words, and the switches still drawn: a choice is the account's and
-   holds on its other devices;
-3. the action « activer » is offered where, and only where, this device can still be asked
-   (`unasked`); pressed, the permission granted, the token is registered (`registerPushDevice`)
-   and the line says « granted ».
+2. `profile-notifications-unasked`, `-unregistered`, `-denied`, `-needs-install`, `-unsupported` —
+   each its own `data-support` and its own words, and the switches still drawn: a choice is the
+   account's and holds on its other devices. `unregistered` is a permission given with no
+   registration behind it: it never reads « granted »;
+3. the action « activer » is offered where, and only where, this device can still be registered
+   (`unasked`, or `unregistered`); pressed on `unasked`, the permission granted, the token is
+   registered (`registerPushDevice`) and the line says « granted ».
 
 R521-b — the switches, the account's:
 4. one switch per type the read answers, each named by its `data-notification-type` from the
@@ -33,7 +34,7 @@ R521-c — the writes carry no right: an account's own notifications are its own
 compte, ça n'a pas de sens de mettre ça sous un droit »):
 8. every account offered a type has pressable switches, the read-only instance's ceiling
    included (`profile-notifications-ceiling`), and « activer » is offered wherever the device
-   can still be asked — in `profile-notifications-unasked`, and under the ceiling too;
+   can still be registered — in `profile-notifications-unasked`, and under the ceiling too;
 9. under the ceiling a press is refused by the server, SAID refused in a message naming the
    type, and the switch returns to what the server holds — never a silent snap back; the
    ceiling's notice, said once on the page, stays.
@@ -113,9 +114,13 @@ ACCOUNT = """async () => {
   return {admin: account.role.kind === 'admin', rights: account.role.rights};
 }"""
 
+# THE SUPPORTS ON WHICH THE DEVICE CAN STILL BE REGISTERED: the line offers « activer » on them alone.
+OFFERED = ("unasked", "unregistered")
+
 SUPPORTS = (
     ("profile-notifications", "granted"),
     ("profile-notifications-unasked", "unasked"),
+    ("profile-notifications-unregistered", "unregistered"),
     ("profile-notifications-denied", "denied"),
     ("profile-notifications-needs-install", "needs-install"),
     ("profile-notifications-unsupported", "unsupported"),
@@ -170,8 +175,8 @@ async def main():
                 journal.check(f"{state}: Profil carries the « Notifications » section", False, "no section")
                 continue
             words = DEVICE.get(support, {})
-            # WHERE THE DEVICE CAN STILL BE ASKED, its value IS the action: « Activer sur cet appareil ».
-            value = DEVICE.get("enable", ABSENT) if support == "unasked" else words.get("value", ABSENT)
+            # WHERE THE DEVICE CAN STILL BE REGISTERED, its value IS the action: « Activer sur cet appareil ».
+            value = DEVICE.get("enable", ABSENT) if support in OFFERED else words.get("value", ABSENT)
             line = words.get("line", ABSENT)
             journal.check(f"{state}: the device's line LEADS the section, « {support} »",
                           seen["deviceFirst"] and seen["support"] == support,
@@ -181,8 +186,8 @@ async def main():
                           f"{value!r} / {line!r} in {text!r}")
             journal.check(f"{state}: the switches are drawn whatever the device", len(seen["switches"]) > 0,
                           f"{len(seen['switches'])} switches")
-            journal.check(f"{state}: « activer » is offered only where the device can still be asked",
-                          seen["enable"] == (support == "unasked"), f"enable {seen['enable']}")
+            journal.check(f"{state}: « activer » is offered only where the device can still be registered",
+                          seen["enable"] == (support in OFFERED), f"enable {seen['enable']}")
 
         if await exists(page, "profile-notifications-unasked"):
             await read_at(page, "profile-notifications-unasked", SECTION)

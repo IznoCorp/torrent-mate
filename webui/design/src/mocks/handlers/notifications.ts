@@ -27,7 +27,7 @@ const NOT_FOUND = 404;
 const PLATFORMS: readonly Platform[] = ["android", "ios", "desktop"];
 
 // THE WEB CONFIGURATION THE LAYER SERVES (K5-G8): the prototype's stand-in, public-shaped and
-// empty of anything real — the device side still uses its own stand-in SDK against the mocks.
+// empty of anything real — against the mocks the device side obtains its token from a stand-in SDK.
 const PROTOTYPE_WEB: Schemas["PushWebConfiguration"] = {
   firebase: {
     apiKey: "prototype-api-key", authDomain: null, projectId: "prototype-project",
