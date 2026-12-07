@@ -52,6 +52,9 @@ if TYPE_CHECKING:
 #: Path of the account statistics endpoint (the JSON surface, not the Torznab one).
 C411_ACCOUNT_PATH = "/api/user/profile"
 
+#: C411's second announce host, on a domain distinct from the site's (``docs/reference/c411-api.md`` « Hosts »).
+C411_RESERVE_ANNOUNCE_HOST = "tk.c411.tw"
+
 #: C411's dialect of Torznab — the quirks listed in the module docstring,
 #: expressed as data. ``item_category_element=False`` (the category exists only
 #: as a ``torznab:attr``), ``guid_is_infohash=True`` (``<guid>`` is the raw

@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Final
 from urllib.parse import urlsplit
 
-from personalscraper.api.tracker.c411 import C411_DESCRIPTOR
+from personalscraper.api.tracker.c411 import C411_DESCRIPTOR, C411_RESERVE_ANNOUNCE_HOST
 from personalscraper.api.tracker.digitalcore import DIGITALCORE_BASE_URL, DigitalCoreClient
 from personalscraper.api.tracker.draupnirr import DRAUPNIRR_DESCRIPTOR
 from personalscraper.api.tracker.tr4ker import TR4KER_DESCRIPTOR
@@ -31,6 +31,12 @@ TRACKER_BASE_URLS: Final[Mapping[str, str]] = {
     DRAUPNIRR_DESCRIPTOR.provider_name: DRAUPNIRR_DESCRIPTOR.base_url,
     V3xClient.provider_name: V3X_BASE_URL,
     DigitalCoreClient.provider_name: DIGITALCORE_BASE_URL,
+}
+
+
+#: The announce hosts a tracker has besides its base URL's.
+_RESERVE_ANNOUNCE_HOSTS: Final[Mapping[str, tuple[str, ...]]] = {
+    C411_DESCRIPTOR.provider_name: (C411_RESERVE_ANNOUNCE_HOST,),
 }
 
 
@@ -54,12 +60,13 @@ class EntryTracker:
 
     Attributes:
         _names: The configured tracker names (``tracker.providers``), economy or not.
-        _hosts: Each configured tracker's base-URL host, mapped to the tracker's name (the first
-            configured tracker wins a host two of them share).
+        _hosts: Each configured tracker's announce hosts (its base URL's, and a reserve one it
+            has), mapped to the tracker's name (the first configured tracker wins a host two of
+            them share).
     """
 
     def __init__(self, config: Config) -> None:
-        """Read the configured trackers and their base hosts.
+        """Read the configured trackers and their announce hosts.
 
         Args:
             config: The loaded configuration; only ``tracker.providers`` is read.
@@ -72,6 +79,8 @@ class EntryTracker:
             host = _host_of(base_url) if base_url else None
             if host is not None:
                 hosts.setdefault(host, name)
+            for reserve in _RESERVE_ANNOUNCE_HOSTS.get(name, ()):
+                hosts.setdefault(reserve, name)
         self._hosts = hosts
 
     def of(self, item: TorrentItem) -> str | None:
@@ -79,7 +88,7 @@ class EntryTracker:
 
         The first tag naming a configured tracker wins (the rule the delete authority applies, over
         every configured tracker and not only those with an economy). Otherwise the configured
-        tracker whose base-URL host equals the host of ``item.tracker_url``.
+        tracker one of whose announce hosts equals the host of ``item.tracker_url``.
 
         Args:
             item: A torrent of the client.
