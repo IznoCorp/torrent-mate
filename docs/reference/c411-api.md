@@ -58,9 +58,8 @@ difference is named where it appears. What no source says is written « not docu
   carries the passkey. The site's headless qBittorrent procedure is deliberately not copied here: it
   needs « Bypass authentication for clients on localhost », which this machine must never enable
   ([`qbittorrent-api.md`](qbittorrent-api.md)).
-- TorrentMate recognises an untagged client entry as C411's when its announce host equals the host
-  of the client's base URL, `c411.org` (`app/trackers/entry_tracker.py`). An entry reporting the
-  `tk.c411.tw` address and carrying no tracker tag is not recognised.
+- TorrentMate recognises an untagged client entry as C411's when its announce host is the host of
+  the client's base URL, `c411.org`, or the reserve one, `tk.c411.tw` (`app/trackers/entry_tracker.py`).
 
 **Indexer URL for third-party tools** (guide): Prowlarr, Sonarr and Radarr take `https://c411.org`
 **without** `/api` (they append it); Jackett takes `https://c411.org/api`. TorrentMate drives the
