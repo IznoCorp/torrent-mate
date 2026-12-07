@@ -487,9 +487,8 @@ rule stands.
   is not yet verified in the code — K4b checks it first.
 
 **Q10 — The ratio alert's channel. HIS WORD.** FCM is the channel (« Telegram est pollué et je veux m'en débarrasser »).
-Telegram is refused as the alert channel; his wish to be rid of it is noted, its removal is NOT ordered and is not
-planned here. No hurry, but the FCM project can be prepared now: notifications and web push on the installed PWA,
-Android and iOS. The alert threshold defaults to ratio **1.2**, configurable tracker by tracker
+Telegram is refused as the alert channel, and its removal is done: the engine holds no Telegram channel. No hurry,
+but the FCM project can be prepared now: notifications and web push on the installed PWA, Android and iOS. The alert threshold defaults to ratio **1.2**, configurable tracker by tracker
 (`tracker.providers.<name>.economy.alert_threshold`).
 
 **Q11 — The shape of the rebuild. D** (2026-10-02, « Aller go pour D ! »). Neither a rebuild from nothing nor a
