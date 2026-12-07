@@ -89,7 +89,7 @@ export type Choice = { text: string; hint?: string; checked: boolean; target: Re
  */
 export interface PanelBlockMap {
   note: { text: RichTextValue };
-  faits: { lignes: FactLine[] };
+  faits: { lignes: FactLine[]; spacedAbove?: boolean };
   actions: { actions: (Action | null | undefined)[]; secondary?: boolean };
   choices: { options: Choice[] };
 }

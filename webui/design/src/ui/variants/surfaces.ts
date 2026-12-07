@@ -265,8 +265,16 @@ export const keyValueRow = cva(
   },
 );
 
-/** A block of facts inside a panel keeps its distance from what follows. */
-export const sheetFacts = cva("sheetfacts mb-7");
+/**
+ * A block of facts inside a panel keeps its distance from what follows.
+ *
+ * `spacedAbove` — the same distance from what precedes, for a box that follows a chip: an inline
+ * box carries no margin of its own, so nothing else would stand between the two.
+ */
+export const sheetFacts = cva("sheetfacts mb-7", {
+  variants: { spacedAbove: { true: "mt-7", false: "" } },
+  defaultVariants: { spacedAbove: false },
+});
 
 /** A fact list's frame: its rows share one border, one ground and one radius. */
 export const factList = cva("flux list-none m-0 p-0 border border-border rounded-3 bg-card overflow-hidden");
