@@ -58,7 +58,7 @@ class _Push:
             message: The message.
 
         Returns:
-            An empty report.
+            One device took it.
 
         Raises:
             RuntimeError: For an account in :attr:`broken`.
@@ -66,7 +66,7 @@ class _Push:
         if account_id in self.broken:
             raise RuntimeError("the channel broke")
         self.sent.append((account_id, message))
-        return DispatchReport()
+        return DispatchReport(delivered=1)
 
 
 def _account(account_id: str, role_id: str, language: Language) -> Account:
