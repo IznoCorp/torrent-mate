@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
-from personalscraper.reports.reasons import StepReason
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 SortStatus = Literal["moved", "skipped", "error", "dry-run"]
 
@@ -48,6 +48,8 @@ class SortResult:
         episode: Detected episode number, if any.
         status: Result status — one of "moved", "skipped", "error", "dry-run".
         message: Error message or additional info.
+        code: Why the item was not moved, for the step report; ``None`` on a move or a preview.
+        error_class: The class of the exception behind an ``error``, never its message.
     """
 
     source: Path
@@ -59,6 +61,8 @@ class SortResult:
     episode: int | None
     status: SortStatus
     message: str | None
+    code: StepReasonCode | None = None
+    error_class: str | None = None
 
 
 @dataclass

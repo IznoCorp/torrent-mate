@@ -51,7 +51,7 @@ from personalscraper.indexer.db import IndexerLockError, ensure_library_schema
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.logger import get_logger
-from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
 
 log = get_logger("pipeline_history")
 
@@ -72,9 +72,11 @@ def _capped_reason_codes(reasons: list[StepReason]) -> list[dict[str, object]]:
         reasons: The step's reasons, in the order it gave them.
 
     Returns:
-        One ``{code, params}`` object per reason, :data:`_MAX_PERSISTED_REASONS` at most; past it,
-        the last one is ``step.more`` counting the reasons left out.
+        One ``{code, params}`` object per reason, those that say a problem first,
+        :data:`_MAX_PERSISTED_REASONS` at most; past it, the last one is ``step.more`` counting
+        the reasons left out.
     """
+    reasons = sorted(reasons, key=lambda reason: reason.code not in PROBLEM_CODES)
     if len(reasons) > _MAX_PERSISTED_REASONS:
         kept = _MAX_PERSISTED_REASONS - 1
         reasons = [*reasons[:kept], StepReason(StepReasonCode.MORE, {"count": len(reasons) - kept})]

@@ -752,6 +752,18 @@ class TestHistoryWriterReasonCodes:
         assert [r["params"]["name"] for r in stored[:-1]] == [str(i) for i in range(19)]
         assert stored[-1] == {"code": "step.more", "params": {"count": 6}}
 
+    def test_a_problem_survives_the_cap(self) -> None:
+        """30 valid then one blocked: the blocked one is kept, first, as the text keeps its warnings."""
+        reasons = [StepReason(StepReasonCode.VERIFY_VALID, {"name": str(i)}) for i in range(30)]
+        reasons.append(StepReason(StepReasonCode.VERIFY_BLOCKED, {"name": "held"}))
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = self._ingest_entry(tmp, StepReport(name="ingest", reasons=reasons))
+
+        stored = entry["reason_codes"]
+        assert stored[0] == {"code": "step.verify.blocked", "params": {"name": "held"}}
+        assert [r["params"]["name"] for r in stored[1:-1]] == [str(i) for i in range(18)]
+        assert stored[-1] == {"code": "step.more", "params": {"count": 12}}
+
     def test_a_crash_stores_its_class_and_not_its_message(self) -> None:
         """A crashed step stores ``step.crashed {errorClass}``."""
         with tempfile.TemporaryDirectory() as tmp:
