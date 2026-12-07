@@ -1,12 +1,7 @@
 // Système — the machine's own health
 //
 // The shapes this feature's reads answer, declared where the subject lives.
+import type { Schemas } from "../../lib/contract-schemas";
 
-// The code-error summary the Système page draws as two rows.
-export type CodeErrors = {
-  total: number | string;
-  outOf: number | string;
-  latest: string;
-  what: string;
-  where: string;
-};
+// How many runs failed, out of how many, and the latest.
+export type CodeErrors = Schemas["CodeErrors"];

@@ -30,7 +30,7 @@ than a blank page.
 | declared by both, different response shape | 53 |
 | declared by both, path parameter spelled differently | 17 |
 | declared by both, answered with a different status | 10 |
-| fields carried pre-formatted | 11 |
+| fields carried pre-formatted | 1 |
 | the backend has and the interface does not use | 12 |
 
 ---
@@ -124,15 +124,15 @@ reports a difference for every optional field and drowns the real findings.
 | `GET /api/v1/config/secrets` (`readSecrets`) | `defined`, `label` | `description`, `is_set`, `secrets` |
 | `GET /api/v1/config/status` (`readConfigurationStatus`) | `restartRequired` | `read_only`, `restart_configured`, `restart_required`, `role`, `stale_files` |
 | `GET /api/v1/decisions/` (`readDecisions`) | `at`, `candidates`, `choice`, `folder`, `journeyId`, `kept`, `kind`, `mediaId`, `overview`, `pending`, `poster`, `provider`, `reason`, `score`, `settled`, `settledBy`, `state`, `title`, `via`, `withoutPoster`, `year` | `candidates_count`, `created_at`, `extracted_title`, `extracted_year`, `items`, `media_kind`, `page`, `page_size`, `pending_count`, `staging_path`, `status`, `total`, `trigger` |
-| `GET /api/v1/maintenance/actions` (`readMaintenanceActions`) | `dryRun`, `group`, `long` | `actions`, `category`, `category_counts`, `default`, `dry_run`, `enum_values`, `help`, `long_running`, `name`, `options`, `required`, `title`, `type` |
-| `GET /api/v1/maintenance/destructive-log` (`readDeletionJournal`) | `label`, `rows`, `secondaryLine`, `total`, `value` | `actor`, `detail`, `entries`, `op`, `path`, `run_uid`, `ts` |
-| `GET /api/v1/maintenance/disks` (`readDisks`) | `secondaryLine`, `since`, `state`, `tone`, `value` | `disks`, `free_gb`, `id`, `mounted`, `total_gb`, `used_pct` |
-| `GET /api/v1/maintenance/index-health` (`readIndexHealth`) | `label`, `secondaryLine`, `since`, `state`, `tone`, `value` | `canonical_null`, `degraded`, `error`, `files`, `invalid`, `items`, `last_scan_finished_at`, `last_scan_id`, `last_scan_mode`, `last_scan_started_at`, `last_scan_status`, `last_scan_stuck`, `missing`, `movies`, `nfo`, `outbox_oldest_age_s`, `outbox_pending`, `repair_queue_oldest_age_s`, `repair_queue_pending`, `shows`, `size_gb`, `soft_deleted`, `valid` |
-| `GET /api/v1/maintenance/locks` (`readLocks`) | `ageS`, `pauseAgeS`, `pipelineLock`, `watcherPaused`, `watcherPausedAgeS` | `age_s`, `pause_age_s`, `pid_alive`, `pipeline_lock`, `watcher_paused`, `watcher_paused_age_s` |
-| `GET /api/v1/maintenance/schedulers` (`readSchedulers`) | `label`, `secondaryLine`, `since`, `state`, `tone`, `value` | `display_name`, `enabled`, `kind`, `last_outcome`, `last_run_at`, `name`, `schedule`, `schedulers` |
+| `GET /api/v1/maintenance/actions` (`readMaintenanceActions`) | `code`, `dryRun`, `group`, `long`, `unavailable` | `actions`, `category`, `category_counts`, `default`, `description`, `dry_run`, `enum_values`, `help`, `label`, `long_running`, `name`, `options`, `required`, `title`, `type` |
+| `GET /api/v1/maintenance/destructive-log` (`readDeletionJournal`) | `at`, `rows`, `runUid`, `title`, `total` | `detail`, `entries`, `run_uid`, `ts` |
+| `GET /api/v1/maintenance/disks` (`readDisks`) | `freeBytes`, `state`, `totalBytes` | `disks`, `free_gb`, `label`, `mounted`, `total_gb`, `used_pct` |
+| `GET /api/v1/maintenance/index-health` (`readIndexHealth`) | `at`, `count`, `id`, `mode`, `parts`, `state` | `canonical_null`, `degraded`, `error`, `files`, `invalid`, `items`, `last_scan_finished_at`, `last_scan_id`, `last_scan_mode`, `last_scan_started_at`, `last_scan_status`, `last_scan_stuck`, `missing`, `movies`, `nfo`, `outbox_oldest_age_s`, `outbox_pending`, `repair_queue_oldest_age_s`, `repair_queue_pending`, `shows`, `size_gb`, `soft_deleted`, `valid` |
+| `GET /api/v1/maintenance/locks` (`readLocks`) | `ageS`, `command`, `holder`, `pauseAgeS`, `pipelineLock`, `runUid`, `watcherPaused`, `watcherPausedAgeS` | `age_s`, `pause_age_s`, `pid_alive`, `pipeline_lock`, `watcher_paused`, `watcher_paused_age_s` |
+| `GET /api/v1/maintenance/schedulers` (`readSchedulers`) | `cron`, `id`, `lastAt`, `lastOutcome`, `lastRunUid`, `nextAt`, `state` | `display_name`, `kind`, `last_outcome`, `last_run_at`, `name`, `schedule`, `schedulers` |
 | `GET /api/v1/media/{provider}/{providerId}` (`readMediaSheet`) | `airDate`, `cast`, `castPortraits`, `duration`, `episodes`, `hero`, `ids`, `key`, `language`, `metadataRefreshedAt`, `name`, `number`, `poster`, `posterHighDefinition`, `rating`, `role`, `runtime`, `status`, `tmdbTelevisionId`, `trailer`, `trailerVideo` | `aired_count`, `degraded_reason`, `episode_count`, `owned_count`, `ownership`, `poster_url`, `provider`, `provider_id`, `season_number`, `series_status`, `trailer_url` |
-| `GET /api/v1/pipeline/history` (`readPipelineHistory`) | `available`, `cause`, `counts`, `detected`, `dryRun`, `durationS`, `endedAt`, `errorCount`, `grabbed`, `name`, `result`, `runUid`, `skipCount`, `startedAt`, `status`, `steps`, `succeeded`, `successCount`, `unmatchedCount`, `when` | `dry_run`, `duration_s`, `ended_at`, `run_uid`, `started_at` |
-| `GET /api/v1/pipeline/history/{runUid}` (`readRun`) | `available`, `detected`, `dryRun`, `durationS`, `elapsedS`, `endedAt`, `errorCount`, `grabbed`, `optionsJson`, `outputTail`, `runUid`, `skipCount`, `startedAt`, `successCount`, `unmatchedCount` | `dry_run`, `duration_s`, `elapsed_s`, `ended_at`, `error_count`, `options_json`, `output_tail`, `run_uid`, `skip_count`, `started_at`, `success_count`, `unmatched_count` |
+| `GET /api/v1/pipeline/history` (`readPipelineHistory`) | `available`, `blockedCount`, `counts`, `detected`, `dryRun`, `durationS`, `endedAt`, `errorCount`, `failedStep`, `grabbed`, `name`, `runUid`, `skipCount`, `startedAt`, `status`, `steps`, `subject`, `successCount`, `unmatchedCount` | `dry_run`, `duration_s`, `ended_at`, `run_uid`, `started_at` |
+| `GET /api/v1/pipeline/history/{runUid}` (`readRun`) | `available`, `code`, `detected`, `dryRun`, `durationS`, `elapsedS`, `endedAt`, `errorCount`, `grabbed`, `optionsJson`, `outputTail`, `params`, `runUid`, `skipCount`, `startedAt`, `successCount`, `unmatchedCount` | `dry_run`, `duration_s`, `elapsed_s`, `ended_at`, `error_count`, `options_json`, `output_tail`, `run_uid`, `skip_count`, `started_at`, `success_count`, `unmatched_count` |
 | `GET /api/v1/pipeline/status` (`readPipeline`) | `counts`, `duration`, `errorCount`, `facts`, `last`, `name`, `outcome`, `skipCount`, `status`, `steps`, `successCount`, `trigger`, `uid`, `unmatchedCount`, `watcherDown`, `watcherEnabled`, `when` | `paused`, `pid`, `run_uid`, `step`, `watcher_enabled` |
 | `GET /api/v1/staging/media` (`readStaging`) | `absorbedBy`, `acquisitionId`, `at`, `blockedSince`, `blocks`, `closure`, `droppedByHand`, `episode`, `failedStep`, `found`, `ids`, `journeyId`, `keptNewer`, `kind`, `ladder`, `mediaId`, `minimumRatio`, `moving`, `name`, `plexMatch`, `poster`, `provider`, `release`, `requester`, `requesters`, `resumedAt`, `resumes`, `rung`, `secondaryLine`, `settled`, `since`, `size`, `steps`, `stuck`, `tracker`, `trigger`, `via`, `winner`, `withoutPoster` | `absent`, `ambiguous`, `awaiting_action`, `blocked_reason`, `category`, `category_id`, `continuation_requested_at`, `counts`, `decision_id`, `decision_trigger`, `disk`, `dispatch_target`, `episode_count`, `folder`, `has_nfo`, `has_poster`, `has_trailer`, `items`, `key`, `label`, `match`, `matched`, `media_kind`, `mode`, `modified_at`, `overview`, `page`, `page_size`, `position_stage`, `position_state`, `poster_url`, `provider_ids`, `relative_path`, `scraped`, `seasons`, `size_bytes`, `stages`, `total`, `video_count`, `with_trailer`, `year` |
 | `GET /api/v1/version` (`readVersion`) | `commit` | `build_commit` |
@@ -227,16 +227,6 @@ yet.
 
 | where | field |
 | --- | --- |
-| `CodeErrors` | `latest` |
-| `CodeErrors` | `what` |
-| `CodeErrors` | `where` |
-| `Fact` | `secondaryLine` |
-| `Fact` | `value` |
-| `JournalRow` | `secondaryLine` |
-| `JournalRow` | `value` |
-| `PipelineExecution` | `cause` |
-| `PipelineExecution` | `result` |
-| `PipelineExecution` | `when` |
 | `QueueCard` | `secondaryLine` |
 
 ## 4. Operations the backend has and the interface does not use

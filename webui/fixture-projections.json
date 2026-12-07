@@ -53,10 +53,6 @@
       "answers": "Pipeline",
       "file": "pipeline"
     },
-    "EXECUTIONS": {
-      "answers": "PipelineExecution[]",
-      "file": "pipeline-executions"
-    },
     "ERRORS": {
       "answers": "CodeErrors",
       "file": "errors"
@@ -158,23 +154,23 @@
       "file": "settled"
     },
     "SERVICES": {
-      "answers": "Fact[]",
+      "answers": "ServiceFact[]",
       "file": "services"
     },
     "SCHEDULERS": {
-      "answers": "Fact[]",
+      "answers": "SchedulerFact[]",
       "file": "schedulers"
     },
     "DISKS": {
-      "answers": "Fact[]",
+      "answers": "DiskFact[]",
       "file": "disks"
     },
     "INDEX": {
-      "answers": "Fact[]",
+      "answers": "IndexFact[]",
       "file": "index-health"
     },
     "DEPENDENCIES": {
-      "answers": "Fact[]",
+      "answers": "DependencyFact[]",
       "file": "dependencies"
     },
     "PIPELINE_RUNS": {

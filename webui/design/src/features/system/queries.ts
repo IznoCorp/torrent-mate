@@ -43,22 +43,22 @@ function useSystemRead<Result>(address: string) {
 
 /** The services, and what each is doing. */
 export const useServices = () =>
-  useSystemRead<Schemas["Fact"][]>("/api/v1/system/services");
+  useSystemRead<Schemas["ServiceFact"][]>("/api/v1/system/services");
 
 /** The schedulers, and when each next runs. */
 export const useSchedulers = () =>
-  useSystemRead<Schemas["Fact"][]>("/api/v1/maintenance/schedulers");
+  useSystemRead<Schemas["SchedulerFact"][]>("/api/v1/maintenance/schedulers");
 
 /** The disks, and what is left on each. */
-export const useDisks = () => useSystemRead<Schemas["Fact"][]>("/api/v1/maintenance/disks");
+export const useDisks = () => useSystemRead<Schemas["DiskFact"][]>("/api/v1/maintenance/disks");
 
 /** The index's own health. */
 export const useIndexHealth = () =>
-  useSystemRead<Schemas["Fact"][]>("/api/v1/maintenance/index-health");
+  useSystemRead<Schemas["IndexFact"][]>("/api/v1/maintenance/index-health");
 
 /** What the engine depends on, and whether each answers. */
 export const useDependencies = () =>
-  useSystemRead<Schemas["Fact"][]>("/api/v1/system/dependencies");
+  useSystemRead<Schemas["DependencyFact"][]>("/api/v1/system/dependencies");
 
 /** What has gone wrong lately. */
 export const useSystemErrors = () =>

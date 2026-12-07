@@ -115,6 +115,10 @@ refreshed by nothing.
 **What would close it**: an event on a service's up/down transition. One per transition, never
 per probe: a per-probe event is a poll wearing an event's clothes, which is demand 2's subject.
 
+**Declared (K8-G12)**: `ServiceStateChanged {component, kind, state, since}`, which
+`features/system/live.ts` refreshes the services, the dependencies and the schedulers on. The
+engine emits it with K8's component watch.
+
 **What must NOT close it**: a `refetchInterval` on those two reads. It would satisfy the
 page and break this lot's third contract clause, and it is written here so that the easy
 answer is refused on the record rather than in a review.

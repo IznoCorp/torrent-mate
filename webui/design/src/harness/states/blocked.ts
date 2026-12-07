@@ -212,7 +212,7 @@ export function blockedStates(): NamedState[] {
       "Système — Plex parmi les dépendances, hors ligne depuis 25 min (le back-end servira la joignabilité — BK6)",
       () => {
         window.__mocks?.reset();
-        window.__mocks?.poseServiceDown("Plex", PLEX_DOWN_FOR);
+        window.__mocks?.poseServiceDown("plex", PLEX_DOWN_FOR);
         window.__queries?.removeQueries({ queryKey: ["/api/v1/system/dependencies"] });
         applyState({ page: "sys", phase: "ready", fault: false });
       }],

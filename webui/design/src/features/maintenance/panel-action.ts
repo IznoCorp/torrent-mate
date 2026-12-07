@@ -17,6 +17,8 @@ import { registerProducer, type PanelCache, type PanelDescriptor } from "../../u
 import { accountQuery, heldRights } from "../../lib/account";
 import { maintenanceActionsQuery } from "./queries";
 import { riskLabel, riskPip } from "./risks";
+import { actionWords } from "./compose";
+import { refusalKey } from "../../lib/refusal";
 import type { MaintenanceAction } from "./types";
 import { store } from "../../lib/store-access";
 
@@ -59,11 +61,14 @@ function maintenancePanel(
   // the same way. The switch is ephemeral interface state and is read from the
   // store, which is where invariant 4 puts it.
   const dry = deletes ? true : Boolean(store.read().state.maintBlanc);
+  // WHY IT CANNOT RUN NOW, said where the button is (NE-DOIT-PAS-7).
+  const refused = action.unavailable === null ? undefined : translate(refusalKey(action.unavailable.code));
+  const words = actionWords(action.id);
   return {
     address: "action:" + identifier,
-    title: action.label,
+    title: words.title,
     subtitle: action.id,
-    meta: action.description,
+    meta: words.description,
     puce: [riskPip(action.risk), riskLabel(action.risk)],
     blocs: [
       {
@@ -101,10 +106,15 @@ function maintenancePanel(
         : null,
       // RUNNING A COMMAND IS A WRITE (`pipeline.control`): the panel still says
       // what the command is and costs, and offers no run to an account that may not.
+      refused === undefined ? null : { type: "note", text: [refused] },
       !heldRights().holds("pipeline.control") ? null : {
         type: "actions",
         actions: [
-          {
+          refused !== undefined ? {
+            text: translate(action.dryRun ? "panels.maintenance.runDry" : "panels.maintenance.run"),
+            desactive: true,
+            infobulle: refused,
+          } : {
             text: translate(action.dryRun
               ? "panels.maintenance.runDry"
               : "panels.maintenance.run"),

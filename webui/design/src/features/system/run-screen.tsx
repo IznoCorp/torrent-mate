@@ -17,6 +17,7 @@ import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { useRun } from "./queries";
+import { reasonInWords } from "./reasons";
 import { durationInWords, whenItRan } from "./run-list";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import {
@@ -114,6 +115,16 @@ function countsInWords(step: StepTiming, say: Translate): string {
     : say("screens.run.nothingCounted");
 }
 
+/**
+ * Whether a step counted items whose reasons were not kept.
+ *
+ * @param step The step as recorded.
+ * @returns True when it counted something and holds no list of reasons.
+ */
+function reasonsLost(step: StepTiming): boolean {
+  return step.reasons === null && COUNT_KEYS.some(([field]) => (step[field] ?? 0) > 0);
+}
+
 /** The tone each step status wears: a step that failed is loud, one running is news. */
 const STEP_TONE: Record<string, ChipTone> = {
   success: "success",
@@ -160,9 +171,16 @@ function StepRow({
       ) : null}
       {((step as StepTiming).reasons ?? []).map((reason, index) => (
         <span className={runReason()} data-part="run/reason" key={index}>
-          {reason}
+          {reasonInWords(reason)}
         </span>
       ))}
+      {/* A RUN RECORDED BEFORE REASONS WERE CODES KEPT ITS COUNTS ONLY, and the
+          row says so rather than showing items with no reason (§ 8). */}
+      {known && !live && reasonsLost(step as StepTiming) ? (
+        <span className={runReason()} data-part="run/reason-lost">
+          {t("screens.run.reasonsLost")}
+        </span>
+      ) : null}
     </li>
   );
 }

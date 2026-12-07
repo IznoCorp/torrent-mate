@@ -743,9 +743,7 @@
       "services": "Services",
       "schedulers": "Schedulers",
       "schedulerLead": "A scheduler between two passes is not stopped.",
-      "schedulerRest": " PM2 calls it “stopped”, which is the truth about the process and a lie about the system: seven red lines on a machine in perfect health. A service is judged on “is it running”, a scheduler on “did it run”.",
-      "schedulerLateLabel": "Health check",
-      "schedulerLateLine": "every hour at minute 15 · last pass 3 days ago · 71 missed passes",
+      "schedulerRest": " A service is judged on whether it runs, a scheduler on whether it has run.",
       "runs": "Pipeline runs",
       "toAcquisition": "The pipeline is driven from here, with its levers; what it does to a title is read on its card, in Acquisition. ",
       "toAcquisitionLink": "Acquisition →",
@@ -761,18 +759,16 @@
         "services": "The state of the services could not be read.",
         "disks": "The room on the disks could not be read.",
         "index": "The health of the index could not be read.",
-        "dependencies": "Redis and the providers could not be queried."
+        "dependencies": "Redis and the providers could not be queried.",
+        "errors": "The errors could not be read."
       },
       "codeErrors": "Code errors",
       "errorsRaised": "Code raised",
       "errorsValue": "errors",
       "errorsDetail": "{{total}} runs out of {{over}} · the last {{last}} — {{what}}",
-      "errorsWhere": "Where",
       "settings": "Settings",
       "settingsSubtitle": "What the pipeline does, and how — including the time of the scheduled passes. Grouped by what you want to change, not by file.",
       "arrow": "→",
-      "serviceDownLabel": "Download watch",
-      "serviceDownLine": "stopped since 14:02 · exited with an error",
       "pipeline": "The pipeline",
       "pipelineGuidance": "These settings apply to every title at once.",
       "pipelineLock": "Pipeline lock",
@@ -838,7 +834,110 @@
         "web": "from the interface",
         "cli": "on the command line",
         "cron": "the scheduler",
-        "scrape-resolve": "an identification resume"
+        "scrape-resolve": "an identification resume",
+        "schedule": "the scheduler"
+      },
+      "service": {
+        "web": "Website",
+        "supervisor": "Engine",
+        "autodeploy": "Automatic deployment"
+      },
+      "dependency": {
+        "redis": "Redis",
+        "qbittorrent": "qBittorrent",
+        "plex": "Plex",
+        "tmdb": "TMDB",
+        "tvdb": "TVDB"
+      },
+      "since": "since {{time}}",
+      "unknownSeen": "last seen: {{time}}",
+      "unknownNever": "never checked",
+      "disk": {
+        "staging": "Staging area",
+        "downloads": "qBittorrent downloads"
+      },
+      "diskSpace": "{{free}} free · {{total}} · {{percent}}% full",
+      "diskUnmounted": "the volume is not mounted",
+      "indexFact": {
+        "items": "Library",
+        "last_scan": "Last scan",
+        "repair_queue": "Pending repairs",
+        "outbox": "Pending writes",
+        "nfo": "Sheets to look at",
+        "soft_deleted": "Vanished files",
+        "unidentified": "Titles with no id"
+      },
+      "indexTitles_one": "{{figure}} title",
+      "indexTitles_other": "{{figure}} titles",
+      "indexPart": {
+        "files_one": "{{figure}} file",
+        "files_other": "{{figure}} files",
+        "movies_one": "{{figure}} movie",
+        "movies_other": "{{figure}} movies",
+        "shows_one": "{{figure}} show",
+        "shows_other": "{{figure}} shows",
+        "invalid_one": "{{figure}} invalid",
+        "invalid_other": "{{figure}} invalid ones",
+        "missing_one": "{{figure}} missing",
+        "missing_other": "{{figure}} missing ones"
+      },
+      "indexNothing": {
+        "repair_queue": "the queue is empty",
+        "outbox": "nothing left to propagate",
+        "nfo": "every sheet is in order",
+        "soft_deleted": "no file marked absent",
+        "unidentified": "every title is identified"
+      },
+      "indexSome": {
+        "repair_queue_one": "{{figure}} repair to do",
+        "repair_queue_other": "{{figure}} repairs to do",
+        "outbox_one": "{{figure}} write to propagate",
+        "outbox_other": "{{figure}} writes to propagate",
+        "nfo_one": "{{figure}} sheet",
+        "nfo_other": "{{figure}} sheets",
+        "soft_deleted_one": "{{figure}} file marked absent",
+        "soft_deleted_other": "{{figure}} files marked absent",
+        "unidentified_one": "{{figure}} title",
+        "unidentified_other": "{{figure}} titles"
+      },
+      "scanMode": {
+        "quick": "quick scan",
+        "incremental": "incremental scan",
+        "enrich": "enrichment",
+        "full": "full scan",
+        "verify": "verification",
+        "repair": "repair"
+      },
+      "lastPass": "last pass: {{when}}",
+      "lastPassFailed": "last pass failed: {{when}}",
+      "noPassYet": "last pass: none, the first is to come",
+      "noPassOff": "last pass: none",
+      "errorsNone": "none of the {{over}} runs failed",
+      "errorStep": "step “{{step}}”",
+      "errorCode": {
+        "step_error": "a step crashed"
+      },
+      "lockHolder": {
+        "pipeline": "held by a pipeline pass",
+        "rescrape": "held by a re-identification",
+        "maintenance": "held by maintenance",
+        "decision": "held by an identification resume",
+        "unknown": "held by an unknown process"
+      },
+      "lockHeldByCommand": "held by the command “{{command}}”",
+      "runStopped": "stopped at the step “{{step}}”",
+      "job": {
+        "index-full": "Full index scan",
+        "index-enrich": "Index enrichment",
+        "backfill-ids": "Id completion",
+        "suggestions-refresh": "Suggestions refresh",
+        "follow-detect": "Follow detection",
+        "search": "Release search",
+        "grab": "Release grab",
+        "health-check": "Health check",
+        "seed-sweep": "Seed obligations follow-up",
+        "seed-purge": "Preprod torrent purge",
+        "library-catalogue-refresh": "Aired catalogue refresh"
       }
     },
     "run": {
@@ -894,7 +993,8 @@
         "available": "available",
         "waiting": "waiting",
         "grabbed": "grabbed",
-        "rc": "exit code"
+        "rc": "exit code",
+        "blocked": "blocked"
       },
       "nothingCounted": "no items",
       "error": "Recorded error",
@@ -905,7 +1005,8 @@
       "notFoundBack": "Back to the passes",
       "errorSubject": "this pass",
       "leftBehind": "What this pass left behind",
-      "leftBehindLink": "See “To handle”"
+      "leftBehindLink": "See “To handle”",
+      "reasonsLost": "The detail was not kept for this pass."
     },
     "library": {
       "lensMedia": "Titles",
@@ -1358,7 +1459,7 @@
       "deletesMany": " · {{count}} that delete",
       "arrow": " →",
       "journal": "Deletion log",
-      "journalNote": "The {{total}} destructive operations the library has undergone. All were written by the pipeline itself, none by a hand: a log that only recorded the operator would be a log nobody opens.",
+      "journalNote": "The {{total}} destructive operations or rewrites the library has been through, newest first.",
       "topics": {
         "query": {
           "title": "Look",
@@ -1383,6 +1484,148 @@
         "analyze": {
           "title": "Analyze",
           "explanation": "Understand what the library contains, and what it lacks."
+        }
+      },
+      "op": {
+        "overwrite": "content replaced by a new version",
+        "delete": "deleted",
+        "metadata-refresh": "metadata and artwork regenerated, no episode overwritten"
+      },
+      "actor": {
+        "dispatch": "by the pipeline",
+        "disk-clean": "by the disk cleanup",
+        "maintenance": "by maintenance",
+        "preprod-purge": "by the preprod purge",
+        "web": "from the interface"
+      },
+      "actions": {
+        "library-status": {
+          "title": "Library status",
+          "description": "Shows the summary of the last finished indexing scan."
+        },
+        "library-index": {
+          "title": "Index the library",
+          "description": "Runs a full or quick scan of the disks and updates the index."
+        },
+        "library-init-canonical": {
+          "title": "Initialise the canonical provider",
+          "description": "Fills canonical_provider and external_ids_json from the NFO files."
+        },
+        "library-scan": {
+          "title": "Full scan (alias)",
+          "description": "Visible alias of library-index --mode full. Walks every disk."
+        },
+        "library-backfill-ids": {
+          "title": "Backfill cross ids",
+          "description": "Fills the missing cross-provider ids and ratings through TMDB/TVDB/OMDb."
+        },
+        "library-verify": {
+          "title": "Verify the files",
+          "description": "Stats every indexed file again and records divergences in the repair_queue."
+        },
+        "library-repair": {
+          "title": "Repair (repair queue)",
+          "description": "Drains the repair_queue within its time budget. FIFO, resumable."
+        },
+        "library-clean": {
+          "title": "Clean the disks",
+          "description": "Removes the .actors/ folders, empty folders and junk files from the disks."
+        },
+        "library-validate": {
+          "title": "Validate the library",
+          "description": "Checks that the items' NFO files, artwork and names conform."
+        },
+        "library-reconcile": {
+          "title": "Reconcile index ↔ disks",
+          "description": "Detects divergences between the index and the files without a full rescan."
+        },
+        "library-ghost-audit": {
+          "title": "Ghost files audit",
+          "description": "Detects the NTFS-over-macFUSE ghost entries on the disks."
+        },
+        "library-relink": {
+          "title": "Relink orphan files",
+          "description": "Links the media_file rows with no release_id to their media_release."
+        },
+        "library-analyze": {
+          "title": "Analyse the library",
+          "description": "Summary of codecs, audio and subtitles from the enriched streams."
+        },
+        "library-recommend": {
+          "title": "Recommendations",
+          "description": "Produces re-download recommendations (codec, size, priority)."
+        },
+        "library-rescrape": {
+          "title": "Re-scrape items",
+          "description": "Targeted re-scrape of items through TMDB/TVDB (NFO, artwork, episodes)."
+        },
+        "library-report": {
+          "title": "Library report",
+          "description": "Shows the statistics and overall health of the library."
+        },
+        "library-doctor": {
+          "title": "Database diagnosis",
+          "description": "Runs a suite of checks on the indexer database (integrity, FK, drift…)."
+        },
+        "library-gc": {
+          "title": "Outbox cleanup",
+          "description": "Removes old index_outbox rows (status=done) so it does not grow for ever."
+        },
+        "library-fix-canonical-provider": {
+          "title": "Fix canonical_provider",
+          "description": "Repairs wrong canonical_provider values (shows→tvdb, movies→tmdb)."
+        },
+        "library-fix-nfo": {
+          "title": "Repair malformed NFOs",
+          "description": "Truncates the content outside the XML root in NFO files (stray TVDB links)."
+        },
+        "library-fix-orphan-files": {
+          "title": "Repair orphan files",
+          "description": "Links the media_file rows with no release_id to their media_release (two levels: item and episode)."
+        },
+        "library-fix-season-counts": {
+          "title": "Fix the episode count",
+          "description": "Recomputes season.episode_count for the seasons whose cache drifted."
+        },
+        "library-dedup-titles": {
+          "title": "Deduplicate titles",
+          "description": "Merges the media_item rows whose title differs only by NFD/NFC normalisation."
+        },
+        "library-duplicates-by-id": {
+          "title": "Duplicates by provider id",
+          "description": "Lists the TVDB/TMDB ids held by several rows or folders (read only)."
+        },
+        "library-catalogue-refresh": {
+          "title": "Refresh the aired catalogue",
+          "description": "Fills the aired-episode catalogue of the shows that are due (TVDB / TMDB), at most --max."
+        },
+        "library-idless": {
+          "title": "Media with no provider id",
+          "description": "Lists the media with no TVDB/TMDB/IMDB id and repairs those whose NFO carries one."
+        },
+        "library-keep-best-copy": {
+          "title": "Keep the best copy",
+          "description": "Deletes the lower-ranked copies of a medium held in several folders."
+        },
+        "library-remove-phantom-rows": {
+          "title": "Remove phantom rows",
+          "description": "Removes from the index the rows with no file whose id a row with files holds."
+        },
+        "library-merge-duplicate-items": {
+          "title": "Merge duplicate items",
+          "description": "Merges the media_item rows that share one folder into the oldest."
+        },
+        "library-retire-ghost-items": {
+          "title": "Retire ghost items",
+          "description": "Retires the media_item rows whose folder is gone and that have no live file."
+        },
+        "acquisition-follow-duplicates": {
+          "title": "Duplicate follows",
+          "description": "Lists the provider ids held by several follows, merging nothing (read only)."
+        },
+        "acquisition-follows-reproject": {
+          "title": "Re-project the follows",
+          "description": "Rewrites every follow from its requesters."
         }
       }
     },
@@ -1818,7 +2061,9 @@
     "none": "none",
     "to_clean": "to clean",
     "offline": "offline",
-    "late": "late"
+    "late": "late",
+    "unknown": "unknown",
+    "failed": "failed"
   },
   "settingValue": {
     "undefined": "not set",
@@ -2615,6 +2860,12 @@
     "download": {
       "not_found": "Nothing was removed: qBittorrent no longer holds this torrent.",
       "client_unavailable": "The removal did not complete: qBittorrent does not answer."
+    },
+    "maintenance": {
+      "action_unknown": "This command no longer exists: nothing was started.",
+      "duplicate": "The same command is already waiting or running: nothing was started.",
+      "dry_run_first": "Run this command blank first: no trial has succeeded in the last 30 minutes.",
+      "journal_unavailable": "The deletion journal does not answer: nothing was started."
     }
   },
   "push": {
@@ -2815,5 +3066,185 @@
       "action": "Install TorrentMate",
       "dismiss": "Dismiss"
     }
+  },
+  "reasons": {
+    "found": {
+      "nfo": "sheet written",
+      "artwork_one": "{{count}} artwork",
+      "artwork_other": "{{count}} artworks",
+      "episodes_one": "{{count}} episode",
+      "episodes_other": "{{count}} episodes",
+      "nothing": "nothing new to write"
+    },
+    "step": {
+      "more_one": "and {{count}} more reason",
+      "more_other": "and {{count}} more reasons",
+      "crashed": "The step crashed ({{errorClass}})",
+      "skipped": "Step skipped: nothing to work on",
+      "ingest": {
+        "copied": "{{name}}: copied",
+        "moved": "{{name}}: moved",
+        "orphan_entry": "{{name}}: entry with no torrent ({{path}})",
+        "content_missing": "{{name}}: files not found",
+        "all_content_missing_one": "{{count}} download with no files: the volume may be unmounted",
+        "all_content_missing_other": "{{count}} downloads with no files: the volume may be unmounted",
+        "insufficient_space": "{{name}}: not enough room in staging",
+        "client_removal_failed": "{{name}}: the client could not remove it ({{errorClass}})",
+        "transfer_failed": "{{name}}: transfer failed",
+        "item_failed": "{{name}}: arrival failed ({{errorClass}})",
+        "aborted_one": "Arrival stopped after {{count}} item ({{errorClass}})",
+        "aborted_other": "Arrival stopped after {{count}} items ({{errorClass}})",
+        "no_torrent_client": "No torrent client is configured",
+        "client_locked_out": "The torrent client locked the access",
+        "client_auth_refused": "The torrent client refused the sign-in (code {{status}})",
+        "client_unreachable": "The torrent client does not answer",
+        "failed": "The arrival of downloads failed ({{errorClass}})"
+      },
+      "sort": {
+        "moved": "{{name}} → sorted into {{destination}}",
+        "would_move": "{{name}} → would go into {{destination}}",
+        "seed_pure": "{{name}}: kept for seeding only",
+        "not_own": "{{name}}: does not belong to this site",
+        "seed_only": "{{name}}: nothing to file, only to seed",
+        "destination_refused": "{{name}}: destination refused",
+        "already_exists": "{{name}}: already at the destination",
+        "failed": "{{name}}: sorting failed ({{errorClass}})"
+      },
+      "clean": {
+        "extracted": "{{name}}: archive extracted",
+        "would_extract": "{{name}}: the archive would be extracted",
+        "extract_failed": "{{name}}: extraction failed ({{errorClass}})",
+        "extract_no_video": "{{name}}: the archive holds no video",
+        "sample_stripped": "Sample removed: {{path}}",
+        "would_strip_sample": "Sample that would be removed: {{path}}",
+        "renamed": "{{name}} → renamed {{newName}}",
+        "would_rename": "{{name}} → would be renamed {{newName}}",
+        "rename_propagated": "Rename carried over to {{disksSaid}}",
+        "would_propagate_rename": "The rename would be carried over to {{disksSaid}}",
+        "merged_one": "{{name}} merged into {{newName}}: {{count}} file",
+        "merged_other": "{{name}} merged into {{newName}}: {{count}} files",
+        "merge_incomplete_one": "{{name}}: merge incomplete, {{count}} file left",
+        "merge_incomplete_other": "{{name}}: merge incomplete, {{count}} files left",
+        "rename_failed": "{{name}}: renaming failed ({{errorClass}})",
+        "deduplicated_one": "{{name}}: {{count}} duplicate removed",
+        "deduplicated_other": "{{name}}: {{count}} duplicates removed",
+        "dedup_failed_one": "{{name}}: {{count}} duplicate could not be removed",
+        "dedup_failed_other": "{{name}}: {{count}} duplicates could not be removed"
+      },
+      "scrape": {
+        "scraped": "{{name}}: identified — {{found}}",
+        "artwork_recovered": "{{name}}: artwork recovered: {{artwork}}",
+        "repaired": "{{name}}: sheet repaired",
+        "unmatched": "{{name}}: no match",
+        "queued_for_decision": "{{name}}: waiting for your choice",
+        "already_done": "{{name}}: already identified",
+        "no_category": "{{name}}: no category",
+        "skipped": "{{name}}: left aside ({{action}})",
+        "match_failed": "{{name}}: matching failed ({{errorClass}})",
+        "details_failed": "{{name}}: the details could not be read ({{errorClass}})",
+        "providers_unavailable": "{{name}}: the information sources do not answer",
+        "rename_failed": "{{name}}: renaming failed ({{errorClass}})",
+        "nfo_failed": "{{name}}: sheet not written ({{errorClass}})",
+        "failed": "{{name}}: identification failed ({{errorClass}})",
+        "merge_incomplete_one": "{{name}}: merge incomplete, {{count}} file left",
+        "merge_incomplete_other": "{{name}}: merge incomplete, {{count}} files left",
+        "video_rename_failed": "{{name}}: {{file}} not renamed ({{errorClass}})",
+        "orphan_video_kept": "{{name}}: {{file}} kept as it is ({{errorClass}})",
+        "artwork_failed": "{{name}}: artwork not downloaded ({{errorClass}})",
+        "artwork_recovery_failed": "{{name}}: artwork not recovered ({{errorClass}})",
+        "episode_nfo_failed": "{{name}}: sheet of episode {{season}}×{{episode}} not written ({{errorClass}})",
+        "episode_exists": "{{name}}: {{file}} already exists in {{destination}}",
+        "episodes_not_renamed_one": "{{name}}: {{count}} episode not renamed",
+        "episodes_not_renamed_other": "{{name}}: {{count}} episodes not renamed",
+        "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}"
+      },
+      "cleanup": {
+        "removed": "Removed: {{path}}",
+        "would_remove": "Would be removed: {{path}}",
+        "remove_failed": "{{path}} could not be removed ({{errorClass}})"
+      },
+      "enforce": {
+        "name_sanitized": "{{name}} → name corrected {{newName}}",
+        "duplicate_removed": "Duplicate removed: {{name}}",
+        "ds_store_removed": "System file removed: {{name}}",
+        "resource_fork_removed": "macOS companion file removed: {{name}}",
+        "sanitize_failed": "{{name}}: name not corrected",
+        "nfo_renamed": "{{name}}: sheet {{file}} renamed {{newName}}",
+        "extra_nfo_removed": "{{name}}: extra sheet removed ({{file}})",
+        "duplicate_artwork_removed": "{{name}}: duplicate artwork removed ({{file}})",
+        "orphan_episode_moved": "{{name}}: {{file}} moved into {{folder}}",
+        "episode_move_failed": "{{name}}: {{file}} not moved ({{errorClass}})",
+        "empty_dir_removed": "{{name}}: empty folder removed ({{folder}})",
+        "orphan_poster_removed": "{{name}}: orphan poster removed ({{file}})",
+        "tvshow_nfo_missing": "{{name}}: the show's sheet is missing",
+        "incoherent": "{{name}}: inconsistent — {{checkSaid}}"
+      },
+      "verify": {
+        "valid": "{{name}}: verified ({{categorySaid}})",
+        "fixed": "{{name}}: fixed ({{categorySaid}}) — {{checksSaid}}",
+        "blocked": "{{name}}: blocked by verification — {{checksSaid}}"
+      },
+      "trailers": {
+        "state_write_failed": "The trailers' state could not be written ({{errorClass}})"
+      },
+      "dispatch": {
+        "moved": "{{name}} → filed on {{disk}}",
+        "merged": "{{name}} → merged on {{disk}}",
+        "replaced": "{{name}} → replaced on {{disk}}",
+        "no_category": "{{name}}: no category, nothing filed",
+        "illegal_names": "{{name}}: some file names are not allowed on the disk",
+        "disk_full": "{{name}}: {{disk}} is full",
+        "no_disk_with_room": "{{name}}: no disk has room ({{categorySaid}})",
+        "replace_identity_conflict": "{{name}}: not replaced, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
+        "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
+        "superseded": "{{name}}: set aside in favour of {{winner}}",
+        "destination_refused": "{{name}}: destination refused",
+        "failed": "{{name}}: filing failed",
+        "orphans_cleaned_one": "{{count}} temporary leftover removed",
+        "orphans_cleaned_other": "{{count}} temporary leftovers removed",
+        "would_clean_orphans_one": "{{count}} temporary leftover would be removed",
+        "would_clean_orphans_other": "{{count}} temporary leftovers would be removed"
+      }
+    },
+    "category": {
+      "movies": "movies",
+      "movies_animation": "animated movies",
+      "movies_documentary": "documentary movies",
+      "tv_shows": "TV shows",
+      "tv_shows_animation": "animated shows",
+      "tv_shows_documentary": "documentary shows",
+      "anime": "anime series",
+      "tv_programs": "TV programmes",
+      "standup": "stand-up",
+      "theater": "theatre",
+      "audiobooks": "audiobooks"
+    }
+  },
+  "checks": {
+    "category": "category recognised",
+    "episode_nfo": "episode sheets",
+    "episode_canonical_uniqueid_present": "episodes' main id",
+    "episode_xref_secondary_id_present": "episodes' second id",
+    "episode_xref_imdb_id_present": "episodes' IMDb id",
+    "video_present": "video present",
+    "not_sample": "not a sample",
+    "no_empty_dirs": "no empty folder",
+    "season_structure": "season folders",
+    "episode_renamed": "episodes renamed",
+    "movie_video_renamed": "movie video renamed",
+    "root_video_files": "videos outside the seasons",
+    "no_archive_files": "no archive left",
+    "nfo_present": "sheet present",
+    "nfo_valid": "sheet valid",
+    "nfo_ids": "sheet ids",
+    "no_duplicate_videos": "no duplicate video",
+    "ntfs_safe_names": "names allowed on the disk",
+    "sort_process_coherence": "sorting and identification agree",
+    "genre_coherence": "genre consistent with the category",
+    "dir_naming": "folder name",
+    "streamdetails": "stream details",
+    "poster_present": "poster present",
+    "artwork_landscape": "landscape artwork present",
+    "season_posters": "season posters"
   }
 }

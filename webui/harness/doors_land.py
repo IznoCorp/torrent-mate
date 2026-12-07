@@ -75,23 +75,24 @@ DOWN_SINCE = opening(SYSTEM.get("downSince", "<no copy>"))
 UNREACHABLE = opening(TRACKERS.get("panel", {}).get("unreachableSince", "<no copy>"))
 
 # The rows the disks door lands on, by the cause posed — absent from the machine at rest.
-DISKS_BLOCKED = json.loads((SOURCE / "mocks/seeds/disks-blocked.json").read_text(encoding="utf-8"))
+# RE-AIMED (K8-G1): the seed names a disk by its id, and the interface says the name.
+DISKS_BLOCKED = {cause: SYSTEM["disk"][disk["id"]] for cause, disk in json.loads(
+    (SOURCE / "mocks/seeds/disks-blocked.json").read_text(encoding="utf-8")).items()}
+DEPENDENCY = SYSTEM["dependency"]
 # Each walk to Système: the state, the card, the section, the fact the landing must hold.
 SYSTEM_WALKS = [
     ("acq-card-deferred-space", "This City Is Ours", "disks",
-     [DISKS_BLOCKED["insufficient_space"]["label"], STATES["nearly_full"]]),
+     [DISKS_BLOCKED["insufficient_space"], STATES["nearly_full"]]),
     ("acq-card-deferred-missing", "This City Is Ours", "disks",
-     [DISKS_BLOCKED["content_missing"]["label"], STATES["offline"]]),
-    ("acq-block-provider-unreachable", "Conclave", "dependencies", ["TMDB / TVDB", STATES["offline"], DOWN_SINCE]),
-    ("acq-block-plex-unreachable", "The Alabama Solution", "dependencies", ["Plex", STATES["offline"], DOWN_SINCE]),
+     [DISKS_BLOCKED["content_missing"], STATES["offline"]]),
+    ("acq-block-provider-unreachable", "Conclave", "dependencies",
+     [DEPENDENCY["tmdb"], STATES["offline"], DOWN_SINCE]),
+    ("acq-block-plex-unreachable", "The Alabama Solution", "dependencies",
+     [DEPENDENCY["plex"], STATES["offline"], DOWN_SINCE]),
     ("acq-block-client-unreachable", "This City Is Ours", "dependencies",
-     ["qBittorrent", STATES["offline"], DOWN_SINCE]),
+     [DEPENDENCY["qbittorrent"], STATES["offline"], DOWN_SINCE]),
 ]
 ENTRIES = "()=>history.length"
-# Where each section of Système is read from, and its facts as a row says them: label, state's word, line.
-REST_READS = {"disks": "/api/v1/maintenance/disks", "dependencies": "/api/v1/system/dependencies"}
-AT_REST = """async ([address, states]) => (await (await fetch(address)).json())
-  .map((fact) => `${fact.label}${fact.state ? states[fact.state] : (fact.value ?? '')}${fact.secondaryLine ?? ''}`)"""
 PORT = "()=>document.querySelector('#port')?.scrollTop ?? null"
 FEET = """(key) => [...document.querySelectorAll('#view [data-part="card"]')]
   .filter(card => card.dataset.acquisition === key)
@@ -151,9 +152,11 @@ async def back_to_todo(page, journal, key, steps, what):
 
 async def facts_at_rest(page, section):
     """The facts one section of Système holds on the machine at rest, no block posed, as its rows say them."""
-    await page.evaluate("()=>window.__go('acq-todo-loaded')")
+    # RE-AIMED (K8-G1): the served facts carry no words any more, so the rows are
+    # read where the interface says them — Système itself, at rest.
+    await page.evaluate("()=>window.__go('system')")
     await page.wait_for_timeout(SETTLED)
-    return await page.evaluate(AT_REST, [REST_READS[section], STATES])
+    return (await page.evaluate(SECTION, section))["facts"]
 
 
 def saying(facts, says):

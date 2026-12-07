@@ -743,9 +743,7 @@
       "services": "Services",
       "schedulers": "Planificateurs",
       "schedulerLead": "Un planificateur entre deux passages n'est pas arrêté.",
-      "schedulerRest": " PM2 le dit « stopped », et c'est la vérité sur le processus et un mensonge sur le système : sept lignes rouges sur une machine en parfaite santé. Un service se juge sur « tourne-t-il », un planificateur sur « a-t-il tourné ».",
-      "schedulerLateLabel": "Contrôle de santé",
-      "schedulerLateLine": "toutes les heures à la 15ᵉ minute · dernier passage il y a 3 jours · 71 passages manqués",
+      "schedulerRest": " Un service se juge sur « tourne-t-il », un planificateur sur « a-t-il tourné ».",
       "runs": "Exécutions du pipeline",
       "toAcquisition": "Le pipeline se pilote ici, depuis ses leviers ; ce qu'il fait à un média se lit sur sa carte, dans Acquisition. ",
       "toAcquisitionLink": "Acquisition →",
@@ -761,18 +759,16 @@
         "services": "L'état des services n'a pas pu être lu.",
         "disks": "La place des disques n'a pas pu être lue.",
         "index": "La santé de l'index n'a pas pu être lue.",
-        "dependencies": "Redis et les providers n'ont pas pu être interrogés."
+        "dependencies": "Redis et les providers n'ont pas pu être interrogés.",
+        "errors": "Les erreurs n'ont pas pu être lues."
       },
       "codeErrors": "Erreurs de code",
       "errorsRaised": "Du code a levé",
       "errorsValue": "des erreurs",
       "errorsDetail": "{{total}} exécutions sur {{over}} · la dernière {{last}} — {{what}}",
-      "errorsWhere": "Où",
       "settings": "Réglages",
       "settingsSubtitle": "Ce que le pipeline fait, et comment — l'heure des passages programmés comprise. Rangés par ce qu'on veut changer, pas par fichier.",
       "arrow": "→",
-      "serviceDownLabel": "Veille des téléchargements",
-      "serviceDownLine": "arrêté depuis 14 h 02 · sortie en erreur",
       "pipeline": "Le pipeline",
       "pipelineGuidance": "Ces réglages valent pour tous les médias à la fois.",
       "pipelineLock": "Verrou du pipeline",
@@ -838,7 +834,110 @@
         "web": "depuis l'interface",
         "cli": "en ligne de commande",
         "cron": "le planificateur",
-        "scrape-resolve": "une reprise d'identification"
+        "scrape-resolve": "une reprise d'identification",
+        "schedule": "le planificateur"
+      },
+      "service": {
+        "web": "Site web",
+        "supervisor": "Moteur",
+        "autodeploy": "Déploiement automatique"
+      },
+      "dependency": {
+        "redis": "Redis",
+        "qbittorrent": "qBittorrent",
+        "plex": "Plex",
+        "tmdb": "TMDB",
+        "tvdb": "TVDB"
+      },
+      "since": "depuis {{time}}",
+      "unknownSeen": "vu pour la dernière fois : {{time}}",
+      "unknownNever": "jamais vérifié",
+      "disk": {
+        "staging": "Staging",
+        "downloads": "Téléchargements de qBittorrent"
+      },
+      "diskSpace": "{{free}} libres · {{total}} · rempli à {{percent}} %",
+      "diskUnmounted": "le volume n'est pas monté",
+      "indexFact": {
+        "items": "Médiathèque",
+        "last_scan": "Dernier balayage",
+        "repair_queue": "Réparations en attente",
+        "outbox": "Écritures en attente",
+        "nfo": "Fiches à revoir",
+        "soft_deleted": "Fichiers disparus",
+        "unidentified": "Titres sans identifiant"
+      },
+      "indexTitles_one": "{{figure}} titre",
+      "indexTitles_other": "{{figure}} titres",
+      "indexPart": {
+        "files_one": "{{figure}} fichier",
+        "files_other": "{{figure}} fichiers",
+        "movies_one": "{{figure}} film",
+        "movies_other": "{{figure}} films",
+        "shows_one": "{{figure}} série",
+        "shows_other": "{{figure}} séries",
+        "invalid_one": "{{figure}} invalide",
+        "invalid_other": "{{figure}} invalides",
+        "missing_one": "{{figure}} manquante",
+        "missing_other": "{{figure}} manquantes"
+      },
+      "indexNothing": {
+        "repair_queue": "la file est vide",
+        "outbox": "rien ne reste à propager",
+        "nfo": "toutes les fiches sont en ordre",
+        "soft_deleted": "aucun fichier marqué absent",
+        "unidentified": "chaque titre est identifié"
+      },
+      "indexSome": {
+        "repair_queue_one": "{{figure}} réparation à faire",
+        "repair_queue_other": "{{figure}} réparations à faire",
+        "outbox_one": "{{figure}} écriture à propager",
+        "outbox_other": "{{figure}} écritures à propager",
+        "nfo_one": "{{figure}} fiche",
+        "nfo_other": "{{figure}} fiches",
+        "soft_deleted_one": "{{figure}} fichier marqué absent",
+        "soft_deleted_other": "{{figure}} fichiers marqués absents",
+        "unidentified_one": "{{figure}} titre",
+        "unidentified_other": "{{figure}} titres"
+      },
+      "scanMode": {
+        "quick": "balayage rapide",
+        "incremental": "balayage incrémental",
+        "enrich": "enrichissement",
+        "full": "balayage complet",
+        "verify": "vérification",
+        "repair": "réparation"
+      },
+      "lastPass": "dernier passage : {{when}}",
+      "lastPassFailed": "dernier passage en échec : {{when}}",
+      "noPassYet": "dernier passage : aucun, le premier est à venir",
+      "noPassOff": "dernier passage : aucun",
+      "errorsNone": "aucune des {{over}} exécutions n'a échoué",
+      "errorStep": "étape « {{step}} »",
+      "errorCode": {
+        "step_error": "une étape a planté"
+      },
+      "lockHolder": {
+        "pipeline": "tenu par un passage du pipeline",
+        "rescrape": "tenu par une nouvelle identification",
+        "maintenance": "tenu par la maintenance",
+        "decision": "tenu par une reprise d'identification",
+        "unknown": "tenu par un processus inconnu"
+      },
+      "lockHeldByCommand": "tenu par la commande « {{command}} »",
+      "runStopped": "arrêté à l'étape « {{step}} »",
+      "job": {
+        "index-full": "Analyse complète de l'index",
+        "index-enrich": "Enrichissement de l'index",
+        "backfill-ids": "Complétion des identifiants",
+        "suggestions-refresh": "Rafraîchissement des suggestions",
+        "follow-detect": "Détection des suivis",
+        "search": "Recherche de releases",
+        "grab": "Récupération des releases",
+        "health-check": "Contrôle de santé",
+        "seed-sweep": "Suivi des obligations de seed",
+        "seed-purge": "Purge des torrents de la préproduction",
+        "library-catalogue-refresh": "Rafraîchissement du catalogue diffusé"
       }
     },
     "run": {
@@ -894,7 +993,8 @@
         "available": "disponibles",
         "waiting": "en attente",
         "grabbed": "récupérés",
-        "rc": "code de sortie"
+        "rc": "code de sortie",
+        "blocked": "bloqués"
       },
       "nothingCounted": "aucun élément",
       "error": "Erreur enregistrée",
@@ -905,7 +1005,8 @@
       "notFoundBack": "Revenir aux passages",
       "errorSubject": "ce passage",
       "leftBehind": "Ce que ce passage a laissé",
-      "leftBehindLink": "Voir « À traiter »"
+      "leftBehindLink": "Voir « À traiter »",
+      "reasonsLost": "Le détail n'a pas été conservé pour ce passage."
     },
     "library": {
       "lensMedia": "Médias",
@@ -1358,7 +1459,7 @@
       "deletesMany": " · {{count}} qui suppriment",
       "arrow": " →",
       "journal": "Journal des suppressions",
-      "journalNote": "Les {{total}} opérations destructrices que la médiathèque a subies. Toutes ont été écrites par le pipeline lui-même, aucune par une main : un journal qui ne consignerait que l'opérateur serait un journal que personne n'ouvre.",
+      "journalNote": "Les {{total}} opérations destructrices ou réécritures que la médiathèque a subies, la plus récente en tête.",
       "topics": {
         "query": {
           "title": "Regarder",
@@ -1383,6 +1484,148 @@
         "analyze": {
           "title": "Analyser",
           "explanation": "Comprendre ce que la médiathèque contient, et ce qui lui manque."
+        }
+      },
+      "op": {
+        "overwrite": "contenu remplacé par une nouvelle version",
+        "delete": "supprimé",
+        "metadata-refresh": "métadonnées et visuels régénérés, aucun épisode écrasé"
+      },
+      "actor": {
+        "dispatch": "par le pipeline",
+        "disk-clean": "par le nettoyage des disques",
+        "maintenance": "par la maintenance",
+        "preprod-purge": "par la purge de la préproduction",
+        "web": "depuis l'interface"
+      },
+      "actions": {
+        "library-status": {
+          "title": "État de la bibliothèque",
+          "description": "Affiche le résumé du dernier scan d'indexation terminé."
+        },
+        "library-index": {
+          "title": "Indexer la bibliothèque",
+          "description": "Lance un scan complet ou rapide des disques et met à jour l'index."
+        },
+        "library-init-canonical": {
+          "title": "Initialiser le provider canonique",
+          "description": "Peuple canonical_provider et external_ids_json depuis les fichiers NFO."
+        },
+        "library-scan": {
+          "title": "Scan complet (alias)",
+          "description": "Alias visible de library-index --mode full. Parcourt tous les disques."
+        },
+        "library-backfill-ids": {
+          "title": "Backfill des IDs croisés",
+          "description": "Remplit les IDs cross-provider et les ratings manquants via TMDB/TVDB/OMDb."
+        },
+        "library-verify": {
+          "title": "Vérifier les fichiers",
+          "description": "Re-stat chaque fichier indexé et signale les divergences dans la repair_queue."
+        },
+        "library-repair": {
+          "title": "Réparer (repair queue)",
+          "description": "Vide la repair_queue dans la limite du budget temps. FIFO, reprenable."
+        },
+        "library-clean": {
+          "title": "Nettoyer les disques",
+          "description": "Supprime les répertoires .actors/, dossiers vides et fichiers junk des disques."
+        },
+        "library-validate": {
+          "title": "Valider la bibliothèque",
+          "description": "Vérifie la conformité des NFO, artworks et nommages des éléments."
+        },
+        "library-reconcile": {
+          "title": "Réconcilier index ↔ disques",
+          "description": "Détecte les divergences entre l'index et les fichiers sans rescan complet."
+        },
+        "library-ghost-audit": {
+          "title": "Audit des fichiers fantômes",
+          "description": "Détecte les entrées fantômes NTFS-via-macFUSE sur les disques."
+        },
+        "library-relink": {
+          "title": "Relier les fichiers orphelins",
+          "description": "Relie les media_file sans release_id à leur media_release."
+        },
+        "library-analyze": {
+          "title": "Analyser la bibliothèque",
+          "description": "Résumé des codecs, audio et sous-titres depuis les streams enrichis."
+        },
+        "library-recommend": {
+          "title": "Recommandations",
+          "description": "Génère des recommandations de re-téléchargement (codec, taille, priorité)."
+        },
+        "library-rescrape": {
+          "title": "Re-scraper des éléments",
+          "description": "Re-scrape ciblé des éléments via TMDB/TVDB (NFO, artwork, épisodes)."
+        },
+        "library-report": {
+          "title": "Rapport de bibliothèque",
+          "description": "Affiche les statistiques et l'état de santé global de la bibliothèque."
+        },
+        "library-doctor": {
+          "title": "Diagnostic de la base",
+          "description": "Exécute une suite de vérifications sur la base indexer (intégrité, FK, dérive…)."
+        },
+        "library-gc": {
+          "title": "Nettoyage de l'outbox",
+          "description": "Supprime les vieilles lignes index_outbox (status=done) pour éviter la croissance infinie."
+        },
+        "library-fix-canonical-provider": {
+          "title": "Corriger canonical_provider",
+          "description": "Répare les valeurs incorrectes de canonical_provider (shows→tvdb, movies→tmdb)."
+        },
+        "library-fix-nfo": {
+          "title": "Réparer les NFO malformés",
+          "description": "Tronque le contenu hors-racine XML dans les fichiers NFO (liens TVDB parasites)."
+        },
+        "library-fix-orphan-files": {
+          "title": "Réparer les fichiers orphelins",
+          "description": "Relie les media_file sans release_id à leur media_release (2 niveaux : item + épisode)."
+        },
+        "library-fix-season-counts": {
+          "title": "Corriger le compte d'épisodes",
+          "description": "Recalcule season.episode_count pour les saisons dont le cache a dérivé."
+        },
+        "library-dedup-titles": {
+          "title": "Dédupliquer les titres",
+          "description": "Fusionne les media_item dont le titre ne diffère que par la normalisation NFD/NFC."
+        },
+        "library-duplicates-by-id": {
+          "title": "Doublons par identifiant fournisseur",
+          "description": "Liste les identifiants TVDB/TMDB portés par plusieurs lignes ou dossiers (lecture seule)."
+        },
+        "library-catalogue-refresh": {
+          "title": "Rafraîchir le catalogue diffusé",
+          "description": "Remplit le catalogue des épisodes diffusés des séries dues (TVDB / TMDB), au plus --max."
+        },
+        "library-idless": {
+          "title": "Médias sans identifiant fournisseur",
+          "description": "Liste les médias sans identifiant TVDB/TMDB/IMDB et répare ceux dont le NFO en porte un."
+        },
+        "library-keep-best-copy": {
+          "title": "Garder la meilleure copie",
+          "description": "Supprime les copies les moins bien notées d'un média tenu dans plusieurs dossiers."
+        },
+        "library-remove-phantom-rows": {
+          "title": "Supprimer les lignes fantômes",
+          "description": "Retire de l'index les lignes sans fichier d'un identifiant porté par une ligne avec fichiers."
+        },
+        "library-merge-duplicate-items": {
+          "title": "Fusionner les éléments en double",
+          "description": "Fusionne les media_item qui partagent un même dossier dans le plus ancien."
+        },
+        "library-retire-ghost-items": {
+          "title": "Retirer les éléments fantômes",
+          "description": "Retire les media_item dont le dossier n'existe plus et dont aucun fichier n'est vivant."
+        },
+        "acquisition-follow-duplicates": {
+          "title": "Suivis en double",
+          "description": "Liste les identifiants fournisseur portés par plusieurs suivis, sans rien fusionner (lecture seule)."
+        },
+        "acquisition-follows-reproject": {
+          "title": "Re-projeter les suivis",
+          "description": "Réécrit chaque suivi à partir de ses demandeurs."
         }
       }
     },
@@ -1818,7 +2061,9 @@
     "none": "aucune",
     "to_clean": "à nettoyer",
     "offline": "hors ligne",
-    "late": "en retard"
+    "late": "en retard",
+    "unknown": "inconnu",
+    "failed": "échoué"
   },
   "settingValue": {
     "undefined": "non défini",
@@ -2615,6 +2860,12 @@
     "download": {
       "not_found": "Rien n'a été retiré : qBittorrent ne tient plus ce torrent.",
       "client_unavailable": "Le retrait n'a pas abouti : qBittorrent ne répond pas."
+    },
+    "maintenance": {
+      "action_unknown": "Cette commande n'existe plus : rien n'a été lancé.",
+      "duplicate": "La même commande attend déjà ou tourne : rien n'a été lancé.",
+      "dry_run_first": "Lancez d'abord cette commande à blanc : aucun essai réussi depuis 30 minutes.",
+      "journal_unavailable": "Le journal des suppressions ne répond pas : rien n'a été lancé."
     }
   },
   "push": {
@@ -2815,5 +3066,185 @@
       "action": "Installer TorrentMate",
       "dismiss": "Masquer"
     }
+  },
+  "reasons": {
+    "found": {
+      "nfo": "fiche écrite",
+      "artwork_one": "{{count}} visuel",
+      "artwork_other": "{{count}} visuels",
+      "episodes_one": "{{count}} épisode",
+      "episodes_other": "{{count}} épisodes",
+      "nothing": "rien de neuf à écrire"
+    },
+    "step": {
+      "more_one": "et {{count}} autre raison",
+      "more_other": "et {{count}} autres raisons",
+      "crashed": "L'étape a planté ({{errorClass}})",
+      "skipped": "Étape sautée : rien à traiter",
+      "ingest": {
+        "copied": "{{name}} : copié",
+        "moved": "{{name}} : déplacé",
+        "orphan_entry": "{{name}} : entrée sans torrent ({{path}})",
+        "content_missing": "{{name}} : fichiers introuvables",
+        "all_content_missing_one": "{{count}} téléchargement sans fichiers : le volume est peut-être démonté",
+        "all_content_missing_other": "{{count}} téléchargements sans fichiers : le volume est peut-être démonté",
+        "insufficient_space": "{{name}} : pas assez de place en transit",
+        "client_removal_failed": "{{name}} : le client n'a pas pu le retirer ({{errorClass}})",
+        "transfer_failed": "{{name}} : transfert échoué",
+        "item_failed": "{{name}} : arrivée échouée ({{errorClass}})",
+        "aborted_one": "Arrivée interrompue après {{count}} élément ({{errorClass}})",
+        "aborted_other": "Arrivée interrompue après {{count}} éléments ({{errorClass}})",
+        "no_torrent_client": "Aucun client de torrents n'est configuré",
+        "client_locked_out": "Le client de torrents a verrouillé l'accès",
+        "client_auth_refused": "Le client de torrents a refusé la connexion (code {{status}})",
+        "client_unreachable": "Le client de torrents ne répond pas",
+        "failed": "L'arrivée des téléchargements a échoué ({{errorClass}})"
+      },
+      "sort": {
+        "moved": "{{name}} → rangé dans {{destination}}",
+        "would_move": "{{name}} → irait dans {{destination}}",
+        "seed_pure": "{{name}} : gardé pour le partage seul",
+        "not_own": "{{name}} : n'appartient pas à ce site",
+        "seed_only": "{{name}} : rien à ranger, seulement à partager",
+        "destination_refused": "{{name}} : destination refusée",
+        "already_exists": "{{name}} : déjà présent à destination",
+        "failed": "{{name}} : tri échoué ({{errorClass}})"
+      },
+      "clean": {
+        "extracted": "{{name}} : archive extraite",
+        "would_extract": "{{name}} : l'archive serait extraite",
+        "extract_failed": "{{name}} : extraction échouée ({{errorClass}})",
+        "extract_no_video": "{{name}} : l'archive ne contient aucune vidéo",
+        "sample_stripped": "Échantillon retiré : {{path}}",
+        "would_strip_sample": "Échantillon qui serait retiré : {{path}}",
+        "renamed": "{{name}} → renommé {{newName}}",
+        "would_rename": "{{name}} → serait renommé {{newName}}",
+        "rename_propagated": "Renommage reporté sur {{disksSaid}}",
+        "would_propagate_rename": "Le renommage serait reporté sur {{disksSaid}}",
+        "merged_one": "{{name}} fusionné dans {{newName}} : {{count}} fichier",
+        "merged_other": "{{name}} fusionné dans {{newName}} : {{count}} fichiers",
+        "merge_incomplete_one": "{{name}} : fusion incomplète, {{count}} fichier resté",
+        "merge_incomplete_other": "{{name}} : fusion incomplète, {{count}} fichiers restés",
+        "rename_failed": "{{name}} : renommage échoué ({{errorClass}})",
+        "deduplicated_one": "{{name}} : {{count}} doublon retiré",
+        "deduplicated_other": "{{name}} : {{count}} doublons retirés",
+        "dedup_failed_one": "{{name}} : {{count}} doublon n'a pas pu être retiré",
+        "dedup_failed_other": "{{name}} : {{count}} doublons n'ont pas pu être retirés"
+      },
+      "scrape": {
+        "scraped": "{{name}} : identifié — {{found}}",
+        "artwork_recovered": "{{name}} : visuels récupérés : {{artwork}}",
+        "repaired": "{{name}} : fiche réparée",
+        "unmatched": "{{name}} : aucune correspondance",
+        "queued_for_decision": "{{name}} : attend votre choix",
+        "already_done": "{{name}} : déjà identifié",
+        "no_category": "{{name}} : aucune catégorie",
+        "skipped": "{{name}} : laissé de côté ({{action}})",
+        "match_failed": "{{name}} : la recherche de correspondance a échoué ({{errorClass}})",
+        "details_failed": "{{name}} : les informations n'ont pas pu être lues ({{errorClass}})",
+        "providers_unavailable": "{{name}} : les sources d'information ne répondent pas",
+        "rename_failed": "{{name}} : renommage échoué ({{errorClass}})",
+        "nfo_failed": "{{name}} : fiche non écrite ({{errorClass}})",
+        "failed": "{{name}} : identification échouée ({{errorClass}})",
+        "merge_incomplete_one": "{{name}} : fusion incomplète, {{count}} fichier resté",
+        "merge_incomplete_other": "{{name}} : fusion incomplète, {{count}} fichiers restés",
+        "video_rename_failed": "{{name}} : {{file}} non renommé ({{errorClass}})",
+        "orphan_video_kept": "{{name}} : {{file}} gardé tel quel ({{errorClass}})",
+        "artwork_failed": "{{name}} : visuels non téléchargés ({{errorClass}})",
+        "artwork_recovery_failed": "{{name}} : visuels non récupérés ({{errorClass}})",
+        "episode_nfo_failed": "{{name}} : fiche de l'épisode {{season}}×{{episode}} non écrite ({{errorClass}})",
+        "episode_exists": "{{name}} : {{file}} existe déjà dans {{destination}}",
+        "episodes_not_renamed_one": "{{name}} : {{count}} épisode non renommé",
+        "episodes_not_renamed_other": "{{name}} : {{count}} épisodes non renommés",
+        "episodes_unmatched": "{{name}} : épisodes non reconnus — {{filesSaid}}"
+      },
+      "cleanup": {
+        "removed": "Retiré : {{path}}",
+        "would_remove": "Serait retiré : {{path}}",
+        "remove_failed": "{{path}} n'a pas pu être retiré ({{errorClass}})"
+      },
+      "enforce": {
+        "name_sanitized": "{{name}} → nom corrigé {{newName}}",
+        "duplicate_removed": "Doublon retiré : {{name}}",
+        "ds_store_removed": "Fichier système retiré : {{name}}",
+        "resource_fork_removed": "Fichier compagnon de macOS retiré : {{name}}",
+        "sanitize_failed": "{{name}} : nom non corrigé",
+        "nfo_renamed": "{{name}} : fiche {{file}} renommée {{newName}}",
+        "extra_nfo_removed": "{{name}} : fiche en trop retirée ({{file}})",
+        "duplicate_artwork_removed": "{{name}} : visuel en double retiré ({{file}})",
+        "orphan_episode_moved": "{{name}} : {{file}} rangé dans {{folder}}",
+        "episode_move_failed": "{{name}} : {{file}} non déplacé ({{errorClass}})",
+        "empty_dir_removed": "{{name}} : dossier vide retiré ({{folder}})",
+        "orphan_poster_removed": "{{name}} : affiche orpheline retirée ({{file}})",
+        "tvshow_nfo_missing": "{{name}} : la fiche de la série manque",
+        "incoherent": "{{name}} : incohérent — {{checkSaid}}"
+      },
+      "verify": {
+        "valid": "{{name}} : vérifié ({{categorySaid}})",
+        "fixed": "{{name}} : corrigé ({{categorySaid}}) — {{checksSaid}}",
+        "blocked": "{{name}} : bloqué par la vérification — {{checksSaid}}"
+      },
+      "trailers": {
+        "state_write_failed": "L'état des bandes-annonces n'a pas pu être écrit ({{errorClass}})"
+      },
+      "dispatch": {
+        "moved": "{{name}} → rangé sur {{disk}}",
+        "merged": "{{name}} → fusionné sur {{disk}}",
+        "replaced": "{{name}} → remplacé sur {{disk}}",
+        "no_category": "{{name}} : aucune catégorie, rien rangé",
+        "illegal_names": "{{name}} : des noms de fichiers sont interdits sur le disque",
+        "disk_full": "{{name}} : {{disk}} est plein",
+        "no_disk_with_room": "{{name}} : aucun disque n'a la place ({{categorySaid}})",
+        "replace_identity_conflict": "{{name}} : pas remplacé, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
+        "merge_identity_conflict": "{{name}} : pas fusionné, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
+        "superseded": "{{name}} : écarté au profit de {{winner}}",
+        "destination_refused": "{{name}} : destination refusée",
+        "failed": "{{name}} : rangement échoué",
+        "orphans_cleaned_one": "{{count}} reste temporaire retiré",
+        "orphans_cleaned_other": "{{count}} restes temporaires retirés",
+        "would_clean_orphans_one": "{{count}} reste temporaire serait retiré",
+        "would_clean_orphans_other": "{{count}} restes temporaires seraient retirés"
+      }
+    },
+    "category": {
+      "movies": "films",
+      "movies_animation": "films d'animation",
+      "movies_documentary": "films documentaires",
+      "tv_shows": "séries",
+      "tv_shows_animation": "séries d'animation",
+      "tv_shows_documentary": "séries documentaires",
+      "anime": "anime",
+      "tv_programs": "émissions",
+      "standup": "spectacles d'humour",
+      "theater": "théâtre",
+      "audiobooks": "livres audio"
+    }
+  },
+  "checks": {
+    "category": "catégorie reconnue",
+    "episode_nfo": "fiches des épisodes",
+    "episode_canonical_uniqueid_present": "identifiant principal des épisodes",
+    "episode_xref_secondary_id_present": "identifiant secondaire des épisodes",
+    "episode_xref_imdb_id_present": "identifiant IMDb des épisodes",
+    "video_present": "vidéo présente",
+    "not_sample": "pas un échantillon",
+    "no_empty_dirs": "aucun dossier vide",
+    "season_structure": "dossiers de saison",
+    "episode_renamed": "épisodes renommés",
+    "movie_video_renamed": "vidéo du film renommée",
+    "root_video_files": "vidéos hors des saisons",
+    "no_archive_files": "aucune archive restante",
+    "nfo_present": "fiche présente",
+    "nfo_valid": "fiche valide",
+    "nfo_ids": "identifiants de la fiche",
+    "no_duplicate_videos": "aucune vidéo en double",
+    "ntfs_safe_names": "noms permis sur le disque",
+    "sort_process_coherence": "tri et identification d'accord",
+    "genre_coherence": "genre cohérent avec la catégorie",
+    "dir_naming": "nom du dossier",
+    "streamdetails": "détails des pistes",
+    "poster_present": "affiche présente",
+    "artwork_landscape": "visuel horizontal présent",
+    "season_posters": "affiches des saisons"
   }
 }

@@ -33,8 +33,9 @@ WHAT THE DETAIL IS HELD TO:
      are THOSE counts, each in its own phrase (« 3 réussis », « 79 ignorés »).
      A digit found anywhere in the row is not a count: any other number
      satisfies it.
-  7. `reasons[]` ARE DRAWN AS LINES, as many as the step recorded, verbatim —
-     §8's « chaque rien a sa raison ». A reason is data displayed, not copy.
+  7. `reasons[]` ARE DRAWN AS LINES, as many as the step recorded, each in
+     words — §8's « chaque rien a sa raison ». RE-AIMED (K8-G8): a reason is a
+     code and its facts, so a line says the fact it names and never the code.
   8. A RUN STILL GOING DOES NOT ANSWER FOR ITS FUTURE. The live step says it is
      under way, and every step the run has not reached is drawn as unknown
      (« — ») — never « pas faite », never a count. §13: a part not yet known is
@@ -364,16 +365,17 @@ async def main():
         journal.check("and each step's counts are THOSE counts, each in its own phrase",
                       bool(answered_names) and not wrong, "; ".join(wrong[:4]))
 
-        # 7 — THE REASONS, AS MANY AS RECORDED, VERBATIM.
+        # 7 — THE REASONS, AS MANY AS RECORDED, IN WORDS.
         missing = []
         for step in (run or {}).get("steps", []):
             row = next((one for one in drawn if one["name"] == step["name"]), None)
             said = (row or {}).get("reasons", [])
             if len(said) != len(step["reasons"]):
                 missing.append(f"{step['name']}: {len(said)} drawn, {len(step['reasons'])} recorded")
-            elif any(" ".join(reason.split()) not in (line or "") for reason, line in zip(step["reasons"], said)):
-                missing.append(f"{step['name']}: a reason is not drawn as recorded")
-        journal.check("the reasons are drawn as lines, as many as recorded, verbatim",
+            elif any(str(reason["params"].get("name", "")) not in (line or "") or reason["code"] in (line or "")
+                     or "{{" in (line or "") for reason, line in zip(step["reasons"], said)):
+                missing.append(f"{step['name']}: a reason is not worded with its facts")
+        journal.check("the reasons are drawn as lines, as many as recorded, in words with their facts",
                       any(step["reasons"] for step in (run or {}).get("steps", [])) and not missing,
                       "; ".join(missing[:4]))
 

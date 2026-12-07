@@ -2014,23 +2014,6 @@ export interface components {
             /** @description the tunnel's closure, until the account has seen it — the card then sits in « À traiter » (Q8, Q9) */
             closure?: components["schemas"]["Closure"] | null;
         };
-        Fact: {
-            /** @description INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n. */
-            label: string;
-            /** @description INTERFACE COPY the fixture carries. A server must not send the interface its own words; the demand register asks for the token and leaves the wording to i18n. */
-            tone?: string;
-            /** @description the fact itself. CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            value?: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            secondaryLine?: string;
-            /**
-             * @description the state a fact is in, as a CODE: the interface says it in its own words (one word per state, `states` in fr.json) and derives its tone. A row that is a quantity carries `value` and `tone` instead.
-             * @enum {string}
-             */
-            state?: "reachable" | "on_time" | "room" | "nearly_full" | "succeeded" | "none" | "to_clean" | "offline" | "late";
-            /** @description for a dependency that does not answer, since when, epoch seconds — the row then says « ne répond pas depuis … » (maquette-blocked § 1.3). A DEMAND (BK6) */
-            since?: number | null;
-        };
         /** @description A library row as a LISTING shows it: facts, never a pre-formatted line (X4/X5) — the interface composes the line under the title from `year` and `kind` in its own words. The recents carry no category, so the category lives on LibraryItem. */
         LibraryRow: {
             title: string;
@@ -2264,49 +2247,57 @@ export interface components {
             /** @description what the pipeline is doing RIGHT NOW. The layer projects it from the one field its verbs move; the backend answers it on the same read (`StatusResponse.state`). Not in the seed — store state, as `watcherEnabled` is */
             state?: components["schemas"]["PipelineState"];
         };
-        PipelineExecution: {
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            when: string;
-            succeeded: boolean;
-            /** @description what started it. CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            cause: string;
-            /** @description what it did. CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            result: string;
-        };
+        /** @description How many runs failed, out of how many (K8-G2). */
         CodeErrors: {
-            total: number | string;
-            outOf: number | string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            latest: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            what: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            where: string;
+            /** @description how many runs failed over the last 7 days */
+            total: number;
+            /** @description how many ran over the same days, quiet passes included */
+            outOf: number;
+            latest: components["schemas"]["LatestError"] | null;
         };
+        /** @description One entry of the journal of deletions (K8-G3). */
         JournalRow: {
-            /** @description the media the entry is about — a title, not a label */
-            label: string;
-            /** @description when it happened. CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            value: string;
-            /** @description CARRIED VERBATIM FROM THE FIXTURE (D-L08-5). A server should not send this pre-formatted; the demand register says so. */
-            secondaryLine?: string;
+            /** @description epoch seconds */
+            at: number;
+            /**
+             * @description what was done, as a code
+             * @enum {string}
+             */
+            op: "overwrite" | "delete" | "metadata-refresh";
+            path: string;
+            /** @description the medium's title, when the server knows it */
+            title: string | null;
+            /** @description what did it, as a code: `dispatch`, `disk-clean`, `maintenance`, `preprod-purge`, `web` */
+            actor: string;
+            runUid: string | null;
         };
         DeletionJournal: {
             total: number;
             rows: components["schemas"]["JournalRow"][];
         };
+        /** @description One maintenance command (K8-G4). v1's catalogue: no word on the wire. */
         MaintenanceAction: {
+            /** @description the action; the interface words its title and its description */
             id: string;
-            label: string;
-            description: string;
-            /** @description the topic identifier it belongs to */
-            group: string;
-            /** @description what it may change: read-only, write, or destructive */
-            risk: string;
+            /**
+             * @description the topic it belongs to
+             * @enum {string}
+             */
+            group: "query" | "scan" | "repair" | "clean" | "fix" | "analyze";
+            /**
+             * @description what it may change: nothing, write, or destroy
+             * @enum {string}
+             */
+            risk: "ro" | "write" | "destructive";
             /** @description whether it runs long enough to need progress */
             long: boolean;
             /** @description whether it offers a blank run */
             dryRun: boolean;
+            /** @description why it cannot run now: an identical one waits or runs, or this instance refuses it; null when it can */
+            unavailable: {
+                /** @enum {string} */
+                code: "maintenance.duplicate" | "instance.forbidden_write";
+            } | null;
         };
         Setting: {
             /** @description the configuration file that owns it */
@@ -2631,12 +2622,13 @@ export interface components {
             } & {
                 [key: string]: number;
             }) | null;
-            reasons?: string[] | null;
+            /** @description null for a run recorded before reasons were codes: the interface says the detail was not kept */
+            reasons?: components["schemas"]["StepReason"][] | null;
         };
         /** @description One passage, as the history lists it. */
         RunSummary: {
             runUid: string;
-            /** @description what started it, as a TOKEN — `completion`, `safety_net`, `cli`, `web`, `cron`… The interface says it in words; a legend is a standing refusal */
+            /** @description what started it, as a TOKEN — `completion`, `safety_net`, `cli`, `web`, `schedule`, `cron`… The interface says it in words; a legend is a standing refusal */
             trigger: string;
             dryRun: boolean;
             /** @description ISO 8601, UTC */
@@ -2651,14 +2643,12 @@ export interface components {
             command?: string | null;
             /** @description THE COUNTS ON THE SUMMARY. The row's line is composed by the interface from these (frontend-backend-demands-stream.md § 7); the backend carries them only on the detail, which would cost one read per row to draw one list — a demand */
             steps: components["schemas"]["StepCounts"][];
-            /** @description when it ran — the fixture's line, as `PipelineExecution.when` carries it, until the list composes the row from the facts */
-            when?: string;
-            /** @description whether it succeeded, as the fixture said it. Carried beside `outcome` until the list composes its row from the facts */
-            succeeded?: boolean;
-            /** @description what started it — the fixture's line, as `PipelineExecution.cause` carries it */
-            cause?: string;
-            /** @description what it did — the fixture's line, as `PipelineExecution.result` carries it */
-            result?: string;
+            /** @description the first step whose status is `error`; null when none failed */
+            failedStep: string | null;
+            /** @description how many media the run blocked */
+            blockedCount: number;
+            /** @description for one medium's passage, its title; null otherwise */
+            subject: string | null;
         };
         /** @description One passage in full: what triggered it, how it ended, its steps with their counts and their reasons, and its raw output. */
         RunDetail: {
@@ -2676,7 +2666,7 @@ export interface components {
             kind: "pipeline" | "maintenance";
             /** @description the maintenance command a maintenance run ran; null for a pipeline run */
             command?: string | null;
-            /** @description the steps as far as the run got. A run that fails records none, so which step failed is not answered and the interface marks none — a failed run's steps with the failing one named is a demand */
+            /** @description the steps as far as the run got, each with its status, its counts and its reasons; a step that failed is recorded `error` */
             steps: components["schemas"]["StepTiming"][];
             /** @description the error as the run recorded it, verbatim */
             error?: string | null;
@@ -2702,6 +2692,15 @@ export interface components {
             stale: boolean;
             /** @description the process holding it. Answered and drawn nowhere — NE-DOIT-PAS-4 */
             pid?: number | null;
+            /**
+             * @description what holds it; null when it is free (K8-G10)
+             * @enum {string|null}
+             */
+            holder: "pipeline" | "rescrape" | "maintenance" | "decision" | "unknown" | null;
+            /** @description the maintenance command holding it */
+            command: string | null;
+            /** @description the run holding it */
+            runUid: string | null;
         };
         /** @description The two pauses, each with its age. */
         Sentinels: {
@@ -3374,7 +3373,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "provider.unavailable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "follow.not_restorable" | "follow.ambiguous" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "provider.unavailable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "follow.not_restorable" | "follow.ambiguous" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "maintenance.action_unknown" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -3424,6 +3423,118 @@ export interface components {
             reason: "seed_owed" | "disk_unreachable" | "failed" | null;
             /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds — the latest over its folders — or null when the store does not know it; null for any other reason */
             owedUntil: number | null;
+        };
+        /**
+         * @description whether a service or a dependency answers. `unknown` is its own answer: with the engine down, what it watched is not « joignable » (K8-G1)
+         * @enum {string}
+         */
+        ComponentState: "reachable" | "offline" | "unknown";
+        /** @description One service of THIS site: its website, its engine, and the automatic deployment the sites share (K8-G1, DESIGN § 2.5). */
+        ServiceFact: {
+            /**
+             * @description which one; the interface names it
+             * @enum {string}
+             */
+            id: "web" | "supervisor" | "autodeploy";
+            state: components["schemas"]["ComponentState"];
+            /** @description since when it is in that state, epoch seconds; null when never established */
+            since: number | null;
+            /** @description when it was last looked at, epoch seconds; null before the first look */
+            checkedAt: number | null;
+        };
+        /** @description One thing the engine depends on, and whether it answers (K8-G1, DESIGN § 2.5). */
+        DependencyFact: {
+            /**
+             * @description which one; the interface names it
+             * @enum {string}
+             */
+            id: "redis" | "qbittorrent" | "plex" | "tmdb" | "tvdb";
+            state: components["schemas"]["ComponentState"];
+            /** @description since when it is in that state, epoch seconds; null when never established */
+            since: number | null;
+            /** @description when it was last looked at, epoch seconds; null before the first look */
+            checkedAt: number | null;
+        };
+        /** @description One disk, as figures (K8-G1, DESIGN § 2.6). */
+        DiskFact: {
+            /** @description the disk's configured id; `staging` for the staging disk */
+            id: string;
+            /**
+             * @description `offline` unmounted; `nearly_full` under the floor the engine refuses to file under
+             * @enum {string}
+             */
+            state: "room" | "nearly_full" | "offline";
+            /** @description null when the disk cannot be read */
+            freeBytes: number | null;
+            /** @description null when the disk cannot be read */
+            totalBytes: number | null;
+        };
+        /** @description One figure of the index's health (K8-G1, DESIGN § 2.6). */
+        IndexFact: {
+            /** @enum {string} */
+            id: "items" | "last_scan" | "repair_queue" | "outbox" | "nfo" | "soft_deleted" | "unidentified";
+            /** @description the figure; null for `last_scan` */
+            count: number | null;
+            /**
+             * @description `none` / `to_clean` where the figure is an anomaly; the last scan's end, `late` when it has run for over an hour; null for a quantity or a scan still running
+             * @enum {string|null}
+             */
+            state: "none" | "to_clean" | "succeeded" | "late" | "failed" | null;
+            /** @description what the figure is made of: `files`, `movies`, `shows` for `items`; `invalid`, `missing` for `nfo` */
+            parts: {
+                [key: string]: number;
+            } | null;
+            /** @description when the last scan started, epoch seconds */
+            at: number | null;
+            /** @description the last scan's mode, as a code */
+            mode: string | null;
+        };
+        /** @description One scheduled job (K8-G1, DESIGN § 2.6). */
+        SchedulerFact: {
+            /**
+             * @description the job; the interface names it
+             * @enum {string}
+             */
+            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh";
+            enabled: boolean;
+            /** @description its cadence, a 5-field cron expression; the interface words it */
+            cron: string;
+            /** @description its last pass, epoch seconds; null before any */
+            lastAt: number | null;
+            lastOutcome: components["schemas"]["RunOutcome"] | null;
+            lastRunUid: string | null;
+            /** @description its next pass, epoch seconds; null when it is off */
+            nextAt: number | null;
+            /**
+             * @description `late` its time passed over 15 minutes ago with no pass asked; `offline` the engine is down
+             * @enum {string}
+             */
+            state: "on_time" | "late" | "offline";
+        };
+        /** @description The latest failed run. */
+        LatestError: {
+            /** @description epoch seconds */
+            at: number;
+            runUid: string;
+            /** @description the command of a maintenance run; null for a pipeline run */
+            command: string | null;
+            /** @description the step that failed, by its code */
+            step: string | null;
+            /** @description the failure's stable code, e.g. `step_error`; the raw message stays on the run's page */
+            code: string | null;
+        };
+        /**
+         * @description why a step did what it did (K8-G8); the interface words each, with its parameters
+         * @enum {string}
+         */
+        StepReasonCode: "step.more" | "step.crashed" | "step.skipped" | "step.ingest.copied" | "step.ingest.moved" | "step.ingest.orphan_entry" | "step.ingest.content_missing" | "step.ingest.all_content_missing" | "step.ingest.insufficient_space" | "step.ingest.client_removal_failed" | "step.ingest.transfer_failed" | "step.ingest.item_failed" | "step.ingest.aborted" | "step.ingest.no_torrent_client" | "step.ingest.client_locked_out" | "step.ingest.client_auth_refused" | "step.ingest.client_unreachable" | "step.ingest.failed" | "step.sort.moved" | "step.sort.would_move" | "step.sort.seed_pure" | "step.sort.not_own" | "step.sort.seed_only" | "step.sort.destination_refused" | "step.sort.already_exists" | "step.sort.failed" | "step.clean.extracted" | "step.clean.would_extract" | "step.clean.extract_failed" | "step.clean.extract_no_video" | "step.clean.sample_stripped" | "step.clean.would_strip_sample" | "step.clean.renamed" | "step.clean.would_rename" | "step.clean.rename_propagated" | "step.clean.would_propagate_rename" | "step.clean.merged" | "step.clean.merge_incomplete" | "step.clean.rename_failed" | "step.clean.deduplicated" | "step.clean.dedup_failed" | "step.scrape.scraped" | "step.scrape.artwork_recovered" | "step.scrape.repaired" | "step.scrape.unmatched" | "step.scrape.queued_for_decision" | "step.scrape.already_done" | "step.scrape.no_category" | "step.scrape.skipped" | "step.scrape.match_failed" | "step.scrape.details_failed" | "step.scrape.providers_unavailable" | "step.scrape.rename_failed" | "step.scrape.nfo_failed" | "step.scrape.failed" | "step.scrape.merge_incomplete" | "step.scrape.video_rename_failed" | "step.scrape.orphan_video_kept" | "step.scrape.artwork_failed" | "step.scrape.artwork_recovery_failed" | "step.scrape.episode_nfo_failed" | "step.scrape.episode_exists" | "step.scrape.episodes_not_renamed" | "step.scrape.episodes_unmatched" | "step.cleanup.removed" | "step.cleanup.would_remove" | "step.cleanup.remove_failed" | "step.enforce.name_sanitized" | "step.enforce.duplicate_removed" | "step.enforce.ds_store_removed" | "step.enforce.resource_fork_removed" | "step.enforce.sanitize_failed" | "step.enforce.nfo_renamed" | "step.enforce.extra_nfo_removed" | "step.enforce.duplicate_artwork_removed" | "step.enforce.orphan_episode_moved" | "step.enforce.episode_move_failed" | "step.enforce.empty_dir_removed" | "step.enforce.orphan_poster_removed" | "step.enforce.tvshow_nfo_missing" | "step.enforce.incoherent" | "step.verify.valid" | "step.verify.fixed" | "step.verify.blocked" | "step.trailers.state_write_failed" | "step.dispatch.moved" | "step.dispatch.merged" | "step.dispatch.replaced" | "step.dispatch.no_category" | "step.dispatch.illegal_names" | "step.dispatch.disk_full" | "step.dispatch.no_disk_with_room" | "step.dispatch.replace_identity_conflict" | "step.dispatch.merge_identity_conflict" | "step.dispatch.superseded" | "step.dispatch.destination_refused" | "step.dispatch.failed" | "step.dispatch.orphans_cleaned" | "step.dispatch.would_clean_orphans";
+        /** @description One reason of a step: a code and its facts. */
+        StepReason: {
+            code: components["schemas"]["StepReasonCode"];
+            /** @description the facts the code's words name: a name, a count, a path inside the staging, an exception's class — never a message */
+            params: {
+                [key: string]: string | number | string[];
+            };
         };
     };
     responses: {
@@ -5653,7 +5764,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Fact"][];
+                    "application/json": components["schemas"]["ServiceFact"][];
                 };
             };
             400: components["responses"]["Problem"];
@@ -5679,7 +5790,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Fact"][];
+                    "application/json": components["schemas"]["DependencyFact"][];
                 };
             };
             400: components["responses"]["Problem"];
@@ -5731,7 +5842,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Fact"][];
+                    "application/json": components["schemas"]["SchedulerFact"][];
                 };
             };
             400: components["responses"]["Problem"];
@@ -5757,7 +5868,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Fact"][];
+                    "application/json": components["schemas"]["DiskFact"][];
                 };
             };
             400: components["responses"]["Problem"];
@@ -5783,7 +5894,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Fact"][];
+                    "application/json": components["schemas"]["IndexFact"][];
                 };
             };
             400: components["responses"]["Problem"];
@@ -5857,6 +5968,7 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
@@ -5864,7 +5976,12 @@ export interface operations {
     };
     readDeletionJournal: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description how many rows, at most; newest first */
+                limit?: number;
+                /** @description how many to skip */
+                offset?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;

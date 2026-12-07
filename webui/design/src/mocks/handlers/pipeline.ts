@@ -11,7 +11,6 @@
 // state AND by the locks' `pause` sentinel. The layer holds one field for each
 // and both reads derive from it, so the two can never disagree — two fields
 // that could is the defect, not something an interface should reconcile.
-import EXECUTIONS from "../seeds/pipeline-executions.json";
 import PIPELINE_RUNS from "../seeds/pipeline-runs.json";
 import { GET, POST, field, route } from "./shared";
 import { mockState } from "../state";
@@ -48,6 +47,10 @@ const EVERY_KIND = "all";
 const OLDEST_FIRST = "started_at";
 const DEFAULT_PAGE_SIZE = 50;
 
+// A step that failed, and the count of the media a step blocked.
+const FAILED = "error";
+const BLOCKED = "blocked";
+
 // THE RUN « Vérifier maintenant » LAUNCHES, as the backend records it:
 // a maintenance run of the detection command, triggered from the interface.
 const DETECTION_TRIGGER = "web";
@@ -68,14 +71,6 @@ const UNKNOWN_RUN = "no run carries that identifier";
 
 // Why a second pass is refused, in the problem body's own words.
 const RUN_ALREADY_GOING = "a pipeline pass is already going";
-
-// WHICH RUN EACH FIXTURE LINE BELONGS TO. The snapshot's first rows are the six
-// runs `EXECUTIONS` was read from, in its order — matched on their dates and
-// durations when the snapshot was taken — so a history row can carry the line
-// the list still draws until it composes one from the counts.
-const CARRIED_LINES = new Map(
-  PIPELINE_RUNS.slice(0, EXECUTIONS.length).map((run, index) => [run.runUid, EXECUTIONS[index]]),
-);
 
 /**
  * How long ago something happened, on the layer's frozen clock.
@@ -140,14 +135,22 @@ function countsOf(step: StepTiming): StepCounts {
 }
 
 /**
- * One run as the history lists it.
+ * One run as the history lists it: its facts, the failing step and the blocked
+ * media read off its steps.
  *
  * @param run The run in full.
- * @returns Its summary, with the fixture's line when the run has one.
+ * @returns Its summary.
  */
 function summaryOf(run: RunDetail): RunSummary {
   const { error: _error, optionsJson: _options, outputTail: _output, steps, ...summary } = run;
-  return { ...summary, steps: steps.map(countsOf), ...CARRIED_LINES.get(run.runUid) };
+  return {
+    ...summary,
+    steps: steps.map(countsOf),
+    failedStep: steps.find((step) => step.status === FAILED)?.name ?? null,
+    blockedCount: steps.reduce((count, step) => count + (step.counts?.[BLOCKED] ?? 0), 0),
+    // NO PASSAGE OF ONE MEDIUM IS SEEDED: the tunnel's rows are the engine's (O-4).
+    subject: null,
+  };
 }
 
 /**
@@ -241,6 +244,28 @@ export function launchDetection(): { runUid: string } {
     if (mockState() === state) emit(RUN_ENDED, {});
   }, DETECTION_MILLISECONDS);
   return { runUid };
+}
+
+/**
+ * Who holds the pipeline's lock, as the locks read names it.
+ *
+ * @param state The layer's state.
+ * @param held Whether the lock is there.
+ * @param maintenance The maintenance run in flight, when one holds it.
+ * @returns The holder, its command and its run; all null for a free lock.
+ */
+function holderOf(
+  state: ReturnType<typeof mockState>,
+  held: boolean,
+  maintenance: RunDetail | undefined,
+): Pick<Schemas["LockState"], "holder" | "command" | "runUid"> {
+  if (!held) return { holder: null, command: null, runUid: null };
+  // A STALE LOCK'S PROCESS IS GONE: nothing says what it was.
+  if (state.lockStale) return { holder: "unknown", command: null, runUid: null };
+  if (state.pipelineState === IDLE && maintenance !== undefined) {
+    return { holder: "maintenance", command: maintenance.command ?? null, runUid: maintenance.runUid };
+  }
+  return { holder: "pipeline", command: null, runUid: null };
 }
 
 /** Every route this subject answers. */
@@ -343,6 +368,7 @@ export function pipelineRoutes(): MockRoute[] {
           ageS: held ? ageSince(state.pipelineSince ?? maintenance?.startedAt ?? null) : null,
           stale: state.lockStale,
           pid: null,
+          ...holderOf(state, held, maintenance),
         },
         sentinels: {
           pause: state.pipelineState === PAUSED,

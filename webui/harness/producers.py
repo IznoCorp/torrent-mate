@@ -50,6 +50,7 @@ against the configuration the layer answers. It is not in DRIVEN: its producer
 answers null until the destinations are read, which is the verb's to ask.
 """
 import asyncio
+import json
 import pathlib
 import sys
 
@@ -57,6 +58,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from common import ACTED, Journal, PANEL_IN, PANEL_OUT, SETTLED, open_page, browser_channel, chrome_launch_args, ready
 
 from playwright.async_api import async_playwright
+
+# THE TITLES THE INTERFACE GIVES THE ACTIONS, from its own resources.
+ACTION_TITLES = json.loads(
+    (pathlib.Path(__file__).resolve().parents[1] / "design/src/i18n/fr.json")
+    .read_text(encoding="utf-8"))["screens"]["maintenance"]["actions"]
 
 # THE KINDS THIS LOT HAS MOVED, in the order they moved. It grows by one entry
 # per conversion phase, and it is an EQUALITY rather than a subset: a kind that
@@ -80,9 +86,8 @@ MOVED = ("account", "action", "journey", "more", "secret", "setting", "sort",
 DRIVEN = (
     # kind, subject, how the expected title is read from the page
     ("account", "", "window.__queries.getQueryData(['/api/v1/auth/me']).name"),
-    ("action", "library-clean",
-     "window.__queries.getQueryData(['/api/v1/maintenance/actions'])"
-     ".find(a=>a.id==='library-clean').label"),
+    # RE-AIMED (K8-G4): an action carries no word; its title is the interface's.
+    ("action", "library-clean", json.dumps(ACTION_TITLES["library-clean"]["title"])),
     ("setting", "thresholds:thresholds.min_free_space_staging_gb",
      "window.__settingLabels.label("
      "window.__queries.getQueryData(['/api/v1/config/schema']).flatMap(r=>r.settings)"

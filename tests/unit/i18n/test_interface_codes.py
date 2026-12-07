@@ -1,0 +1,155 @@
+"""Every code the engine puts on the wire has the interface's words, in French and in English (K8-G1..G8).
+
+The engine sends codes and ids; the interface words them from ``webui/design/src/i18n``. A code
+with no word would be drawn as itself, so the sets are read from where the engine declares them:
+the step reason codes, the verify and enforce check names, the scheduled jobs, v1's maintenance
+actions and the destructive journal's operations.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+from _repo_paths import DESIGN_SRC
+
+import personalscraper.verify.checks  # noqa: F401 — registers the checks
+from personalscraper.app.maintenance.registry import REGISTRY
+from personalscraper.conf.models.schedules import JobId
+from personalscraper.indexer import destructive_journal
+from personalscraper.reports import reasons
+from personalscraper.reports.reasons import StepReasonCode
+from personalscraper.verify.checks.base import CheckStage
+from personalscraper.verify.checks.registry import registry as check_registry
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_CONTRACT = json.loads((_REPO_ROOT / "contract" / "openapi.json").read_text(encoding="utf-8"))
+_LANGUAGES = ("fr", "en")
+
+# v1's catalogue (DESIGN § 2.4): the registry's actions, less the four with a mandatory option,
+# plus the two of row 40. ``app/maintenance/actions.py`` states it once it exists (P12).
+_LEFT_OUT = {"library-search", "library-show", "library-rescrape-item", "library-refresh-path"}
+_ADDED = {"acquisition-follow-duplicates", "acquisition-follows-reproject"}
+_ACTIONS = sorted(({action.id for action in REGISTRY} - _LEFT_OUT) | _ADDED)
+
+# A word the interface composes from several parameters before the sentence takes it.
+_COMPOSED = {StepReasonCode.SCRAPE_SCRAPED: {"found"}}
+
+
+def _words(language: str) -> dict[str, Any]:
+    """The interface's catalogue of one language.
+
+    Args:
+        language: ``fr`` or ``en``.
+
+    Returns:
+        The parsed catalogue.
+    """
+    return json.loads((DESIGN_SRC / "i18n" / f"{language}.json").read_text(encoding="utf-8"))
+
+
+def _said(language: str, key: str) -> list[str]:
+    """The sentences one dotted key holds: its own, or its two plural forms.
+
+    Args:
+        language: ``fr`` or ``en``.
+        key: The dotted key.
+
+    Returns:
+        The sentences, empty when the key holds none.
+    """
+    *parents, leaf = key.split(".")
+    node: Any = _words(language)
+    for part in parents:
+        node = node.get(part, {}) if isinstance(node, dict) else {}
+    if isinstance(node.get(leaf), str):
+        return [node[leaf]]
+    plural = [node.get(f"{leaf}_one"), node.get(f"{leaf}_other")]
+    return [word for word in plural if isinstance(word, str)] if all(plural) else []
+
+
+def _check_names() -> list[str]:
+    """The names the verify and enforce reasons give as ``checks`` and ``check`` parameters.
+
+    Returns:
+        Every registered check's name, both stages and both media types.
+    """
+    return sorted(
+        {
+            check.name
+            for stage in CheckStage
+            for media_type in ("movie", "tvshow")
+            for check in check_registry.checks_for(stage, media_type)
+        }
+    )
+
+
+def _parameters_of(code: StepReasonCode) -> set[str]:
+    """The parameters a code's comment in ``reasons.py`` names.
+
+    Args:
+        code: The code.
+
+    Returns:
+        The names, empty for a code that carries none.
+    """
+    source = Path(reasons.__file__).read_text(encoding="utf-8")
+    line = re.search(rf'^\s+{code.name} = "{re.escape(code.value)}"(.*)$', source, re.MULTILINE)
+    assert line is not None, f"{code.name} is not declared on one line"
+    comment = line.group(1).partition("#")[2]
+    # A name is a word followed by its note (``name: the category folder``), a comma or the end.
+    return set(re.findall(r"(?:^|,)\s*([A-Za-z]+)(?=\s*(?::|,|$))", comment))
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+@pytest.mark.parametrize("code", list(StepReasonCode), ids=str)
+def test_every_step_reason_code_has_a_word(language: str, code: StepReasonCode) -> None:
+    """A reason is drawn in words, and its words ask for no parameter the code does not carry."""
+    said = _said(language, f"reasons.{code.value}")
+    assert said, f"reasons.{code.value} has no word in {language}"
+    asked = {name for sentence in said for name in re.findall(r"\{\{(\w+)\}\}", sentence)}
+    # ``…Said`` is a parameter the interface worded first (a list joined, a check named).
+    asked = {name.removesuffix("Said") for name in asked}
+    unknown = asked - _parameters_of(code) - _COMPOSED.get(code, set())
+    assert not unknown, f"reasons.{code.value} asks for {unknown}"
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+@pytest.mark.parametrize("name", _check_names())
+def test_every_check_name_has_a_word(language: str, name: str) -> None:
+    """A check a reason names is named in words."""
+    assert _said(language, f"checks.{name}"), f"checks.{name} has no word in {language}"
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+@pytest.mark.parametrize("job", list(JobId), ids=str)
+def test_every_scheduled_job_has_a_word(language: str, job: JobId) -> None:
+    """A scheduled job is named in words."""
+    assert _said(language, f"screens.system.job.{job.value}"), f"{job.value} has no name in {language}"
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+@pytest.mark.parametrize("action", _ACTIONS)
+def test_every_maintenance_action_has_its_words(language: str, action: str) -> None:
+    """An action of v1's catalogue has a title and a description."""
+    for part in ("title", "description"):
+        assert _said(language, f"screens.maintenance.actions.{action}.{part}"), f"{action}: no {part} in {language}"
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+def test_every_journal_operation_has_a_word(language: str) -> None:
+    """A row of the deletion journal says what was done in words."""
+    operations = [getattr(destructive_journal, name) for name in dir(destructive_journal) if name.startswith("OP_")]
+    assert operations, "the journal declares no operation: the test would check nothing"
+    for operation in operations:
+        assert _said(language, f"screens.maintenance.op.{operation}"), f"{operation} has no word in {language}"
+
+
+def test_the_contract_declares_the_engine_s_codes() -> None:
+    """The contract's enums are the engine's own sets: a code added to one is added to the other."""
+    schemas = _CONTRACT["components"]["schemas"]
+    assert schemas["StepReasonCode"]["enum"] == [code.value for code in StepReasonCode]
+    assert schemas["SchedulerFact"]["properties"]["id"]["enum"] == [job.value for job in JobId]

@@ -1,0 +1,66 @@
+// A step's reason, said in the interface's words (K8-G8).
+//
+// THE ENGINE SENDS A CODE AND ITS FACTS — a name, a count, a path inside the
+// staging, an exception's class — and each code owns its sentence under
+// `reasons` in the resources. A parameter that is itself a code (a check, a
+// category) or a list is worded first, under the same name with « Said ».
+import i18next from "i18next";
+
+import type { Schemas } from "../../lib/contract-schemas";
+
+type StepReason = Schemas["StepReason"];
+
+/** The code whose three counts make one list of what was found. */
+const SCRAPED = "step.scrape.scraped";
+
+/** The parameters that name a code, and where its word lives. */
+const NAMED: Record<string, string> = {
+  check: "checks",
+  checks: "checks",
+  category: "reasons.category",
+};
+
+/**
+ * One parameter's value, worded: a code by its word, a list joined.
+ *
+ * @param name The parameter's name.
+ * @param value Its value.
+ * @returns The words, or undefined when the value is said as it comes.
+ */
+function worded(name: string, value: StepReason["params"][string]): string | undefined {
+  const where = NAMED[name];
+  const word = (one: string) => (where === undefined ? one : i18next.t(`${where}.${one}`, { defaultValue: one }));
+  if (Array.isArray(value)) return value.map(word).join(", ");
+  return where === undefined ? undefined : word(String(value));
+}
+
+/**
+ * What a scraped medium got, as one list.
+ *
+ * @param params The reason's counts: `nfo`, `artwork`, `episodes`.
+ * @returns The list in words.
+ */
+function found(params: StepReason["params"]): string {
+  const parts = [
+    params.nfo ? i18next.t("reasons.found.nfo") : null,
+    params.artwork ? i18next.t("reasons.found.artwork", { count: Number(params.artwork) }) : null,
+    params.episodes ? i18next.t("reasons.found.episodes", { count: Number(params.episodes) }) : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : i18next.t("reasons.found.nothing");
+}
+
+/**
+ * One reason, as a line.
+ *
+ * @param reason The code and its facts.
+ * @returns The sentence; the code itself for one the interface has no word for.
+ */
+export function reasonInWords(reason: StepReason): string {
+  const values: Record<string, unknown> = { ...reason.params };
+  for (const [name, value] of Object.entries(reason.params)) {
+    const said = worded(name, value);
+    if (said !== undefined) values[`${name}Said`] = said;
+  }
+  if (reason.code === SCRAPED) values.found = found(reason.params);
+  return i18next.t(`reasons.${reason.code}`, { ...values, defaultValue: reason.code });
+}

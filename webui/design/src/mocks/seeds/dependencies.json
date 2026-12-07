@@ -1,22 +1,32 @@
 [
   {
-    "label": "Redis",
+    "id": "redis",
     "state": "reachable",
-    "secondaryLine": "le relais d'événements répond"
+    "since": 1786343100,
+    "checkedAt": 1786347600
   },
   {
-    "label": "TMDB / TVDB",
+    "id": "qbittorrent",
     "state": "reachable",
-    "secondaryLine": "aucun disjoncteur ouvert"
+    "since": 1786343100,
+    "checkedAt": 1786347600
   },
   {
-    "label": "qBittorrent",
+    "id": "plex",
     "state": "reachable",
-    "secondaryLine": "derrière le proxy, comme il doit l'être"
+    "since": 1786343100,
+    "checkedAt": 1786347600
   },
   {
-    "label": "Plex",
+    "id": "tmdb",
     "state": "reachable",
-    "secondaryLine": "le serveur de médias répond"
+    "since": 1786343100,
+    "checkedAt": 1786347600
+  },
+  {
+    "id": "tvdb",
+    "state": "reachable",
+    "since": 1786343100,
+    "checkedAt": 1786347600
   }
 ]

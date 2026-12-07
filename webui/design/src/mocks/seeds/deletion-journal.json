@@ -2,29 +2,44 @@
   "total": 27,
   "rows": [
     {
-      "label": "Star Trek Strange New Worlds (2022)",
-      "value": "hier à 15 h 25",
-      "secondaryLine": "fusion de série · métadonnées et visuels régénérés, aucun épisode écrasé · par le pipeline"
+      "at": 1786627500,
+      "op": "metadata-refresh",
+      "path": "/medias/series/Star Trek Strange New Worlds (2022)",
+      "title": "Star Trek Strange New Worlds (2022)",
+      "actor": "dispatch",
+      "runUid": null
     },
     {
-      "label": "Ted Lasso (2020)",
-      "value": "le 12 août",
-      "secondaryLine": "fusion de série · métadonnées et visuels régénérés, aucun épisode écrasé · par le pipeline"
+      "at": 1786541460,
+      "op": "metadata-refresh",
+      "path": "/medias/series/Ted Lasso (2020)",
+      "title": "Ted Lasso (2020)",
+      "actor": "dispatch",
+      "runUid": null
     },
     {
-      "label": "Futurama (1999)",
-      "value": "le 12 août",
-      "secondaryLine": "fusion de série · métadonnées et visuels régénérés, aucun épisode écrasé · par le pipeline"
+      "at": 1786541220,
+      "op": "metadata-refresh",
+      "path": "/medias/series/Futurama (1999)",
+      "title": "Futurama (1999)",
+      "actor": "dispatch",
+      "runUid": null
     },
     {
-      "label": "President Curtis (2026)",
-      "value": "le 10 août",
-      "secondaryLine": "fusion de série · métadonnées et visuels régénérés, aucun épisode écrasé · par le pipeline"
+      "at": 1786368300,
+      "op": "metadata-refresh",
+      "path": "/medias/series/President Curtis (2026)",
+      "title": "President Curtis (2026)",
+      "actor": "dispatch",
+      "runUid": null
     },
     {
-      "label": "Furious (2026)",
-      "value": "le 10 août",
-      "secondaryLine": "fusion de série · métadonnées et visuels régénérés, aucun épisode écrasé · par le pipeline"
+      "at": 1786368240,
+      "op": "metadata-refresh",
+      "path": "/medias/series/Furious (2026)",
+      "title": "Furious (2026)",
+      "actor": "dispatch",
+      "runUid": null
     }
   ]
 }

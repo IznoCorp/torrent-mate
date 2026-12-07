@@ -68,6 +68,9 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.media.genreNames.reality", "screens.media.genreNames.romance", "screens.media.genreNames.thriller",
   "screens.media.genreNames.war_politics", "screens.media.genreNames.western", "screens.library.mediaNoteRoute",
   "screens.library.loadingNoteDatabase", "screens.acquisition.cadenceNoteInner",
+  // The engine's dependencies, each a product's own name.
+  "screens.system.dependency.redis", "screens.system.dependency.qbittorrent", "screens.system.dependency.plex",
+  "screens.system.dependency.tmdb", "screens.system.dependency.tvdb",
   "screens.accountPage.language.names.fr", "screens.accountPage.language.names.en", "navigation.pages.acq",
   "navigation.pages.trackers", "navigation.pages.maint", "roles.seed.admin", "push.generic.title",
   // Notation: symbols, units and placeholders, no word of either language.

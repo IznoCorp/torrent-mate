@@ -9,6 +9,14 @@ const DESTRUCTIVE_LOG_KEY = ["/api/v1/maintenance/destructive-log"];
 /** What a server event refreshes on maintenance. */
 export const maintenanceLiveRules: readonly LiveRule[] = [
   {
+    types: ["RunQueued", "RunAdmitted", "RunSettled"],
+    keys: [ACTIONS_KEY],
+    because:
+      "an action says whether it can run NOW (`unavailable`, K8-G4): an "
+      + "identical one waiting or running makes it a duplicate, and its "
+      + "settlement frees it",
+  },
+  {
     types: ["ItemDispatched"],
     keys: [DESTRUCTIVE_LOG_KEY],
     // A `moved` DESTROYS NOTHING and journals nothing; the event carries which
@@ -25,16 +33,9 @@ export const maintenanceLiveRules: readonly LiveRule[] = [
 /** The events that reach maintenance and deliberately refresh nothing. */
 export const maintenanceLiveExemptions: LiveExemptions = {
   types: ["PipelineStarted", "PipelineEnded", "PipelinePaused", "PipelineResumed"],
-  keys: ["/api/v1/maintenance/actions"],
-  /* every address this feature reads is refreshed by a rule above */
+  keys: [],
   because:
-    "THE CATALOGUE CANNOT SAY WHAT CAN RUN NOW, so refreshing it on a pipeline "
-    + "boundary returns byte-identical JSON. `MaintenanceAction` carries id, "
-    + "label, description, group, risk, long and dryRun — and no availability. "
-    + "A rule was written here claiming to serve §8 and DOIT-4 by refreshing it "
-    + "when the lock is taken; it refreshed nothing and made the concern look "
-    + "covered. Worse, a MAINTENANCE action holding `pipeline.lock` emits no "
-    + "`PipelineStarted` at all, so the one case where an action blocks the "
-    + "others is the case that rule could never have seen. Filed as a demand: "
-    + "the read needs an availability field before any event can help it",
+    "an action's availability is a duplicate of ITSELF, never the pipeline's "
+    + "boundaries: a run waiting behind the pipeline is queued, and the queue's "
+    + "own events say so (the rule above)",
 };
