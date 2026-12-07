@@ -565,7 +565,7 @@ In TorrentMate: the `economy` block of `tracker.json5` holds the values the oper
 (`min_seed_time: "72h"`, `min_ratio: 1.0` for the per-torrent obligation). An obligation is met on
 seed time or on ratio; the scheduled sweep asks 0.1 over `min_ratio` (1.1) as a safety margin and
 adds no grace to the seed time (`acquire/obligations.py`). The commented example in
-`config.example/tracker.json5` shows a 48 h grace, not the wiki's 24 h.
+`config.example/tracker.json5` shows the wiki's 24 h grace.
 
 ---
 

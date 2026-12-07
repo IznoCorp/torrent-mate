@@ -23,7 +23,7 @@
         //   target_ratio: 2.0,        // Ratio-C1 loops toward this
         //   min_ratio: 1.0,           // deletion floor (O2)
         //   min_seed_time: "72h",     // humanized: s/m/h/d/w → stored as seconds
-        //   hit_and_run_grace: "48h", // grace after download before H&R counting
+        //   hit_and_run_grace: "24h", // grace after download before H&R counting (C411 wiki)
         //   alert_threshold: 1.2,     // ratio alert under this; null switches it off
         //                             // (absent = 1.2, which also applies with no economy block)
         // },
