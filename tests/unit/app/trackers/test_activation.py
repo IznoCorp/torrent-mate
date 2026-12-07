@@ -429,3 +429,56 @@ def test_the_pass_still_probes_a_tracker_held_off_as_unreachable(rig: Rig) -> No
 
     assert client.calls == 1
     assert rig.health.disabled("c411") is False
+
+
+# -- statistics refused to a key that otherwise works ----------------------------------------------------------
+
+
+class _ScopeLessClient(_StatsClient):
+    """A key that lists categories and is answered 403 on the statistics alone, with no auth error."""
+
+    def account_stats(self) -> TrackerAccountStats:
+        self.stats_calls += 1
+        raise ApiError(provider="c411", http_status=403, message="the key lacks the profile scope")
+
+
+def test_statistics_refused_for_want_of_a_scope_are_probed_by_the_caps_call(rig: Rig) -> None:
+    """The statistics are one right of the key: refused alone, the probe asks what a non-claiming client is asked."""
+    client = _ScopeLessClient()
+    rig.clients["c411"] = client
+
+    report = rig.activation.probe_idle(["c411"])
+
+    assert (client.stats_calls, client.calls) == (1, 1)
+    assert (report.probed, report.failed) == (1, 0)
+    assert rig.health.answering("c411") is True
+
+
+def test_a_key_without_the_statistics_scope_can_switch_the_tracker_on(rig: Rig) -> None:
+    """The switch is not refused, and it lifts a switch-off the engine holds."""
+    rig.clients["c411"] = _CapsClient(TrackerAuthError(provider="c411", http_status=401, message="bad key"))
+    rig.activation.refusal("c411")
+    rig.clock.now += REFUSAL_SPAN_SECONDS
+    rig.activation.refusal("c411")
+    assert rig.health.disabled("c411") is True
+
+    rig.clients["c411"] = _ScopeLessClient()
+
+    assert rig.activation.refusal("c411") is None
+    assert rig.health.disabled("c411") is False
+
+
+def test_a_scope_less_key_the_caps_call_refuses_is_refused(rig: Rig) -> None:
+    """The fallback's own answer is the verdict: a key refused there is a refused identifier."""
+    rig.clients["c411"] = _ScopeLessClient(TrackerAuthError(provider="c411", http_status=401, message="bad key"))
+
+    assert rig.activation.refusal("c411") == "c411 refused the account identifier."
+
+
+def test_statistics_refused_as_an_auth_error_get_no_fallback(rig: Rig) -> None:
+    """A client that raises its 403 as an auth error (v3x, draupnirr) is refused as before, without a caps call."""
+    client = _StatsClient(TrackerAuthError(provider="c411", http_status=403, message="bad key"))
+    rig.clients["c411"] = client
+
+    assert rig.activation.refusal("c411") == "c411 refused the account identifier."
+    assert (client.stats_calls, client.calls) == (1, 0)

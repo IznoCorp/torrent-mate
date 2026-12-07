@@ -6,7 +6,9 @@ Two callers, one probe:
   :data:`~personalscraper.app.trackers.health.PROBE_IDLE_SECONDS` gets ONE call, ``account_stats`` where its
   client claims it, else ``t=caps``. Never one call per reader or per tunnel (NE-DOIT-PAS-8). It is also how a
   tracker the factory skips (it is switched off for a failure) can answer again: the probe builds its own
-  fresh client, which the factory never withholds.
+  fresh client, which the factory never withholds. One case makes a second call: statistics answered 403 with
+  no auth error (C411's key without the profile scope) leave the key's other rights untouched, so ``t=caps``
+  is then asked and its answer is the probe's.
 - **The operator's switch** (:meth:`TrackerActivation.refusal`): K8's configuration write asks it before it lets
   ``enabled`` turn true, and answers the 422 with the message it returns.
 
@@ -23,7 +25,13 @@ from typing import Final
 
 import requests
 
-from personalscraper.api.tracker import AccountStatsReadable, CategoryListable, TrackerConfigError, failure_kind
+from personalscraper.api.tracker import (
+    AccountStatsReadable,
+    CategoryListable,
+    TrackerAuthError,
+    TrackerConfigError,
+    failure_kind,
+)
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.core import ApiError, CircuitOpenError
 from personalscraper.logger import get_logger
@@ -150,7 +158,14 @@ class TrackerActivation:
             return False, "; ".join(issue.message for issue in exc.issues)
         try:
             if isinstance(client, AccountStatsReadable):
-                client.account_stats()
+                try:
+                    client.account_stats()
+                except ApiError as exc:
+                    # 403 and no auth error: the key lacks the right to the statistics only (module docstring).
+                    refused = isinstance(exc, TrackerAuthError) or exc.http_status != 403
+                    if refused or not isinstance(client, CategoryListable):
+                        raise
+                    client.get_categories()
             elif isinstance(client, CategoryListable):
                 client.get_categories()
             else:
