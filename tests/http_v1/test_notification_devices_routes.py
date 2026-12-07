@@ -156,6 +156,18 @@ class TestRegisterPushDevice:
         assert _live_tokens(first, _caller_id(first)) == []
         assert _live_tokens(first, _caller_id(second)) == [_TOKEN]
 
+    def test_a_token_fcm_declared_dead_is_not_revived(self, v1_client: Callable[..., TestClient]) -> None:
+        """The SDK hands back its stored dead token: 409 ``device.token_dead``, and nothing is sent to it."""
+        client = v1_client(role="household")
+        _register(client)
+        _services(client).app_store.push.revoke(_TOKEN, reason="token_dead", now=1.0)
+
+        response = _register(client)
+
+        assert response.status_code == 409
+        assert response.json()["code"] == "device.token_dead"
+        assert _live_tokens(client, _caller_id(client)) == []
+
     @pytest.mark.parametrize("body", [{"token": "", "platform": "android"}, {"token": _TOKEN, "platform": "unknown"}])
     def test_a_device_carries_a_token_and_a_contract_platform(
         self, v1_client: Callable[..., TestClient], body: dict[str, str]

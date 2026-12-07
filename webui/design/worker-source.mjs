@@ -23,6 +23,33 @@ export function pushCatalogues({ fr, en }) {
   return { fr: pushTexts(fr, "fr.json"), en: pushTexts(en, "en.json") };
 }
 
+// A module of Firebase, or of what only Firebase brings.
+const PUSH_SDK = /[\\/]node_modules[\\/](firebase|@firebase|idb)[\\/]/;
+
+// WHAT THE WORKER PRECACHES: every script and stylesheet the build emitted, save the chunks of
+// Firebase. They belong to the device that turns notifications on, never to every install
+// (fcm-push DESIGN § 2.2's K5 note). They are lazy, so the build STOPS when an entry reaches one
+// by a static import: leaving it out of the precache would then break the application offline.
+export function shellBundles(bundle) {
+  const chunks = Object.values(bundle).filter((one) => one.type === "chunk");
+  const lazy = new Set(
+    chunks.filter((one) => one.moduleIds.some((id) => PUSH_SDK.test(id))).map((one) => one.fileName),
+  );
+  const reached = chunks.filter((one) => one.isEntry).map((one) => one.fileName);
+  for (const fileName of reached) {
+    if (lazy.has(fileName)) {
+      throw new Error(`build-worker: the application loads ${fileName}, a Firebase chunk, before a device asks`);
+    }
+    for (const imported of bundle[fileName]?.imports ?? []) {
+      if (!reached.includes(imported)) reached.push(imported);
+    }
+  }
+  return Object.keys(bundle)
+    .filter((name) => (name.endsWith(".js") || name.endsWith(".css")) && !lazy.has(name))
+    .sort()
+    .map((name) => `/${name}`);
+}
+
 // Each value is written through a replacer FUNCTION: a replacement STRING reads `$&`,
 // `$'`, `` $` `` and `$$` as patterns, and a push text of `fr.json` may hold them.
 export function substituteWorker(source, { build, shell, extras, push }) {

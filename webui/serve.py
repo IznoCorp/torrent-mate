@@ -286,6 +286,7 @@ SECURITY_HEADERS = (
     (
         "Content-Security-Policy",
         "default-src 'self'; "
+        "connect-src 'self' https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com; "
         "img-src 'self' https://image.tmdb.org https://artworks.thetvdb.com https://plex.tv "
         "https://assets.plex.tv https://www.gravatar.com; "
         "frame-src https://www.youtube.com; "
