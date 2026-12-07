@@ -1,0 +1,158 @@
+"""The ``seed-purge`` job: the preprod's purge of its torrents whose seed obligation is met."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from personalscraper.acquire.preprod_purge import PurgeDecision, PurgeVerdict, purge_preprod_downloads
+from personalscraper.api.torrent import TorrentClientError
+from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
+from personalscraper.conf.environment import Environment, StoreName, current_environment, store_path
+from personalscraper.conf.sandbox_guard import SandboxGuardError
+from personalscraper.core.event_bus import EventBus, current_run_uid
+from personalscraper.i18n import t
+from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.app.supervisor.execution import RunRecorder
+    from personalscraper.conf.models.config import Config
+    from personalscraper.config import Settings
+
+# The seed commands' logger: the purge's lines keep the name they are read by.
+log = get_logger("cli.seed")
+
+DEFAULT_MAX_PURGED = 20
+
+#: ``destructive_op.actor`` of the preprod purge's journal rows.
+_PURGE_ACTOR = "preprod-purge"
+
+
+def environment_refusal() -> str | None:
+    """Why this environment may not purge, if it may not.
+
+    Returns:
+        The refusal in words outside ``staging``, else ``None``.
+    """
+    env = current_environment()
+    if env is Environment.STAGING:
+        return None
+    log.error("seed_purge_not_staging", env=env.value)
+    return t("cli_acquisition.seed.purge.not_staging", env=env.value)
+
+
+def _purge_journal(library_db: Path) -> Callable[[Path], None]:
+    """Build the purge's destruction journal over the preprod's ``library-staging.db``.
+
+    The journal never creates the database: before the preprod's first full scan the
+    file does not exist, and an empty one would be skipped by nothing that migrates
+    it. The purge refuses to run while the file is absent, so the check here only
+    covers a file removed mid-run (logged: the delete it records already happened).
+
+    Args:
+        library_db: The preprod's library store.
+
+    Returns:
+        A callable recording one ``delete`` row, actor ``preprod-purge``, per content path.
+    """
+    run_uid = current_run_uid()
+
+    def journal(path: Path) -> None:
+        if not library_db.is_file():
+            log.warning("seed_purge_journal_unavailable", db_path=str(library_db), path=str(path))
+            return
+        record_destruction(library_db, op=OP_DELETE, path=path, actor=_PURGE_ACTOR, run_uid=run_uid)
+
+    return journal
+
+
+def run(
+    config: Config,
+    settings: Settings,
+    *,
+    event_bus: EventBus,
+    row: RunRecorder | None,
+    dry_run: bool = False,
+    max_purged: int = DEFAULT_MAX_PURGED,
+    step_boundary: JobBoundary | None = None,
+    purge: Callable[..., list[PurgeDecision]] = purge_preprod_downloads,
+    resolve_store: Callable[[Path, StoreName, Environment], Path] = store_path,
+    on_refusal: Callable[[str], None] | None = None,
+    on_report: Callable[[list[PurgeDecision], int, int], None] | None = None,
+) -> JobResult:
+    """Delete the preprod's torrents whose seed obligation is met, keep every other.
+
+    Refused outside ``staging`` before the client is built.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+        event_bus: Hears what the purge emits.
+        row: The caller's run row, or ``None`` (a dry run records none).
+        dry_run: Decide and report only; nothing is deleted, released or journaled.
+        max_purged: The most torrents this run deletes.
+        step_boundary: Opens the context; ``None`` opens ``per_step_boundary``.
+        purge: The purge itself.
+        resolve_store: Names the library store the journal is written in.
+        on_refusal: Told why the purge did not run, in words.
+        on_report: Told every decision, then how many were purged and kept.
+
+    Returns:
+        Code 0 with the purged and kept figures; 2 with none outside ``staging``, without the
+        journal's database, or when the client scope is refused; 1 with none when no torrent
+        client or acquire store is configured, or the client cannot list its torrents.
+    """
+
+    def refused(message: str, code: int) -> JobResult:
+        if on_refusal is not None:
+            on_refusal(message)
+        return JobResult(code)
+
+    outside = environment_refusal()
+    if outside is not None:
+        return refused(outside, 2)
+    # No purge without its journal: checked before the client is built, dry run included,
+    # so the operator's dry run shows the refusal a real run would meet.
+    library_db = resolve_store(config.paths.data_dir, StoreName.LIBRARY, current_environment())
+    if not library_db.is_file():
+        log.error("seed_purge_no_journal", db_path=str(library_db))
+        return refused(t("cli_acquisition.seed.purge.no_journal", path=str(library_db)), 2)
+    with job_boundary(step_boundary, config, settings, event_bus=event_bus, build_torrent_client=True) as app_context:
+        store = app_context.acquire.store if app_context.acquire is not None else None
+        if app_context.torrent_client is None or store is None:
+            log.error(
+                "seed_purge_not_configured",
+                has_client=app_context.torrent_client is not None,
+                has_store=store is not None,
+            )
+            return refused(t("cli_acquisition.seed.sweep.not_configured"), 1)
+        try:
+            decisions = purge(
+                store,
+                app_context.torrent_client,
+                config,
+                now=int(time.time()),
+                dry_run=dry_run,
+                max_purged=max_purged,
+                event_bus=app_context.event_bus,
+                journal=_purge_journal(library_db),
+            )
+        except SandboxGuardError as exc:
+            log.error("seed_purge_refused", reason=str(exc))
+            return refused(t("cli_acquisition.seed.purge.refused", reason=str(exc)), 2)
+        except TorrentClientError as exc:
+            log.error("seed_purge_client_error", error=str(exc))
+            return refused(t("cli_acquisition.seed.purge.client_error", error=str(exc)), 1)
+        purged = sum(1 for d in decisions if d.verdict is PurgeVerdict.PURGED)
+        kept = len(decisions) - purged
+        if on_report is not None:
+            on_report(decisions, purged, kept)
+        # §5 « résultat chiffré »: the pass's numbers on its pipeline_run row, so Système shows
+        # the purge's last run like the other scheduled jobs.
+        counts = {"purged": purged, "kept": kept}
+        if row is not None:
+            row.record_counts(counts)
+    return JobResult(0, counts)

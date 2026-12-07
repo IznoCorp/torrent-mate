@@ -3,7 +3,8 @@
 Designed to run under PM2 on a cron cadence. It checks the things the pipeline's
 own event and healthcheck alerting does NOT cover — daemon liveness and recent
 log anomalies — and sends a single push to the ``system.view`` accounts when
-something is wrong.
+something is wrong. The checks and the push are
+:mod:`personalscraper.app.jobs.health_check`'s.
 
 Checks (all fail-soft — a check that itself errors is reported, never crashes):
 
@@ -20,124 +21,29 @@ Checks (all fail-soft — a check that itself errors is reported, never crashes)
 
 Exit code is 0 when healthy, 1 when any anomaly was found (so healthchecks.io /
 PM2 can surface it too). The push is best-effort and never affects the exit code.
-
-The push says one thing a run: the services that do not answer, named together, else
-what was found in the log (``contract/openapi.json`` ``PushCode``). A finding that
-persists is pushed once, again when it changes, and after a healthy pass.
 """
 
 from __future__ import annotations
 
-import json
-import subprocess
-from datetime import datetime, timedelta
-from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 import typer
 
 from personalscraper import cli_helpers
-from personalscraper.app.notifications.push_memory import push_memory_of
-from personalscraper.app.notifications.wiring import attach_push_relay, push_health_finding, rearm_health_finding
+from personalscraper.app.jobs import health_check as health_check_job
 from personalscraper.cli_app import command_with_telemetry
-from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.core.event_bus import EventBus
-from personalscraper.dispatch.disk_full import signal_full_disks
 from personalscraper.i18n import t
-from personalscraper.logger import LOGS_DIR, get_logger
+from personalscraper.logger import LOGS_DIR
 
 if TYPE_CHECKING:
     from personalscraper.cli_state import AppCtx
-    from personalscraper.conf.models.config import Config
 
-log = get_logger("health_check")
-
-# The long-running daemon of each environment that MUST have a live process. Cron apps
-# (follow-detect, grab, index-enrich, backfill-ids) legitimately sit ``pid=None`` between
-# fires. One PM2 runs them all: a check reads its own environment's daemon only.
-_REQUIRED_DAEMONS: Final[dict[Environment, tuple[str, ...]]] = {
-    Environment.PROD: ("personalscraper-watch",),
-    Environment.STAGING: ("personalscraper-preprod-watch",),
-    Environment.DEV: ("torrentmate-supervisor-dev",),
-}
-
-# Events that are noise, not failures, and must not trigger an alert.
-_BENIGN_EVENTS = frozenset(
-    {
-        "indexer.spotlight.flag_ignored_macfuse",  # macFUSE ghost inodes — operator directive: ignore
-    }
-)
-
-
-#: The push codes of what a run found: a service that does not answer, or something in the log.
-_SERVICE_DOWN: Final = "system.service_down"
-_LOG_ERRORS: Final = "system.service_down.log_errors"
-_LOG_UNREADABLE: Final = "system.service_down.log_unreadable"
-
-
-class _Anomaly(str):
-    """An anomaly line carrying what its push says; a plain ``str`` everywhere else.
-
-    Attributes:
-        code: The push code.
-        params: Its parameters.
-    """
-
-    code: str
-    params: dict[str, str | float]
-
-    def __new__(cls, line: str, code: str, **params: str | float) -> _Anomaly:
-        """Build the line with its push.
-
-        Args:
-            line: The anomaly, as logged and printed.
-            code: The push code.
-            **params: The code's parameters.
-
-        Returns:
-            The line.
-        """
-        anomaly = super().__new__(cls, line)
-        anomaly.code = code
-        anomaly.params = params
-        return anomaly
-
-
-def _check_daemons() -> list[str]:
-    """Return anomaly strings for any daemon this environment requires that is not truly running.
-
-    Returns:
-        One string per unhealthy required daemon (empty when all are live).
-    """
-    anomalies: list[str] = []
-    try:
-        raw = subprocess.run(
-            ["pm2", "jlist"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        apps = {a.get("name"): a for a in json.loads(raw.stdout or "[]")}
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        line = f"pm2 jlist failed ({type(exc).__name__}: {exc}) — cannot verify daemons"
-        return [_Anomaly(line, _SERVICE_DOWN, service="PM2")]
-
-    for name in _REQUIRED_DAEMONS[current_environment()]:
-        app_entry = apps.get(name)
-        if app_entry is None:
-            anomalies.append(_Anomaly(f"{name}: not registered in PM2", _SERVICE_DOWN, service=name))
-            continue
-        status = app_entry.get("pm2_env", {}).get("status")
-        pid = app_entry.get("pid")
-        if status != "online" or not pid:
-            line = f"{name}: status={status!r} pid={pid!r} (expected online with a live pid)"
-            anomalies.append(_Anomaly(line, _SERVICE_DOWN, service=name))
-    return anomalies
+_check_daemons = health_check_job.check_daemons
 
 
 def _check_recent_errors(lookback_minutes: int) -> list[str]:
-    """Scan the JSON log for ``error``-level lines within the lookback window.
+    """Scan this checkout's JSON log for recent ``error``-level lines.
 
     Args:
         lookback_minutes: How far back to consider a log line recent.
@@ -145,41 +51,7 @@ def _check_recent_errors(lookback_minutes: int) -> list[str]:
     Returns:
         Up to 5 anomaly strings summarising recent errors (empty when none).
     """
-    log_path = LOGS_DIR / "personalscraper.json"
-    if not log_path.exists():
-        return []
-    cutoff = datetime.now() - timedelta(minutes=lookback_minutes)
-    hits: list[str] = []
-    try:
-        # Tail-ish: only the last slice matters; read all but keep it bounded.
-        lines = log_path.read_text(errors="replace").splitlines()[-4000:]
-    except OSError as exc:
-        return [_Anomaly(f"cannot read {log_path.name} ({exc})", _LOG_UNREADABLE)]
-
-    for line in lines:
-        try:
-            d = json.loads(line)
-        except ValueError:
-            continue
-        if d.get("level") != "error":
-            continue
-        event = d.get("event", "")
-        if event in _BENIGN_EVENTS:
-            continue
-        ts_raw = d.get("timestamp", "")
-        try:
-            ts = datetime.fromisoformat(ts_raw.replace("Z", ""))
-        except ValueError:
-            ts = None
-        if ts is not None and ts < cutoff:
-            continue
-        hits.append(f"{ts_raw[-19:]} {event}")
-    if not hits:
-        return []
-    heading = f"{len(hits)} error log line(s) in the last {lookback_minutes}min:"
-    summary: list[str] = [_Anomaly(heading, _LOG_ERRORS, count=len(hits))]
-    summary.extend(f"  • {h}" for h in hits[-5:])
-    return summary
+    return health_check_job.check_recent_errors(lookback_minutes, LOGS_DIR)
 
 
 def _check_stuck_lock(state: AppCtx, max_run_minutes: int) -> list[str]:
@@ -192,46 +64,31 @@ def _check_stuck_lock(state: AppCtx, max_run_minutes: int) -> list[str]:
     Returns:
         A one-element anomaly list when the lock looks stuck, else empty.
     """
-    from personalscraper.lock import is_lock_held  # noqa: PLC0415
-
-    config = state.config
-    assert config is not None
-    lock_path = Path(config.paths.data_dir) / "pipeline.lock"
-    if not lock_path.exists() or not is_lock_held(lock_path):
-        return []
-    try:
-        age_min = (datetime.now().timestamp() - lock_path.stat().st_mtime) / 60
-    except OSError:
-        return []
-    if age_min > max_run_minutes:
-        line = f"pipeline.lock held for {age_min:.0f}min (> {max_run_minutes}min) — a run may be stuck"
-        return [_Anomaly(line, _SERVICE_DOWN, service="pipeline")]
-    return []
+    assert state.config is not None
+    return health_check_job.check_stuck_lock(state.config, max_run_minutes)
 
 
-def _push(config: Config, anomalies: list[str]) -> None:
-    """Push what the run found, once: the services that do not answer, else the log's finding.
+def _say(anomalies: list[str]) -> None:
+    """Print the run's verdict.
 
     Args:
-        config: The loaded configuration.
-        anomalies: The run's anomaly lines.
+        anomalies: The run's anomaly lines, empty when healthy.
     """
-    found = [line for line in anomalies if isinstance(line, _Anomaly)]
-    if not found:
+    if not anomalies:
+        typer.echo(t("cli_core.health_check.ok"))
         return
-    settings = cli_helpers.get_settings()
-    down = [str(line.params["service"]) for line in found if line.code == _SERVICE_DOWN]
-    if down:
-        push_health_finding(config, settings, _SERVICE_DOWN, {"service": ", ".join(down)})
-    else:
-        push_health_finding(config, settings, found[0].code, found[0].params)
+    typer.echo(t("cli_core.health_check.anomalies", anomalies="\n".join(anomalies)))
 
 
 @command_with_telemetry("health-check", help=t("cli_core.health_check.help"))
 def health_check(
     ctx: typer.Context,
-    lookback_minutes: int = typer.Option(90, "--lookback-minutes", help=t("cli_core.health_check.lookback_help")),
-    max_run_minutes: int = typer.Option(60, "--max-run-minutes", help=t("cli_core.health_check.max_run_help")),
+    lookback_minutes: int = typer.Option(
+        health_check_job.DEFAULT_LOOKBACK_MINUTES, "--lookback-minutes", help=t("cli_core.health_check.lookback_help")
+    ),
+    max_run_minutes: int = typer.Option(
+        health_check_job.DEFAULT_MAX_RUN_MINUTES, "--max-run-minutes", help=t("cli_core.health_check.max_run_help")
+    ),
     no_alert: bool = typer.Option(False, "--no-alert", help=t("cli_core.health_check.no_alert_help")),
 ) -> None:
     """Check daemon liveness + recent log errors + stuck lock; alert on anomalies.
@@ -247,31 +104,21 @@ def health_check(
     """
     state: AppCtx = ctx.obj
 
-    anomalies: list[str] = []
-    anomalies += _check_daemons()
-    anomalies += _check_recent_errors(lookback_minutes)
-    anomalies += _check_stuck_lock(state, max_run_minutes)
-    # --no-alert signals nothing, and so leaves the next pass its crossing to signal.
-    if not no_alert:
-        assert state.config is not None
-        event_bus = EventBus()
-        push_relay = attach_push_relay(state.config, cli_helpers.get_settings(), event_bus)
-        try:
-            signal_full_disks(state.config, event_bus, push_memory_of(state.config))
-        finally:
-            push_relay.close()
+    def detect() -> list[str]:
+        return [
+            *_check_daemons(),
+            *_check_recent_errors(lookback_minutes),
+            *_check_stuck_lock(state, max_run_minutes),
+        ]
 
-    if not anomalies:
-        if not no_alert:
-            assert state.config is not None
-            rearm_health_finding(state.config)
-        log.info("health_check_ok")
-        typer.echo(t("cli_core.health_check.ok"))
-        return
-
-    log.warning("health_check_anomalies", count=len(anomalies), anomalies=anomalies)
-    typer.echo(t("cli_core.health_check.anomalies", anomalies="\n".join(anomalies)))
-    if not no_alert:
-        assert state.config is not None
-        _push(state.config, anomalies)
-    raise typer.Exit(1)
+    result = health_check_job.run(
+        state.config,
+        None if no_alert else cli_helpers.get_settings(),
+        event_bus=EventBus(),
+        row=None,
+        no_alert=no_alert,
+        detect=detect,
+        on_report=_say,
+    )
+    if result.code:
+        raise typer.Exit(result.code)

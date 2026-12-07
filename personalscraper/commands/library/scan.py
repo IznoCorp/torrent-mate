@@ -67,68 +67,56 @@ def library_index(
         personalscraper library-index --mode quick --confirm-bulk-change
         personalscraper library-index --rebuild
     """
-    from uuid import uuid4  # noqa: PLC0415
+    from contextlib import nullcontext  # noqa: PLC0415
 
     from personalscraper import cli_helpers  # noqa: PLC0415
     from personalscraper.app.composition import build_app_context  # noqa: PLC0415
-    from personalscraper.app.notifications.wiring import AttachedRelay, attach_push_relay  # noqa: PLC0415
-    from personalscraper.core.event_bus import current_correlation_id  # noqa: PLC0415
-    from personalscraper.indexer.cli import library_index_command  # noqa: PLC0415
+    from personalscraper.app.jobs import index as index_job  # noqa: PLC0415
+    from personalscraper.commands._cli_run_row import cli_run_row  # noqa: PLC0415
 
     effective_config: Path | None = config or (ctx.obj.config_override if ctx.obj else None)
 
     # Build the process-scoped AppContext at the launchd command boundary
     # (DESIGN §Architecture — boundary-only rule). Only ``event_bus`` flows
-    # into the orchestrator; ``library_index_command`` still loads its own
+    # into the job; ``library_index_command`` still loads its own
     # ``Config`` from ``config_path``.
     loaded_config = ctx.obj.config if ctx.obj is not None else None
     if loaded_config is not None:
         settings = cli_helpers.get_settings()
-        app_context = build_app_context(loaded_config, settings)
-        event_bus = app_context.event_bus
-        # A disk's breaker opening during the scan is pushed to the accounts that receive it (K5).
-        push_relay = attach_push_relay(loaded_config, settings, event_bus)
+        event_bus = build_app_context(loaded_config, settings).event_bus
     else:
         # init-config path: ``ctx.obj.config`` was never populated. Fresh
         # unobserved bus keeps the required-bus contract local to this
         # CLI entry point.
+        settings = None
         event_bus = EventBus()
-        push_relay = AttachedRelay(None)
 
     # Record the scan as an observable pipeline_run row so the schedulers panel
     # shows the weekly « Enrichissement de l'index » cron's last run instead of
     # « Jamais exécuté » (§1: les autos visibles au même endroit). Self-launched
     # (cron/CLI) → owns + finalizes the row; a no-op when no indexer DB is
     # configured (the recorder is fail-soft).
-    from contextlib import nullcontext  # noqa: PLC0415
-
-    from personalscraper.commands._cli_run_row import cli_run_row  # noqa: PLC0415
-
     run_cm = cli_run_row(loaded_config, "library-index") if loaded_config is not None else nullcontext()
 
-    # Bind a fresh ``run_id`` for the duration of the scan — every Event
-    # constructed downstream captures it as ``correlation_id``.
-    token = current_correlation_id.set(str(uuid4()))
-    try:
-        with run_cm:
-            rc = library_index_command(
-                mode=mode,
-                disk=disk,
-                budget_seconds=budget,
-                no_budget=no_budget,
-                backfill_streams=backfill_streams,
-                dry_run=dry_run,
-                wait_for_lock_seconds=wait_for_lock,
-                config_path=effective_config,
-                confirm_bulk_change=confirm_bulk_change,
-                rebuild=rebuild,
-                event_bus=event_bus,
-            )
-            if rc != 0:
-                raise typer.Exit(rc)
-    finally:
-        push_relay.close()
-        current_correlation_id.reset(token)
+    with run_cm as run_rec:
+        result = index_job.run(
+            loaded_config,
+            settings,
+            event_bus=event_bus,
+            row=run_rec,
+            mode=mode,
+            disk=disk,
+            budget=budget,
+            no_budget=no_budget,
+            backfill_streams=backfill_streams,
+            dry_run=dry_run,
+            wait_for_lock=wait_for_lock,
+            config_path=effective_config,
+            confirm_bulk_change=confirm_bulk_change,
+            rebuild=rebuild,
+        )
+        if result.code != 0:
+            raise typer.Exit(result.code)
 
 
 @app.command(
@@ -395,15 +383,9 @@ def library_backfill_ids(
         personalscraper library-backfill-ids --ids-only
         personalscraper library-backfill-ids --ratings-only
     """
-    import os as _os  # noqa: PLC0415
-
     from personalscraper import cli_helpers  # noqa: PLC0415
-    from personalscraper.app.composition import build_app_context  # noqa: PLC0415
-    from personalscraper.app.notifications.wiring import attach_push_relay  # noqa: PLC0415
+    from personalscraper.app.jobs import backfill_ids as backfill_ids_job  # noqa: PLC0415
     from personalscraper.conf.loader import load_config  # noqa: PLC0415
-    from personalscraper.indexer import migrations as _migrations_pkg  # noqa: PLC0415
-    from personalscraper.indexer.db import apply_migrations, open_db  # noqa: PLC0415
-    from personalscraper.indexer.scanner._modes.backfill_ids import run_backfill_ids  # noqa: PLC0415
 
     effective_config: Path | None = config or (ctx.obj.config_override if ctx.obj else None)
     cfg = ctx.obj.config if ctx.obj is not None else load_config(effective_config)
@@ -412,53 +394,18 @@ def library_backfill_ids(
         typer.echo(t("cli_library.scan.db_path_not_configured"), err=True)
         raise typer.Exit(code=1)
 
-    db_path = Path(cfg.indexer.db_path)
-    migrations_dir = _os.path.dirname(_migrations_pkg.__file__)
-
-    # Build AppContext at the CLI boundary to get the shared ProviderRegistry.
-    # The indexer driver (sub-phase 11.5) now consumes the registry directly —
-    # the four typed-client extractions (TMDB/TVDB/IMDb/RT) that previously
-    # lived here are gone, and the registry handles chain/fan_out semantics
-    # internally per DESIGN §6.
-    settings = cli_helpers.get_settings()
-    app_context = build_app_context(cfg, settings)
-    registry = app_context.provider_registry if not dry_run else None
-
-    # Open DB in writer mode, apply migrations, then run the backfill pass.
-    conn = open_db(db_path, event_bus=app_context.event_bus)
-    apply_migrations(conn, Path(migrations_dir))
-    # A provider's breaker opening during the pass is pushed to the accounts that receive it (K5).
-    push_relay = attach_push_relay(cfg, settings, app_context.event_bus)
-
-    try:
-        stats = run_backfill_ids(
-            conn,
-            event_bus=app_context.event_bus,
-            registry=registry,
-            show_filter=show,
-            ids_only=ids_only,
-            ratings_only=ratings_only,
-            dry_run=dry_run,
-        )
-        if not dry_run:
-            conn.commit()
-    finally:
-        push_relay.close()
-        conn.close()
+    result = backfill_ids_job.run(
+        cfg,
+        cli_helpers.get_settings(),
+        event_bus=EventBus(),
+        row=None,
+        show=show,
+        ids_only=ids_only,
+        ratings_only=ratings_only,
+        dry_run=dry_run,
+    )
 
     # Use typer.echo (not console.print) — the JSON payload exceeds the default
     # Rich terminal width (~80 chars) and would be word-wrapped, breaking
     # downstream `jq` consumers and the regression test that re-parses it.
-    typer.echo(
-        _json.dumps(
-            {
-                "dry_run": dry_run,
-                "items_scanned": stats.items_scanned,
-                "items_updated": stats.items_updated,
-                "items_skipped": stats.items_skipped,
-                "items_failed": stats.items_failed,
-                "ids_added_count": stats.ids_added_count,
-                "ratings_added_count": stats.ratings_added_count,
-            }
-        )
-    )
+    typer.echo(_json.dumps({"dry_run": dry_run, **result.counts}))

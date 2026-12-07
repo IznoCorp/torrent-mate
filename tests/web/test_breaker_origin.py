@@ -233,13 +233,13 @@ def test_the_boot_replay_keeps_each_entrys_origin(test_config: Config) -> None:
 
 # Every production publisher and the role it names: a site left on the default would read ``unknown``.
 _PUBLISHER_ORIGINS = {
+    ("app/jobs/seed_sweep.py", "cli"),
     ("app/supervisor/execution.py", "pipeline"),
     ("app/supervisor/worker.py", "worker"),
     ("cli_helpers/__init__.py", "cli"),
     ("commands/follow.py", "cli"),
     ("commands/grab.py", "cli"),
     ("commands/search.py", "cli"),
-    ("commands/seed.py", "cli"),
     ("commands/supervise.py", "supervisor"),
     ("commands/watch.py", "watch"),
     ("commands/web.py", "web"),

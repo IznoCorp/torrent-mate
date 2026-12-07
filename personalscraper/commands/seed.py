@@ -15,18 +15,15 @@ Uses ``@handle_cli_errors``, ``per_step_boundary``,
 ``sweep`` also guards the acquire store; the guard ``torrent_client is not None``
 is checked at command entry and exits 1 with a clear message otherwise).
 
-Import direction: commands/ imports core/, conf/, acquire/, api/torrent/, the indexer's
-destructive journal (the purge's journal is wired here), cli_app, cli_helpers.
+The sweep's and the purge's bodies are :mod:`personalscraper.app.jobs`'s.
+
+Import direction: commands/ imports app/, core/, conf/, acquire/, api/, cli_app, cli_helpers.
 """
 
 from __future__ import annotations
 
-import dataclasses
 import json
-import time
-from collections.abc import Callable
-from contextlib import closing, nullcontext
-from pathlib import Path
+from contextlib import nullcontext
 from typing import TYPE_CHECKING
 
 import typer
@@ -34,35 +31,30 @@ from rich.console import Console
 from rich.table import Table
 
 from personalscraper import cli_helpers
-from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, sweep_obligations
-from personalscraper.acquire.preprod_purge import PurgeVerdict, purge_preprod_downloads
-from personalscraper.acquire.standing import tracker_economies
-from personalscraper.api._activation import resolve_active
+from personalscraper.acquire.preprod_purge import PurgeDecision, purge_preprod_downloads
 from personalscraper.api.torrent._base import scoped
-from personalscraper.api.torrent._errors import TorrentClientError
 from personalscraper.api.tracker._factory import build_tracker_client
+from personalscraper.app.jobs import seed_purge as seed_purge_job
+from personalscraper.app.jobs import seed_sweep as seed_sweep_job
 from personalscraper.app.notifications.wiring import attach_push_relay
-from personalscraper.app.trackers.activation import TrackerActivation
-from personalscraper.app.trackers.alert import RatioAlert
-from personalscraper.app.trackers.health import TrackerHealth
-from personalscraper.app.trackers.stats_poll import AccountStatsPoll
+from personalscraper.app.trackers.activation import (
+    TrackerActivation as TrackerActivation,  # re-exported: the tests patch its probe here
+)
+from personalscraper.app.trackers.stats_poll import (
+    AccountStatsPoll as AccountStatsPoll,  # re-exported: the tests patch its run here
+)
 from personalscraper.cli_app import app as _root_app
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
 from personalscraper.commands._cli_run_row import cli_run_row
-from personalscraper.conf.environment import Environment, StoreName, current_environment, store_path
-from personalscraper.conf.sandbox_guard import SandboxGuardError
-from personalscraper.core.event_bus import current_run_uid
+from personalscraper.conf.environment import store_path
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.tags import SEED_PURE
 from personalscraper.i18n import t
-from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
 from personalscraper.logger import get_logger
-from personalscraper.subscribers.redis_stream import build_redis_publisher
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.context import AcquireContext
     from personalscraper.conf.models.config import Config
-    from personalscraper.core.event_bus import EventBus
 
 log = get_logger("cli.seed")
 
@@ -186,67 +178,26 @@ def seed_list(ctx: typer.Context) -> None:
 
 
 def _probe_trackers(config: Config, store: AcquireStore, event_bus: EventBus) -> None:
-    """Look after the trackers' health at the sweep's pass: one bounded probe per idle tracker, then T2's judgement.
-
-    A tracker no real call touched for 30 minutes gets ONE call (``t=caps``, or ``account_stats`` where its
-    client claims it); a tracker unreachable for an hour or refusing its identifier on two passes is switched
-    off, and an unreachable one lifts on its answer (K5 DESIGN § 2.4, O-6 A, O-7 A). Fail-soft: the pass is a
-    side job of the sweep, whose report and exit code it never changes.
+    """Probe the idle trackers with this module's client builder (see ``seed_sweep.probe_trackers``).
 
     Args:
-        config: Loaded configuration (the trackers' ``enabled`` flags and credentials).
+        config: Loaded configuration.
         store: The acquire store holding ``tracker_health``.
         event_bus: Where ``TrackerDisabled`` / ``TrackerReenabled`` are emitted.
     """
-    try:
-        names = resolve_active(config.tracker.providers, "tracker")
-        if not names:
-            return
-        health = TrackerHealth(store.tracker_health, time.time, event_bus=event_bus, trackers=names)
-        activation = TrackerActivation(
-            health, lambda name: build_tracker_client(name, config.tracker, event_bus=event_bus)
-        )
-        report = activation.probe_idle(names)
-        log.info("seed_sweep_tracker_probe", trackers=len(names), probed=report.probed, failed=report.failed)
-    except Exception:
-        log.warning("seed_sweep_tracker_probe_failed", exc_info=True)
+    seed_sweep_job.probe_trackers(config, store, event_bus, build_client=build_tracker_client)
 
 
-def _poll_account_stats(
-    config: Config, acquire: AcquireContext | None, store: AcquireStore, event_bus: EventBus
-) -> dict[str, int]:
-    """Read the claiming trackers' account statistics at the sweep's pass, one call each.
+_poll_account_stats = seed_sweep_job.poll_account_stats
 
-    A key lacking the right to the statistics alone gets one ``t=caps`` call more (:class:`AccountStatsPoll`).
 
-    The ratios it measures raise the ratio alert (:class:`RatioAlert`) on the same bus.
-
-    Fail-soft: the poll is a side job of the sweep. A poll that raises is logged, adds no count to the
-    report line and leaves the exit code alone.
+def _print_error(message: str) -> None:
+    """Print an error line.
 
     Args:
-        config: Loaded configuration (the trackers' economy blocks).
-        acquire: The acquisition context holding the tracker registry.
-        store: The acquire store the figures are kept in.
-        event_bus: Where ``RatioMeasured``, ``RatioAlertRaised`` and T2's events are emitted.
-
-    Returns:
-        The report line's ``observed`` / ``unknown`` / ``failed`` counts, empty when the poll raised.
+        message: The error, already translated.
     """
-    try:
-        assert acquire is not None  # noqa: S101 — the store the caller checked comes from it
-        RatioAlert(store.tracker_health, config.tracker, event_bus=event_bus).subscribe()
-        poll = AccountStatsPoll(
-            acquire.tracker_registry,
-            store,
-            event_bus,
-            time.time,
-            economy=tracker_economies(config.tracker.providers),
-        )
-        return dataclasses.asdict(poll.run())
-    except Exception:
-        log.warning("seed_sweep_stats_poll_failed", exc_info=True)
-        return {}
+    console.print("[red]" + t("cli_acquisition.seed.error_label") + "[/red] " + message)
 
 
 @seed_app.command("sweep", help=t("cli_acquisition.seed.sweep.help"))
@@ -274,102 +225,46 @@ def seed_sweep(ctx: typer.Context) -> None:
     """
     config = ctx.obj.config
     settings = cli_helpers.get_settings()
-    with (
-        cli_run_row(config, "seed-sweep") as run_rec,
-        per_step_boundary(config, settings, build_torrent_client=True) as app_context,
-        closing(
-            attach_push_relay(config, settings, app_context.event_bus, torrent_client=app_context.torrent_client)
-        ) as relay,
-    ):
-        store = app_context.acquire.store if app_context.acquire is not None else None
-        if app_context.torrent_client is None or store is None:
-            log.error(
-                "seed_sweep_not_configured",
-                has_client=app_context.torrent_client is not None,
-                has_store=store is not None,
-            )
-            console.print(
-                "[red]"
-                + t("cli_acquisition.seed.error_label")
-                + "[/red] "
-                + t("cli_acquisition.seed.sweep.not_configured")
-            )
-            raise typer.Exit(code=1)
-        # Built by hand, not through the boundary's ``stream_events``: it is flushed before the report line.
-        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
-        try:
-            report = sweep_obligations(
-                store,
-                app_context.torrent_client,
-                now=int(time.time()),
-                rule=DEFAULT_SEED_RULE,
-                event_bus=app_context.event_bus,
-                scope=config.torrent.active_scope(),
-            )
-            # Before the probe: a tracker the poll just called is no longer idle, so it is called once per pass.
-            polled = _poll_account_stats(config, app_context.acquire, store, app_context.event_bus)
-            _probe_trackers(config, store, app_context.event_bus)
-        finally:
-            if redis_publisher is not None:
-                redis_publisher.close()
-        # Drained here: the pass's pushes are sent, and nothing the relay logs follows the report line.
-        relay.close()
-        typer.echo(json.dumps({**dataclasses.asdict(report), **polled}))
-        if report.client_error:
-            raise typer.Exit(code=1)
-        # §5 « résultat chiffré »: the pass's numbers on its pipeline_run row, so
-        # Système shows the sweep's last run like the other scheduled jobs.
-        run_rec.record_counts(
-            {
-                "open": report.open,
-                "satisfied": report.satisfied,
-                "marked_absent": report.marked_absent,
-                "released": report.released,
-            }
+    with cli_run_row(config, "seed-sweep") as run_rec:
+        result = seed_sweep_job.run(
+            config,
+            settings,
+            event_bus=EventBus(),
+            row=run_rec,
+            step_boundary=per_step_boundary,
+            attach_relay=attach_push_relay,
+            poll=_poll_account_stats,
+            probe=_probe_trackers,
+            on_refusal=_print_error,
+            on_report=lambda line: typer.echo(json.dumps(line)),
         )
+        # Raised inside the row's context: the row ends in error.
+        if result.code:
+            raise typer.Exit(code=result.code)
 
 
-#: ``destructive_op.actor`` of the preprod purge's journal rows.
-_PURGE_ACTOR = "preprod-purge"
-
-
-def _purge_journal(library_db: Path) -> Callable[[Path], None]:
-    """Build the purge's destruction journal over the preprod's ``library-staging.db``.
-
-    The journal never creates the database: before the preprod's first full scan the
-    file does not exist, and an empty one would be skipped by nothing that migrates
-    it. ``seed_purge`` refuses to run while the file is absent, so the check here only
-    covers a file removed mid-run (logged: the delete it records already happened).
+def _say_purge(dry_run: bool, decisions: list[PurgeDecision], purged: int, kept: int) -> None:
+    """Print one line per decision, then the summary.
 
     Args:
-        library_db: The preprod's library store.
-
-    Returns:
-        A callable recording one ``delete`` row, actor ``preprod-purge``, per content path.
+        dry_run: Whether nothing was deleted.
+        decisions: The purge's decisions.
+        purged: How many were purged (would be, on a dry run).
+        kept: How many were kept.
     """
-    run_uid = current_run_uid()
-
-    def journal(path: Path) -> None:
-        if not library_db.is_file():
-            log.warning("seed_purge_journal_unavailable", db_path=str(library_db), path=str(path))
-            return
-        record_destruction(library_db, op=OP_DELETE, path=path, actor=_PURGE_ACTOR, run_uid=run_uid)
-
-    return journal
-
-
-def _purge_error(message: str, code: int) -> typer.Exit:
-    """Print an error line and return the exit to raise.
-
-    Args:
-        message: The error, already translated (or a refusal's own text).
-        code: The exit code.
-
-    Returns:
-        The :class:`typer.Exit` carrying *code*.
-    """
-    console.print("[red]" + t("cli_acquisition.seed.error_label") + "[/red] " + message)
-    return typer.Exit(code=code)
+    for decision in decisions:
+        typer.echo(
+            t(
+                "cli_acquisition.seed.purge.decision",
+                verdict=decision.verdict.value,
+                info_hash=decision.info_hash,
+                name=decision.name,
+            )
+        )
+    if dry_run:
+        typer.echo(t("cli_acquisition.seed.purge.summary_dry_run", purged=purged, kept=kept))
+    else:
+        typer.echo(t("cli_acquisition.seed.purge.summary", purged=purged, kept=kept))
 
 
 @seed_app.command("purge", help=t("cli_acquisition.seed.purge.help"))
@@ -377,7 +272,9 @@ def _purge_error(message: str, code: int) -> typer.Exit:
 def seed_purge(
     ctx: typer.Context,
     dry_run: bool = typer.Option(False, "--dry-run", help=t("cli_acquisition.seed.purge.dry_run_help")),
-    max_purged: int = typer.Option(20, "--max", min=1, help=t("cli_acquisition.seed.purge.max_help")),
+    max_purged: int = typer.Option(
+        seed_purge_job.DEFAULT_MAX_PURGED, "--max", min=1, help=t("cli_acquisition.seed.purge.max_help")
+    ),
 ) -> None:
     """Run the preprod's purge: delete its torrents whose seed obligation is met, keep every other.
 
@@ -395,68 +292,31 @@ def seed_purge(
             torrent client or acquire store is configured, or the client cannot
             list its torrents.
     """
-    env = current_environment()
-    if env is not Environment.STAGING:
-        log.error("seed_purge_not_staging", env=env.value)
-        raise _purge_error(t("cli_acquisition.seed.purge.not_staging", env=env.value), 2)
+    outside = seed_purge_job.environment_refusal()
+    if outside is not None:
+        _print_error(outside)
+        raise typer.Exit(code=2)
     config = ctx.obj.config
     # A dry run deletes nothing and records no row: `cli_run_row` closes every row it opens as a
     # success, and a dry run must not stand as the cron's last run on Système. A real run opens its
-    # row before the refusals below, so a missing journal fails the row instead of staying silent.
+    # row before the job's refusals, so a missing journal fails the row instead of staying silent.
     row = nullcontext() if dry_run else cli_run_row(config, "seed-purge")
     with row as run_rec:
-        # No purge without its journal: checked before the client is built, dry run included,
-        # so the operator's dry run shows the refusal a real run would meet.
-        library_db = store_path(config.paths.data_dir, StoreName.LIBRARY, env)
-        if not library_db.is_file():
-            log.error("seed_purge_no_journal", db_path=str(library_db))
-            raise _purge_error(t("cli_acquisition.seed.purge.no_journal", path=str(library_db)), 2)
-        settings = cli_helpers.get_settings()
-        with per_step_boundary(config, settings, build_torrent_client=True) as app_context:
-            store = app_context.acquire.store if app_context.acquire is not None else None
-            if app_context.torrent_client is None or store is None:
-                log.error(
-                    "seed_purge_not_configured",
-                    has_client=app_context.torrent_client is not None,
-                    has_store=store is not None,
-                )
-                raise _purge_error(t("cli_acquisition.seed.sweep.not_configured"), 1)
-            try:
-                decisions = purge_preprod_downloads(
-                    store,
-                    app_context.torrent_client,
-                    config,
-                    now=int(time.time()),
-                    dry_run=dry_run,
-                    max_purged=max_purged,
-                    event_bus=app_context.event_bus,
-                    journal=_purge_journal(library_db),
-                )
-            except SandboxGuardError as exc:
-                log.error("seed_purge_refused", reason=str(exc))
-                raise _purge_error(t("cli_acquisition.seed.purge.refused", reason=str(exc)), 2) from exc
-            except TorrentClientError as exc:
-                log.error("seed_purge_client_error", error=str(exc))
-                raise _purge_error(t("cli_acquisition.seed.purge.client_error", error=str(exc)), 1) from exc
-            for decision in decisions:
-                typer.echo(
-                    t(
-                        "cli_acquisition.seed.purge.decision",
-                        verdict=decision.verdict.value,
-                        info_hash=decision.info_hash,
-                        name=decision.name,
-                    )
-                )
-            purged = sum(1 for d in decisions if d.verdict is PurgeVerdict.PURGED)
-            kept = len(decisions) - purged
-            if dry_run:
-                typer.echo(t("cli_acquisition.seed.purge.summary_dry_run", purged=purged, kept=kept))
-            else:
-                typer.echo(t("cli_acquisition.seed.purge.summary", purged=purged, kept=kept))
-            # §5 « résultat chiffré »: the pass's numbers on its pipeline_run row, so Système shows
-            # the purge's last run like the other scheduled jobs. A dry run has no row (run_rec is None).
-            if run_rec is not None:
-                run_rec.record_counts({"purged": purged, "kept": kept})
+        result = seed_purge_job.run(
+            config,
+            cli_helpers.get_settings(),
+            event_bus=EventBus(),
+            row=run_rec,
+            dry_run=dry_run,
+            max_purged=max_purged,
+            step_boundary=per_step_boundary,
+            purge=purge_preprod_downloads,
+            resolve_store=store_path,
+            on_refusal=_print_error,
+            on_report=lambda decisions, purged, kept: _say_purge(dry_run, decisions, purged, kept),
+        )
+        if result.code:
+            raise typer.Exit(code=result.code)
 
 
 # Register the seed sub-group on the root Typer app (import side-effect, called by cli.py).

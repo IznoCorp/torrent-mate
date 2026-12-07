@@ -29,10 +29,12 @@ from personalscraper.api.metadata._contracts import (
     KeywordProvider,
     MovieDetailsProvider,
     RatingProvider,
-    RecommendationProvider,
     Searchable,
     TvDetailsProvider,
     VideoProvider,
+)
+from personalscraper.api.metadata._contracts import (
+    RecommendationProvider as RecommendationProvider,
 )
 from personalscraper.api.metadata.registry._errors import (
     RegistryConfigError as RegistryConfigError,
