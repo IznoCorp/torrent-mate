@@ -11,9 +11,10 @@ merges two rows that hold the same id; this module names them:
   is keyed by its disk and its NFC name).
 
 Nothing here writes. :func:`find_provider_id_duplicates` is the report the CLI action
-``library-duplicates-by-id`` prints; :func:`rows_holding` lists the rows that hold a
-given medium's canonical id, for a caller that must know whether an id is held more
-than once. Neither has a service caller yet.
+``library-duplicates-by-id`` prints; :func:`item_copies` reads, for one row of such a
+group, each media folder's files and their streams (``library-keep-best-copy``);
+:func:`rows_holding` lists the rows that hold a given medium's canonical id, for a caller
+that must know whether an id is held more than once.
 """
 
 from __future__ import annotations
@@ -96,6 +97,138 @@ class DuplicateGroup:
     provider_id: str
     kind: str
     rows: tuple[DuplicateRow, ...]
+
+
+# Every live file of one item, with its disk and, for an episode's file, its numbers.
+_ITEM_FILES_SQL = """
+SELECT f.id, f.filename, f.size_bytes, p.rel_path, d.id, d.label, d.mount_path, d.is_mounted, s.number, e.number,
+       f.mtime_ns,
+       f.enriched_at IS NULL
+         OR f.enriched_at < (f.mtime_ns / 1000000000)
+         OR f.enriched_at < (COALESCE(f.ctime_ns, 0) / 1000000000)
+FROM media_file f
+JOIN media_release r ON r.id = f.release_id
+LEFT JOIN episode e ON e.id = r.episode_id
+LEFT JOIN season s ON s.id = e.season_id
+JOIN path p ON p.id = f.path_id
+JOIN disk d ON d.id = p.disk_id
+WHERE f.deleted_at IS NULL AND (r.item_id = ? OR s.item_id = ?)
+ORDER BY d.id, p.rel_path, f.filename
+"""
+
+
+@dataclass(frozen=True)
+class IndexStream:
+    """One stream of a file, as the index stores it.
+
+    Attributes:
+        kind: ``"video"``, ``"audio"`` or ``"subtitle"``.
+        codec: The container's codec id, or ``None``.
+        lang: The language code, or ``None``.
+        width: Frame width in pixels, or ``None``.
+        height: Frame height in pixels, or ``None``.
+        is_atmos: Whether Dolby Atmos was detected.
+        forced: Whether a subtitle is flagged forced.
+        duration_ms: Its duration in milliseconds, or ``None``.
+    """
+
+    kind: str
+    codec: str | None
+    lang: str | None
+    width: int | None
+    height: int | None
+    is_atmos: bool
+    forced: bool
+    duration_ms: int | None
+
+
+@dataclass(frozen=True)
+class IndexFile:
+    """One live file of a copy.
+
+    Attributes:
+        file_id: ``media_file.id``.
+        name: Its path below the media folder (NFC).
+        size_bytes: Its indexed size.
+        season: Its season number, ``None`` when it is no episode's file.
+        episode: Its first episode number, ``None`` likewise.
+        streams: Its streams, in order.
+        mtime_ns: Its indexed modification time.
+        stale: Whether its streams were never read, or predate that time or its change time:
+            they may describe a file since replaced. A copy carries its source's modification
+            time over, so a replacing file can look older than the enrichment; never its
+            change time.
+    """
+
+    file_id: int
+    name: str
+    size_bytes: int
+    season: int | None
+    episode: int | None
+    streams: tuple[IndexStream, ...]
+    mtime_ns: int
+    stale: bool
+
+
+@dataclass(frozen=True)
+class IndexCopy:
+    """One media folder holding live files of an item.
+
+    Attributes:
+        disk_id: ``disk.id``.
+        disk_label: ``disk.label``.
+        mount_path: The disk's root, or ``None``.
+        mounted: Whether the index says the disk is mounted.
+        folder: ``<category>/<media folder>`` (NFC).
+        spellings: The folder as the index spells it, each distinct spelling once.
+        files: Its live files.
+    """
+
+    disk_id: int
+    disk_label: str
+    mount_path: str | None
+    mounted: bool
+    folder: str
+    spellings: tuple[str, ...]
+    files: tuple[IndexFile, ...]
+
+
+def item_copies(conn: sqlite3.Connection, item_id: int) -> list[IndexCopy]:
+    """Read one item's live files grouped by the media folder (and disk) holding them.
+
+    Args:
+        conn: Open connection on the indexer database (read only use).
+        item_id: ``media_item.id``.
+
+    Returns:
+        One :class:`IndexCopy` per ``(disk, media folder)``, ordered by disk id then folder.
+    """
+    disks: dict[tuple[int, str], tuple[str, str | None, bool]] = {}
+    spellings: dict[tuple[int, str], dict[str, None]] = {}
+    files: dict[tuple[int, str], list[IndexFile]] = {}
+    for row in conn.execute(_ITEM_FILES_SQL, (item_id, item_id)).fetchall():
+        file_id, filename, size, rel_path, disk_id, label, mount, mounted, season, episode, mtime_ns, stale = row
+        parts = rel_path.strip("/").split("/")
+        spelling = "/".join(parts[:_MEDIA_FOLDER_DEPTH])
+        key = (disk_id, unicodedata.normalize("NFC", spelling))
+        disks[key] = (label, mount, bool(mounted))
+        spellings.setdefault(key, {})[spelling] = None
+        streams = tuple(
+            IndexStream(kind, codec, lang, width, height, bool(atmos), bool(forced), duration)
+            for kind, codec, lang, width, height, atmos, forced, duration in conn.execute(
+                "SELECT kind, codec, lang, width, height, is_atmos, forced, duration_ms FROM media_stream"
+                " WHERE file_id = ? ORDER BY idx",
+                (file_id,),
+            )
+        )
+        name = unicodedata.normalize("NFC", "/".join([*parts[_MEDIA_FOLDER_DEPTH:], filename]))
+        files.setdefault(key, []).append(
+            IndexFile(file_id, name, size, season, episode, streams, mtime_ns, bool(stale))
+        )
+    return [
+        IndexCopy(key[0], *disks[key][:2], disks[key][2], key[1], tuple(spellings[key]), tuple(files[key]))
+        for key in sorted(files)
+    ]
 
 
 def _media_folder(disk: str, rel_path: str) -> str:

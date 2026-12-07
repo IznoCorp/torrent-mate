@@ -1,0 +1,160 @@
+"""Keep the best copy of each medium one index row holds in several folders, and delete the others.
+
+Over the one-row groups of ``library-duplicates-by-id``: each copy is scored by the configured
+acquisition ranking on the facts the index holds, and the lesser copies are deleted. A group the
+facts do not settle is kept whole and reported with its reason. Nothing schedules it.
+
+``--apply`` deletes; without it (the default) the verdicts are printed, with each copy's
+translated facts and score, and nothing is written to the disks or to ``library.db``.
+
+Examples:
+    personalscraper library-keep-best-copy
+    personalscraper library-keep-best-copy --apply
+    personalscraper --format json library-keep-best-copy
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import typer
+
+from personalscraper.cli_app import app
+from personalscraper.cli_helpers import handle_cli_errors
+from personalscraper.cli_helpers.output import emit
+from personalscraper.i18n import t, t_code
+
+if TYPE_CHECKING:
+    from personalscraper.app.library.copies import FileFacts, GroupReport
+
+
+@app.command("library-keep-best-copy", help=t("cli_library.keep_best_copy.command_help"))
+@handle_cli_errors
+def library_keep_best_copy(
+    ctx: typer.Context,
+    apply: bool = typer.Option(False, "--apply", help=t("cli_library.keep_best_copy.apply_help")),
+    config: Path | None = typer.Option(None, "--config", "-c", help=t("cli_library.keep_best_copy.config_help")),
+) -> None:
+    """Print, and with ``--apply`` carry out, which copy of each duplicated medium stays.
+
+    Args:
+        ctx: Typer context carrying the loaded configuration.
+        apply: Delete the lesser copies; the default only prints them.
+        config: ``config.json5`` or its directory, when the context holds none.
+
+    Raises:
+        typer.Exit: Code 1 when the deletion is refused (a run holds the pipeline lock, the
+            seed obligations or the index cannot be read, a read-only instance).
+    """
+    from personalscraper.app.composition import build_app_services  # noqa: PLC0415
+    from personalscraper.app.errors import AppRefusal  # noqa: PLC0415
+    from personalscraper.conf.loader import load_config  # noqa: PLC0415
+    from personalscraper.config import get_settings  # noqa: PLC0415
+    from personalscraper.core.event_bus import EventBus  # noqa: PLC0415
+
+    cfg = ctx.obj.config if ctx.obj is not None else load_config(config)
+    services = build_app_services(cfg, get_settings(), event_bus=EventBus())
+    try:
+        groups = services.deletion.delete_lesser_copies(services.credentials.system_actor(), cfg.ranking, apply=apply)
+    except AppRefusal as exc:
+        typer.echo(t("cli_library.keep_best_copy.refused", code=str(exc.code)), err=True)
+        raise typer.Exit(code=1) from exc
+    finally:
+        services.close()
+
+    verdicts = [str(copy.verdict) for group in groups for copy in group.copies]
+    counted = "deleted" if apply else "to_delete"
+    payload: dict[str, Any] = {
+        "apply": apply,
+        counted: verdicts.count("deleted" if apply else "delete"),
+        "failed": verdicts.count("failed"),
+        "kept_whole": sum(1 for group in groups if group.reason is not None),
+        "groups": [_group(group) for group in groups],
+    }
+    emit(payload, rich_renderer=lambda: _print(groups, apply=apply, count=payload[counted]))
+
+
+def _group(group: GroupReport) -> dict[str, Any]:
+    """One group as the JSON output carries it."""
+    return {
+        "provider": group.provider,
+        "provider_id": group.provider_id,
+        "item_id": group.item_id,
+        "title": group.title,
+        "reason": group.reason,
+        "detail": group.detail,
+        "plex": group.plex,
+        "copies": [
+            {
+                "folder": copy.folder,
+                "verdict": copy.verdict,
+                "score": copy.score,
+                "files": [
+                    {
+                        "file": one.name,
+                        "resolution": one.resolution,
+                        "codec": one.codec,
+                        "audio": list(one.audio),
+                        "language": one.language,
+                        "format": one.format,
+                        "size_bytes": one.size_bytes,
+                        "duration_ms": one.duration_ms,
+                        "audio_languages": sorted(one.audio_languages),
+                        "subtitle_languages": sorted(one.subtitle_languages),
+                        "score": one.score,
+                    }
+                    for one in copy.files
+                ],
+            }
+            for copy in group.copies
+        ],
+    }
+
+
+def _file_line(one: FileFacts) -> str:
+    """One video's translated facts and score; an unread fact shows as ``?``."""
+    return t(
+        "cli_library.keep_best_copy.file_line",
+        file=one.name,
+        resolution=one.resolution or "?",
+        codec=one.codec or "?",
+        audio="+".join(one.audio) or "?",
+        marker=one.language or "?",
+        format=one.format,
+        size=one.size_bytes,
+        duration="?" if one.duration_ms is None else str(timedelta(seconds=one.duration_ms // 1000)),
+        audio_languages=", ".join(sorted(one.audio_languages)) or "-",
+        subtitle_languages=", ".join(sorted(one.subtitle_languages)) or "-",
+        score="?" if one.score is None else one.score,
+    )
+
+
+def _print(groups: Sequence[GroupReport], *, apply: bool, count: int) -> None:
+    """Print each group's verdict, its copies' facts and scores, and the totals.
+
+    ``typer.echo``, not the Rich console: a folder such as ``Title [UNCUT]`` is not markup.
+    """
+    for group in groups:
+        typer.echo(" ".join((group.title, group.provider, group.provider_id)))  # data only, no words
+        for copy in group.copies:
+            label = t_code("cli_library.keep_best_copy.verdict", copy.verdict)
+            score = "?" if copy.score is None else copy.score
+            typer.echo("  " + t("cli_library.keep_best_copy.copy_line", verdict=label, folder=copy.folder, score=score))
+            for one in copy.files:
+                typer.echo("      " + _file_line(one))
+        if group.reason is None:
+            typer.echo("  " + t("cli_library.keep_best_copy.why_deleted"))
+        else:
+            reason = t_code("cli_library.keep_best_copy.reason", group.reason)
+            detail = f" ({group.detail})" if group.detail else ""
+            typer.echo("  " + t("cli_library.keep_best_copy.kept_whole", reason=reason) + detail)
+        if group.plex is not None:
+            typer.echo("  " + t("cli_library.keep_best_copy.plex", outcome=str(group.plex)))
+    kept = sum(1 for group in groups if group.reason is not None)
+    if apply:
+        typer.echo(t("cli_library.keep_best_copy.summary_applied", copies=count, kept=kept))
+    else:
+        typer.echo(t("cli_library.keep_best_copy.summary_dry_run", copies=count, kept=kept))

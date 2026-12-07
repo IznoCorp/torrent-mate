@@ -31,6 +31,7 @@ from typing import ContextManager, Final, Literal
 
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.core.sqlite import connect_read_only
+from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
 
 __all__ = [
     "LIBRARY_PAGE_SIZE",
@@ -812,6 +813,25 @@ class LibraryReader:
             ``[(mount path, "<category>/<media folder>"), …]``, distinct and sorted.
         """
         return mounted_media_folders(self._conn, item_id)
+
+    def duplicate_groups(self) -> list[DuplicateGroup]:
+        """The ids held by two rows or two media folders (:func:`~.duplicates.find_provider_id_duplicates`).
+
+        Returns:
+            One group per duplicated id.
+        """
+        return find_provider_id_duplicates(self._conn)
+
+    def item_copies(self, item_id: ItemId) -> list[IndexCopy]:
+        """One item's media folders with their files and streams (:func:`~.duplicates.item_copies`).
+
+        Args:
+            item_id: The ``media_item`` id asked about.
+
+        Returns:
+            One entry per ``(disk, media folder)``.
+        """
+        return item_copies(self._conn, item_id)
 
     def live_episode_pairs(self) -> dict[ItemId, set[tuple[int, int]]]:
         """The held ``(season, episode)`` pairs of every show row (:func:`live_episode_pairs`).

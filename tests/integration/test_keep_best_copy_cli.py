@@ -1,0 +1,522 @@
+"""``library-keep-best-copy``: the best copy of a medium held in several folders stays.
+
+The copies are scored by the configured acquisition ranking on the index's own facts. Dry run
+unless ``--apply``; a group the facts do not settle is kept whole, with its reason. Temporary
+folders, a temporary index and a temporary ``acquire.db`` only.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import time
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import json5
+import pytest
+
+from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.conf.models._ranking import RankingConfig
+from personalscraper.conf.models.config import Config
+from personalscraper.i18n import Language, t, use_language
+from personalscraper.indexer.repair import repair_content_drift
+from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, run_cli
+
+_RANKING = Path(__file__).resolve().parents[2] / "config.example" / "ranking.json5"
+
+#: Video facts as the scanner stores them: ``(codec id, width, height)``.
+_UHD = ("V_MPEGH/ISO/HEVC", 3840, 1600)
+_HD = ("V_MPEG4/ISO/AVC", 1920, 800)
+_HD_IN_A_WRAPPER = ("V_MS/VFW/FOURCC / H264", 1920, 800)
+_FRENCH_TRUEHD = (("A_TRUEHD", "fre"),)
+_FRENCH_AC3 = (("A_AC3", "fre"),)
+
+
+@dataclass
+class Shelf:
+    """A temporary library: two disks, one index, one ``acquire.db``."""
+
+    conn: sqlite3.Connection
+    config: Config
+    db_path: Path
+    roots: dict[int, Path]
+
+    def movie(self, title: str = "Film (2020)", tmdb: str = "11") -> int:
+        """Insert one movie row and its default release.
+
+        Args:
+            title: The row's title.
+            tmdb: Its TMDB id.
+
+        Returns:
+            The release id both copies' files hang from.
+        """
+        item = self._item("movie", title, {"tmdb": {"series_id": tmdb, "episode_id": None}})
+        release = self.conn.execute("INSERT INTO media_release(item_id) VALUES (?)", (item,)).lastrowid
+        assert release is not None
+        return release
+
+    def show(self, episodes: int = 2) -> list[int]:
+        """Insert one show row with a season of *episodes*.
+
+        Args:
+            episodes: How many episodes the season holds.
+
+        Returns:
+            One release id per episode, from episode 1.
+        """
+        item = self._item("show", "Show (2020)", {"tvdb": {"series_id": "21", "episode_id": None}})
+        season = self.conn.execute("INSERT INTO season(item_id, number) VALUES (?, 1)", (item,)).lastrowid
+        releases: list[int] = []
+        for number in range(1, episodes + 1):
+            episode = self.conn.execute(
+                "INSERT INTO episode(season_id, number) VALUES (?, ?)", (season, number)
+            ).lastrowid
+            release = self.conn.execute("INSERT INTO media_release(episode_id) VALUES (?)", (episode,)).lastrowid
+            assert release is not None
+            releases.append(release)
+        return releases
+
+    def _item(self, kind: str, title: str, ids: dict[str, Any]) -> int:
+        """Insert one ``media_item`` row."""
+        item = self.conn.execute(
+            "INSERT INTO media_item(kind, title, title_sort, category_id, date_created, date_modified,"
+            " external_ids_json) VALUES (?, ?, ?, 'movies', 0, 0, ?)",
+            (kind, title, title, json.dumps(ids)),
+        ).lastrowid
+        assert item is not None
+        return item
+
+    def file(
+        self,
+        release: int,
+        disk: int,
+        rel_dir: str,
+        name: str,
+        *,
+        video: tuple[str, int, int] = _UHD,
+        audio: Sequence[tuple[str, str]] = _FRENCH_TRUEHD,
+        size: int = 4,
+        duration: int | None = 6_000_000,
+    ) -> Path:
+        """Write one video file and its index rows.
+
+        Args:
+            release: The release the file belongs to.
+            disk: The disk id, 1 or 2.
+            rel_dir: Its directory below the disk's root.
+            name: Its filename.
+            video: ``(codec id, width, height)``.
+            audio: One ``(codec id, language)`` per audio track.
+            size: Its size in bytes.
+            duration: Its duration in milliseconds, ``None`` when the index holds none.
+
+        Returns:
+            The file's path.
+        """
+        path = self.roots[disk] / rel_dir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x" * size)
+        modified = path.stat().st_mtime_ns
+        self.conn.execute("INSERT OR IGNORE INTO path(disk_id, rel_path) VALUES (?, ?)", (disk, rel_dir))
+        (path_id,) = self.conn.execute(
+            "SELECT id FROM path WHERE disk_id = ? AND rel_path = ?", (disk, rel_dir)
+        ).fetchone()
+        file_id = self.conn.execute(
+            "INSERT INTO media_file(release_id, path_id, filename, size_bytes, mtime_ns, oshash, scan_generation,"
+            " last_verified_at, enriched_at) VALUES (?, ?, ?, ?, ?, '0', 1, 1, ?)",
+            (release, path_id, name, size, modified, modified // 1_000_000_000),
+        ).lastrowid
+        self.conn.execute(
+            "INSERT INTO media_stream(file_id, idx, kind, codec, width, height, duration_ms)"
+            " VALUES (?, 0, 'video', ?, ?, ?, ?)",
+            (file_id, *video, duration),
+        )
+        for index, (codec, language) in enumerate(audio, start=1):
+            self.conn.execute(
+                "INSERT INTO media_stream(file_id, idx, kind, codec, lang) VALUES (?, ?, 'audio', ?, ?)",
+                (file_id, index, codec, language),
+            )
+        return path
+
+    def run(self, *args: str) -> Any:
+        """Run the command over this library."""
+        with patch("personalscraper.conf.loader.load_config", return_value=self.config):
+            return run_cli([*args])
+
+    def payload(self, *args: str) -> dict[str, Any]:
+        """Run the command with ``--format json`` and decode what it printed."""
+        result = self.run("--format", "json", "library-keep-best-copy", *args)
+        assert result.exit_code == 0, result.output
+        raw = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
+        return json.loads(raw[raw.find("{\n") :])
+
+    def journal(self) -> list[str]:
+        """The paths the destruction journal holds."""
+        return [row[0] for row in self.conn.execute("SELECT path FROM destructive_op ORDER BY id")]
+
+
+@pytest.fixture
+def shelf(tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> Iterator[Shelf]:
+    """Two mounted disks as temporary folders, an empty index, an empty ``acquire.db``, no Plex."""
+    monkeypatch.setenv("PLEX_TOKEN", "")
+    roots = {disk: (tmp_path / f"Disk{disk}" / "medias").resolve() for disk in (1, 2)}
+    mounts = {root.parent for root in roots.values()} | {Path("/")}
+    monkeypatch.setattr(os.path, "ismount", lambda path: Path(path) in mounts)
+    db_path = make_synthetic_db(tmp_path)
+    ranking = RankingConfig.model_validate(json5.loads(_RANKING.read_text(encoding="utf-8"))["ranking"])
+    config = make_test_config_with_db(test_config, db_path).model_copy(update={"ranking": ranking})
+    assert config.acquire.db_path is not None and config.acquire.db_path.is_relative_to(tmp_path)
+    store = build_acquire_store(config.acquire)
+    store.seed.find_active_by_hash("")  # the store opens, and creates its file, on first use
+    store.close()
+    conn = sqlite3.connect(str(db_path), isolation_level=None)
+    for disk, root in roots.items():
+        root.mkdir(parents=True)
+        conn.execute(
+            "INSERT INTO disk(id, uuid, label, mount_path, is_mounted) VALUES (?, ?, ?, ?, 1)",
+            (disk, f"u{disk}", f"Disk{disk}", str(root)),
+        )
+    yield Shelf(conn, config, db_path, roots)
+    conn.close()
+
+
+_FOLDER = "movies/Film (2020)"
+_SEASON = "series/Show (2020)/Saison 01"
+
+
+def test_the_lesser_copy_goes_only_with_apply(shelf: Shelf) -> None:
+    """The dry run names the verdict, each copy's facts and score; ``--apply`` deletes the lesser one alone."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fr-FR"),))
+    # 3 % shorter: another cut of the credits, not a truncated file.
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD_IN_A_WRAPPER, audio=_FRENCH_AC3, duration=5_820_000)
+    shelf.conn.execute(
+        "INSERT INTO item_attribute(item_id, key, value) VALUES (1, 'dispatch_path', ?), (1, 'dispatch_disk', 'Disk2')",
+        (str(lesser.parent),),
+    )
+
+    for language in (Language.EN, Language.FR):
+        with use_language(language):
+            printed = shelf.run("library-keep-best-copy")
+            summary = t("cli_library.keep_best_copy.summary_dry_run", copies=1, kept=0)
+        assert printed.exit_code == 0, printed.output
+        # The readable output reached its last line: a failed rendering falls back to the raw payload.
+        assert summary in printed.output, printed.output
+        assert "1:40:00" in printed.output and "1:37:00" in printed.output, printed.output
+    dry = shelf.payload()
+
+    assert lesser.exists() and best.exists() and shelf.journal() == []
+    [group] = dry["groups"]
+    assert (group["reason"], dry["to_delete"]) == (None, 1)
+    kept, doomed = group["copies"]
+    assert (kept["folder"], kept["verdict"], kept["score"]) == (f"Disk1:{_FOLDER}", "keep", 180)
+    assert (doomed["folder"], doomed["verdict"], doomed["score"]) == (f"Disk2:{_FOLDER}", "delete", 129)
+    [facts] = doomed["files"]
+    assert facts["duration_ms"] == 5_820_000
+    assert (facts["resolution"], facts["codec"], facts["audio"], facts["language"]) == (
+        "1080p",
+        "x264",
+        ["AC3"],
+        "FRENCH",
+    )
+
+    done = shelf.payload("--apply")
+
+    assert done["deleted"] == 1
+    assert not lesser.parent.exists() and best.exists()
+    assert shelf.journal() == [str(lesser.parent)]
+    live = shelf.conn.execute("SELECT path_id FROM media_file WHERE deleted_at IS NULL").fetchall()
+    assert len(live) == 1
+    attributes = dict(shelf.conn.execute("SELECT key, value FROM item_attribute").fetchall())
+    assert attributes == {"dispatch_path": str(best.parent), "dispatch_disk": "Disk1"}
+    assert shelf.payload("--apply")["groups"] == []
+
+
+def _tie(shelf: Shelf) -> None:
+    """Two copies with the same facts."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv")
+    shelf.file(release, 2, _FOLDER, "Film.mkv")
+
+
+def _unknown_codec(shelf: Shelf) -> None:
+    """A copy in a codec the translation does not know."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv")
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=("V_QUICKTIME", 1920, 800))
+
+
+def _language_only_the_lesser_holds(shelf: Shelf) -> None:
+    """The lesser copy alone holds an English track."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv")
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, audio=(("A_AC3", "fre"), ("A_AC3", "eng")))
+
+
+def _french_subtitle_only_the_lesser_holds(shelf: Shelf) -> None:
+    """No French audio anywhere, and the lesser copy alone holds a French subtitle."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "eng"),))
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, audio=(("A_AC3", "eng"),))
+    lesser.with_name("Film.fr.srt").write_text("1", encoding="utf-8")
+
+
+def _subtitle_of_no_episode_in_the_best_copy(shelf: Shelf) -> None:
+    """The best copy's French subtitle is named after no episode: it covers none for certain."""
+    [first] = shelf.show(1)
+    best = shelf.file(first, 1, _SEASON, "S01E01 - A.mkv", audio=(("A_TRUEHD", "eng"),))
+    lesser = shelf.file(first, 2, _SEASON, "S01E01 - A.mkv", video=_HD, audio=(("A_AC3", "eng"),))
+    lesser.with_name("S01E01 - A.fr.srt").write_text("1", encoding="utf-8")
+    best.with_name("French.srt").write_text("1", encoding="utf-8")
+
+
+def _unmounted_disk(shelf: Shelf) -> None:
+    """One copy on a disk the index says is not mounted."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv")
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    shelf.conn.execute("UPDATE disk SET is_mounted = 0, mount_path = NULL WHERE id = 2")
+
+
+def _seed_obligation(shelf: Shelf) -> None:
+    """The lesser copy still owes seeding."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv")
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    store = build_acquire_store(shelf.config.acquire)
+    store.seed.add(
+        SeedObligation(
+            info_hash="a" * 40,
+            source_tracker="c411",
+            min_seed_time_s=3600,
+            min_ratio=1.0,
+            added_at=int(time.time()),
+            dispatched_path=str(lesser),
+        )
+    )
+    store.close()
+
+
+def _file_the_index_does_not_hold(shelf: Shelf) -> None:
+    """The lesser folder holds a video no index row knows."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv")
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    lesser.with_name("Bonus.mkv").write_bytes(b"x")
+
+
+def _missing_episode(shelf: Shelf) -> None:
+    """The second copy of a show lacks an episode."""
+    first, second = shelf.show()
+    shelf.file(first, 1, _SEASON, "S01E01 - A.mkv")
+    shelf.file(second, 1, _SEASON, "S01E02 - B.mkv")
+    shelf.file(first, 2, _SEASON, "S01E01 - A.mkv", video=_HD)
+
+
+def _double_episode(shelf: Shelf) -> None:
+    """A double-episode file against a single one linked to the same index episode."""
+    first, _second = shelf.show()
+    shelf.file(first, 1, _SEASON, "S01E01 - A.mkv")
+    shelf.file(first, 2, _SEASON, "S01E01-E02 - A.mkv", video=_HD)
+
+
+def _truncated_film(shelf: Shelf) -> None:
+    """The better defined copy lasts half as long: a truncated file would take the whole one's place."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", duration=3_000_000)
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+
+
+def _truncated_episode(shelf: Shelf) -> None:
+    """One episode of the better copy is cut short, the others agree."""
+    first, second = shelf.show()
+    shelf.file(first, 1, _SEASON, "S01E01 - A.mkv")
+    shelf.file(second, 1, _SEASON, "S01E02 - B.mkv", duration=5_000_000)
+    shelf.file(first, 2, _SEASON, "S01E01 - A.mkv", video=_HD)
+    shelf.file(second, 2, _SEASON, "S01E02 - B.mkv", video=_HD)
+
+
+def _duration_not_held(shelf: Shelf) -> None:
+    """The index holds no duration for one copy."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv")
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, duration=None)
+
+
+def _two_copies(
+    shelf: Shelf,
+    first: tuple[str, str, str],
+    second: tuple[str, str, str],
+) -> None:
+    """Two copies of one film, each ``(video codec id, audio codec id, audio language)``."""
+    release = shelf.movie()
+    for disk, (video, audio, language) in ((1, first), (2, second)):
+        shelf.file(release, disk, _FOLDER, "Film.mkv", video=(video, 720, 400), audio=((audio, language),))
+
+
+def _aac_and_xvid_spelt_two_ways(shelf: Shelf) -> None:
+    """The same facts as two containers write them: they tie, they are not unknown."""
+    _two_copies(shelf, ("XVID", "A_AAC-2", "fr"), ("V_MS/VFW/FOURCC / XVID", "A_AAC-5", "fr-CA"))
+
+
+def _older_codecs(shelf: Shelf) -> None:
+    """DivX 3 and Microsoft MPEG-4 v2 are named; the ranking gives neither a point."""
+    _two_copies(shelf, ("DIV3", "55", "fre"), ("MP42", "55", "fra"))
+
+
+def _wrapper_naming_no_codec(shelf: Shelf) -> None:
+    """A VFW wrapper alone does not say what it holds."""
+    _two_copies(shelf, ("V_MPEG4/ISO/AVC", "2000", "fr"), ("V_MS/VFW/FOURCC", "2000", "fr"))
+
+
+def _private_language_code(shelf: Shelf) -> None:
+    """A code of the private range names no language."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "qaa"),))
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, audio=(("A_AC3", "qaa"),))
+
+
+def _language_written_as_not_known(shelf: Shelf) -> None:
+    """Words for « no language » are not languages."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "non défini"),))
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, audio=(("A_AC3", "unk"),))
+
+
+def _replaced_since_enrichment(shelf: Shelf) -> None:
+    """The better copy was replaced and re-read by the drift repair; its streams describe the old file."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv")
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    best.write_bytes(b"y" * 15)
+    (file_id,) = shelf.conn.execute("SELECT min(id) FROM media_file").fetchone()
+    repair_content_drift(shelf.conn, file_id)
+
+
+def _replaced_by_an_older_file(shelf: Shelf) -> None:
+    """The better copy was replaced by a file dated before the enrichment, then a full scan read it."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv")
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    file_id, enriched_at = shelf.conn.execute("SELECT id, enriched_at FROM media_file ORDER BY id").fetchone()
+    best.write_bytes(b"y" * 15)
+    os.utime(best, (enriched_at - 3600, enriched_at - 3600))
+    shelf.conn.execute(
+        "UPDATE media_file SET size_bytes = 15, mtime_ns = ?, ctime_ns = ? WHERE id = ?",
+        (best.stat().st_mtime_ns, (enriched_at + 60) * 1_000_000_000, file_id),
+    )
+
+
+def _replaced_since_the_last_scan(shelf: Shelf) -> None:
+    """The better copy was replaced by a file of the same size the index has not seen yet."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv")
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    later = best.stat().st_mtime + 60
+    os.utime(best, (later, later))
+
+
+@pytest.mark.parametrize(
+    ("seed", "reason"),
+    [
+        (_tie, "tie"),
+        (_unknown_codec, "facts_missing"),
+        (_language_only_the_lesser_holds, "audio_language_lost"),
+        (_french_subtitle_only_the_lesser_holds, "french_subtitle_lost"),
+        (_subtitle_of_no_episode_in_the_best_copy, "french_subtitle_lost"),
+        (_unmounted_disk, "disk_unmounted"),
+        (_seed_obligation, "seed_owed"),
+        (_file_the_index_does_not_hold, "files_differ"),
+        (_missing_episode, "episodes_differ"),
+        (_double_episode, "episodes_differ"),
+        (_truncated_film, "durations_differ"),
+        (_truncated_episode, "durations_differ"),
+        (_duration_not_held, "facts_missing"),
+        (_aac_and_xvid_spelt_two_ways, "tie"),
+        (_older_codecs, "tie"),
+        (_wrapper_naming_no_codec, "facts_missing"),
+        (_private_language_code, "facts_missing"),
+        (_language_written_as_not_known, "facts_missing"),
+        (_replaced_since_enrichment, "facts_missing"),
+        (_replaced_by_an_older_file, "facts_missing"),
+        (_replaced_since_the_last_scan, "facts_missing"),
+    ],
+)
+def test_a_group_the_facts_do_not_settle_is_kept_whole(
+    shelf: Shelf, seed: Callable[[Shelf], None], reason: str
+) -> None:
+    """Even with ``--apply``, nothing of the group goes, and its reason is reported."""
+    seed(shelf)
+    before = sorted(path for root in shelf.roots.values() for path in root.rglob("*"))
+
+    done = shelf.payload("--apply")
+
+    assert [group["reason"] for group in done["groups"]] == [reason]
+    assert {copy["verdict"] for copy in done["groups"][0]["copies"]} == {"kept"}
+    assert done["deleted"] == 0
+    assert sorted(path for root in shelf.roots.values() for path in root.rglob("*")) == before
+    assert shelf.journal() == []
+
+
+def test_a_file_the_deletion_would_lose_keeps_the_group_whole(shelf: Shelf) -> None:
+    """A lesser copy goes with its metadata and extras alone; any other file keeps the group, and is named."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv")
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    for disposable in ("Film.nfo", "poster.jpg", ".DS_Store", "Film-trailer.mp4"):
+        lesser.with_name(disposable).write_bytes(b"x")
+    audio = lesser.with_name("Film.eng.mka")
+    audio.write_bytes(b"x")
+
+    kept = shelf.payload("--apply")
+
+    [group] = kept["groups"]
+    assert (group["reason"], group["detail"]) == ("other_files", f"Disk2:{_FOLDER}/Film.eng.mka")
+    assert kept["deleted"] == 0 and lesser.exists() and shelf.journal() == []
+
+    audio.unlink()
+
+    assert shelf.payload("--apply")["deleted"] == 1
+    assert not lesser.parent.exists()
+
+
+def test_a_half_failed_deletion_points_nothing_at_the_emptied_folder(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A folder that cannot be removed has lost its video: the index and the dispatch follow the copy kept."""
+    release = shelf.movie()
+    best = shelf.file(release, 1, _FOLDER, "Film.mkv")
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    lesser.with_name("ghost.jpg").write_bytes(b"x")
+    shelf.conn.execute(
+        "INSERT INTO item_attribute(item_id, key, value) VALUES (1, 'dispatch_path', ?), (1, 'dispatch_disk', 'Disk2')",
+        (str(lesser.parent),),
+    )
+    unlink = os.unlink
+
+    def unreachable_entry(path: Any, *args: Any, **kwargs: Any) -> None:
+        # An entry NTFS-macFUSE lists but cannot unlink: the folder's final rmdir then fails.
+        if os.fspath(path).endswith("ghost.jpg"):
+            raise FileNotFoundError(path)
+        unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", unreachable_entry)
+
+    done = shelf.payload("--apply")
+
+    assert [copy["verdict"] for copy in done["groups"][0]["copies"]] == ["keep", "failed"]
+    assert lesser.parent.exists() and not lesser.exists()
+    attributes = dict(shelf.conn.execute("SELECT key, value FROM item_attribute").fetchall())
+    assert attributes == {"dispatch_path": str(best.parent), "dispatch_disk": "Disk1"}
+    live = shelf.conn.execute(
+        "SELECT p.disk_id FROM media_file f JOIN path p ON p.id = f.path_id WHERE f.deleted_at IS NULL"
+    ).fetchall()
+    assert live == [(1,)]

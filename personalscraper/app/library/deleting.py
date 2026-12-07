@@ -6,6 +6,9 @@ index and Plex primitives are split: the folder and index ones (``delete_media_f
 ``remove_items``) are in ``indexer/deletion.py``; the empty-parent removal and the Plex
 follow-up (``remove_empty_parents``, ``follow_up_plex``) are in ``app/library/deletion.py``. An id held by two rows,
 or by one row in two media folders, is a duplicate, and the deletion refuses it (O-5 B).
+:meth:`LibraryDeletion.delete_lesser_copies` is what settles the second kind: it deletes the
+named folders of one row's lesser copies (``app/library/copies.py`` chooses them), through the
+same guards and the same steps, and the row stays.
 """
 
 from __future__ import annotations
@@ -21,6 +24,18 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppConflict, AppInternalError, AppNotFound, AppUnavailable, RefusalCode
+from personalscraper.app.library.copies import (
+    CopyReport,
+    CopyVerdict,
+    GroupReport,
+    KeptWhole,
+    indexed_videos,
+    names_on_disk,
+    read_folder,
+    settle,
+    translate,
+    unaccounted,
+)
 from personalscraper.app.library.deletion import (
     TOMBSTONE_REASON,
     DeletionReport,
@@ -33,15 +48,17 @@ from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.listing import held_of, open_reader, resolve_media_folder
 from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.sandbox_guard import SandboxGuardError
-from personalscraper.core.delete_permit import DeletePermit, PermitDecision
+from personalscraper.core.delete_permit import ALLOW, DeletePermit, PermitDecision
 from personalscraper.core.identity import ItemId, MediaRef
-from personalscraper.indexer.deletion import DeleteOutcome, delete_media_folder, remove_items
-from personalscraper.indexer.library_view import LibraryIndex
+from personalscraper.indexer.deletion import DeleteOutcome, delete_media_folder, forget_copy_files, remove_items
+from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy
+from personalscraper.indexer.library_view import LibraryIndex, LibraryReader
 from personalscraper.lock import acquire_pipeline_lock, release_lock, scrape_locks_dir_for
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient
+    from personalscraper.api.tracker import RankingConfig
     from personalscraper.conf.models.config import Config
 
 log = get_logger("app.library.deleting")
@@ -68,6 +85,44 @@ class _DeletionPlan:
     targets: tuple[tuple[Path, Path], ...]
     unresolved: int
     unreachable: int
+
+
+@dataclass(frozen=True)
+class _CopyPlan(_DeletionPlan):
+    """The deletion of a medium's lesser copies: its targets are their folders, and its row stays.
+
+    Attributes:
+        files: Each target folder's index files, ``{file id: path below the folder}``.
+        kept_disk: ``disk.label`` of the copy kept.
+        kept_folder: The media folder kept.
+    """
+
+    files: Mapping[Path, Mapping[int, str]]
+    kept_disk: str
+    kept_folder: Path
+
+
+def _files_gone(plan: _CopyPlan, deleted: Sequence[Path]) -> list[int]:
+    """The index files of the lesser copies that are no longer on disk.
+
+    Args:
+        plan: The copies' deletion plan.
+        deleted: The folders that went whole.
+
+    Returns:
+        Their ``media_file`` ids: every one of a deleted folder, and of a folder that stands
+        (a deletion that failed half way) those it no longer holds.
+    """
+    gone: list[int] = []
+    for root, directory in plan.targets:
+        files = plan.files[directory]
+        if directory in deleted:
+            gone.extend(files)
+            continue
+        present = names_on_disk(root, directory)
+        if present is not None:
+            gone.extend(file_id for file_id, name in files.items() if name not in present)
+    return gone
 
 
 @dataclass(frozen=True)
@@ -214,6 +269,28 @@ def _on_a_mounted_volume(root: Path) -> bool:
         if os.path.ismount(candidate):
             return candidate != Path("/")
     return False
+
+
+def _copy_folder(copy: IndexCopy) -> tuple[Path, Path] | None:
+    """Resolve a copy's media folder for deletion (:func:`_deletable_folder`), one directory only.
+
+    Args:
+        copy: The copy, as the index names it.
+
+    Returns:
+        ``(mount point, folder)`` resolved, or ``None`` when one of its spellings does not
+        resolve, or when they are two directories.
+    """
+    if copy.mount_path is None:
+        return None
+    found: dict[tuple[int, int], tuple[Path, Path]] = {}
+    for spelling in copy.spellings:
+        resolved = _deletable_folder((copy.mount_path, spelling))
+        identity = _folder_identity(resolved[1]) if resolved is not None else None
+        if resolved is None or identity is None:
+            return None
+        found[identity] = resolved
+    return next(iter(found.values())) if len(found) == 1 else None
 
 
 def _folder_identity(folder: Path) -> tuple[int, int] | None:
@@ -398,12 +475,182 @@ class LibraryDeletion:
                 )
         return plans
 
+    @requires("deleteLibraryItems")
+    def delete_lesser_copies(self, actor: Actor, ranking: RankingConfig, *, apply: bool) -> tuple[GroupReport, ...]:
+        """Keep the best copy of each medium one row holds in several folders, and delete the others.
+
+        Each copy is scored by the acquisition ranking over the index's facts
+        (``app/library/copies.py``). A group the facts do not settle, one with a copy on an
+        unmounted disk, one whose videos on disk are not the index's, and one with a lesser
+        copy still owing seeding is kept whole and reported with its reason. A chosen group's
+        lesser folders go as :meth:`delete_media`'s do (permit, journal, emptied parents,
+        Plex), their files leave the index, and the row stays.
+
+        Args:
+            actor: Who deletes; authorised by ``@requires`` (``library.delete``).
+            ranking: The configured acquisition ranking.
+            apply: Delete; ``False`` only reports what would be, taking no lock.
+
+        Returns:
+            One report per group.
+
+        Raises:
+            AppInternalError: ``internal`` when no deletion authority is wired.
+            AppConflict: ``library.locked`` when ``apply`` and a run holds ``pipeline.lock``.
+            AppUnavailable: ``library.obligations_unreadable`` when the seed obligations of a
+                folder to delete cannot be read (nothing is deleted);
+                ``library.unavailable`` when ``library.db`` cannot be read.
+        """
+        permit = self._delete_permit
+        if permit is None:
+            log.error("app.library.delete_without_permit")
+            raise AppInternalError("No deletion authority is wired.", code=RefusalCode.INTERNAL)
+        lock_file = self._data_dir / "pipeline.lock"
+        if apply and not acquire_pipeline_lock(lock_file, scrape_locks_dir_for(self._data_dir)):
+            raise AppConflict("The pipeline holds the library.", code=RefusalCode.LIBRARY_LOCKED)
+        try:
+            with open_reader(self._index) as reader:
+                judged = [
+                    self._judge(reader, group, ranking) for group in reader.duplicate_groups() if len(group.rows) == 1
+                ]
+            decided = _Decided.read(permit, [plan for _report, plan in judged if plan is not None])
+            judged = [self._held_back(report, plan, decided) for report, plan in judged]
+            if not apply:
+                return tuple(report for report, _plan in judged)
+            done = {
+                plan.item_id: self._delete_one(actor, plan, decided) for _report, plan in judged if plan is not None
+            }
+            told = self._told_plex(list(done.values()))
+            plex = dict(zip(done, (one.plex for one in told.media), strict=True))
+            return tuple(
+                report if plan is None else self._applied(report, plan, done[plan.item_id].folders, plex[plan.item_id])
+                for report, plan in judged
+            )
+        finally:
+            if apply:
+                release_lock(lock_file)
+
+    def _judge(
+        self, reader: LibraryReader, group: DuplicateGroup, ranking: RankingConfig
+    ) -> tuple[GroupReport, _CopyPlan | None]:
+        """Choose one group's copy to keep, behind the guards a deletion asks.
+
+        Args:
+            reader: The open index.
+            group: A group of one row.
+            ranking: The configured acquisition ranking.
+
+        Returns:
+            Its report, and its deletion plan when a copy is chosen.
+        """
+        [row] = group.rows
+        item_id = ItemId(row.item_id)
+        copies = reader.item_copies(item_id)
+        folders = [_copy_folder(copy) if copy.mounted else None for copy in copies]
+        contents = [read_folder(found[1]) if found is not None else None for found in folders]
+        reports = tuple(
+            CopyReport(
+                folder=f"{copy.disk_label}:{copy.folder}",
+                verdict=CopyVerdict.KEPT,
+                files=translate(copy, content, ranking, group.kind),
+            )
+            for copy, content in zip(copies, contents, strict=True)
+        )
+        report = GroupReport(group.provider, group.provider_id, row.item_id, row.title, None, None, reports)
+
+        ref: MediaRef | None = None
+        if group.provider_id.isdigit():
+            number = int(group.provider_id)
+            ref = MediaRef(tvdb_id=number) if group.provider == "tvdb" else MediaRef(tmdb_id=number)
+        if ref is None or [holder.item_id for holder in held_of(reader, ref)[0]] != [row.item_id]:
+            return replace(report, reason=KeptWhole.AMBIGUOUS), None
+        if not all(copy.mounted for copy in copies):
+            return replace(report, reason=KeptWhole.DISK_UNMOUNTED), None
+        targets = [found for found in folders if found is not None]
+        if len(targets) != len(copies) or len({_folder_identity(found[1]) for found in targets}) != len(copies):
+            return replace(report, reason=KeptWhole.FOLDER_UNRESOLVED), None
+        held = reader.folder_holders({f"{copy.disk_id}:{copy.folder}" for copy in copies})
+        if any(holders - {row.item_id} for holders in held.values()):
+            return replace(report, reason=KeptWhole.FOLDER_SHARED), None
+        for copy, content, one in zip(copies, contents, reports, strict=True):
+            if content is None or content.videos != indexed_videos(copy):
+                return replace(report, reason=KeptWhole.FILES_DIFFER, detail=one.folder), None
+        best, reason, detail = settle(reports, group.kind)
+        if best is None:
+            return replace(report, reason=reason, detail=detail), None
+        lost = unaccounted(reports, contents, best)
+        if lost is not None:
+            return replace(report, reason=KeptWhole.OTHER_FILES, detail=lost), None
+
+        kept = copies[best]
+        assert kept.mount_path is not None  # its folder resolved above
+        lesser = [index for index in range(len(copies)) if index != best]
+        plan = _CopyPlan(
+            ref=ref,
+            item_id=item_id,
+            targets=tuple(targets[index] for index in lesser),
+            unresolved=0,
+            unreachable=0,
+            files={targets[index][1]: {one.file_id: one.name for one in copies[index].files} for index in lesser},
+            kept_disk=kept.disk_label,
+            kept_folder=Path(kept.mount_path) / kept.spellings[0],
+        )
+        verdicts = tuple(
+            replace(one, verdict=CopyVerdict.KEEP if index == best else CopyVerdict.DELETE)
+            for index, one in enumerate(reports)
+        )
+        return replace(report, copies=verdicts), plan
+
+    def _held_back(
+        self, report: GroupReport, plan: _CopyPlan | None, permit: _Decided
+    ) -> tuple[GroupReport, _CopyPlan | None]:
+        """Keep a chosen group whole when one of its lesser folders still owes seeding.
+
+        Args:
+            report: The group's report.
+            plan: Its deletion plan, ``None`` when already kept whole.
+            permit: The decisions read for the lesser folders.
+
+        Returns:
+            The report and plan as they stand, or the group kept whole.
+        """
+        if plan is None or all(permit.may_delete(directory) is ALLOW for _root, directory in plan.targets):
+            return report, plan
+        kept = tuple(replace(one, verdict=CopyVerdict.KEPT) for one in report.copies)
+        return replace(report, reason=KeptWhole.SEED_OWED, copies=kept), None
+
+    def _applied(self, report: GroupReport, plan: _CopyPlan, deleted: Sequence[Path], plex: PlexOutcome) -> GroupReport:
+        """Say what a group's deletion did to each of its lesser copies.
+
+        Args:
+            report: The group's report, its lesser copies marked to delete.
+            plan: Its deletion plan, whose targets follow the lesser copies' order.
+            deleted: The folders that went.
+            plex: How Plex was told.
+
+        Returns:
+            The report, each lesser copy deleted or failed.
+        """
+        targets = iter(plan.targets)
+        copies = tuple(
+            replace(one, verdict=CopyVerdict.DELETED if next(targets)[1] in deleted else CopyVerdict.FAILED)
+            if one.verdict is CopyVerdict.DELETE
+            else one
+            for one in report.copies
+        )
+        return replace(report, copies=copies, plex=plex)
+
     def _delete_one(self, actor: Actor, plan: _DeletionPlan, permit: _Decided) -> _Deleted:
         """Delete one validated medium's folders, its emptied parents and, when nothing was kept, its rows.
 
-        An index write failure (``sqlite3.Error`` from :func:`~personalscraper.indexer.deletion.remove_items`) is logged
-        and never raised: the medium is reported with ``rows_removed = 0``, so not deleted,
-        and its deleted folders are still told to Plex.
+        A :class:`_CopyPlan` deletes the lesser copies' folders alone. Whatever their outcomes,
+        the files that left the disk are tombstoned (``rows_removed`` counts them), the medium's
+        dispatch folder points at the copy kept and its row stays.
+
+        An index write failure (``sqlite3.Error`` from :func:`~personalscraper.indexer.deletion.remove_items` or
+        :func:`~personalscraper.indexer.deletion.forget_copy_files`) is logged and never raised:
+        the medium is reported with ``rows_removed = 0``, so not deleted, and its deleted folders
+        are still told to Plex.
 
         Args:
             actor: Who deletes.
@@ -415,7 +662,7 @@ class LibraryDeletion:
             What was done, its deleted folders and the parents their deletion removed (for
             Plex).
         """
-        who = f"web:{actor.account_id}"
+        who = f"{'cli' if isinstance(plan, _CopyPlan) else 'web'}:{actor.account_id}"
         provider, provider_id = ref_key(plan.ref)
         deleted = vetoed = parents_removed = 0
         failed = plan.unresolved
@@ -451,9 +698,18 @@ class LibraryDeletion:
                 folders.append(directory)
         unreachable = plan.unreachable
         rows = 0
-        if vetoed + failed + unreachable == 0:
+        if isinstance(plan, _CopyPlan) or vetoed + failed + unreachable == 0:
             try:
-                rows = remove_items(self._index_db, [plan.item_id], actor=who, reason=TOMBSTONE_REASON)
+                if isinstance(plan, _CopyPlan):
+                    rows = forget_copy_files(
+                        self._index_db,
+                        plan.item_id,
+                        _files_gone(plan, folders),
+                        kept_disk=plan.kept_disk,
+                        kept_folder=plan.kept_folder,
+                    )
+                else:
+                    rows = remove_items(self._index_db, [plan.item_id], actor=who, reason=TOMBSTONE_REASON)
             except sqlite3.Error as exc:
                 # The folders are gone already: the request goes on, the rows stay live
                 # (the indexer's next scan sees the files gone) and the medium is reported

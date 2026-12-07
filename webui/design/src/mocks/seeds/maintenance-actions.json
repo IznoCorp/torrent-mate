@@ -270,6 +270,15 @@
     "dryRun": true
   },
   {
+    "id": "library-keep-best-copy",
+    "label": "Garder la meilleure copie",
+    "description": "Supprime les copies les moins bien notées d'un média tenu dans plusieurs dossiers.",
+    "group": "fix",
+    "risk": "destructive",
+    "long": true,
+    "dryRun": true
+  },
+  {
     "id": "library-remove-phantom-rows",
     "label": "Supprimer les lignes fantômes",
     "description": "Retire de l'index les lignes sans fichier d'un identifiant porté par une ligne avec fichiers.",
