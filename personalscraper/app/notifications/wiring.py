@@ -10,7 +10,7 @@ at the first push.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from personalscraper.core.event_bus import EventBus
     from personalscraper.push.dispatch import DispatchReport
 
-__all__ = ["AttachedRelay", "attach_push_relay", "build_push_relay", "push_channel_of"]
+__all__ = ["AttachedRelay", "attach_push_relay", "build_push_relay", "push_channel_of", "push_health_finding"]
 
 log = get_logger("app.notifications.wiring")
 
@@ -155,3 +155,27 @@ def attach_push_relay(
         store.close()
 
     return AttachedRelay(close)
+
+
+def push_health_finding(config: Config, settings: Settings, code: str, params: Mapping[str, str | float]) -> None:
+    """Push what the health check found, and wait for the sends; the check has no event to emit.
+
+    Fail-soft: a push that cannot be made is logged, and never changes the check's outcome.
+
+    Args:
+        config: The typed configuration.
+        settings: The env-var settings; ``fcm_service_account_file`` names the push's service account.
+        code: ``system.service_down`` or one of its variants.
+        params: The code's parameters.
+    """
+    try:
+        store = build_app_store(config)
+        try:
+            channel = push_channel_of(store, settings.fcm_service_account_file)
+            relay = build_push_relay(config, store, channel)
+            relay.push_health_finding(code, params)
+            relay.close()
+        finally:
+            store.close()
+    except Exception:  # the check's own outcome stands: alerting never crashes it
+        log.warning("push_health_finding_failed", code=code, exc_info=True)
