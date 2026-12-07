@@ -37,12 +37,7 @@ _EXEMPT = {
 }
 
 #: Files whose sites do not give their code yet.
-_TO_CONVERT = {
-    "process/cleanup.py",
-    "process/extract.py",
-    "process/reclean.py",
-    "process/run.py",
-}
+_TO_CONVERT: set[str] = set()
 
 _TEXT_LISTS = ("details", "warnings")
 _ADDERS = ("append", "extend", "insert")
