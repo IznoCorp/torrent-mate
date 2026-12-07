@@ -289,3 +289,19 @@ def is_mounted(path: str | Path) -> bool:
         if parent == candidate:
             return False
         candidate = parent
+
+
+def volume_name(path: str | Path) -> str:
+    """Name the volume *path* is on as a person does: its mount point's folder name.
+
+    Args:
+        path: Filesystem path of a disk (or any folder on it).
+
+    Returns:
+        The name of the nearest mount point; *path*'s own name when only the system root holds it.
+    """
+    candidate = Path(path)
+    for folder in (candidate, *candidate.parents):
+        if folder != Path(folder.anchor) and _is_mount_root(str(folder)):
+            return folder.name
+    return candidate.name

@@ -58,7 +58,7 @@ class _Push:
             message: The message.
 
         Returns:
-            An empty report.
+            One device took it.
 
         Raises:
             RuntimeError: For an account in :attr:`broken`.
@@ -66,7 +66,7 @@ class _Push:
         if account_id in self.broken:
             raise RuntimeError("the channel broke")
         self.sent.append((account_id, message))
-        return DispatchReport()
+        return DispatchReport(delivered=1)
 
 
 def _account(account_id: str, role_id: str, language: Language) -> Account:
@@ -412,7 +412,7 @@ _SYSTEM_EVENTS = [
     (
         DiskFullWarning(disk_path=Path("/Volumes/Disk 2"), free_bytes=0, threshold_bytes=0),
         "system.disk_full",
-        {"disk": "/Volumes/Disk 2"},
+        {"disk": "Disk 2"},
     ),
     (_breaker_opened(), "system.service_down", {"service": "tmdb"}),
 ]

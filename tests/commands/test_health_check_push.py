@@ -7,6 +7,7 @@ import os
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -28,11 +29,13 @@ class _Push:
 
     Attributes:
         sent: One message per call.
+        report: What the channel answers.
     """
 
     def __init__(self) -> None:
         """Start with nothing sent."""
         self.sent: list[PushMessage] = []
+        self.report = DispatchReport(delivered=1)
 
     def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
         """Record the fan-out.
@@ -42,24 +45,19 @@ class _Push:
             message: The message.
 
         Returns:
-            An empty report.
+            :attr:`report`.
         """
         self.sent.append(message)
-        return DispatchReport()
+        return self.report
 
 
-@pytest.fixture
-def push(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> _Push:
-    """Give the environment one Admin account, and a fake channel where the relay takes its own.
+def _admin(config: Config) -> None:
+    """Give the current environment's ``app.db`` one Admin account.
 
     Args:
-        test_config: The synthetic configuration.
-        monkeypatch: To replace the channel.
-
-    Returns:
-        The fake.
+        config: The synthetic configuration.
     """
-    store = build_app_store(test_config)
+    store = build_app_store(config)
     store.accounts.insert_account(
         Account(
             id="account-admin",
@@ -74,6 +72,20 @@ def push(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> _Push:
         )
     )
     store.close()
+
+
+@pytest.fixture
+def push(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> _Push:
+    """Give the environment one Admin account, and a fake channel where the relay takes its own.
+
+    Args:
+        test_config: The synthetic configuration.
+        monkeypatch: To replace the channel.
+
+    Returns:
+        The fake.
+    """
+    _admin(test_config)
     fake = _Push()
     monkeypatch.setattr(wiring, "push_channel_of", lambda store, service_account_file: fake)
     return fake
@@ -200,3 +212,119 @@ def test_nothing_is_pushed_without_an_anomaly_or_under_no_alert(
     _run(test_config, tmp_path / "absent", *args, online=online)
 
     assert push.sent == []
+
+
+def _full_disk(config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Config:
+    """Fake one storage disk, on the volume ``Medias1``, 50 GiB free for a floor of 100.
+
+    Args:
+        config: The synthetic configuration.
+        tmp_path: Where the fake volume lives.
+        monkeypatch: To fake the mount and the free space.
+
+    Returns:
+        The configuration holding that disk alone.
+    """
+    volume = tmp_path / "Medias1"
+    (volume / "medias").mkdir(parents=True)
+    disk = config.disks[0].model_copy(update={"path": volume / "medias"})
+    usage = SimpleNamespace(total=1000 * 1024**3, used=950 * 1024**3, free=50 * 1024**3)
+    monkeypatch.setattr("personalscraper.core.sqlite._fs_probe._is_mount_root", lambda path: path == str(volume))
+    monkeypatch.setattr("shutil.disk_usage", lambda path: usage)
+    return config.model_copy(update={"disks": [disk]})
+
+
+_FULL_DISK = ("system.disk_full", {"disk": "Medias1"}, "/system")
+
+
+def test_a_full_disk_is_pushed_naming_its_volume(
+    test_config: Config, push: _Push, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disk under its floor reaches the devices under the name of its volume, never its path."""
+    config = _full_disk(test_config, tmp_path, monkeypatch)
+
+    assert _run(config, tmp_path / "absent") == 0
+
+    assert _said(push) == [_FULL_DISK]
+
+
+@pytest.mark.parametrize(
+    "untaken", [DispatchReport(failed=1), DispatchReport(revoked=1), DispatchReport()], ids=["refused", "dead", "none"]
+)
+def test_a_full_disk_whose_push_no_device_took_is_asked_again_at_the_next_pass(
+    test_config: Config, push: _Push, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, untaken: DispatchReport
+) -> None:
+    """The crossing is remembered once the push was taken, not before."""
+    config = _full_disk(test_config, tmp_path, monkeypatch)
+    push.report = untaken
+    _run(config, tmp_path / "absent")
+    _run(config, tmp_path / "absent")
+    assert _said(push) == [_FULL_DISK, _FULL_DISK]
+
+    push.sent.clear()
+    push.report = DispatchReport(delivered=1)
+    _run(config, tmp_path / "absent")
+    _run(config, tmp_path / "absent")
+
+    assert _said(push) == [_FULL_DISK]
+
+
+def test_a_full_disk_is_asked_again_when_no_relay_could_be_attached(
+    test_config: Config, push: _Push, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pass that could not push leaves the crossing to the next one."""
+    config = _full_disk(test_config, tmp_path, monkeypatch)
+    with monkeypatch.context() as broken:
+        broken.setattr(wiring, "build_app_store", MagicMock(side_effect=OSError("app.db unreachable")))
+        _run(config, tmp_path / "absent")
+    assert push.sent == []
+
+    _run(config, tmp_path / "absent")
+
+    assert _said(push) == [_FULL_DISK]
+
+
+def test_a_dev_pass_never_consumes_prods_disk_crossing(
+    test_config: Config, push: _Push, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two environments sharing a ``data_dir`` each signal the crossing to their own accounts."""
+    test_config.paths.staging_dir.mkdir(parents=True, exist_ok=True)
+    staging = str(test_config.paths.staging_dir)
+    usage = SimpleNamespace(total=1000 * 1024**3, used=995 * 1024**3, free=5 * 1024**3)
+    monkeypatch.setattr("personalscraper.core.sqlite._fs_probe._is_mount_root", lambda path: path == staging)
+    monkeypatch.setattr("shutil.disk_usage", lambda path: usage)
+    full = ("system.disk_full", {"disk": test_config.paths.staging_dir.name}, "/system")
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
+    _admin(test_config)
+    _run(test_config, tmp_path / "absent")
+    assert _said(push) == [full]
+
+    push.sent.clear()
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
+    _run(test_config, tmp_path / "absent")
+
+    assert _said(push) == [full]
+
+
+def test_a_persisting_finding_is_pushed_again_only_when_it_changes_or_after_a_healthy_pass(
+    test_config: Config, push: _Push, tmp_path: Path
+) -> None:
+    """The same finding every hour is one push; another service or kind is a new one; a healthy pass re-arms."""
+    logs = tmp_path / "logs"
+    watch = ("system.service_down", {"service": "personalscraper-watch"}, "/system")
+
+    def pushed(**kwargs: object) -> list[tuple[str, dict[str, object], str]]:
+        push.sent.clear()
+        _run(test_config, kwargs.pop("logs", tmp_path / "absent"), **kwargs)  # type: ignore[arg-type]
+        return _said(push)
+
+    assert pushed(online=False) == [watch]
+    assert pushed(online=False) == []
+    assert pushed(online=False, lock_held=True) == [
+        ("system.service_down", {"service": "personalscraper-watch, pipeline"}, "/system")
+    ]
+    assert pushed(logs=_log_errors(logs, 3)) == [("system.service_down.log_errors", {"count": 3}, "/system")]
+    assert pushed(logs=_log_errors(logs, 7)) == []
+    assert pushed() == []
+    assert pushed(logs=logs) == [("system.service_down.log_errors", {"count": 7}, "/system")]
+    assert pushed(online=False) == [watch]

@@ -250,10 +250,6 @@ def check_free_space(
         raise IndexerDiskFullError(path, free_bytes, required_bytes)
 
 
-# See ``personalscraper.indexer._disk_guard.handle_disk_full`` for the
-# disk-full recovery path (PRAGMA wal_checkpoint + DiskFullWarning emit).
-
-
 # ---------------------------------------------------------------------------
 # Rich-error factory bundle — wires the attribute-bearing Indexer*Error
 # subclasses into the event-free core open_db so they propagate through the
@@ -326,6 +322,9 @@ def open_db(
     # Kept in the indexer wrapper because the core open_db is event-free.  The
     # core call below therefore receives expected_growth_bytes=0 (the space check
     # has already happened here, with the event emission and rich raise).
+    # No production caller passes expected_growth_bytes: a full disk is signalled
+    # by ``dispatch/disk_full.py``. Kept because it is the one use of open_db's
+    # required event_bus, whose removal would change every caller's signature.
     if expected_growth_bytes > 0:
         check_free_space(path, expected_growth_bytes, event_bus=event_bus)
 

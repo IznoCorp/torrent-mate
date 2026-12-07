@@ -2767,7 +2767,7 @@
         },
         "service_down": {
           "label": "Service injoignable",
-          "description": "Un fournisseur ou un service ne répond plus."
+          "description": "Un fournisseur ou un service ne répond plus, ou le journal signale un problème."
         },
         "supervisor_down": {
           "label": "Superviseur arrêté",
