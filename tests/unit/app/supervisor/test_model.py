@@ -143,8 +143,9 @@ class TestAsk:
             "cli",
             "scrape-resolve",
             "system",
+            "schedule",
         }
-        assert {k.value for k in RunKind} == {"pipeline", "rescrape", "acquisition", "tunnel"}
+        assert {k.value for k in RunKind} == {"pipeline", "rescrape", "acquisition", "tunnel", "maintenance", "job"}
         assert {s.value for s in RequestState} == {"queued", "running", "settled"}
         assert {s.value for s in Settlement} == {"success", "error", "killed", "interrupted", "abandoned"}
         assert {w.value for w in WaitReason} == {
