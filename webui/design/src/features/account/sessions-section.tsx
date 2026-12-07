@@ -28,7 +28,7 @@ import { HELD, read, send } from "../../lib/query-client";
 import { Chip } from "../../ui/chip";
 import { actionButton, factsPanel, guidance, keyValueRow, loadError, loadErrorAction, qualityHint, section, sectionHeading, settingRow, surfaceError } from "../../ui/variants";
 import { forgetEndings, SESSIONS_KEY, useEndings, WORDS } from "./session-end";
-import { noticeRow, noticesSection, sessionRow, sessionsSection } from "./variants";
+import { actionRow, noticeRow, noticesSection, sessionRow, sessionsSection } from "./variants";
 import type { components } from "../../contract/types";
 
 type OwnSession = components["schemas"]["OwnSession"];
@@ -95,7 +95,7 @@ export function SessionsSection(): ReactElement {
             const ending = endings[session.id];
             const rowState = session.current ? "current" : (ending?.kind ?? "rest");
             return (
-              <div key={session.id} className={`${keyValueRow()} ${settingRow()} ${sessionRow({ state: rowState })}`}
+              <div key={session.id} className={`${keyValueRow()} ${settingRow()} ${actionRow()} ${sessionRow({ state: rowState })}`}
                 data-part="profile/session" data-session-state={rowState} data-current={session.current || undefined}>
                 <div className="min-w-0">
                   <div className="font-semibold">{session.device ?? t(`${WORDS}.unknownDevice`)}</div>

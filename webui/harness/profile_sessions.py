@@ -23,6 +23,12 @@ R528-b — the surface's own named states:
    the button off and ONE write only after a second press;
 5. at 390 px the page does not scroll sideways with the section drawn.
 
+R528-c — « Mettre fin » is the row's control, not its body (row 223): at 390 and 1440 px, with one end
+being asked and another at rest, every button has the same width, under half the row, at the row's right
+edge and at least 44 px high; at 1440 px the last-seen date holds on one line. The account page's two
+other rows with a button — « Installer l'app » / « Mettre à jour » and « Activer sur cet appareil » —
+take their own width the same way: under half the row (a third at 1440 px), right edge, 44 px high.
+
 Red on `origin/develop`: Profil draws no sessions and no notices, and none of these states exists.
 """
 
@@ -30,7 +36,7 @@ import asyncio
 import json
 import pathlib
 
-from common import SETTLED, Journal, browser_channel, chrome_launch_args, open_page, read_at, settle
+from common import SETTLED, Journal, browser_channel, chrome_launch_args, open_desktop, open_page, read_at, settle
 
 from playwright.async_api import async_playwright
 
@@ -102,6 +108,38 @@ DIALOG = """() => {
     open: dialog?.getAttribute('data-open') !== null && dialog?.getAttribute('data-open') !== 'false',
     text: dialog?.textContent ?? '',
     buttons: [...document.querySelectorAll('[data-part="dialog/button"]')].map((one) => one.textContent.trim()),
+  };
+}"""
+
+# Each row's end button against its row, and how many lines the last-seen date takes.
+GEOMETRY = """() => [...document.querySelectorAll('[data-part="profile/session"]:not([data-current])')].map((row) => {
+  const button = row.querySelector('[data-part="profile/session-end"]').getBoundingClientRect();
+  const date = row.querySelector('.min-w-0 > div:last-child');
+  const box = row.getBoundingClientRect();
+  return {
+    width: Math.round(button.width), height: Math.round(button.height), rowWidth: Math.round(box.width),
+    gapRight: Math.round(box.right - button.right),
+    dateLines: Math.round(date.getBoundingClientRect().height / parseFloat(getComputedStyle(date).lineHeight)),
+  };
+})"""
+
+# The account page's other rows with a button, in every named state that draws one.
+NEIGHBOURS = (
+    ("profile-install", "profile/install-action"),
+    ("profile-install-ios", "profile/install-action"),
+    ("profile-update", "profile/install-action"),
+    ("profile-notifications-unasked", "profile/push-enable"),
+    ("profile-notifications-unregistered", "profile/push-enable"),
+)
+
+NEIGHBOUR = """(part) => {
+  const button = document.querySelector(`[data-part="${part}"]`);
+  if (!button) return null;
+  const box = button.parentElement.getBoundingClientRect();
+  const own = button.getBoundingClientRect();
+  return {
+    width: Math.round(own.width), height: Math.round(own.height), rowWidth: Math.round(box.width),
+    gapRight: Math.round(box.right - own.right),
   };
 }"""
 
@@ -384,6 +422,36 @@ async def main():
         seen = await read_at(page, "profile-sessions", READ)
         journal.check("at 390 px the page does not scroll sideways", not seen["overflow"], f"overflow {seen['overflow']}")
         await context.close()
+
+        # ── R528-c: a row's button takes its own width ─────────────────────
+        for width, opened, share in ((390, open_page, 2), (1440, open_desktop, 3)):
+            context, page = await opened(browser)
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            rows = await read_at(page, "profile-sessions-revoking", GEOMETRY, wait=2 * ANSWERED)
+            journal.check(
+                f"{width} px: every end button takes the same width, under half its row, at its right edge, 44 px high",
+                len(rows) == 2
+                and len({one["width"] for one in rows}) == 1
+                and all(one["width"] < one["rowWidth"] / 2 and one["gapRight"] == 0 and one["height"] >= 44 for one in rows),
+                f"{rows}",
+            )
+            if width == 1440:
+                journal.check(
+                    "1440 px: the last-seen date holds on one line",
+                    bool(rows) and all(one["dateLines"] == 1 for one in rows),
+                    f"{[one['dateLines'] for one in rows]}",
+                )
+            for state, part in NEIGHBOURS:
+                row = await read_at(page, state, NEIGHBOUR, part)
+                journal.check(
+                    f"{width} px, {state}: the button is under 1/{share} of its row, at its right edge, 44 px high",
+                    row is not None
+                    and row["width"] < row["rowWidth"] / share
+                    and row["gapRight"] == 0
+                    and row["height"] >= 44,
+                    f"{row}",
+                )
+            await context.close()
         await browser.close()
 
     journal.check("no JS error", not errors, str(errors[:3]))

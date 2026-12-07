@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import { applyUpdate, installFace, promptInstall, subscribeInstall } from "../../app/install-state";
 import { toast } from "../../lib/shell-doors";
 import { actionButton, factsPanel, guidance, keyValueRow, qualityHint, section, sectionHeading, settingRow } from "../../ui/variants";
-import { installSteps } from "./variants";
+import { actionRow, installSteps } from "./variants";
 
 /** The steps of the manual route, in order: the keys under `screens.accountPage.install.steps`. */
 const STEPS = ["share", "addToHome", "confirm"] as const;
@@ -46,7 +46,7 @@ export function InstallSection(): ReactElement | null {
     <section className={section()} data-part="profile/install" data-face={face}>
       <h2 className={sectionHeading()} data-part="heading">{t(`${words}.heading`)}</h2>
       <div className={factsPanel()} data-part="panel">
-        <div className={`${keyValueRow()} ${settingRow()}`} data-part="key-value">
+        <div className={`${keyValueRow()} ${settingRow()} ${actionRow()}`} data-part="key-value">
           <div className="min-w-0">
             <div className="font-semibold">{t(`${words}.${face}.label`)}</div>
             <div className={qualityHint()}>{t(`${words}.${face}.line`)}</div>
