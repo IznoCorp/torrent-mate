@@ -7,6 +7,11 @@ when a run of that workflow at the same head ran every job to success and nothin
 contradicts it. Anything else (no such run, one still running, a later red or cancelled
 one, an answer it cannot read) writes nothing, and the CI runs: its checks are
 required, so a doubt is never green.
+
+The one run still running that is relied alongside is the other one of a Ready/Not Ready
+swap. If that run's own lookup failed it is replaying the CI, and its `changes` job may
+not have said so yet when it is read here. This is accepted: the head's proof is still a
+full green run.
 """
 
 from __future__ import annotations
@@ -21,6 +26,27 @@ from typing import Any
 _SHARED = runpy.run_path(str(Path(__file__).with_name("harness-label-proof.py")))
 read_api = _SHARED["read_api"]
 whole_list = _SHARED["whole_list"]
+
+
+def may_be_the_swap(get: Callable[[str], Any], repository: str, pending: dict[str, Any], proof: dict[str, Any]) -> bool:
+    """Whether a pending status label's run can be relying on this proof, with nothing red yet.
+
+    Such a run also replays the CI in full (its head had not passed when it started), and
+    then it is a real test of the head, still running.
+
+    Args:
+        get: Reads an API path.
+        repository: `owner/name`.
+        pending: The run still running.
+        proof: The green run about to be relied on.
+
+    Returns:
+        True when it started after the proof had ended and no job of it has gone wrong.
+    """
+    if pending["run_started_at"] < proof["updated_at"]:
+        return False
+    jobs = whole_list(get(f"repos/{repository}/actions/runs/{pending['id']}/jobs?filter=latest&per_page=100"), "jobs")
+    return all(job["conclusion"] in (None, "success", "skipped") for job in jobs)
 
 
 def standing_success(get: Callable[[str], Any], repository: str, head: str, current: int) -> dict[str, Any] | None:
@@ -51,13 +77,16 @@ def standing_success(get: Callable[[str], Any], repository: str, head: str, curr
     # The `run-name` ci.yml gives a status label's run.
     status_label = f"CI status label at {head}"
     # Swapping Ready and Not Ready starts two runs at once: the other one, pending on its
-    # first attempt, is no doubt, or each would replay because of the other.
-    others = [
+    # first attempt, is no doubt by itself, or each would replay because of the other.
+    swapped = [
         run
         for run in runs
         if run["id"] != current
-        and not (run["status"] != "completed" and run["display_title"] == status_label and run["run_attempt"] == 1)
+        and run["status"] != "completed"
+        and run["display_title"] == status_label
+        and run["run_attempt"] == 1
     ]
+    others = [run for run in runs if run["id"] != current and run not in swapped]
     if any(run["status"] != "completed" for run in others):
         return None
     passed = [run for run in others if run["conclusion"] == "success" and run["display_title"] != status_label]
@@ -71,7 +100,9 @@ def standing_success(get: Callable[[str], Any], repository: str, head: str, curr
                 other["conclusion"] not in ("success", "skipped") and other["updated_at"] >= run["run_started_at"]
                 for other in others
             )
-            return None if contradicted else run
+            if contradicted or not all(may_be_the_swap(get, repository, pending, run) for pending in swapped):
+                return None
+            return run
     return None
 
 

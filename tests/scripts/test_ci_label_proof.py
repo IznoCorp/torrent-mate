@@ -141,6 +141,13 @@ def _proof(get: Callable[[str], Any], tmp_path: Path, monkeypatch: pytest.Monkey
         # The Ready/Not Ready swap: `labeled` and `unlabeled` start together.
         pytest.param([_run(1, 10), _run(2, 11, None, title=LABEL_TITLE)], id="the-swap's-other-run-pending"),
         pytest.param([_run(1, 10), _run(2, 11, title=LABEL_TITLE)], id="green-then-a-label-run"),
+        pytest.param(
+            [
+                _run(1, 10),
+                _run(2, 11, None, {"changes": "success", "lint": None, "test": "skipped"}, title=LABEL_TITLE),
+            ],
+            id="the-swap's-other-run-with-jobs-not-ended",
+        ),
         # A draft opened then given `run-ci-on-draft`: the `opened` run, all skipped,
         # ended after the real one had started (torrent-mate#1091).
         pytest.param(
@@ -164,6 +171,20 @@ def test_a_standing_success_is_relied_on(
         # Older than the green run, so the contradiction rule alone would not refuse it.
         pytest.param([_run(2, 9, None), _run(1, 10)], id="an-older-one-still-pending"),
         pytest.param([_run(1, 10), _run(2, 11, None, title=LABEL_TITLE, attempt=2)], id="a-label-run-re-run-pending"),
+        # A status label's run that started before the green ended replays the CI: a real
+        # test of the head, still running.
+        pytest.param(
+            [_run(1, 10), _run(2, 10, None, {"changes": "success", "lint": "failure"}, title=LABEL_TITLE)],
+            id="a-label-run-replaying-with-a-red-job",
+        ),
+        pytest.param(
+            [_run(1, 10), _run(2, 10, None, title=LABEL_TITLE)],
+            id="a-label-run-started-before-the-green-ended",
+        ),
+        pytest.param(
+            [_run(1, 10), _run(2, 11, None, {"changes": "success", "lint": "failure"}, title=LABEL_TITLE)],
+            id="a-pending-label-run-already-red",
+        ),
         pytest.param([_run(1, 10), _run(2, 11, "failure")], id="green-then-red"),
         pytest.param([_run(1, 10), _run(2, 11, "failure", title=LABEL_TITLE)], id="green-then-a-red-label-run"),
         pytest.param([_run(1, 10), _run(2, 11, "cancelled")], id="green-then-cancelled"),
