@@ -1,25 +1,31 @@
-"""The medium an obligation's push names (``PushCode``: « ``title`` as the engine composes it »).
+"""What a push names: an obligation's medium (``PushCode``: « ``title`` as the engine composes it ») and a disk.
 
 The events of an obligation carry its torrent's hash, never a title. :func:`medium_title` reads it from
 ``acquire.db``, most telling first: the follow the grab served (with its season and episode), the release
 that was grabbed, then the folder or file the media went to. A torrent ``acquire.db`` says nothing of is
 named as the process's torrent client knows it. Nothing is invented and a hash is never a title: with no
 source it answers ``None``, and the relay words a neutral label in the recipient's language.
+
+:func:`disk_name` names the disk a disk's breaker knows only by the index's uuid.
 """
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.core.sqlite import connect_read_only, is_mounted, volume_name
+from personalscraper.indexer.repos import disk_repo
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent._contracts import TorrentLister
+    from personalscraper.conf.models.config import Config
 
-__all__ = ["medium_title"]
+__all__ = ["disk_name", "medium_title"]
 
 log = get_logger("app.notifications.titles")
 
@@ -120,3 +126,47 @@ def medium_title(
         log.warning("push_title_unreadable", exc_info=True)
         title = _path_title(dispatched_path)
     return title or _client_name(torrent_client, lower)
+
+
+def _indexed_label(config: Config, uuid: str) -> str | None:
+    """Read from the index the configured id of the disk it knows by *uuid*.
+
+    Args:
+        config: The typed configuration; ``config.indexer`` names ``library.db``.
+        uuid: The disk row's uuid.
+
+    Returns:
+        The row's label; ``None`` when no row holds the uuid or the index cannot be read.
+    """
+    db_path = config.indexer.db_path
+    if db_path is None:
+        return None
+    try:
+        conn = connect_read_only(db_path)
+        try:
+            row = disk_repo.get_by_uuid(conn, uuid)
+        finally:
+            conn.close()
+    except (sqlite3.Error, OSError) as exc:
+        log.warning("push_disk_unnamed", error=str(exc))
+        return None
+    return row.label if row is not None else None
+
+
+def disk_name(config: Config, uuid: str) -> str | None:
+    """Name the disk a disk's breaker knows by *uuid*.
+
+    Args:
+        config: The typed configuration: its disks, and the index holding each one's uuid.
+        uuid: The index's uuid of the disk; a row the scan built itself holds the configured id there.
+
+    Returns:
+        The volume's name while the disk is mounted, as a full disk's push names it; else the configured
+        id (a failing disk may be gone); ``None`` when nothing knows the uuid.
+    """
+    configured = {disk.id: disk.path for disk in config.disks}
+    label = uuid if uuid in configured else _indexed_label(config, uuid)
+    if label is None:
+        return None
+    path = configured.get(label)
+    return volume_name(path) if path is not None and is_mounted(path) else label

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
 from personalscraper.app.notifications.push_memory import HEALTH_FINDING, push_memory_of
-from personalscraper.app.notifications.titles import medium_title
+from personalscraper.app.notifications.titles import disk_name, medium_title
 from personalscraper.app.store.store import build_app_store
 from personalscraper.logger import get_logger
 from personalscraper.push.dispatch import PushChannel, UnconfiguredPush, build_push_channel
@@ -90,7 +90,7 @@ def push_channel_of(store: AppStore, service_account_file: str) -> PushChannel:
 def build_push_relay(
     config: Config, store: AppStore, channel: PushChannel, *, torrent_client: TorrentLister | None = None
 ) -> PushRelay:
-    """Build the relay over the environment's accounts, naming media from its ``acquire.db``.
+    """Build the relay over the environment's accounts, naming media from its ``acquire.db``, disks from its index.
 
     Args:
         config: The typed configuration; ``config.acquire`` names ``acquire.db``.
@@ -108,6 +108,7 @@ def build_push_relay(
         channel,
         title_of=partial(medium_title, lambda: build_acquire_store(config.acquire), torrent_client=torrent_client),
         memory=push_memory_of(config),
+        disk_name_of=partial(disk_name, config),
     )
 
 

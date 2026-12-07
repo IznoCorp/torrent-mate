@@ -2,20 +2,18 @@
 
 The staging disk is read against ``thresholds.min_free_space_staging_gb`` (the
 ingest's floor) and each storage disk against ``thresholds.min_free_space_disk_gb``
-(the dispatch's floor). The disks already signalled are kept in
-``<data_dir>/disk_full_signalled.json``: a disk leaves that list once it reads at
-or over its threshold, which re-arms it. Nothing is written on a disk.
+(the dispatch's floor). Which disks were already signalled is the caller's memory
+(:class:`SignalledDisks`): whoever delivers the warning records it there, and a
+disk that reads at or over its threshold is re-armed. Nothing is written on a disk.
 """
 
 from __future__ import annotations
 
-import json
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Protocol
 
-from personalscraper.core.json_ttl_cache import atomic_write_json
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.dispatch.disk_scanner import get_disk_configs, get_disk_status
 from personalscraper.indexer.events import DiskFullWarning
@@ -27,8 +25,19 @@ if TYPE_CHECKING:
 
 log = get_logger("disk_full")
 
-_STATE_FILE: Final = "disk_full_signalled.json"
 _GIB: Final = 1024**3
+
+
+class SignalledDisks(Protocol):
+    """The disks whose warning was delivered and that have not read over their threshold since."""
+
+    def disk_signalled(self, path: Path) -> bool:
+        """Whether the disk's crossing was already delivered."""
+        ...
+
+    def rearm_disk(self, path: Path) -> None:
+        """Let the disk's next crossing be signalled."""
+        ...
 
 
 def _readings(config: Config) -> Iterator[tuple[Path, int | None, int]]:
@@ -56,44 +65,24 @@ def _readings(config: Config) -> Iterator[tuple[Path, int | None, int]]:
         yield disk.path, int(status.free_space_gb * _GIB) if status.is_mounted else None, threshold
 
 
-def _signalled_paths(state_path: Path) -> set[str]:
-    """Return the paths already signalled and not back over their threshold since.
-
-    Args:
-        state_path: The state file.
-
-    Returns:
-        The paths; empty when the file is absent or cannot be read.
-    """
-    try:
-        return set(json.loads(state_path.read_text(encoding="utf-8")))
-    except FileNotFoundError:
-        return set()
-    except (OSError, ValueError, TypeError) as exc:
-        log.warning("disk_full_state_unreadable", path=str(state_path), error=str(exc))
-        return set()
-
-
-def signal_full_disks(config: Config, event_bus: EventBus) -> None:
-    """Emit :class:`DiskFullWarning` for every disk newly under its threshold.
+def signal_full_disks(config: Config, event_bus: EventBus, signalled: SignalledDisks) -> None:
+    """Emit :class:`DiskFullWarning` for every disk under its threshold and not yet signalled.
 
     An unmounted or unreadable disk is not a full disk: it is neither signalled
-    nor re-armed.
+    nor re-armed. Nothing is recorded here: a warning nobody delivered is emitted
+    again at the next pass.
 
     Args:
         config: The loaded configuration.
         event_bus: The process's bus.
+        signalled: The disks already signalled.
     """
-    state_path = config.paths.data_dir / _STATE_FILE
-    before = _signalled_paths(state_path)
-    signalled = set(before)
-
     for path, free, threshold in _readings(config):
         if free is None:
             continue
         if free >= threshold:
-            signalled.discard(str(path))
-        elif str(path) not in signalled:
+            signalled.rearm_disk(path)
+        elif not signalled.disk_signalled(path):
             log.warning("disk_full", path=str(path), free_bytes=free, threshold_bytes=threshold)
             event_bus.emit(
                 DiskFullWarning(
@@ -103,11 +92,3 @@ def signal_full_disks(config: Config, event_bus: EventBus) -> None:
                     threshold_bytes=threshold,
                 )
             )
-            signalled.add(str(path))
-
-    if signalled != before:
-        try:
-            atomic_write_json(state_path, sorted(signalled))
-        except OSError as exc:
-            # The next pass signals again: a repeat is better than a silent check.
-            log.warning("disk_full_state_unwritable", path=str(state_path), error=str(exc))

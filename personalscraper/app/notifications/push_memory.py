@@ -19,12 +19,27 @@ if TYPE_CHECKING:
 
     from personalscraper.conf.models.config import Config
 
-__all__ = ["HEALTH_FINDING", "PushMemory", "push_memory_of"]
+__all__ = ["HEALTH_FINDING", "UNTIL_REARMED_S", "PushMemory", "push_memory_of"]
 
 log = get_logger("app.notifications.push_memory")
 
 #: The entry holding what the health check last pushed.
 HEALTH_FINDING: Final = "health"
+
+#: An entry that no clock ends: what it holds back is re-armed by what happens.
+UNTIL_REARMED_S: Final = 100 * 365 * 24 * 3600
+
+
+def _disk_entry(path: Path) -> str:
+    """Name the entry of a full disk.
+
+    Args:
+        path: The disk's configured path.
+
+    Returns:
+        The entry's key.
+    """
+    return f"disk-full:{path}"
 
 
 class PushMemory:
@@ -84,6 +99,33 @@ class PushMemory:
                 self._path.unlink(missing_ok=True)
             except OSError as unlink_exc:
                 log.warning("push_memory_undeletable", path=str(self._path), error=str(unlink_exc))
+
+    def remember_full_disk(self, path: Path) -> None:
+        """Keep a disk's crossing as signalled, once its push was asked successfully.
+
+        Args:
+            path: The disk's configured path.
+        """
+        self.remember(_disk_entry(path), True, UNTIL_REARMED_S)
+
+    def disk_signalled(self, path: Path) -> bool:
+        """Say whether a disk's crossing was pushed and the disk has not been over its floor since.
+
+        Args:
+            path: The disk's configured path.
+
+        Returns:
+            Whether it was; ``False`` when the memory cannot be read.
+        """
+        return self.recall(_disk_entry(path)) is not None
+
+    def rearm_disk(self, path: Path) -> None:
+        """Let a disk's next crossing be signalled.
+
+        Args:
+            path: The disk's configured path.
+        """
+        self.forget(_disk_entry(path))
 
 
 def push_memory_of(config: Config) -> PushMemory:

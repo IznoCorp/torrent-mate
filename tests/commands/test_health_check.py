@@ -14,10 +14,16 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
+from personalscraper.app.accounts.model import Account
+from personalscraper.app.notifications import wiring
+from personalscraper.app.store.store import build_app_store
 from personalscraper.commands import health_check as hc
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.i18n import Language
 from personalscraper.indexer.events import DiskFullWarning
+from personalscraper.push.dispatch import DispatchReport
 
 
 class TestCheckDaemons:
@@ -148,9 +154,33 @@ class TestDiskFull:
             return SimpleNamespace(total=1000 * gib, used=0, free=free[Path(path)])
 
         emitted: list[Event] = []
+        real_emit = EventBus.emit
+
+        def spy_emit(bus: EventBus, event: Event) -> None:
+            emitted.append(event)
+            real_emit(bus, event)
+
+        store = build_app_store(test_config)
+        store.accounts.insert_account(
+            Account(
+                id="account-admin",
+                name="admin",
+                email="admin@example.org",
+                avatar="",
+                role_id=SYSTEM_ROLE_ID,
+                password_hash=None,
+                created_at=1.0,
+                updated_at=1.0,
+                language=Language.FR,
+            )
+        )
+        store.close()
+        channel = MagicMock()
+        channel.notify_account.return_value = DispatchReport(delivered=1)
+        monkeypatch.setattr(wiring, "push_channel_of", lambda store, service_account_file: channel)
         monkeypatch.setattr("shutil.disk_usage", disk_usage)
         monkeypatch.setattr("personalscraper.core.sqlite._fs_probe._is_mount_root", lambda path: path in mounted)
-        monkeypatch.setattr(EventBus, "emit", lambda _bus, event: emitted.append(event))
+        monkeypatch.setattr(EventBus, "emit", spy_emit)
         for check in ("_check_daemons", "_check_recent_errors", "_check_stuck_lock"):
             monkeypatch.setattr(hc, check, lambda *_args: [])
         ctx = SimpleNamespace(obj=SimpleNamespace(config=test_config))

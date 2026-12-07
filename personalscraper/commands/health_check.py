@@ -14,8 +14,9 @@ Checks (all fail-soft — a check that itself errors is reported, never crashes)
    "error"`` within the lookback window, minus known-benign events.
 3. **Stuck pipeline** — ``pipeline.lock`` held for longer than a run should take
    (a crashed run that never released the lock).
-4. **Full disk** — a disk newly under its free-space threshold is signalled as
-   ``DiskFullWarning`` on the process's bus; it is not an anomaly of this report.
+4. **Full disk** — a disk under its free-space threshold is signalled as
+   ``DiskFullWarning`` on the process's bus until its push was asked, once per
+   crossing; it is not an anomaly of this report.
 
 Exit code is 0 when healthy, 1 when any anomaly was found (so healthchecks.io /
 PM2 can surface it too). The alert and the push are best-effort and never affect
@@ -37,6 +38,7 @@ from typing import TYPE_CHECKING, Final
 import typer
 
 from personalscraper import cli_helpers
+from personalscraper.app.notifications.push_memory import push_memory_of
 from personalscraper.app.notifications.wiring import attach_push_relay, push_health_finding, rearm_health_finding
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.core.event_bus import EventBus
@@ -272,7 +274,7 @@ def health_check(
         event_bus = EventBus()
         push_relay = attach_push_relay(state.config, cli_helpers.get_settings(), event_bus)
         try:
-            signal_full_disks(state.config, event_bus)
+            signal_full_disks(state.config, event_bus, push_memory_of(state.config))
         finally:
             push_relay.close()
 

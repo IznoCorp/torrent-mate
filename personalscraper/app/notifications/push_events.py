@@ -9,7 +9,7 @@
 - ``RatioAlertRaised`` → ``tracker.ratio_low``;
 - ``TrackerDisabled`` → ``tracker.disabled``;
 - ``StepErrored`` → ``system.run_failed``;
-- ``DiskFullWarning`` → ``system.disk_full``;
+- ``DiskFullWarning`` → ``system.disk_full``, the disk's crossing remembered once the push was asked;
 - ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``, and at
   most once every six hours across the processes that share a :class:`~.push_memory.PushMemory`.
 
@@ -37,7 +37,7 @@ from personalscraper.acquire.events import (
     TrackerDisabled,
 )
 from personalscraper.api.notify.fcm import PushMessage
-from personalscraper.app.notifications.push_memory import HEALTH_FINDING
+from personalscraper.app.notifications.push_memory import HEALTH_FINDING, UNTIL_REARMED_S
 from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, NotificationType
 from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
 from personalscraper.core.sqlite import volume_name
@@ -74,6 +74,12 @@ _MET_VARIANTS: Final = {"seedTime": "seed_time", "ratio": "ratio"}
 #: The variant of a released obligation's code, by why it ended.
 _RELEASED_VARIANTS: Final = {"removedHere": "removed_here", "goneFromClient": "gone_from_client"}
 
+#: The prefix of a storage disk's breaker, before the uuid the index knows it by.
+_DISK_BREAKER: Final = "disk:"
+
+#: What words a parameter nothing names, in the recipient's language.
+_UNNAMED: Final = {"title": "push_relay.unnamed_torrent", "service": "push_relay.unnamed_disk"}
+
 #: Where a tracker's push lands.
 _TRACKERS_LINK: Final = "/trackers?list=trackers"
 
@@ -82,9 +88,6 @@ _SYSTEM_LINK: Final = "/system"
 
 #: How long a service pushed as down is not pushed again, whatever the process.
 _REPEAT_AFTER_S: Final = 6 * 3600
-
-#: A health finding holds until it changes or a healthy pass: no clock ends it.
-_UNTIL_REARMED_S: Final = 100 * 365 * 24 * 3600
 
 #: The relay listening on each bus. A bus carries one, so an event emitted once is pushed once. Weak on both
 #: sides: a relay nobody closed goes with its bus.
@@ -161,6 +164,15 @@ class AppStoreSwitches:
         return self._store.preferences.enabled(account_id, notification_type)
 
 
+def _no_disk_name(uuid: str) -> None:
+    """Name nothing, for a relay given no disk lookup.
+
+    Args:
+        uuid: Unused.
+    """
+    return None
+
+
 def _no_title(info_hash: str, dispatched_path: str | None) -> None:
     """Name nothing, for a relay given no title lookup.
 
@@ -183,6 +195,7 @@ class PushRelay:
         title_of: Callable[[str, str | None], str | None] = _no_title,
         defer: Callable[[Callable[[], None]], None] | None = None,
         memory: PushMemory | None = None,
+        disk_name_of: Callable[[str], str | None] = _no_disk_name,
     ) -> None:
         """Build the relay; nothing is read until the first event.
 
@@ -196,12 +209,15 @@ class PushRelay:
                 relay's own. A test passes a direct call to read the pushes at once.
             memory: What the environment's processes already pushed; ``None`` remembers within this
                 relay only.
+            disk_name_of: Names the disk a disk's breaker knows by its uuid, ``None`` when nothing names
+                it; it never raises.
         """
         self._accounts = accounts
         self._preferences = preferences
         self._channel = channel
         self._title_of = title_of
         self._memory = memory
+        self._disk_name_of = disk_name_of
         self._executor: ThreadPoolExecutor | None = None
         self._defer = defer if defer is not None else self._submit
         self._bus: EventBus | None = None
@@ -318,7 +334,24 @@ class PushRelay:
         Args:
             event: The full disk.
         """
-        self._relay(_DISK_FULL, _DISK_FULL, lambda: {"disk": volume_name(event.disk_path)}, _SYSTEM_LINK)
+        memory = self._memory
+
+        def settled(asked: bool) -> None:
+            """Remember the crossing once its push was asked.
+
+            Args:
+                asked: Whether the push was asked successfully.
+            """
+            if asked and memory is not None:
+                memory.remember_full_disk(event.disk_path)
+
+        self._relay(
+            _DISK_FULL,
+            _DISK_FULL,
+            lambda: {"disk": volume_name(event.disk_path)},
+            _SYSTEM_LINK,
+            settled=settled,
+        )
 
     def on_breaker_opened(self, event: CircuitBreakerOpened) -> None:
         """Push ``system.service_down``, once for an outage.
@@ -348,7 +381,17 @@ class PushRelay:
             elif memory is not None:
                 memory.remember(key, True, _REPEAT_AFTER_S)
 
-        self._relay(_SERVICE_DOWN, _SERVICE_DOWN, lambda: {"service": breaker}, _SYSTEM_LINK, settled=settled)
+        def params() -> dict[str, str | None]:
+            """Name the service: a disk's breaker by its disk, never by its uuid.
+
+            Returns:
+                The code's parameters; a ``None`` service is worded per recipient.
+            """
+            if breaker.startswith(_DISK_BREAKER):
+                return {"service": self._disk_name_of(breaker.removeprefix(_DISK_BREAKER))}
+            return {"service": breaker}
+
+        self._relay(_SERVICE_DOWN, _SERVICE_DOWN, params, _SYSTEM_LINK, settled=settled)
 
     def on_breaker_closed(self, event: CircuitBreakerClosed) -> None:
         """Let the breaker's next outage be pushed.
@@ -381,7 +424,7 @@ class PushRelay:
                 asked: Whether the push was asked successfully.
             """
             if asked and memory is not None:
-                memory.remember(HEALTH_FINDING, found, _UNTIL_REARMED_S)
+                memory.remember(HEALTH_FINDING, found, UNTIL_REARMED_S)
 
         self._relay(_SERVICE_DOWN, code, lambda: params, _SYSTEM_LINK, settled=settled)
 
@@ -426,7 +469,7 @@ class PushRelay:
             notification_type: The type the accounts switch.
             code: The push code.
             params_of: The code's parameters, read only when somebody receives it. A ``None`` one is a
-                title nothing named: each recipient gets the neutral label in its language.
+                title or a disk nothing named: each recipient gets the neutral label in its language.
             link: The page the tap opens.
             settled: Told, once the sends are done, whether the push was asked successfully: a device took
                 it, or nothing refused it. Not called when nobody receives the type.
@@ -449,7 +492,7 @@ class PushRelay:
                 for account_id, language in recipients:
                     try:
                         worded = {
-                            name: t("push_relay.unnamed_torrent", language=language) if value is None else value
+                            name: t(_UNNAMED[name], language=language) if value is None else value
                             for name, value in params.items()
                         }
                         message = PushMessage(code=code, params=worded, link=link, language=language.value)

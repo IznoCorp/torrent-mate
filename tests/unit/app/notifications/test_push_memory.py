@@ -1,4 +1,4 @@
-"""One outage is one push, whatever the process: the memory the processes of an environment share.
+"""One outage is one push, whatever the process, and a disk's outage is said under the disk's name.
 
 Each « process » here is what a one-shot command does: attach a relay to a bus of its own, let the bus carry the
 breaker's event, close the relay.
@@ -7,6 +7,7 @@ breaker's event, close the relay.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, tzinfo
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -21,6 +22,10 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.i18n import Language
+from personalscraper.indexer import migrations
+from personalscraper.indexer.db import apply_migrations, open_db
+from personalscraper.indexer.repos import disk_repo
+from personalscraper.indexer.schema import DiskRow
 from personalscraper.push.dispatch import DispatchReport
 
 
@@ -166,3 +171,50 @@ def test_a_memory_that_cannot_be_read_or_written_never_blocks_a_push(test_config
     _process(test_config, _opened())
 
     assert channel.asked == ["tmdb", "tmdb"]
+
+
+def _index_disk(config: Config, uuid: str, label: str) -> None:
+    """Register a disk in the environment's index, as the scan's bootstrap does.
+
+    Args:
+        config: The environment's configuration.
+        uuid: The volume UUID.
+        label: The configured disk's id.
+    """
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = open_db(db_path, event_bus=EventBus())
+    apply_migrations(conn, Path(migrations.__file__).parent)
+    row = DiskRow(
+        id=0,
+        uuid=uuid,
+        label=label,
+        mount_path="/Volumes/Gone/medias",
+        last_seen_at=1,
+        merkle_root=None,
+        is_mounted=1,
+        unreachable_strikes=0,
+    )
+    disk_repo.insert(conn, row)
+    conn.commit()
+    conn.close()
+
+
+def test_a_disks_outage_names_the_disk_never_its_uuid(
+    test_config: Config, channel: _Channel, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The configured disk's id while its volume is gone, the volume's name while mounted, else a neutral word."""
+    volume = tmp_path / "Medias1"
+    (volume / "medias").mkdir(parents=True)
+    gone, here = test_config.disks[0], test_config.disks[1].model_copy(update={"path": volume / "medias"})
+    config = test_config.model_copy(update={"disks": [gone, here]})
+    monkeypatch.setattr("personalscraper.core.sqlite._fs_probe._is_mount_root", lambda path: path == str(volume))
+    _index_disk(config, "DD3EFCF2-0001", gone.id)
+    _index_disk(config, "047C6596-0002", here.id)
+
+    _process(config, _opened("disk:DD3EFCF2-0001"))
+    _process(config, _opened("disk:047C6596-0002"))
+    _process(config, _opened("disk:FFFFFFFF-0003"))
+
+    assert channel.asked == [gone.id, "Medias1", "Un disque"]
