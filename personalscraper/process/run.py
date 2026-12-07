@@ -459,12 +459,14 @@ def run_cleanup(
     for category_dir in (movies_dir, tvshows_dir, ingest_dir, other_dir):
         cat_report = cleanup_item(category_dir, config=config, dry_run=dry_run, event_bus=event_bus)
         cleanup_report.success_count += cat_report.success_count
+        cleanup_report.error_count += cat_report.error_count
+        cleanup_report.warnings.extend(cat_report.warnings)
         cleanup_report.details.extend(cat_report.details)
         cleanup_report.reasons.extend(cat_report.reasons)
 
     # Typed details payload (STEP_REPORT_CONTRACT: CleanupDetails). ``removed``
     # is the set of removed empty-dir rel-paths (the per-category cleanup detail
-    # lines); ``cleanup_empty_dirs`` has no error terminal, so ``errors`` is empty.
+    # lines); a failed removal is in ``warnings``, with no (path, error) pair for ``errors``.
     cleanup_report.details_payload = asdict(CleanupDetails(removed=list(cleanup_report.details), errors=[]))
 
     log.info("process_cleanup_complete", removed=cleanup_report.success_count)
