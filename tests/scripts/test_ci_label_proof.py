@@ -1,0 +1,302 @@
+"""A Ready/Not Ready label on a head whose CI already passed must not replay it.
+
+The label dispatches `ci.yml` again at the same head, so every required check went back
+to pending for the length of a full CI, to say what an earlier run had already said
+(torrent-mate#1083). `scripts/ci-label-proof.py` names the earlier run the label's run
+may rely on; the `changes` job then filters nothing, and every job reports green with no
+heavy step. The checks are required, so every doubt must replay.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts" / "ci-label-proof.py"
+WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+HEAD = "a" * 40
+CURRENT = 900
+TITLE = "fix: a pull request"
+LABEL_TITLE = f"CI status label at {HEAD}"
+PASSED = {"changes": "success", "lint": "success", "test": "success"}
+SKIPPED = dict.fromkeys(PASSED, "skipped")
+
+
+def _load() -> ModuleType:
+    """Import the script by path (its file name has dashes).
+
+    Returns:
+        The loaded module.
+    """
+    spec = importlib.util.spec_from_file_location("ci_label_proof", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _run(
+    run_id: int,
+    hour: int,
+    conclusion: str | None = "success",
+    jobs: dict[str, str] | None = None,
+    ended: int | None = None,
+    title: str = TITLE,
+    attempt: int = 1,
+) -> dict[str, Any]:
+    """One workflow run as the API lists it, with its jobs kept aside.
+
+    Args:
+        run_id: The run's id.
+        hour: The hour its latest attempt started.
+        conclusion: Its conclusion, or None while it is still running.
+        jobs: Its jobs' conclusions by name; all passed by default.
+        ended: The hour it was last updated; the starting hour by default.
+        title: Its display title; a status label's run carries `LABEL_TITLE`.
+        attempt: Its latest attempt.
+
+    Returns:
+        The run.
+    """
+    return {
+        "id": run_id,
+        "head_sha": HEAD,
+        "display_title": title,
+        "run_attempt": attempt,
+        "status": "completed" if conclusion else "in_progress",
+        "conclusion": conclusion,
+        "run_started_at": f"2026-01-01T{hour:02d}:00:00Z",
+        "updated_at": f"2026-01-01T{hour if ended is None else ended:02d}:30:00Z",
+        "html_url": f"https://example.test/runs/{run_id}",
+        "jobs": PASSED if jobs is None else jobs,
+    }
+
+
+def _api(runs: list[dict[str, Any]]) -> Callable[[str], Any]:
+    """A fake API answering the run list (the current run included) and each run's jobs.
+
+    Args:
+        runs: The earlier runs at the head.
+
+    Returns:
+        The reader the script calls with a path.
+    """
+    listed = [*runs, _run(CURRENT, 23, None, {}, title=LABEL_TITLE)]
+
+    def get(path: str) -> Any:
+        if "/workflows/ci.yml/runs?" in path:
+            assert f"head_sha={HEAD}" in path
+            return {"total_count": len(listed), "workflow_runs": listed}
+        run_id = int(path.split("/actions/runs/")[1].split("/")[0])
+        jobs = next(run["jobs"] for run in listed if run["id"] == run_id)
+        return {
+            "total_count": len(jobs),
+            "jobs": [{"name": name, "conclusion": conclusion} for name, conclusion in jobs.items()],
+        }
+
+    return get
+
+
+def _proof(get: Callable[[str], Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, attempt: str = "1") -> str:
+    """Run the script's entry point and read what it handed the workflow.
+
+    Args:
+        get: The fake API.
+        tmp_path: Where the step output goes.
+        monkeypatch: Sets the runner's environment.
+        attempt: The current run's attempt.
+
+    Returns:
+        The step output, empty when the CI must run.
+    """
+    output = tmp_path / "output"
+    output.write_text("", encoding="utf-8")
+    for name, value in {
+        "GITHUB_REPOSITORY": "owner/name",
+        "GITHUB_RUN_ID": str(CURRENT),
+        "GITHUB_RUN_ATTEMPT": attempt,
+        "GITHUB_OUTPUT": str(output),
+        "HEAD_SHA": HEAD,
+    }.items():
+        monkeypatch.setenv(name, value)
+    assert _load().main(get) == 0
+    return output.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "runs",
+    [
+        pytest.param([_run(1, 10)], id="one-green-run"),
+        pytest.param([_run(2, 9, "failure"), _run(1, 10)], id="red-then-green"),
+        pytest.param([_run(1, 10), _run(2, 11, jobs=SKIPPED)], id="green-then-a-run-that-ran-no-job"),
+        # The Ready/Not Ready swap: `labeled` and `unlabeled` start together.
+        pytest.param([_run(1, 10), _run(2, 11, None, title=LABEL_TITLE)], id="the-swap's-other-run-pending"),
+        pytest.param([_run(1, 10), _run(2, 11, title=LABEL_TITLE)], id="green-then-a-label-run"),
+    ],
+)
+def test_a_standing_success_is_relied_on(
+    runs: list[dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The label's run names the green run instead of replaying it."""
+    assert _proof(_api(runs), tmp_path, monkeypatch) == "proof=https://example.test/runs/1\n"
+
+
+@pytest.mark.parametrize(
+    "runs",
+    [
+        pytest.param([], id="no-earlier-run"),
+        pytest.param([_run(1, 10), _run(2, 11, None)], id="one-pending"),
+        # Older than the green run, so the contradiction rule alone would not refuse it.
+        pytest.param([_run(2, 9, None), _run(1, 10)], id="an-older-one-still-pending"),
+        pytest.param([_run(1, 10), _run(2, 11, None, title=LABEL_TITLE, attempt=2)], id="a-label-run-re-run-pending"),
+        pytest.param([_run(1, 10), _run(2, 11, "failure")], id="green-then-red"),
+        pytest.param([_run(1, 10), _run(2, 11, "failure", title=LABEL_TITLE)], id="green-then-a-red-label-run"),
+        pytest.param([_run(1, 10), _run(2, 11, "cancelled")], id="green-then-cancelled"),
+        pytest.param([_run(2, 9, "failure", ended=11), _run(1, 10)], id="red-ending-after-the-green-started"),
+        pytest.param([_run(1, 10, "failure")], id="red-only"),
+        pytest.param([_run(1, 10, jobs=SKIPPED)], id="draft-run-with-skipped-jobs"),
+        pytest.param([_run(1, 10, jobs={**PASSED, "test": "skipped"})], id="one-job-did-not-run"),
+        pytest.param([_run(1, 10, jobs={})], id="no-job-listed"),
+        # A run that relied is green without having run anything: it proves nothing.
+        pytest.param([_run(1, 10, title=LABEL_TITLE)], id="only-a-label-run"),
+        pytest.param([{**_run(1, 10), "head_sha": "b" * 40}], id="another-head-in-the-answer"),
+    ],
+)
+def test_every_doubt_replays_the_ci(
+    runs: list[dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Anything short of a standing success leaves the output empty."""
+    assert _proof(_api(runs), tmp_path, monkeypatch) == ""
+
+
+def _unreadable(path: str) -> Any:
+    """An API that fails.
+
+    Args:
+        path: Ignored.
+
+    Raises:
+        OSError: Always.
+    """
+    raise OSError("HTTP 502")
+
+
+def _without_current(path: str) -> Any:
+    """A stale API: its list holds a green run but not the run that is reading it.
+
+    Args:
+        path: The path asked for.
+
+    Returns:
+        The answer.
+    """
+    answer = _api([_run(1, 10)])(path)
+    if "workflow_runs" not in answer:
+        return answer
+    runs = [run for run in answer["workflow_runs"] if run["id"] != CURRENT]
+    return {"total_count": len(runs), "workflow_runs": runs}
+
+
+@pytest.mark.parametrize(
+    "get",
+    [
+        pytest.param(_unreadable, id="unreadable"),
+        pytest.param(lambda path: {"message": "Not Found"}, id="not-a-run-list"),
+        pytest.param(_without_current, id="current-run-not-listed"),
+        pytest.param(lambda path: {**_api([_run(1, 10)])(path), "total_count": 101}, id="list-truncated"),
+    ],
+)
+def test_an_api_answering_oddly_replays_the_ci(
+    get: Callable[[str], Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The script neither fails the job nor relies on a half-read answer."""
+    assert _proof(get, tmp_path, monkeypatch) == ""
+
+
+def test_a_rerun_replays_the_ci(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The current run is excluded from the proof, its own earlier red attempt with it."""
+    assert _proof(_api([_run(1, 10)]), tmp_path, monkeypatch, attempt="2") == ""
+
+
+def _workflow() -> dict[str, Any]:
+    """The parsed `ci.yml`.
+
+    Returns:
+        The workflow.
+    """
+    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+
+
+def _flat(text: str) -> str:
+    """A folded expression on one line.
+
+    Args:
+        text: The expression.
+
+    Returns:
+        The expression, its whitespace collapsed.
+    """
+    return " ".join(text.split())
+
+
+def test_only_a_status_label_looks_for_a_proof() -> None:
+    """The exemption labels keep re-dispatching in full, and the lookup cannot fail its job."""
+    workflow = _workflow()
+    steps = workflow["jobs"]["changes"]["steps"]
+    status = "(github.event.label.name == 'Ready' || github.event.label.name == 'Not Ready')"
+    lookup = next(step for step in steps if step.get("id") == "proof")
+    checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
+    for step in (checkout, lookup):
+        assert _flat(step["if"]) == status
+        assert step["continue-on-error"] is True
+    assert lookup["run"] == "python3 scripts/ci-label-proof.py"
+    assert workflow["permissions"] == {"contents": "read", "pull-requests": "read", "actions": "read"}
+    # The name the lookup tells a status label's run by.
+    assert _flat(workflow["run-name"]) == (
+        f"${{{{ {status} && format('CI status label at {{0}}', github.event.pull_request.head.sha) || '' }}}}"
+    )
+
+
+def test_a_relied_head_filters_nothing_and_every_step_stands_down() -> None:
+    """A step added without a condition on `changes` would run on every status label."""
+    jobs = _workflow()["jobs"]
+    filters = [step for step in jobs["changes"]["steps"] if step.get("uses", "").startswith("dorny/paths-filter@")]
+    ids = [step.get("id") for step in jobs["changes"]["steps"]]
+    assert len(filters) == 2
+    for step in filters:
+        assert step["if"] == "github.event_name == 'pull_request' && steps.proof.outputs.proof == ''"
+        assert ids.index("proof") < ids.index(step["id"])
+    assert jobs["changes"]["outputs"]["relied"] == "${{ steps.proof.outputs.proof && github.run_attempt || '' }}"
+    for name, job in jobs.items():
+        if name == "changes":
+            continue
+        assert "changes" in job["needs"], name
+        for step in job["steps"]:
+            assert "needs.changes.outputs." in step.get("if", ""), f"{name}: {step}"
+
+
+@pytest.mark.parametrize("name", [name for name in _workflow()["jobs"] if name != "changes"])
+def test_a_job_re_run_alone_does_not_keep_the_old_decision(name: str) -> None:
+    """Its `changes` outputs are an earlier attempt's: it runs in full, or it is red."""
+    job = _workflow()["jobs"][name]
+    first = job["steps"][0]
+    if first["if"] == "needs.changes.outputs.relied != github.run_attempt":
+        # Nothing here is filtered by path, so the job runs in full on the new attempt.
+        assert all("needs.changes.outputs.relied != github.run_attempt" in step["if"] for step in job["steps"])
+        # And a `changes` job that dies does not skip it.
+        assert "!cancelled()" in job["if"]
+        return
+    assert first["if"] == "needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt"
+    done = subprocess.run(
+        ["bash", "-e", "-c", first["run"]], env={**os.environ}, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 1, done.stdout
