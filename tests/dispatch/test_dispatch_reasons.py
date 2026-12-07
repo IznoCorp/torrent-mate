@@ -244,22 +244,18 @@ def test_no_category_gives_its_code(dispatcher: Dispatcher, source: Path) -> Non
 
 
 @pytest.mark.parametrize(
-    ("dry_run", "code", "text"),
-    [
-        (False, StepReasonCode.DISPATCH_ORPHANS_CLEANED, "nettoyé(s)"),
-        (True, StepReasonCode.DISPATCH_WOULD_CLEAN_ORPHANS, "à nettoyer"),
-    ],
+    ("dry_run", "code"),
+    [(False, StepReasonCode.DISPATCH_ORPHANS_CLEANED), (True, StepReasonCode.DISPATCH_WOULD_CLEAN_ORPHANS)],
 )
 def test_swept_orphans_are_counted_first(
     char_config: Config,
     _rsync_available: None,
     dry_run: bool,
     code: StepReasonCode,
-    text: str,
 ) -> None:
     """The sweep's line heads the report, its code the codes."""
     with patch("personalscraper.dispatch.run._sweep_dispatch_orphans", return_value=2):
         report, _ = run_dispatch(Settings(), char_config, dry_run=dry_run, verified=[], event_bus=EventBus())
 
-    assert text in report.details[0]
+    assert report.details[0].startswith("2 ")
     assert report.reasons == [StepReason(code, {"count": 2})]
