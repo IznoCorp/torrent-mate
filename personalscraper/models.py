@@ -10,6 +10,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from personalscraper.reports.reasons import StepReason
+
 SortStatus = Literal["moved", "skipped", "error", "dry-run"]
 
 
@@ -96,6 +98,8 @@ class StepReport:
             instance from :mod:`personalscraper.reports` (``IngestDetails`` etc.) —
             ``__post_init__`` coerces it via :func:`dataclasses.asdict`. See
             ``personalscraper.reports.STEP_REPORT_CONTRACT``.
+        reasons: The same "why" as ``warnings`` and ``details``, as codes an
+            interface words (:class:`~personalscraper.reports.reasons.StepReason`).
     """
 
     name: str
@@ -110,6 +114,7 @@ class StepReport:
     renames: dict[str, str] = field(default_factory=dict)
     unmatched_paths: list[str] = field(default_factory=list)
     details_payload: dict[str, Any] | None = None
+    reasons: list[StepReason] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Coerce legacy shapes to round-trip-friendly types.
@@ -155,8 +160,8 @@ class StepReport:
 
         Integer counters (``success_count``, ``skip_count``, ``error_count``,
         and the ``counts`` dict values) are summed.  List fields (``details``,
-        ``warnings``, ``failed_items``, ``unmatched_paths``) are concatenated
-        with ``self`` first, then ``other``.  Dict fields (``renames``,
+        ``warnings``, ``failed_items``, ``unmatched_paths``, ``reasons``) are
+        concatenated with ``self`` first, then ``other``.  Dict fields (``renames``,
         ``details_payload``) are shallow-combined; ``other`` wins on key
         conflicts.  ``status`` keeps ``other``'s value when set, falling back to
         ``self``.
@@ -203,6 +208,7 @@ class StepReport:
             renames={**self.renames, **other.renames},
             unmatched_paths=self.unmatched_paths + other.unmatched_paths,
             details_payload=merged_payload,
+            reasons=self.reasons + other.reasons,
         )
 
 

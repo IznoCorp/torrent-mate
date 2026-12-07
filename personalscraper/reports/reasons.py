@@ -1,0 +1,174 @@
+"""Why a pipeline step did what it did, as codes the interface words.
+
+``StepReport.warnings`` and ``.details`` hold English or French sentences, which the
+command line and v0 print. A :class:`StepReason` says the same thing beside them as a
+code and its facts, so an interface can word it in the reader's language.
+
+A parameter is a name, a count, a path inside the staging or an exception's class.
+Never an exception's message: it can carry a URL with a key.
+
+The module imports nothing from the engine: ``models`` imports it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import StrEnum, unique
+
+
+@unique
+class StepReasonCode(StrEnum):
+    """Every reason a step gives, ``step.<step>.<reason>``; the comment names its parameters."""
+
+    # Any step.
+    MORE = "step.more"  # count: the reasons left out of a stored list
+    CRASHED = "step.crashed"  # errorClass
+    SKIPPED = "step.skipped"  # the step was not run, having nothing to work on
+
+    INGEST_COPIED = "step.ingest.copied"  # name
+    INGEST_MOVED = "step.ingest.moved"  # name
+    INGEST_ORPHAN_ENTRY = "step.ingest.orphan_entry"  # name, path
+    INGEST_CONTENT_MISSING = "step.ingest.content_missing"  # name
+    INGEST_ALL_CONTENT_MISSING = "step.ingest.all_content_missing"  # count
+    INGEST_INSUFFICIENT_SPACE = "step.ingest.insufficient_space"  # name
+    INGEST_CLIENT_REMOVAL_FAILED = "step.ingest.client_removal_failed"  # name, errorClass
+    INGEST_TRANSFER_FAILED = "step.ingest.transfer_failed"  # name
+    INGEST_ITEM_FAILED = "step.ingest.item_failed"  # name, errorClass
+    INGEST_ABORTED = "step.ingest.aborted"  # count, errorClass
+    INGEST_NO_TORRENT_CLIENT = "step.ingest.no_torrent_client"
+    INGEST_CLIENT_LOCKED_OUT = "step.ingest.client_locked_out"
+    INGEST_CLIENT_AUTH_REFUSED = "step.ingest.client_auth_refused"  # status: the HTTP status
+    INGEST_CLIENT_UNREACHABLE = "step.ingest.client_unreachable"
+    INGEST_FAILED = "step.ingest.failed"  # errorClass
+
+    SORT_MOVED = "step.sort.moved"  # name, destination
+    SORT_WOULD_MOVE = "step.sort.would_move"  # name, destination
+    SORT_SEED_PURE = "step.sort.seed_pure"  # name
+    SORT_NOT_OWN = "step.sort.not_own"  # name
+    SORT_SEED_ONLY = "step.sort.seed_only"  # name
+    SORT_DESTINATION_REFUSED = "step.sort.destination_refused"  # name
+    SORT_ALREADY_EXISTS = "step.sort.already_exists"  # name
+    SORT_FAILED = "step.sort.failed"  # name, errorClass
+
+    CLEAN_EXTRACTED = "step.clean.extracted"  # name
+    CLEAN_WOULD_EXTRACT = "step.clean.would_extract"  # name
+    CLEAN_EXTRACT_FAILED = "step.clean.extract_failed"  # name, errorClass
+    CLEAN_EXTRACT_NO_VIDEO = "step.clean.extract_no_video"  # name
+    CLEAN_SAMPLE_STRIPPED = "step.clean.sample_stripped"  # path
+    CLEAN_WOULD_STRIP_SAMPLE = "step.clean.would_strip_sample"  # path
+    CLEAN_RENAMED = "step.clean.renamed"  # name, newName
+    CLEAN_WOULD_RENAME = "step.clean.would_rename"  # name, newName
+    CLEAN_RENAME_PROPAGATED = "step.clean.rename_propagated"  # disks: list
+    CLEAN_WOULD_PROPAGATE_RENAME = "step.clean.would_propagate_rename"  # disks: list
+    CLEAN_MERGED = "step.clean.merged"  # name, newName, count
+    CLEAN_MERGE_INCOMPLETE = "step.clean.merge_incomplete"  # name, count
+    CLEAN_RENAME_FAILED = "step.clean.rename_failed"  # name, errorClass
+    CLEAN_DEDUPLICATED = "step.clean.deduplicated"  # name: the category folder, count
+    CLEAN_DEDUP_FAILED = "step.clean.dedup_failed"  # name: the category folder, count
+
+    SCRAPE_SCRAPED = "step.scrape.scraped"  # name, nfo: 0 or 1, artwork: count, episodes: count
+    SCRAPE_ARTWORK_RECOVERED = "step.scrape.artwork_recovered"  # name, artwork: count
+    SCRAPE_REPAIRED = "step.scrape.repaired"  # name
+    SCRAPE_UNMATCHED = "step.scrape.unmatched"  # name
+    SCRAPE_QUEUED_FOR_DECISION = "step.scrape.queued_for_decision"  # name
+    SCRAPE_ALREADY_DONE = "step.scrape.already_done"  # name
+    SCRAPE_NO_CATEGORY = "step.scrape.no_category"  # name
+    SCRAPE_SKIPPED = "step.scrape.skipped"  # name, action
+    SCRAPE_MATCH_FAILED = "step.scrape.match_failed"  # name, errorClass
+    SCRAPE_DETAILS_FAILED = "step.scrape.details_failed"  # name, errorClass
+    SCRAPE_PROVIDERS_UNAVAILABLE = "step.scrape.providers_unavailable"  # name
+    SCRAPE_RENAME_FAILED = "step.scrape.rename_failed"  # name, errorClass
+    SCRAPE_NFO_FAILED = "step.scrape.nfo_failed"  # name, errorClass
+    SCRAPE_FAILED = "step.scrape.failed"  # name, errorClass
+    SCRAPE_MERGE_INCOMPLETE = "step.scrape.merge_incomplete"  # name, count
+    SCRAPE_VIDEO_RENAME_FAILED = "step.scrape.video_rename_failed"  # name, file, errorClass
+    SCRAPE_ORPHAN_VIDEO_KEPT = "step.scrape.orphan_video_kept"  # name, file, errorClass
+    SCRAPE_ARTWORK_FAILED = "step.scrape.artwork_failed"  # name, errorClass
+    SCRAPE_ARTWORK_RECOVERY_FAILED = "step.scrape.artwork_recovery_failed"  # name, errorClass
+    SCRAPE_EPISODE_NFO_FAILED = "step.scrape.episode_nfo_failed"  # name, season, episode, errorClass
+    SCRAPE_EPISODE_EXISTS = "step.scrape.episode_exists"  # name, file, destination
+    SCRAPE_EPISODES_NOT_RENAMED = "step.scrape.episodes_not_renamed"  # name, count
+    SCRAPE_EPISODES_UNMATCHED = "step.scrape.episodes_unmatched"  # name, files: list
+
+    CLEANUP_REMOVED = "step.cleanup.removed"  # path
+    CLEANUP_WOULD_REMOVE = "step.cleanup.would_remove"  # path
+    CLEANUP_REMOVE_FAILED = "step.cleanup.remove_failed"  # path, errorClass
+
+    ENFORCE_NAME_SANITIZED = "step.enforce.name_sanitized"  # name, newName
+    ENFORCE_DUPLICATE_REMOVED = "step.enforce.duplicate_removed"  # name
+    ENFORCE_DS_STORE_REMOVED = "step.enforce.ds_store_removed"  # name
+    ENFORCE_RESOURCE_FORK_REMOVED = "step.enforce.resource_fork_removed"  # name
+    ENFORCE_SANITIZE_FAILED = "step.enforce.sanitize_failed"  # name
+    ENFORCE_NFO_RENAMED = "step.enforce.nfo_renamed"  # name, file, newName
+    ENFORCE_EXTRA_NFO_REMOVED = "step.enforce.extra_nfo_removed"  # name, file
+    ENFORCE_DUPLICATE_ARTWORK_REMOVED = "step.enforce.duplicate_artwork_removed"  # name, file
+    ENFORCE_ORPHAN_EPISODE_MOVED = "step.enforce.orphan_episode_moved"  # name, file, folder
+    ENFORCE_EPISODE_MOVE_FAILED = "step.enforce.episode_move_failed"  # name, file, errorClass
+    ENFORCE_EMPTY_DIR_REMOVED = "step.enforce.empty_dir_removed"  # name, folder
+    ENFORCE_ORPHAN_POSTER_REMOVED = "step.enforce.orphan_poster_removed"  # name, file
+    ENFORCE_TVSHOW_NFO_MISSING = "step.enforce.tvshow_nfo_missing"  # name
+    ENFORCE_INCOHERENT = "step.enforce.incoherent"  # name, check: the failed check's name
+
+    VERIFY_VALID = "step.verify.valid"  # name, category
+    VERIFY_FIXED = "step.verify.fixed"  # name, category, checks: list of check names
+    VERIFY_BLOCKED = "step.verify.blocked"  # name, checks: list of check names
+
+    TRAILERS_STATE_WRITE_FAILED = "step.trailers.state_write_failed"  # errorClass
+
+    DISPATCH_MOVED = "step.dispatch.moved"  # name, disk
+    DISPATCH_MERGED = "step.dispatch.merged"  # name, disk
+    DISPATCH_REPLACED = "step.dispatch.replaced"  # name, disk
+    DISPATCH_NO_CATEGORY = "step.dispatch.no_category"  # name
+    DISPATCH_ILLEGAL_NAMES = "step.dispatch.illegal_names"  # name
+    DISPATCH_DISK_FULL = "step.dispatch.disk_full"  # name, disk
+    DISPATCH_NO_DISK_WITH_ROOM = "step.dispatch.no_disk_with_room"  # name, category
+    DISPATCH_REPLACE_IDENTITY_CONFLICT = "step.dispatch.replace_identity_conflict"  # name, provider, sourceId, targetId
+    DISPATCH_MERGE_IDENTITY_CONFLICT = "step.dispatch.merge_identity_conflict"  # name, provider, sourceId, targetId
+    DISPATCH_SUPERSEDED = "step.dispatch.superseded"  # name, winner
+    DISPATCH_DESTINATION_REFUSED = "step.dispatch.destination_refused"  # name
+    DISPATCH_FAILED = "step.dispatch.failed"  # name
+    DISPATCH_ORPHANS_CLEANED = "step.dispatch.orphans_cleaned"  # count
+    DISPATCH_WOULD_CLEAN_ORPHANS = "step.dispatch.would_clean_orphans"  # count
+
+
+#: A parameter: a string, a number or a list of names.
+ReasonParam = str | int | float | list[str]
+
+
+def _is_param(value: object) -> bool:
+    """Tell whether *value* is a string, a number or a list of names.
+
+    Args:
+        value: The candidate parameter.
+
+    Returns:
+        True for the three accepted shapes; a ``bool`` is not a number here.
+    """
+    if isinstance(value, list):
+        return all(isinstance(item, str) for item in value)
+    return isinstance(value, (str, int, float)) and not isinstance(value, bool)
+
+
+@dataclass(frozen=True)
+class StepReason:
+    """One reason of a step: a code and the facts the interface words it with.
+
+    Attributes:
+        code: What happened.
+        params: The facts, by the names the code's comment gives.
+    """
+
+    code: StepReasonCode
+    params: dict[str, ReasonParam] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Refuse a parameter that is no string, number or list of names.
+
+        An exception object is refused here: its message can carry a URL with a key.
+
+        Raises:
+            TypeError: A parameter has another shape; the message names it, never its value.
+        """
+        for name, value in self.params.items():
+            if not _is_param(value):
+                raise TypeError(f"reason {self.code}: parameter {name!r} is a {type(value).__name__}")
