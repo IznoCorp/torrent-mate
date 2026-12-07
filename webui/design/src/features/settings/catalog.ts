@@ -68,5 +68,5 @@ export function valueShown(
   pending: ReadonlyMap<string, unknown>,
 ): unknown {
   const edit = pending.get(settingIdentifier(setting));
-  return edit === undefined ? setting.displayedValue : edit;
+  return edit === undefined ? setting.raw : edit;
 }

@@ -48,6 +48,11 @@ D-L13-1: a layer left for an arrival keeps its entry and Retour reopens it, as
 the torrent panel's « Voir la fiche » does. Hold 5 now walks it with a finger
 and reads the Retour; red on `515c277bd`.
 
+RE-AIMED OUT LOUD: holds 1 and 4 read the catalogue's `displayedValue`, whose
+decimal point is the engine's. A `number` setting is read in French writing, with
+its comma, as the interface says it; hold 4 also reads the setting's panel, once
+« Valider » filed the edit. Red while the rows said « 1.0 ».
+
 Red before the move: no entry opens. Holds 6–9 came with correction round C16,
 red while the save left `/api/v1/trackers` stale, the policy read `?? []`, the
 panel fell back to the key's own words and « Voir les torrents » stood at 39 px.
@@ -117,8 +122,13 @@ WHERE = """() => ({tab: window.state?.trackersTab, filter: window.state?.tracker
 CATALOGUE = """(id) => {
   const topics = window.__queries?.getQueryData(['/api/v1/config/schema']) || [];
   const one = topics.flatMap((topic) => topic.settings).find((s) => (s.file + ':' + s.key) === id);
-  return one ? {raw: one.raw, shown: String(one.displayedValue)} : null;
+  if (!one) return null;
+  const shown = String(one.displayedValue);
+  return {raw: one.raw, shown: one.type === 'number' ? shown.replace('.', ',') : shown};
 }"""
+# The value lines of the setting's panel, label and value.
+LINES = """() => [...document.querySelectorAll('#sheetin [data-part="key-value"]')]
+  .map((line) => line.textContent.replace(/\\s+/g, ' ').trim())"""
 
 
 async def tapped(page, selector):
@@ -194,6 +204,7 @@ async def main():
                       f"tapped {opened_by}: {before['open']}/{before['length']} -> {opened['open']}/{opened['length']}")
 
         calls = await page.evaluate("()=>window.__mocks.answered().length")
+        stored = await page.evaluate(CATALOGUE, FLOOR)
         row = f'#sheet[data-open] [data-part="sheet/action"][data-setting="{FLOOR}"]'
         walked = {"row": await tapped(page, row)}
         walked["field"] = await tapped(page, '#sheetin [data-part="field/input"]')
@@ -203,6 +214,10 @@ async def main():
         walked["commit"] = await tapped(page, "#sheetin [data-commitsetting]")
         # « Valider » files the edit and keeps the panel up, showing it pending;
         # the operator then shuts the panel, by the back gesture, to reach the bar.
+        lines = await page.evaluate(LINES)
+        journal.check("the setting's panel writes the new value and the stored one with the decimal comma",
+                      stored is not None and any(line.endswith(TYPED.replace(".", ",")) for line in lines)
+                      and any(line.endswith(stored["shown"]) for line in lines), f"{lines} · stored {stored}")
         await page.go_back()
         await page.wait_for_timeout(ACTED)
         # BACK REOPENS the tracker's panel the setting's panel was raised from;

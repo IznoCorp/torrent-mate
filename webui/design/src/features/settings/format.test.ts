@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import SETTINGS from "../../mocks/seeds/settings.json";
 import i18next from "i18next";
 import FRENCH from "../../i18n/fr.json";
-import { scheduleInWords, settingInWords } from "./format";
+import { scheduleInWords, settingInWords } from "../../lib/setting-words";
 
 // THE RESOURCES, WITHOUT THE BROWSER BOOTSTRAP. `src/i18n/index.ts` publishes
 // the instance on `window`, which does not exist in a runner — and a test that
@@ -60,6 +60,12 @@ const WITH_PRECISION = new Set([
   "fuzzy_match.long_title_threshold",
 ]);
 
+// THE SAME VALUE, IN FRENCH WRITING: the engine wrote a number's decimal with a
+// point, the interface writes it with a comma. Only a `number` setting's — a
+// version, an address or a path keeps its dots.
+const inFrench = (field: Setting): string =>
+  field.type === "number" ? field.displayedValue.replace(".", ",") : field.displayedValue;
+
 describe("settingInWords", () => {
   it("has a corpus to compare", () => {
     expect(FIELDS.length).toBe(172);
@@ -76,8 +82,8 @@ describe("settingInWords", () => {
       // screen. The kind is a fact about the setting; it is carried by the
       // fixture, and read from it here.
       const said = settingInWords(field.type, field.raw, field.precision);
-      if (said !== field.displayedValue) {
-        wrong.push(`${field.key}: « ${said} » !== « ${field.displayedValue} »`);
+      if (said !== inFrench(field)) {
+        wrong.push(`${field.key}: « ${said} » !== « ${inFrench(field)} »`);
       }
     }
     expect(wrong).toEqual([]);
@@ -105,8 +111,14 @@ describe("settingInWords", () => {
       // Without it the number says itself, which is why the field exists.
       expect(settingInWords("number", field!.raw)).toBe(String(field!.raw));
       expect(settingInWords("number", field!.raw, field!.precision))
-        .toBe(field!.displayedValue);
+        .toBe(inFrench(field!));
     }
+  });
+
+  it("writes a number's decimal with a comma, never rounded, and keeps a text's dots", () => {
+    expect(settingInWords("number", 0.67)).toBe("0,67");
+    expect(settingInWords("number", 1.25, 1)).toBe("1,25");
+    expect(settingInWords("text", "1.0")).toBe("1.0");
   });
 
   it("has a schedule to say, and says it in words", () => {
