@@ -25,11 +25,14 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  # A label's run reads the earlier runs at its head.
+  actions: read
 
 # A label event (labeled/unlabeled) runs in a group of its own: it re-reads the label set
 # but never cancels the run of a push, and no push cancels it (a Ready/Not Ready label used
-# to cancel a green run). On a ready pull request its jobs run in full; on a draft they
-# follow the draft gate like any other event.
+# to cancel a green run). On a ready pull request its jobs run in full, except the shards
+# when the head already passed them (scripts/harness-label-proof.py; any doubt runs them);
+# on a draft they follow the draft gate like any other event.
 concurrency:
   group: harness-full-${{ github.event.pull_request.number || github.ref }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
@@ -45,9 +48,13 @@ jobs:
     outputs:
       # On demand the whole suite runs: there is no file list to filter.
       maquette: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.maquette }}
+      # The run a label's run relies on, empty when the shards must run, and the
+      # attempt that decided it: a job re-run alone keeps an old decision.
+      proof: ${{ steps.proof.outputs.proof }}
+      attempt: ${{ github.run_attempt }}
     steps:
-      # No checkout: on pull_request events the filter reads the PR file list
-      # from the API.
+      # The filter needs no checkout: on pull_request events it reads the PR file
+      # list from the API.
       - uses: dorny/paths-filter@v4
         id: filter
         if: github.event_name == 'pull_request'
@@ -66,13 +73,28 @@ jobs:
               - 'personalscraper/app/maintenance/registry.py'
               # pwa.py (R52) compares the icons the host serves with the app's own.
               - 'frontend/public/**'
+      # A label on a head that already passed does not replay the shards. Neither
+      # step may fail the job: with no proof output, the shards run.
+      - uses: actions/checkout@v7
+        if: github.event.action == 'labeled' && steps.filter.outputs.maquette == 'true'
+        continue-on-error: true
+        with:
+          sparse-checkout: scripts
+      - id: proof
+        if: github.event.action == 'labeled' && steps.filter.outputs.maquette == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/harness-label-proof.py
 
   shards:
     name: harness-full (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     needs: changes
     if: >-
-      needs.changes.outputs.maquette == 'true' && (
+      needs.changes.outputs.maquette == 'true' && needs.changes.outputs.proof == '' && (
       github.event_name != 'pull_request' ||
       github.event.pull_request.draft == false ||
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft'))
@@ -111,11 +133,18 @@ jobs:
     needs: [changes, shards]
     if: always() && !cancelled()
     steps:
-      - name: The shards passed, or the maquette did not move
+      - name: The shards passed, already had at this head, or the maquette did not move
         env:
           MAQUETTE: ${{ needs.changes.outputs.maquette }}
           SHARDS: ${{ needs.shards.result }}
+          PROOF: ${{ needs.changes.outputs.proof }}
+          DECIDED_ATTEMPT: ${{ needs.changes.outputs.attempt }}
+          ATTEMPT: ${{ github.run_attempt }}
         run: |
+          if [ -n "$PROOF" ] && [ "$SHARDS" = "skipped" ] && [ "$DECIDED_ATTEMPT" = "$ATTEMPT" ]; then
+            echo "Shards not replayed: this head already passed them in $PROOF"
+            exit 0
+          fi
           if [ "$MAQUETTE" = "true" ] && [ "$SHARDS" != "success" ]; then
             echo "The maquette moved and the shards ended '$SHARDS'."
             exit 1
