@@ -38,22 +38,10 @@ _EXEMPT = {
 
 #: Files whose sites do not give their code yet.
 _TO_CONVERT = {
-    "dispatch/run.py",
-    "enforce/run.py",
-    "enforce/structure_validator.py",
     "process/cleanup.py",
     "process/extract.py",
     "process/reclean.py",
     "process/run.py",
-    "scraper/_writeback.py",
-    "scraper/movie_service.py",
-    "scraper/rename_service.py",
-    "scraper/run.py",
-    "scraper/tv_service.py",
-    "scraper/tv_service_nfo.py",
-    "scraper/tv_service_write.py",
-    "trailers/step.py",
-    "verify/run.py",
 }
 
 _TEXT_LISTS = ("details", "warnings")

@@ -223,6 +223,31 @@ def merge_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
     return None
 
 
+def conflicting_ids(media_type: str, staging_dir: Path, target_dir: Path) -> tuple[str, str, str] | None:
+    """Return the mismatch a guard vetoed on, as the facts of its step code.
+
+    Read again from the NFOs, on the veto path only: a guard answers with its sentence.
+
+    Args:
+        media_type: ``"movie"`` or ``"tvshow"``.
+        staging_dir: The incoming staging folder.
+        target_dir: The folder in place.
+
+    Returns:
+        ``(provider, source id, target id)``, the provider ``tvdb``, ``tmdb`` or ``imdb``;
+        ``None`` when the NFOs show no mismatch.
+    """
+    read = _tvshow_nfo_ids if media_type == "tvshow" else _movie_nfo_ids
+    staging_ids, target_ids = read(staging_dir), read(target_dir)
+    if staging_ids is None or target_ids is None:
+        return None
+    conflict = _first_provider_conflict(staging_ids, target_ids)
+    if conflict is None:
+        return None
+    provider, source_id, target_id = conflict
+    return provider.removesuffix("_id"), source_id, target_id
+
+
 def _as_int(value: Any) -> int | None:
     """Return ``value`` as a positive ``int`` when it is an ASCII decimal string, else ``None``.
 
@@ -275,4 +300,4 @@ def media_ref_from_nfo(media_type: str, *folders: Path) -> MediaRef | None:
     return None
 
 
-__all__ = ["media_ref_from_nfo", "merge_identity_conflict", "replace_identity_conflict"]
+__all__ = ["conflicting_ids", "media_ref_from_nfo", "merge_identity_conflict", "replace_identity_conflict"]

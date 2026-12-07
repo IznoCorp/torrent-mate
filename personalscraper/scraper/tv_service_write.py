@@ -22,6 +22,7 @@ from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper._tvdb_convert import fetch_show_data
@@ -184,6 +185,7 @@ class TvServiceWriteMixin:
                 log.info("nfo_would_write", filename="tvshow.nfo")
         except Exception as e:
             result.error = f"tvshow.nfo failed: {e}"
+            result.code, result.error_class = StepReasonCode.SCRAPE_NFO_FAILED, type(e).__name__
             return result
 
         # Plex match-hint (PMS 1.25.9+): a .plexmatch carrying the canonical
@@ -260,10 +262,12 @@ class TvServiceWriteMixin:
             # The warnings cover the NFO write failures AND the renames skipped for a
             # collision: a skipped file stays loose beside the one holding its name, and a
             # log line alone left the scrape looking like a plain success.
+            episode_reasons: list[StepReason] = []
             total_renamed, episode_warnings = self._match_seasons(
-                video_files, api_episodes, show_dir, show_data, episode_default_name
+                video_files, api_episodes, show_dir, show_data, episode_default_name, reasons=episode_reasons
             )
             result.warnings.extend(episode_warnings)
+            result.reasons.extend(episode_reasons)
 
             # Clean empty release-group subdirectories left after episode moves
             if not self.dry_run:
@@ -282,6 +286,7 @@ class TvServiceWriteMixin:
                 result.warnings.append(
                     f"Episodes unmatched against {match.source} api_id={match.api_id}: {', '.join(loose)}"
                 )
+                result.reasons.append(StepReason(StepReasonCode.SCRAPE_EPISODES_UNMATCHED, {"files": loose}))
                 log.warning(
                     "show_episodes_unmatched",
                     provider=match.source,
@@ -303,6 +308,7 @@ class TvServiceWriteMixin:
         except (requests.RequestException, OSError, KeyError, AttributeError) as e:
             log.warning("show_artwork_failed", api_title=match.api_title, exc_info=True, error=str(e))
             result.warnings.append(f"Artwork failed: {e}")
+            result.reasons.append(StepReason(StepReasonCode.SCRAPE_ARTWORK_FAILED, {"errorClass": type(e).__name__}))
 
         store = DriftIssueStore.from_config(self.config)
         if store is not None:
@@ -423,6 +429,7 @@ class TvServiceWriteMixin:
             )
         except Exception as exc:  # noqa: BLE001 — surfaced as a fail-soft result
             result.error = f"Get details failed: {exc}"
+            result.code, result.error_class = StepReasonCode.SCRAPE_DETAILS_FAILED, type(exc).__name__
             result.action = "error"
             log.error("forced_show_details_failed", source=source, provider_id=provider_id, error=str(exc))
             return None
