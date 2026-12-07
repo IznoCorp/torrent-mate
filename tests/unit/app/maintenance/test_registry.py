@@ -245,10 +245,19 @@ def test_destructive_actions_support_dry_run() -> None:
 
 _MAQUETTE_SEED = DESIGN_SRC / "mocks/seeds/maintenance-actions.json"
 
+# The maquette draws v1's catalogue, not v0's registry (DESIGN § 2.4 of the K8 lot):
+# these four need a mandatory option, which the contract's action does not carry and
+# the interface does not send, so they cannot run from the page.
+_LEFT_OUT_OF_V1 = frozenset({"library-search", "library-show", "library-rescrape-item", "library-refresh-path"})
+# And these two are in v1's catalogue only: in the shared registry they would appear
+# at once on v0's Maintenance page in production.
+_ADDED_BY_V1 = frozenset({"acquisition-follow-duplicates", "acquisition-follows-reproject"})
+
 
 def test_maquette_seed_matches_registry() -> None:
-    """The maquette's maintenance seed draws exactly the registry's action ids.
+    """The maquette's maintenance seed draws exactly v1's action ids.
 
+    v1's catalogue is the registry less ``_LEFT_OUT_OF_V1`` plus ``_ADDED_BY_V1``.
     A command added to (or removed from) the registry must be mirrored in the
     seed, otherwise the maquette's parity rule fails only in the slow harness.
 
@@ -256,11 +265,11 @@ def test_maquette_seed_matches_registry() -> None:
         AssertionError: When ids are missing from or extra in the seed; the
             message names them and the seed file to edit.
     """
-    registry_ids = {action.id for action in REGISTRY}
+    catalogue_ids = ({action.id for action in REGISTRY} - _LEFT_OUT_OF_V1) | _ADDED_BY_V1
     seed_ids = {entry["id"] for entry in json.loads(_MAQUETTE_SEED.read_text(encoding="utf-8"))}
-    missing = sorted(registry_ids - seed_ids)
-    extra = sorted(seed_ids - registry_ids)
+    missing = sorted(catalogue_ids - seed_ids)
+    extra = sorted(seed_ids - catalogue_ids)
     assert not missing and not extra, (
-        f"maquette seed out of step with the registry — missing from the seed: {missing}; "
+        f"maquette seed out of step with v1's catalogue — missing from the seed: {missing}; "
         f"extra in the seed: {extra}. Edit {_MAQUETTE_SEED.relative_to(ROOT)}"
     )
