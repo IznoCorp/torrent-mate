@@ -5,36 +5,51 @@
 // `run` builds the state. The driver resets the interface before every state,
 // so an entry pins only what its state means to show.
 import { EVERY_WRITE } from "./rights";
-import { applyState, type NamedState } from "../drive";
+import { applyState, onLeave, type NamedState } from "../drive";
 import { resetSettings } from "../settings-reset";
 import { SETTINGS_STATE } from "../../features/settings/state";
 import { askToLeave } from "../../app/leave-confirm";
-import { owed } from "../owed";
+import { forgetOwed, owed } from "../owed";
 
 // Long enough that a read held back is still in flight when the state is measured.
 const HELD_BACK = 60000;
-// Long enough that the ranking file's read has answered and its fields are drawn.
-const TYPE_AFTER = 250;
-// Long enough that the typed weight has been rendered and the save opened.
-const SAVE_AFTER = 50;
+// How often a posed act looks for what it acts on, and how many times at most (5 s).
+const LOOK_EVERY = 50;
+const LOOKS = 100;
+
+/**
+ * Runs an act once what it acts on is drawn, owed until then. A slow machine draws
+ * it late: an act posed after a fixed delay found nothing and was dropped for good.
+ */
+function owedWhenDrawn<T>(find: () => T | null, act: (found: T) => void, looks = LOOKS): void {
+  const timer = owed(() => {
+    const found = find();
+    if (found !== null) act(found);
+    else if (looks > 1) owedWhenDrawn(find, act, looks - 1);
+  }, LOOK_EVERY);
+  onLeave(() => forgetOwed(timer));
+}
 
 /**
  * Types a weight two above the first criterion's and taps « Enregistrer », as a
  * finger would once the file is read.
  */
 function saveTypedWeight(): void {
-  owed(() => {
-    const field = document.querySelector<HTMLInputElement>(
-      '[data-part="ranking/criterion"] [data-part="ranking/weight"]');
-    if (field === null) return;
+  const selector = '[data-part="ranking/criterion"] [data-part="ranking/weight"]';
+  // The previous state's screen outlives the ask by some frames: its field is not this one's.
+  const stale = document.querySelector(selector);
+  owedWhenDrawn(() => {
+    const field = document.querySelector<HTMLInputElement>(selector);
+    return field === stale ? null : field;
+  }, (field) => {
     // THE NATIVE SETTER, so the controlled field hears the input event as typing.
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
       ?.call(field, String(Number(field.value) + 2));
     field.dispatchEvent(new Event("input", { bubbles: true }));
-    owed(() => {
-      document.querySelector<HTMLElement>('[data-part="ranking/save"]')?.click();
-    }, SAVE_AFTER);
-  }, TYPE_AFTER);
+    owedWhenDrawn(
+      () => document.querySelector<HTMLButtonElement>('[data-part="ranking/save"]:enabled'),
+      (save) => save.click());
+  });
 }
 
 export function settingsStates(): NamedState[] {
