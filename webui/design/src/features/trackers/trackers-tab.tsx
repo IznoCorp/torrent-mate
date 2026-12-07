@@ -27,7 +27,7 @@ import {
   chip, emptyNote, factDetail, factList, factName, factRow, factRowBody, factValue, surfaceError, type ChipTone,
 } from "../../ui/variants";
 import { written } from "../../lib/byte-size";
-import { dayOf } from "./format";
+import { dayOf, volumeOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { legendOf, type Code } from "./torrent-card";
 import { rosterLine } from "./cross-seed-state";
@@ -36,9 +36,6 @@ import { alertOf, useDownloads, useObligations, useSettingsCatalogue, useTracker
 
 // The status of a write the engine refuses: the value will not be taken.
 const REFUSED = 422;
-
-// A billion bytes: the « Go » the interface writes volumes in.
-const GIGABYTE = 1_000_000_000;
 
 /** One chip a row wears, the word its legend entry says, and the part its readers find it by. */
 type RosterMark = { tone: ChipTone; label: string; word: string; part: string };
@@ -163,8 +160,8 @@ function TrackerRow({ tracker, alert }: { tracker: Tracker; alert: Alert }): Rea
         {isOn(tracker) && figures !== null ? (
           <span className={factDetail()} data-part="trackers/volumes">
             {t("screens.trackers.volumes", {
-              downloaded: written(figures.downloadedBytes / GIGABYTE, 1),
-              uploaded: written(figures.uploadedBytes / GIGABYTE, 1),
+              downloaded: volumeOf(figures.downloadedBytes),
+              uploaded: volumeOf(figures.uploadedBytes),
             })}
           </span>
         ) : null}

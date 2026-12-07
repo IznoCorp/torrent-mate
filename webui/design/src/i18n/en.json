@@ -279,7 +279,7 @@
         "stable": "stable",
         "down": "falling"
       },
-      "volumes": "Downloaded {{downloaded}} GB · Uploaded {{uploaded}} GB",
+      "volumes": "Downloaded {{downloaded}} · Uploaded {{uploaded}}",
       "empty": "No tracker configured.",
       "emptyBody": "Trackers are declared in the configuration; each one will appear here with its ratio.",
       "minRatio": "Minimum ratio",

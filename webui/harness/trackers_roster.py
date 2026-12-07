@@ -100,8 +100,8 @@ OBLIGATIONS = (json.loads((SOURCE / "mocks/seeds/obligations.json").read_text(en
 SCREENS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["screens"]
 WORDS = SCREENS["trackers"]
 TORRENT_WORDS = SCREENS.get("torrents", {})
-# A billion bytes, the « Go » the interface writes volumes in.
-GIGABYTE = 1_000_000_000
+# The « Go » of an account volume: 1024-based, as the trackers write it.
+GIGABYTE = 1024 ** 3
 # The months as the interface writes a date, « 18 octobre ».
 MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet",  # french-ok: the rendered date
           "août", "septembre", "octobre", "novembre", "décembre")  # french-ok: the rendered date
@@ -150,6 +150,14 @@ EMPTY = """() => document.querySelector('#view [data-part="empty-state"]')?.text
 def french(number, decimals):
     """The number as the interface writes it: a decimal comma, fixed decimals."""
     return f"{number:.{decimals}f}".replace(".", ",")
+
+
+def volume(count):
+    """An account volume: « Go » with no trailing zero, « To » with three decimals from 1024 Go on."""
+    gigabytes = round(count / GIGABYTE, 1)
+    if gigabytes >= 1024:
+        return f"{french(count / GIGABYTE / 1024, 3)} To"
+    return f"{french(gigabytes, 1).removesuffix(',0')} Go"
 
 # The value each provenance's mark carries on the card (`ORIGIN_MARK` of torrent-card.ts).
 ORIGIN_MARK = {"downloaded": "origin", "crossSeed": "cross", "published": "published"}
@@ -339,10 +347,10 @@ async def main():
             word = WORDS.get("trends", {}).get(tracker["trend"], "<no word>")
             journal.check(f"{tracker['name']}: its trend is said in words, « {word} »",
                           word in (entry.get("trend") or ""), repr(entry.get("trend")))
-            down = french(tracker["figures"]["downloadedBytes"] / GIGABYTE, 1)
-            up = french(tracker["figures"]["uploadedBytes"] / GIGABYTE, 1)
+            down = volume(tracker["figures"]["downloadedBytes"])
+            up = volume(tracker["figures"]["uploadedBytes"])
             volumes = entry.get("volumes") or ""
-            journal.check(f"{tracker['name']}: its volumes are its own, {down} Go down and {up} Go up",
+            journal.check(f"{tracker['name']}: its volumes are its own, {down} down and {up} up",
                           down in volumes and up in volumes and volumes.index(down) < volumes.index(up),
                           repr(volumes))
 
