@@ -28,9 +28,12 @@ def leave_wal_database(path: Path) -> None:
     """
     conn = sqlite3.connect(path, isolation_level=None)
     conn.execute("PRAGMA journal_mode=WAL")
+    busy, *_ = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
     conn.close()
-    left = [suffix for suffix in ("-wal", "-shm") if Path(f"{path}{suffix}").exists()]
-    assert left == [], "a writer left side files behind"
+    assert busy == 0, "another connection holds the database"
+    # macOS's own SQLite keeps both files after the last close; the checkpoint emptied the WAL.
+    for suffix in ("-wal", "-shm"):
+        Path(f"{path}{suffix}").unlink(missing_ok=True)
 
 
 def refuse_idle_wal_read_only(monkeypatch: pytest.MonkeyPatch) -> None:
