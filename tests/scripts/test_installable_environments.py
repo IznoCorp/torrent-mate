@@ -93,16 +93,12 @@ def test_production_and_preprod_are_the_application_a_phone_already_has(environm
 
 
 @pytest.mark.parametrize(
-    ("environment", "description"),
-    [
-        ("prod", "Interface de supervision du pipeline média self-hosted TorrentMate."),
-        ("staging", "Interface de supervision TorrentMate — build de staging (liseré cyan)."),
-        ("dev", "Prototype de référence de l'interface TorrentMate."),
-    ],
+    ("environment", "key"),
+    [("prod", "appDescription"), ("staging", "preprodDescription"), ("dev", "description")],
 )
-def test_each_environment_describes_itself(environment: str, description: str) -> None:
-    """Production and the preprod keep v0's sentences, the design host its own."""
-    assert _manifest(environment)["description"] == description
+def test_each_environment_describes_itself(environment: str, key: str) -> None:
+    """Each environment's description is its own sentence of the interface's resource."""
+    assert _manifest(environment)["description"] == _words("fr")()["manifest"][key]
 
 
 def test_the_design_host_keeps_its_own_name_and_identity() -> None:
@@ -223,7 +219,7 @@ def test_the_design_hosts_offline_page_still_says_it_is_the_mockup() -> None:
     page = installable.offline_page(_words("fr"), "fr").decode()
 
     assert "<title>TorrentMate Design — hors ligne</title>" in page
-    assert "La maquette est servie par le serveur de design." in page
+    assert _words("fr")()["offline"]["body"] in page
 
 
 def test_an_unknown_environment_is_refused() -> None:
