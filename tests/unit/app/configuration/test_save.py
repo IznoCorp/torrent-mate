@@ -25,13 +25,11 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.configuration import save as save_module
 from personalscraper.app.configuration.events import ConfigurationChanged
 from personalscraper.app.configuration.save import ConfigurationSave, SaveOutcome
-from personalscraper.app.configuration.switches import LiveSwitches
 from personalscraper.app.errors import AppForbidden, AppNotFound, AppUnavailable, AppValidationError, RefusalCode
 from personalscraper.app.trackers.cross_seed import CrossSeedService
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER
 from personalscraper.conf.json5_edit import Json5EditRefused
-from personalscraper.conf.loader import validate_candidate
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import Event, EventBus
@@ -113,7 +111,6 @@ class Rig:
             event_bus=self.bus,
             restart_owed=lambda: self.restart_owed,
             cross_seeds=cross_seed,
-            switches=LiveSwitches(config_dir, validate_candidate(config_dir, {})[0]).read,
             build_client=self._build_client,
         )
 
@@ -861,6 +858,43 @@ def test_a_tracker_written_as_a_whole_without_the_switch_is_turned_off(seeding: 
     )
 
     assert sorted(seeding.client.deletes) == [(_ON_C411, False), (_OTHER_ON_C411, False)]
+
+
+def test_a_flagged_save_that_drops_a_tracker_stops_its_cross_seeds_alone(seeding: Rig, writer: Actor) -> None:
+    """The save itself takes v3x out of the files: its entry leaves, C411's stay."""
+    tracker = seeding.values("tracker")["tracker"]
+    del tracker["providers"]["v3x"]
+
+    seeding.save.update(
+        writer,
+        "tracker",
+        {"tracker.providers": tracker["providers"], "tracker.priority": ["c411", "draupnirr", "digitalcore"]},
+        seeding.digest("tracker"),
+        stop_running_cross_seeds=True,
+    )
+
+    assert "v3x" not in seeding.values("tracker")["tracker"]["providers"]
+    assert seeding.client.deletes == [(_ON_V3X, False)]
+    assert _pair(seeding, _ORIGIN, "v3x").stop_cause == "switch"
+    assert _pair(seeding, _ORIGIN, "c411").state == "active"
+
+
+def test_a_directory_that_does_not_load_has_no_switch_to_turn_off(seeding: Rig, writer: Actor) -> None:
+    """The files cannot say what was on: the save that mends them stops nothing."""
+    path = seeding.config_dir / "tracker.json5"
+    path.write_bytes(path.read_bytes().replace(b"max_total_results: 50", b'max_total_results: "many"'))
+
+    seeding.save.update(
+        writer,
+        "tracker",
+        {"tracker.max_total_results": 50, "tracker.providers.c411.cross_seed": False},
+        seeding.digest("tracker"),
+        stop_running_cross_seeds=True,
+    )
+
+    assert seeding.values("tracker")["tracker"]["providers"]["c411"]["cross_seed"] is False
+    assert (seeding.client.listings, seeding.client.deletes) == (0, [])
+    assert _pair(seeding, _ORIGIN, "c411").state == "active"
 
 
 @pytest.mark.parametrize("down", ["unreachable", "not configured"])

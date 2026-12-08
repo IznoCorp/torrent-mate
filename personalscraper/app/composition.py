@@ -670,7 +670,6 @@ def _build_configuration_services(
     from personalscraper.app.configuration.restart import ConfigurationRestart  # noqa: PLC0415 — idem
     from personalscraper.app.configuration.save import ConfigurationSave  # noqa: PLC0415 — idem
     from personalscraper.app.configuration.secrets import ConfigurationSecrets  # noqa: PLC0415 — idem
-    from personalscraper.app.configuration.switches import LiveSwitches  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.health import TrackerHealth  # noqa: PLC0415 — idem
     from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — patched at source by tests
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — idem
@@ -694,7 +693,6 @@ def _build_configuration_services(
             event_bus=event_bus,
             restart_owed=restart.owed,
             cross_seeds=cross_seeds,
-            switches=LiveSwitches(config_dir, config).read,
         ),
         secrets=ConfigurationSecrets(example_path=_ENV_EXAMPLE, env_path=env_path, restart_owed=restart.owed),
         restart=restart,

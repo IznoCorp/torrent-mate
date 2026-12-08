@@ -287,16 +287,19 @@ def _trackers_named(edits: Mapping[str, Any], held: Mapping[str, Any]) -> set[st
     return named
 
 
-def _switched_off(before: Config, after: Config) -> list[str]:
+def _switched_off(before: Config | None, after: Config) -> list[str]:
     """Name the trackers whose ``cross_seed`` goes from on to off.
 
     Args:
-        before: The configuration with its cross-seed switches as they are now.
+        before: The configuration as the files load now, never the one the process started with;
+            ``None`` for a directory that does not load, which has no switch on.
         after: The configuration that would load.
 
     Returns:
         Their names, a tracker the save drops included.
     """
+    if before is None:
+        return []
     still_on = {name for name, entry in after.tracker.providers.items() if entry.cross_seed}
     return sorted(name for name, entry in before.tracker.providers.items() if entry.cross_seed and name not in still_on)
 
@@ -370,7 +373,6 @@ class ConfigurationSave:
         event_bus: EventBus,
         restart_owed: Callable[[], bool],
         cross_seeds: CrossSeedService,
-        switches: Callable[[], Config],
         build_client: Callable[..., object] = build_tracker_client,
     ) -> None:
         """Write one environment's files.
@@ -382,7 +384,6 @@ class ConfigurationSave:
             event_bus: Where ``ConfigurationChanged`` is published.
             restart_owed: Answers whether a running process holds something else than the disk.
             cross_seeds: Stops the running cross-seeds of a switch turned off.
-            switches: The configuration with its cross-seed switches as they are now.
             build_client: Builds a tracker's client for its probe.
         """
         self._config_dir = config_dir
@@ -391,7 +392,6 @@ class ConfigurationSave:
         self._bus = event_bus
         self._restart_owed = restart_owed
         self._cross_seeds = cross_seeds
-        self._switches = switches
         self._build_client = build_client
 
     @requires("updateConfigurationFile")
@@ -448,8 +448,9 @@ class ConfigurationSave:
             if changed:
                 self._refuse_password(candidate_values)
             candidate = self._validate(target, candidate_values)
-            answering = self._refuse_failing_trackers(candidate, named)
-            switched_off = _switched_off(self._switches(), candidate) if stop_running_cross_seeds and changed else []
+            before = self._loaded()
+            answering = self._refuse_failing_trackers(before, candidate, named)
+            switched_off = _switched_off(before, candidate) if stop_running_cross_seeds and changed else []
             # Before the write: with the client away the switch is not turned off either.
             if switched_off:
                 self._cross_seeds.read_client(actor)
@@ -591,12 +592,25 @@ class ConfigurationSave:
             raise _invalid([("", "conflict")]) from None
         return config
 
-    def _refuse_failing_trackers(self, candidate: Config, named: set[str]) -> list[str]:
+    def _loaded(self) -> Config | None:
+        """Load the configuration as the directory holds it now.
+
+        Returns:
+            It; ``None`` for a directory that does not load.
+        """
+        try:
+            config, _ = validate_candidate(self._config_dir, {})
+        except (ConfigValidationError, ConfigConflictError):
+            return None
+        return config
+
+    def _refuse_failing_trackers(self, before: Config | None, candidate: Config, named: set[str]) -> list[str]:
         """Probe each tracker this save switches on, and refuse the save for one that fails.
 
         Nothing is lifted here: a later tracker may refuse the save, or the write may fail.
 
         Args:
+            before: The configuration as it loads now, ``None`` for a directory that does not load.
             candidate: The configuration that would load.
             named: The trackers whose ``enabled`` the save writes.
 
@@ -606,12 +620,9 @@ class ConfigurationSave:
         Raises:
             AppValidationError: ``tracker.still_failing`` with the tracker and why.
         """
-        try:
-            now, _ = validate_candidate(self._config_dir, {})
-            already = {name for name, entry in now.tracker.providers.items() if entry.enabled}
-        except (ConfigValidationError, ConfigConflictError):
-            # A directory that does not load has no tracker on: every one switched on is probed.
-            already = set()
+        # A directory that does not load has no tracker on: every one switched on is probed.
+        providers = {} if before is None else before.tracker.providers
+        already = {name for name, entry in providers.items() if entry.enabled}
         switched_on = sorted(
             name
             for name, entry in candidate.tracker.providers.items()
