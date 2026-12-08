@@ -24,9 +24,9 @@ than a blank page.
 
 | | |
 | --- | ---: |
-| operations the interface requires | 118 |
+| operations the interface requires | 119 |
 | operations the backend has | 65 |
-| required and missing | 64 |
+| required and missing | 65 |
 | declared by both, different response shape | 54 |
 | declared by both, path parameter spelled differently | 17 |
 | declared by both, answered with a different status | 10 |
@@ -48,6 +48,7 @@ than a blank page.
 | `DELETE /api/v1/staging/media/{mediaId}` | `deleteStagedMedia` | Delete a staged folder from the disk |
 | `DELETE /api/v1/staging/media/{mediaId}/reclassify` | `restoreReclassifiedMedia` | Put a reclassified folder back in the staging area |
 | `DELETE /api/v1/torrents/{infoHash}/cross-seed/exclusions` | `undoCrossSeedExclusion` | Lift an exclusion, of one pair or of a whole title |
+| `DELETE /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload/draft` | `discardCrossSeedDraft` | Delete one draft from the tracker |
 | `GET /api/v1/accounts` | `readAccounts` | Every account and every role |
 | `GET /api/v1/acquisition/journeys/{journeyId}` | `readJourney` | One medium's ladder, rung by rung |
 | `GET /api/v1/acquisition/releases` | `readReleases` | The release candidates for one wanted item |
@@ -93,7 +94,7 @@ than a blank page.
 | `POST /api/v1/staging/media/{mediaId}/reclassify` | `reclassifyStagedMedia` | File a folder that is not a medium where the sort files its kind |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/search` | `searchCrossSeed` | Search a cross-seed for one torrent, on one tracker or on every eligible one |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/cut` | `cutCrossSeed` | Cut one torrent's cross-seed on one tracker |
-| `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload` | `uploadCrossSeed` | Create a torrent from one origin's files and publish it on one tracker |
+| `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload` | `uploadCrossSeed` | Create a torrent from one origin's files and publish it on one tracker, or keep it there as a draft |
 | `POST /api/v1/trackers/{tracker}/broken-obligations/{infoHash}/seen` | `markBrokenObligationSeen` | Mark one broken obligation of a tracker seen |
 | `PUT /api/v1/accounts/{accountId}/access` | `setAccountAccess` | Allow or cut an account's sign-in |
 | `PUT /api/v1/acquisition/followed/{followedId}/pause` | `setAcquisitionPause` | Set the caller's pause on one acquisition |
@@ -102,7 +103,7 @@ than a blank page.
 | `PUT /api/v1/auth/password` | `changeOwnPassword` | Change the signed-in account's password |
 | `PUT /api/v1/notifications/preferences/{type}` | `updateNotificationPreference` | Switch one notification type on or off for the signed-in account |
 | `PUT /api/v1/torrents/{infoHash}/cross-seed/exclusions` | `writeCrossSeedExclusion` | Exclude one pair, or a whole title, from the engine's future cross-seed passes |
-| `PUT /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload/outcome` | `settleCrossSeedUpload` | Say whether an unanswered publication is on the tracker |
+| `PUT /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload/outcome` | `settleCrossSeedUpload` | Say whether an unanswered publication, or a draft, is on the tracker |
 
 ## 2. Operations both declare, whose response carries different property names
 
@@ -112,7 +113,7 @@ reports a difference for every optional field and drowns the real findings.
 | operation | the interface adds | the backend has and the interface does not use |
 | --- | --- | --- |
 | `DELETE /api/v1/acquisition/followed/{followedId}` (`deleteFollow`) | `ok` | — |
-| `GET /api/v1/acquisition/downloads` (`readDownloads`) | `addedAt`, `at`, `candidate`, `clientAvailable`, `crossSeed`, `crossSeedQuota`, `deadline`, `deferral`, `delaySeconds`, `downloadRate`, `downloadedBytes`, `entryHash`, `errorReason`, `etaSeconds`, `excluded`, `folder`, `ids`, `infoHash`, `minimumRatio`, `pairs`, `perDay`, `poster`, `provenance`, `publication`, `ratio`, `reason`, `searching`, `sentAt`, `sizeBytes`, `status`, `stopCause`, `stoppedAt`, `swarmLeechers`, `swarmSeeds`, `titleExcluded`, `tracker`, `trackerReason`, `uploadIssue`, `uploadRate`, `uploadedBytes`, `uploading`, `used`, `via`, `waitReason` | `client_available`, `error_reason`, `eta_seconds`, `imdb_id`, `info_hash`, `media_ref`, `size_bytes`, `tmdb_id`, `tvdb_id` |
+| `GET /api/v1/acquisition/downloads` (`readDownloads`) | `addedAt`, `at`, `candidate`, `clientAvailable`, `crossSeed`, `crossSeedQuota`, `deadline`, `deferral`, `delaySeconds`, `downloadRate`, `downloadedBytes`, `draftAt`, `draftUrl`, `entryHash`, `errorReason`, `etaSeconds`, `excluded`, `folder`, `ids`, `infoHash`, `minimumRatio`, `pairs`, `perDay`, `poster`, `provenance`, `publication`, `ratio`, `reason`, `searching`, `sentAt`, `sizeBytes`, `status`, `stopCause`, `stoppedAt`, `swarmLeechers`, `swarmSeeds`, `titleExcluded`, `tracker`, `trackerReason`, `uploadIssue`, `uploadRate`, `uploadedBytes`, `uploading`, `used`, `via`, `waitReason` | `client_available`, `error_reason`, `eta_seconds`, `imdb_id`, `info_hash`, `media_ref`, `size_bytes`, `tmdb_id`, `tvdb_id` |
 | `GET /api/v1/acquisition/followed` (`readFollows`) | `addedAt`, `aired`, `fresh`, `ids`, `name`, `nextAirDate`, `ownPaused`, `ownQuality`, `paused`, `poster`, `quality`, `requesters`, `searches`, `showStatus` | `acquiring_count`, `active`, `added_at`, `aired_count`, `announced_count`, `cadence`, `cadence_tier`, `imdb_id`, `items`, `last_search_at`, `last_search_found`, `last_search_outcome`, `media_ref`, `movie_facts`, `next_search_at`, `original_title`, `overview`, `owned_count`, `pending_count`, `poster_url`, `priming_running`, `quality_profile`, `season_count`, `series_status`, `tmdb_id`, `to_grab_count`, `tvdb_id`, `tvdb_unresolved`, `unverified_count`, `wanted_grabbed`, `wanted_pending`, `wanted_status` |
 | `GET /api/v1/acquisition/followed/{followedId}/completeness` (`readFollowCompleteness`) | `airDate`, `catalogRefreshedAt`, `followedId`, `lastSearchOutcome`, `providerCatalogEmpty` | `air_date`, `catalog_refreshed_at`, `followed_id`, `last_search_outcome`, `provider_catalog_empty` |
 | `GET /api/v1/acquisition/obligations` (`readObligations`) | `accumulatedSeedTimeSeconds`, `addedAt`, `breachedAt`, `crossSeedOf`, `dispatchedPath`, `hitAndRunCount`, `infoHash`, `media`, `minimumRatio`, `minimumSeedTimeSeconds`, `observedRatio`, `releasedAt`, `releasedBy`, `requiredRatio`, `satisfiedAt`, `satisfiedBy`, `sourceTracker` | `accumulated_seed_time_s`, `added_at`, `breached_at`, `dispatched_path`, `hnr_count`, `info_hash`, `min_ratio`, `min_seed_time_s`, `observed_ratio`, `released_at`, `satisfied_at`, `source_tracker` |

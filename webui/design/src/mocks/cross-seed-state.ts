@@ -23,8 +23,8 @@ export type CrossSeedHeld = {
   quota: Schemas["CrossSeedQuota"];
   /** Every search asked, in order: what a rule reads the request by. */
   searches: { infoHash: string; tracker: string | null }[];
-  /** Every upload asked, in order: what a rule reads the request by. */
-  uploads: { infoHash: string; tracker: string }[];
+  /** Every upload asked, in order, with its act: what a rule reads the request by. */
+  uploads: { infoHash: string; tracker: string; act: "publication" | "draft" }[];
   /**
    * How an upload asked on a pair ends, keyed `<origin hash>:<tracker>` — a
    * dial's choice; a pair the dial never named is published (L23 § 2.3).

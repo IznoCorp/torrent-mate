@@ -274,3 +274,105 @@ def test_a_later_search_leaves_the_publication_and_clears_the_trackers_words(sto
     assert pair is not None
     assert pair.tracker_reason is None
     assert store.publications.get("aa", "c411") == held
+
+
+def test_the_claim_reaches_the_disk_before_the_request_leaves(store: ConcreteAcquireStore) -> None:
+    """A power cut must not turn a sent publication back into ``prepared``, « nothing was sent »."""
+    assert _prepare(store)
+    conn = store.publications._conn  # type: ignore[attr-defined]
+    seen: list[tuple[int, int]] = []
+
+    def at_commit(statement: str) -> None:
+        if statement.strip().upper() == "COMMIT":
+            seen.append(
+                (conn.execute("PRAGMA synchronous").fetchone()[0], conn.execute("PRAGMA fullfsync").fetchone()[0])
+            )
+
+    before = (conn.execute("PRAGMA synchronous").fetchone()[0], conn.execute("PRAGMA fullfsync").fetchone()[0])
+    conn.set_trace_callback(at_commit)
+    try:
+        assert store.publications.claim_sending("aa", "c411", at=20.0)
+    finally:
+        conn.set_trace_callback(None)
+
+    assert seen == [(2, 1)]  # FULL, and a real flush on macOS
+    assert (conn.execute("PRAGMA synchronous").fetchone()[0], conn.execute("PRAGMA fullfsync").fetchone()[0]) == before
+
+
+def test_the_sending_is_never_claimed_inside_a_transaction(store: ConcreteAcquireStore) -> None:
+    """Nothing would be committed before the request leaves."""
+    assert _prepare(store)
+
+    with pytest.raises(RuntimeError), store.transaction():
+        store.publications.claim_sending("aa", "c411", at=20.0)
+
+    publication = store.publications.get("aa", "c411")
+    assert publication is not None and publication.state == "prepared"
+
+
+def test_a_refused_publication_prepared_again_forgets_its_sending(store: ConcreteAcquireStore) -> None:
+    """``sent_at`` says a sending, ``followed_at`` a question: neither outlives the refusal."""
+    assert _prepare(store)
+    assert store.publications.claim_sending("aa", "c411", at=20.0)
+    assert store.publications.unanswered("aa", "c411")
+    assert store.publications.followed("aa", "c411", at=25.0)
+    assert store.publications.answered_refused("aa", "c411", at=30.0)
+
+    assert _prepare(store, at=40.0)
+
+    publication = store.publications.get("aa", "c411")
+    assert publication is not None
+    assert (publication.sent_at, publication.answered_at, publication.followed_at) == (None, None, None)
+
+
+def test_a_prepared_publication_may_be_prepared_again(store: ConcreteAcquireStore) -> None:
+    """Only the four states that may be online refuse it."""
+    assert _prepare(store)
+
+    assert _prepare(store, at=40.0)
+
+
+def test_what_ended_with_its_entry_still_claimed_is_unfinished(store: ConcreteAcquireStore) -> None:
+    """The pair's claim of the publication's hash says an entry is still to be dealt with."""
+    _to_state(store, "sent", source="aa")
+    _to_state(store, "refused", source="bb")
+    _to_state(store, "sent", source="cc")
+    _to_state(store, "prepared", source="dd")
+    assert store.cross_seed_pairs.begin_attempt("aa", "c411", "built-aa", 1.0)
+    assert store.cross_seed_pairs.begin_attempt("bb", "c411", "built-bb", 1.0)
+    assert store.cross_seed_pairs.begin_attempt("cc", "c411", "another-candidate", 1.0)
+
+    assert [one.source_hash for one in store.publications.unfinished()] == ["aa", "bb"]
+
+
+@pytest.mark.parametrize(
+    ("state", "pair", "kept"),
+    [
+        ("prepared", None, True),
+        ("sending", None, True),
+        ("unanswered", "error", True),
+        ("refused", None, False),
+        ("sent", None, True),
+        ("sent", "noMatch", True),
+        ("sent", "error", True),
+        ("sent", "active", False),
+        ("sent", "stopped", False),
+        ("listed", "error", True),
+        ("listed", "active", False),
+    ],
+)
+def test_the_files_of_a_publication_that_is_out_or_may_be_are_kept(
+    store: ConcreteAcquireStore, state: CrossSeedPublicationState, pair: str | None, kept: bool
+) -> None:
+    """By the origin's hash or the entry's: every open one, and a sent one whose pair is not running."""
+    _to_state(store, state)
+    pairs = store.cross_seed_pairs
+    if pair == "stopped":
+        pairs.write_outcome("aa", "c411", state="active", at=1.0, entry_hash="built-aa")
+        assert pairs.stop("aa", "c411", "removed", 2.0)
+    elif pair is not None:
+        pairs.write_outcome("aa", "c411", state=pair, at=1.0)  # type: ignore[arg-type]
+
+    assert store.publications.keeps_files("AA") is kept
+    if state != "prepared":
+        assert store.publications.keeps_files("built-aa") is kept

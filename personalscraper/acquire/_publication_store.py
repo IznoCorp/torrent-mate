@@ -148,6 +148,43 @@ class _PublicationSubStore:
         """
         return self._select("WHERE state IN ('prepared', 'sending', 'unanswered')", ())
 
+    def unfinished(self) -> list[CrossSeedPublication]:
+        """Return the publications that ended but whose entry in the client is still to be dealt with.
+
+        The pair still claims the publication's own hash: the process died before the pair was written.
+
+        Returns:
+            Those ``sent``, ``listed`` or ``refused`` with such a claim.
+        """
+        return self._select(
+            "WHERE state IN ('sent', 'listed', 'refused') AND EXISTS (SELECT 1 FROM cross_seed_pair p "
+            "WHERE p.source_hash = cross_seed_publication.source_hash AND p.tracker = cross_seed_publication.tracker "
+            "AND p.attempt_hash IN (cross_seed_publication.info_hash, cross_seed_publication.site_hash))",
+            (),
+        )
+
+    def keeps_files(self, info_hash: str) -> bool:
+        """Say whether a torrent is the origin or the entry of a publication that is out, or may be.
+
+        Those ``prepared``, ``sending`` or ``unanswered``, and those ``sent`` or ``listed`` whose pair is
+        neither running nor stopped: in error, or not written yet.
+
+        Args:
+            info_hash: The torrent's info-hash.
+
+        Returns:
+            ``True`` when its files must be kept.
+        """
+        wanted = info_hash.lower()
+        row = self._conn.execute(
+            "SELECT 1 FROM cross_seed_publication p WHERE (p.source_hash = ? OR p.info_hash = ? OR p.site_hash = ?) "
+            "AND (p.state IN ('prepared', 'sending', 'unanswered') OR (p.state IN ('sent', 'listed') "
+            "AND NOT EXISTS (SELECT 1 FROM cross_seed_pair c WHERE c.source_hash = p.source_hash "
+            "AND c.tracker = p.tracker AND c.state IN ('active', 'stopped')))) LIMIT 1",
+            (wanted, wanted, wanted),
+        ).fetchone()
+        return row is not None
+
     def waiting(self, followed_before: float) -> list[CrossSeedPublication]:
         """Return the publications the tracker has yet to list, due for a question.
 
@@ -226,11 +263,26 @@ class _PublicationSubStore:
             at: When it is sent.
 
         Returns:
-            ``True`` for the one caller that moved it from ``prepared`` to ``sending``. Inside a
-            :meth:`~personalscraper.acquire.store.ConcreteAcquireStore.transaction` block nothing is
-            committed yet, so a caller must not claim there.
+            ``True`` for the one caller that moved it from ``prepared`` to ``sending``.
+
+        Raises:
+            RuntimeError: Inside a :meth:`~personalscraper.acquire.store.ConcreteAcquireStore.transaction`
+                block, where nothing would be committed before the request leaves.
         """
-        return self._move(source_hash, tracker, ("prepared",), "state = 'sending', sent_at = ?", (at,))
+        if self._conn.in_transaction:
+            raise RuntimeError("the sending cannot be claimed inside a transaction")
+        # ``acquire.db`` is ``synchronous=NORMAL``, where a power cut may lose a commit: the row would
+        # then read ``prepared``, « nothing was sent ». This one commit reaches the disk before it returns
+        # (``fullfsync``: on macOS ``fsync`` alone leaves it in the drive's cache).
+        synchronous = self._conn.execute("PRAGMA synchronous").fetchone()[0]
+        fullfsync = self._conn.execute("PRAGMA fullfsync").fetchone()[0]
+        self._conn.execute("PRAGMA synchronous = FULL")
+        self._conn.execute("PRAGMA fullfsync = ON")
+        try:
+            return self._move(source_hash, tracker, ("prepared",), "state = 'sending', sent_at = ?", (at,))
+        finally:
+            self._conn.execute(f"PRAGMA synchronous = {int(synchronous)}")
+            self._conn.execute(f"PRAGMA fullfsync = {int(fullfsync)}")
 
     def answered_sent(
         self,
@@ -248,7 +300,7 @@ class _PublicationSubStore:
             tracker: The tracker.
             at: When that was known.
             site_id: The tracker's identifier of the torrent.
-            site_hash: The tracker's own info-hash, when it differs from the one built.
+            site_hash: The info-hash the tracker's answer gave, when it gave one.
 
         Returns:
             ``True`` when the publication was ``sending`` or ``unanswered``.
@@ -261,6 +313,19 @@ class _PublicationSubStore:
             "state = 'sent', answered_at = ?, site_id = ?, site_hash = ?",
             (at, site_id, theirs),
         )
+
+    def site_hashed(self, source_hash: str, tracker: str, site_hash: str) -> bool:
+        """Record the tracker's own hash, learnt from its torrent when its answer did not give it.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The tracker.
+            site_hash: The info-hash of the tracker's torrent.
+
+        Returns:
+            ``True`` when the publication was ``sent`` or ``listed``.
+        """
+        return self._move(source_hash, tracker, ("sent", "listed"), "site_hash = ?", (site_hash.lower(),))
 
     def answered_refused(self, source_hash: str, tracker: str, at: float) -> bool:
         """Record that the publication is known not to be online.

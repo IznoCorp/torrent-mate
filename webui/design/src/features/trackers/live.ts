@@ -4,8 +4,8 @@
 // are claimed here, each refreshing the reads it moves and nothing else — the
 // bar's badge moves with them, without the page open, because the frame
 // observes the same reads for it. THE CROSS-SEED'S EVENTS TOO (L17): an
-// injection, a refusal and a search's outcome move a torrent's pairs and its
-// tracker's counts, and the media sheet's block that reads the same pairs (L18).
+// injection, a refusal, a search's outcome and a draft's move a torrent's pairs
+// and its tracker's counts, and the media sheet's block that reads the same pairs (L18).
 import type { LiveRule } from "../../lib/live-rule";
 
 const TRACKERS_KEY = ["/api/v1/trackers"];
@@ -97,10 +97,10 @@ export const trackersLiveRules: readonly LiveRule[] = [
       + "the obligation the engine persists before it emits",
   },
   {
-    types: ["CrossSeedRejected", "CrossSeedSearched"],
+    types: ["CrossSeedRejected", "CrossSeedSearched", "CrossSeedDraftChanged"],
     keys: [TRACKERS_KEY, DOWNLOADS_KEY, MEDIA_CROSS_SEED_KEY],
     because:
-      "a refusal, or a search's outcome, is a pair's state moving on its "
+      "a refusal, a search's outcome, or a draft saved, missing or deleted, is a pair moving on its "
       + "origin's row and on its medium's sheet — and a failure is its "
       + "tracker's count and the badge's term; a queued search is seen to end "
       + "in the same visit",

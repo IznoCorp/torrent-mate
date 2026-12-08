@@ -49,3 +49,10 @@ describe("the events of a download client and its trackers", () => {
     expect(refreshedBy(type)).toEqual([TRACKERS]);
   });
 });
+
+describe("the events of a cross-seed", () => {
+  it("CrossSeedDraftChanged moves what a rejection does: the trackers, the entries and the media's block", () => {
+    expect(refreshedBy("CrossSeedDraftChanged")).toEqual(refreshedBy("CrossSeedRejected"));
+    expect(refreshedBy("CrossSeedDraftChanged")).toEqual([DOWNLOADS, MEDIA_CROSS_SEED, TRACKERS].sort());
+  });
+});

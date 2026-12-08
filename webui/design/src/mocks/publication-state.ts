@@ -1,6 +1,6 @@
 // What the layer holds of a publication (K7): the sheet it would send, the torrent
-// it adds to the client, and where a sent one stands — waiting, listed or left
-// without an answer.
+// it adds to the client, and where a sent one stands — waiting, listed, left
+// without an answer, or a draft the tracker keeps or no longer lists.
 //
 // APART FROM THE PAIRS' SUBJECT because it writes the client's entries too, which
 // the pairs' module may not import: the trackers' subject already imports it.
@@ -26,6 +26,23 @@ const UNFILLED: Partial<Record<Schemas["UploadIssue"], Partial<Schemas["Publicat
   quality_unknown: { quality: null },
   tracker_unsupported: { category: null, language: null, quality: null, description: null },
 };
+
+/** What one fills in on the site, so that its absence stops no draft (O-4 = A). */
+const FILLED_ON_THE_SITE: ReadonlySet<Schemas["UploadIssue"]> = new Set([
+  "category_unknown", "language_unknown", "quality_unknown",
+]);
+
+const DRAFT_TRACKERS: ReadonlySet<string> = new Set(CROSS_SEED.draftTrackers);
+
+/**
+ * Whether a status is a draft's: kept by the tracker, or no longer in its list.
+ *
+ * @param status A publication's status, or none.
+ * @returns True for the two.
+ */
+export function isDraftStatus(status: Status | undefined): boolean {
+  return status === "draft" || status === "draft_missing";
+}
 
 /**
  * A short stable hash of a text — the layer's stand-in for the sheet's digest.
@@ -68,7 +85,13 @@ export function sheetOf(origin: { infoHash: string; name: string }, tracker: str
     issues,
     ...Object.assign({}, ...issues.map((issue) => UNFILLED[issue] ?? {})),
   };
-  return { ...drawn, digest: digestOf(JSON.stringify(drawn)) };
+  return {
+    ...drawn,
+    digest: digestOf(JSON.stringify(drawn)),
+    // THE DRAFT IS SAID BESIDE THE SHEET, never part of what would be sent.
+    drafts: DRAFT_TRACKERS.has(tracker) && !issues.includes("tracker_unsupported"),
+    draftIssues: issues.filter((issue) => !FILLED_ON_THE_SITE.has(issue)),
+  };
 }
 
 /**
@@ -79,26 +102,30 @@ export function sheetOf(origin: { infoHash: string; name: string }, tracker: str
  * @param tracker The tracker it is published on.
  * @returns A hash of the same length.
  */
-function publishedHash(infoHash: string, tracker: string): string {
+export function publishedHash(infoHash: string, tracker: string): string {
   return digestOf(tracker) + infoHash.slice(8);
 }
 
 /**
  * Adds the published torrent's own entry to the client, on its tracker, reading
- * « publié par vous » (round 11 OPEN 5 = B). Added once.
+ * « publié par vous » (round 11 OPEN 5 = B) or « Brouillon » (K7-G18). Added
+ * once; a draft published keeps its entry, which takes the new mark.
  *
  * @param infoHash The origin's hash.
  * @param tracker The tracker it is published on.
+ * @param provenance The mark it wears.
  * @returns The entry's hash, or null when the client no longer holds the origin.
  */
-function addPublishedEntry(infoHash: string, tracker: string): string | null {
+function addPublishedEntry(infoHash: string, tracker: string, provenance: "published" | "draft"): string | null {
   const held = trackersState();
   const origin = held.downloads.find((entry) => entry.infoHash === infoHash);
   if (origin === undefined) return null;
   const entryHash = publishedHash(infoHash, tracker);
-  if (!held.downloads.some((entry) => entry.infoHash === entryHash)) {
+  const added = held.downloads.find((entry) => entry.infoHash === entryHash);
+  if (added !== undefined) added.provenance = provenance;
+  else {
     held.downloads.push({
-      ...structuredClone(origin), infoHash: entryHash, tracker, provenance: "published", ratio: 0,
+      ...structuredClone(origin), infoHash: entryHash, tracker, provenance, ratio: 0,
       // A PUBLISHED COPY IS DEFERRED BY NOTHING: the deferral is its origin's, never inherited.
       deadline: null, deferral: null, addedAt: nowSeconds(), uploadedBytes: 0, downloadedBytes: 0,
       downloadRate: null, uploadRate: null,
@@ -116,17 +143,47 @@ function addPublishedEntry(infoHash: string, tracker: string): string | null {
  * @param status Which of the three.
  * @returns The published torrent's own entry, or null.
  */
-export function publishPair(infoHash: string, pair: Schemas["CrossSeedPair"], status: Status): string | null {
-  const entryHash = addPublishedEntry(infoHash, pair.tracker);
+export function publishPair(
+  infoHash: string, pair: Schemas["CrossSeedPair"], status: Exclude<Status, "draft" | "draft_missing">,
+): string | null {
+  const entryHash = addPublishedEntry(infoHash, pair.tracker, "published");
   const at = nowSeconds();
   const unanswered = status === "unanswered";
   Object.assign(pair, {
     state: unanswered ? "error" : "active", reason: unanswered ? "publish_failed" : null, trackerReason: null,
-    uploadIssue: null, publication: { status, sentAt: pair.publication?.sentAt ?? at }, via: "upload",
+    uploadIssue: null,
+    publication: {
+      status, sentAt: pair.publication?.sentAt ?? at,
+      draftAt: pair.publication?.draftAt ?? null, draftUrl: pair.publication?.draftUrl ?? null,
+    },
+    via: "upload",
     candidate: null, waitReason: null, stoppedAt: null, stopCause: null, entryHash, excluded: false, at,
     uploading: false,
   });
   return entryHash;
+}
+
+/**
+ * Moves a pair to a draft: « sans correspondance » with the draft's line, no
+ * obligation and no failure, its torrent sharing in the client (K7 DESIGN § 2.13).
+ *
+ * @param infoHash The origin's hash.
+ * @param pair The pair.
+ * @param status Kept by the tracker, or no longer in its list.
+ */
+export function draftPair(infoHash: string, pair: Schemas["CrossSeedPair"], status: "draft" | "draft_missing"): void {
+  addPublishedEntry(infoHash, pair.tracker, "draft");
+  const at = nowSeconds();
+  const draftAt = pair.publication?.draftAt ?? at;
+  Object.assign(pair, {
+    state: "noMatch", reason: null, trackerReason: null, uploadIssue: null,
+    publication: {
+      status, sentAt: status === "draft" ? null : at, draftAt,
+      draftUrl: CROSS_SEED.draftUrl.replace("{tracker}", pair.tracker),
+    },
+    via: null, candidate: null, waitReason: null, stoppedAt: null, stopCause: null, entryHash: null, at: draftAt,
+    uploading: false,
+  });
 }
 
 /** The dial a named state turns to reach a publication no verb produces at once. */
@@ -136,9 +193,11 @@ export type PublicationDials = {
 
 /** That dial. */
 export const publicationDials: PublicationDials = {
-  // A DERIVATION, SHOWN AS ONE: a publication waiting, listed or unanswered, its torrent in the client.
+  // A DERIVATION, SHOWN AS ONE: a publication waiting, listed or unanswered, or a draft, its torrent in the client.
   posePublication: (infoHash, tracker, status) => {
     const pair = crossSeedState().torrents[infoHash]?.pairs.find((one) => one.tracker === tracker);
-    if (pair !== undefined) publishPair(infoHash, pair, status);
+    if (pair === undefined) return;
+    if (status === "draft" || status === "draft_missing") draftPair(infoHash, pair, status);
+    else publishPair(infoHash, pair, status);
   },
 };

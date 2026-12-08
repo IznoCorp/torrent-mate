@@ -110,6 +110,17 @@ export function isUnanswered(pair: CrossSeedPair): boolean {
 }
 
 /**
+ * Whether a pair's torrent is a draft on its tracker, still listed there or not:
+ * nothing of it is public, and nothing else is asked of the pair (K7-G15).
+ *
+ * @param pair The pair.
+ * @returns True until a person published it or deleted it.
+ */
+export function isDraft(pair: CrossSeedPair): boolean {
+  return pair.publication?.status === "draft" || pair.publication?.status === "draft_missing";
+}
+
+/**
  * Why a pair is in error, in words: its kind of trouble and its sentence.
  *
  * AN UNANSWERED PUBLICATION IS NOT A REFUSAL (K7-G5): the tracker may well have
@@ -145,13 +156,19 @@ const STOPPED_BY: Readonly<Record<NonNullable<CrossSeedPair["stopCause"]>, strin
  * @returns The sentence, or null.
  */
 export function dateSentence(pair: CrossSeedPair): string | null {
-  const say = (key: string, at: number) => i18next.t(`screens.crossSeed.panel.${key}`, { date: dayOf(at) });
+  const say = (key: string, at: number) =>
+    i18next.t(`screens.crossSeed.panel.${key}`, { date: dayOf(at), tracker: pair.tracker });
   if (pair.state === "stopped" && pair.stoppedAt !== null) return say(STOPPED_BY[pair.stopCause ?? "removed"], pair.stoppedAt);
   // A PUBLICATION IS DATED BY ITS SENDING, and says no more than is known (O-3 = A).
+  // A DRAFT IS DATED BY ITS OWN SENDING, and never reads as published (K7-G15).
   const sent = pair.publication;
   if (sent !== null) {
-    const key = { pending: "publishedPending", listed: "published", unanswered: "publishedUnanswered" }[sent.status];
-    return say(key, sent.sentAt);
+    const key = {
+      pending: "publishedPending", listed: "published", unanswered: "publishedUnanswered", draft: "draftSince",
+      draft_missing: "draftMissing",
+    }[sent.status];
+    const at = isDraft(pair) ? sent.draftAt : sent.sentAt;
+    return at === null ? null : say(key, at);
   }
   if (pair.at === null) return null;
   const uploaded = pair.via === "upload";
@@ -222,10 +239,12 @@ const SEARCHABLE: ReadonlySet<CrossSeedState> = new Set(["noMatch", "error", "no
  * @param titleExcluded Whether its whole title is excluded.
  * @param originComplete Whether the original is complete.
  * @returns True on a pair with no match, in error, not yet searched or stopped,
- *     neither excluded nor already searching, its original complete.
+ *     neither excluded nor already searching, its original complete, holding no
+ *     draft.
  */
 function isEligible(pair: CrossSeedPair, titleExcluded: boolean, originComplete: boolean): boolean {
-  return SEARCHABLE.has(pair.state) && !pair.excluded && !pair.searching && !titleExcluded && originComplete;
+  return SEARCHABLE.has(pair.state) && !pair.excluded && !pair.searching && !titleExcluded && originComplete
+    && !isDraft(pair);
 }
 
 /** Who switched a tracker itself off: the operator, or a failure (« Injoignable », a refused identifier). */
@@ -352,14 +371,14 @@ function isUploadEligible(pair: CrossSeedPair, gate: UploadGate): boolean {
 
 /**
  * Whether a pair's publication keeps a second one from being asked (K7 DESIGN
- * § 2.11): unanswered, or taken with nothing left to finish. A taken one left in
+ * § 2.11): a draft, unanswered, or taken with nothing left to finish. A taken one left in
  * error is finished by the same gesture, which sends nothing again.
  *
  * @param pair The pair.
  * @returns True when the engine would refuse another publication.
  */
 function isAlreadySent(pair: CrossSeedPair): boolean {
-  return pair.publication !== null && (isUnanswered(pair) || pair.state !== "error");
+  return pair.publication !== null && (isDraft(pair) || isUnanswered(pair) || pair.state !== "error");
 }
 
 /**

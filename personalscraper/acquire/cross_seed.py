@@ -18,6 +18,7 @@ from personalscraper.acquire._cross_seed_support import (
     _build_local_layout,
     _candidate_id,
     _media_type_for,
+    same_files,
 )
 from personalscraper.acquire.domain import CrossSeedReason, CrossSeedWrite
 from personalscraper.acquire.entry_tracker import EntryTracker
@@ -170,6 +171,7 @@ class CrossSeedService:
         *,
         trackers: Collection[str] | None = None,
         by_hand: bool = False,
+        release_name: str | None = None,
     ) -> CrossSeedResult:
         """Cross-seed one torrent on every tracker still due (X1 — D3, K6 DESIGN § 2.2).
 
@@ -200,6 +202,7 @@ class CrossSeedService:
             info_hash: V1 info-hash of the completed source torrent.
             trackers: The only trackers this pass may search, among the due ones; ``None`` for all.
             by_hand: A person asked: the re-search window is ignored, nothing else is.
+            release_name: The name to search under; ``None`` reads the client's display name.
 
         Returns:
             A :class:`CrossSeedResult` describing injected/rejected/skipped.
@@ -214,7 +217,7 @@ class CrossSeedService:
             return result
 
         # 2. Settle what a dead process left, then locate the source TorrentItem.
-        injection = self._injection()
+        injection = self.injection()
         with injection.locks:
             injection.settle_attempts(self._settle)
         item = self._find_completed(info_hash)
@@ -241,7 +244,8 @@ class CrossSeedService:
             return result
 
         # 5. The trackers still due.
-        media_type = _media_type_for(item.name)
+        name = release_name or item.name
+        media_type = _media_type_for(name)
         due, skip_reason = self._due(item, media_type, trackers=trackers, by_hand=by_hand)
         if skip_reason is not None:
             logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason=skip_reason)
@@ -259,7 +263,7 @@ class CrossSeedService:
             return result
 
         # 7. One search by release name (D7 — strongest signal), on the due trackers alone.
-        search: SearchOutcome = self._registry.search_candidates(item.name, media_type, only=due)
+        search: SearchOutcome = self._registry.search_candidates(name, media_type, only=due)
         candidates_by_provider: dict[str, list[TrackerResult]] = {}
         for r in search.results:
             candidates_by_provider.setdefault(r.provider, []).append(r)
@@ -285,6 +289,7 @@ class CrossSeedService:
                 with injection.locks:
                     outcome = self._try_tracker(result, injection, item, local_layout, tracker, candidates, held)
                     if outcome is not None:
+                        result.searched.add(tracker)
                         self._settle(item.hash, tracker, item.save_path, outcome, origin_tracker)
             elif by_hand and tracker in errored:
                 # The person who asked gets an answer; no search ran, so none is recorded.
@@ -433,7 +438,7 @@ class CrossSeedService:
         all_recent = bool(targets) and not by_hand and recent.issuperset(targets)
         return [], "all_excluded_recent" if all_recent else "nothing_due"
 
-    def _injection(self) -> CrossSeedInjection:
+    def injection(self) -> CrossSeedInjection:
         """Build the client side of one pass on the engine's current dependencies."""
         return CrossSeedInjection(
             lister=self._lister,
@@ -579,6 +584,10 @@ class CrossSeedService:
                 error=str(exc),
             )
             return rejected(_candidate_id(candidate), "parse_failed")
+
+        # Said before anything refuses the candidate: a publication must know the files are there.
+        if same_files(local_layout, candidate_layout):
+            result.same_files.add(tracker)
 
         # The hash is computed before anything is sent. Self-candidate guard: a candidate whose v1
         # info-hash the client already holds for this origin (the origin itself, cross-posted byte for
