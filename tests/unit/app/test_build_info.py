@@ -52,23 +52,29 @@ def test_the_stamp_has_a_folder_of_its_own_outside_v0s() -> None:
 
 
 @pytest.mark.parametrize(
-    ("script", "stamp", "restart"),
+    ("script", "build", "restart"),
     [
-        ("deploy.sh", "printf '%s\\n' \"$local_sha\"", "if ! pm2 startOrRestart "),
-        ("deploy-staging.sh", 'printf \'%s @ %s\\n\' "$branch" "$sha"', '"$REPO"/scripts/start-preprod.sh '),
+        ("deploy.sh", '"$REPO/scripts/build-app.sh" "$VENV" "$local_sha"', "pm2 startOrRestart "),
+        (
+            "deploy-staging.sh",
+            'stamp="$branch @ $sha"\nTM_UV="$UV" "$REPO/scripts/build-app.sh" "$VENV" "$stamp"',
+            '"$REPO"/scripts/start-preprod.sh ',
+        ),
     ],
 )
-def test_each_deploy_writes_the_stamp_where_it_is_read(script: str, stamp: str, restart: str) -> None:
-    """Both deploys stamp v1's folder with the text they stamp in v0's, before they restart the process.
+def test_each_deploy_writes_the_stamp_where_it_is_read(script: str, build: str, restart: str) -> None:
+    """Both deploys stamp v1's folder, by the build step they share, before they restart the process.
 
     Args:
         script: The deploy script.
-        stamp: The command printing the stamp's text.
-        restart: The start of the line that restarts the served process.
+        build: The deploy's call of the build step, with the text it stamps.
+        restart: The start of the first line that restarts a served process.
     """
-    text = (_PACKAGE.parent / "scripts" / script).read_text(encoding="utf-8")
+    scripts = _PACKAGE.parent / "scripts"
     folder = BUILD_STAMP_DIR.relative_to(_PACKAGE.parent).as_posix()
-    written = f"mkdir -p {folder}\n{stamp} > {folder}/BUILD_COMMIT\n"
+    builder = (scripts / "build-app.sh").read_text(encoding="utf-8")
+    text = (scripts / script).read_text(encoding="utf-8")
 
-    assert written in text
-    assert text.index(written) < text.index(restart)
+    assert f'SERVED="{folder}"\n' in builder
+    assert 'printf \'%s\\n\' "$STAMP" > "$SERVED/BUILD_COMMIT"\n' in builder
+    assert text.index(build) < text.index(restart)
