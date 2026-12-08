@@ -89,6 +89,22 @@ def test_an_obligation_carried_twice_is_already_there(
     assert _held(store) == [OWED]
 
 
+@pytest.mark.parametrize(
+    "other",
+    [replace(OWED, source_tracker="draupnirr"), replace(OWED, info_hash="e" * 40)],
+    ids=["same hash, another tracker", "same tracker, another hash"],
+)
+def test_two_obligations_are_two_lines(
+    open_store: Callable[[], ConcreteAcquireStore], store: ConcreteAcquireStore, other: SeedObligation
+) -> None:
+    """The hash and the tracker together are the key: a debt is never taken for another."""
+    both = TRACKERS | {"draupnirr"}
+    carry_obligation(open_store, both, OWED)
+
+    assert carry_obligation(open_store, both, other) is CarriedAnswer.CARRIED
+    assert sorted(_held(store), key=repr) == sorted([OWED, other], key=repr)
+
+
 def test_an_obligation_v1_judged_differs_and_is_left(
     open_store: Callable[[], ConcreteAcquireStore], store: ConcreteAcquireStore
 ) -> None:

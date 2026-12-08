@@ -76,11 +76,23 @@ def _checked(ref: MediaRef, kind: str) -> FollowKind:
     found = next((one for one in _FOLLOW_KINDS if one == kind), None)
     if found is None:
         raise invalid("kind", "Unknown kind.")
+    _check_ids(ref)
+    return found
+
+
+def _check_ids(ref: MediaRef) -> None:
+    """Refuse a provider id no provider can hold, as ``createFollow`` does.
+
+    Args:
+        ref: The ids.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``providerId``.
+    """
     held = ((Provider.TVDB, ref.tvdb_id), (Provider.TMDB, ref.tmdb_id), (Provider.IMDB, ref.imdb_id))
     for provider, provider_id in held:
         if provider_id is not None:
             parse_media_ref(provider.value, str(provider_id))
-    return found
 
 
 def _row_of(store: AcquireStore, ref: MediaRef, kind: FollowKind) -> FollowedSeries | None:
@@ -383,6 +395,9 @@ def carry_in_flight(
         raise invalid("status", "A filed medium is not in flight.")
     if journey.kind not in _JOURNEY_KINDS:
         raise invalid("kind", "Unknown kind.")
+    for ref in (journey.media_ref, journey.scraped_ref):
+        if ref is not None:
+            _check_ids(ref)
     kind = None if follow_ref is None else _checked(follow_ref, follow_kind or "")
     with closing(open_store()) as store, store.transaction():
         followed_id = None

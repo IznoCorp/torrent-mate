@@ -68,6 +68,20 @@ def test_a_line_carried_twice_is_already_there(tmp_path: Path) -> None:
     assert len(list_recent(db_path)) == 1
 
 
+@pytest.mark.parametrize(
+    "other",
+    [{"ts": TS + 60}, {"path": "/disk/Other (2021)"}],
+    ids=["same path, another date", "same date, another path"],
+)
+def test_two_lines_of_two_keys_are_both_carried(tmp_path: Path, other: dict[str, object]) -> None:
+    """The date and the path are each part of the key."""
+    db_path = _db(tmp_path)
+    _carry(db_path)
+
+    assert _carry(db_path, **other) is CarriedAnswer.CARRIED
+    assert len(list_recent(db_path)) == 2
+
+
 def test_a_line_with_another_actor_under_the_same_key_differs(tmp_path: Path) -> None:
     """The date, the operation and the path are the key: the line there is left as it is."""
     db_path = _db(tmp_path)

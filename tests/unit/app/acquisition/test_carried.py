@@ -9,11 +9,14 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from personalscraper.acquire._provenance_store import ProvenanceRow
+from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
+from personalscraper.acquire.store import _FollowSubStore
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.carried import (
     carry_follow,
@@ -202,6 +205,16 @@ def test_a_follow_of_the_other_kind_under_the_same_ids_is_never_overwritten(worl
     assert (world.row(followed_id).kind, world.row(followed_id).title) == ("movie", "Their film")
 
 
+def test_a_follow_cut_before_its_end_leaves_nothing(world: FollowWorld) -> None:
+    """The follow and its metadata are one write: a cut run is simply run again."""
+    with patch.object(_FollowSubStore, "set_series_status", side_effect=RuntimeError("cut")):
+        with pytest.raises(RuntimeError):
+            carry_follow(world.open_store, _series(), series_status="Ended")
+
+    assert world.store.follow.list_all() == []
+    assert carry_follow(world.open_store, _series(), series_status="Ended") is CarriedAnswer.CARRIED
+
+
 def test_a_follow_with_an_id_the_api_refuses_is_refused(world: FollowWorld) -> None:
     """``createFollow`` refuses a provider id no provider can hold; so does the carried form."""
     with pytest.raises(AppRefusal) as refused:
@@ -340,6 +353,28 @@ def test_a_wanted_row_v1_changed_differs_and_is_left(world: FollowWorld) -> None
     assert row is not None and row.status == "done"
 
 
+def test_two_episodes_of_one_season_are_two_lines(world: FollowWorld) -> None:
+    """The episode is part of the key."""
+    followed_id = _carry_show(world)
+    carry_wanted(world.open_store, SHOW, "show", _wanted(episode=2))
+
+    second = carry_wanted(world.open_store, SHOW, "show", _wanted(episode=3))
+
+    assert second.answer is CarriedAnswer.CARRIED
+    assert [row.episode for row in world.store.wanted.list_for_followed(followed_id, kind="episode")] == [2, 3]
+
+
+def test_a_wanted_row_cut_before_its_end_leaves_nothing(world: FollowWorld) -> None:
+    """The row and its tried releases are one write: a cut run is simply run again."""
+    followed_id = _carry_show(world)
+    with patch.object(_WantedSubStore, "append_tried_hash", side_effect=RuntimeError("cut")):
+        with pytest.raises(RuntimeError):
+            carry_wanted(world.open_store, SHOW, "show", _wanted())
+
+    assert world.store.wanted.list_for_followed(followed_id, kind="episode") == []
+    assert carry_wanted(world.open_store, SHOW, "show", _wanted()).answer is CarriedAnswer.CARRIED
+
+
 def test_an_absorbed_episode_points_at_the_carried_season(world: FollowWorld) -> None:
     """The caller names the season row carried before it."""
     _carry_show(world)
@@ -359,6 +394,7 @@ def test_an_absorbed_episode_points_at_the_carried_season(world: FollowWorld) ->
         (_wanted(kind="season"), RefusalCode.REQUEST_INVALID, "episode"),
         (_wanted(kind="movie", season=None, episode=None), RefusalCode.REQUEST_INVALID, "kind"),
         (_wanted(absorbed_by=404), RefusalCode.REQUEST_INVALID, "absorbedBy"),
+        (_wanted(media_ref=MediaRef(tvdb_id=0)), RefusalCode.REQUEST_INVALID, "providerId"),
     ],
 )
 def test_a_wanted_row_the_api_would_refuse_is_refused(
@@ -407,6 +443,16 @@ def test_a_medium_in_flight_carried_twice_is_already_there(world: FollowWorld) -
     assert answer is CarriedAnswer.ALREADY_THERE
 
 
+def test_two_media_in_flight_are_two_lines(world: FollowWorld) -> None:
+    """The hash is the key."""
+    carry_in_flight(world.open_store, _journey())
+
+    second = carry_in_flight(world.open_store, _journey(info_hash=OTHER_HASH))
+
+    assert second is CarriedAnswer.CARRIED
+    assert {row.info_hash for row in world.store.provenance.list_journeys()} == {HASH, OTHER_HASH}
+
+
 def test_a_medium_v1_advanced_differs_and_is_left(world: FollowWorld) -> None:
     """A journey v1 moved on keeps v1's stage."""
     _carry_show(world)
@@ -424,6 +470,9 @@ def test_a_medium_v1_advanced_differs_and_is_left(world: FollowWorld) -> None:
         (_journey(info_hash="  "), "infoHash"),
         (_journey(status="dispatched"), "status"),
         (_journey(kind="album"), "kind"),
+        (_journey(status="scraped", dispatch_path="/library/Invented (2020)"), "status"),
+        (_journey(media_ref=MediaRef(tvdb_id=0, imdb_id="garbage")), "providerId"),
+        (_journey(scraped_ref=MediaRef(tmdb_id=-5)), "providerId"),
     ],
 )
 def test_a_medium_in_flight_the_api_would_refuse_is_refused(
