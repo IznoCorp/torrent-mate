@@ -294,7 +294,8 @@
     "clean_only_help": "Only clean: actors, empty, junk, release, orphans",
     "cleaning": "Cleaning library ({{mode}})...",
     "config_help": "Path to config.json5 or config dir",
-    "deleted": "{{label}} {{items}} items ({{size}} MB freed)",
+    "deleted_one": "{{label}} {{count}} item ({{size}} MB freed)",
+    "deleted_other": "{{label}} {{count}} items ({{size}} MB freed)",
     "deleted_label": "Deleted:",
     "deletions_failed": "{{label}} {{items}} deletions failed (NTFS)",
     "dry_run_label": "DRY-RUN:",
@@ -333,7 +334,8 @@
     "verify_budget_help": "Wall-clock budget in seconds; partial verifies are safe to resume.",
     "verify_disk_help": "Restrict verification to this disk label",
     "verify_help": "Re-stat every indexed file and mark mismatches for repair.\n\nRuns a verify-mode scan that re-checks every file's stat metadata against\nthe stored snapshot.  Files that no longer match are escalated to the repair\nqueue — they are NOT soft-deleted.  Use this command to identify drift\nbefore deciding whether to accept or revert changes.\n\nWith ``--budget`` the verify pass exits cleanly when the wall-clock limit\nis reached; the next invocation continues from where it stopped (every\nfile commits ``last_verified_at`` individually so partial progress is\npreserved across runs).\n\nWith ``--no-enqueue`` the scan reports mismatches but does not insert any\nrows into the repair queue (read-only audit mode).\n\nExamples:\n    personalscraper library-verify\n    personalscraper library-verify --disk Disk2\n    personalscraper library-verify --budget 300\n    personalscraper library-verify --no-enqueue",
-    "would_delete": "{{label}} Would delete {{items}} items ({{size}} MB)"
+    "would_delete_one": "{{label}} Would delete {{count}} item ({{size}} MB)",
+    "would_delete_other": "{{label}} Would delete {{count}} items ({{size}} MB)"
   },
   "merge_duplicate_items": {
     "database_not_found": "Database not found: {{path}}",
