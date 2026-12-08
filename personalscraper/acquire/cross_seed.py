@@ -232,31 +232,12 @@ class CrossSeedService:
             result.skip_reason = skip_reason
             return result
 
-        # 4. Read local layout.
-        local_layout = _build_local_layout(self._injector, item)
-        if local_layout is None:
-            logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason="no_piece_size")
+        # 4. Read local layout; a torrent no check can search is skipped here.
+        local_layout = self._local_layout(item)
+        if isinstance(local_layout, str):
+            logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason=local_layout)
             result.skipped = True
-            result.skip_reason = "no_piece_size"
-            return result
-
-        # Reject non-v1 local — can never structurally match under v1 semantics.
-        if local_layout.meta_version != 1:
-            logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason="v2_hybrid")
-            result.skipped = True
-            result.skip_reason = "v2_hybrid"
-            return result
-
-        # 4b. Refuse to inject when no save_path is available (D10 — write-then-resume
-        # requires a data directory to seed from).
-        if not item.save_path:
-            logger.info(
-                "acquire.cross_seed.skip",
-                info_hash=info_hash,
-                reason="no_save_path",
-            )
-            result.skipped = True
-            result.skip_reason = "no_save_path"
+            result.skip_reason = local_layout
             return result
 
         # 5. The trackers still due.
@@ -335,6 +316,69 @@ class CrossSeedService:
             The due tracker names.
         """
         return self._due(item, _media_type_for(item.name), trackers=trackers, by_hand=by_hand)[0]
+
+    def backlog(self, limit: int, *, asked: Collection[str] = ()) -> list[str]:
+        """Return the next torrents of the back-catalogue a check would search (K6 DESIGN § 2.6).
+
+        Never searched first, then the oldest search first. A torrent is taken when the triage keeps it,
+        a tracker is due and its layout can be read: one a check skips records no search, so taken it
+        would head the list at every pass. Nothing is searched and no quota is read.
+
+        Args:
+            limit: How many at most.
+            asked: Lower-case hashes already asked of a check, left out.
+
+        Returns:
+            Their info-hashes, as the client names them.
+
+        Raises:
+            Exception: The last failure, when something failed and no torrent could be read at all.
+        """
+        scope = self._config.torrent.active_scope()
+        completed = scoped(self._lister.get_completed(), scope)
+        last = self._store.cross_seed.last_searches()
+        chosen: list[str] = []
+        failure: Exception | None = None
+        read = False
+        for item in sorted(completed, key=lambda one: last.get(one.hash.lower(), 0.0)):
+            if len(chosen) >= limit:
+                break
+            if item.hash.lower() in asked or triage_skip_reason(item, scope) is not None:
+                continue
+            try:
+                if not self.due_trackers(item):
+                    continue
+                layout = self._local_layout(item)
+            except Exception as exc:  # noqa: BLE001 — one torrent never costs the others their pass
+                failure = exc
+                logger.warning("acquire.cross_seed.backlog_item_error", info_hash=item.hash, error=str(exc))
+                continue
+            read = True
+            if not isinstance(layout, str):
+                chosen.append(item.hash)
+        if failure is not None and not read:
+            raise failure
+        return chosen
+
+    def _local_layout(self, item: TorrentItem) -> TorrentLayout | str:
+        """Read the origin's layout, or why no candidate can be compared with it.
+
+        Args:
+            item: The origin torrent.
+
+        Returns:
+            Its layout; else the skip reason: ``no_piece_size``, ``v2_hybrid`` (a non-v1 torrent never
+            matches under v1 semantics) or ``no_save_path`` (D10: an injection seeds from the origin's
+            data directory).
+        """
+        layout = _build_local_layout(self._injector, item)
+        if layout is None:
+            return "no_piece_size"
+        if layout.meta_version != 1:
+            return "v2_hybrid"
+        if not item.save_path:
+            return "no_save_path"
+        return layout
 
     def _due(
         self,

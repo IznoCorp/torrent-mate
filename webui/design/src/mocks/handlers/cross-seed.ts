@@ -42,6 +42,7 @@ const UPLOADABLE: ReadonlySet<string> = new Set(["noMatch", "error", "notSearche
 
 const NO_TORRENT = "no origin torrent carries that hash";
 const NO_PAIR = "that torrent has no cross-seed pair on that tracker";
+const UNKNOWN_TRACKER = "no tracker carries that name";
 const NOT_RUNNING = "that pair is not running: there is nothing to cut";
 const NOT_SEARCHABLE = "a search is offered only on a pair with no match, in error, not yet searched or stopped, not excluded, its own tracker on and its switch on, its original complete";
 const DUPLICATE = "a search is already queued for that pair";
@@ -64,6 +65,16 @@ const NOTHING_TO_SETTLE = "no publication of that pair waits for that word";
  */
 function trackerOn(tracker: string): boolean {
   return switchOf(enabledKey(tracker)) && trackersState().trackers.find((one) => one.name === tracker)?.disabled?.by !== "failure";
+}
+
+/**
+ * Whether a name is a configured tracker's.
+ *
+ * @param tracker The name.
+ * @returns True when the roster holds it.
+ */
+function configured(tracker: string): boolean {
+  return trackersState().trackers.some((one) => one.name === tracker);
 }
 
 /**
@@ -352,8 +363,9 @@ export function crossSeedRoutes(): MockRoute[] {
       const tracker = field(request.body, "tracker");
       if (typeof tracker === "string") {
         const pair = torrent.pairs.find((one) => one.tracker === tracker);
-        if (pair === undefined) return refused(404, NO_PAIR);
-        pair.excluded = true;
+        // A CONFIGURED TRACKER IS EXCLUDABLE WITH NO PAIR; a name nothing holds is not.
+        if (pair === undefined && !configured(tracker)) return refused(400, UNKNOWN_TRACKER, "request.invalid");
+        if (pair !== undefined) pair.excluded = true;
         return { infoHash, tracker, excluded: true };
       }
       // « NE PLUS PARTAGER CE TITRE »: every running pair cut, every pair and the title excluded.
@@ -371,9 +383,9 @@ export function crossSeedRoutes(): MockRoute[] {
       const tracker = field(request.body, "tracker");
       if (typeof tracker === "string") {
         const pair = torrent.pairs.find((one) => one.tracker === tracker);
-        if (pair === undefined) return refused(404, NO_PAIR);
-        pair.excluded = false;
-        return { infoHash, tracker, excluded: false };
+        // AN UNDO WITH NOTHING TO LIFT is not refused.
+        if (pair !== undefined) pair.excluded = false;
+        return { infoHash, tracker, excluded: torrent.titleExcluded };
       }
       torrent.titleExcluded = false;
       for (const pair of torrent.pairs) pair.excluded = false;

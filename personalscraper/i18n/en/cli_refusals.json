@@ -154,7 +154,6 @@
   "configuration": {
     "file_unknown": "This environment has no configuration file of that name.",
     "invalid": "The configuration would not load with these values.",
-    "cross_seed_stop": "Stopping the running cross-seeds is not served yet.",
     "password_in_url": "An address in the configuration may not carry a password."
   },
   "secret": {

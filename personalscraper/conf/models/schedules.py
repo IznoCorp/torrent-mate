@@ -28,6 +28,7 @@ class JobId(StrEnum):
     SEED_SWEEP = "seed-sweep"
     SEED_PURGE = "seed-purge"
     CATALOGUE_REFRESH = "library-catalogue-refresh"
+    CROSS_SEED_SWEEP = "cross-seed-sweep"
 
 
 class JobScheduleConfig(_StrictModel):

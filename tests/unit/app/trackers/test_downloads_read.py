@@ -551,3 +551,45 @@ def test_a_standalone_wanted_row_keeps_the_torrents_name(
     row = _read(config, stores, tunnels, FakeClient([entry(HASH_A, name="The.Matrix.1999")])).downloads[0]
 
     assert (row.title, row.kind, row.ids) == ("The.Matrix.1999", "movie", MediaRef(tmdb_id=603))
+
+
+def test_a_cross_seeds_own_entry_carries_its_origins_medium(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """The copy shares the origin's files: the pair says whose, and the row names that medium."""
+    followed = stores.follow("President Curtis", ref=MediaRef(tvdb_id=466198), poster="p.webp")
+    stores.grabbed(HASH_A, followed, ref=MediaRef(tvdb_id=466198))
+    stores.seeding.cross_seed_pairs.write_outcome(HASH_A, "v3x", state="active", at=NOW, entry_hash=HASH_B)
+    client = FakeClient([entry(HASH_A, tags=["c411"]), entry(HASH_B, tags=[SEED_PURE])])
+
+    origin, copy = _read(config, stores, tunnels, client).downloads
+
+    assert (copy.title, copy.kind, copy.season, copy.episode) == ("President Curtis", "episode", 1, 10)
+    assert (copy.ids, copy.poster) == (MediaRef(tvdb_id=466198), "p.webp")
+    assert (copy.info_hash, copy.name, copy.provenance, copy.cross_seed) == (HASH_B, "release-bbbb", "crossSeed", None)
+    assert origin.title == "President Curtis"
+
+
+def test_an_entry_still_being_attempted_carries_its_origins_medium(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """An injection in progress is already the origin's copy."""
+    stores.grabbed(HASH_A, stores.follow("President Curtis"))
+    assert stores.seeding.cross_seed_pairs.begin_attempt(HASH_A, "v3x", HASH_B, NOW)
+    client = FakeClient([entry(HASH_A, tags=["c411"]), entry(HASH_B, tags=[SEED_PURE])])
+
+    _, copy = _read(config, stores, tunnels, client).downloads
+
+    assert copy.title == "President Curtis"
+
+
+def test_a_copy_whose_origin_left_the_client_keeps_its_own_name(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """Nothing of the origin is read from the client: the entry is named by what it holds."""
+    stores.grabbed(HASH_A, stores.follow("President Curtis"))
+    stores.seeding.cross_seed_pairs.write_outcome(HASH_A, "v3x", state="active", at=NOW, entry_hash=HASH_B)
+
+    (copy,) = _read(config, stores, tunnels, FakeClient([entry(HASH_B, tags=[SEED_PURE])])).downloads
+
+    assert (copy.title, copy.ids) == ("release-bbbb", None)

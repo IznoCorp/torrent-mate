@@ -20,6 +20,7 @@
       // "health-check": { enabled: true, cron: "15 * * * *" },
       // "seed-sweep": { enabled: true, cron: "45 * * * *" },
       // "seed-purge": { enabled: false, cron: "0 2 * * *" }, // refused outside the preprod
+      // "cross-seed-sweep": { enabled: true, cron: "25 * * * *" }, // asks nothing while cross_seed is off
     },
   },
 }

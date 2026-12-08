@@ -46,9 +46,9 @@ def _pm2_crons() -> dict[tuple[Environment, JobId], str]:
     return crons
 
 
-def test_the_catalogue_holds_the_eleven_jobs() -> None:
+def test_the_catalogue_holds_the_twelve_jobs() -> None:
     """One entry per job id, under its own id."""
-    assert len(JOBS) == 11
+    assert len(JOBS) == 12
     assert set(JOBS) == set(JobId)
     assert [job for job, spec in JOBS.items() if spec.id is not job] == []
 
@@ -139,7 +139,11 @@ def test_the_heavy_and_the_quiet_jobs() -> None:
         JobId.INDEX_ENRICH,
         JobId.BACKFILL_IDS,
     }
-    assert {job for job, spec in JOBS.items() if spec.quiet} == {JobId.SEED_SWEEP, JobId.HEALTH_CHECK}
+    assert {job for job, spec in JOBS.items() if spec.quiet} == {
+        JobId.SEED_SWEEP,
+        JobId.HEALTH_CHECK,
+        JobId.CROSS_SEED_SWEEP,
+    }
 
 
 def test_a_job_the_file_does_not_name_follows_the_default() -> None:
