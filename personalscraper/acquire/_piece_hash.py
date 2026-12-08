@@ -1,7 +1,7 @@
 """Compute a torrent's pieces from its files, at a bounded read rate.
 
-Reading the content is the heavy part of a publication. It runs on one thread, holds less than a piece
-in memory, is capped so that it starves nobody of the disk, and bypasses the file cache so that it
+Reading the content is the heavy part of a publication. It runs on one thread, never holds more than a
+piece in memory, is capped so that it starves nobody of the disk, and bypasses the file cache so that it
 evicts nothing of what Plex or the index hold.
 
 A publication must hash exactly the files it announces, so anything else is refused: a link, a path
