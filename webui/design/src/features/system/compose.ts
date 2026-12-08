@@ -272,13 +272,13 @@ export function errorRows(errors: Schemas["CodeErrors"]): FactRow[] {
       secondaryLine: i18next.t("screens.system.errorsNone", { over: errors.outOf }),
     }];
   }
+  const step = latest.step === null ? "" : i18next.t(`screens.run.step.${latest.step}`, { defaultValue: "" });
   const what = [
     latest.command === null
       ? null
       : i18next.t("screens.system.runCommand", { command: commandName(latest.command) }),
-    latest.step === null ? null : i18next.t("screens.system.errorStep", {
-      step: i18next.t(`screens.run.step.${latest.step}`, { defaultValue: latest.step }),
-    }),
+    // A COMMAND'S STEP IS ITS OWN ARGUMENT LINE: with no word for it, no step is named, as in the history.
+    step === "" ? null : i18next.t("screens.system.errorStep", { step }),
     latest.code === null
       ? null
       : i18next.t(`screens.system.errorCode.${latest.code}`, { defaultValue: latest.code }),

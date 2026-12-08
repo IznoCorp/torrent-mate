@@ -275,3 +275,19 @@ describe("the lines drawn again, as every re-read draws them", () => {
     built.forEach((spy) => spy.mockRestore());
   });
 });
+
+describe("what a failed command's errors row names", () => {
+  it("names no step for a step that is the command's own argument line", () => {
+    const rows = errorRows({
+      total: 1, outOf: 2,
+      latest: { at: SINCE, runUid: "a", command: "library-clean", step: "library-clean --apply", code: null },
+    });
+    expect(rows[0].secondaryLine).not.toContain("--apply");
+    expect(rows[0].secondaryLine).not.toContain("étape"); // french-ok: the rendered word it must not draw
+  });
+
+  it("says what a hidden temporary entry is left of", () => {
+    expect(orphanKind(".tmp_replace_old_"))
+      .toBe("ancienne version mise de côté par un remplacement interrompu"); // french-ok: the rendered words
+  });
+});

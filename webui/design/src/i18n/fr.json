@@ -944,25 +944,25 @@
       "errorsDetail_other": "{{total}} exécutions sur {{over}} · la dernière {{last}} — {{what}}",
       "command": {
         "prime": "amorce d'un suivi",
-        "detect": "détection des suivis",
-        "rescrape": "nouvelle identification",
-        "requeue": "remise en file",
         "dispatch": "rangement sur les disques",
         "scrape-resolve": "reprise d'identification",
         "library-search": "recherche dans la médiathèque",
         "library-show": "fiche d'un titre",
         "library-rescrape-item": "nouvelle identification d'un titre",
-        "library-refresh-path": "relecture de dossiers"
+        "library-refresh-path": "relecture de dossiers",
+        "acquisition-rescrape": "nouvelle identification",
+        "acquisition-requeue": "remise en file",
+        "acquisition-suggestions-refresh": "rafraîchissement des suggestions",
+        "pipeline-queue": "attente du pipeline",
+        "verify": "vérification",
+        "enforce": "mise en conformité"
       },
       "orphanPrefix": {
         ".tmp_dispatch_": "reste d'un rangement interrompu",
         ".tmp_replace_new_": "nouvelle copie d'un remplacement interrompu",
         ".tmp_replace_old_": "ancienne version mise de côté par un remplacement interrompu",
         ".ingest_tmp_": "reste d'une arrivée interrompue",
-        "_tmp_dispatch_": "reste d'un rangement interrompu",
-        "_tmp_ingest_": "reste d'une arrivée interrompue",
-        "_tmp_cleanup_": "reste d'un nettoyage interrompu",
-        "_tmp_new_": "reste d'un remplacement interrompu"
+        "_tmp_dispatch_": "reste d'un rangement interrompu"
       }
     },
     "run": {

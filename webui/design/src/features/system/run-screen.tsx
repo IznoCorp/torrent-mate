@@ -198,7 +198,7 @@ export function StepRow({
  * @param props.run The run.
  * @returns The passage's body.
  */
-function RunBody({ run }: { run: RunDetail }): ReactElement {
+export function RunBody({ run }: { run: RunDetail }): ReactElement {
   const { t } = useTranslation();
   const going = run.outcome === RUNNING;
   const known = new Set(run.steps.map((step) => step.name));

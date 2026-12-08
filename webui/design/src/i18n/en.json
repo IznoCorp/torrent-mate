@@ -944,25 +944,25 @@
       "errorsDetail_other": "{{total}} runs out of {{over}} · the last {{last}} — {{what}}",
       "command": {
         "prime": "follow priming",
-        "detect": "follow detection",
-        "rescrape": "re-identification",
-        "requeue": "requeue",
         "dispatch": "filing to the disks",
         "scrape-resolve": "identification resume",
         "library-search": "library search",
         "library-show": "a title’s sheet",
         "library-rescrape-item": "re-identification of a title",
-        "library-refresh-path": "folder re-read"
+        "library-refresh-path": "folder re-read",
+        "acquisition-rescrape": "re-identification",
+        "acquisition-requeue": "requeue",
+        "acquisition-suggestions-refresh": "suggestions refresh",
+        "pipeline-queue": "waiting for the pipeline",
+        "verify": "verification",
+        "enforce": "conformity fix"
       },
       "orphanPrefix": {
         ".tmp_dispatch_": "left by an interrupted filing",
         ".tmp_replace_new_": "new copy of an interrupted replacement",
         ".tmp_replace_old_": "old version set aside by an interrupted replacement",
         ".ingest_tmp_": "left by an interrupted arrival",
-        "_tmp_dispatch_": "left by an interrupted filing",
-        "_tmp_ingest_": "left by an interrupted arrival",
-        "_tmp_cleanup_": "left by an interrupted cleanup",
-        "_tmp_new_": "left by an interrupted replacement"
+        "_tmp_dispatch_": "left by an interrupted filing"
       }
     },
     "run": {

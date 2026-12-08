@@ -17,7 +17,11 @@ import pytest
 from _repo_paths import DESIGN_SRC
 
 import personalscraper.verify.checks  # noqa: F401 — registers the checks
+from personalscraper.app.acquisition.runner import _ROW_COMMANDS
 from personalscraper.app.maintenance.registry import REGISTRY
+from personalscraper.app.pipeline_queue import PIPELINE_QUEUE_COMMAND
+from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
+from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
 from personalscraper.app.supervisor.model import RunTrigger
 from personalscraper.app.system.reads import _ORPHAN_PREFIXES
 from personalscraper.conf.models.schedules import JobId
@@ -179,3 +183,37 @@ def test_the_contract_declares_the_engine_s_codes() -> None:
     schemas = _CONTRACT["components"]["schemas"]
     assert schemas["StepReasonCode"]["enum"] == [code.value for code in StepReasonCode]
     assert schemas["SchedulerFact"]["properties"]["id"]["enum"] == [job.value for job in JobId]
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+def test_no_temporary_entry_prefix_is_worded_that_the_engine_never_writes(language: str) -> None:
+    """A word for a prefix nothing writes is a word no entry ever reads."""
+    said = _words(language)["screens"]["system"]["orphanPrefix"]
+    assert sorted(set(said) - set(_ORPHAN_PREFIXES)) == []
+
+
+# The names a run is recorded under that no catalogue of actions or jobs holds as such: each
+# read from where the engine writes it, ``scrape-resolve`` and the two journalled step
+# commands excepted, which it writes as literals.
+_RECORDED_COMMANDS = sorted(
+    {
+        *PASS_COMMANDS.values(),
+        *(body.command for body in SCHEDULED_JOBS.values()),
+        *_ROW_COMMANDS.values(),
+        PIPELINE_QUEUE_COMMAND,
+        "scrape-resolve",
+        "verify",
+        "enforce",
+    }
+)
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+@pytest.mark.parametrize("command", _RECORDED_COMMANDS)
+def test_every_recorded_command_has_a_word(language: str, command: str) -> None:
+    """A run's command is named as ``commandName`` names it: an action, a job, or its own word."""
+    assert (
+        _said(language, f"screens.maintenance.actions.{command}.title")
+        or _said(language, f"screens.system.job.{command}")
+        or _said(language, f"screens.system.command.{command}")
+    ), f"{command} has no word in {language}"

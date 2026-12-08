@@ -45,6 +45,14 @@ describe("what the review asked of the layer", () => {
       .toMatchObject({ held: true, holder: "maintenance", command: "library-clean" });
   });
 
+  it("forgets a stopped command: the next holder of the lock is not named after it", () => {
+    call("POST", "/maintenance/actions/library-clean/run", "", { dryRun: false });
+    call("POST", "/pipeline/kill");
+    call("POST", "/acquisition/detect");
+    expect(call("GET", "/maintenance/locks").payload.pipelineLock)
+      .toMatchObject({ holder: "maintenance", command: "follow-detect" });
+  });
+
   it("journals nothing after the layer's today, newest first", () => {
     const rows = call("GET", "/maintenance/destructive-log").payload.rows as { at: number }[];
     const endOfToday = Date.parse(`${scenario().now}T23:59:59+02:00`) / 1000;
