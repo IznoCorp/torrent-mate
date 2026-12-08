@@ -51,6 +51,7 @@ import {
 export { readLimits, setLimits };
 
 import {
+  adoptCursor,
   announce,
   readCursor,
   resetCursor,
@@ -169,13 +170,14 @@ function receive(raw: string): void {
   if (typeof message.type !== "string") return;
 
   if (message.type === HELLO_TYPE) {
-    const data = message.data;
-    const commit = typeof data === "object" && data !== null
-      ? (data as Record<string, unknown>).build_commit
-      : undefined;
+    const data = typeof message.data === "object" && message.data !== null
+      ? (message.data as Record<string, unknown>)
+      : {};
+    const commit = data.build_commit;
     // A FRESH CONNECTION IS ABOUT TO REPLAY from wherever the cursor stopped,
     // so a freeze from the previous one is spent.
     unblockCursor();
+    if (typeof data.last_id === "string") adoptCursor(data.last_id);
     reportCondition({
       condition: "connected",
       attempts: 0,

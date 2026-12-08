@@ -74,7 +74,8 @@ WEIGHTS = """() => {
     const field = row.querySelector('[data-part="ranking/weight"]').getBoundingClientRect();
     const middle = (field.top + field.bottom) / 2;
     return {field: row.dataset.field, beside: middle > body.top && middle < body.bottom && field.left >= body.right - 1,
-            under: field.top >= body.bottom - 1, endGap: Math.round(r.right - field.right)};
+            under: field.top >= body.bottom - 1, endGap: Math.round(r.right - field.right),
+            appearance: getComputedStyle(row.querySelector('[data-part="ranking/weight"]')).appearance};
   });
 }"""
 
@@ -127,6 +128,8 @@ async def main():
             astray = [w for w in weights if not w["beside"] or w["endGap"] > 24]
             journal.check(f"{width}: every Classement weight beside its criterion, at the row's end",
                           len(weights) >= 5 and astray == [], f"{len(weights)} weights, astray {astray[:3]}")
+            journal.check(f"{width}: no weight keeps room for a native spinner, so its digits end at the field's edge",
+                          len(weights) >= 5 and all(w["appearance"] == "textfield" for w in weights), f"{weights[:2]}")
             for state in PANELS:
                 seen = await read_at(page, state, WITHIN, ["#sheet[data-open]", SIDE], wait=PANEL_IN)
                 journal.check(f"{width} {state}: every row within the {SIDE} px side sheet",

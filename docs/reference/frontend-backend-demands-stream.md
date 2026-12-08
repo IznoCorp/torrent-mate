@@ -15,7 +15,9 @@ blank page.
 **The protocol as it stands** is `docs/reference/web-ui.md` § WebSocket Protocol, and L10
 implements against it exactly: accept-then-close `4401`, one `ws.hello` carrying
 `build_commit`, `{id, type, data}` per event, `ws.ping` after 30 s of silence, and replay
-from `?last_id=` with an exclusive lower bound. Every demand below is something the
+from `?last_id=` with an exclusive lower bound. v1's `ws.hello` also carries `last_id`, the
+stream's newest entry (`0-0` when empty), which a client holding no cursor adopts so that a
+reconnection before any event still reads the gap. Every demand below is something the
 interface needs and that protocol does not offer.
 
 **Its address is the first of them.** The interface opens the stream at `/api/v1/events`,
