@@ -37,6 +37,19 @@ describe("a step's blocked media", () => {
   });
 });
 
+describe("a failed step", () => {
+  it("is not said blocked too, nor to have counted nothing", () => {
+    const row = drawn({ status: "error", successCount: 0, counts: { blocked: 1 } });
+    expect(row).toContain("en échec"); // french-ok: the rendered word
+    expect(row).not.toContain("bloqué"); // french-ok: the rendered word
+    expect(row).not.toContain("run/step-counts");
+  });
+
+  it("still says what else it counted", () => {
+    expect(drawn({ status: "error", counts: { blocked: 1 } })).toContain(">1 réussi<"); // french-ok: the rendered line
+  });
+});
+
 describe("one medium's passage", () => {
   const passage: Schemas["RunDetail"] = {
     runUid: "a", trigger: "completion", dryRun: false, startedAt: "2026-08-14T05:08:22+00:00",

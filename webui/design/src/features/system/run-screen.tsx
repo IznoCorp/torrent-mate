@@ -61,6 +61,8 @@ const NOT_FOUND = 404;
 
 /** What a run and a step still going are, as the contract's own token spells it. */
 const RUNNING = "running";
+/** What a step that failed is. */
+const FAILED = "error";
 
 /**
  * THE STEPS OF A PIPELINE PASSAGE, IN THE ORDER THEY RUN. The answer of a run
@@ -97,16 +99,22 @@ const BLOCKED = "blocked";
  * A ZERO IS NOT SAID. « 0 ignoré » reads as a report that found something to
  * count; a step that counted nothing says so once.
  *
+ * A FAILED STEP IS NOT ALSO SAID BLOCKED: its chip says what became of it. With
+ * nothing else counted it has no line, « aucun élément » denying the medium it
+ * failed on.
+ *
  * @param step The step, as the run recorded it.
  * @param say The translator.
- * @returns The composed line.
+ * @returns The composed line, empty when there is none to draw.
  */
 function countsInWords(step: StepTiming, say: Translate): string {
   const parts = COUNT_KEYS.flatMap(([field, key]) => {
     const count = step[field] ?? 0;
     return count > 0 ? [say(key, { count })] : [];
   });
+  const failedBlock = step.status === FAILED && (step.counts?.[BLOCKED] ?? 0) > 0;
   for (const [name, count] of Object.entries(step.counts ?? {})) {
+    if (failedBlock && name === BLOCKED) continue;
     if (count > 0 && name === BLOCKED) {
       // SAID AS THE COUNTS BESIDE IT, and as the run list says it: « 1 bloqué ».
       parts.push(say("screens.run.count.blocked", { count }));
@@ -119,9 +127,8 @@ function countsInWords(step: StepTiming, say: Translate): string {
       );
     }
   }
-  return parts.length > 0
-    ? parts.join(" · ")
-    : say("screens.run.nothingCounted");
+  if (parts.length > 0) return parts.join(" · ");
+  return failedBlock ? "" : say("screens.run.nothingCounted");
 }
 
 /**
@@ -158,6 +165,7 @@ export function StepRow({
   const { t } = useTranslation();
   const known = step.status !== undefined;
   const live = step.status === RUNNING;
+  const counted = known && !live ? countsInWords(step as StepTiming, t) : "";
   return (
     <li className={runStep()} data-part="run/step" data-step={step.name}>
       <span className={runStepHead()}>
@@ -175,9 +183,9 @@ export function StepRow({
           )}
         </span>
       </span>
-      {known && !live ? (
+      {counted ? (
         <span className={runStepCounts()} data-part="run/step-counts">
-          {countsInWords(step as StepTiming, t)}
+          {counted}
         </span>
       ) : null}
       {((step as StepTiming).reasons ?? []).map((reason, index) => (
