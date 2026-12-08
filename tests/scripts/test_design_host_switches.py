@@ -265,6 +265,16 @@ def test_the_v1_door_serves_the_document_to_a_session_v1_accepts(tmp_path: Path)
         assert asked == [f"tm_v1_session={ACCEPTED}"]
 
 
+def test_the_typeface_the_build_writes_beside_the_bundle_is_served(tmp_path: Path) -> None:
+    """The built stylesheet names the typeface under `/vite/`: the host serves it as the font it is."""
+    root = scratch_root(tmp_path, stale=False)
+    shutil.copy2(root / "fonts" / "geist-variable.woff2", root / "dist" / "vite" / "geist-variable-hash.woff2")
+    with stub_v1() as (v1, _), serving(root, TM_DESIGN_V1_URL=v1) as port:
+        status, headers, body = ask(port, "/vite/geist-variable-hash.woff2", cookie=f"tm_v1_session={ACCEPTED}")
+    assert (status, headers.get("content-type")) == (200, "font/woff2")
+    assert body == (DESIGN / "fonts" / "geist-variable.woff2").read_bytes()
+
+
 def test_the_v1_door_refuses_a_session_v1_refuses(tmp_path: Path) -> None:
     """A session v1 refuses gets the sign-in page, and the refusal is asked again, never kept."""
     with (
