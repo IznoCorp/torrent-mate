@@ -555,6 +555,41 @@ describe("a new edit saved while the save's own write is held", () => {
   });
 });
 
+describe("a held write a later save replaced, once taken", () => {
+  it("keeps a value retyped back to what it carried, pending over the later one", async () => {
+    changeSetting(FREE, 41);
+    engine.offline = true;
+    await settingsVerbs.save();
+    changeSetting(FREE, 43);
+    await settingsVerbs.save();
+    changeSetting(FREE, 41);
+    engine.offline = false;
+    await departAll();
+
+    expect(engine.files.thresholds.values["thresholds.free"]).toBe(43);
+    expect([...SETTINGS_STATE.modifs]).toEqual([[FREE, 41]]);
+  });
+
+  it("lets go of what it put in the file, though the write that replaced it is refused", async () => {
+    let refusing = true;
+    onReplayed(() => {
+      if (refusing) engine.invalid = { keys: ["thresholds.disk"], codes: ["greater_than"] };
+    });
+    changeSetting(FREE, 41);
+    engine.offline = true;
+    await settingsVerbs.save();
+    changeSetting(DISK, -1);
+    await settingsVerbs.save();
+    engine.offline = false;
+    await departAll();
+    refusing = false;
+
+    expect(engine.files.thresholds.values["thresholds.free"]).toBe(41);
+    expect(refusedDepartures()).toHaveLength(1);
+    expect([...SETTINGS_STATE.modifs]).toEqual([]);
+  });
+});
+
 describe("a conflict, wherever the save bar stands", () => {
   it("is said by the bar on a page that draws no settings notice", async () => {
     changeSetting(ACTIVE, true);

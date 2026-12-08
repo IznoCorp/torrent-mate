@@ -258,8 +258,15 @@ async function settle({ key, path, body, answer, failure }: Replayed): Promise<v
   } else {
     await rebaseHeld(path, digest, left, key);
     await renewPins(name, digest, left);
-    // WHAT IS WRITTEN LEAVES, a write a later save has since replaced too.
-    leave({ digest, values: new Map(Object.entries(edits).map(([one, value]) => [`${file}:${one}`, value])) });
+    // WHAT IS WRITTEN LEAVES, a write a later save has since replaced too — save what the write
+    // now under way carries with another value: retyped back to the departed one, it still waits.
+    const underWay = SETTINGS_STATE.sent.get(file)?.values;
+    leave({
+      digest,
+      values: new Map(Object.entries(edits)
+        .map(([one, value]) => [`${file}:${one}`, value] as const)
+        .filter(([identifier, value]) => !underWay?.has(identifier) || sameValue(underWay.get(identifier), value))),
+    });
     if (write !== undefined) toast?.show({ message: saidOf("panels.setting.savedToast", [file]).join("") });
   }
   await readAgain();
