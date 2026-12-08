@@ -6,7 +6,9 @@ never fails for lack of room: an equal ask waiting in the queue answers it (it i
 comes back), else it is queued; a caller that brings its own uid follows that uid's run and joins no
 other request. What joins what is the model's rule
 (:meth:`~personalscraper.app.supervisor.model.RunRequest.joins`); this service looks for the candidate
-and writes, in one ``BEGIN IMMEDIATE`` transaction so two concurrent equal asks cannot both queue.
+and writes, in one ``BEGIN IMMEDIATE`` transaction so two concurrent equal asks cannot both queue. One
+caller's ask is strict instead: a guarded maintenance ask is refused, not joined, when an identical
+request waits or runs.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Final, Literal, Protocol
 
@@ -21,7 +24,7 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import authorise, requires
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import AnyOf, Right
-from personalscraper.app.errors import AppForbidden, AppValidationError, RefusalCode
+from personalscraper.app.errors import AppConflict, AppForbidden, AppValidationError, RefusalCode
 from personalscraper.app.maintenance.registry import MaintenanceAction
 from personalscraper.app.schedulers.jobs import PASS_JOBS
 from personalscraper.app.store.store import AppStore
@@ -266,7 +269,13 @@ class RunService:
 
     @requires("runMaintenanceAction")
     def ask_maintenance(
-        self, actor: Actor, action: MaintenanceAction, *, dry_run: bool, trigger: RunTrigger = RunTrigger.WEB
+        self,
+        actor: Actor,
+        action: MaintenanceAction,
+        *,
+        dry_run: bool,
+        trigger: RunTrigger = RunTrigger.WEB,
+        guard: Callable[[float], None] | None = None,
     ) -> RunAsked:
         """Ask one maintenance action: a live write in the pipeline lane, else a job.
 
@@ -274,11 +283,16 @@ class RunService:
         run or a read-only action is a ``job`` request, which takes none. The action's own guards (the
         right to delete, the dry run first) are the caller's.
 
+        Without a *guard*, an equal ask waiting in the queue is joined. With one, the ask is strict: an
+        identical request waiting or running refuses it, then the guard may refuse it on its own grounds,
+        both inside the transaction that queues it.
+
         Args:
             actor: Who asks; needs the right to pilot the pipeline.
             action: The catalogue's action.
             dry_run: Preview the action without modifying anything.
             trigger: What the ask comes from.
+            guard: What may refuse a strict ask, called with the moment of the ask.
 
         Returns:
             The request answering the ask.
@@ -287,6 +301,7 @@ class RunService:
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``,
                 before anything is written.
             AppValidationError: An action that needs an option, or a dry run of one that has none.
+            AppConflict: ``maintenance.duplicate``, a strict ask of what already waits or runs.
         """
         if any(option.required for option in action.options):
             raise AppValidationError(f"Action {action.id!r} needs an option a request does not carry")
@@ -294,7 +309,22 @@ class RunService:
             raise AppValidationError(f"Action {action.id!r} does not support dry-run")
         kind = RunKind.JOB if dry_run or action.risk == "ro" else RunKind.MAINTENANCE
         job = MaintenanceJob(action.id, dry_run)
-        return self._ask(RunRequest.ask(kind, trigger, job, actor.account_id, self._clock()))
+        asked = RunRequest.ask(kind, trigger, job, actor.account_id, self._clock())
+        return self._ask(asked, guard=None if guard is None else partial(self._refuse_strict, asked, guard))
+
+    def _refuse_strict(self, asked: RunRequest, guard: Callable[[float], None]) -> None:
+        """Refuse a strict ask: an identical request waits or runs, or its guard refuses it.
+
+        Args:
+            asked: The ask.
+            guard: What may refuse it, given the moment of the ask.
+
+        Raises:
+            AppConflict: ``maintenance.duplicate``.
+        """
+        if self._store.runs.open_like(asked.kind, asked.options_json) is not None:
+            raise AppConflict("The same action already waits or runs.", code=RefusalCode.MAINTENANCE_DUPLICATE)
+        guard(asked.asked_at)
 
     def _authorise_target(self, actor: Actor, job: AcquisitionJob) -> None:
         """Refuse a pass whose target the actor may not act on.
@@ -350,19 +380,22 @@ class RunService:
         """
         return self._store.runs.get(uid)
 
-    def _ask(self, asked: RunRequest, *, promised: bool = False) -> RunAsked:
+    def _ask(self, asked: RunRequest, *, promised: bool = False, guard: Callable[[], None] | None = None) -> RunAsked:
         """Queue a freshly made ask, or answer it with the request it joins; one transaction.
 
         Args:
             asked: The ask, made by :meth:`RunRequest.ask`.
             promised: Whether its uid was supplied by the caller: such an ask joins no other request,
                 and a request already stored under that uid answers it.
+            guard: Run first, inside the transaction; what it raises queues nothing.
 
         Returns:
             The answer.
         """
         runs = self._store.runs
         with self._store.immediate():
+            if guard is not None:
+                guard()
             if promised:
                 joinable = runs.get(asked.uid)
             else:

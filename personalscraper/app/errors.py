@@ -115,6 +115,10 @@ class RefusalCode(StrEnum):
     TRACKER_BROKEN_OBLIGATION_NOT_FOUND = "tracker.broken_obligation_not_found"
     DOWNLOAD_NOT_FOUND = "download.not_found"
     DOWNLOAD_CLIENT_UNAVAILABLE = "download.client_unavailable"
+    MAINTENANCE_ACTION_UNKNOWN = "maintenance.action_unknown"
+    MAINTENANCE_DUPLICATE = "maintenance.duplicate"
+    MAINTENANCE_DRY_RUN_FIRST = "maintenance.dry_run_first"
+    MAINTENANCE_JOURNAL_UNAVAILABLE = "maintenance.journal_unavailable"
 
 
 class AppRefusal(Exception):

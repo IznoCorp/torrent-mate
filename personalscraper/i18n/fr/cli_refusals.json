@@ -137,5 +137,11 @@
   "download": {
     "not_found": "Le client de téléchargement ne tient aucune entrée de ce hash.",
     "client_unavailable": "Le client de téléchargement ne répond pas."
+  },
+  "maintenance": {
+    "action_unknown": "Aucune action de maintenance ne porte cet identifiant.",
+    "duplicate": "La même action attend déjà ou tourne.",
+    "dry_run_first": "Cette action exige d'abord un essai à blanc réussi.",
+    "journal_unavailable": "Le journal des suppressions ne répond pas."
   }
 }
