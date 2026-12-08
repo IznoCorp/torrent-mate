@@ -44,6 +44,11 @@ PAUSED_EXIT: Final = 5
 #: request ``killed``, never queued again on its own.
 KILLED_EXIT: Final = 6
 
+#: The exit code of a cross-seed worker that found the day's searches spent (another process took the
+#: last one after its admission): nothing was searched, and the supervisor puts its request back in the
+#: queue, waiting ``quota_spent``.
+QUOTA_SPENT_EXIT: Final = 7
+
 #: The directory of the kill marks, under ``paths.data_dir``.
 KILL_MARKS_DIR: Final = "kills"
 

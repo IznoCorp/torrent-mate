@@ -508,6 +508,17 @@ class TestOneObligationAndOneClaim:
 
         assert scene.client.injected == []
 
+    def test_an_adopted_entry_leaves_the_claim_open(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """The pass added nothing, so the claim another one holds on the pair is not its to close."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        _hold(scene, _held_entry(candidate))
+        assert store.cross_seed_pairs.begin_attempt(_SOURCE_HASH, _TARGET, "f" * 40, 1.0)
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert [p.attempt_hash for p in store.cross_seed_pairs.open_attempts()] == ["f" * 40]
+        assert scene.client.injected == []
+
     def test_a_failure_never_writes_over_an_active_pair(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
         """Another pass made the pair ``active`` while this one searched."""
         scene, _, _ = _interrupted_scene(tmp_path, store, _torrent(_TARGET, piece_length=524288))

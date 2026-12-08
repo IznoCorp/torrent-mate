@@ -595,7 +595,7 @@ class CrossSeedPairSubStore(Protocol):
         ...
 
     def begin_attempt(self, source_hash: str, tracker: str, attempt_hash: str, at: float) -> bool:
-        """Claim an injection; ``False`` when one is already open on this pair or on this hash."""
+        """Claim an injection; ``False`` when the pair is active, or one is already open on it or on this hash."""
         ...
 
     def clear_attempt(self, source_hash: str, tracker: str) -> None:

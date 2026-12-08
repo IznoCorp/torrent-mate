@@ -8,7 +8,9 @@ each step as it closes and exits with the run's code; when the lease lapses befo
 settles, it stops following and exits non-zero. With no live lease the command's direct path runs
 instead: deciding reads the lease alone, read-only, and an unreadable store is « no live lease ».
 An acquisition pass (``follow detect``, ``search``, ``grab``) is asked and followed the same way
-(:func:`enqueue_and_follow_acquisition`); its row closes one entry per pass.
+(:func:`enqueue_and_follow_acquisition`); its row closes one entry per pass. So is the check of one
+torrent (``cross-seed --hash``, :func:`enqueue_and_follow_cross_seed`), which writes no row: its end is
+what is printed, and a request waiting for tomorrow's searches is not followed.
 """
 
 from __future__ import annotations
@@ -32,11 +34,14 @@ from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.lease_repository import LeaseRepository
 from personalscraper.app.supervisor.model import (
     AcquisitionJob,
+    CrossSeedJob,
+    Lane,
     RequestState,
     RunOptions,
     RunRequest,
     RunTrigger,
     Settlement,
+    WaitReason,
 )
 from personalscraper.app.supervisor.sweeps import read_sweep
 from personalscraper.app.tunnels.model import TunnelId
@@ -240,6 +245,38 @@ def enqueue_and_follow_acquisition(
     return code, uids
 
 
+def enqueue_and_follow_cross_seed(services: AppServices, config: Config, console: Console, info_hash: str) -> int:
+    """Ask the cross-seed check of one torrent, then follow it to its end.
+
+    Not by hand: the re-search window applies, as to the check run in place.
+
+    Args:
+        services: The application services, with a live lease.
+        config: The loaded configuration.
+        console: Where it prints.
+        info_hash: The torrent.
+
+    Returns:
+        The request's exit code; ``0`` once detached, or when it waits for tomorrow's searches.
+
+    Raises:
+        typer.Exit: Code 1 when the instance refuses the ask.
+    """
+    actor = services.credentials.system_actor()
+    job = CrossSeedJob(info_hash, tracker=None, by_hand=False)
+    uid = _ask(
+        console,
+        partial(services.runs.ask_cross_seed, actor, job, trigger=RunTrigger.CLI),
+        waiting=lambda: len(services.app_store.runs.queued(Lane.CROSS_SEED)),
+    )
+    console.print(t("cli_core.run.following", uid=uid), highlight=False)
+    try:
+        return _follow(services, config, console, uid, None)
+    except KeyboardInterrupt:
+        console.print(t("cli_core.run.detached", uid=uid), highlight=False)
+        return 0
+
+
 def _ask(console: Console, ask: Callable[[], RunAsked], *, waiting: Callable[[], int]) -> RunUid:
     """Ask, and say what answered: the request queued, with its position, or the one joined.
 
@@ -281,10 +318,11 @@ def _follow(services: AppServices, config: Config, console: Console, uid: RunUid
         config: The loaded configuration.
         console: Where it prints.
         uid: The request answering the ask.
-        options: What the run was asked to do; ``None`` for an acquisition pass.
+        options: What the run was asked to do; ``None`` for an acquisition pass or a cross-seed.
 
     Returns:
-        The run's exit code, or :data:`LEASE_LOST_CODE` when the supervisor went away first.
+        The run's exit code; :data:`LEASE_LOST_CODE` when the supervisor went away first; ``0`` for a
+        cross-seed that waits for tomorrow's searches.
     """
     printed = 0
     while True:
@@ -307,6 +345,10 @@ def _follow(services: AppServices, config: Config, console: Console, uid: RunUid
         if request.state is RequestState.SETTLED and request.settlement is not None:
             _print_sweep(services, config, console, uid)
             return _finish(console, config, request, request.settlement, steps, options)
+        if request.wait_reason is WaitReason.QUOTA_SPENT:
+            # It may not move before midnight: the command says so rather than wait it out.
+            console.print(t("cli_acquisition.cross_seed.quota_waits", uid=uid), highlight=False)
+            return 0
         if not live:
             return _lease_lost(console, request)
         time.sleep(POLL_INTERVAL_S)
