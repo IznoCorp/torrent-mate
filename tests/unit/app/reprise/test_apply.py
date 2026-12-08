@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from personalscraper.acquire.store import AcquireMigrationError
 from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.app.reprise import write as write_module
 from personalscraper.app.reprise.payloads import Destinations
@@ -417,6 +418,25 @@ def test_a_first_run_cut_while_it_makes_acquire_db_is_run_again(
     _apply(rich)
 
     assert _stores(rich) == one_go
+
+
+def test_a_first_run_cut_inside_a_migration_is_run_again(ready: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first migrations hold no transaction: cut inside one, a store made in place could never go on."""
+    ready.v0.follow("Show", media_ref(tvdb=100))
+    read_text = Path.read_text
+
+    def half(path: Path, *args: Any, **kwargs: Any) -> str:
+        text = read_text(path, *args, **kwargs)
+        # Its version is raised before its columns are added.
+        return "PRAGMA user_version = 5;\nDIE HERE;" if path.name == "005_followed_metadata.sql" else text
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "read_text", half)
+        with pytest.raises(AcquireMigrationError):
+            _apply(ready)
+
+    for plan in (_dry(ready), _apply(ready)):
+        assert _of(plan, Table.FOLLOWS) == {"Show": (End.CARRIED, None, False)}
 
 
 @pytest.mark.parametrize("upto", [0, 4, 26])
