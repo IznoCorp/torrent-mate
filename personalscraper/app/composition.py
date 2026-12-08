@@ -600,7 +600,7 @@ def build_app_services(
 
 
 def _build_system_services(config: Config, app_store: AppStore, runs: RunService) -> SystemServices:
-    """Build Système and Maintenance's services (K8), inert: the stores are opened at each call.
+    """Build the system's and maintenance's services (K8), inert: the stores are opened at each call.
 
     Args:
         config: The typed configuration; ``indexer.db_path`` is resolved.
@@ -610,11 +610,15 @@ def _build_system_services(config: Config, app_store: AppStore, runs: RunService
     Returns:
         The bundle.
     """
-    from personalscraper.app.maintenance.runs import MaintenanceRuns  # noqa: PLC0415 — the indexer loads on first use
+    from personalscraper.app.history.reads import RunHistory  # noqa: PLC0415 — the indexer loads on first use
+    from personalscraper.app.maintenance.runs import MaintenanceRuns  # noqa: PLC0415 — idem
 
     index_db = config.indexer.db_path
     assert index_db is not None  # resolved by the config loader
-    return SystemServices(maintenance=MaintenanceRuns(runs=runs, store=app_store, db_path=index_db))
+    return SystemServices(
+        maintenance=MaintenanceRuns(runs=runs, store=app_store, db_path=index_db),
+        history=RunHistory(index_db),
+    )
 
 
 def _build_levers(config: Config, app_store: AppStore) -> PipelineLevers:

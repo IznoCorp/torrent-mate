@@ -26,8 +26,8 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | | |
 | --- | ---: |
 | operations the interface requires | 115 |
-| operations v1 serves | 91 |
-| required and not served | 24 |
+| operations v1 serves | 93 |
+| required and not served | 22 |
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
@@ -53,8 +53,6 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `GET /api/v1/maintenance/locks` | `readLocks` | What holds the pipeline, whether it is paused, whether the automatic trigger is paused, and what temporary entries a crash left behind |
 | `GET /api/v1/maintenance/schedulers` | `readSchedulers` | The schedulers, their cadence and their last pass |
 | `GET /api/v1/media/{provider}/{providerId}/cross-seed` | `readMediaCrossSeed` | The medium's cross-seed, tracker by tracker |
-| `GET /api/v1/pipeline/history` | `readPipelineHistory` | The recent runs, a page at a time, and whether the list can be trusted |
-| `GET /api/v1/pipeline/history/{runUid}` | `readRun` | One passage: what triggered it, how it ended, its steps with their counts and their reasons, and its raw output |
 | `GET /api/v1/system/dependencies` | `readDependencies` | The external dependencies, and whether each answers |
 | `GET /api/v1/system/errors` | `readErrors` | How many errors, out of how many runs, and the latest |
 | `GET /api/v1/system/services` | `readServices` | The services, and whether each answers |

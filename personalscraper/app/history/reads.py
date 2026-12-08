@@ -20,8 +20,13 @@ from typing import Final
 from personalscraper.app.library.listing import library_unavailable, open_reader
 from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
-from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex, PipelineStepRecord, RunRow
+from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex, RunRow
+
+# Re-exported: a read answers these, and the v1 interface reaches the engine through the application only.
+from personalscraper.indexer.library_view import PipelineStepRecord as PipelineStepRecord
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import ReasonParam as ReasonParam
+from personalscraper.reports.reasons import StepReasonCode as StepReasonCode
 
 log = get_logger("app.history.reads")
 

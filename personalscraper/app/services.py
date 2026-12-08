@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from personalscraper.app.acquisition.triggers import AcquisitionRuns
     from personalscraper.app.composition import LazyProviders
     from personalscraper.app.decisions.staged_medium import DecisionMedia
+    from personalscraper.app.history.reads import RunHistory
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
     from personalscraper.app.library.reads import LibraryReads
@@ -138,13 +139,15 @@ class NotificationServices:
 
 @dataclass(frozen=True)
 class SystemServices:
-    """Système and Maintenance's services (K8 DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
+    """The system's and maintenance's services (K8 DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
 
     Attributes:
         maintenance: The maintenance actions, listed and asked of the supervisor.
+        history: The runs' history, a page or one run.
     """
 
     maintenance: MaintenanceRuns
+    history: RunHistory
 
 
 @dataclass(frozen=True)
@@ -177,7 +180,7 @@ class AppServices:
         tunnels: The tunnels' services (K4b).
         trackers: The trackers' services (K5).
         notifications: The push notifications' services (K5).
-        system: Système and Maintenance's services (K8).
+        system: The system's and maintenance's services (K8).
         owned_providers: The provider registry these services built for themselves, closed
             with them; ``None`` when the process handed its own over, which its owner closes.
     """
