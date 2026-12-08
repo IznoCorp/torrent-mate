@@ -1,12 +1,16 @@
 """Tests for library-validate --fix functionality."""
 
+import os
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from personalscraper.conf.models.categories import CategoryConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.paths import PathConfig
+from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.verify.library_checks import validate_library
 from tests._media_files import write_placeholder_media
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -235,6 +239,38 @@ class TestValidateLibraryBranches:
         items_with_fixes = [it for it in result.items if it.fixes_applied]
         assert items_with_fixes  # at least one
         assert any("weird" in fix or "Renamed" in fix for it in items_with_fixes for fix in it.fixes_applied)
+
+
+class TestNarrowedDryRunNamesUnreadable:
+    """A dry run narrowed to ``no_empty_dirs`` still names a folder it could not read."""
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+    def test_narrowed_dry_run_names_an_unreadable_folder(self, tmp_path: Path) -> None:
+        """Defect: ``--check no_empty_dirs`` reported « nothing would be deleted » for a folder it did not list.
+
+        The check's own walk swallows the listing error of the folder root, so the narrowed run
+        reads the folder as clean. The un-narrowed run names it through another check's read.
+        """
+        disk = tmp_path / "medias"
+        films = disk / "films"
+        movie = films / "Locked Movie (2024)"
+        movie.mkdir(parents=True)
+        movie.chmod(0o000)
+        try:
+            config = _make_v15_config(disk, "disk1", "films", "movies", tmp_path)
+            deletions: list[str] = []
+            unread: list[Unread] = []
+            validate_library(
+                config,
+                only=frozenset({"no_empty_dirs"}),
+                deletions=deletions,
+                unread=unread,
+            )
+        finally:
+            movie.chmod(0o755)
+
+        assert deletions == []
+        assert Unread(str(movie), UnreadReason.FOLDER) in unread
 
 
 class TestFixErrorIsolation:
