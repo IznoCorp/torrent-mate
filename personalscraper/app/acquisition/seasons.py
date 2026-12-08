@@ -34,7 +34,12 @@ from datetime import date
 from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
-from personalscraper.acquire.events import SeasonAbsorbedEpisodes, WantedAbandoned, WantedEnqueued
+from personalscraper.acquire.events import (
+    AcquisitionChanged,
+    SeasonAbsorbedEpisodes,
+    WantedAbandoned,
+    WantedEnqueued,
+)
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.completeness import OwnershipReader
@@ -66,7 +71,7 @@ if TYPE_CHECKING:
 
 log = get_logger("app.acquisition.seasons")
 
-__all__ = ["HeldShow", "IndexedShows", "SeasonAsk", "SeasonAsked"]
+__all__ = ["LAST_SEASON", "HeldShow", "IndexedShows", "SeasonAsk", "SeasonAsked"]
 
 #: The episode rows a season ask takes in: the live ones are absorbed, a grabbed one only pointed (SR2).
 _TAKEN_IN = frozenset({"pending", "searching", "available", "grabbed"})
@@ -81,7 +86,7 @@ _NARROWED_KINDS: tuple[WantedKind, ...] = ("episode", "season")
 _SEASON_FIELD = "season"
 
 #: The last season number asked: it holds the year-numbered seasons, and SQLite binds no unbounded integer.
-_LAST_SEASON = 9999
+LAST_SEASON = 9999
 
 
 @dataclass(frozen=True)
@@ -197,6 +202,7 @@ class _Subject:
         held: The library's show, for a request (its catalogue counts the aired episodes).
         started: Whether writing the subject turned it on (``active`` false → true).
         abandoned: The medium of each open row given up by reviving the subject for one season.
+        joined: Whether the ask added the actor to the requesters of a subject that already had a row.
     """
 
     follow: Follow
@@ -204,6 +210,7 @@ class _Subject:
     held: HeldShow | None
     started: bool
     abandoned: tuple[MediaRef, ...]
+    joined: bool
 
 
 class SeasonAsk:
@@ -265,9 +272,9 @@ class SeasonAsk:
             AppConflict: ``follow.ambiguous`` when two rows hold the key;
                 ``acquisition.season_unknown`` for a request whose show's episodes nothing lists.
         """
-        if not 1 <= season <= _LAST_SEASON:
+        if not 1 <= season <= LAST_SEASON:
             raise AppBadRequest(
-                f"A season is numbered from 1 to {_LAST_SEASON}.",
+                f"A season is numbered from 1 to {LAST_SEASON}.",
                 code=RefusalCode.REQUEST_INVALID,
                 params={"fields": [_SEASON_FIELD]},
             )
@@ -324,6 +331,9 @@ class SeasonAsk:
         for media_ref in subject.abandoned:
             self._bus.emit(WantedAbandoned(media_ref=media_ref, reason="narrowed_to_season"))
         if season_id is None:
+            # The card is the open row's: nothing is enqueued, only its requesters moved.
+            if subject.joined:
+                self._bus.emit(AcquisitionChanged(media_ref=subject.row.media_ref))
             return
         media_ref = subject.row.media_ref
         self._bus.emit(
@@ -397,6 +407,7 @@ class SeasonAsk:
         follow = repository.get(key, "show")
         held: HeldShow | None = None
         started = False
+        joined = False
         abandoned: tuple[MediaRef, ...] = ()
         if follow is None or follow.removed_at is not None:
             held = self._shows.held_show(key.ref())
@@ -416,6 +427,7 @@ class SeasonAsk:
             if revived:
                 abandoned = self._narrow(store, asked.id, season)
             started = repository.save(asked, asked.in_force(account_rights(self._app_store)))
+            joined = revived or all(one.account_id != actor.account_id for one in follow.requesters_or_owner(owner))
         else:
             assert held is not None  # no row: the library holds the show
             row_id = store.follow.add(
@@ -433,7 +445,7 @@ class SeasonAsk:
             raise refuse_not_found(key)
         if asked.scope is Scope.REQUEST and held is None:
             held = self._shows.held_show(key.ref())
-        return _Subject(follow=asked, row=row, held=held, started=started, abandoned=abandoned)
+        return _Subject(follow=asked, row=row, held=held, started=started, abandoned=abandoned, joined=joined)
 
     @staticmethod
     def _narrow(store: AcquireStore, follow_id: FollowId, season: int) -> tuple[MediaRef, ...]:

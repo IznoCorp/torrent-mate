@@ -27,10 +27,10 @@ const SHEETS_KEY = ["/api/v1/media"];
 /** What a server event refreshes on a media sheet. */
 export const mediaLiveRules: readonly LiveRule[] = [
   {
-    types: ["ItemDispatched", "FilmAcquired"],
+    types: ["ItemDispatched", "FilmAcquired", "LibraryItemsDeleted"],
     keys: [SHEETS_KEY],
     because:
-      "both change whether we own the title — the half of a sheet that is about "
+      "each changes whether we own the title — the half of a sheet that is about "
       + "US rather than about the work (§11). `SeasonAbsorbedEpisodes` was here "
       + "too and does not belong: it absorbs WANTED rows and downloads nothing, "
       + "so a sheet's owned counts do not move",

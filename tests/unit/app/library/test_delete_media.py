@@ -24,7 +24,9 @@ from personalscraper.app.library.completeness import CatalogueView
 from personalscraper.app.library.deleting import LibraryDeletion
 from personalscraper.app.library.deletion import PlexOutcome, TrashKept
 from personalscraper.core.delete_permit import ALLOW, PermitDecision, veto
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
 from tests.unit.app.library.plex_fakes import FakePlex, FakeTime
@@ -59,6 +61,7 @@ class Shelf:
     data_dir: Path
     actor: Actor
     mounts: set[Path]
+    bus: EventBus
 
     def movie(self, title: str, tmdb: str, *, folder: str | None = None, disk: int = 1) -> tuple[int, Path]:
         """A movie row with one file, its folder on disk holding the film and its artwork.
@@ -118,17 +121,19 @@ def shelf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Shelf]:
     clock = FakeTime()
     permit = _Permit()
     view = CatalogueView(catalogue=store, ownership=ownership)
+    bus = EventBus()
     deletion = LibraryDeletion(
         index=LibraryIndex(index.path),
         index_db=index.path,
         data_dir=tmp_path,
+        bus=bus,
         plex=plex,  # type: ignore[arg-type]
         delete_permit=permit,
         sleep=clock.sleep,
         monotonic=clock.clock,
     )
     actor = Actor.system(InstanceCeiling(forbidden=frozenset(), read_only=False), account_id="owner", name="Owner")
-    yield Shelf(index, view, deletion, plex, clock, permit, root, tmp_path, actor, mounts)
+    yield Shelf(index, view, deletion, plex, clock, permit, root, tmp_path, actor, mounts, bus)
     view.close()
     ownership.close()
     store.close()
@@ -383,6 +388,7 @@ def test_no_deletion_authority_refuses_and_touches_nothing(shelf: Shelf) -> None
         index=LibraryIndex(shelf.index.path),
         index_db=shelf.index.path,
         data_dir=shelf.data_dir,
+        bus=EventBus(),
         plex=shelf.plex,  # type: ignore[arg-type]
     )
 
@@ -728,3 +734,17 @@ def test_one_folder_deleted_and_one_failed_keeps_the_rows_and_tells_plex_of_the_
     [one] = report.media
     assert (one.folders_deleted, one.folders_failed, one.rows_removed, one.deleted) == (1, 1, 0, False)
     assert one.plex is PlexOutcome.REFRESHED
+
+
+def test_a_deletion_that_removed_something_is_announced_and_a_kept_one_is_not(shelf: Shelf) -> None:
+    """``LibraryItemsDeleted`` once per order that removed a folder or a row; a vetoed order says nothing."""
+    shelf.movie("Movie (2020)", "11")
+    _, kept = shelf.movie("Kept (2019)", "12")
+    shelf.permit.kept.add(kept)
+    said: list[LibraryItemsDeleted] = []
+    shelf.bus.subscribe(LibraryItemsDeleted, said.append)
+
+    shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+    shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=12)])
+
+    assert [one.media_count for one in said] == [1]

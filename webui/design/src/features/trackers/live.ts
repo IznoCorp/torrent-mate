@@ -26,6 +26,13 @@ export const trackersLiveRules: readonly LiveRule[] = [
       + "§ 1.4, demand BK2): the tracker's panel stops saying it does not answer",
   },
   {
+    types: ["BrokenObligationSeen"],
+    keys: [TRACKERS_KEY],
+    because:
+      "a broken obligation marked seen on another screen: the tracker's summary "
+      + "stops counting it new",
+  },
+  {
     types: ["RatioMeasured"],
     keys: [TRACKERS_KEY],
     because:

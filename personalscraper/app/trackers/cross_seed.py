@@ -1,9 +1,11 @@
-"""The cross-seed's gestures: cut a pair, exclude it or its title, undo, a switch's stop (K6 DESIGN § 2.8).
+"""The cross-seed's gestures: cut a pair, exclude it or its title, undo, search, a switch's stop (K6 DESIGN § 2.8).
 
 A cut removes the cross-seed's own client entry, never its files: they are the origin's, which is never
 touched. What follows the removal is « Retirer de qBittorrent »'s own code
 (:mod:`personalscraper.app.trackers.removal`). Every cut excludes its pair, a title's too: an undo of the
 title lifts the title, and the pair exclusions of the torrent it is asked from only.
+
+A hand search only queues the engine's check in the cross-seed lane: no tracker is called here.
 
 A tracker's ``cross_seed`` switch turned off with ``stopRunningCrossSeeds`` stops its running pairs as a
 cut does, cause ``switch``, with no exclusion: the switch back on makes them searchable.
@@ -15,13 +17,17 @@ import time
 from collections.abc import Callable, Collection, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from personalscraper.acquire.cross_seed_reach import trackers_for_release
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppBadRequest, AppConflict, RefusalCode
+from personalscraper.app.supervisor.model import CrossSeedJob, RunTrigger
 from personalscraper.app.trackers.entries import own_entries
 from personalscraper.app.trackers.entry_tracker import EntryTracker
+from personalscraper.app.trackers.pairs import switched_trackers
 from personalscraper.app.trackers.removal import (
     DownloadNotFound,
     client_unavailable,
@@ -36,12 +42,14 @@ if TYPE_CHECKING:
     from personalscraper.acquire.title_ids import TitleIds
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.app.accounts.actor import Actor
+    from personalscraper.app.supervisor.service import RunService
+    from personalscraper.app.trackers.pairs import CrossSeedPairView, PairsRead, TorrentCrossSeed
     from personalscraper.app.trackers.removal import _RemovableTorrentClient
     from personalscraper.app.trackers.service import RemovalSession
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
 
-__all__ = ["CrossSeedService", "Cut", "Exclusion"]
+__all__ = ["CrossSeedService", "Cut", "Exclusion", "SearchAsked"]
 
 log = get_logger("app.trackers.cross_seed")
 
@@ -75,6 +83,20 @@ class Exclusion:
 
 
 @dataclass(frozen=True)
+class SearchAsked:
+    """A hand search as it was queued.
+
+    Attributes:
+        trackers: The pairs the search covers, in the configuration's order.
+        starts_at: ``None`` when it may start now, else the next local midnight, when the day's quota
+            opens again, Unix epoch seconds.
+    """
+
+    trackers: tuple[str, ...]
+    starts_at: float | None
+
+
+@dataclass(frozen=True)
 class _Origin:
     """The origin a gesture is asked on, with what the gesture reads and writes.
 
@@ -92,7 +114,7 @@ class _Origin:
 
 
 class CrossSeedService:
-    """``cutCrossSeed``, the two exclusions, and ``updateConfigurationFile``'s stop of the running pairs."""
+    """``cutCrossSeed``, the exclusions, ``searchCrossSeed`` and the stop ``updateConfigurationFile`` asks."""
 
     def __init__(
         self,
@@ -102,6 +124,9 @@ class CrossSeedService:
         open_store: Callable[[], AcquireStore],
         event_bus: EventBus,
         title_ids: Callable[[AcquireStore], TitleIds],
+        pairs: PairsRead,
+        switches: Callable[[], Config],
+        runs: RunService,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Wire the gestures.
@@ -112,6 +137,9 @@ class CrossSeedService:
             open_store: Opens ``acquire.db`` for one gesture; the store is closed after it.
             event_bus: The bus a cut's events are emitted on.
             title_ids: What names a torrent's title, over the gesture's open store.
+            pairs: The one reading of the pairs, which a hand search is judged on.
+            switches: The configuration with its cross-seed switches as the files say them now.
+            runs: The run queue a hand search is asked in.
             clock: The wall clock, in epoch seconds.
         """
         self._config = config
@@ -119,6 +147,9 @@ class CrossSeedService:
         self._open_store = open_store
         self._event_bus = event_bus
         self._title_ids = title_ids
+        self._pairs = pairs
+        self._switches = switches
+        self._runs = runs
         self._clock = clock
         self._entry_tracker = EntryTracker(config)
 
@@ -218,6 +249,66 @@ class CrossSeedService:
         log.info("app.trackers.cross_seed.undone", info_hash=origin.info_hash, tracker=tracker, actor=actor.account_id)
         return Exclusion(info_hash=origin.info_hash, tracker=tracker, excluded=excluded)
 
+    @requires("searchCrossSeed")
+    def search(self, actor: Actor, info_hash: str, tracker: str | None) -> SearchAsked:
+        """Queue a cross-seed search asked by hand, on one pair or on every one that may be searched.
+
+        With no tracker, the pairs not already asked are asked: in one search when none is, else one
+        search each. A pair searched recently is asked all the same, and a spent quota only dates the
+        start.
+
+        Args:
+            actor: Who asks; needs ``trackers.control``.
+            info_hash: The origin's hash, in any letter case.
+            tracker: One pair's tracker, ``None`` for every pair that may be searched.
+
+        Returns:
+            The pairs the search covers and when it may start.
+
+        Raises:
+            DownloadNotFound: ``download.not_found``, the client holds no such origin.
+            AppBadRequest: ``request.invalid``, a tracker neither configured nor holding a pair of this origin.
+            AppConflict: ``cross_seed.engine_off``; ``cross_seed.not_searchable``, the pair is excluded or
+                active, the origin incomplete or the tracker off; ``cross_seed.duplicate``, a hand search
+                of it already waits or runs. Nothing is then queued.
+            AppUnavailable: ``download.client_unavailable``.
+        """
+        config = self._switches()
+        with self._origin(info_hash) as origin:
+            item = origin.entries[origin.info_hash]
+            read = self._pairs.read(config, origin.store, [item]).get(origin.info_hash)
+            if read is None:
+                raise DownloadNotFound(origin.info_hash)
+            if tracker is not None and tracker not in config.tracker.providers:
+                if all(pair.tracker != tracker for pair in read.pairs):
+                    raise AppBadRequest("No tracker carries that name.", code=RefusalCode.REQUEST_INVALID)
+            if not config.cross_seed.enabled:
+                raise AppConflict("The cross-seed engine is off.", code=RefusalCode.CROSS_SEED_ENGINE_OFF)
+            searchable = [
+                pair
+                for pair in self._searchable(config, origin.store, item, read)
+                if tracker is None or pair.tracker == tracker
+            ]
+            if not searchable:
+                raise AppConflict("Nothing may be searched there.", code=RefusalCode.CROSS_SEED_NOT_SEARCHABLE)
+            asking = tuple(pair.tracker for pair in searchable if not pair.searching)
+            if not asking:
+                raise AppConflict("That search already waits or runs.", code=RefusalCode.CROSS_SEED_DUPLICATE)
+            remaining = origin.store.cross_seed.daily_searches_remaining(config.cross_seed.max_searches_per_day)
+            starts_at = None if remaining else _next_local_midnight(self._clock())
+            # A request naming no tracker is the engine's one search; it would search an asked pair again.
+            jobs = (None,) if tracker is None and len(asking) == len(searchable) else asking
+            for name in jobs:
+                job = CrossSeedJob(origin.info_hash, name, by_hand=True)
+                self._runs.ask_cross_seed(actor, job, trigger=RunTrigger.WEB)
+        log.info(
+            "app.trackers.cross_seed.search_asked",
+            info_hash=origin.info_hash,
+            trackers=list(asking),
+            actor=actor.account_id,
+        )
+        return SearchAsked(trackers=asking, starts_at=starts_at)
+
     @requires("updateConfigurationFile")
     def read_client(self, actor: Actor) -> None:
         """Read the download client before a switch is turned off with its running pairs.
@@ -262,6 +353,33 @@ class CrossSeedService:
         except Exception as exc:  # noqa: BLE001 — fail-soft: the switch is written
             log.error("app.trackers.cross_seed.switch_stop_failed", trackers=sorted(trackers), error=type(exc).__name__)
         log.info("app.trackers.cross_seed.switched_off", trackers=sorted(trackers), actor=actor.account_id)
+
+    def _searchable(
+        self, config: Config, store: AcquireStore, item: TorrentItem, read: TorrentCrossSeed
+    ) -> list[CrossSeedPairView]:
+        """Return the pairs of an origin a hand search may ask: those the engine's pass would search.
+
+        Args:
+            config: The configuration, its cross-seed switches as they are now.
+            store: The open acquire store.
+            item: The origin's entry.
+            read: Its pairs, as they read.
+
+        Returns:
+            An empty list while the origin is incomplete; else the pairs neither active nor excluded whose
+            tracker is switched on, takes the medium and is not held off by a failure.
+        """
+        if item.progress < 1.0:
+            return []
+        on = switched_trackers(config, self._entry_tracker.of(item)) & trackers_for_release(config.tracker, item.name)
+        found = []
+        for pair in read.pairs:
+            if pair.tracker not in on or pair.state == "active" or pair.excluded:
+                continue
+            health = store.tracker_health.get(pair.tracker)
+            if health is None or health.disabled_reason is None:
+                found.append(pair)
+        return found
 
     @contextmanager
     def _listed(self) -> Iterator[tuple[_RemovableTorrentClient, dict[str, TorrentItem]]]:
@@ -403,3 +521,15 @@ class CrossSeedService:
             released = release_obligations(entry, store=store, event_bus=self._event_bus, clock=self._clock)
         store.cross_seed_pairs.stop(pair.source_hash, pair.tracker, cause, self._clock())
         return Cut(removed=removed, released=(entry,) if entry is not None and released else ())
+
+
+def _next_local_midnight(now: float) -> float:
+    """Return when the next local calendar day starts: the daily quota is counted on that day.
+
+    Args:
+        now: Unix epoch seconds.
+
+    Returns:
+        Unix epoch seconds.
+    """
+    return datetime.combine(date.fromtimestamp(now) + timedelta(days=1), datetime.min.time()).timestamp()

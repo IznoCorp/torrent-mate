@@ -432,8 +432,8 @@ class DeleteAuthority:
         # obligations are created at grab, path-less), BACKFILL its
         # dispatched_path instead of inserting a duplicate.
         try:
-            created = self._store.seed.find_active_by_hash(item.hash) is None
-            if not created:
+            standing = self._store.seed.find_active_by_hash(item.hash)
+            if standing is not None:
                 self._store.seed.set_dispatched_path(item.hash, str(dispatched_dest))
             else:
                 self._store.seed.add(
@@ -455,8 +455,10 @@ class DeleteAuthority:
             )
             return []
 
-        if created:
+        if standing is None:
             self._announce_recorded(item.hash, tracker_name, economy.min_seed_time, str(dispatched_dest))
+        elif standing.dispatched_path != str(dispatched_dest):
+            self._announce_recorded(item.hash, standing.source_tracker, standing.min_seed_time_s, str(dispatched_dest))
         log.info(
             "acquire.record_dispatch.hit",
             info_hash=item.hash,

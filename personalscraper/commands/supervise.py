@@ -5,10 +5,10 @@ services and runs its loop until SIGTERM/SIGINT; a clean stop releases the lease
 starts are detached and outlive it.
 
 This module is the composition root of the watcher half: :class:`WatchHelpers` implements the
-supervisor's :class:`~personalscraper.app.supervisor.supervisor.WatcherHalf` port over
-``personalscraper watch``'s own poll and state helpers, called as they are (that command stays,
-unchanged, as the rollback path); its cross-seed asks the supervisor's queue instead of running the
-command's children. The application layer never imports them.
+supervisor's :class:`~personalscraper.app.supervisor.supervisor.WatcherHalf` port over the poll and
+state helpers of :mod:`~personalscraper.app.supervisor.watching`, which ``personalscraper watch``
+(the rollback path) reads too; its cross-seed asks the supervisor's queue instead of running that
+command's children.
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ from personalscraper.app.composition import (
 from personalscraper.app.configuration.restart import BootProcess
 from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.store.store import build_app_store
+from personalscraper.app.supervisor import watching
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
 from personalscraper.app.supervisor.model import CrossSeedJob, RunTrigger
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
@@ -49,7 +50,6 @@ from personalscraper.app.tunnels.lifts import LiftWatch
 from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import handle_cli_errors
-from personalscraper.commands import watch as watch_command
 from personalscraper.conf.environment import current_environment
 from personalscraper.conf.isolation import assert_isolated
 from personalscraper.conf.loader import resolve_config_path
@@ -142,7 +142,7 @@ def quota_spent(acquire: AcquireContext, max_per_day: int) -> Callable[[], bool]
 
 
 class WatchHelpers:
-    """The supervisor's watcher half, over ``personalscraper watch``'s helpers (the K6 cross-seed seam).
+    """The supervisor's watcher half, over the watching helpers (the K6 cross-seed seam).
 
     It carries, between cycles, what the watch loop carried in its locals: the deferral probe
     directories (resolved once), the last deferred snapshot and the per-hash failed asks.
@@ -169,7 +169,7 @@ class WatchHelpers:
         self._config = config
         self._client = torrent_client
         self._store = store
-        self._deferral_dirs, self._deferral_ingest_dir = watch_command._resolve_deferral_dirs(config)
+        self._deferral_dirs, self._deferral_ingest_dir = watching._resolve_deferral_dirs(config)
         self._last_deferred: dict[str, str] = {}
         self._ask_failures: dict[str, int] = {}
 
@@ -179,7 +179,7 @@ class WatchHelpers:
         Args:
             state: The fresh state, mutated in place.
         """
-        watch_command._restore_last_successful_run(self._store, state)
+        watching._restore_last_successful_run(self._store, state)
 
     def poll(self) -> WatcherInput | None:
         """Run the watch poll, carrying its deferral snapshot to the next cycle.
@@ -187,7 +187,7 @@ class WatchHelpers:
         Returns:
             The cycle's input, or ``None`` when the cycle is skipped.
         """
-        inp, self._last_deferred = watch_command._poll(
+        inp, self._last_deferred = watching._poll(
             self._client,
             self._config,
             self._config.paths.data_dir,

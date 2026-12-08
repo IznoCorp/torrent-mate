@@ -44,6 +44,7 @@ from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import RunTrigger
 from personalscraper.app.supervisor.service import RunAsked
+from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.model import IllegalMove, Reclassification, Tunnel, TunnelState
 from personalscraper.app.tunnels.read_model import media_id_for, staging_media_id, superseded_holds
 from personalscraper.app.tunnels.service import TunnelService
@@ -471,6 +472,14 @@ class StagedMedia:
             raise NotInTunnel(f"no tunnel carries staged medium {media_id}")
         return self._tunnels.resume(actor, tunnel.id, trigger=RunTrigger.WEB)
 
+    def _announce_moved(self, media_id: str) -> None:
+        """Publish that a staged folder was moved or removed by hand.
+
+        Args:
+            media_id: The medium, as the act named it.
+        """
+        self._bus.emit(StagingChanged(media_id=media_id))
+
     @requires("discardStagedMedia")
     def discard(self, actor: Actor, media_id: str) -> Discarded:
         """Move any staged medium into the quarantine, journaled (« Abandonner »).
@@ -501,6 +510,7 @@ class StagedMedia:
             # A failed removal of the source leaves the whole copy in the quarantine: it left.
             if quarantine.exists():
                 self._grabs.close_path(str(staged.folder))
+                self._announce_moved(media_id)
             raise
         self._grabs.close_path(str(staged.folder))
         journaled = self._journal.record(staged.folder, f"Discard staged medium: {staged.folder.name} -> {quarantine}")
@@ -508,6 +518,7 @@ class StagedMedia:
         # Before the records go: only they say the medium removed is the one a tunnel holds.
         self._release_hold_moved_away(staged.folder)
         self._forget_medium(staged.folder)
+        self._announce_moved(media_id)
         self._log_destroyed("app.tunnels.staging.discarded", media_id, journaled, actor)
         return Discarded(quarantine_path=quarantine, journaled=journaled)
 
@@ -541,6 +552,7 @@ class StagedMedia:
             shutil.rmtree(staged.folder)
         except OSError as exc:
             self._journal.record(staged.folder, f"Delete staged medium, failed part way: {staged.folder.name}")
+            self._announce_moved(media_id)
             log.error("app.tunnels.staging.delete_failed", media_id=media_id, path=str(staged.folder), error=str(exc))
             raise StagingMoveFailed(f"deletion of staged medium {media_id} failed: {exc.__class__.__name__}") from exc
         self._grabs.close_path(str(staged.folder))
@@ -549,6 +561,7 @@ class StagedMedia:
         # Before the records go: only they say the medium removed is the one a tunnel holds.
         self._release_hold_moved_away(staged.folder)
         self._forget_medium(staged.folder)
+        self._announce_moved(media_id)
         self._log_destroyed("app.tunnels.staging.deleted", media_id, journaled, actor)
         return Deleted(journaled=journaled)
 
@@ -606,6 +619,7 @@ class StagedMedia:
             # A failed removal of the source leaves the whole copy at the target: its records stay.
             if target.exists():
                 self._grabs.move_path(str(staged.folder), str(target))
+                self._announce_moved(media_id)
             else:
                 with self._store.immediate():
                     self._store.tunnels.undo_reclassification(medium)
@@ -614,6 +628,7 @@ class StagedMedia:
                         self._store.tunnels.save(taken)
             raise
         self._grabs.move_path(str(staged.folder), str(target))
+        self._announce_moved(media_id)
         log.info("app.tunnels.staging.reclassified", media_id=media_id, destination=destination)
         return Reclassified(destination=destination, media_id=new_id)
 
@@ -657,6 +672,7 @@ class StagedMedia:
             if held is not None and held.folder_taken_by == record.medium:
                 held.folder_returned(self._now())
                 self._store.tunnels.save(held)
+        self._announce_moved(media_id)
         log.info("app.tunnels.staging.restored", media_id=media_id, account_id=actor.account_id)
         return Restored(media_id=media_id_for(origin.relative_to(self._config.paths.staging_dir).as_posix()))
 

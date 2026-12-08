@@ -35,6 +35,7 @@ from personalscraper.app.tunnels.decisions import (
     DecisionService,
     DecisionStarted,
 )
+from personalscraper.app.tunnels.events import DecisionsChanged
 from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.service import TunnelService
@@ -165,7 +166,19 @@ def search() -> _Search:
 
 
 @pytest.fixture
-def service(db_path: Path, store: AppStore, tunnels: TunnelService, search: _Search, staging: Path) -> DecisionService:
+def bus() -> EventBus:
+    """The bus the decisions' service publishes on.
+
+    Returns:
+        It.
+    """
+    return EventBus()
+
+
+@pytest.fixture
+def service(
+    db_path: Path, store: AppStore, tunnels: TunnelService, search: _Search, staging: Path, bus: EventBus
+) -> DecisionService:
     """The decisions' service over the test's stores.
 
     Args:
@@ -174,6 +187,7 @@ def service(db_path: Path, store: AppStore, tunnels: TunnelService, search: _Sea
         tunnels: The tunnels' service.
         search: The fake search.
         staging: The staging root.
+        bus: Where it publishes.
 
     Returns:
         The service; the tunnels it opens are named ``opened-<n>``.
@@ -185,6 +199,7 @@ def service(db_path: Path, store: AppStore, tunnels: TunnelService, search: _Sea
         tunnels=tunnels,
         search=search,
         staging_root=staging,
+        bus=bus,
         clock=lambda: 2000.0,
         new_id=lambda: TunnelId(f"opened-{next(counter)}"),
     )
@@ -1392,3 +1407,24 @@ class TestAReopenMovesEveryTunnelOfTheFolder:
                 Rung.SCRAPE,
                 BlockReason.IDENTITY_PENDING,
             ), tunnel_id
+
+
+def test_each_act_that_moves_a_decision_is_announced_and_a_refused_one_is_not(
+    service: DecisionService, store: AppStore, db_path: Path, staging: Path, bus: EventBus
+) -> None:
+    """Resolve, unresolve, dismiss and reopen each publish ``DecisionsChanged``; a refusal publishes nothing."""
+    folder = _staged(staging)
+    decision_id = _pending(db_path, folder)
+    gone = _pending(db_path, staging / "001-MOVIES" / "Gone (2010)")
+    _awaiting(store, folder)
+    changed: list[DecisionsChanged] = []
+    bus.subscribe(DecisionsChanged, changed.append)
+
+    service.resolve(_SYSTEM, str(decision_id), "tmdb", 27205)
+    service.unresolve(_SYSTEM, str(decision_id))
+    service.dismiss(_SYSTEM, str(decision_id))
+    service.reopen(_SYSTEM, str(decision_id))
+    with pytest.raises(DecisionMediumGone):
+        service.resolve(_SYSTEM, str(gone), "tmdb", 27205)
+
+    assert [one.decision_id for one in changed] == [str(decision_id)] * 4

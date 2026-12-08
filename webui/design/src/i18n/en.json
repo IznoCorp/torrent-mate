@@ -7,6 +7,10 @@
       "notesHidden": "Notes hidden.",
       "hint": "Open the menu to show the design notes."
     },
+    "frame": {
+      "leave": "Leave the frame",
+      "enter": "Back to the frame"
+    },
     "scenarioToggle": {
       "toDense": "Switch to the dense world",
       "toReal": "Back to the real world",

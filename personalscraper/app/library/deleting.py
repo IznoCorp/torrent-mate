@@ -52,6 +52,7 @@ from personalscraper.core.delete_permit import ALLOW, DeletePermit, PermitDecisi
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.indexer.deletion import DeleteOutcome, delete_media_folder, forget_copy_files, remove_items
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy
+from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.library_view import LibraryIndex, LibraryReader
 from personalscraper.lock import acquire_pipeline_lock, release_lock, scrape_locks_dir_for
 from personalscraper.logger import get_logger
@@ -60,6 +61,7 @@ if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient
     from personalscraper.api.tracker import RankingConfig
     from personalscraper.conf.models.config import Config
+    from personalscraper.core.event_bus import EventBus
 
 log = get_logger("app.library.deleting")
 
@@ -341,6 +343,7 @@ class LibraryDeletion:
         index: LibraryIndex,
         index_db: Path,
         data_dir: Path,
+        bus: EventBus,
         plex: PlexClient | None = None,
         delete_permit: DeletePermit | None = None,
         config: Config | None = None,
@@ -353,6 +356,7 @@ class LibraryDeletion:
             index: ``library.db``, read-only.
             index_db: Path of ``library.db``, which the deletion writes through the indexer.
             data_dir: The pipeline data directory holding ``pipeline.lock``.
+            bus: The process's bus, where a deletion that removed something is published.
             plex: The Plex server a deletion tells; ``None`` when none is configured.
             delete_permit: The deletion authority a deletion consults (fail-open); ``None``
                 when none is wired, and then every deletion is refused (no permit, no
@@ -365,6 +369,7 @@ class LibraryDeletion:
         self._index = index
         self._index_db = index_db
         self._data_dir = data_dir
+        self._bus = bus
         self._plex = plex
         self._delete_permit = delete_permit
         self._config = config
@@ -386,7 +391,8 @@ class LibraryDeletion:
         deletion is done, per section touched (:func:`follow_up_plex`). Nothing is
         rolled back: a kept folder, a failed removal, a failed index write (the medium
         reported not deleted, its rows live, the request going on to the next) or a Plex
-        failure is reported.
+        failure is reported. A request that removed a folder or a row is published as
+        ``LibraryItemsDeleted``, before Plex is told.
 
         Args:
             actor: Who deletes; authorised by ``@requires`` (``library.delete``).
@@ -422,6 +428,9 @@ class LibraryDeletion:
             plans = self._deletion_plans(refs)
             decided = _Decided.read(permit, plans)
             done = [self._delete_one(actor, plan, decided) for plan in plans]
+            removed = sum(1 for one in done if one.deletion.folders_deleted or one.deletion.rows_removed)
+            if removed:
+                self._bus.emit(LibraryItemsDeleted(media_count=removed))
             return self._told_plex(done)
         finally:
             release_lock(lock_file)

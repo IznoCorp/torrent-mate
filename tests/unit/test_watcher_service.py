@@ -889,45 +889,45 @@ class TestActiveDownloadPredicate:
         ``None`` is what a client that does not report a speed (Transmission) gives: the
         predicate cannot tell it is stalled, so it keeps the old count.
         """
-        from personalscraper.commands.watch import _is_actively_downloading
+        from personalscraper.app.supervisor.watching import _is_actively_downloading
 
         assert _is_actively_downloading(self._item(state, 0.42, download_speed=None)) is True
 
     def test_a_queued_torrent_at_zero_speed_does_not_count(self) -> None:
         """A queued torrent reporting a 0 B/s speed is not advancing, so it does not count."""
-        from personalscraper.commands.watch import _is_actively_downloading
+        from personalscraper.app.supervisor.watching import _is_actively_downloading
 
         assert _is_actively_downloading(self._item("queuedDL", 0.0, download_speed=0)) is False
 
     @pytest.mark.parametrize("state", ["pausedDL", "stoppedDL", "paused", "stopped", "error", "missingFiles", "moving"])
     def test_a_stopped_or_broken_torrent_never_counts(self, state: str) -> None:
         """Il ne progressera pas seul : le compter, c'est bloquer le pipeline sans le dire."""
-        from personalscraper.commands.watch import _is_actively_downloading
+        from personalscraper.app.supervisor.watching import _is_actively_downloading
 
         assert _is_actively_downloading(self._item(state, 0.42)) is False
 
     def test_a_finished_torrent_never_counts(self) -> None:
         """Un torrent complet qui essaime n'est plus un téléchargement."""
-        from personalscraper.commands.watch import _is_actively_downloading
+        from personalscraper.app.supervisor.watching import _is_actively_downloading
 
         assert _is_actively_downloading(self._item("uploading", 1.0)) is False
         assert _is_actively_downloading(self._item("stalledUP", 1.0)) is False
 
     def test_a_stalled_torrent_at_zero_speed_never_counts(self) -> None:
         """Operator rule: a torrent at 0 B/s does not advance, so it must not hold the run back."""
-        from personalscraper.commands.watch import _is_actively_downloading
+        from personalscraper.app.supervisor.watching import _is_actively_downloading
 
         assert _is_actively_downloading(self._item("stalledDL", 0.0, download_speed=0)) is False
 
     def test_a_torrent_with_a_positive_speed_counts(self) -> None:
         """A download that moves bytes is in progress."""
-        from personalscraper.commands.watch import _is_actively_downloading
+        from personalscraper.app.supervisor.watching import _is_actively_downloading
 
         assert _is_actively_downloading(self._item("downloading", 0.42, download_speed=2_500_000)) is True
 
     def test_an_unknown_speed_keeps_counting(self) -> None:
         """``None`` is « the client did not say »: unchanged behaviour, the torrent counts."""
-        from personalscraper.commands.watch import _is_actively_downloading
+        from personalscraper.app.supervisor.watching import _is_actively_downloading
 
         assert _is_actively_downloading(self._item("stalledDL", 0.0, download_speed=None)) is True
 
@@ -948,7 +948,7 @@ class TestStalledTorrentBesideCompletedOne:
     def test_a_zero_speed_stalled_torrent_does_not_hold_back_the_debounce(self) -> None:
         """A completed, un-ingested torrent beside a 0 B/s stalledDL one: START_DEBOUNCE, not IDLE."""
         from personalscraper.api.torrent._base import TorrentItem
-        from personalscraper.commands.watch import _poll_active_downloads
+        from personalscraper.app.supervisor.watching import _poll_active_downloads
 
         stalled = TorrentItem(hash="stalled", name="n", size_bytes=1, progress=0.0, state="stalledDL", download_speed=0)
         count = _poll_active_downloads(self._client([stalled]), frozenset({"done"}))  # type: ignore[arg-type]

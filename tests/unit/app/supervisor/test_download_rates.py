@@ -17,7 +17,7 @@ from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, Watch
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
-from personalscraper.commands.watch import _poll
+from personalscraper.app.supervisor.watching import _poll
 from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import Event, EventBus

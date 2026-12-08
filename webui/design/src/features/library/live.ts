@@ -30,6 +30,13 @@ export const libraryLiveRules: readonly LiveRule[] = [
       + "what the dispatcher writes (D7)",
   },
   {
+    types: ["LibraryItemsDeleted"],
+    keys: [ITEMS_KEY, CATEGORIES_KEY, INCOMPLETE_KEY, MEMBERSHIP_KEY],
+    because:
+      "a deleted medium leaves the listing, its category's count and what is "
+      + "owned, with no scan to say so",
+  },
+  {
     types: ["FilmAcquired"],
     keys: [INCOMPLETE_KEY, MEMBERSHIP_KEY],
     because:

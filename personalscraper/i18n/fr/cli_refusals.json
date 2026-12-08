@@ -140,7 +140,10 @@
     "client_unavailable": "Le client de téléchargement ne répond pas."
   },
   "cross_seed": {
-    "not_running": "Ce cross-seed ne tourne plus : rien n'a été coupé."
+    "not_running": "Ce cross-seed ne tourne plus : rien n'a été coupé.",
+    "duplicate": "Cette recherche attend déjà ou tourne.",
+    "engine_off": "Le moteur de cross-seed est coupé : il n'y cherche ni n'y injecte rien.",
+    "not_searchable": "Ce cross-seed ne peut pas être cherché : il est exclu ou actif, le téléchargement n'est pas terminé, ou le tracker est coupé."
   },
   "maintenance": {
     "action_unknown": "Aucune action de maintenance ne porte cet identifiant.",

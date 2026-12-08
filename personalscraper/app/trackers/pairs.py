@@ -160,11 +160,7 @@ class PairsRead:
                 continue
             origin = entry_tracker.of(item)
             rows = stored.get(info_hash, {})
-            switched = {
-                name
-                for name, provider in config.tracker.providers.items()
-                if name in TRACKER_BASE_URLS and name != origin and provider.enabled and provider.cross_seed
-            }
+            switched = switched_trackers(config, origin)
             # A stored row keeps its tracker listed, so switching one off erases neither « stoppé » nor « actif ».
             listed = [name for name in config.tracker.providers if name in switched or name in rows]
             listed += sorted(set(rows) - set(listed))
@@ -196,6 +192,23 @@ class PairsRead:
                 title_excluded=store.cross_seed_pairs.is_excluded(info_hash, "", keys),
             )
         return found
+
+
+def switched_trackers(config: Config, origin: str | None) -> set[str]:
+    """Return the trackers an origin's cross-seed is switched on for.
+
+    Args:
+        config: The configuration, its cross-seed switches as they are now.
+        origin: The origin torrent's own tracker, ``None`` when unknown.
+
+    Returns:
+        Every other tracker with a client, enabled and switched on.
+    """
+    return {
+        name
+        for name, provider in config.tracker.providers.items()
+        if name in TRACKER_BASE_URLS and name != origin and provider.enabled and provider.cross_seed
+    }
 
 
 def _view(

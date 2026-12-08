@@ -26,14 +26,17 @@ from personalscraper.app.configuration import save as save_module
 from personalscraper.app.configuration.events import ConfigurationChanged
 from personalscraper.app.configuration.save import ConfigurationSave, SaveOutcome
 from personalscraper.app.errors import AppForbidden, AppNotFound, AppUnavailable, AppValidationError, RefusalCode
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.trackers.cross_seed import CrossSeedService
 from personalscraper.app.trackers.health import TrackerHealth
+from personalscraper.app.trackers.pairs import PairsRead
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER
 from personalscraper.conf.json5_edit import Json5EditRefused
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import Event, EventBus
-from tests.unit.app.trackers.read_fixtures import FakeClient, entry
+from tests.unit.app.trackers.read_fixtures import FakeClient, NoTunnels, entry
 
 #: A value that must appear in no answer, no log and no file the save writes.
 CANARY = "s3cr3t-canary-9f2c"
@@ -103,6 +106,10 @@ class Rig:
             open_store=lambda: build_acquire_store(acquire_db),
             event_bus=self.bus,
             title_ids=AcquireTitleIds,
+            # What the hand search takes, which a save never asks.
+            pairs=PairsRead(NoTunnels(), list),
+            switches=Config.model_construct,
+            runs=RunService(store=AppStore(env_path.parent / "app.db"), data_dir=env_path.parent),
         )
         self.save = ConfigurationSave(
             config_dir,

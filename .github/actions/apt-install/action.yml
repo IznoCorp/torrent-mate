@@ -11,6 +11,7 @@ inputs:
 runs:
   using: composite
   steps:
+    - uses: ./.github/actions/apt-mirror
     - shell: bash
       env:
         PACKAGES: ${{ inputs.packages }}
