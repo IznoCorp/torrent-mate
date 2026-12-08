@@ -21,6 +21,13 @@ export const maintenanceLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["RunSettled"],
+    keys: [DESTRUCTIVE_LOG_KEY],
+    because:
+      "a maintenance run that deletes or moves writes the journal and "
+      + "dispatches nothing; its settlement does not say which it was",
+  },
+  {
+    types: ["RunSettled"],
     keys: [TRIAL_KEY],
     because:
       "a trial that settles opens « Lancer pour de vrai » (O-3), with the "

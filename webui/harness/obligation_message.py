@@ -66,7 +66,8 @@ def why_word(key):
     Returns:
         The run a drawn why must contain.
     """
-    words = OUTCOME.get(key, ABSENT)
+    # The drawn message is read with its no-break spaces as ordinary ones.
+    words = OUTCOME.get(key, ABSENT).replace("\xa0", " ")
     return max((part.split("}}")[-1] for part in words.split("{{")), key=len).strip(" .;,")
 
 
@@ -132,7 +133,8 @@ async def main():
         after_met = (await read_at(page, after_state, SHEET, wait=PANEL_IN)
                      if await page.evaluate("(id)=>window.__states().includes(id)", after_state) else None)
         journal.check("a release after the obligation was met is never said early",
-                      after_met is not None and why_word("releasedEarly") not in (after_met["message"] or ""),
+                      after_met is not None
+                      and why_word("releasedEarly") not in (after_met["message"] or "").replace("\xa0", " "),
                       repr(after_met and after_met["message"]))
 
         running = await read_at(page, "torrent-panel-episode", SHEET, wait=PANEL_IN)

@@ -289,7 +289,7 @@ const ASKED = "follow";
 export function originLine(
   medium: Pick<MediumCard, "requester" | "requesters" | "ladder" | "droppedByHand">,
 ): string | undefined {
-  // PLURAL WHERE SEVERAL ASKED (round 9 Q16): « demandé par izno et Léa ». The
+  // PLURAL WHERE SEVERAL ASKED (round 9 Q16): « demandé par camille et Léa ». The
   // names are joined by the language's own list, never by a typed conjunction.
   // THE REQUESTERS ARE WHO ASKED, whenever the answer carries them: a card
   // reassigned to one other account names that account, never the name the

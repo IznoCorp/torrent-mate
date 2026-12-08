@@ -144,12 +144,10 @@ def pixels(value):
 
 
 def follows(published, measured):
-    """Says whether a published value is the bar's height, rounded UP.
+    """Says whether a published value is the bar's height, never under it.
 
-    The publisher writes `Math.ceil` of the measured height, so the two agree
-    to within one pixel and the published value is never the SMALLER of the
-    two: half a pixel of bar left uncovered is half a pixel of content the
-    operator cannot reach.
+    The publisher writes the measured height. A value under it is content the
+    bar covers; a pixel or more over it is not this bar's height.
 
     Args:
         published: The value read off the document, in pixels.

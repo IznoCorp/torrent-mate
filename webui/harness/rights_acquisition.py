@@ -145,7 +145,7 @@ async def main():
         await page.wait_for_timeout(SETTLED)
         text += await page.evaluate("()=>document.querySelector('#view')?.textContent || ''")
         journal.check("round 9 Q16: a card several accounts asked for names them all",
-                      "demandé par izno et Noé" in text, "found" if "demandé par izno et Noé" in text else text[:200])
+                      "demandé par camille et Noé" in text, "found" if "demandé par camille et Noé" in text else text[:200])
 
         await go("bar-rightless")
         places = await page.evaluate("""() => ({

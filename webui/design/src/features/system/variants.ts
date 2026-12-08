@@ -7,6 +7,12 @@ import { cva } from "../../ui/cva";
 /** A passage's head: how it ended, what started it, how long it took. */
 export const runSummary = cva("flex flex-wrap items-baseline gap-3 text-3 text-muted-foreground");
 
+/** The head's facts, in one line of text beside the outcome. */
+export const runFacts = cva("flex-1 min-w-0");
+
+/** A fact that is a time or a measure: it wraps whole. */
+export const runFact = cva("whitespace-nowrap");
+
 /** The medium a passage is about: a release's name has no space to break at, so it breaks anywhere. */
 export const runSubject = cva("h2 text-3 font-bold m-0 text-foreground [overflow-wrap:anywhere]");
 
@@ -24,7 +30,7 @@ export const runStepCounts = cva("text-2 text-foreground");
 export const runReason = cva("text-1 font-mono text-muted-foreground wrap-anywhere");
 
 /** The error a failed passage recorded, drawn whole. */
-export const runError = cva("text-2 font-mono text-danger-text break-all");
+export const runError = cva("text-2 font-mono text-danger-text wrap-anywhere");
 
 /**
  * A heading with what it heads, inside one section of a page: the page's body
