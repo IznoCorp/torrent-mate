@@ -23,12 +23,13 @@ from personalscraper.acquire.domain import (
     CrossSeedPairState,
     CrossSeedReason,
     CrossSeedStopCause,
+    CrossSeedUploadIssue,
     CrossSeedVia,
 )
 
 _PAIR_COLUMNS = (
     "source_hash, tracker, state, reason, candidate, via, at, stopped_at, stop_cause, entry_hash, "
-    "attempt_hash, attempt_at, absent_since"
+    "attempt_hash, attempt_at, absent_since, tracker_reason, upload_issue"
 )
 
 
@@ -55,6 +56,8 @@ def _row_to_pair(row: sqlite3.Row | tuple[object, ...]) -> CrossSeedPair:
         attempt_hash=cast("str | None", row[10]),
         attempt_at=cast("float | None", row[11]),
         absent_since=cast("float | None", row[12]),
+        tracker_reason=cast("str | None", row[13]),
+        upload_issue=cast("CrossSeedUploadIssue | None", row[14]),
     )
 
 
@@ -218,6 +221,8 @@ class _CrossSeedPairSubStore:
         candidate: str | None = None,
         via: CrossSeedVia | None = None,
         entry_hash: str | None = None,
+        tracker_reason: str | None = None,
+        upload_issue: CrossSeedUploadIssue | None = None,
     ) -> None:
         """Write what an attempt on a pair ended in, replacing the whole earlier row.
 
@@ -233,13 +238,15 @@ class _CrossSeedPairSubStore:
             candidate: The candidate's release name.
             via: How the pair got there.
             entry_hash: The cross-seed's own client entry, on ``active``.
+            tracker_reason: The tracker's words on a refused publication, already bounded and cleaned.
+            upload_issue: Why TorrentMate sent nothing.
         """
         entry = entry_hash.lower() if entry_hash is not None else None
         with self._write_tx(self._conn):
             self._conn.execute(
                 f"INSERT OR REPLACE INTO cross_seed_pair ({_PAIR_COLUMNS}) "  # noqa: S608
-                "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL)",
-                (source_hash.lower(), tracker, state, reason, candidate, via, at, entry),
+                "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, ?, ?)",
+                (source_hash.lower(), tracker, state, reason, candidate, via, at, entry, tracker_reason, upload_issue),
             )
 
     def stop(self, source_hash: str, tracker: str, cause: CrossSeedStopCause, at: float) -> bool:
