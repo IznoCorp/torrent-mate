@@ -41,6 +41,7 @@ from personalscraper.core.circuit import CircuitBreakerOpened, CircuitState
 from personalscraper.core.event_bus import Event
 from personalscraper.http_v1.app import V1_PREFIX
 from personalscraper.i18n import Language
+from personalscraper.indexer.db import IndexerLockError, IndexerMigrationError
 from personalscraper.web.registry_projection import RegistryHealthProjection
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
@@ -158,7 +159,9 @@ def test_prod_and_staging_refuse_a_missing_forward_address(
     result, run = _invoke(cli_runner, test_config, [])
 
     assert result.exit_code == 1  # type: ignore[attr-defined]
-    assert "web.plex_forward_url" in result.stderr  # type: ignore[attr-defined]
+    # The printed line itself: the log line beside it names the key too, and would hide its loss.
+    said = _refusal(Language.EN).replace("{{key}}", "web.plex_forward_url").replace("{{environment}}", environment)
+    assert said in result.stderr  # type: ignore[attr-defined]
     run.assert_not_called()
 
 
@@ -240,6 +243,33 @@ def test_an_older_index_is_brought_to_the_codes_schema_at_boot(
     conn = sqlite3.connect(db_path)
     assert conn.execute("PRAGMA user_version").fetchone()[0] > 0
     conn.close()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [IndexerLockError(4242), IndexerMigrationError(17)],
+    ids=["lock held", "migration failed"],
+)
+def test_a_failed_index_migration_does_not_stop_the_start(
+    cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    """The index's writer lock held, or a migration that fails, is logged: v1 still serves.
+
+    Args:
+        cli_runner: The runner.
+        test_config: The synthetic configuration.
+        monkeypatch: Pytest monkeypatch fixture.
+        failure: What bringing the index to the code's schema raises.
+    """
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
+    _empty_index(test_config)
+
+    with patch("personalscraper.indexer.db.ensure_library_schema", side_effect=failure) as migrate:
+        result, run = _invoke(cli_runner, test_config, [])
+
+    migrate.assert_called_once()
+    assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+    run.assert_called_once()
 
 
 def test_two_failed_requests_count_on_the_processs_one_circuit(
@@ -388,9 +418,9 @@ def test_host_and_port_can_be_chosen(
 
 
 def test_the_refusal_is_worded_in_both_languages() -> None:
-    """The refusal exists in French and English, and they differ."""
-    assert _refusal(Language.FR) and _refusal(Language.EN)
+    """The refusal exists in French and English, they differ, and each names the missing key."""
     assert _refusal(Language.FR) != _refusal(Language.EN)
+    assert "{{key}}" in _refusal(Language.FR) and "{{key}}" in _refusal(Language.EN)
 
 
 def _serve_and_resume_by_hand(
