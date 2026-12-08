@@ -38,6 +38,11 @@ if TYPE_CHECKING:
 
 from personalscraper.acquire.domain import (
     AiredEpisodeRow,
+    CrossSeedOutcome,
+    CrossSeedPair,
+    CrossSeedReason,
+    CrossSeedStopCause,
+    CrossSeedVia,
     FollowCard,
     FollowedSeries,
     FollowKind,
@@ -562,6 +567,82 @@ class CrossSeedSubStore(Protocol):
 
 
 @runtime_checkable
+class CrossSeedPairSubStore(Protocol):
+    """Writer + reader for the cross-seed pair and exclusion tables (migration 031)."""
+
+    def get(self, source_hash: str, tracker: str) -> CrossSeedPair | None:
+        """Return one pair, ``None`` when nothing was ever written of it."""
+        ...
+
+    def of_source(self, source_hash: str) -> list[CrossSeedPair]:
+        """Return the stored pairs of one origin."""
+        ...
+
+    def of_tracker(self, tracker: str) -> list[CrossSeedPair]:
+        """Return the stored pairs towards one tracker."""
+        ...
+
+    def by_entry(self, entry_hash: str) -> list[CrossSeedPair]:
+        """Return the pairs whose cross-seed is this client entry."""
+        ...
+
+    def all(self) -> list[CrossSeedPair]:
+        """Return every stored pair."""
+        ...
+
+    def begin_attempt(self, source_hash: str, tracker: str, attempt_hash: str, at: float) -> bool:
+        """Claim an injection; ``False`` when one is already open on this pair or on this hash."""
+        ...
+
+    def clear_attempt(self, source_hash: str, tracker: str) -> None:
+        """Drop the open attempt of a pair that ends without an outcome."""
+        ...
+
+    def open_attempts(self) -> list[CrossSeedPair]:
+        """Return the pairs holding an open attempt."""
+        ...
+
+    def write_outcome(
+        self,
+        source_hash: str,
+        tracker: str,
+        *,
+        state: CrossSeedOutcome,
+        at: float,
+        reason: CrossSeedReason | None = None,
+        candidate: str | None = None,
+        via: CrossSeedVia | None = None,
+        entry_hash: str | None = None,
+    ) -> None:
+        """Write what an attempt ended in, replacing the earlier row and closing the attempt."""
+        ...
+
+    def stop(self, source_hash: str, tracker: str, cause: CrossSeedStopCause, at: float) -> bool:
+        """Mark a running pair stopped; ``True`` when this call did it."""
+        ...
+
+    def exclude_pair(self, source_hash: str, tracker: str) -> None:
+        """Exclude one pair from the engine's passes."""
+        ...
+
+    def exclude_title(self, keys: Sequence[str]) -> None:
+        """Exclude a title, one row per key."""
+        ...
+
+    def undo_pair(self, source_hash: str, tracker: str) -> None:
+        """Lift one pair's exclusion."""
+        ...
+
+    def undo_title(self, keys: Sequence[str]) -> None:
+        """Lift every title exclusion any of the keys belongs to."""
+        ...
+
+    def is_excluded(self, source_hash: str, tracker: str, keys: Sequence[str]) -> bool:
+        """Whether the pair, or its title by one of the keys, is excluded."""
+        ...
+
+
+@runtime_checkable
 class RequesterSubStore(Protocol):
     """Writer + reader for the ``acquisition_requester`` table (migration 027)."""
 
@@ -723,6 +804,11 @@ class AcquireStore(Protocol):
     @property
     def cross_seed(self) -> CrossSeedSubStore:
         """``cross_seed_history`` + ``cross_seed_quota`` sub-store (opens on access)."""
+        ...
+
+    @property
+    def cross_seed_pairs(self) -> CrossSeedPairSubStore:
+        """Cross-seed pair and exclusion sub-store (opens on access)."""
         ...
 
     @property
@@ -957,6 +1043,7 @@ __all__ = [
     "AcquireStore",
     "AiredSubStore",
     "CandidateSubStore",
+    "CrossSeedPairSubStore",
     "CrossSeedSubStore",
     "DownloadMarksSubStore",
     "FollowSubStore",

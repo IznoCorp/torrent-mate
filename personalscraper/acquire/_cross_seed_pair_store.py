@@ -1,0 +1,367 @@
+"""``cross_seed_pair`` + ``cross_seed_exclusion`` sub-store (migration 031).
+
+What is known of each (origin torrent, other tracker) and what the engine must leave alone. This module
+only stores: what to write is decided by its callers.
+
+Lives in its own module to keep ``store.py`` from growing — same pattern as ``_cross_seed_store.py``.
+Reads are lock-free (WAL); writes use ``BEGIN IMMEDIATE`` via the shared ``_write_tx`` context manager.
+Every hash is written and looked up in lower case.
+"""
+
+from __future__ import annotations
+
+import math
+import sqlite3
+import time
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
+from typing import cast
+
+from personalscraper.acquire.domain import (
+    CrossSeedOutcome,
+    CrossSeedPair,
+    CrossSeedPairState,
+    CrossSeedReason,
+    CrossSeedStopCause,
+    CrossSeedVia,
+)
+
+_PAIR_COLUMNS = (
+    "source_hash, tracker, state, reason, candidate, via, at, stopped_at, stop_cause, entry_hash, "
+    "attempt_hash, attempt_at"
+)
+
+
+def _row_to_pair(row: sqlite3.Row | tuple[object, ...]) -> CrossSeedPair:
+    """Map a ``cross_seed_pair`` row (selected as :data:`_PAIR_COLUMNS`) to its value object.
+
+    Args:
+        row: The row, columns in the order of :data:`_PAIR_COLUMNS`.
+
+    Returns:
+        The frozen :class:`CrossSeedPair`.
+    """
+    return CrossSeedPair(
+        source_hash=cast(str, row[0]),
+        tracker=cast(str, row[1]),
+        state=cast("CrossSeedPairState | None", row[2]),
+        reason=cast("CrossSeedReason | None", row[3]),
+        candidate=cast("str | None", row[4]),
+        via=cast("CrossSeedVia | None", row[5]),
+        at=cast("float | None", row[6]),
+        stopped_at=cast("float | None", row[7]),
+        stop_cause=cast("CrossSeedStopCause | None", row[8]),
+        entry_hash=cast("str | None", row[9]),
+        attempt_hash=cast("str | None", row[10]),
+        attempt_at=cast("float | None", row[11]),
+    )
+
+
+class _CrossSeedPairSubStore:
+    """Writer + reader for the ``cross_seed_pair`` and ``cross_seed_exclusion`` tables."""
+
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        write_tx: Callable[[sqlite3.Connection], AbstractContextManager[None]],
+    ) -> None:
+        """Initialise with the shared connection and write-tx context manager.
+
+        Args:
+            conn: Shared :class:`sqlite3.Connection` to ``acquire.db``.
+            write_tx: The ``_write_tx`` context manager from
+                :mod:`personalscraper.acquire.store`, passed as a callable to avoid a circular import.
+        """
+        self._conn = conn
+        self._write_tx = write_tx
+
+    def _select(self, where: str, params: tuple[object, ...] = ()) -> list[CrossSeedPair]:
+        """Return the pairs matching *where*, by origin then tracker.
+
+        Args:
+            where: A constant SQL clause of this module, empty for every row.
+            params: The clause's bound values.
+
+        Returns:
+            The matching pairs.
+        """
+        rows = self._conn.execute(
+            f"SELECT {_PAIR_COLUMNS} FROM cross_seed_pair {where} ORDER BY source_hash, tracker",  # noqa: S608
+            params,
+        ).fetchall()
+        return [_row_to_pair(row) for row in rows]
+
+    def get(self, source_hash: str, tracker: str) -> CrossSeedPair | None:
+        """Return one pair.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The other tracker.
+
+        Returns:
+            The pair, ``None`` when nothing was ever written of it.
+        """
+        pairs = self._select("WHERE source_hash = ? AND tracker = ?", (source_hash.lower(), tracker))
+        return pairs[0] if pairs else None
+
+    def of_source(self, source_hash: str) -> list[CrossSeedPair]:
+        """Return the stored pairs of one origin.
+
+        Args:
+            source_hash: The origin's info-hash.
+
+        Returns:
+            Its pairs, by tracker.
+        """
+        return self._select("WHERE source_hash = ?", (source_hash.lower(),))
+
+    def of_tracker(self, tracker: str) -> list[CrossSeedPair]:
+        """Return the stored pairs towards one tracker.
+
+        Args:
+            tracker: The other tracker.
+
+        Returns:
+            Its pairs, by origin.
+        """
+        return self._select("WHERE tracker = ?", (tracker,))
+
+    def by_entry(self, entry_hash: str) -> list[CrossSeedPair]:
+        """Return the pairs whose cross-seed is this client entry.
+
+        Args:
+            entry_hash: The entry's info-hash.
+
+        Returns:
+            The pairs naming it, empty when it is no pair's entry.
+        """
+        return self._select("WHERE entry_hash = ?", (entry_hash.lower(),))
+
+    def all(self) -> list[CrossSeedPair]:
+        """Return every stored pair.
+
+        Returns:
+            The pairs, by origin then tracker.
+        """
+        return self._select("")
+
+    def begin_attempt(self, source_hash: str, tracker: str, attempt_hash: str, at: float) -> bool:
+        """Claim an injection before it is sent.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The other tracker.
+            attempt_hash: The info-hash about to be injected.
+            at: When the attempt begins.
+
+        Returns:
+            ``False``, writing nothing, when an attempt is already open on this pair or on this hash.
+        """
+        source, attempt = source_hash.lower(), attempt_hash.lower()
+        with self._write_tx(self._conn):
+            held = self._conn.execute(
+                "SELECT 1 FROM cross_seed_pair WHERE attempt_hash = ? "
+                "OR (source_hash = ? AND tracker = ? AND attempt_hash IS NOT NULL) LIMIT 1",
+                (attempt, source, tracker),
+            ).fetchone()
+            if held is not None:
+                return False
+            self._conn.execute(
+                """
+                INSERT INTO cross_seed_pair (source_hash, tracker, attempt_hash, attempt_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(source_hash, tracker) DO UPDATE SET
+                    attempt_hash = excluded.attempt_hash,
+                    attempt_at = excluded.attempt_at
+                """,
+                (source, tracker, attempt, at),
+            )
+        return True
+
+    def clear_attempt(self, source_hash: str, tracker: str) -> None:
+        """Drop the open attempt of a pair that ends without an outcome.
+
+        A pair that had nothing but the attempt is removed: it was never searched to an end.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The other tracker.
+        """
+        key = (source_hash.lower(), tracker)
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                "DELETE FROM cross_seed_pair WHERE source_hash = ? AND tracker = ? AND state IS NULL", key
+            )
+            self._conn.execute(
+                "UPDATE cross_seed_pair SET attempt_hash = NULL, attempt_at = NULL "
+                "WHERE source_hash = ? AND tracker = ?",
+                key,
+            )
+
+    def open_attempts(self) -> list[CrossSeedPair]:
+        """Return the pairs with an injection in progress, or left by a killed process.
+
+        Returns:
+            The pairs holding an ``attempt_hash``.
+        """
+        return self._select("WHERE attempt_hash IS NOT NULL")
+
+    def write_outcome(
+        self,
+        source_hash: str,
+        tracker: str,
+        *,
+        state: CrossSeedOutcome,
+        at: float,
+        reason: CrossSeedReason | None = None,
+        candidate: str | None = None,
+        via: CrossSeedVia | None = None,
+        entry_hash: str | None = None,
+    ) -> None:
+        """Write what an attempt on a pair ended in, replacing the whole earlier row.
+
+        The open attempt is closed with it, so a caller :meth:`begin_attempt` refused writes no outcome
+        for that pair.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The other tracker.
+            state: ``active``, ``error`` or ``noMatch``.
+            at: When the state was taken.
+            reason: The code of a failure or a mismatch.
+            candidate: The candidate's release name.
+            via: How the pair got there.
+            entry_hash: The cross-seed's own client entry, on ``active``.
+        """
+        entry = entry_hash.lower() if entry_hash is not None else None
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                f"INSERT OR REPLACE INTO cross_seed_pair ({_PAIR_COLUMNS}) "  # noqa: S608
+                "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL)",
+                (source_hash.lower(), tracker, state, reason, candidate, via, at, entry),
+            )
+
+    def stop(self, source_hash: str, tracker: str, cause: CrossSeedStopCause, at: float) -> bool:
+        """Mark a running pair stopped: it holds no entry and no attempt any more.
+
+        The injection's instant, candidate and origin are kept.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The other tracker.
+            cause: Why it stopped.
+            at: When it stopped.
+
+        Returns:
+            ``True`` when this call stopped it; ``False`` when the pair is neither active nor being
+            attempted, so an earlier stop keeps its cause and date.
+        """
+        with self._write_tx(self._conn):
+            cursor = self._conn.execute(
+                "UPDATE cross_seed_pair SET state = 'stopped', stop_cause = ?, stopped_at = ?, "
+                "entry_hash = NULL, attempt_hash = NULL, attempt_at = NULL "
+                "WHERE source_hash = ? AND tracker = ? AND (state = 'active' OR attempt_hash IS NOT NULL)",
+                (cause, at, source_hash.lower(), tracker),
+            )
+        return cursor.rowcount == 1
+
+    def exclude_pair(self, source_hash: str, tracker: str) -> None:
+        """Exclude one pair from the engine's passes; excluding it again changes nothing.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The other tracker.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                "INSERT OR IGNORE INTO cross_seed_exclusion (scope, key, tracker, excluded_at) "
+                "VALUES ('pair', ?, ?, ?)",
+                (source_hash.lower(), tracker, time.time()),
+            )
+
+    def exclude_title(self, keys: Sequence[str]) -> None:
+        """Exclude a title, one row per key.
+
+        The rows of one exclusion share one ``excluded_at``, which no other title bears. Keys that
+        overlap exclusions already written join them into one, so one undo removes it all.
+
+        Args:
+            keys: The title's keys (:func:`~personalscraper.acquire._title_keys.title_keys`).
+        """
+        if not keys:
+            return
+        marks = ", ".join("?" for _ in keys)
+        with self._write_tx(self._conn):
+            held = [
+                row[0]
+                for row in self._conn.execute(
+                    f"SELECT DISTINCT excluded_at FROM cross_seed_exclusion "  # noqa: S608
+                    f"WHERE scope = 'title' AND key IN ({marks}) ORDER BY excluded_at",
+                    tuple(keys),
+                )
+            ]
+            if held:
+                stamp = held[0]
+                self._conn.executemany(
+                    "UPDATE cross_seed_exclusion SET excluded_at = ? WHERE scope = 'title' AND excluded_at = ?",
+                    [(stamp, other) for other in held[1:]],
+                )
+            else:
+                latest = self._conn.execute(
+                    "SELECT MAX(excluded_at) FROM cross_seed_exclusion WHERE scope = 'title'"
+                ).fetchone()[0]
+                # A clock that has not moved (or went back) must not merge two titles into one.
+                stamp = time.time() if latest is None else max(time.time(), math.nextafter(latest, math.inf))
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO cross_seed_exclusion (scope, key, tracker, excluded_at) "
+                "VALUES ('title', ?, '', ?)",
+                [(key, stamp) for key in keys],
+            )
+
+    def undo_pair(self, source_hash: str, tracker: str) -> None:
+        """Lift one pair's exclusion; the title's, if any, stays.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The other tracker.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                "DELETE FROM cross_seed_exclusion WHERE scope = 'pair' AND key = ? AND tracker = ?",
+                (source_hash.lower(), tracker),
+            )
+
+    def undo_title(self, keys: Sequence[str]) -> None:
+        """Lift every title exclusion any of *keys* belongs to, with all its rows.
+
+        Args:
+            keys: The keys of one of the title's torrents.
+        """
+        if not keys:
+            return
+        marks = ", ".join("?" for _ in keys)
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                "DELETE FROM cross_seed_exclusion WHERE scope = 'title' AND excluded_at IN "  # noqa: S608
+                f"(SELECT excluded_at FROM cross_seed_exclusion WHERE scope = 'title' AND key IN ({marks}))",
+                tuple(keys),
+            )
+
+    def is_excluded(self, source_hash: str, tracker: str, keys: Sequence[str]) -> bool:
+        """Whether the engine must leave this pair alone.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The other tracker.
+            keys: The origin's title keys.
+
+        Returns:
+            ``True`` when the pair is excluded, or its title by any of *keys*.
+        """
+        marks = ", ".join("?" for _ in keys)
+        row = self._conn.execute(
+            "SELECT 1 FROM cross_seed_exclusion WHERE (scope = 'pair' AND key = ? AND tracker = ?) "  # noqa: S608
+            f"OR (scope = 'title' AND key IN ({marks})) LIMIT 1",
+            (source_hash.lower(), tracker, *keys),
+        ).fetchone()
+        return row is not None
