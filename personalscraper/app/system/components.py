@@ -76,6 +76,9 @@ _CLOSE_TIMEOUT_S: Final = 5.0
 #: The failed looks in a row that make a component offline.
 _FAILED_LOOKS_FOR_OFFLINE: Final = 2
 
+#: Past this many intervals since the last look, the watcher was stopped: its next look starts a new row.
+_IN_A_ROW_INTERVALS: Final = 3
+
 #: The PM2 app of each service of each site (O-7 A): its website, its engine, and the automatic
 #: deployment production and preprod share. Dev is deployed by no poller.
 _SERVICE_APPS: Final[dict[Environment, dict[str, str]]] = {
@@ -139,17 +142,18 @@ class ComponentWatch:
         self._bus = event_bus
         self._clock = clock
 
-    def saw(self, kind: ComponentKind, component_id: str, answering: bool | None) -> None:
+    def saw(self, kind: ComponentKind, component_id: str, answering: bool | None, *, every_s: float) -> None:
         """Record one look at a component, and announce it when its state changed.
 
         Args:
             kind: A service or a dependency.
             component_id: Its id.
             answering: Whether it answered; ``None`` when the look could not tell.
+            every_s: The seconds between two looks of the watcher that made this one.
         """
         with self._store.immediate():
             before = self._store.components.get(kind, component_id)
-            after = self._judged(before, kind, component_id, answering)
+            after = self._judged(before, kind, component_id, answering, every_s)
             self._store.components.save(after)
         if after.state is (None if before is None else before.state):
             return
@@ -158,7 +162,7 @@ class ComponentWatch:
         self._bus.emit(ServiceStateChanged(component=component_id, kind=kind, state=state, since=after.since))
 
     def _judged(
-        self, before: Component | None, kind: ComponentKind, component_id: str, answering: bool | None
+        self, before: Component | None, kind: ComponentKind, component_id: str, answering: bool | None, every_s: float
     ) -> Component:
         """Apply one look to what was known of a component.
 
@@ -167,6 +171,7 @@ class ComponentWatch:
             kind: Its kind.
             component_id: Its id.
             answering: Whether it answered; ``None`` when the look could not tell.
+            every_s: The seconds between two looks of the watcher.
 
         Returns:
             The row to store.
@@ -180,7 +185,8 @@ class ComponentWatch:
             if state is not ComponentState.REACHABLE:
                 since = now
             return Component(kind, component_id, ComponentState.REACHABLE, since, now)
-        failures = 1 if before is None else before.failures + 1
+        in_a_row = before is not None and now - before.checked_at <= _IN_A_ROW_INTERVALS * every_s
+        failures = before.failures + 1 if before is not None and in_a_row else 1
         if state is not ComponentState.OFFLINE and before is not None and failures >= _FAILED_LOOKS_FOR_OFFLINE:
             # Offline since the first of the failed looks: the row's own ``checked_at``.
             state, since = ComponentState.OFFLINE, before.checked_at
@@ -350,21 +356,24 @@ class SupervisorLooks:
         if services:
             apps = self._pm2()
             for component, app in self._services.items():
-                self._record(ComponentKind.SERVICE, component, None if apps is None else apps.get(app, False))
+                answering = None if apps is None else apps.get(app, False)
+                self._record(ComponentKind.SERVICE, component, answering, SERVICE_LOOK_INTERVAL_S)
         if dependencies:
             for component, probe in self._dependencies.items():
-                self._record(ComponentKind.DEPENDENCY, component, self._bounded(component, probe))
+                answering = self._bounded(component, probe)
+                self._record(ComponentKind.DEPENDENCY, component, answering, DEPENDENCY_LOOK_INTERVAL_S)
 
-    def _record(self, kind: ComponentKind, component: str, answering: bool | None) -> None:
+    def _record(self, kind: ComponentKind, component: str, answering: bool | None, every_s: float) -> None:
         """Hand one look to the watch.
 
         Args:
             kind: The component's kind.
             component: Its id.
             answering: What the look saw.
+            every_s: The seconds between two such looks.
         """
         try:
-            self._watch.saw(kind, component, answering)
+            self._watch.saw(kind, component, answering, every_s=every_s)
         except Exception as exc:  # a locked store costs this look alone; the next one writes
             log.warning("component_watch.unrecorded", component=component, error=type(exc).__name__, exc_info=True)
 
@@ -435,7 +444,8 @@ class LeaseWatch:
     def look(self) -> None:
         """Read the lease once: live, the supervisor answers; expired or released, it does not."""
         lease = self._store.lease.read()
-        self._watch.saw(ComponentKind.SERVICE, SUPERVISOR, lease is not None and lease.live(self._clock()))
+        live = lease is not None and lease.live(self._clock())
+        self._watch.saw(ComponentKind.SERVICE, SUPERVISOR, live, every_s=LEASE_LOOK_INTERVAL_S)
 
     def start(self) -> None:
         """Look every interval from a thread; the first look comes after one interval."""

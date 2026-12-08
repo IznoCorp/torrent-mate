@@ -150,7 +150,7 @@ def _look(watch: ComponentWatch, clock: _Clock, answering: bool | None) -> None:
         answering: What the look saw.
     """
     clock.now += 10
-    watch.saw(ComponentKind.DEPENDENCY, "plex", answering)
+    watch.saw(ComponentKind.DEPENDENCY, "plex", answering, every_s=10)
 
 
 def test_one_failed_look_changes_nothing_two_do_since_the_first(
@@ -569,3 +569,22 @@ def test_the_lease_watch_looks_on_its_own_until_stopped(store: AppStore, watch: 
     finally:
         lease.stop()
     assert not lease.running
+
+
+def test_a_failed_look_from_before_a_stop_does_not_count(
+    watch: ComponentWatch, store: AppStore, clock: _Clock, seen: list[ServiceStateChanged]
+) -> None:
+    """Two failed looks a week apart are not « in a row »: nothing is judged until the next one."""
+    watch.saw(ComponentKind.DEPENDENCY, "plex", False, every_s=300)
+    clock.now += 7 * 86400
+    watch.saw(ComponentKind.DEPENDENCY, "plex", False, every_s=300)
+    second = clock.now
+
+    row = store.components.get(ComponentKind.DEPENDENCY, "plex")
+    assert row is not None
+    assert (row.state, row.since, row.failures, seen) == (None, None, 1, [])
+
+    clock.now += 300
+    watch.saw(ComponentKind.DEPENDENCY, "plex", False, every_s=300)
+
+    assert [(event.state, event.since) for event in seen] == [(ServiceState.OFFLINE, second)]
