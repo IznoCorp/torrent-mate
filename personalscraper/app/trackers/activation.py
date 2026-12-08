@@ -10,8 +10,9 @@ Two callers, one probe:
   no auth error (C411's key without the profile scope, :func:`lacks_statistics_right`) leave the key's other
   rights untouched, so ``t=caps`` is then asked and its answer is the probe's. The sweep's stats poll applies the
   same rule to the call it makes itself.
-- **The operator's switch** (:meth:`TrackerActivation.refusal`): K8's configuration write asks it before it lets
-  ``enabled`` turn true, and answers the 422 with the message it returns.
+- **The operator's switch** (:meth:`TrackerActivation.refusal`, and :meth:`TrackerActivation.refusal_code`):
+  K8's configuration write asks the coded one before it lets ``enabled`` turn true, and answers the 422 with the
+  code and the reason it returns.
 
 Both record the probe as a real call into :class:`~personalscraper.app.trackers.health.TrackerHealth`, which is
 what judges T2 (O-6 A) at the end of the pass.
@@ -22,6 +23,7 @@ from __future__ import annotations
 import xml.parsers.expat
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Final
 
 import requests
@@ -33,11 +35,12 @@ from personalscraper.api.tracker import (
     TrackerConfigError,
     failure_kind,
 )
+from personalscraper.app.errors import RefusalCode
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.core import ApiError, CircuitOpenError
 from personalscraper.logger import get_logger
 
-__all__ = ["PROBE_FAILURES", "ProbeReport", "TrackerActivation", "lacks_statistics_right"]
+__all__ = ["PROBE_FAILURES", "ProbeRefusal", "ProbeReport", "TrackerActivation", "lacks_statistics_right"]
 
 log = get_logger("app.trackers.activation")
 
@@ -60,6 +63,26 @@ _MESSAGES: Final = {
 }
 _NO_ANSWER_MESSAGE: Final = "{tracker} did not answer."
 _UNPROBEABLE_MESSAGE: Final = "{tracker} cannot be probed: its client has neither account stats nor categories."
+
+
+class ProbeRefusal(StrEnum):
+    """Why a probe did not pass, as a code the interface words."""
+
+    KEY_REFUSED = "key_refused"
+    CIRCUIT_OPEN = "circuit_open"
+    API_ERROR = "api_error"
+    NO_ANSWER = "no_answer"
+    NO_CREDENTIAL = "no_credential"
+    NO_CLIENT = "no_client"
+    UNPROBEABLE = "unprobeable"
+
+
+#: The reason by failure kind; a kind not listed is a tracker that did not answer.
+_REASONS: Final = {
+    "auth": ProbeRefusal.KEY_REFUSED,
+    "circuit": ProbeRefusal.CIRCUIT_OPEN,
+    "api": ProbeRefusal.API_ERROR,
+}
 
 
 def lacks_statistics_right(exc: BaseException) -> bool:
@@ -119,10 +142,25 @@ class TrackerActivation:
             The engine's message while the tracker cannot be reached, refuses its identifier, cannot be built or
             has no probe, ``None`` only when a fresh probe ran and passed.
         """
-        _, message = self._probe(name)
+        _, message, _ = self._probe(name)
         if message is not None:
             return message
         # Reached only when a probe ran and passed: ``_probe`` gives a message to every outcome that is not one.
+        self._health.lift(name)
+        return None
+
+    def refusal_code(self, name: str) -> tuple[RefusalCode, ProbeRefusal] | None:
+        """Ask what :meth:`refusal` asks, answered by code: one fresh bounded probe, the same lift when it passes.
+
+        Args:
+            name: The tracker's configured name.
+
+        Returns:
+            ``tracker.still_failing`` and why, or ``None`` only when a fresh probe ran and passed.
+        """
+        _, _, reason = self._probe(name)
+        if reason is not None:
+            return RefusalCode.TRACKER_STILL_FAILING, reason
         self._health.lift(name)
         return None
 
@@ -147,7 +185,7 @@ class TrackerActivation:
                 if self._health.refused(name):
                     continue
                 if self._health.idle(name):
-                    ran, message = self._probe(name)
+                    ran, message, _ = self._probe(name)
                     if not ran:
                         continue
                     probed += 1
@@ -157,21 +195,23 @@ class TrackerActivation:
                 log.warning("tracker_probe_faulted", tracker=name, exc_info=True)
         return ProbeReport(probed=probed, failed=failed)
 
-    def _probe(self, name: str) -> tuple[bool, str | None]:
+    def _probe(self, name: str) -> tuple[bool, str | None, ProbeRefusal | None]:
         """Probe a tracker with one fresh call and record its outcome (see the module docstring for the second).
 
         Args:
             name: The tracker's configured name.
 
         Returns:
-            ``(ran, message)``: whether a call was made (not when the tracker cannot be built, or its client
-            has no probe: nothing is then recorded), and the engine's message for every outcome that is not a
-            probe that ran and passed. ``message`` is ``None`` only with ``ran`` true.
+            ``(ran, message, reason)``: whether a call was made (not when the tracker cannot be built, or its
+            client has no probe: nothing is then recorded), and the engine's message and its reason for every
+            outcome that is not a probe that ran and passed. Both are ``None`` together, only with ``ran`` true.
         """
         try:
             client = self._client_for(name)
         except TrackerConfigError as exc:
-            return False, "; ".join(issue.message for issue in exc.issues)
+            missing = any(issue.code == "missing_credentials" for issue in exc.issues)
+            reason = ProbeRefusal.NO_CREDENTIAL if missing else ProbeRefusal.NO_CLIENT
+            return False, "; ".join(issue.message for issue in exc.issues), reason
         try:
             if isinstance(client, AccountStatsReadable):
                 try:
@@ -184,15 +224,16 @@ class TrackerActivation:
                 client.get_categories()
             else:
                 log.debug("tracker_probe_unsupported", tracker=name)
-                return False, _UNPROBEABLE_MESSAGE.format(tracker=name)
+                return False, _UNPROBEABLE_MESSAGE.format(tracker=name), ProbeRefusal.UNPROBEABLE
         except PROBE_FAILURES as exc:
             kind = failure_kind(exc)
             self._health.record_failure(name, kind)
-            return True, _MESSAGES.get(kind, _NO_ANSWER_MESSAGE).format(tracker=name)
+            message = _MESSAGES.get(kind, _NO_ANSWER_MESSAGE).format(tracker=name)
+            return True, message, _REASONS.get(kind, ProbeRefusal.NO_ANSWER)
         finally:
             _close(client)
         self._health.record_ok(name)
-        return True, None
+        return True, None, None
 
 
 def _close(client: object) -> None:
