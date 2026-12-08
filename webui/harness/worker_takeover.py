@@ -79,11 +79,13 @@ STAND_IN_PAGE = """\
 <!doctype html><html lang="fr"><head><meta charset="utf-8"><title>v0</title></head>
 <body><main id="v0-page">v0</main><script>
   const reloads = RELOADS;
+  // As v0's page: a swap reloads only a page that already had a worker, never its first claim.
+  const controlledAtOpening = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.register("/sw.js").then((registration) => {
     if (!reloads) return;
     let reloading = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (reloading) return;
+      if (reloading || !controlledAtOpening) return;
       reloading = true;
       location.reload();
     });
@@ -291,6 +293,11 @@ async def takeover(browser, journal, errors, *, v0: str, signed_in: bool) -> Non
 
         await page.goto(host.address, wait_until="load")
         await controlled(page)
+        # TWO DOCUMENTS: the first visit and the reload this rule asks for. A v0 that reloaded
+        # itself on its first claim would race that reload, and is not what v0 does.
+        installed = int(await page.evaluate("()=>sessionStorage.getItem('takeover-loads')"))
+        journal.check(f"R535 {who} v0 reloads for an update only, never on its first visit",
+                      installed == 2, f"{installed} documents")
         caches_before = await page.evaluate("()=>caches.keys()")
         journal.check(
             f"R535 {who} v0 is installed and controlling, its precache held",
@@ -303,8 +310,9 @@ async def takeover(browser, journal, errors, *, v0: str, signed_in: bool) -> Non
         host.site = "v1"
         await page.evaluate("()=>sessionStorage.setItem('takeover-loads', '0')")
         # THE ONE OPENING. v0's worker answers it from its cache, and the update check it
-        # sets off installs v1's.
-        await page.reload(wait_until="load")
+        # sets off installs v1's. Only its commit is waited for: v1's worker may replace the page
+        # before it has finished loading, which aborts a wait for its `load`.
+        await page.reload(wait_until="commit")
 
         wanted = "v1 application" if signed_in else "v1 sign-in"
         reached = True
