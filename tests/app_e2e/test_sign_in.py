@@ -1,4 +1,4 @@
-"""The sign-in surface: the gate's password door, against v1's ``signIn`` and ``readAccount``."""
+"""The sign-in surface: the page the server puts in front of the application, against v1's ``signIn``."""
 
 from __future__ import annotations
 
@@ -36,41 +36,40 @@ def _submit_password(page: Page, email: str, password: str) -> int:
 
 
 def test_a_visitor_lands_on_the_gate(app_server: AppServer, context: BrowserContext) -> None:
-    """With no session, v1 answers ``readAccount`` 401 and the client shows the gate at its address."""
+    """With no session, the server answers the sign-in page, ``401``, and none of the application."""
     page = context.new_page()
-    with page.expect_response(lambda response: response.url.endswith("/api/v1/auth/me")) as me:
-        page.goto(app_server.origin + "/")
+    arrival = page.goto(app_server.origin + "/")
 
-    assert me.value.status == 401
-    page.wait_for_url("**/login")
+    assert arrival is not None and arrival.status == 401
     assert page.locator(_GATE).is_visible()
+    assert page.locator('[data-part="login/plex-submit"]').is_visible()
+    assert page.locator('script[type="module"]').count() == 0
     assert_the_app_document(page)
 
 
 def test_the_owner_signs_in_with_the_password(app_server: AppServer, context: BrowserContext) -> None:
-    """The fallback password signs the owner in: v1 sets the session and the gate gives way to the app."""
+    """The fallback password signs the owner in: v1 sets the session and the page gives way to the app."""
     page = context.new_page()
     page.goto(app_server.origin + "/")
-    page.wait_for_url("**/login")
 
     status = _submit_password(page, OWNER_EMAIL, OWNER_PASSWORD)
 
     assert status == 200
-    page.wait_for_url(lambda url: not url.endswith("/login"))
+    page.wait_for_url("**/acquisition")
     page.locator(_GATE).wait_for(state="hidden")
     assert any(cookie["name"] == "tm_v1_session" for cookie in context.cookies())
     assert_the_app_document(page)
 
 
 def test_a_wrong_password_keeps_the_gate(app_server: AppServer, context: BrowserContext) -> None:
-    """A refused password leaves the visitor on the gate, with no session."""
+    """A refused password leaves the visitor on the sign-in page, which says it, with no session."""
     page = context.new_page()
     page.goto(app_server.origin + "/")
-    page.wait_for_url("**/login")
 
     status = _submit_password(page, OWNER_EMAIL, OWNER_PASSWORD + " wrong")
 
     assert status == 401
-    assert page.url.endswith("/login")
+    page.wait_for_url("**/?refus=1*")
     assert page.locator(_GATE).is_visible()
+    assert page.locator("#loginerr").is_visible()
     assert not any(cookie["name"] == "tm_v1_session" for cookie in context.cookies())

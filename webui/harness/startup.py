@@ -270,6 +270,8 @@ async def main():
                     JSON.stringify({
                       splash: getComputedStyle(document.querySelector('#splash')).display,
                       login: getComputedStyle(document.querySelector('#login')).display})))""")
+                # THE PASSWORD IS BEHIND ITS LINK, Plex first: the form is opened as a visitor opens it.
+                await page3.click('[data-part="login/password-disclosure"]')
                 # AN E-MAIL: the host's form asks one (v1's door), and a browser holds back the
                 # submit of anything else before the screen can show.
                 await page3.fill('input[name="username"]', "quelqu-un@example.invalid")
