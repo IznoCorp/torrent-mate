@@ -4,6 +4,8 @@
 #
 # Starts or restarts the preprod's apps of ecosystem.config.js, never one of prod's:
 #   - its web always (the staging UI must come back after a deploy);
+#   - the supervisor is restarted between two works, and the step fails unless the new one holds its
+#     lease (scripts/supervisor_watch.py);
 #   - its watcher daemon (the supervisor, which fires its scheduled jobs) only when the preprod is set
 #     up — they act on the torrent client prod shares and write into the preprod's roots. The preconditions are
 #     judged by scripts/preprod_preconditions.py with the staging venv's python (the
@@ -22,6 +24,8 @@
 #   <python>  the staging venv's interpreter.
 #   TM_PREPROD_CONFIG / TM_PREPROD_ENV_FILE override the overlay dir and secrets file
 #   (defaults: the preprod apps' PERSONALSCRAPER_CONFIG / PERSONALSCRAPER_ENV_FILE).
+#   TM_SUPERVISOR_IDLE_WAIT  seconds waited for the work in progress (default 1800).
+#   TM_SUPERVISOR_BACK_WAIT  seconds waited for the new supervisor (default 120).
 #
 set -euo pipefail
 
@@ -64,9 +68,32 @@ if ! missing="$("$PYTHON" scripts/preprod_preconditions.py "$PREPROD_CONFIG" "$P
   apps="$PREPROD_WEB"
 fi
 
+# ── The supervisor is restarted between two works ──────────────────────────────
+supervisor() {
+  PERSONALSCRAPER_ENV=staging PERSONALSCRAPER_CONFIG="$PREPROD_CONFIG" "$PYTHON" scripts/supervisor_watch.py "$@"
+}
+old_pid=""
+if [ "$apps" != "$PREPROD_WEB" ]; then
+  supervisor idle --timeout "${TM_SUPERVISOR_IDLE_WAIT:-1800}" \
+    || printf '⚠ a work is still running — restarting anyway: it goes on, and the new supervisor adopts it.\n' >&2
+  old_pid="$(supervisor pid "$PREPROD_JOBS" || true)"
+fi
+
 # ── Start-or-restart ───────────────────────────────────────────────────────────
 # startOrRestart (not restart): the first staging deploy must START the apps if they
 # were never launched; --update-env picks up their env from this clone's file.
+failed=false
 if ! out="$(pm2 startOrRestart ecosystem.config.js --only "$apps" --update-env 2>&1)"; then
   printf '⚠ pm2 startOrRestart --only %s failed:\n%s\n' "$apps" "$out" >&2
+  failed=true
 fi
+
+if [ "$apps" != "$PREPROD_WEB" ]; then
+  if ! supervisor back "$PREPROD_JOBS" --old-pid "$old_pid" --timeout "${TM_SUPERVISOR_BACK_WAIT:-120}"; then
+    printf '❌ %s did not come back — check: pm2 logs %s\n' "$PREPROD_JOBS" "$PREPROD_JOBS" >&2
+    failed=true
+  fi
+fi
+
+$failed && exit 1
+exit 0

@@ -1,0 +1,208 @@
+"""What a deploy waits for around the restart of the supervisor.
+
+Usage, with the deployed venv's interpreter:
+
+    supervisor_watch.py idle --timeout <s>      until the supervisor runs no work
+    supervisor_watch.py pid <app>               the PM2 app's pid, nothing when it does not run
+    supervisor_watch.py back <app> --timeout <s> [--old-pid <pid>]
+                                                until a new process of the app holds the lease
+
+``idle`` and ``back`` read the environment's ``app.db``, read-only, through ``PERSONALSCRAPER_ENV``
+and ``PERSONALSCRAPER_CONFIG``. A deploy restarts the supervisor between two works: ``idle`` waits
+for that moment, bounded — past it the restart still leaves the work running (``treekill: false``)
+and the next supervisor adopts it. A work started in the instant between ``idle`` and the restart
+is kept the same way.
+
+Exit status: 0 when what was waited for holds, 1 when it does not in time.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+from personalscraper.app.supervisor.lease_repository import LeaseRepository
+from personalscraper.app.supervisor.model import Lease, RequestState
+from personalscraper.conf.environment import StoreName, store_path
+from personalscraper.conf.loader import load_config_dir
+
+#: Seconds between two looks.
+_EVERY_S = 1.0
+
+
+def _read(app_db: Path) -> tuple[Lease | None, int]:
+    """Read the lease and the number of works being run.
+
+    Args:
+        app_db: The environment's ``app.db``.
+
+    Returns:
+        ``(lease, running works)``; ``(None, 0)`` when the store is absent or has no such table yet.
+    """
+    if not app_db.is_file():
+        return None, 0
+    try:
+        conn = sqlite3.connect(f"{app_db.as_uri()}?mode=ro", uri=True, timeout=5.0)
+        try:
+            lease = LeaseRepository(conn).read()
+            (running,) = conn.execute(
+                "SELECT COUNT(*) FROM run_request WHERE state = ?", (RequestState.RUNNING.value,)
+            ).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        print(f"app store unread: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return None, 0
+    return lease, int(running)
+
+
+def wait_idle(
+    app_db: Path, timeout_s: float, *, clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep
+) -> bool:
+    """Wait until the supervisor runs no work.
+
+    Args:
+        app_db: The environment's ``app.db``.
+        timeout_s: How long at most.
+        clock: The epoch clock.
+        sleep: Waits between two looks.
+
+    Returns:
+        True when no work runs, or no supervisor holds a live lease (none would settle one);
+        False when a work still runs after ``timeout_s``.
+    """
+    deadline = clock() + timeout_s
+    while True:
+        lease, running = _read(app_db)
+        if running == 0 or lease is None or not lease.live(clock()):
+            return True
+        if clock() >= deadline:
+            return False
+        sleep(_EVERY_S)
+
+
+def wait_back(
+    app_db: Path,
+    pid: Callable[[], int | None],
+    old_pid: int | None,
+    timeout_s: float,
+    *,
+    clock: Callable[[], float] = time.time,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Wait until a new process of the supervisor holds a live lease.
+
+    Args:
+        app_db: The environment's ``app.db``.
+        pid: Reads the PM2 app's pid, ``None`` while it does not run.
+        old_pid: The pid before the restart, ``None`` when it did not run.
+        timeout_s: How long at most.
+        clock: The epoch clock.
+        sleep: Waits between two looks.
+
+    Returns:
+        True once the lease is held by the app's new process; False after ``timeout_s``.
+    """
+    deadline = clock() + timeout_s
+    while True:
+        current = pid()
+        lease, _ = _read(app_db)
+        if (
+            current is not None
+            and current != old_pid
+            and lease is not None
+            and lease.holder_pid == current
+            and lease.live(clock())
+        ):
+            return True
+        if clock() >= deadline:
+            return False
+        sleep(_EVERY_S)
+
+
+def pid_in(listing: str, app: str) -> int | None:
+    """Find an app's pid in what ``pm2 jlist`` printed.
+
+    Args:
+        listing: PM2's JSON.
+        app: The app's name.
+
+    Returns:
+        The pid of the app while it is online, else ``None``.
+    """
+    try:
+        for entry in json.loads(listing):
+            if entry.get("name") == app and (entry.get("pm2_env") or {}).get("status") == "online":
+                return int(entry.get("pid") or 0) or None
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return None
+
+
+def _pm2_pid(app: str) -> int | None:
+    """Ask PM2 for an app's pid.
+
+    Args:
+        app: The app's name.
+
+    Returns:
+        The pid, or ``None`` when the app does not run or PM2 does not answer.
+    """
+    try:
+        done = subprocess.run(["pm2", "jlist"], capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return pid_in(done.stdout, app)
+
+
+def _app_db() -> Path:
+    """The environment's ``app.db``, from its overlay.
+
+    Returns:
+        The path.
+    """
+    config = load_config_dir(Path(os.environ["PERSONALSCRAPER_CONFIG"]))
+    return store_path(config.paths.data_dir, StoreName.APP)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run one of the three waits.
+
+    Args:
+        argv: The arguments, ``sys.argv[1:]`` when ``None``.
+
+    Returns:
+        0 when what was waited for holds, 1 otherwise.
+    """
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    idle = commands.add_parser("idle")
+    idle.add_argument("--timeout", type=float, required=True)
+    pid = commands.add_parser("pid")
+    pid.add_argument("app")
+    back = commands.add_parser("back")
+    back.add_argument("app")
+    back.add_argument("--timeout", type=float, required=True)
+    back.add_argument("--old-pid", default="")
+    args = parser.parse_args(argv)
+
+    if args.command == "pid":
+        current = _pm2_pid(args.app)
+        if current is not None:
+            print(current)
+        return 0
+    if args.command == "idle":
+        return 0 if wait_idle(_app_db(), args.timeout) else 1
+    old = int(args.old_pid) if args.old_pid else None
+    return 0 if wait_back(_app_db(), lambda: _pm2_pid(args.app), old, args.timeout) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
