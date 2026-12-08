@@ -231,14 +231,14 @@ def test_a_child_leaves_the_lock_its_parent_holds_for_it(tmp_path, monkeypatch, 
 @pytest.mark.parametrize(
     ("declared", "holder"),
     [
-        ("grandparent", "parent"),  # a grandchild inherits the variable: its parent is not the holder
+        ("other", "other"),  # a grandchild inherits the variable: both name a holder that is not its parent
         ("parent", "other"),  # the lock changed hands
         (None, "parent"),  # nothing declared: today's refusal
     ],
 )
 def test_only_the_declared_parent_holding_the_lock_is_honoured(tmp_path, monkeypatch, declared, holder):
     """Anything else is a foreign holder."""
-    pids = {"parent": os.getppid(), "grandparent": 1, "other": os.getpid()}
+    pids = {"parent": os.getppid(), "other": os.getpid()}
     lock_file = tmp_path / "pipeline.lock"
     lock_file.write_text(str(pids[holder]))
     if declared is not None:
