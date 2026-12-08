@@ -157,13 +157,13 @@ long-lived breakers / orchestrators that pre-existed the run.
 
 ## Event catalog (v1)
 
-The v1 catalog defines exactly 72 production event classes, almost all
+The v1 catalog defines exactly 78 production event classes, almost all
 imported eagerly by `personalscraper.events` (plus the registry events
 re-exported via `personalscraper.api.metadata.registry`) so they
 self-register before any envelope round-trip. The count is pinned by
-`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 72`).
+`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 78`).
 
-> **Exception — `VerifyItemDone`.** Unlike the other 71 classes,
+> **Exception — `VerifyItemDone`.** Unlike the other 77 classes,
 > `VerifyItemDone` is **not** in the eager-import list of
 > `personalscraper.events.__init__`. It self-registers only when the verify
 > step is loaded — `personalscraper.verify.run` does
@@ -237,6 +237,12 @@ self-register before any envelope round-trip. The count is pinned by
 | `TrackerReenabled` | `personalscraper.acquire.events` | `tracker: str` | app/trackers/ — `TrackerHealth` (E7), when an unreachable switch-off lifts on an answer, or the operator's switch lifts the other |
 | `RatioAlertRaised` | `personalscraper.acquire.events` | `tracker: str`, `ratio: float`, `threshold: float` | app/trackers/ — `RatioAlert`, once per crossing under the tracker's alert threshold, re-armed at the threshold + 0.05; pushed by `PushRelay`, NOT relayed to Telegram (O6) |
 | `ConfigurationChanged` | `personalscraper.app.configuration.events` | `file: str` | app/configuration/ — `ConfigurationSave`, once a save is written and committed; the file's name only, no key and no value |
+| `AcquisitionChanged` | `personalscraper.acquire.events` | `media_ref: MediaRef` | app/acquisition/ — a follow's pause, floor or requesters moved, once the write is committed |
+| `SuggestionsChanged` | `personalscraper.acquire.events` | `account_ids: tuple[str, ...]` | app/acquisition/ — a suggestion rejected or the rejection undone; delivered to the listed accounts alone |
+| `BrokenObligationSeen` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str` | app/trackers/ — a broken obligation newly marked seen |
+| `DecisionsChanged` | `personalscraper.app.tunnels.events` | `decision_id: str` | app/tunnels/ — a decision resolved, undone, reopened or dismissed |
+| `StagingChanged` | `personalscraper.app.tunnels.events` | `media_id: str` | app/tunnels/ — a staged folder reclassified, restored, discarded or deleted |
+| `LibraryItemsDeleted` | `personalscraper.indexer.events` | `media_count: int` | app/library/ — a deletion order that removed a folder or a row |
 | `WatcherRunTriggered`        | `personalscraper.acquire.events`                | `reason: str` (`completion`/`safety_net`/`manual`)                                                                              | `personalscraper run --trigger-reason <reason>` — emitted before `PipelineStarted` when the Watcher daemon triggers a run                                           |
 | `CrossSeedInjected`          | `personalscraper.acquire.events`                | `info_hash: str`, `tracker: str`, `source_tracker: str`, `source_hash: str`, `save_path: str`                                   | acquire/ — `CrossSeedService` after a cross-seed torrent is injected + verified and its obligation record is persisted (emit-after-persist)                         |
 | `CrossSeedRejected`          | `personalscraper.acquire.events`                | `info_hash: str`, `tracker: str`, `reason: str` (closed set, e.g. `fetch_failed`/`parse_failed`/`v2_hybrid`), `source_hash: str` | acquire/ — `CrossSeedService` at each rejection point: fetch failure, magnet, parse error, structural mismatch, or recheck failure                                  |

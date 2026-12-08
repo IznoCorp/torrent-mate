@@ -11,6 +11,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager, closing
 from typing import TYPE_CHECKING
 
+from personalscraper.acquire.events import BrokenObligationSeen
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
@@ -41,14 +42,16 @@ log = get_logger("app.trackers.service")
 class TrackerService:
     """``readTrackers`` and ``markBrokenObligationSeen``."""
 
-    def __init__(self, roster: TrackerRoster, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, roster: TrackerRoster, *, bus: EventBus, clock: Callable[[], float] = time.time) -> None:
         """Wire the acts.
 
         Args:
             roster: Reads the configured trackers and marks their broken obligations.
+            bus: The process's bus, where an obligation newly marked seen is published.
             clock: Unix epoch seconds now, which dates a seen mark.
         """
         self._roster = roster
+        self._bus = bus
         self._clock = clock
 
     @requires("readTrackers")
@@ -78,12 +81,15 @@ class TrackerService:
         Raises:
             AppNotFound: ``tracker.broken_obligation_not_found``.
         """
-        broken = self._roster.mark_seen(tracker, info_hash, int(self._clock()))
-        if broken is None:
+        found = self._roster.mark_seen(tracker, info_hash, int(self._clock()))
+        if found is None:
             raise AppNotFound(
                 "That tracker has no broken obligation on that torrent.",
                 code=RefusalCode.TRACKER_BROKEN_OBLIGATION_NOT_FOUND,
             )
+        broken, marked = found
+        if marked:
+            self._bus.emit(BrokenObligationSeen(info_hash=broken.info_hash, source_tracker=tracker))
         return broken
 
 

@@ -18,6 +18,9 @@ import personalscraper.app.supervisor.events
 import personalscraper.app.system.events
 import personalscraper.app.tunnels.events
 import personalscraper.events  # noqa: F401 — registers the engine's events
+from personalscraper.app.accounts.actor import Actor, RoleKind
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import AnyOf, Right, SignedIn, holds
 from personalscraper.core.event_bus import _EVENT_CLASS_REGISTRY
@@ -27,6 +30,7 @@ from personalscraper.http_v1.event_rights import (
     EVENT_RIGHTS,
     UNRELAYED_LIVE_TYPES,
     Addressed,
+    admit,
 )
 from personalscraper.pipeline_events import StepItemStatus
 
@@ -68,7 +72,10 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
 
 #: The reads the interface refreshes on a type delivered to the accounts it lists. No right is
 #: derived from them, so they stand apart from the table of rights.
-_ADDRESSED_OPERATIONS: Final[dict[str, set[str]]] = {"AccountRightsChanged": {"readAccount"}}
+_ADDRESSED_OPERATIONS: Final[dict[str, set[str]]] = {
+    "AccountRightsChanged": {"readAccount"},
+    "SuggestionsChanged": {"readSuggestions"},
+}
 
 
 @dataclass(frozen=True)
@@ -225,6 +232,25 @@ def test_the_rights_a_few_events_ask() -> None:
     )
     assert EVENT_RIGHTS["ItemDispatched"] == SignedIn()
     assert EVENT_RIGHTS["AccountRightsChanged"] == Addressed("account_ids")
+
+
+def test_a_suggestions_change_reaches_its_own_account_alone() -> None:
+    """Another account, whatever its rights, never receives it, and the listed ids never leave the server."""
+    message = {"id": "1-0", "type": "SuggestionsChanged", "data": {"account_ids": ["account-mine"]}}
+    mine, theirs = (
+        Actor(
+            account_id=AccountId(account),
+            name=account,
+            role_id="household",
+            role_kind=RoleKind.ORDINARY,
+            role_rights=frozenset(Right),
+            ceiling=InstanceCeiling(forbidden=frozenset(), read_only=False),
+        )
+        for account in ("account-mine", "account-theirs")
+    )
+
+    assert admit(message, mine) == {"id": "1-0", "type": "SuggestionsChanged", "data": {}}
+    assert admit(message, theirs) is None
 
 
 def test_the_relayed_fields_are_the_ones_the_live_rules_read() -> None:

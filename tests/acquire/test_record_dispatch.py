@@ -856,3 +856,34 @@ def test_record_grab_obligation_announces_it_once(store: ConcreteAcquireStore) -
     assert [(one.info_hash, one.source_tracker, one.min_seed_time_s, one.dispatched_path) for one in said] == [
         ("abc123def456", "c411", 259200, None)
     ]
+
+
+def test_record_dispatch_announces_a_path_it_writes_on_a_standing_obligation(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The grab-time row gains its path: one ``SeedObligationRecorded``; the same path again says nothing."""
+    store.seed.add(
+        SeedObligation(
+            info_hash="abc123def456",
+            source_tracker="c411",
+            min_seed_time_s=259200,
+            min_ratio=1.0,
+            added_at=1,
+            dispatched_path=None,
+        )
+    )
+    staging = tmp_path / "staging" / "MyShow.S01E01.mkv"
+    staging.parent.mkdir()
+    staging.write_bytes(b"x" * 2048)
+    dest = tmp_path / "library" / "MyShow.S01E01.mkv"
+    item = _torrent_item(name="MyShow.S01E01.mkv", size_bytes=2048, tags=["c411"], info_hash="abc123def456")
+    bus = EventBus()
+    said = _recorded(bus)
+    auth = DeleteAuthority(store=store, torrent_client=_client([item]), economy={"c411": _C411_ECONOMY}, event_bus=bus)
+
+    auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
+    auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
+
+    assert [(one.info_hash, one.source_tracker, one.min_seed_time_s, one.dispatched_path) for one in said] == [
+        ("abc123def456", "c411", 259200, str(dest))
+    ]

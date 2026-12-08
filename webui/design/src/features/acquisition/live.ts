@@ -72,6 +72,34 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
       + "would leave a followed series still being suggested",
   },
   {
+    types: ["AcquisitionChanged"],
+    keys: [FOLLOWED_KEY, QUEUE_KEY],
+    because:
+      "a pause, a floor or a requester moved: the follow says it, and so does "
+      + "the card of the queue that names who asked",
+  },
+  {
+    types: ["SuggestionsChanged"],
+    keys: [SUGGESTIONS_KEY],
+    because:
+      "the account rejected a card or took the rejection back, on another "
+      + "screen of its own: the server delivers it to that account alone",
+  },
+  {
+    types: ["DecisionsChanged"],
+    keys: [DECISIONS_KEY],
+    because:
+      "a decision resolved, undone, reopened or dismissed leaves one list and "
+      + "joins the other; the tunnel events it causes move the cards, not this read",
+  },
+  {
+    types: ["StagingChanged"],
+    keys: [STAGING_KEY],
+    because:
+      "a folder reclassified, put back, discarded or deleted by hand, which no "
+      + "tunnel carries and no run reports",
+  },
+  {
     types: ["DownloadStarted", "DownloadProgressed", "DownloadCompleted"],
     keys: [QUEUE_KEY],
     because:
