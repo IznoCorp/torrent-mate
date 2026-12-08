@@ -11,6 +11,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast
 
+from personalscraper.acquire._cross_seed_quota import take_search_turn
 from personalscraper.acquire._cross_seed_support import (
     CrossSeedResult,
     SweepResult,
@@ -144,6 +145,8 @@ class CrossSeedService:
         _entry_tracker: Resolves the tracker a client entry runs on.
         _clock: Monotonic clock callable (default: :func:`time.monotonic`).
         _sleep: Sleep callable (default: :func:`time.sleep`).
+        _wall_clock: Epoch clock the shared search delay and quota day are read on (default:
+            :func:`time.time`).
     """
 
     def __init__(
@@ -159,6 +162,7 @@ class CrossSeedService:
         clock: Callable[[], float] = _time_module.monotonic,
         sleep: Callable[[float], None] = _time_module.sleep,
         title_ids: TitleIds | None = None,
+        wall_clock: Callable[[], float] = _time_module.time,
     ) -> None:
         """Initialise with injected narrow dependencies.
 
@@ -175,6 +179,7 @@ class CrossSeedService:
             sleep: Sleep callable (injectable for tests).
             title_ids: What names a torrent's title; ``None`` reads what ``acquire.db`` knows. A caller
                 holding ``app.db`` adds the tunnel's ids.
+            wall_clock: Epoch clock callable (injectable for tests).
         """
         self._registry = registry
         self._lister = lister
@@ -186,6 +191,7 @@ class CrossSeedService:
         self._event_bus = event_bus
         self._clock = clock
         self._sleep = sleep
+        self._wall_clock = wall_clock
         self._title_ids = title_ids or AcquireTitleIds(store)
         self._entry_tracker = EntryTracker(config)
 
@@ -208,8 +214,11 @@ class CrossSeedService:
         4. Read local layout via :meth:`TorrentInjector.list_files` +
            :meth:`TorrentInjector.properties`.
         5. Take the trackers still due (:meth:`due_trackers`).
-        6. Search candidates by release name, on those trackers alone.
-        7. On each tracker, try its candidates until one verifies: fetch → parse → structural_match →
+        6. Wait out the shared delay and count one unit of the daily quota
+           (:func:`~personalscraper.acquire._cross_seed_quota.take_search_turn`); with the quota
+           spent the torrent is skipped as ``quota_spent``. A torrent skipped earlier costs nothing.
+        7. Search candidates by release name, on those trackers alone.
+        8. On each tracker, try its candidates until one verifies: fetch → parse → structural_match →
            inject → verify → resume + tag + obligation. The pair's outcome is written, then the search
            history, then the event.
 
@@ -285,7 +294,16 @@ class CrossSeedService:
             result.skip_reason = skip_reason
             return result
 
-        # 6. One search by release name (D7 — strongest signal), on the due trackers alone.
+        # 6. Every search takes its turn, whoever asked: one unit per torrent, whatever the trackers.
+        if not take_search_turn(
+            self._store.cross_seed, self._config.cross_seed, wall_clock=self._wall_clock, sleep=self._sleep
+        ):
+            logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason="quota_spent")
+            result.skipped = True
+            result.skip_reason = "quota_spent"
+            return result
+
+        # 7. One search by release name (D7 — strongest signal), on the due trackers alone.
         search: SearchOutcome = self._registry.search_candidates(item.name, media_type, only=due)
         candidates_by_provider: dict[str, list[TrackerResult]] = {}
         for r in search.results:
@@ -300,7 +318,7 @@ class CrossSeedService:
                 errored_trackers=sorted(errored),
             )
 
-        # 7. Every due tracker, each to its own outcome. ``held`` are the entries this origin already
+        # 8. Every due tracker, each to its own outcome. ``held`` are the entries this origin already
         # has in the client: none of them is injected, rechecked or deleted again.
         held = {info_hash.lower()}
         held.update(p.entry_hash for p in self._store.cross_seed_pairs.of_source(info_hash) if p.entry_hash)
@@ -730,24 +748,10 @@ class CrossSeedService:
         """Throttled back-catalog sweep over all completed torrents (X2 — D6).
 
         Iterates every completed torrent via :meth:`TorrentLister.get_completed`,
-        skipping the items the triage leaves alone (``triage_skip_reason``).  For each eligible torrent:
-
-        * **Quota gate** — checks
-          :meth:`~personalscraper.acquire.store._CrossSeedSubStore.daily_searches_remaining`
-          against ``max_searches_per_day``; stops early when quota is exhausted.
-        * Calls :meth:`check` for the torrent.
-        * Only counts a **quota unit** when :meth:`check` actually searched
-          (i.e. the result was NOT skipped) — one unit per source torrent,
-          even when ``check()`` queries several trackers.  This is documented
-          in the :class:`~personalscraper.conf.models.watch_seed.CrossSeedConfig`
-          docstring: the quota is per-source-torrent sweep operation.
-        * Honours ``min_delay_between_searches_s`` by sleeping between
-          quota-counted ``check()`` calls (not after skipped ones, not after
-          the last).
-
-        Per-completion searches (``check()`` called standalone) are
-        **quota-exempt** — only the back-catalog sweep counts toward the
-        daily cap.
+        skipping the items the triage leaves alone (``triage_skip_reason``), and
+        calls :meth:`check` for each.  The sweep counts and waits nothing itself:
+        :meth:`check` takes each search's turn on the shared quota and delay.  It
+        stops at the first torrent :meth:`check` skips as ``quota_spent``.
 
         Global kill-switch: when ``cross_seed.enabled`` is ``False``, returns
         immediately with all fields zero and ``quota_exhausted=False``.
@@ -767,9 +771,6 @@ class CrossSeedService:
         injected = 0
         item_errors = 0
         quota_exhausted = False
-        max_per_day = self._config.cross_seed.max_searches_per_day
-        delay = self._config.cross_seed.min_delay_between_searches_s
-        need_sleep = False  # Set after a quota-counted check(); never cleared.
 
         try:
             completed = scoped(self._lister.get_completed(), self._config.torrent.active_scope())
@@ -786,22 +787,6 @@ class CrossSeedService:
             if triage_skip_reason(item, scope) is not None:
                 continue
 
-            # Quota gate — stop if no daily searches remain.
-            remaining = self._store.cross_seed.daily_searches_remaining(max_per_day)
-            if remaining <= 0:
-                quota_exhausted = True
-                logger.info(
-                    "acquire.cross_seed.sweep.quota_exhausted",
-                    checked=checked,
-                    injected=injected,
-                    max_per_day=max_per_day,
-                )
-                break
-
-            # Honour inter-search delay between quota-counted calls.
-            if need_sleep:
-                self._sleep(delay)
-
             try:
                 result = self.check(item.hash)
             except Exception as exc:  # per-item isolation
@@ -812,22 +797,19 @@ class CrossSeedService:
                     exc_info=True,
                 )
                 item_errors += 1
-                # Consume quota + set sleep even on error — the search was
-                # attempted and the throttle must hold (throttle-hole fix:
-                # per-item errors used to bypass both, allowing an unbounded
-                # fast-iterate error loop with no inter-call delay).
-                self._store.cross_seed.increment_daily_count()
-                need_sleep = True
                 continue
+
+            if result.skip_reason == "quota_spent":
+                quota_exhausted = True
+                logger.info(
+                    "acquire.cross_seed.sweep.quota_exhausted",
+                    checked=checked,
+                    injected=injected,
+                    max_per_day=self._config.cross_seed.max_searches_per_day,
+                )
+                break
             checked += 1
             injected += len(result.injected)
-
-            if not result.skipped:
-                # Count ONE quota unit per source torrent that was actually
-                # searched (even if check() queried several trackers).
-                self._store.cross_seed.increment_daily_count()
-                need_sleep = True
-            # If skipped, need_sleep stays as-is — no sleep before the next item.
 
         logger.info(
             "acquire.cross_seed.sweep.finished",
