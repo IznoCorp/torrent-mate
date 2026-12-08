@@ -32,6 +32,8 @@ wrong acts on a reader who cannot tell what it does:
      control's label.
   6. NOTHING ON THE SECTION SPEAKS BACKEND (NE-DOIT-PAS-4). No text of the
      pipeline section, in any of its states, contains « serveur ».
+  7. THE BOUND'S ROW IS SET AS ITS NEIGHBOUR IS: its name in the size and
+     weight of the processing's row, its value at the same end.
 
 R181 — §13, NO ANSWER THAT IS NOT HELD. Under the `loading` phase the bound, the
 lock and the trigger carry no printed value: not a zero, not a default, not
@@ -146,6 +148,22 @@ STATE_WORD = """(part)=>{
 TEXT = """(part)=>{
   const node = document.querySelector(`[data-part="${part}"]`);
   return node ? (node.textContent || '').replace(/\\s+/g, ' ').trim() : null;
+}"""
+
+# HOW A ROW IS SET: its name's size and weight, and how far its value stands
+# from the row's own right edge.
+ROW_LOOK = """(part)=>{
+  const row = document.querySelector(`[data-part="${part}"]`);
+  if (!row) return null;
+  const name = row.querySelector('[data-part="flux/name"]') || row.firstElementChild;
+  const value = row.querySelector('[data-part="flux/value"]') || row.children[1];
+  if (!name || !value) return null;
+  const style = getComputedStyle(name);
+  return {
+    size: style.fontSize,
+    weight: style.fontWeight,
+    end: Math.round(row.getBoundingClientRect().right - value.getBoundingClientRect().right),
+  };
 }"""
 
 # WHAT THE WHOLE PIPELINE SECTION SAYS, host and levers together.
@@ -315,6 +333,11 @@ async def main():
         journal.check(f"{BOUND_VALUE} says what the settings seed holds for {BOUND_KEY} "
                       f"({'its value' if SEEDED_BOUND else 'no entry, so the setting is owed'})",
                       bound == expected, f"{bound!r}, expected {expected!r}")
+
+        # R178 7 — THE BOUND'S ROW IS SET AS ITS NEIGHBOUR IS: same name, value at the same end.
+        looks = [await page.evaluate(ROW_LOOK, part) for part in (BOUND, WATCHER_STATE)]
+        journal.check("the bound's row is set as the processing's row is", looks[0] == looks[1],
+                      f"bound {looks[0]}, processing {looks[1]}")
 
         await drive(journal, page, TRIGGER_OFF)
         said = await page.evaluate(SAID)

@@ -32,8 +32,8 @@ difference is named where it appears. What no source says is written « not docu
 | Music, book search   | `GET /api?t=music\|book`                        | documented, not wired                                         |
 | Lookup by TMDB id    | `GET /api/torrents/by-tmdb`                     | documented, not wired                                         |
 | Account statistics   | `GET /api/user/profile`                         | `C411Client.account_stats()` → `TrackerAccountStats`          |
-| Categories, options  | `GET /api/categories`, `…/{subcategoryId}/options` | documented, not wired                                      |
-| Upload               | `POST /api/torrents`                            | documented, not wired (the pipeline never uploads)            |
+| Categories, options  | `GET /api/categories`, `…/{subcategoryId}/options` | options: `C411Publisher`, which nothing builds yet            |
+| Upload               | `POST /api/torrents`                            | `C411Publisher`, which nothing builds yet                     |
 | Upload drafts        | `/api/user/drafts`, `/api/user/drafts/{id}`     | documented, not wired                                         |
 | Presentation templates, spending a free download | not documented (a key scope exists for each) | not wired            |
 
@@ -69,12 +69,13 @@ difference is named where it appears. What no source says is written « not docu
 
 ## Auth
 
-Two secrets exist and they are **not** interchangeable.
+Three secrets exist and they are **not** interchangeable.
 
 | Secret               | Env var        | Role                                                                                              |
 | -------------------- | -------------- | ------------------------------------------------------------------------------------------------- |
 | **API key**          | `C411_API_KEY` | Authenticates the API. **Gates activation** of the client.                                        |
 | **Announce passkey** | `C411_PASSKEY` | Identifies the account in announce URLs and `.torrent` files. Optional: the client never sends it. |
+| **Upload key**       | `C411_UPLOAD_API_KEY` | A key of its own, made with the scope « Upload de torrents »; sent by the publisher only. Optional. |
 
 | Surface                                  | How the key travels                        |
 | ---------------------------------------- | ------------------------------------------ |
@@ -443,7 +444,7 @@ Common values (the full list is the endpoint's):
 
 ## Upload — `POST /api/torrents`
 
-Documented only: the pipeline never uploads.
+`api/tracker/c411_publish.py` builds this request; nothing builds the publisher yet. No answer was captured.
 
 ```
 POST https://c411.org/api/torrents
@@ -483,9 +484,18 @@ and waits for moderation (« Team Pending »), except for a certified uploader (
 Upload rate limits depend on the account's tier (figures not documented). Presentation templates
 have a key scope of their own; their endpoint is not documented.
 
+**What the publisher reads of an answer** (success and refusal shapes from TorrentMaker's client, not
+captured): a 2xx is accepted, `data.id` kept when present; a 4xx is a refusal, `message` its words; a
+3xx or a 5xx is unanswered. It sends `torrent`, `nfo`, `title`, `description`, `categoryId`,
+`subcategoryId` and `options` only.
+
 **Moderation and content rules** (TorrentMaker):
 
-- Seed until at least one leecher has the whole torrent; a torrent with no seeder is refused.
+- Seed until at least one leecher has the whole torrent.
+- A torrent nobody seeds when it is submitted is refused: it is shared **before** it is sent
+  (TorrentMaker, `guide/prerequis.md` and `guide/evaluation-statut.md`).
+- A release taken from elsewhere keeps its original name exactly (TorrentMaker,
+  `guide/prerequis.md`).
 - A moderator validates, asks for a correction (48 h), refuses or bans (malicious content).
   Refusal grounds include non-conformity, duplicate, removed or replaced team tag.
 - Pending uploads allowed by uploader status: Novice 1, Apprenti (5 validated) 3, Confirmé (15) 10,

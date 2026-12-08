@@ -2,8 +2,9 @@
 
 :func:`build_sheet` builds it from what the machine knows: the release's name and files, the medium
 the library names, the file's headers and the tracker's own rules. It calls no tracker and no
-torrent client. What TorrentMate refuses to send is said as issues, a closed list: a doubtful field
-is an issue, never a default. The sheet's digest says whether what is sent is what was read.
+torrent client itself; the publisher's ``check`` may read the tracker's rules, for a sheet nothing
+else stops. What TorrentMate refuses to send is said as issues, a closed list: a doubtful field is an
+issue, never a default. The sheet's digest says whether what is sent is what was read.
 
 Nothing here imports ``app/`` or the indexer: the medium and the file's streams come through ports.
 """
@@ -13,17 +14,19 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePosixPath
 from string import Template
-from typing import TYPE_CHECKING, Final, Literal, Protocol, cast, get_args
+from typing import TYPE_CHECKING, Final, Protocol, cast, get_args
 
 from guessit import guessit
 
+from personalscraper.acquire.domain import CrossSeedUploadIssue
 from personalscraper.api.tracker._publish import Publication
-from personalscraper.api.tracker._quality import parse_title_quality
+from personalscraper.api.tracker._quality import after_title, parse_title_quality
 from personalscraper.conf import ids
 from personalscraper.core.languages import language_code
 from personalscraper.logger import get_logger
@@ -40,35 +43,15 @@ __all__ = [
     "SheetMedium",
     "SheetMediumReader",
     "StreamTrack",
-    "UploadIssue",
     "build_sheet",
     "release_layout",
 ]
 
 log = get_logger("acquire.publication_sheet")
 
-#: Why TorrentMate sends nothing. The last four are said by the publication, not by the sheet.
-UploadIssue = Literal[
-    "medium_unidentified",
-    "kind_unsupported",
-    "category_unknown",
-    "language_unknown",
-    "quality_unknown",
-    "archive_files",
-    "forbidden_source",
-    "banned_team",
-    "several_seasons",
-    "file_too_large",
-    "upload_key_missing",
-    "tracker_unsupported",
-    "sheet_changed",
-    "rules_unread",
-    "already_there",
-    "conditions_changed",
-    "interrupted",
-]
-#: Every issue code, in the order a sheet lists them.
-UPLOAD_ISSUES: Final[tuple[UploadIssue, ...]] = get_args(UploadIssue)
+#: Every issue code, in the order a sheet lists them: why TorrentMate sends nothing. The last four are
+#: said by the publication, not by the sheet.
+UPLOAD_ISSUES: Final[tuple[CrossSeedUploadIssue, ...]] = get_args(CrossSeedUploadIssue)
 
 _VIDEO_EXTENSIONS: Final = frozenset(
     {".mkv", ".mp4", ".m4v", ".avi", ".ts", ".m2ts", ".iso", ".vob", ".mov", ".wmv", ".mpg", ".mpeg"}
@@ -86,6 +69,27 @@ _FRENCH_AUDIO_TAGS: Final = frozenset({"VFF", "VFQ", "VFI", "VOF", "TRUEFRENCH",
 _FRENCH_SUBTITLE_TAGS: Final = frozenset({"VOSTFR", "SUBFRENCH"})
 #: Tokens of a subtitle file's name that say it is French.
 _FRENCH_FILE_TOKENS: Final = frozenset({"fr", "fre", "fra", "french", "vostfr", "vff", "vfq"})
+#: Tokens of a subtitle file's name that say it holds the forced lines only.
+_FORCED_TOKENS: Final = frozenset({"forced", "forces", "forc\u00e9", "forc\u00e9s"})  # french-ok: names of files
+#: The codec each codec tag of a name promises.
+_NAMED_CODECS: Final = {
+    "x264": "avc",
+    "h264": "avc",
+    "x265": "hevc",
+    "h265": "hevc",
+    "hevc": "hevc",
+    "av1": "av1",
+    "xvid": "mpeg4",
+    "divx": "mpeg4",
+}
+#: What MediaInfo calls each of those codecs, by container: Matroska's, MP4's, AVI's codes and the
+#: transport stream's numbers.
+_TRACK_CODECS: Final = {
+    "avc": re.compile(r"avc|h264|^27$"),
+    "hevc": re.compile(r"hevc|^(?:hev|hvc|dvh)|^36$"),
+    "av1": re.compile(r"av1|av01"),
+    "mpeg4": re.compile(r"xvid|divx|dx50|div[34]|mp4v|iso/asp|mpeg-4 visual"),
+}
 #: The widths and heights of a video each resolution tag names. An encode crops the bars away: a
 #: wide picture keeps the width, a narrow one (4:3, 1.66) the height.
 _UHD: Final = (range(3600, 4097), range(2080, 2177))
@@ -99,10 +103,6 @@ _SIZES: Final = {
 }
 #: A resolution said by its line count, which wins over ``4K`` and ``UHD``.
 _LINE_COUNT: Final = re.compile(r"\b(2160p|1080p|720p|480p)\b", re.IGNORECASE)
-#: Where a release's name stops being the medium's title: a year, a season or a resolution.
-_FIRST_MARKER: Final = re.compile(
-    r"(?<=[\W_])(?:19\d\d|20\d\d|S\d{1,2}(?:E\d{1,3})*|\d{3,4}p)(?=[\W_]|$)", re.IGNORECASE
-)
 #: MediaInfo's line holding the full path of the file.
 _COMPLETE_NAME: Final = re.compile(r"^(Complete name\s*:\s*).*$", re.MULTILINE)
 #: Most bytes read of a release's NFO: far above any tracker's limit.
@@ -202,7 +202,7 @@ class PublicationSheet:
 
     publication: Publication
     media_ref: MediaRef | None
-    issues: tuple[UploadIssue, ...]
+    issues: tuple[CrossSeedUploadIssue, ...]
 
     @property
     def total_size(self) -> int:
@@ -284,7 +284,9 @@ def _numbers(value: object) -> list[int]:
     return [int(str(item)) for item in _as_list(value)]
 
 
-def _season_and_episode(title: str, videos: Sequence[str]) -> tuple[int | None, int | None, UploadIssue | None]:
+def _season_and_episode(
+    title: str, videos: Sequence[str]
+) -> tuple[int | None, int | None, CrossSeedUploadIssue | None]:
     """Say which season and episode a series release is.
 
     Args:
@@ -313,15 +315,9 @@ def _tokens(text: str) -> set[str]:
     return {token for token in re.split(r"[\W_]+", text) if token}
 
 
-def _after_title(title: str) -> str:
-    """Return the release's name from where the medium's title stops, the whole of it when unmarked."""
-    first = _FIRST_MARKER.search(title)
-    return title[first.start() :] if first else title
-
-
 def _markers(title: str) -> set[str]:
     """Return the upper-case tokens after the medium's title, so that a title word is not a tag."""
-    return {token.upper() for token in _tokens(_after_title(title))}
+    return {token.upper() for token in _tokens(after_title(title))}
 
 
 def _language_tag(title: str) -> str | None:
@@ -333,7 +329,7 @@ def _language_tag(title: str) -> str | None:
     Returns:
         The tag, ``None`` when the name has none.
     """
-    tail = _after_title(title)
+    tail = after_title(title)
     tag = parse_title_quality(tail)["language"]
     # A resolution does not end the title: with no year nor season, the tag may stand before it.
     if tag is None and _LINE_COUNT.match(tail):
@@ -356,7 +352,8 @@ def _french_subtitled(title: str, videos: Sequence[str], files: Sequence[tuple[s
 
     A file belongs to the video with the longest name it starts with, else to the only video. Its
     language is read in what its name adds to the longer of that video's and the release's: their
-    own tags and title words say nothing of it. A forced file subtitles no dialogue.
+    own tags and title words say nothing of it. A forced file subtitles no dialogue, and a sample's
+    file subtitles the sample.
 
     Args:
         title: The release's name.
@@ -366,21 +363,24 @@ def _french_subtitled(title: str, videos: Sequence[str], files: Sequence[tuple[s
     Returns:
         The video entries.
     """
-    stems = {entry: PurePosixPath(entry).stem.lower() for entry in videos}
+    stems = {entry: unicodedata.normalize("NFC", PurePosixPath(entry).stem.lower()) for entry in videos}
     subtitled: set[str] = set()
     for name, _size in files:
         path = PurePosixPath(name)
         if path.suffix.lower() not in _SUBTITLE_EXTENSIONS:
             continue
-        stem = path.stem.lower()
+        if "sample" in _tokens(name.lower()) - _tokens(title.lower()):
+            continue
+        # A name from this machine's disks may spell an accent apart from its letter.
+        stem = unicodedata.normalize("NFC", path.stem.lower())
         started = [entry for entry, video in stems.items() if _starts_with(stem, video)]
         owner = max(started, key=lambda entry: len(stems[entry]), default=videos[0] if len(videos) == 1 else None)
         if owner is None:
             continue
-        known = (stems[owner], title.lower())
+        known = (stems[owner], unicodedata.normalize("NFC", title.lower()))
         prefix = max((before for before in known if _starts_with(stem, before)), key=len, default=None)
         added = _tokens(stem[len(prefix) :]) if prefix else _tokens(stem) - _tokens(" ".join(known))
-        if "forced" not in added and added & _FRENCH_FILE_TOKENS:
+        if not added & _FORCED_TOKENS and added & _FRENCH_FILE_TOKENS:
             subtitled.add(owner)
     return subtitled
 
@@ -443,6 +443,26 @@ def _resolution_holds(resolution: str, readings: Sequence[Sequence[StreamTrack] 
         )
         for tracks in readings
     )
+
+
+def _codec_holds(codec: str, readings: Sequence[Sequence[StreamTrack] | None]) -> bool:
+    """Check the name's codec tag against every video's codec.
+
+    Args:
+        codec: The name's tag.
+        readings: Each video's tracks, ``None`` for one that could not be read.
+
+    Returns:
+        ``True`` only when no video bears another codec; a track that names none contradicts nothing.
+    """
+    promised = _NAMED_CODECS[codec.lower().replace(".", "")]
+    for tracks in readings:
+        if tracks is None:
+            return False
+        borne = [track.codec.lower() for track in tracks if track.kind == "video" and track.codec]
+        if borne and not any(_TRACK_CODECS[promised].search(name) for name in borne):
+            return False
+    return True
 
 
 def _without_folders(content: bytes, folders: Sequence[Path]) -> bytes:
@@ -579,9 +599,10 @@ def build_sheet(
         publisher: The tracker's publisher, ``None`` when TorrentMate has none for it.
 
     Returns:
-        The sheet. The files are read for their headers only; no tracker is called.
+        The sheet. The files are read for their headers only; only the publisher's ``check`` may
+        call its tracker, and only when the sheet has no issue of its own.
     """
-    issues: set[UploadIssue] = set()
+    issues: set[CrossSeedUploadIssue] = set()
     title, release_files = release_layout(files)
     entries = [(entry, name) for (entry, _), (name, _) in zip(files, release_files, strict=True)]
     videos = _videos(files)
@@ -622,6 +643,8 @@ def build_sheet(
         issues.add("forbidden_source")
     if videos and quality["resolution"] is not None and not _resolution_holds(quality["resolution"], readings):
         issues.add("quality_unknown")
+    if videos and quality["codec"] is not None and not _codec_holds(quality["codec"], readings):
+        issues.add("quality_unknown")
     language = _language_tag(title)
     if videos and (
         language is None or not _language_holds(language, ordered, readings, _french_subtitled(title, ordered, files))
@@ -653,9 +676,11 @@ def build_sheet(
     if publisher is None:
         issues.add("tracker_unsupported")
     else:
-        issues.update(cast("tuple[UploadIssue, ...]", publisher.check(publication)))
         if len(publication.nfo) > publisher.rules.max_nfo_bytes:
             issues.add("file_too_large")
+        # A sheet already blocked is never sent: its tracker has nothing to be asked.
+        added = publisher.check(publication, read_rules=not issues)
+        issues.update(cast("tuple[CrossSeedUploadIssue, ...]", added))
 
     return PublicationSheet(
         publication=publication,

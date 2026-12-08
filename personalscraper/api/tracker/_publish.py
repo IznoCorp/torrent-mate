@@ -7,10 +7,10 @@ retried. What it answers is read as:
 
 * a :class:`Published` — the tracker took it;
 * :class:`Refused` — it did not, and :func:`clean_words` made its reason fit to show;
-* :class:`NotSent` — nothing left;
+* :class:`NotSent` — nothing left, :class:`RulesUnread` when the tracker's rules could not be read;
 * :class:`Unanswered` — it may be online.
 
-No client implements it yet.
+C411's is :mod:`~personalscraper.api.tracker.c411_publish`; nothing builds it yet.
 """
 
 from __future__ import annotations
@@ -128,6 +128,10 @@ class Refused(Exception):
         self.words = words
 
 
+class RulesUnread(NotSent):
+    """The tracker's rules could not be read just before the sending, so nothing was sent."""
+
+
 @runtime_checkable
 class TorrentPublisher(Protocol):
     """Capability — publish a torrent on a tracker, in the account's name."""
@@ -141,8 +145,12 @@ class TorrentPublisher(Protocol):
         """Return the announce URL, passkey included. It is never logged nor stored."""
         ...
 
-    def check(self, publication: Publication) -> tuple[str, ...]:
-        """Return the issue codes this tracker adds for a sheet; empty when it can be sent."""
+    def check(self, publication: Publication, *, read_rules: bool = True) -> tuple[str, ...]:
+        """Return the issue codes this tracker adds for a sheet; empty when it can be sent.
+
+        It may read the tracker's rules, unless ``read_rules`` is ``False`` (the sheet is already
+        blocked); it never sends anything.
+        """
         ...
 
     def send(self, publication: Publication) -> Published:
@@ -195,6 +203,7 @@ __all__ = [
     "PublicationRules",
     "Published",
     "Refused",
+    "RulesUnread",
     "TorrentPublisher",
     "Unanswered",
     "clean_words",

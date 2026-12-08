@@ -18,7 +18,7 @@ import "./lever-verbs";
 import { useTranslation } from "react-i18next";
 import { Skeletons } from "../../ui/state-surfaces";
 import { actionButton } from "../../ui/variants/controls";
-import { factList, guidance, section, topicRow } from "../../ui/variants";
+import { factList, guidance, section } from "../../ui/variants";
 import { FactRows } from "../../ui/fact-rows";
 import { ageInWords } from "./compose";
 import { WatchBlock } from "./watch";
@@ -71,11 +71,17 @@ export function Levers(): ReactElement {
           the catalogue does not hold, the row says what it is worth — « pas
           encore réglable » — and offers no door onto a panel that would not
           open: DOIT-7 refuses a dead end, and a control leading nowhere is one. */}
-      <div className={topicRow()} data-part="levers/bound" data-bound={bound?.identity}>
-        <span>{t("screens.system.bound")}</span>
-        <span data-part="levers/bound-value">{bound?.said}</span>
-        {bound?.identity === undefined ? null : <span>{t("screens.system.boundEdit")}</span>}
-      </div>
+      {/* A FACT ROW, SET AS ITS NEIGHBOURS ARE: the name, the value at the row's
+          end, and the way to the setting under them. */}
+      <ol className={factList()} data-part="levers/bound">
+        <FactRows rows={[{
+          label: t("screens.system.bound"),
+          value: bound?.said,
+          valuePart: "levers/bound-value",
+          secondaryLine: bound?.identity === undefined ? undefined : t("screens.system.boundEdit"),
+          target: bound?.identity === undefined ? undefined : { bound: bound.identity },
+        }]} />
+      </ol>
 
       {/* THE ONE THE STATE ADMITS. Pause while a run is going, resume while it
           is held, and when nothing runs the reason rather than a dead control. */}

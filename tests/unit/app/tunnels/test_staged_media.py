@@ -64,6 +64,7 @@ from personalscraper.conf.models.staging import StagingDirConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.destructive_journal import OP_DELETE, list_recent
+from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 
 _OPEN = InstanceCeiling(forbidden=frozenset(), read_only=False)
@@ -236,6 +237,7 @@ def _media(
     client: _Client | None | object = _DEFAULT,
     search: _Search | None = None,
     journal: object | None = None,
+    bus: EventBus | None = None,
 ) -> StagedMedia:
     """The verbs over the test's staging.
 
@@ -246,6 +248,7 @@ def _media(
         client: The torrent client; one holding the test hash by default, ``None`` for none configured.
         search: The provider search; one finding nothing by default.
         journal: The deletion journal; the library's by default.
+        bus: Where the verbs publish; one nobody listens to by default.
 
     Returns:
         The service.
@@ -260,6 +263,7 @@ def _media(
         client=_Client({_HASH}) if client is _DEFAULT else client,  # type: ignore[arg-type]
         tracker_path=tracker,
         grabs=MagicMock(),
+        bus=bus if bus is not None else EventBus(),
         clock=lambda: 3000.0,
     )
 
@@ -805,6 +809,17 @@ class TestEnqueue:
         assert (enqueued.media_kind, enqueued.title, enqueued.candidates_count) == ("movie", "Dune", 1)
         assert enqueued.candidates_seeded and enqueued.decision_id is not None
         assert self._decision(config, enqueued.decision_id) == (str(folder), "movie", "pending", "Dune", 2021, "manual")
+
+    def test_a_decision_filed_by_hand_is_announced(self, config: Config, store: AppStore, tracker: Path) -> None:
+        """Another screen's decisions move: the live rule reads ``queued_for_decision``."""
+        _, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        bus = EventBus()
+        said: list[ItemProgressed] = []
+        bus.subscribe(ItemProgressed, said.append)
+
+        _media(config, store, tracker, bus=bus).enqueue(_OPERATOR, media_id)
+
+        assert [(one.step, one.item, one.status) for one in said] == [("scrape", "Dune (2021)", "queued_for_decision")]
 
     def test_a_provider_down_still_files_the_decision(self, config: Config, store: AppStore, tracker: Path) -> None:
         """No candidate, said so: the screen opens on the manual search."""
