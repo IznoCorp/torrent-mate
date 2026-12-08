@@ -768,3 +768,26 @@ def test_a_stopped_pair_keeps_nothing(
     client = FakeClient([_item(roots, "aaaa")])
     staging()
     assert _verdicts(run(store, client, config)) == {"aaaa": PurgeVerdict.PURGED}
+
+
+# -- kept: a publication that has not ended (K7 P8) ------------------------------------------------
+
+
+def test_the_files_of_an_unanswered_publication_are_kept(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """It may be online: its origin, paused, and its entry both keep their files, met obligation or not."""
+    config = _config(roots)
+    origin = _oblige(store, "aaaa", met=True)
+    entry = _oblige(store, "bbbb", met=True)
+    publications = store.publications
+    assert publications.prepare("aaaa", "c411", title="Release", sheet_digest="d", asked_by="a", at=_NOW - 60)
+    assert publications.built("aaaa", "c411", "bbbb")
+    assert publications.claim_sending("aaaa", "c411", at=_NOW - 50)
+    assert publications.unanswered("aaaa", "c411")
+    client = FakeClient([_item(roots, "aaaa"), _item(roots, "bbbb")])
+    staging()
+    decisions = run(store, client, config)
+    assert _verdicts(decisions) == {"aaaa": PurgeVerdict.KEPT_CROSS_SEED, "bbbb": PurgeVerdict.KEPT_CROSS_SEED}
+    assert client.deleted == []
+    assert (_released_at(store, origin), _released_at(store, entry)) == (None, None)

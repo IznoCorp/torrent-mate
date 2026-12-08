@@ -104,8 +104,8 @@ class DeleteAuthority:
     def has_active_obligation(self, info_hash: str) -> bool:
         """Return ``True`` when *info_hash*'s files are owed to a seed.
 
-        Owed: the hash has an unreleased seed obligation, or it is the origin of a running cross-seed,
-        whose entry seeds the very same files.
+        Owed: the hash has an unreleased seed obligation, it is the origin of a running cross-seed,
+        whose entry seeds the very same files, or a publication of its files has not ended.
 
         Implements :class:`~personalscraper.core.delete_permit.SeedObligationChecker`
         for ingest's fail-safe copy-vs-move decision. Fail-SAFE: on any lookup
@@ -125,7 +125,9 @@ class DeleteAuthority:
         try:
             if self._store.seed.find_active_by_hash(info_hash) is not None:
                 return True
-            return any(pair.state == "active" for pair in self._store.cross_seed_pairs.of_source(info_hash))
+            if any(pair.state == "active" for pair in self._store.cross_seed_pairs.of_source(info_hash)):
+                return True
+            return self._store.publications.keeps_files(info_hash)
         except Exception as exc:  # noqa: BLE001 — fail-safe: unknown → no positive obligation
             log.warning("acquire.delete_authority.obligation_check_failed", info_hash=info_hash, error=str(exc))
             return False

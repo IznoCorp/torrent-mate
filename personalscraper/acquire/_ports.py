@@ -674,6 +674,14 @@ class PublicationSubStore(Protocol):
         """Return those ``prepared``, ``sending`` or ``unanswered``."""
         ...
 
+    def unfinished(self) -> list[CrossSeedPublication]:
+        """Return those ended whose pair still claims their hash."""
+        ...
+
+    def keeps_files(self, info_hash: str) -> bool:
+        """Say whether the torrent is the origin or the entry of a publication that has not ended."""
+        ...
+
     def waiting(self, followed_before: float) -> list[CrossSeedPublication]:
         """Return those ``sent`` or ``unanswered`` not asked about since *followed_before*."""
         ...
@@ -697,6 +705,10 @@ class PublicationSubStore(Protocol):
 
     def claim_sending(self, source_hash: str, tracker: str, at: float) -> bool:
         """Move ``prepared`` to ``sending``; ``True`` for the one caller that did it."""
+        ...
+
+    def site_hashed(self, source_hash: str, tracker: str, site_hash: str) -> bool:
+        """Record the tracker's own hash on a ``sent`` or ``listed`` publication."""
         ...
 
     def answered_sent(

@@ -42,6 +42,7 @@ __all__ = [
     "StreamTrack",
     "UploadIssue",
     "build_sheet",
+    "release_layout",
 ]
 
 log = get_logger("acquire.publication_sheet")
@@ -230,7 +231,7 @@ class PublicationSheet:
         return hashlib.sha256(encoded).hexdigest()
 
 
-def _release_layout(files: Sequence[tuple[str, int]]) -> tuple[str, tuple[tuple[str, int], ...]]:
+def release_layout(files: Sequence[tuple[str, int]]) -> tuple[str, tuple[tuple[str, int], ...]]:
     """Name the release and list its files relative to it.
 
     The client's list holds the torrent's root folder on every entry of a multi-file torrent, and
@@ -581,7 +582,7 @@ def build_sheet(
         The sheet. The files are read for their headers only; no tracker is called.
     """
     issues: set[UploadIssue] = set()
-    title, release_files = _release_layout(files)
+    title, release_files = release_layout(files)
     entries = [(entry, name) for (entry, _), (name, _) in zip(files, release_files, strict=True)]
     videos = _videos(files)
     found = medium.medium_of(origin.hash)

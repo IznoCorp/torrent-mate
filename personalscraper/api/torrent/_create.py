@@ -90,6 +90,8 @@ def build_torrent(
     pieces: bytes,
     announce: str,
     source: str,
+    *,
+    folder: bool = False,
 ) -> bytes:
     """Write a v1 private ``.torrent``: ``announce`` and ``info``, nothing else.
 
@@ -100,13 +102,15 @@ def build_torrent(
         name: ``info.name``: the root folder, or the file's name.
         files: ``(relative_path, size)`` in the torrent's order, root excluded,
             as ``TorrentLayout.files``. A single entry equal to *name* makes a
-            single-file torrent.
+            single-file torrent, unless *folder*.
         piece_length: Bytes per piece.
         pieces: The SHA-1 digests of the pieces, joined.
         announce: The tracker's announce URL. It holds the passkey: never log
             the result.
         source: The tracker's tag. Without one, a private origin of the same
             piece size would give the origin's own hash.
+        folder: The files are under a folder named *name*, even a single one of
+            that same name.
 
     Returns:
         The ``.torrent`` bytes.
@@ -137,7 +141,7 @@ def build_torrent(
         "private": 1,
         "source": source,
     }
-    if len(files) == 1 and files[0][0] == name:
+    if not folder and len(files) == 1 and files[0][0] == name:
         info["length"] = total
     else:
         info["files"] = [{"length": size, "path": _path_parts(path)} for path, size in files]

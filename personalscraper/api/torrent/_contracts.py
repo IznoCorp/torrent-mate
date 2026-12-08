@@ -290,6 +290,29 @@ class TorrentTagger(Protocol):
 
 
 @runtime_checkable
+class AnnounceReader(Protocol):
+    """Capability — say whether a tracker took a torrent's announce.
+
+    Composed by :class:`~personalscraper.api.torrent.qbittorrent.QBitClient`. A publication reads it for a
+    tracker that refuses a torrent nobody seeds.
+    """
+
+    def announced(self, info_hash: str) -> bool:
+        """Say whether one of the torrent's trackers has answered an announce.
+
+        Args:
+            info_hash: V1 info-hash of a torrent of the client.
+
+        Returns:
+            ``True`` once a tracker answered it.
+
+        Raises:
+            ApiError: Provider-uniform error on transport/API failure.
+        """
+        ...
+
+
+@runtime_checkable
 class TorrentInjector(Protocol):
     """Capability — inject a .torrent at a specified save path with recheck.
 
@@ -356,6 +379,7 @@ class TorrentInjector(Protocol):
 
 
 __all__ = [
+    "AnnounceReader",
     "AuthenticatedClient",
     "CategoryLister",
     "CategoryReader",
