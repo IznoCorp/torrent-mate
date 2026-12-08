@@ -177,6 +177,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "CrossSeedInjected": ("readTrackers", "readDownloads", "readObligations", "readMediaCrossSeed"),
         "CrossSeedRejected": ("readTrackers", "readDownloads", "readMediaCrossSeed"),
         "CrossSeedSearched": ("readTrackers", "readDownloads", "readMediaCrossSeed"),
+        "CrossSeedExclusionChanged": ("readTrackers", "readDownloads", "readMediaCrossSeed"),
     }
 )
 

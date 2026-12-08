@@ -4,8 +4,9 @@ The client is listed once. Each entry's medium comes from the acquisition that g
 tunnel, else its name; its tracker from its tag, else its announce host. A finished torrent the
 ingest leaves says why, by the ingest's own predicate (``classify_deferrals``) and the floor the
 tunnel applies (``ratio_threshold``). An origin carries its cross-seed tracker by tracker
-(:class:`~personalscraper.app.trackers.pairs.PairsRead`); a cross-seed's own entry carries none. The
-quota is served from the configuration and ``cross_seed_quota``.
+(:class:`~personalscraper.app.trackers.pairs.PairsRead`); a cross-seed's own entry carries none, and
+takes its medium from its pair's origin, whose files it shares. The quota is served from the
+configuration and ``cross_seed_quota``.
 """
 
 from __future__ import annotations
@@ -269,13 +270,17 @@ class DownloadsRead:
                 return Downloads(client_available=False, downloads=(), cross_seed_quota=quota)
             deferrals = self._deferrals(client.entries)
             wanted = wanted_by_hash(store, [item.hash for item in client.entries])
+            held = {item.hash.lower(): item for item in client.entries}
+            origins = self._pairs.origins(store)
             owed: dict[str, list[SeedObligation]] = {}
             for obligation in store.seed.list_unreleased():
                 owed.setdefault(obligation.info_hash.lower(), []).append(obligation)
             cross_seed = self._pairs.read(self._switches(), store, client.entries)
             rows = tuple(
-                self._download(store, item, wanted.get(item.hash.lower()), owed, deferrals, cross_seed)
+                self._download(store, item, source, wanted.get(source.hash.lower()), owed, deferrals, cross_seed)
                 for item in client.entries
+                # A copy whose origin left the client is read as what it holds itself.
+                for source in (held.get(origins.get(item.hash.lower(), ""), item),)
             )
         return Downloads(client_available=True, downloads=rows, cross_seed_quota=quota)
 
@@ -300,6 +305,7 @@ class DownloadsRead:
         self,
         store: AcquireStore,
         item: TorrentItem,
+        source: TorrentItem,
         wanted: WantedItem | None,
         owed: dict[str, list[SeedObligation]],
         deferrals: dict[str, DownloadDeferral],
@@ -310,7 +316,8 @@ class DownloadsRead:
         Args:
             store: The open store.
             item: The client's entry.
-            wanted: The acquisition that grabbed it, if any.
+            source: The entry whose medium it carries: itself, or a copy's origin.
+            wanted: The acquisition that grabbed *source*, if any.
             owed: The unreleased obligations by hash.
             deferrals: The deferrals by hash.
             cross_seed: Each origin's cross-seed by hash; a hash absent is a cross-seed's own entry.
@@ -319,7 +326,7 @@ class DownloadsRead:
             The row.
         """
         info_hash = item.hash.lower()
-        medium = self._medium(store, item, wanted)
+        medium = self._medium(store, source, wanted)
         return Download(
             info_hash=info_hash,
             name=item.name,
