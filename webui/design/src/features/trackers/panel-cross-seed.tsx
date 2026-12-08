@@ -31,8 +31,8 @@ import { useDownloads, useTrackers } from "./queries";
 import { useRights } from "../../lib/account";
 import type { SwitchWrite } from "./cross-seed-verbs";
 import {
-  CROSS_SEED_TONE, dateSentence, delayWords, familyWord, isComplete, isFailure, isSearchable, isSeeding, isSwitchedOff,
-  isTrackerOff, isUploadRefused, isUploadable, reasonSentence, stateWord, trackerOffBy, type CrossSeedPair,
+  CROSS_SEED_TONE, dateSentence, delayWords, isComplete, isFailure, isSearchable, isSeeding, isSwitchedOff,
+  isTrackerOff, isUnanswered, isUploadRefused, isUploadable, refusalSaid, stateWord, trackerOffBy, type CrossSeedPair,
   type TrackerOff, type UploadGate,
 } from "./cross-seed-state";
 
@@ -102,7 +102,7 @@ type PairContext = {
   trackerEnabled: boolean;
   /** Whether the pair's own tracker carries its « accepte les uploads » switch on. */
   acceptsUploads: boolean;
-  /** Whether the engine's own switch is on: off, no search is offered (M6). */
+  /** Whether the engine's own switch is on: off, no search nor publication is offered (M6). */
   engineEnabled: boolean;
 };
 
@@ -112,14 +112,20 @@ type PairContext = {
  * @param context The pair and what its row reads.
  * @returns The gate.
  */
-function gateOf({ origin, titleExcluded, trackerOff, trackerEnabled, acceptsUploads }: PairContext): UploadGate {
-  return { titleExcluded, originSeeding: origin.seeding, trackerOn: trackerOff === null, trackerEnabled, acceptsUploads };
+function gateOf(
+  { origin, titleExcluded, trackerOff, trackerEnabled, acceptsUploads, engineEnabled }: PairContext,
+): UploadGate {
+  return {
+    titleExcluded, originSeeding: origin.seeding, trackerOn: trackerOff === null, trackerEnabled, acceptsUploads,
+    engineEnabled,
+  };
 }
 
 /**
  * What a pair offers: to cut it while it runs (round 9 Q5, Q8), to search it or
- * to publish a torrent there where nothing cross-seeds (L23 § 2.3), and to lift
- * its exclusion once excluded (round 9 Q11) — nothing the engine would refuse
+ * to publish a torrent there where nothing cross-seeds (L23 § 2.3), to say
+ * whether an unanswered publication is there (O-2 = A), and to lift its
+ * exclusion once excluded (round 9 Q11) — nothing the engine would refuse
  * (§ 17 point 1). A title excluded whole is lifted whole, never pair by pair.
  *
  * @param context The pair, its origin, and its tracker's two switches.
@@ -161,7 +167,9 @@ function PairActs(context: PairContext): ReactElement | null {
     pair, titleExcluded, isComplete(origin), trackerEnabled, trackerOff === null, context.engineEnabled,
   );
   const uploadable = publish && isUploadable(pair, gateOf(context));
-  if (searchable || uploadable) {
+  // ITS ANSWER IS THE SAME RIGHT AS ITS SENDING (K7 DESIGN § 2.11).
+  const settleable = publish && isUnanswered(pair);
+  if (searchable || uploadable || settleable) {
     return (
       <span className={factDetail()}><span className={factActions()}>
         {searchable ? (
@@ -175,6 +183,18 @@ function PairActs(context: PairContext): ReactElement | null {
             data-cross-seed-upload={subject}>
             {say("upload")}
           </button>
+        ) : null}
+        {settleable ? (
+          <>
+            <button className={actionButton({ kind: "panelAction", tone: "plain" })} data-part="torrents/cross-seed-there"
+              data-cross-seed-there={subject}>
+              {say("settleYes")}
+            </button>
+            <button className={actionButton({ kind: "panelAction", tone: "plain" })}
+              data-part="torrents/cross-seed-not-there" data-cross-seed-not-there={subject}>
+              {say("settleNo")}
+            </button>
+          </>
         ) : null}
       </span></span>
     );
@@ -204,6 +224,7 @@ function PairRow(context: PairContext): ReactElement {
   const { t } = useTranslation();
   const say = (key: string, values: Record<string, string> = {}) => t(`screens.crossSeed.panel.${key}`, values);
   const date = dateSentence(pair);
+  const refusal = pair.state === "error" && pair.reason !== null ? refusalSaid({ ...pair, reason: pair.reason }) : null;
   return (
     <li className={factRow()} data-part="torrents/cross-seed-row" data-tracker={pair.tracker} data-state={pair.state}
       data-failure={String(isFailure(pair))} data-excluded={String(pair.excluded)}>
@@ -213,9 +234,9 @@ function PairRow(context: PairContext): ReactElement {
           <Chip tone={CROSS_SEED_TONE[pair.state]} label={stateWord(pair.state)} />
         </span>
         {date === null ? null : <span className={factDetail()} data-part="torrents/cross-seed-date">{date}</span>}
-        {pair.state === "error" && pair.reason !== null ? (
+        {refusal !== null ? (
           <span className={factDetail()} data-part="torrents/cross-seed-reason" data-reason={pair.reason}>
-            <b>{familyWord(pair.reason)}</b> — {reasonSentence(pair.reason)}
+            <b>{refusal.family}</b> — {refusal.sentence}
             <br />
             {pair.candidate === null || pair.via === "upload" ? null : (
               <>{say("candidate", { name: pair.candidate, tracker: pair.tracker })}<br /></>
@@ -270,7 +291,9 @@ function CrossSeedBlock({ block: posed }: { block: { type: "crossSeed" } & Panel
   // until the read is held.
   const downloads = useDownloads().data;
   const entry = downloads?.downloads.find((one) => one.infoHash === posed.origin.infoHash);
-  const control = useRights().holds("trackers.control");
+  const rights = useRights();
+  const control = rights.holds("trackers.control");
+  const publishes = rights.holds("trackers.upload");
   const held = entry?.crossSeed;
   const quota = downloads?.crossSeedQuota;
   // THE PAIR'S OWN TRACKER SWITCH (§ 17 point 1): the same `/api/v1/trackers` read
@@ -297,6 +320,9 @@ function CrossSeedBlock({ block: posed }: { block: { type: "crossSeed" } & Panel
       {engineEnabled ? null : (
         // WHY NO PAIR OFFERS A SEARCH (§ 17 point 1), in the sentence the tracker's panel says it in.
         <p className={factDetail()} data-part="torrents/cross-seed-engine-off">{t("screens.crossSeed.switch.engineOff")}</p>
+      )}
+      {engineEnabled || !publishes ? null : (
+        <p className={factDetail()} data-part="torrents/cross-seed-upload-engine-off">{say("uploadEngineOff")}</p>
       )}
       {block.titleExcluded ? (
         <p className={factDetail()} data-part="torrents/cross-seed-title-excluded">{say("titleExcluded")}</p>

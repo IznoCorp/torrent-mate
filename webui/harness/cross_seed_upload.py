@@ -29,7 +29,11 @@ R451 (R-L23-b) — offered only where nothing already cross-seeds:
 R453 (R-L23-d) — the confirmation names what is published, before any call:
 4. `torrents-cross-seed-upload-confirm`: the tracker and the release whose files
    are sent are named; nothing is called until confirmed, nothing on « Annuler »;
-4b. at 320 px the release name breaks inside the confirmation, never past its edge.
+4b. at 320 px the release name breaks inside the confirmation, never past its edge;
+4c. it draws the whole sheet (K7 O-1 = A) — title, category, language, quality,
+    files, information file, description — over the whole phone;
+4d. `torrents-cross-seed-upload-blocked`: what TorrentMate will not send is said,
+    and no button publishes.
 
 R452 (R-L23-c) — the call is answered, visible, and resolved in the same visit:
 5. confirmed: ONE `uploadCrossSeed`, even under a double tap; the pair reads
@@ -82,6 +86,18 @@ OVERFLOWS = f"""() => {{
   return [...dialog.querySelectorAll('p')].filter(p => p.scrollWidth > p.clientWidth
     || p.getBoundingClientRect().right > edge).map(p => p.textContent.slice(0, 60));
 }}"""
+# The sheet the layer answers for one pair — what the confirmation must draw.
+SHEET = """async ([hash, tracker]) => (await fetch(
+  `/api/v1/torrents/${hash}/cross-seed/${encodeURIComponent(tracker)}/upload`)).json()"""
+# The open confirmation's box against the frame it is drawn in.
+BOX = f"""() => {{
+  const dialog = document.querySelector('{DIALOG}');
+  return dialog === null ? null : {{
+    width: dialog.offsetWidth, height: dialog.offsetHeight,
+    frameWidth: dialog.offsetParent.clientWidth, frameHeight: dialog.offsetParent.clientHeight,
+  }};
+}}"""
+CONFIRM_WORD = json.loads((ROOT / "i18n/fr.json").read_text(encoding="utf-8"))["verbs"]["crossSeed"]["uploadConfirm"]
 # Long enough for the engine's queued upload to end (the layer's SEARCH_MILLISECONDS, 4 s).
 UPLOAD_ENDS = 6000
 # A code as the engine writes it: a word, an underscore, a word.
@@ -273,10 +289,32 @@ async def main():
                       "nothing is called yet",
                       tapped and dialog is not None and "v3x.club" in dialog and origin and origin in dialog
                       and called == 0, f"{dialog!r} · called {called}")
+        sheet = await page.evaluate(SHEET, [UPLOADABLE, "v3x.club"])
+        parts = [sheet[key] for key in ("title", "category", "language", "quality")] + [
+            file["name"] for file in sheet["files"]] + [sheet["nfo"], sheet["description"]]
+        journal.check("R453 the confirmation draws the whole sheet: title, category, language, quality, files, "
+                      "information file and description",
+                      dialog is not None and all(part and part in dialog for part in parts),
+                      repr([part[:60] for part in parts if part not in (dialog or "")]))
+        box = await page.evaluate(BOX)
+        journal.check("R453 on a phone the confirmation takes the whole width and height",
+                      box is not None and box["width"] == box["frameWidth"] and box["height"] == box["frameHeight"],
+                      repr(box))
         await page.locator(BUTTONS).last.tap()
         await page.wait_for_timeout(ACTED)
         journal.check("R453 « Annuler » calls nothing", len(await page.evaluate(UPLOADS)) == 0,
                       repr(await page.evaluate(UPLOADS)))
+
+        answer = await enter(page, "torrents-cross-seed-upload-blocked")
+        await page.wait_for_timeout(ACTED)
+        said = await page.evaluate(f"() => document.querySelector('{DIALOG}')?.textContent ?? ''")
+        buttons = await page.locator(BUTTONS).all_inner_texts()
+        issues = [WORDS["issues"][code] for code in ("language_unknown", "upload_key_missing")]
+        journal.check("R453 with an issue: each said, and no button publishes",
+                      answer is None and all(issue in said for issue in issues) and len(buttons) == 1
+                      and CONFIRM_WORD not in buttons, f"{answer} · {buttons} · {said[-300:]!r}")
+        await tap(page, BUTTONS)
+        await enter(page, "torrents-cross-seed-upload")
 
         # ── R452: one call, « en file », resolved in the same visit ────────
         await tap(page, ACT)

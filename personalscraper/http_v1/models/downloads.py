@@ -53,6 +53,28 @@ _PAIR_REASONS: Final = (
 )
 
 
+#: The contract's ``UploadIssue``: what TorrentMate itself refuses to send.
+_UPLOAD_ISSUES: Final = (
+    "medium_unidentified",
+    "kind_unsupported",
+    "category_unknown",
+    "language_unknown",
+    "quality_unknown",
+    "archive_files",
+    "forbidden_source",
+    "banned_team",
+    "several_seasons",
+    "file_too_large",
+    "upload_key_missing",
+    "tracker_unsupported",
+    "sheet_changed",
+    "rules_unread",
+    "already_there",
+    "conditions_changed",
+    "interrupted",
+)
+
+
 def _nullable_enum(*members: str) -> WithJsonSchema:
     """Write a nullable enum as the contract writes it, ``null`` a member.
 
@@ -63,6 +85,18 @@ def _nullable_enum(*members: str) -> WithJsonSchema:
         The schema override.
     """
     return WithJsonSchema({"oneOf": [{"type": "string", "enum": list(members)}, {"type": "null"}]})
+
+
+class CrossSeedPublicationModel(ContractModel):
+    """The contract's ``CrossSeedPublication``: a publication that may be online.
+
+    Attributes:
+        status: Waiting for the tracker, in its list, or left without an answer.
+        sent_at: When the request left.
+    """
+
+    status: Literal["pending", "listed", "unanswered"]
+    sent_at: float
 
 
 class CrossSeedPairModel(ContractModel):
@@ -77,6 +111,8 @@ class CrossSeedPairModel(ContractModel):
         candidate: The release it matched.
         via: How it was found.
         tracker_reason: The tracker's own words.
+        upload_issue: Why TorrentMate sent nothing.
+        publication: The publication that may be online.
         wait_reason: What it waits on.
         at: When it reached that state.
         stopped_at: When it stopped.
@@ -93,6 +129,8 @@ class CrossSeedPairModel(ContractModel):
     candidate: str | None
     via: Annotated[Literal["search", "upload"] | None, _nullable_enum("search", "upload")]
     tracker_reason: str | None
+    upload_issue: Annotated[str | None, _nullable_enum(*_UPLOAD_ISSUES)]
+    publication: CrossSeedPublicationModel | None
     wait_reason: Annotated[Literal["downloading", "quota"] | None, _nullable_enum("downloading", "quota")]
     at: float | None
     stopped_at: float | None

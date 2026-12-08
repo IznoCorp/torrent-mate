@@ -29,6 +29,7 @@ import { answeredCalls, clearAnswered, recordAnswered } from "./answered";
 import { mockDials, mockState, resetMockState, type MockDials } from "./state";
 import { trackerDials, type TrackerDials } from "./trackers-state";
 import { crossSeedDials, type CrossSeedDials } from "./cross-seed-state";
+import { publicationDials, type PublicationDials } from "./publication-state";
 import { ownSessionDials, type OwnSessionDials } from "./handlers/own-sessions";
 import { installMockStream, resetStream, type StreamDriver } from "./stream";
 import { routes } from "./handlers";
@@ -410,6 +411,7 @@ export function installMockNetwork(): void {
     ...trackerDials,
     ...identityDials,
     ...crossSeedDials,
+    ...publicationDials,
     ...ownSessionDials,
     setOffline: (down: boolean) => {
       networkIsDown = down;
@@ -436,7 +438,7 @@ declare global {
      * in. Optional, so a document served without it fails visibly at the call
      * site rather than here.
      */
-    __mocks?: MockSeeds & MockDials & TrackerDials & IdentityDials & CrossSeedDials & OwnSessionDials & {
+    __mocks?: MockSeeds & MockDials & TrackerDials & IdentityDials & CrossSeedDials & PublicationDials & OwnSessionDials & {
       routes: () => string[];
       /**
        * Every call this layer answered, in order.

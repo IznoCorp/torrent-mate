@@ -5,6 +5,7 @@ import { panel, toast } from "../../lib/shell-doors";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { refusalCode, refusalWords } from "../../lib/refusal";
 import { downloadsKey, mediaCrossSeedKey, obligationsKey, trackersKey } from "./queries";
+import type { Schemas } from "../../lib/contract-schemas";
 
 /** The settings catalogue's key. */
 export const CATALOGUE_KEY = ["/api/v1/config/schema"];
@@ -29,17 +30,34 @@ export async function refresh(): Promise<void> {
   panel.redraw();
 }
 
+/** The publication's two gestures, which word some refusals their own way (K7-G9). */
+export type RefusalContext = "refusedUpload" | "refusedSettle";
+
 /**
  * Why a gesture on a torrent's cross-seed was refused, in its code's words
  * (NE-DOIT-PAS-5). THE CLIENT'S TWO REFUSALS HAVE THEIR OWN here: the words
- * `refusals.download` gives them are a removal's.
+ * `refusals.download` gives them are a removal's. And a code two gestures share
+ * — a duplicate, the engine off — says which of the two was refused.
  *
  * @param failure What the server answered.
+ * @param context The publication's gesture, when it is one.
  * @returns The sentence.
  */
-function refusedWords(failure: unknown): string {
-  const own = `verbs.crossSeed.refused.${refusalCode(failure)}`;
-  return i18next.exists(own) ? i18next.t(own) : refusalWords(failure, "refusals.internal");
+export function refusedWords(failure: unknown, context?: RefusalContext): string {
+  const code = refusalCode(failure);
+  const own = [context, "refused"].filter((kind) => kind !== undefined)
+    .map((kind) => `verbs.crossSeed.${kind}.${code}`).find((key) => i18next.exists(key));
+  return own === undefined ? refusalWords(failure, "refusals.internal") : i18next.t(own);
+}
+
+/**
+ * Whether a failure is a server's answer, rather than a network that gave none.
+ *
+ * @param failure What was thrown.
+ * @returns True when it carries a status.
+ */
+export function answeredBy(failure: unknown): boolean {
+  return typeof (failure as { status?: unknown } | null)?.status === "number";
 }
 
 /**
@@ -48,25 +66,51 @@ function refusedWords(failure: unknown): string {
  * reads are asked again after an answer, a refusal included: it may say the
  * pair moved. A HELD write has not left, and nothing is asked over it.
  *
+ * A PUBLICATION'S GESTURE LEAVES NOW OR NOT AT ALL (`neverHeld`, K7-G7): it is
+ * never kept to leave later by itself, and a network that gives no answer is
+ * said as such.
+ *
  * @param method The method.
  * @param path The operation's address.
  * @param body What it sends, if anything.
  * @param done What is said of a success, from its answer.
+ * @param options `neverHeld`, and the gesture whose words a refusal takes.
  */
 export async function gesture<Answer>(
   method: "POST" | "PUT" | "DELETE", path: string, body: unknown, done: (answer: Answer | undefined) => string,
+  options: { neverHeld?: boolean; refusals?: RefusalContext } = {},
 ): Promise<void> {
+  const { neverHeld = false, refusals } = options;
   let said: string;
   try {
-    const answered = await send<Answer>(method, path, body);
+    const answered = await send<Answer>(method, path, body, { neverHeld });
     if (answered === HELD) {
       toast?.show({ message: say("held") });
       return;
     }
     said = done(answered);
   } catch (failure) {
-    said = refusedWords(failure);
+    if (neverHeld && !answeredBy(failure)) {
+      // OFFLINE, nothing left; ONLINE, it may have reached the server: the row says which.
+      const offline = globalThis.navigator?.onLine === false;
+      toast?.show({ message: say(offline ? "uploadOffline" : "uploadNoAnswer") });
+      if (!offline) await refresh();
+      return;
+    }
+    said = refusedWords(failure, refusals);
   }
   await refresh();
   toast?.show({ message: said });
+}
+
+/**
+ * An origin entry and its pairs, as held.
+ *
+ * @param downloads The client's entries.
+ * @param infoHash The origin's hash.
+ * @returns The origin — on a tracker, or on none of the configured ones — or
+ *     undefined when the client no longer holds it.
+ */
+export function originOf(downloads: Schemas["Downloads"], infoHash: string): Schemas["Download"] | undefined {
+  return downloads.downloads.find((entry) => entry.infoHash === infoHash && entry.crossSeed !== null);
 }

@@ -174,7 +174,9 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   cutCrossSeed: "trackers.control",
   searchCrossSeed: "trackers.control",
   // PUBLISHING AT A THIRD PARTY is its own right, never implied by `trackers.control` (L23 DESIGN § 0.2).
+  readCrossSeedUpload: "trackers.upload",
   uploadCrossSeed: "trackers.upload",
+  settleCrossSeedUpload: "trackers.upload",
   writeCrossSeedExclusion: "trackers.control",
   undoCrossSeedExclusion: "trackers.control",
 
