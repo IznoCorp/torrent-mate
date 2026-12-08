@@ -2805,6 +2805,9 @@ def _as_recorded_before_017(app_db: Path) -> None:
             "DROP TABLE schedule_state;"
             "DROP TABLE component_state;"
             "DROP TABLE configuration_boot;"
+            "DROP TRIGGER push_subscription_signed_out;"
+            "DROP INDEX push_subscription_session;"
+            "ALTER TABLE push_subscription DROP COLUMN session_id;"
             "PRAGMA user_version = 16;"
             "COMMIT;"
         )

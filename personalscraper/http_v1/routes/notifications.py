@@ -27,6 +27,7 @@ from personalscraper.http_v1.models.notifications import (
     PushConfigurationModel,
     PushDeviceBody,
 )
+from personalscraper.http_v1.routes.authentication import signed_in_token
 
 router = APIRouter()
 
@@ -96,19 +97,23 @@ def register_push_device(
     request: Request,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
+    token: Annotated[str, Depends(signed_in_token)],
 ) -> DeviceAcknowledged:
-    """Keep this device's push token for the signed-in account.
+    """Keep this device's push token for the signed-in account, until its session ends.
 
     Args:
         body: The token and the device's family.
         request: The incoming request, whose user agent is kept with the device.
         signed_in: The signed-in actor.
         app_services: The application services.
+        token: The caller's session value, whose session the device is registered for.
 
     Returns:
         The acknowledgement.
     """
-    app_services.notifications.devices.register(signed_in, body.token, body.platform, request.headers.get("user-agent"))
+    app_services.notifications.devices.register(
+        signed_in, token, body.token, body.platform, request.headers.get("user-agent")
+    )
     return DeviceAcknowledged(ok=True)
 
 

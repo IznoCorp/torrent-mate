@@ -14,7 +14,8 @@ from dataclasses import dataclass
 
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, RefusalCode
+from personalscraper.app.accounts.sessions import SessionService
+from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, AppUnauthenticated, RefusalCode
 from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, NotificationType
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.api_config import FcmWebConfig
@@ -74,35 +75,58 @@ def _receives(actor: Actor, notification_type: NotificationType) -> bool:
 class PushDevices:
     """Keeps the signed-in account's push devices and switches."""
 
-    def __init__(self, store: AppStore, web: FcmWebConfig | None, *, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        store: AppStore,
+        web: FcmWebConfig | None,
+        sessions: SessionService,
+        *,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         """Build the service; nothing is opened until the first call.
 
         Args:
             store: The environment's ``app.db``, opened on first use.
             web: The deployment's ``push.fcm.web`` block, ``None`` while it holds none.
+            sessions: The session service, which names the session a cookie value holds.
             clock: The epoch clock.
         """
         self._store = store
         self._web = web
+        self._sessions = sessions
         self._clock = clock
 
     @requires("registerPushDevice")
-    def register(self, actor: Actor, token: str, platform: PushPlatform, user_agent: str | None) -> None:
-        """Keep a device's token for the account; a token another account held moves to this one.
+    def register(
+        self, actor: Actor, session_token: str, token: str, platform: PushPlatform, user_agent: str | None
+    ) -> None:
+        """Keep a device's token for the account and its session; a token another account held moves to this one.
+
+        The device receives until that session ends, or the token is registered again.
 
         Args:
             actor: The signed-in actor; authorised by ``@requires``.
+            session_token: The request's session value, whose session the device is registered for.
             token: The FCM registration token.
             platform: The device's family.
             user_agent: The browser's user agent, as sent.
 
         Raises:
             AppForbidden: ``instance.read_only`` (``@requires``, before anything is written).
+            AppUnauthenticated: ``auth.required`` — the session ended since the request was let in.
             AppConflict: ``device.token_dead`` — FCM declared the token dead: the device obtains a new one.
         """
+        session_id = self._sessions.live_session_id(session_token)
+        if session_id is None:
+            raise AppUnauthenticated("The session ended.", code=RefusalCode.AUTH_REQUIRED)
         try:
             self._store.push.upsert(
-                account_id=actor.account_id, token=token, platform=platform, user_agent=user_agent, now=self._clock()
+                account_id=actor.account_id,
+                token=token,
+                platform=platform,
+                user_agent=user_agent,
+                now=self._clock(),
+                session_id=session_id,
             )
         except DeadTokenError as dead:
             raise AppConflict(

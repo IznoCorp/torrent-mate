@@ -17203,7 +17203,7 @@
     },
     "/notifications/devices": {
       "post": {
-        "description": "Keep this device's push token for the signed-in account.\n\nArgs:\n    body: The token and the device's family.\n    request: The incoming request, whose user agent is kept with the device.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.",
+        "description": "Keep this device's push token for the signed-in account, until its session ends.\n\nArgs:\n    body: The token and the device's family.\n    request: The incoming request, whose user agent is kept with the device.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    token: The caller's session value, whose session the device is registered for.\n\nReturns:\n    The acknowledgement.",
         "operationId": "registerPushDevice",
         "parameters": [
           {
