@@ -1,0 +1,276 @@
+"""The cross-seed publication store: one row per (origin, tracker) ever asked."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+
+from personalscraper.acquire._ports import PublicationSubStore
+from personalscraper.acquire.domain import CrossSeedPublication, CrossSeedPublicationState
+from personalscraper.acquire.store import ConcreteAcquireStore
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
+    """A temporary acquire store.
+
+    Args:
+        tmp_path: Pytest's temporary directory.
+
+    Yields:
+        The store, closed afterwards.
+    """
+    acquire = ConcreteAcquireStore(tmp_path / "acquire.db")
+    yield acquire
+    acquire.close()
+
+
+def _prepare(store: ConcreteAcquireStore, source: str = "aa", tracker: str = "c411", at: float = 10.0) -> bool:
+    """Prepare a publication.
+
+    Args:
+        store: The store.
+        source: The origin's hash.
+        tracker: The tracker.
+        at: The preparation's instant.
+
+    Returns:
+        What :meth:`prepare` answered.
+    """
+    return store.publications.prepare(
+        source, tracker, title="Some.Release", sheet_digest="digest", asked_by="account-1", at=at
+    )
+
+
+def _to_state(store: ConcreteAcquireStore, state: CrossSeedPublicationState, source: str = "aa") -> None:
+    """Bring a publication to *state* by the store's own writes.
+
+    Args:
+        store: The store.
+        state: The state to reach.
+        source: The origin's hash.
+    """
+    publications = store.publications
+    assert _prepare(store, source)
+    if state == "prepared":
+        return
+    assert publications.built(source, "c411", f"built-{source}")
+    if state == "refused":
+        assert publications.answered_refused(source, "c411", at=30.0)
+        return
+    assert publications.claim_sending(source, "c411", at=20.0)
+    if state == "unanswered":
+        assert publications.unanswered(source, "c411")
+    if state in ("sent", "listed"):
+        assert publications.answered_sent(source, "c411", at=30.0, site_id="42", site_hash=f"site-{source}")
+    if state == "listed":
+        assert publications.listed(source, "c411")
+
+
+def test_the_store_satisfies_its_port(store: ConcreteAcquireStore) -> None:
+    """``store.publications`` is the port's implementation."""
+    assert isinstance(store.publications, PublicationSubStore)
+
+
+def test_a_pair_never_asked_has_no_publication(store: ConcreteAcquireStore) -> None:
+    """Nothing is stored before a preparation."""
+    assert store.publications.get("aa", "c411") is None
+    assert store.publications.by_hash("aa") == []
+    assert store.publications.open_ones() == []
+    assert store.publications.waiting(followed_before=1e12) == []
+
+
+def test_a_preparation_is_stored_without_a_hash(store: ConcreteAcquireStore) -> None:
+    """The row exists before the torrent is built, its origin in lower case."""
+    assert _prepare(store, "AA")
+
+    assert store.publications.get("Aa", "c411") == CrossSeedPublication(
+        source_hash="aa",
+        tracker="c411",
+        state="prepared",
+        title="Some.Release",
+        sheet_digest="digest",
+        asked_by="account-1",
+        prepared_at=10.0,
+    )
+
+
+def test_a_title_may_be_unknown_at_the_preparation(store: ConcreteAcquireStore) -> None:
+    """An origin that left the client before the lane passed still gets its row."""
+    assert store.publications.prepare("aa", "c411", title=None, sheet_digest="digest", asked_by="account-1", at=1.0)
+
+    held = store.publications.get("aa", "c411")
+    assert held is not None
+    assert held.title is None
+
+
+def test_a_publication_is_found_by_either_hash(store: ConcreteAcquireStore) -> None:
+    """The hash TorrentMate built and the tracker's own both name the publication, in any case."""
+    _prepare(store)
+    assert store.publications.built("AA", "c411", "OURS")
+    assert store.publications.claim_sending("aa", "c411", at=20.0)
+    assert store.publications.answered_sent("aa", "c411", at=30.0, site_id="42", site_hash="THEIRS")
+
+    held = store.publications.get("aa", "c411")
+    assert held is not None
+    assert (held.info_hash, held.site_hash, held.site_id) == ("ours", "theirs", "42")
+    assert (held.state, held.sent_at, held.answered_at) == ("sent", 20.0, 30.0)
+    assert store.publications.by_hash("Ours") == [held]
+    assert store.publications.by_hash("Theirs") == [held]
+    assert store.publications.by_hash("aa") == []
+
+
+def test_two_processes_claiming_at_once_give_one_sender(tmp_path: Path) -> None:
+    """Two stores on one file claim the sending at the same instant: one is true, one false."""
+    db_path = tmp_path / "acquire.db"
+    sources = [f"source{index}" for index in range(20)]
+    setup = ConcreteAcquireStore(db_path)
+    for source in sources:
+        _prepare(setup, source)
+        setup.publications.built(source, "c411", f"built-{source}")
+    setup.close()
+    barrier = threading.Barrier(2)
+    claims: dict[str, list[bool]] = {source: [] for source in sources}
+
+    def claim() -> None:
+        """Claim every sending through a store of its own."""
+        own = ConcreteAcquireStore(db_path)
+        publications = own.publications
+        for source in sources:
+            barrier.wait()
+            claims[source].append(publications.claim_sending(source, "c411", at=20.0))
+        own.close()
+
+    threads = [threading.Thread(target=claim) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert all(sorted(answers) == [False, True] for answers in claims.values()), claims
+
+
+@pytest.mark.parametrize("state", ["sending", "unanswered", "sent", "listed"])
+def test_nothing_is_prepared_over_a_publication_that_may_be_online(
+    store: ConcreteAcquireStore, state: CrossSeedPublicationState
+) -> None:
+    """A second publication is refused, the row untouched."""
+    _to_state(store, state)
+    held = store.publications.get("aa", "c411")
+
+    assert not _prepare(store, at=99.0)
+
+    assert store.publications.get("aa", "c411") == held
+
+
+def test_a_refused_publication_may_be_prepared_again(store: ConcreteAcquireStore) -> None:
+    """The new preparation keeps nothing of the refused one."""
+    _to_state(store, "refused")
+
+    assert _prepare(store, at=99.0)
+
+    assert store.publications.get("aa", "c411") == CrossSeedPublication(
+        source_hash="aa",
+        tracker="c411",
+        state="prepared",
+        title="Some.Release",
+        sheet_digest="digest",
+        asked_by="account-1",
+        prepared_at=99.0,
+    )
+
+
+Write = Callable[[ConcreteAcquireStore], bool]
+
+#: Each write of the store, with the states it moves a publication from.
+_WRITES: dict[str, tuple[Write, set[CrossSeedPublicationState]]] = {
+    "built": (lambda s: s.publications.built("aa", "c411", "other"), {"prepared"}),
+    "claim_sending": (lambda s: s.publications.claim_sending("aa", "c411", at=50.0), {"prepared"}),
+    "answered_sent": (lambda s: s.publications.answered_sent("aa", "c411", at=50.0), {"sending", "unanswered"}),
+    "answered_refused": (
+        lambda s: s.publications.answered_refused("aa", "c411", at=50.0),
+        {"prepared", "sending", "unanswered"},
+    ),
+    "unanswered": (lambda s: s.publications.unanswered("aa", "c411"), {"sending"}),
+    "listed": (lambda s: s.publications.listed("aa", "c411"), {"sent", "unanswered"}),
+    "followed": (lambda s: s.publications.followed("aa", "c411", at=50.0), {"sent", "unanswered"}),
+}
+
+
+@pytest.mark.parametrize("state", ["prepared", "sending", "unanswered", "refused", "sent", "listed"])
+@pytest.mark.parametrize("write", list(_WRITES))
+def test_a_write_moves_a_publication_only_from_its_own_states(
+    store: ConcreteAcquireStore, write: str, state: CrossSeedPublicationState
+) -> None:
+    """From any other state the write answers false and leaves the row as it was."""
+    _to_state(store, state)
+    held = store.publications.get("aa", "c411")
+    call, sources = _WRITES[write]
+
+    assert call(store) is (state in sources)
+
+    if state not in sources:
+        assert store.publications.get("aa", "c411") == held
+
+
+def test_a_write_on_a_pair_never_asked_writes_nothing(store: ConcreteAcquireStore) -> None:
+    """No write creates a row but the preparation."""
+    for name, (call, _) in _WRITES.items():
+        assert not call(store), name
+
+    assert store.publications.get("aa", "c411") is None
+
+
+def test_each_ending_is_read_back(store: ConcreteAcquireStore) -> None:
+    """Each state keeps the instants it was given."""
+    for state in ("refused", "unanswered", "listed"):
+        _to_state(store, state, state)
+
+    refused = store.publications.get("refused", "c411")
+    unanswered = store.publications.get("unanswered", "c411")
+    listed = store.publications.get("listed", "c411")
+
+    assert refused is not None and unanswered is not None and listed is not None
+    assert (refused.state, refused.sent_at, refused.answered_at) == ("refused", None, 30.0)
+    assert (unanswered.state, unanswered.sent_at, unanswered.answered_at) == ("unanswered", 20.0, None)
+    assert (listed.state, listed.sent_at, listed.answered_at, listed.site_id) == ("listed", 20.0, 30.0, "42")
+
+
+def test_the_open_ones_are_those_not_ended(store: ConcreteAcquireStore) -> None:
+    """A publication is open while prepared, sending or unanswered."""
+    for state in ("prepared", "sending", "unanswered", "refused", "sent", "listed"):
+        _to_state(store, state, state)
+
+    assert [row.source_hash for row in store.publications.open_ones()] == ["prepared", "sending", "unanswered"]
+
+
+def test_the_waiting_ones_are_those_not_followed_since(store: ConcreteAcquireStore) -> None:
+    """A sent or unanswered publication waits until it is followed, then until the follow grows old."""
+    for state in ("prepared", "sending", "unanswered", "refused", "sent", "listed"):
+        _to_state(store, state, state)
+
+    assert [row.source_hash for row in store.publications.waiting(followed_before=100.0)] == ["sent", "unanswered"]
+
+    assert store.publications.followed("sent", "c411", at=100.0)
+
+    assert [row.source_hash for row in store.publications.waiting(followed_before=100.0)] == ["unanswered"]
+    assert [row.source_hash for row in store.publications.waiting(followed_before=101.0)] == ["sent", "unanswered"]
+
+
+def test_a_later_search_leaves_the_publication_and_clears_the_trackers_words(store: ConcreteAcquireStore) -> None:
+    """The publication outlives the pair's rows, which a search replaces whole."""
+    _to_state(store, "refused")
+    held = store.publications.get("aa", "c411")
+    store.cross_seed_pairs.write_outcome(
+        "aa", "c411", state="error", reason="publish_failed", at=30.0, tracker_reason="Already uploaded"
+    )
+
+    store.cross_seed_pairs.write_outcome("aa", "c411", state="noMatch", at=40.0)
+
+    pair = store.cross_seed_pairs.get("aa", "c411")
+    assert pair is not None
+    assert pair.tracker_reason is None
+    assert store.publications.get("aa", "c411") == held

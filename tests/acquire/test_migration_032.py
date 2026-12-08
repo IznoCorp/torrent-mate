@@ -40,5 +40,5 @@ def test_a_031_store_opens_at_032_with_its_pairs_unchanged(tmp_path: Path) -> No
     new = sqlite3.connect(str(db_path))
     assert new.execute("PRAGMA user_version").fetchone()[0] >= 32
     assert new.execute("SELECT 1 FROM schema_version WHERE version = 32").fetchone() is not None
-    assert [row[:-1] for row in new.execute("SELECT * FROM cross_seed_pair")] == rows
+    assert [row[: len(rows[0])] for row in new.execute("SELECT * FROM cross_seed_pair")] == rows
     new.close()

@@ -404,3 +404,36 @@ def test_a_stopped_pair_keeps_no_absence_and_takes_none(store: ConcreteAcquireSt
     stopped = pairs.get("aa", "v3x")
     assert stopped is not None and stopped.absent_since is None
     assert not pairs.mark_absent("aa", "v3x", 400.0)
+
+
+def test_an_upload_outcome_keeps_the_trackers_words_and_the_issue(store: ConcreteAcquireStore) -> None:
+    """The two upload columns are read back, and the next outcome clears them."""
+    store.cross_seed_pairs.write_outcome(
+        "aa", "c411", state="error", reason="publish_failed", at=100.0, tracker_reason="Already uploaded"
+    )
+    store.cross_seed_pairs.write_outcome(
+        "bb", "c411", state="error", reason="creation_failed", at=100.0, upload_issue="sheet_changed"
+    )
+
+    assert store.cross_seed_pairs.get("aa", "c411") == CrossSeedPair(
+        source_hash="aa",
+        tracker="c411",
+        state="error",
+        reason="publish_failed",
+        at=100.0,
+        tracker_reason="Already uploaded",
+    )
+    assert store.cross_seed_pairs.get("bb", "c411") == CrossSeedPair(
+        source_hash="bb",
+        tracker="c411",
+        state="error",
+        reason="creation_failed",
+        at=100.0,
+        upload_issue="sheet_changed",
+    )
+
+    store.cross_seed_pairs.write_outcome("bb", "c411", state="noMatch", at=200.0)
+
+    assert store.cross_seed_pairs.get("bb", "c411") == CrossSeedPair(
+        source_hash="bb", tracker="c411", state="noMatch", at=200.0
+    )
