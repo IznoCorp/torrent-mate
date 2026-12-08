@@ -67,6 +67,14 @@ export const systemLiveRules: readonly LiveRule[] = [
       + "has exited, which only the settlement says",
   },
   {
+    types: ["PipelineStateChanged"],
+    keys: [LOCKS_KEY],
+    because:
+      "a pause or a resume made elsewhere moves the pause sentinel, which the "
+      + "lock read says and the levers draw with the status: left stale, "
+      + "« Reprendre » stays offered over an idle pipeline",
+  },
+  {
     types: ["TunnelResumed"],
     keys: [DEPENDENCIES_KEY],
     because:
