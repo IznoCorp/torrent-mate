@@ -1871,7 +1871,7 @@ export interface paths {
         put?: never;
         /**
          * Cut one torrent's cross-seed on one tracker
-         * @description « Couper le cross-seed sur ce tracker » (round 9 Q5, Q8; M4): the cross-seed's own client entry on that tracker is REMOVED without its files — the origin keeps its copy and keeps seeding — the pair reads `stopped`, `stopCause: removed`, dated; a running obligation there is closed « libérée » (`releasedAt` set, never left in breach); and the pair is EXCLUDED from future passes in the SAME call (round 9 Q11). Refused: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.not_running`, the pair does not run; 503 `download.client_unavailable`, the download client does not answer, and the exclusion stays as it was.
+         * @description « Couper le cross-seed sur ce tracker » (round 9 Q5, Q8; M4): the cross-seed's own client entry on that tracker is REMOVED without its files — the origin keeps its copy and keeps seeding — the pair reads `stopped`, `stopCause: removed`, dated; a running obligation there is closed « libérée » (`releasedAt` set, never left in breach); and the pair is EXCLUDED from future passes in the SAME call (round 9 Q11). An entry the engine ADOPTED (`adopted`, the operator's own torrent) or that another running pair holds (`entryShared`) STAYS in the client with its obligation: only the pair stops and is excluded, and `removed` and `released` are empty. Refused: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.not_running`, the pair does not run; 503 `download.client_unavailable`, the download client does not answer, and the exclusion stays as it was.
          */
         post: operations["cutCrossSeed"];
         delete?: never;
@@ -3276,6 +3276,10 @@ export interface components {
             stopCause: ("switch" | "removed" | "gone") | null;
             /** @description on `active`: the hash of the cross-seed's own client entry on that tracker, or null */
             entryHash: string | null;
+            /** @description on `active`: the entry was in the download client before the engine, which adopted it — the operator's own torrent. A cut and a switch stop the pair and leave it there, with its obligation; false otherwise */
+            adopted: boolean;
+            /** @description on `active`: another running pair holds the same entry, two torrents with the same files sharing one. A cut leaves it there, with its obligation, until the last pair holding it stops; false otherwise */
+            entryShared: boolean;
             /** @description whether the pair is excluded from the engine's future passes (round 9 Q11) — a cut excludes it; an undo lifts it */
             excluded: boolean;
             /** @description whether a search asked by hand is queued or running for the pair */

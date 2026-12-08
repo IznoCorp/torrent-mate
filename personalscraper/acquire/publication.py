@@ -60,6 +60,7 @@ if TYPE_CHECKING:
         CrossSeedPublication,
         CrossSeedPublicationAct,
         CrossSeedReason,
+        CrossSeedStopCause,
         CrossSeedUploadIssue,
     )
     from personalscraper.acquire.publication_sheet import FileStreams, PublicationSheet, SheetMediumReader
@@ -487,7 +488,8 @@ class PublicationService:
             return "nothing"
         if self._claimed(earlier) is not None:
             return "unfinished"  # what this pass could not end is the next one's
-        if not self._read_config().cross_seed.enabled or injection.excluded(earlier.source_hash, earlier.tracker):
+        config = self._read_config()
+        if not config.cross_seed.enabled or injection.stop_cause(earlier.source_hash, earlier.tracker, config):
             self._fail(earlier, "creation_failed", issue="conditions_changed")
             self._rejected(earlier, "creation_failed")
             return "unfinished"
@@ -1023,15 +1025,16 @@ class PublicationService:
             publication: A ``sent`` or ``listed`` publication.
 
         Returns:
-            ``published``, ``unfinished``, or ``nothing`` for a pair excluded since. A draft the person
-            published is finished all the same, its pair left without match.
+            ``published``, ``unfinished``, or ``nothing`` for a pair excluded or switched off since. A draft
+            the person published is finished all the same, its pair left without match.
         """
         source, tracker = publication.source_hash, publication.tracker
-        # A draft they published is online in their name: an exclusion takes nothing back from it, it
-        # only keeps the pair from running.
+        # A draft they published is online in their name: an exclusion or a switch takes nothing back from
+        # it, it only keeps the pair from running.
         by_hand = publication.draft_at is not None
-        if not by_hand and injection.excluded(source, tracker):
-            return self._leave_excluded(injection, publication)
+        cause = None if by_hand else injection.stop_cause(source, tracker, self._read_config())
+        if cause is not None:
+            return self._leave_stopped(injection, publication, cause)
         self._claim(injection, publication)
         try:
             entry_hash = self._site_entry(injection, publication)
@@ -1058,7 +1061,8 @@ class PublicationService:
         if entry.hash != publication.info_hash and publication.info_hash is not None:
             if not self._remove(publication.info_hash):
                 return "unfinished"
-        if not injection.excluded(source, tracker):
+        cause = injection.stop_cause(source, tracker, self._read_config())
+        if cause is None:
             written = self._store.cross_seed_pairs.write_outcome(
                 source,
                 tracker,
@@ -1074,7 +1078,7 @@ class PublicationService:
         elif by_hand:
             self._no_match(publication, shared=False)
         else:
-            return self._leave_excluded(injection, publication)
+            return self._leave_stopped(injection, publication, cause)
         self._event_bus.emit(
             CrossSeedInjected(
                 info_hash=entry.hash,
@@ -1086,8 +1090,12 @@ class PublicationService:
         )
         return "published"
 
-    def _leave_excluded(self, injection: CrossSeedInjection, publication: CrossSeedPublication) -> PublicationResult:
-        """Honour an exclusion made while the publication was finished: K6 takes the claimed entry back.
+    def _leave_stopped(
+        self, injection: CrossSeedInjection, publication: CrossSeedPublication, cause: CrossSeedStopCause
+    ) -> PublicationResult:
+        """Honour an exclusion or a switch off met while the publication was finished.
+
+        K6 takes the claimed entry back.
 
         Returns:
             ``nothing``.
@@ -1101,7 +1109,7 @@ class PublicationService:
         _, moved = lookup_scoped(self._client, {claimed}, self._read_config().torrent.active_scope())
         if moved:
             return "nothing"  # another instance's now: never removed from here, its claim kept while it is there
-        injection.withdraw(publication.source_hash, publication.tracker, claimed, True)
+        injection.withdraw(publication.source_hash, publication.tracker, claimed, True, cause)
         return "nothing"
 
     def _site_entry(self, injection: CrossSeedInjection, publication: CrossSeedPublication) -> str | None:

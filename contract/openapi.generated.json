@@ -796,8 +796,12 @@
       },
       "CrossSeedPairModel": {
         "additionalProperties": false,
-        "description": "The contract's ``CrossSeedPair``: one origin torrent on one other tracker.\n\nAttributes:\n    tracker: The other tracker.\n    state: Where the pair stands.\n    reason: Why it was refused.\n    candidate: The release it matched.\n    via: How it was found.\n    tracker_reason: The tracker's own words.\n    upload_issue: Why TorrentMate sent nothing.\n    publication: The publication that may be online.\n    wait_reason: What it waits on.\n    at: When it reached that state.\n    stopped_at: When it stopped.\n    stop_cause: Why it stopped.\n    entry_hash: The client entry it made.\n    excluded: Whether it is excluded.\n    searching: Whether a search runs.\n    uploading: Whether an upload runs.",
+        "description": "The contract's ``CrossSeedPair``: one origin torrent on one other tracker.\n\nAttributes:\n    tracker: The other tracker.\n    state: Where the pair stands.\n    reason: Why it was refused.\n    candidate: The release it matched.\n    via: How it was found.\n    tracker_reason: The tracker's own words.\n    upload_issue: Why TorrentMate sent nothing.\n    publication: The publication that may be online.\n    wait_reason: What it waits on.\n    at: When it reached that state.\n    stopped_at: When it stopped.\n    stop_cause: Why it stopped.\n    entry_hash: The client entry it made.\n    adopted: Whether that entry is the operator's own torrent.\n    entry_shared: Whether another running pair holds it.\n    excluded: Whether it is excluded.\n    searching: Whether a search runs.\n    uploading: Whether an upload runs.",
         "properties": {
+          "adopted": {
+            "title": "Adopted",
+            "type": "boolean"
+          },
           "at": {
             "anyOf": [
               {
@@ -830,6 +834,10 @@
               }
             ],
             "title": "Entryhash"
+          },
+          "entryShared": {
+            "title": "Entryshared",
+            "type": "boolean"
           },
           "excluded": {
             "title": "Excluded",
@@ -1011,6 +1019,8 @@
           "stoppedAt",
           "stopCause",
           "entryHash",
+          "adopted",
+          "entryShared",
           "excluded",
           "searching",
           "uploading"

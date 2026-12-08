@@ -4,7 +4,9 @@ What the engine does to the torrent client once a candidate matches: leave a has
 holds alone, claim the attempt before sending, check it, finish it, and settle the attempts a dead
 process left.
 
-Every delete here is without files, and of an entry this pass, or a recorded attempt, added.
+Every delete here is without files, and of an entry this pass, or a recorded attempt, added. The
+tracker's switch and the exclusions are stop causes, the engine's own switch is not (M6): it is read
+before an injection only.
 
 A claim is the pair's ``attempt_hash`` row plus an OS lock on a file beside ``acquire.db``, held while
 the claiming process works on it. The kernel drops the lock of a process that dies, so an attempt is
@@ -96,7 +98,7 @@ class Placement:
     """What became of one matching candidate.
 
     All fields empty: the pair is left to what holds it (another process's claim, an exclusion, or the
-    tracker's switch off).
+    tracker's or the engine's switch off).
 
     Attributes:
         entry_hash: The verified client entry now serving the pair.
@@ -227,7 +229,7 @@ class CrossSeedInjection:
         A hash the client already holds is adopted or refused, never touched. Else the attempt is
         claimed, the torrent injected and checked, and the verified entry finished. The exclusions and
         the tracker's switch are read before the injection and again before the pair may become
-        ``active``.
+        ``active``; the engine's switch before the injection only: an entry already sent goes on.
 
         Args:
             item: The origin torrent.
@@ -240,9 +242,12 @@ class CrossSeedInjection:
             What became of it.
         """
         source = item.hash
-        cause = self._stop_cause(source, tracker)
+        cause = self.stop_cause(source, tracker)
         if cause is not None:
             logger.info("acquire.cross_seed.forbidden_before_injection", info_hash=source, tracker=tracker, cause=cause)
+            return Placement()
+        if not self._switches().cross_seed.enabled:
+            logger.info("acquire.cross_seed.engine_off_before_injection", info_hash=source, tracker=tracker)
             return Placement()
         claimed = False
         try:
@@ -283,7 +288,7 @@ class CrossSeedInjection:
 
         ours = candidate_hash is not None and injected_hash.lower() == candidate_hash
         failure = self.verify(injected_hash)
-        cause = self._stop_cause(source, tracker)
+        cause = self.stop_cause(source, tracker)
         if cause is not None:
             return self.withdraw(source, tracker, injected_hash, ours, cause)
         if failure is not None:
@@ -302,7 +307,7 @@ class CrossSeedInjection:
             self._give_up(source, tracker, injected_hash, ours, "acquire.cross_seed.obligation_delete_failed")
             return Placement(reason="obligation_write_failed", injected_hash=injected_hash)
         self.resume_and_tag(injected_hash, item.save_path)
-        cause = self._stop_cause(source, tracker)
+        cause = self.stop_cause(source, tracker)
         if cause is not None:
             return self.withdraw(source, tracker, injected_hash, ours, cause)
         logger.info("acquire.cross_seed.injected", info_hash=source, injected_hash=injected_hash, tracker=tracker)
@@ -497,6 +502,8 @@ class CrossSeedInjection:
     ) -> Placement:
         """Take back an injection excluded or switched off while it was checked: the pair ends ``stopped``.
 
+        An entry another running pair has taken meanwhile stays, with its obligation: only this pair stops.
+
         Args:
             source: The origin's info-hash.
             tracker: The other tracker.
@@ -509,21 +516,29 @@ class CrossSeedInjection:
             next pass.
         """
         logger.info("acquire.cross_seed.forbidden_during_check", info_hash=source, tracker=tracker, cause=cause)
-        if not ours or not self._delete(injected_hash, "acquire.cross_seed.forbidden_delete_error"):
+        if not ours:
             return Placement()
         now = _time_module.time()
-        for obligation in self._open_obligations(injected_hash, tracker):
-            assert obligation.id is not None  # a stored row has its id
-            self._store.seed.release(obligation.id, int(now), "removedHere")
+        taken = any(
+            one.state == "active" and (one.source_hash, one.tracker) != (source.lower(), tracker)
+            for one in self._store.cross_seed_pairs.by_entry(injected_hash)
+        )
+        if not taken:
+            if not self._delete(injected_hash, "acquire.cross_seed.forbidden_delete_error"):
+                return Placement()
+            for obligation in self._open_obligations(injected_hash, tracker):
+                assert obligation.id is not None  # a stored row has its id
+                self._store.seed.release(obligation.id, int(now), "removedHere")
         self._store.cross_seed_pairs.stop(source, tracker, cause, now)
         return Placement(stopped=True)
 
-    def _stop_cause(self, source: str, tracker: str) -> CrossSeedStopCause | None:
+    def stop_cause(self, source: str, tracker: str, config: Config | None = None) -> CrossSeedStopCause | None:
         """Read now why the pair must not run, if it must not.
 
         Args:
             source: The origin's info-hash.
             tracker: The other tracker.
+            config: The configuration the switch is read in; ``None`` reads the engine's switches.
 
         Returns:
             ``removed`` when the pair or its title is excluded, ``switch`` when the tracker's
@@ -531,7 +546,7 @@ class CrossSeedInjection:
         """
         if self.excluded(source, tracker):
             return "removed"
-        provider = self._switches().tracker.providers.get(tracker)
+        provider = (config or self._switches()).tracker.providers.get(tracker)
         return "switch" if provider is None or not provider.cross_seed else None
 
     def excluded(self, source: str, tracker: str) -> bool:
@@ -700,7 +715,7 @@ class CrossSeedInjection:
         verified = entry.progress >= 1.0
         origin = next(iter(self._lister.get_by_hashes({source})), None)
         origin_tracker = None if origin is None else self._entry_tracker.of(origin)
-        cause = self._stop_cause(source, tracker)
+        cause = self.stop_cause(source, tracker)
         if cause is not None:
             if self.withdraw(source, tracker, attempted, True, cause).stopped:
                 record(source, tracker, entry.save_path, PairOutcome("stopped"), origin_tracker)

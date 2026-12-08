@@ -269,6 +269,17 @@ def test_an_exclusion_or_a_switch_leaves_the_draft(world: World, change: str) ->
     assert _keeper(world).deleted == []
 
 
+def test_a_draft_published_with_the_switch_off_is_shared_and_its_pair_does_not_run(world: World) -> None:
+    """Online in their name: the switch takes nothing back, it only keeps the pair from running."""
+    _draft(world)
+    entries = world.entries()
+    world.switch(cross_seed=False)
+
+    assert world.service().settle(_SOURCE, _TARGET, published=True) == "published"
+
+    assert world.pair().state == "noMatch" and world.entries() == entries
+
+
 @pytest.mark.parametrize("state", ["draft", "draft_missing"])
 def test_nothing_is_sent_over_a_draft(world: World, state: str) -> None:
     """Whichever act is asked."""

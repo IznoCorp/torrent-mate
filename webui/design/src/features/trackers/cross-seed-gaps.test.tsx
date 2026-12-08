@@ -11,7 +11,7 @@ import DOWNLOADS from "../../mocks/seeds/downloads.json";
 import TRACKERS from "../../mocks/seeds/trackers.json";
 import type { Schemas } from "../../lib/contract-schemas";
 import { producerFor, rendererFor } from "../../ui/panel/contract";
-import { openCutConfirm, openTitleConfirm } from "./cross-seed-verbs";
+import { openCutConfirm, openSwitchConfirm, openTitleConfirm } from "./cross-seed-verbs";
 import { MediaCrossSeed } from "./media-cross-seed";
 import "./panel-cross-seed";
 import "./panel-torrent";
@@ -27,6 +27,8 @@ const FIVE_MINUTES = "toutes les 5 min"; // french-ok: the delay's rendered line
 const OUTSIDE = "retiré hors de TorrentMate"; // french-ok: the stop cause's rendered line
 const BY_CUT = "coupé depuis ce torrent"; // french-ok: the sentence a removal outside must not say
 const REMOVAL = "retrait"; // french-ok: the removal's own word, which no cross-seed refusal says
+const LEAVES = "quitte qBittorrent"; // french-ok: what a cut keeping the torrent must not say
+const LEAVE = "quittent qBittorrent"; // french-ok: the same, of several
 // « on » with no tracker after it, or the word « null » for one.
 const DANGLING = /null| sur (?=[<."]|$)| sur ,/; // french-ok: the preposition a missing tracker leaves behind
 
@@ -39,6 +41,7 @@ const shown = vi.hoisted(() => ({
   refusal: undefined as unknown,
   held: false,
   downloads: [] as unknown[],
+  obligations: [] as unknown[],
   trackers: [] as unknown[],
   quota: { used: 3, perDay: 20, delaySeconds: 30 },
 }));
@@ -63,7 +66,7 @@ vi.mock("../../lib/query-client", async (importOriginal) => {
     sharedQueryClient: {
       invalidateQueries: ({ queryKey }: { queryKey: unknown }) => shown.invalidated.push(queryKey),
       ensureQueryData: ({ queryKey }: { queryKey: string[] }) => Promise.resolve(
-        queryKey[0].endsWith("downloads") ? { downloads: shown.downloads } : { items: [] },
+        queryKey[0].endsWith("downloads") ? { downloads: shown.downloads } : { items: shown.obligations },
       ),
       getQueryData: () => ({ downloads: shown.downloads }),
     },
@@ -90,8 +93,8 @@ function pair(fields: Partial<Schemas["CrossSeedPair"]> = {}): Schemas["CrossSee
   return {
     tracker: "draupnirr.xyz", state: "noMatch", reason: null, candidate: null, via: null, trackerReason: null,
     uploadIssue: null, publication: null,
-    waitReason: null, at: null, stoppedAt: null, stopCause: null, entryHash: null, excluded: false, searching: false,
-    uploading: false, ...fields,
+    waitReason: null, at: null, stoppedAt: null, stopCause: null, entryHash: null, adopted: false, entryShared: false,
+    excluded: false, searching: false, uploading: false, ...fields,
   };
 }
 
@@ -154,9 +157,45 @@ beforeEach(() => {
   shown.answer = undefined;
   shown.refusal = undefined;
   shown.held = false;
+  shown.obligations = [];
   shown.trackers = [tracker(true)];
   shown.quota = { used: 3, perDay: 20, delaySeconds: 30 };
   shown.downloads = [origin([pair({ state: "active", entryHash: "a".repeat(40) })])];
+});
+
+describe("a cut says the torrent stays when it does", () => {
+  it.each(["adopted", "entryShared"] as const)("says an entry that is %s stays in qBittorrent", async (kept) => {
+    shown.downloads = [origin([pair({ state: "active", entryHash: "a".repeat(40), [kept]: true })])];
+
+    openCutConfirm(seeded.infoHash, "draupnirr.xyz");
+    openTitleConfirm(seeded.infoHash);
+    await landed();
+
+    const [cut, title] = shown.dialogs.map((dialog) => JSON.stringify(dialog.body));
+    const stays = (key: "cutBodyKept" | "titleKept") => fr.verbs.crossSeed[key].split("{{tracker}}").at(-1)!
+      .split("{{trackers}}").at(-1)!.split(":")[0];
+    expect(cut).toContain(stays("cutBodyKept"));
+    expect(cut).not.toContain(LEAVES);
+    expect(title).toContain(stays("titleKept"));
+    expect(title).not.toContain(LEAVE);
+  });
+
+  it.each(["adopted", "entryShared"] as const)("announces no obligation ended that an %s entry keeps", async (kept) => {
+    shown.downloads = [origin([pair({ state: "active", entryHash: "a".repeat(40), [kept]: true })])];
+    shown.obligations = [{
+      infoHash: "a".repeat(40), sourceTracker: "draupnirr.xyz", title: "Owed",
+      satisfiedAt: null, breachedAt: null, releasedAt: null,
+    }];
+
+    openCutConfirm(seeded.infoHash, "draupnirr.xyz");
+    openTitleConfirm(seeded.infoHash);
+    openSwitchConfirm("draupnirr.xyz");
+    await landed();
+
+    // A switch stops every pair of its tracker: a shared entry leaves with the last, an adopted one never.
+    expect(shown.dialogs.map((dialog) => JSON.stringify(dialog.body).includes("Owed")))
+      .toEqual([false, false, kept === "entryShared"]);
+  });
 });
 
 describe("a refused gesture says why, and no success (K6-G4)", () => {

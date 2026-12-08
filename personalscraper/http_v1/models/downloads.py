@@ -123,6 +123,8 @@ class CrossSeedPairModel(ContractModel):
         stopped_at: When it stopped.
         stop_cause: Why it stopped.
         entry_hash: The client entry it made.
+        adopted: Whether that entry is the operator's own torrent.
+        entry_shared: Whether another running pair holds it.
         excluded: Whether it is excluded.
         searching: Whether a search runs.
         uploading: Whether an upload runs.
@@ -141,6 +143,8 @@ class CrossSeedPairModel(ContractModel):
     stopped_at: float | None
     stop_cause: Annotated[Literal["switch", "removed", "gone"] | None, _nullable_enum("switch", "removed", "gone")]
     entry_hash: str | None
+    adopted: bool
+    entry_shared: bool
     excluded: bool
     searching: bool
     uploading: bool

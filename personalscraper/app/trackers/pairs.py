@@ -10,7 +10,7 @@ It reads ``acquire.db``, the tunnels and the queue; it calls no tracker and no c
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from personalscraper.app.tunnels.model import Tunnel
     from personalscraper.conf.models.config import Config
 
-__all__ = ["CROSS_SEED_FAILURES", "CrossSeedPairView", "PairsRead", "TorrentCrossSeed"]
+__all__ = ["CROSS_SEED_FAILURES", "CrossSeedPairView", "PairsRead", "TorrentCrossSeed", "held_by_another"]
 
 #: The six words a pair reads (the contract's ``CrossSeedPair.state``).
 type PairWord = Literal["active", "stopped", "trackerWithout", "error", "noMatch", "notSearched"]
@@ -68,6 +68,8 @@ class CrossSeedPairView:
         stopped_at: On ``stopped``, when it stopped.
         stop_cause: On ``stopped``, why.
         entry_hash: On ``active``, the cross-seed's own client entry.
+        adopted: On ``active``, the entry is the operator's own torrent, which no stop removes.
+        entry_shared: On ``active``, another running pair holds the entry, which then outlives this one.
         excluded: Whether the pair, or its title, is excluded from the engine's passes.
         searching: Whether a search asked by hand is queued or running for it.
         uploading: Whether an upload is; ``False`` until uploads.
@@ -86,6 +88,8 @@ class CrossSeedPairView:
     stopped_at: float | None = None
     stop_cause: CrossSeedStopCause | None = None
     entry_hash: str | None = None
+    adopted: bool = False
+    entry_shared: bool = False
     excluded: bool = False
     searching: bool = False
     uploading: bool = False
@@ -152,9 +156,11 @@ class PairsRead:
         """
         stored: dict[str, dict[str, CrossSeedPair]] = {}
         named: set[str] = set()
+        holders: dict[str | None, list[CrossSeedPair]] = {}
         for pair in store.cross_seed_pairs.all():
             stored.setdefault(pair.source_hash, {})[pair.tracker] = pair
             named.update(_entries_of(pair))
+            holders.setdefault(pair.entry_hash, []).append(pair)
         asked: dict[str, set[str | None]] = {}
         for job in self._asked():
             if job.by_hand:
@@ -188,7 +194,7 @@ class PairsRead:
             pairs = []
             for name in listed:
                 excluded = store.cross_seed_pairs.is_excluded(info_hash, name, keys)
-                view = _view(name, rows.get(name), takes=name in reached, wait=wait, excluded=excluded)
+                view = _view(name, rows.get(name), takes=name in reached, wait=wait, excluded=excluded, holders=holders)
                 # A request naming no tracker asks those a pass could search.
                 searching = name in by_hand or (
                     None in by_hand
@@ -217,6 +223,20 @@ def _entries_of(pair: CrossSeedPair) -> list[str]:
     return [held.lower() for held in (pair.entry_hash, pair.attempt_hash) if held is not None]
 
 
+def held_by_another(pair: CrossSeedPair, holders: Iterable[CrossSeedPair]) -> bool:
+    """Whether another running pair holds a pair's entry: two origins with the same files share one.
+
+    Args:
+        pair: A pair.
+        holders: The stored pairs naming its entry.
+
+    Returns:
+        ``True`` when one of them, not *pair* itself, runs.
+    """
+    own = (pair.source_hash, pair.tracker)
+    return any(one.state == "active" and (one.source_hash, one.tracker) != own for one in holders)
+
+
 def switched_trackers(config: Config, origin: str | None) -> set[str]:
     """Return the trackers an origin's cross-seed is switched on for.
 
@@ -241,6 +261,7 @@ def _view(
     takes: bool,
     wait: Literal["downloading", "quota"] | None,
     excluded: bool,
+    holders: Mapping[str | None, Sequence[CrossSeedPair]],
 ) -> CrossSeedPairView:
     """Say what one pair reads.
 
@@ -250,6 +271,7 @@ def _view(
         takes: Whether the tracker takes a medium of the origin's kind.
         wait: What a pair never searched waits on.
         excluded: Whether it is excluded.
+        holders: Every stored pair, by the entry it names.
 
     Returns:
         The pair; each field only on the states the contract gives it.
@@ -272,5 +294,9 @@ def _view(
         via=row.via if found else None,
         at=row.at,
         entry_hash=row.entry_hash if row.state == "active" else None,
+        adopted=row.state == "active" and row.adopted,
+        entry_shared=row.state == "active"
+        and row.entry_hash is not None
+        and held_by_another(row, holders.get(row.entry_hash, ())),
         excluded=excluded,
     )

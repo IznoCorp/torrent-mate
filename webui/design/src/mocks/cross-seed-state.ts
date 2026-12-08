@@ -265,8 +265,10 @@ export function stopRunningOn(tracker: string): string[] {
   for (const torrent of Object.values(crossSeedState().torrents)) {
     for (const pair of torrent.pairs) {
       if (pair.tracker !== tracker || pair.state !== "active") continue;
-      if (pair.entryHash !== null) stopped.push(pair.entryHash);
-      Object.assign(pair, { state: "stopped", stoppedAt: nowSeconds(), stopCause: "switch", entryHash: null });
+      if (pair.entryHash !== null && !pair.adopted) stopped.push(pair.entryHash);
+      Object.assign(pair, {
+        state: "stopped", stoppedAt: nowSeconds(), stopCause: "switch", entryHash: null, adopted: false, entryShared: false,
+      });
     }
   }
   return stopped;

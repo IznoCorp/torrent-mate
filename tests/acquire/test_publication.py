@@ -1477,7 +1477,23 @@ def test_an_exclusion_made_while_the_entry_is_finished_cuts_it(world: World, mon
     assert world.pair().state == "stopped" and world.entries() == set()
 
 
-@pytest.mark.parametrize("closed", ["engine", "excluded"])
+def test_a_switch_off_while_the_entry_is_finished_cuts_it(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tracker's switch is read before the pair may be active, as the engine reads it."""
+    digest = world.digest()
+    add = world.store.seed.add
+
+    def switching(obligation: Any) -> Any:
+        world.switch(cross_seed=False)
+        return add(obligation)
+
+    monkeypatch.setattr(world.store.seed, "add", switching)
+
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "nothing"
+
+    assert (world.pair().state, world.pair().stop_cause) == ("stopped", "switch") and world.entries() == set()
+
+
+@pytest.mark.parametrize("closed", ["engine", "excluded", "switch"])
 def test_a_gesture_that_may_not_go_on_finishes_nothing(world: World, closed: str) -> None:
     """The publication is online; the pair says why nothing was done."""
     theirs = world.torrent(source="SITE")
@@ -1487,6 +1503,8 @@ def test_a_gesture_that_may_not_go_on_finishes_nothing(world: World, closed: str
     world.publisher.site_torrent = theirs
     if closed == "engine":
         _engine_off(world)
+    elif closed == "switch":
+        world.switch(cross_seed=False)
     else:
         world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET)
 

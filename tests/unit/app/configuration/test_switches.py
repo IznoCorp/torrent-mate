@@ -83,6 +83,18 @@ def test_a_switch_written_shows_at_the_next_read(config_dir: Path, loaded: Confi
     assert read.tracker.max_total_results == 50
 
 
+def test_a_tracker_taken_out_of_the_files_reads_switched_off(config_dir: Path, loaded: Config) -> None:
+    """A process still holds it: nothing more runs towards it."""
+    provider = loaded.tracker.providers["c411"].model_copy(update={"cross_seed": True})
+    providers = {**loaded.tracker.providers, "c411": provider}
+    switched = loaded.model_copy(update={"tracker": loaded.tracker.model_copy(update={"providers": providers})})
+    live = LiveSwitches(config_dir, switched)
+
+    (config_dir / "tracker.json5").write_text("{ tracker: { providers: {}, priority: [] } }", encoding="utf-8")
+
+    assert live.read().tracker.providers["c411"].cross_seed is False
+
+
 def test_the_files_as_they_were_leave_what_was_loaded(config_dir: Path, loaded: Config) -> None:
     """A configuration built apart from the files is not overwritten by files nobody changed."""
     switched = loaded.model_copy(update={"cross_seed": loaded.cross_seed.model_copy(update={"enabled": True})})

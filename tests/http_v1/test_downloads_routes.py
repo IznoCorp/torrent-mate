@@ -127,6 +127,8 @@ def _pair(tracker: str, **facts: object) -> dict[str, object]:
         "stoppedAt": None,
         "stopCause": None,
         "entryHash": None,
+        "adopted": False,
+        "entryShared": False,
         "excluded": False,
         "searching": False,
         "uploading": False,
