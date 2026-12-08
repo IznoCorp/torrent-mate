@@ -1515,7 +1515,8 @@
       "op": {
         "overwrite": "content replaced by a new version",
         "delete": "deleted",
-        "metadata-refresh": "metadata and artwork regenerated, no episode overwritten"
+        "metadata-refresh": "metadata and artwork regenerated, no episode overwritten",
+        "move": "renamed or moved"
       },
       "actor": {
         "dispatch": "by the pipeline",

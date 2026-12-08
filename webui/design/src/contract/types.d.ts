@@ -2263,7 +2263,7 @@ export interface components {
              * @description what was done, as a code
              * @enum {string}
              */
-            op: "overwrite" | "delete" | "metadata-refresh";
+            op: "overwrite" | "delete" | "metadata-refresh" | "move";
             path: string;
             /** @description the medium's title, when the server knows it */
             title: string | null;

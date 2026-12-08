@@ -1515,7 +1515,8 @@
       "op": {
         "overwrite": "contenu remplacé par une nouvelle version",
         "delete": "supprimé",
-        "metadata-refresh": "métadonnées et visuels régénérés, aucun épisode écrasé"
+        "metadata-refresh": "métadonnées et visuels régénérés, aucun épisode écrasé",
+        "move": "renommé ou déplacé"
       },
       "actor": {
         "dispatch": "par le pipeline",

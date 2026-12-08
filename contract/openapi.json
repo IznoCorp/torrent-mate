@@ -9158,7 +9158,8 @@
             "enum": [
               "overwrite",
               "delete",
-              "metadata-refresh"
+              "metadata-refresh",
+              "move"
             ],
             "description": "what was done, as a code"
           },
