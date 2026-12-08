@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import CrossSeedPair, SatisfiedBy, SeedObligation
     from personalscraper.api.torrent._base import TorrentItem
-    from personalscraper.conf.models.api_config import TorrentScope
+    from personalscraper.conf.models.api_config import ClientScope
     from personalscraper.core.event_bus import EventBus
 
 log = get_logger("acquire.obligations")
@@ -236,7 +236,7 @@ def sweep_obligations(
     now: int,
     rule: SeedRule,
     event_bus: EventBus,
-    scope: TorrentScope | None,
+    scope: ClientScope | None,
     confirm_absent_after_s: int = 1800,
 ) -> ObligationSweepReport:
     """Run one sweep pass over the unreleased obligations and the running cross-seed pairs.

@@ -4,7 +4,8 @@
     "host_help": "The bind address (loopback by default).",
     "port_help": "The bind port.",
     "interface_help": "A published build of the interface, served behind the session; without it, /api/v1 alone is served.",
-    "setting_missing": "{{key}} is not set: the {{environment}} environment needs the interface's public address there. Nothing was started."
+    "setting_missing": "{{key}} is not set: the {{environment}} environment needs the interface's public address there. Nothing was started.",
+    "unscoped_client": "Nothing was started: {{error}}"
   },
   "app_help": "TorrentMate web UI daemon and admin commands.",
   "host_help": "Override config.web.host (bind address). Defaults to config.web.host.",

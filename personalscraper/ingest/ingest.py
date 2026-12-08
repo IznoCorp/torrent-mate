@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from personalscraper.api.torrent._base import scoped, scoped_hashes, triage_skip_reason
+from personalscraper.api.torrent._base import scoped, scoped_hashes, tags_to_take, triage_skip_reason
 from personalscraper.api.torrent._errors import (
     TorrentAuthError,
     TorrentLockoutError,
@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
-    from personalscraper.conf.models.api_config import TorrentScope
+    from personalscraper.conf.models.api_config import ClientScope
 
 log = get_logger("ingest")
 
@@ -323,7 +323,7 @@ class IngestContext:
     client: QBitClient | TransmissionClient
     tracker: IngestTracker
     event_bus: EventBus
-    scope: TorrentScope | None
+    scope: ClientScope | None
     ingest_dir: Path
     staging_dir: Path
     dry_run: bool = False
@@ -331,6 +331,26 @@ class IngestContext:
     provenance: StagingProvenanceWriter | None = None
     tally: IngestTally = field(default_factory=IngestTally)
     min_ratio: float | None = None
+
+
+def _mark_taken(torrent: TorrentItem, ctx: IngestContext) -> None:
+    """Tag a torrent the ingest takes with production's instance tags, where it was added by hand.
+
+    Best-effort: a client that refuses the tag does not fail the ingest.
+
+    Args:
+        torrent: The torrent being taken.
+        ctx: The ingest context; a dry run writes nothing.
+    """
+    if ctx.dry_run:
+        return
+    tags = tags_to_take(torrent, ctx.scope)
+    if not tags:
+        return
+    try:
+        ctx.client.add_tags(torrent.hash, tags)
+    except Exception as exc:  # noqa: BLE001 — best-effort: the media is taken all the same
+        log.warning("ingest.instance_tag_failed", hash=torrent.hash, error=str(exc))
 
 
 def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
@@ -438,7 +458,7 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
 
     # Skip the torrents the triage leaves alone — unscoped, those
     # tagged seed-pure (downloaded only for ratio seeding); under a
-    # scope, another instance's or untagged torrents and the own
+    # scope, the torrents that are not this instance's and its own
     # seed-only cross-seeds (``triage_skip_reason``). They must
     # never enter the media library. This check is unconditional
     # (no config gate). Check order: already-ingested → ratio →
@@ -487,6 +507,7 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
                 "found_in_staging",
                 dest_path=str(staging_dest),
             )
+            _mark_taken(torrent, ctx)
             report.skip_count += 1
             tally.skipped_present.append(name)
             event_bus.emit(
@@ -525,6 +546,7 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
         tally.skipped_present.append(name)
         # Still mark as ingested to avoid re-checking
         tracker.mark_ingested(torrent_hash, name, "skipped_exists", dest_path=str(dest))
+        _mark_taken(torrent, ctx)
         event_bus.emit(ItemProgressed(step="ingest", item=name, status="skipped", details={"reason": "already_exists"}))
         return IngestOutcome(OutcomeKind.SKIPPED, reason="already_exists", dest=dest)
 
@@ -598,6 +620,7 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
         )
         if not ctx.dry_run:
             tracker.mark_ingested(torrent_hash, name, action, dest_path=str(dest))
+            _mark_taken(torrent, ctx)
             # A MOVE relocated the payload out of the download
             # dir — the torrent can no longer seed. Leaving it
             # registered in the client turns it into a

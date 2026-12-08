@@ -15,6 +15,7 @@ import pytest
 from personalscraper.acquire.delete_authority import DeleteAuthority
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.conf.models.api_config import ProductionScope
 from personalscraper.core.event_bus import EventBus
 from personalscraper.ingest import deferral
 from personalscraper.ingest.ingest import IngestContext, ingest_one, run_ingest
@@ -299,3 +300,72 @@ def test_a_paused_origin_of_a_running_cross_seed_is_copied(
     assert outcome.kind is OutcomeKind.TRANSFERRED
     assert (tmp_path / "097-TEMP" / "Movie (2024)" / "movie.mkv").exists()
     assert (source / "movie.mkv").exists() is kept
+
+
+# -- production's scope: a torrent added by hand is marked when it is taken ----------------------
+
+
+def _production_context(tmp_path: Path, client: MagicMock, *, dry_run: bool = False) -> IngestContext:
+    """Build an ingest context under production's scope.
+
+    Args:
+        tmp_path: Staging root.
+        client: The torrent client mock.
+        dry_run: Preview only.
+
+    Returns:
+        The context.
+    """
+    scope = ProductionScope(sandbox_categories=("tm-preprod", "tm-dev"))
+    return replace(_context(tmp_path, _config(tmp_path), client), scope=scope, dry_run=dry_run)
+
+
+def test_production_marks_the_hand_added_torrent_it_takes(tmp_path: Path) -> None:
+    """Transferred, and tagged ``tm-prod``."""
+    client = _client({"Film": _source(tmp_path, "Film")})
+    torrent = _torrent("Film", "a" * 40)
+    torrent.category = None
+
+    outcome = ingest_one(torrent, _production_context(tmp_path, client))
+
+    assert outcome.kind is OutcomeKind.TRANSFERRED
+    client.add_tags.assert_called_once_with("a" * 40, ["tm-prod"])
+
+
+def test_production_marks_nothing_already_marked_nor_on_a_preview(tmp_path: Path) -> None:
+    """A torrent carrying the tag is left as it is, and a dry run writes nothing."""
+    client = _client({"Film": _source(tmp_path, "Film"), "Other": _source(tmp_path, "Other")})
+    marked = _torrent("Film", "a" * 40)
+    marked.category, marked.tags = None, ["tm-prod"]
+    previewed = _torrent("Other", "b" * 40)
+    previewed.category = None
+
+    ingest_one(marked, _production_context(tmp_path, client))
+    ingest_one(previewed, _production_context(tmp_path, client, dry_run=True))
+
+    client.add_tags.assert_not_called()
+
+
+def test_a_tag_the_client_refuses_does_not_fail_the_ingest(tmp_path: Path) -> None:
+    """The media is taken all the same."""
+    client = _client({"Film": _source(tmp_path, "Film")})
+    client.add_tags.side_effect = RuntimeError("client away")
+    torrent = _torrent("Film", "a" * 40)
+    torrent.category = None
+
+    outcome = ingest_one(torrent, _production_context(tmp_path, client))
+
+    assert outcome.kind is OutcomeKind.TRANSFERRED
+
+
+@pytest.mark.parametrize("category", ["tm-preprod", "tm-dev"])
+def test_production_never_takes_nor_marks_a_sandbox_torrent(tmp_path: Path, category: str) -> None:
+    """A sandbox's torrent is left where it is, untagged."""
+    client = _client({"Film": _source(tmp_path, "Film")})
+    torrent = _torrent("Film", "a" * 40)
+    torrent.category = category
+
+    outcome = ingest_one(torrent, _production_context(tmp_path, client))
+
+    assert (outcome.kind, outcome.reason) == (OutcomeKind.SKIPPED, "not_own")
+    client.add_tags.assert_not_called()

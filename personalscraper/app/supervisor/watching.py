@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.watcher import WatcherState
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent._contracts import TorrentLister
-    from personalscraper.conf.models.api_config import TorrentScope
+    from personalscraper.conf.models.api_config import ClientScope
     from personalscraper.conf.models.config import Config
 
 log = get_logger(__name__)
@@ -127,7 +127,7 @@ def _read_ingested_hashes(tracker_path: Path) -> frozenset[str] | None:
     return frozenset(ingested_data.keys())
 
 
-def _poll_completed(torrent_client: TorrentLister, scope: TorrentScope | None = None) -> list[TorrentItem] | None:
+def _poll_completed(torrent_client: TorrentLister, scope: ClientScope | None = None) -> list[TorrentItem] | None:
     """List completed torrents, guarding against transient client errors.
 
     W1: log, skip the cycle, never crash the daemon.
@@ -193,7 +193,7 @@ def _is_actively_downloading(item: TorrentItem) -> bool:
 def _poll_pending(
     torrent_client: TorrentLister,
     completed_hashes: frozenset[str],
-    scope: TorrentScope | None = None,
+    scope: ClientScope | None = None,
 ) -> list[TorrentItem] | None:
     """List the torrents of the scope that are not complete, or None on a client error.
 
@@ -225,7 +225,7 @@ def _count_active_downloads(pending: list[TorrentItem], sandbox_categories: tupl
 
     Args:
         pending: The not-yet-complete torrents of the scope.
-        sandbox_categories: Unscoped instance only: categories of the sandboxes sharing the
+        sandbox_categories: Production and v0 only: categories of the sandboxes sharing the
             client, subcategories included. Their downloads are not this instance's, so they
             never hold its gate.
 
@@ -238,7 +238,7 @@ def _count_active_downloads(pending: list[TorrentItem], sandbox_categories: tupl
 def _poll_active_downloads(
     torrent_client: TorrentLister,
     completed_hashes: frozenset[str],
-    scope: TorrentScope | None = None,
+    scope: ClientScope | None = None,
     sandbox_categories: tuple[str, ...] = (),
 ) -> int | None:
     """Count the torrents still actively downloading, or None on a client error.
@@ -247,7 +247,7 @@ def _poll_active_downloads(
         torrent_client: The active torrent client.
         completed_hashes: Hashes already known complete this cycle.
         scope: The instance's scope in a shared client; ``None`` = the whole client.
-        sandbox_categories: Unscoped instance only: categories of the sandboxes sharing the
+        sandbox_categories: Production and v0 only: categories of the sandboxes sharing the
             client, subcategories included. Their downloads are not this instance's, so they
             never hold its gate.
 
@@ -267,7 +267,7 @@ def _moving_entries(torrents: list[TorrentItem], sandbox_categories: tuple[str, 
 
     Args:
         torrents: The torrents the poll listed (completed and not), already scoped.
-        sandbox_categories: Unscoped instance only: categories of the sandboxes sharing the
+        sandbox_categories: Production and v0 only: categories of the sandboxes sharing the
             client; their torrents are not this instance's and are left out, as from the count.
 
     Returns:
@@ -387,8 +387,8 @@ def _poll(
     # 3a'. The same two listings give the rates (K5 E10): no client call is added for them.
     download_rates = _moving_entries([*completed, *pending], sandbox_categories)
 
-    # The torrents the triage leaves alone: seed-pure unscoped; under a scope, the
-    # untagged and the own seed-only ones (``triage_skip_reason``).
+    # The torrents the triage leaves alone: seed-pure unscoped; under a scope, what is
+    # not this instance's and its own seed-only ones (``triage_skip_reason``).
     triage_skipped_hashes = frozenset(t.hash for t in completed if triage_skip_reason(t, scope) is not None)
 
     # 3b. Transient-skip deferrals (live, self-healing, nothing persisted).
