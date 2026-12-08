@@ -1,11 +1,11 @@
 {
-  "help": "Dire ce qui serait repris du dossier de données de l'ancienne version (à blanc : aucune base n'est écrite)",
+  "help": "Reprendre les données de l'ancienne version dans celle-ci (sans --apply, aucune base n'est écrite)",
   "from_help": "Le dossier de données de l'ancienne version",
   "title": "Reprise — à blanc",
   "source": "Lu depuis {{path}}",
   "written": "Rapport écrit : {{path}}",
   "does_not_add_up": "ERREUR : les comptes ne tombent pas juste pour {{table}} : des lignes lues ne sont pas comptées.",
-  "blocking": "Obligations qui ne peuvent pas être reprises : {{total}}. Ce sont des dettes : le jour de la bascule s'arrête.",
+  "blocking": "Obligations qui arrêtent la journée : {{total}}. Ce sont des dettes : le jour de la bascule s'arrête.",
   "old_credentials": "Nom d'utilisateur, empreinte du mot de passe et clé de session de l'ancienne version : les nouveaux comptes les remplacent",
   "counted": "- {{what}} : {{total}}",
   "column": {
@@ -23,7 +23,8 @@
     "differs": "Lignes déjà là avec d'autres valeurs, gardées telles quelles",
     "removed_tracker": "Historique d'un tracker retiré du code : sa date est reprise, jamais une paire",
     "left": "Lignes laissées, par motif",
-    "left_behind": "Laissé derrière"
+    "left_behind": "Laissé derrière",
+    "blocking": "Obligations qui arrêtent la journée"
   },
   "table": {
     "followed_series": "Suivis",
@@ -77,5 +78,20 @@
     "source_unreadable": "Refusé : {{path}} est illisible ({{error}}).",
     "source_schema": "Refusé : {{path}} est au schéma {{found}} ; ce code ne lit que le schéma {{known}}.",
     "source_moved": "Refusé : {{path}} a changé pendant sa copie. Arrêter l'ancienne version d'abord."
+  },
+  "title_applied": "Reprise — appliquée",
+  "apply_help": "Écrire les bases de la nouvelle version. Sans elle, le passage dit seulement ce qu'il ferait.",
+  "back_help": "Retour arrière : ajouter au suivi d'ingestion de l'ancienne version ce qui a été ingéré ici depuis --since.",
+  "since_help": "La date à partir de laquelle --back reprend (ISO 8601, heure locale).",
+  "back": {
+    "added": "Torrents ajoutés au suivi d'ingestion de l'ancienne version : {{total}}",
+    "already_there": "Déjà dedans, laissés tels quels : {{total}}",
+    "copy": "Copie du fichier tel qu'il était : {{path}}",
+    "item": "- {{name}}"
+  },
+  "usage": {
+    "back_with_apply": "--back et --apply ne vont pas ensemble.",
+    "back_with_since": "--back et --since vont ensemble.",
+    "since_invalid": "--since attend une date comme 2026-12-31T14:30."
   }
 }

@@ -92,7 +92,7 @@ def _stored(follow_id: FollowId, requester: Requester) -> FollowRequester:
     )
 
 
-def _legacy(row: FollowedSeries) -> InForce:
+def legacy_settings(row: FollowedSeries) -> InForce:
     """The v0 settings a follow row holds: its profile's floor and its pause.
 
     Args:
@@ -198,7 +198,7 @@ class FollowRepository:
             scope=Scope(row.scope),
             requesters=requesters,
             removed_at=row.removed_at,
-            legacy=None if requesters or row.removed_at is not None else _legacy(row),
+            legacy=None if requesters or row.removed_at is not None else legacy_settings(row),
         )
 
     def save(self, follow: Follow, in_force: InForce) -> bool:

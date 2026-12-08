@@ -19,6 +19,7 @@ from personalscraper.app.accounts.account_repository import AccountRepository
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.library.identity import parse_media_ref
+from personalscraper.app.reprise.source import read_json_object
 from personalscraper.app.supervisor.lease_repository import LeaseRepository
 from personalscraper.app.supervisor.model import Lease
 from personalscraper.conf.environment import StoreName, store_path
@@ -428,6 +429,7 @@ def open_target(config: Config) -> Iterator[V1Stores]:
 
     Raises:
         sqlite3.Error: A store that exists cannot be read.
+        RepriseRefused: v1's ingest tracker cannot be read.
     """
     assert config.acquire.db_path is not None and config.indexer.db_path is not None  # resolved by the loader
     paths = (config.acquire.db_path, config.indexer.db_path, store_path(config.paths.data_dir, StoreName.APP))
@@ -437,7 +439,7 @@ def open_target(config: Config) -> Iterator[V1Stores]:
             connections.append(_read_only(path))
         tracker = tracker_file(config.paths.data_dir)
         # Not ``IngestTracker``: it creates the folder, and reads a broken file as empty.
-        ingested = json.loads(tracker.read_text(encoding="utf-8")) if tracker.is_file() else {}
+        ingested = dict(read_json_object(tracker)) if tracker.is_file() else {}
         acquire, library, app = connections
         yield V1Stores(acquire=acquire, library=library, app=app, ingested=ingested)
     finally:

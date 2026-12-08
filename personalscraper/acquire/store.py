@@ -65,7 +65,7 @@ from personalscraper.acquire._candidate_store import _CandidateSubStore
 from personalscraper.acquire._cross_seed_pair_store import _CrossSeedPairSubStore
 from personalscraper.acquire._cross_seed_store import _CrossSeedSubStore
 from personalscraper.acquire._download_marks import DownloadMarksStore
-from personalscraper.acquire._provenance_store import _ProvenanceSubStore
+from personalscraper.acquire._provenance_store import ProvenanceRow, _ProvenanceSubStore
 from personalscraper.acquire._publication_store import _PublicationSubStore
 from personalscraper.acquire._requester_store import _RequesterSubStore
 from personalscraper.acquire._store_rows import (
@@ -74,6 +74,7 @@ from personalscraper.acquire._store_rows import (
     _row_to_obligation_record,
     _row_to_ratio,
     _row_to_seed,
+    decode_tried_hashes,
 )
 from personalscraper.acquire._suggestion_store import _SuggestionSubStore
 from personalscraper.acquire._tracker_store import _TrackerHealthSubStore, _TrackerObservationSubStore
@@ -1820,5 +1821,7 @@ __all__ = [
     "AcquireMigrationError",
     "AcquireStore",
     "ConcreteAcquireStore",
+    "ProvenanceRow",
     "build_acquire_store",
+    "decode_tried_hashes",
 ]

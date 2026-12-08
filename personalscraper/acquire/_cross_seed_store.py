@@ -17,6 +17,7 @@ from contextlib import AbstractContextManager
 from datetime import date
 
 from personalscraper.acquire.domain import SearchClaim
+from personalscraper.core.carried import CarriedAnswer
 from personalscraper.logger import get_logger
 
 log = get_logger("acquire.cross_seed_store")
@@ -69,6 +70,33 @@ class _CrossSeedSubStore:
                 """,
                 (source_hash, tracker, now),
             )
+
+    def carry_search(self, source_hash: str, tracker: str, searched_at: float) -> CarriedAnswer:
+        """Write a search with its own date, never over one (a carried write).
+
+        Unlike :meth:`record_search` it takes the instant, and leaves the one already there.
+
+        Args:
+            source_hash: The origin's info-hash, stored in lower case.
+            tracker: The tracker searched.
+            searched_at: Unix epoch seconds of the search.
+
+        Returns:
+            ``carried``; ``already there`` when the pair holds that instant; ``differs`` when it
+            holds another.
+        """
+        key = (source_hash.lower(), tracker)
+        with self._write_tx(self._conn):
+            held = self._conn.execute(
+                "SELECT searched_at FROM cross_seed_history WHERE lower(source_hash) = ? AND tracker = ?", key
+            ).fetchone()
+            if held is not None:
+                return CarriedAnswer.ALREADY_THERE if held[0] == searched_at else CarriedAnswer.DIFFERS
+            self._conn.execute(
+                "INSERT INTO cross_seed_history (source_hash, tracker, searched_at) VALUES (?, ?, ?)",
+                (*key, searched_at),
+            )
+        return CarriedAnswer.CARRIED
 
     def was_searched_recently(self, source_hash: str, tracker: str, days: int) -> bool:
         """Return ``True`` if the pair was searched within *days*.
