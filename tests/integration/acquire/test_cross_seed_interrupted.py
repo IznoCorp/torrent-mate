@@ -8,6 +8,9 @@ the fakes of :mod:`tests.integration.acquire.test_cross_seed_pass`.
 from __future__ import annotations
 
 import dataclasses
+import signal
+import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -326,6 +329,62 @@ class TestAKilledProcess:
         assert during == [(None, candidate)]
         assert scene.client.deleted == []
         assert result.injected == [candidate]
+
+    def test_a_killed_process_leaves_its_lock_file_and_no_lock(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """``SIGKILL`` on a real claiming process: untouched while it lives, settled once it is gone.
+
+        A machine restart leaves the same thing: the file beside ``acquire.db``, held by nobody.
+        """
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        _hold(scene, _held_entry(candidate, progress=0.5))
+        scene.registry.seed_errored({_TARGET})
+        assert store.cross_seed_pairs.of_source(_SOURCE_HASH) == []  # opens and migrates the database first
+        lock_file = tmp_path / "acquire.db.attempts" / candidate
+        child = subprocess.Popen(  # noqa: S603 — this interpreter, on the literal script below
+            [sys.executable, "-c", _CLAIM_AND_WAIT, str(tmp_path / "acquire.db"), _SOURCE_HASH, _TARGET, candidate],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert child.stdout is not None
+            assert any(line.strip() == "claimed" for line in child.stdout), "the child never claimed"
+
+            scene.service.check(_SOURCE_HASH)
+
+            assert scene.client.deleted == []
+            assert [p.attempt_hash for p in store.cross_seed_pairs.open_attempts()] == [candidate]
+        finally:
+            child.send_signal(signal.SIGKILL)
+            child.wait(timeout=30)
+        assert child.returncode == -signal.SIGKILL
+        assert lock_file.exists()
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert scene.client.deleted == [(candidate, False)]
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.reason, pair.attempt_hash) == ("error", "verify_timeout", None)
+        assert lock_file.exists()
+
+
+# A process that claims an attempt as the engine does, says so, then waits to be killed.
+_CLAIM_AND_WAIT = """
+import sys, time
+from pathlib import Path
+from personalscraper.acquire._cross_seed_injection import AttemptLocks
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.conf.models.acquire import AcquireConfig
+
+db_path, source, tracker, attempt = Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+store = build_acquire_store(AcquireConfig(db_path=db_path))
+with AttemptLocks(db_path) as locks:
+    assert locks.take(attempt)
+    assert store.cross_seed_pairs.begin_attempt(source, tracker, attempt, time.time())
+    print("claimed", flush=True)
+    time.sleep(60)
+"""
 
 
 def _second_service(scene: _Scene) -> CrossSeedService:
