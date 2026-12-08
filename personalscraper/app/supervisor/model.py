@@ -75,7 +75,7 @@ class Lane(StrEnum):
     The tunnel lane holds the tunnels, each under its own tunnel lock: up to
     ``pipeline.tunnels.max_parallel`` at once, never beside a pipeline-lane request.
     The jobs lane holds the scheduled jobs and the maintenance actions that write nothing, which take no
-    lock; the supervisor admits nothing from it yet.
+    lock: two at once, at most one heavy job, never two identical ones.
     """
 
     PIPELINE = "pipeline"

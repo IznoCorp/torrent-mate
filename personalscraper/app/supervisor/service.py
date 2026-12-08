@@ -1,12 +1,12 @@
 """``RunService``: the one in-process enqueue every starter of a run converges on.
 
-The web, the CLI and the watcher ask a run (or an item rescrape, or an acquisition pass) here; the
-supervisor's lease is the only authority that starts it. An ask never fails for lack of room: an equal
-ask waiting in the queue answers it (it is joined, the same uid comes back), else it is queued; a
-caller that brings its own uid follows that uid's run and joins no other request. What joins what is
-the model's rule (:meth:`~personalscraper.app.supervisor.model.RunRequest.joins`); this service looks
-for the candidate and writes, in one ``BEGIN IMMEDIATE`` transaction so two concurrent equal asks
-cannot both queue.
+The web, the CLI and the watcher ask a run (or an item rescrape, an acquisition pass, a maintenance
+action or a scheduled job) here; the supervisor's lease is the only authority that starts it. An ask
+never fails for lack of room: an equal ask waiting in the queue answers it (it is joined, the same uid
+comes back), else it is queued; a caller that brings its own uid follows that uid's run and joins no
+other request. What joins what is the model's rule
+(:meth:`~personalscraper.app.supervisor.model.RunRequest.joins`); this service looks for the candidate
+and writes, in one ``BEGIN IMMEDIATE`` transaction so two concurrent equal asks cannot both queue.
 """
 
 from __future__ import annotations
@@ -21,19 +21,24 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import authorise, requires
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import AnyOf, Right
-from personalscraper.app.errors import AppForbidden, RefusalCode
+from personalscraper.app.errors import AppForbidden, AppValidationError, RefusalCode
+from personalscraper.app.maintenance.registry import MaintenanceAction
+from personalscraper.app.schedulers.jobs import PASS_JOBS
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
     AcquisitionJob,
     JobKind,
     Lane,
+    MaintenanceJob,
     RequestState,
     RunKind,
     RunOptions,
     RunRequest,
     RunTrigger,
+    ScheduledJob,
 )
+from personalscraper.conf.models.schedules import JobId
 from personalscraper.core.identity import ItemId
 from personalscraper.logger import get_logger
 
@@ -237,6 +242,60 @@ class RunService:
         asked = RunRequest.ask(RunKind.ACQUISITION, trigger, job, actor.account_id, self._clock())
         return self._ask(asked)
 
+    # A scheduled job has no contract operation of its own: it takes the right that runs an action.
+    @requires("runMaintenanceAction")
+    def ask_job(self, actor: Actor, job: ScheduledJob, *, trigger: RunTrigger = RunTrigger.SCHEDULE) -> RunAsked:
+        """Ask one scheduled job: join the equal one waiting, else queue it in the jobs lane.
+
+        Args:
+            actor: Who asks; needs the right to pilot the pipeline.
+            job: The job, any but the acquisition passes (:meth:`ask_acquisition`).
+            trigger: What the ask comes from.
+
+        Returns:
+            The request answering the ask.
+
+        Raises:
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``,
+                before anything is written.
+            ValueError: *job* names no job, or an acquisition pass.
+        """
+        if JobId(job.job) in PASS_JOBS:
+            raise ValueError(f"{job.job} is an acquisition pass, not a job")
+        return self._ask(RunRequest.ask(RunKind.JOB, trigger, job, actor.account_id, self._clock()))
+
+    @requires("runMaintenanceAction")
+    def ask_maintenance(
+        self, actor: Actor, action: MaintenanceAction, *, dry_run: bool, trigger: RunTrigger = RunTrigger.WEB
+    ) -> RunAsked:
+        """Ask one maintenance action: a live write in the pipeline lane, else a job.
+
+        A live write or destructive run is a ``maintenance`` request, which holds ``pipeline.lock``; a dry
+        run or a read-only action is a ``job`` request, which takes none. The action's own guards (the
+        right to delete, the dry run first) are the caller's.
+
+        Args:
+            actor: Who asks; needs the right to pilot the pipeline.
+            action: The catalogue's action.
+            dry_run: Preview the action without modifying anything.
+            trigger: What the ask comes from.
+
+        Returns:
+            The request answering the ask.
+
+        Raises:
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``,
+                before anything is written.
+            AppValidationError: An action that needs an option, or a dry run of one that has none.
+        """
+        if any(option.required for option in action.options):
+            raise AppValidationError(f"Action {action.id!r} needs an option a request does not carry")
+        if dry_run and action.dry_run != "supported":
+            raise AppValidationError(f"Action {action.id!r} does not support dry-run")
+        kind = RunKind.JOB if dry_run or action.risk == "ro" else RunKind.MAINTENANCE
+        job = MaintenanceJob(action.id, dry_run)
+        return self._ask(RunRequest.ask(kind, trigger, job, actor.account_id, self._clock()))
+
     def _authorise_target(self, actor: Actor, job: AcquisitionJob) -> None:
         """Refuse a pass whose target the actor may not act on.
 
@@ -307,7 +366,8 @@ class RunService:
             if promised:
                 joinable = runs.get(asked.uid)
             else:
-                item_id = None if asked.kind is RunKind.ACQUISITION else asked.options.item_id
+                # Only a pipeline run or a rescrape carries options; every other ask joins on its job.
+                item_id = asked.options.item_id if asked.kind in (RunKind.PIPELINE, RunKind.RESCRAPE) else None
                 joinable = runs.queued_like(asked.kind, asked.options_json, item_id)
                 if joinable is None and asked.kind is RunKind.RESCRAPE:
                     joinable = next((request for request in runs.running() if asked.joins(request)), None)
