@@ -1,7 +1,7 @@
 // How the page is redrawn after a verb changed what it shows.
 //
 // EVERY PAGE IS A COMPONENT, so a redraw is first a bump of the store's version:
-// every component reading it reads again. Two things are not components and are
+// every component that selects the version reads again. Two things are not components and are
 // refilled here — the discovery deck and its loader, whose containers React
 // draws and whose content the feed fills, because a replaced node cannot
 // animate the gesture that spends it.

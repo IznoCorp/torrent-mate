@@ -19,8 +19,8 @@
 // key — is the first kind. None of it is an arbitration this repository has
 // proved, and all of it is code somebody else has.
 import { CancelledError, QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
-import { amend, departAll, holdBack, holds, outboxDepth, setDeparture } from "../app/outbox";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { amend, departAll, holdBack, matching, outboxDepth, setDeparture, subscribeToOutbox } from "../app/outbox";
 import type { components, paths } from "../contract/types";
 import { refusalCode } from "./refusal";
 import { SERVER_BASE } from "./server-base";
@@ -222,7 +222,7 @@ function newIdempotencyKey(): string {
 }
 
 /** What a held write's departure came back with: its answer, or the refusal that is final. */
-export type Replayed = { path: string; body: unknown; answer?: unknown; failure?: RequestFailure };
+export type Replayed = { key: string; path: string; body: unknown; answer?: unknown; failure?: RequestFailure };
 
 const replayHeard: ((replayed: Replayed) => void | Promise<void>)[] = [];
 
@@ -268,13 +268,45 @@ function fileWritten(path: string): string | undefined {
  * @param path The address that was written.
  * @param over The version it was written over.
  * @param now The version it left.
+ * @param departing The key of the write that departed, left as it was sent: re-sent
+ *     with another body under that key, it would be refused as another request.
  */
-export async function rebaseHeld(path: string, over: string, now: string): Promise<void> {
+export async function rebaseHeld(path: string, over: string, now: string, departing: string): Promise<void> {
   const file = fileWritten(path);
   await amend((envelope) => {
     const body = envelope.body as { digest?: string } | undefined;
-    return fileWritten(envelope.path) === file && body?.digest === over ? { ...body, digest: now } : undefined;
+    return envelope.key !== departing && fileWritten(envelope.path) === file && body?.digest === over
+      ? { ...body, digest: now }
+      : undefined;
   });
+}
+
+/**
+ * What the last held write of a file, made over one version, puts under a key:
+ * what a write of that whole value is composed over, or it undoes the held one.
+ *
+ * @param name The file; undefined while it is not read.
+ * @param key The dotted key.
+ * @param over The version.
+ * @returns The value, or undefined while no held write carries it.
+ */
+export function useHeldEdit(name: string | undefined, key: string, over: string): unknown {
+  const waiting = useSyncExternalStore(subscribeToOutbox, outboxDepth, outboxDepth);
+  const [held, setHeld] = useState<unknown>();
+  useEffect(() => {
+    let current = true;
+    const file = name?.replace(/\.json5$/, "");
+    const carried = (body: unknown) => body as { digest?: string; edits?: Record<string, unknown> } | undefined;
+    void matching((envelope) => file !== undefined && fileWritten(envelope.path) === file
+      && carried(envelope.body)?.digest === over && carried(envelope.body)?.edits?.[key] !== undefined)
+      .then((writes) => {
+        if (current) setHeld(carried(writes.at(-1)?.body)?.edits?.[key]);
+      });
+    return () => {
+      current = false;
+    };
+  }, [name, key, over, waiting]);
+  return held;
 }
 
 // THE REPLAY CALLS THE SAME FUNCTION THE FIRST ATTEMPT DID, with the same key
@@ -290,12 +322,12 @@ setDeparture(
       answer = await dispatch(method, path, body, key);
     } catch (failure) {
       if (isFinalAnswer(failure)) {
-        for (const listener of replayHeard) await listener({ path, body, failure: failure as RequestFailure });
+        for (const listener of replayHeard) await listener({ key, path, body, failure: failure as RequestFailure });
       }
       throw failure;
     }
     try {
-      for (const listener of replayHeard) await listener({ path, body, answer });
+      for (const listener of replayHeard) await listener({ key, path, body, answer });
     } catch (cause) {
       // What follows the write could not be done. That is not the write's refusal, whatever
       // status it carries: the envelope stays, and its next departure settles it.
@@ -455,7 +487,7 @@ export async function send<Result>(
   // one of the two would be refused as though someone else had written. The first
   // to depart moves the others to the version it left (`rebaseHeld`).
   const file = fileWritten(path);
-  if (file !== undefined && await holds((envelope) => fileWritten(envelope.path) === file)) {
+  if (file !== undefined && (await matching((envelope) => fileWritten(envelope.path) === file)).length > 0) {
     accepted += 1;
     if (await holdBack({ key, method, path, body, accepted: Date.now(), order: accepted })) {
       void departAll();

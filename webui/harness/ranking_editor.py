@@ -35,7 +35,11 @@ very seed the layer answers from, so a list drawn from anywhere else falls.
 15. a file written elsewhere after a weight was typed, then read again, is still
    a conflict at the save: the version compared is the one typed on;
 16. offline, « Enregistrer » pressed twice says the write waits, and once sent
-   both are taken: nothing is refused, and no conflict is said.
+   both are taken: nothing is refused, and no conflict is said;
+17. offline, a weight saved, the screen left and entered again, then another
+   saved: the screen still shows the held weight, and once sent both are in the
+   file — the second save does not undo the first;
+18. at a phone's width each weight field starts where its criterion's text does.
 
 The layer's CONFLICT is the maquette contract's `200 {conflict: true}`; the
 backend answers a conflict with HTTP 412 instead — a divergence recorded in the
@@ -76,6 +80,9 @@ SAVING = SETTINGS_WORDS["ranking"]["saving"]
 CONFLICT = SETTINGS_WORDS["settings"]["conflictLead"]
 REFUSED = SETTINGS_WORDS["ranking"].get("saveRefused", "<no copy>")
 FINGER = 44
+OFFSETS = """() => [...document.querySelectorAll('[data-part="ranking/criterion"]')].map(row => Math.round(
+  row.querySelector('[data-part="ranking/weight"]').getBoundingClientRect().left
+  - row.querySelector('[data-part="ranking/scoring"]').getBoundingClientRect().left))"""
 HEIGHTS = """(selector) => [...document.querySelectorAll(selector)].map(one => Math.round(one.getBoundingClientRect().height))"""
 # EVERY toast shown, kept as it is shown: a later one replacing it must not hide it.
 WATCH_TOASTS = """() => { window.__seenToasts = [];
@@ -288,6 +295,9 @@ async def main():
         # ── a refused save is said, and lets go ──────────────────────────
         await enter("ranking-editor")
         fields = await page.evaluate(HEIGHTS, '[data-part="ranking/weight"]')
+        offsets = await page.evaluate(OFFSETS)
+        journal.check("each weight field starts where its criterion's text does",
+                      bool(offsets) and set(offsets) == {0}, f"offsets {sorted(set(offsets))}")
         journal.check(f"each weight field and « Relire le classement » is at least {FINGER} px high",
                       bool(fields) and bool(again) and min(fields + again) >= FINGER,
                       f"fields {sorted(set(fields))} · read again {again}")
@@ -391,6 +401,37 @@ async def main():
                       held == 2 and left == 0 and refused is None and WAITS in toasts
                       and MOVED_MEANWHILE not in toasts and stored == typed,
                       f"held {held} · left {left} · refused {refused!r} · read {stored!r} · {toasts!r}")
+
+        # ── offline, a save, the screen left, and another save ───────────
+        await fresh()
+        await page.evaluate("()=>window.__mocks.setOffline(true)")
+        await type_into(weight, typed)
+        await tap_save()
+        await save_over()
+        await page.locator('[data-part="screen/back"]').first.tap()
+        await arrived(page)
+        gone = await page.locator(weight).count()
+        await page.evaluate("()=>window.__screens.ranking()")
+        await arrived(page)
+        await until(page, """([selector, value])=>document.querySelector(selector)?.value === value""",
+                    [weight, str(typed)])
+        shown = await page.evaluate(f"""()=>document.querySelector('{weight}')?.value ?? null""")
+        await type_into(other, retyped)
+        await tap_save()
+        await save_over()
+        held = await page.evaluate("async()=>(await window.__outbox.waiting()).length")
+        await page.evaluate("()=>window.__mocks.setOffline(false)")
+        await page.evaluate("async()=>{ await window.__outbox.depart(); }")
+        await page.wait_for_timeout(SETTLED)
+        left = await page.evaluate("()=>window.__outbox.depth()")
+        first_stored = await page.evaluate(STORED, target["field"])
+        second_stored = await page.evaluate(STORED, second["field"])
+        journal.check("offline, a save, the screen left and another save: the held weight is still shown "
+                      "and both end up in the file",
+                      gone == 0 and shown == str(typed) and held == 2 and left == 0
+                      and first_stored == typed and second_stored == retyped,
+                      f"left screen {gone == 0} · shown {shown!r} · held {held} · left {left} · "
+                      f"first {first_stored!r} (saved {typed}) · second {second_stored!r} (saved {retyped})")
 
         journal.check("no JS error", not errors, str(errors))
         await context.close()

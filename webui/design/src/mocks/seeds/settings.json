@@ -11,19 +11,19 @@
         "file": "paths",
         "key": "paths.torrent_complete_dir",
         "type": "path",
-        "raw": "/Volumes/IznoServer SSD/torrents/complete"
+        "raw": "/srv/media/torrents/complete"
       },
       {
         "file": "paths",
         "key": "paths.staging_dir",
         "type": "path",
-        "raw": "/Volumes/IznoServer SSD/A TRIER"
+        "raw": "/srv/media/staging"
       },
       {
         "file": "paths",
         "key": "paths.data_dir",
         "type": "path",
-        "raw": "/Users/izno/dev/PersonalScraper/.data"
+        "raw": "/srv/torrentmate/data"
       },
       {
         "file": "disks",
@@ -32,7 +32,7 @@
         "raw": [
           {
             "id": "disk_1",
-            "path": "/Volumes/Disk1/medias",
+            "path": "/mnt/disk1/medias",
             "categories": [
               "movies",
               "movies_animation",
@@ -49,7 +49,7 @@
           },
           {
             "id": "disk_2",
-            "path": "/Volumes/Disk2/medias",
+            "path": "/mnt/disk2/medias",
             "categories": [
               "tv_shows",
               "anime"
@@ -57,7 +57,7 @@
           },
           {
             "id": "disk_3",
-            "path": "/Volumes/Disk3/medias",
+            "path": "/mnt/disk3/medias",
             "categories": [
               "movies",
               "movies_animation",
@@ -72,7 +72,7 @@
           },
           {
             "id": "disk_4",
-            "path": "/Volumes/Disk4/medias",
+            "path": "/mnt/disk4/medias",
             "categories": [
               "movies",
               "movies_animation",
@@ -1108,7 +1108,7 @@
         "file": "web",
         "key": "web.username",
         "type": "text",
-        "raw": "izno"
+        "raw": "operator"
       },
       {
         "file": "web",

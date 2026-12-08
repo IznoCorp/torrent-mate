@@ -64,9 +64,9 @@ function useLines<Answer>(
 /**
  * The machine's page, drawn for what it reads and never because its host drew.
  *
- * MEMOISED: the host draws again for every answer the cache takes (`useRights`), and the page followed it,
- * all its sections once per answer of a re-read — most of what a slow processor spent between a pull's
- * answers and its wheel stopping. Whatever it draws, it or its sections subscribe to.
+ * MEMOISED: a page that follows its host's draws draws all its sections at each, which on a slow processor
+ * is most of what is spent between a pull's answers and its wheel stopping. Whatever it draws, it or its
+ * sections subscribe to.
  *
  * @returns The page's content, its skeleton or its failure.
  */

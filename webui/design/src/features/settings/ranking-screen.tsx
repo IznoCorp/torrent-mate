@@ -8,6 +8,10 @@
 // setting rides, carrying the digest the read answered: a file that moved
 // under the editor takes nothing, and says so in the settings' own words.
 //
+// THE LIST IS WRITTEN WHOLE, so while the outbox holds a write of it the screen
+// stands on that one, not on the file's: composed over the file, the next save
+// would undo what was held, even after the screen was left.
+//
 // THE VERSION THE FIRST WEIGHT WAS TYPED ON is pinned with the settings' own
 // pins, so the save compares against it — a file that moved meanwhile is a
 // conflict even once read again — and a write this interface made over it
@@ -19,7 +23,7 @@ import { Icon } from "../../ui/icon";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { bridge, toast } from "../../lib/shell-doors";
-import { HELD, isRequestFailure, read } from "../../lib/query-client";
+import { HELD, isRequestFailure, read, useHeldEdit } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import type { Schemas } from "../../lib/contract-schemas";
 import {
@@ -103,12 +107,18 @@ export function RankingScreen(): ReactElement {
   const [typed, setTyped] = useState<TypedByCriterion>({});
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
+  // THE VERSION A SAVE WOULD CARRY: the one the weights were typed on, else the one read.
+  const over = (Object.keys(typed).length > 0 && file !== undefined ? SETTINGS_STATE.digests.get(file.name) : undefined)
+    ?? file?.digest ?? "";
+  const held = useHeldEdit(file?.name, "ranking.criteria", over) as Criterion[] | undefined;
   const ranking = (file?.values as { ranking?: { criteria?: Criterion[] } } | undefined)?.ranking;
-  const criteria = ranking?.criteria ?? [];
+  const values = file === undefined || held === undefined ? file?.values
+    : { ...file.values, ranking: { ...ranking, criteria: held } };
+  const criteria = held ?? ranking?.criteria ?? [];
   const saveOpen = Object.keys(typed).length > 0 && Object.values(typed).every(isWeight) && !saving;
   // THE PREVIEW SCORES WHAT IS TYPED, as far as it reads as a weight: a field
   // half-typed keeps the file's own until it does.
-  const previewBlock = file === undefined ? undefined : withTyped(file.values,
+  const previewBlock = values === undefined ? undefined : withTyped(values,
     Object.fromEntries(Object.entries(typed).filter(([, value]) => isWeight(value)))).ranking as RankingFileBlock;
 
   // THE SAVE ASKS THE LAYER and draws what it answers. A write the outbox held
@@ -117,14 +127,14 @@ export function RankingScreen(): ReactElement {
   // A REFUSAL lets the button go and SAYS it, the edits kept: « Enregistrement… »
   // never outlives the write it names.
   const save = async () => {
-    if (file === undefined) return;
+    if (file === undefined || values === undefined) return;
     setSaving(true);
     let answered: Awaited<ReturnType<typeof writeConfigurationFile>>;
     try {
       // ONE EDIT, THE LIST OF CRITERIA, under the key the settings serve it by.
       answered = await writeConfigurationFile(
         file.name,
-        { "ranking.criteria": (withTyped(file.values, typed).ranking as { criteria: Criterion[] }).criteria },
+        { "ranking.criteria": (withTyped(values, typed).ranking as { criteria: Criterion[] }).criteria },
         SETTINGS_STATE.digests.get(file.name) ?? file.digest,
       );
     } catch (failure) {

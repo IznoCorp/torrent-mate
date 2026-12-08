@@ -13,7 +13,7 @@ import i18next from "../../i18n";
 import { departAll, forgetOutbox, refusedDepartures } from "../../app/outbox";
 import type { Envelope } from "../../app/outbox-store";
 import { pendingEdits } from "../../lib/pending-edits-door";
-import { createQueryClient, installSharedQueryClient } from "../../lib/query-client";
+import { createQueryClient, installSharedQueryClient, onReplayed } from "../../lib/query-client";
 import { SaveBar } from "./banners";
 import { changeSetting } from "./pending-edits";
 import { settingsVerbs } from "./panel-setting";
@@ -74,6 +74,8 @@ let engine: {
   gate: Promise<void> | null;
   /** While set, a write is refused with these params. */
   invalid: { keys: string[]; codes: string[] } | null;
+  /** While set, a write is refused with this code and these params. */
+  refusal: { code: string; params?: Record<string, string> } | null;
   /** While set, the catalogue cannot be read. */
   unread: boolean;
   /** What each key already applied was answered: a re-send gets the first answer. */
@@ -116,6 +118,7 @@ async function fakeFetch(path: string, options: RequestInit = {}): Promise<Respo
     return answer(
       { status: 422, title: "invalid", detail: "invalid", code: "configuration.invalid", params: engine.invalid }, 422);
   }
+  if (engine.refusal !== null) return answer({ status: 422, title: "refused", detail: "refused", ...engine.refusal }, 422);
   if (body.digest !== digest(file)) return answer({ restartRequired: false, conflict: true });
   Object.assign(engine.files[file].values, body.edits);
   writtenElsewhere(file);
@@ -160,7 +163,7 @@ beforeEach(async () => {
         },
       },
     },
-    writes: [], offline: false, gate: null, invalid: null, unread: false, applied: new Map(),
+    writes: [], offline: false, gate: null, invalid: null, refusal: null, unread: false, applied: new Map(),
   };
   vi.stubGlobal("fetch", fakeFetch);
   await forgetOutbox();
@@ -436,6 +439,21 @@ describe("a file with a write still held", () => {
     expect([uploads("a"), uploads("b")]).toEqual([true, true]);
   });
 
+  it("keeps on disk the version the departing write was sent over: a page closed there re-sends the same body", async () => {
+    const onDisk: string[][] = [];
+    let watching = true;
+    onReplayed(() => {
+      if (watching) onDisk.push([...held.values()].map((one) => (one.body as { digest: string }).digest));
+    });
+    engine.offline = true;
+    await switchHeld("b");
+    await switchHeld("a");
+    await replayedWithoutConflict();
+    watching = false;
+
+    expect(onDisk[0]).toEqual(["tracker-0", "tracker-1"]);
+  });
+
   it("still conflicts both with a write someone else made meanwhile", async () => {
     engine.offline = true;
     await switchHeld("b");
@@ -480,6 +498,95 @@ describe("a configuration the engine will not take", () => {
 
     expect(SETTINGS_STATE.modifs.get(FREE)).toBe(41);
     expect(pendingEdits()!.refusal(FREE)?.code).toBe("configuration.invalid");
+  });
+});
+
+describe("a refusal that names no list of keys", () => {
+  const OTHER = "tracker:tracker.providers.b.accepts_uploads";
+
+  it.each([
+    ["a tracker", { code: "tracker.still_failing", params: { tracker: "a", reason: "key_refused" } }, [OTHER]],
+    ["one key", { code: "configuration.password_in_url", params: { key: "tracker.providers.a.enabled" } }, [OTHER]],
+    ["nothing", { code: "configuration.password_in_url" }, [ACTIVE, OTHER]],
+  ])("keeps the file's other pending edits when it names %s", async (_, refusal, kept) => {
+    changeSetting(ACTIVE, true);
+    changeSetting(OTHER, true);
+    engine.refusal = refusal;
+    await settingsVerbs.save();
+
+    expect([...SETTINGS_STATE.modifs.keys()]).toEqual(kept);
+    expect([...SETTINGS_STATE.refused.values()].map((one) => one.code)).toEqual([refusal.code]);
+  });
+});
+
+describe("« Annuler la modification » on a setting whose write has left", () => {
+  const tooLate = () => i18next.t("panels.setting.cancelTooLate");
+
+  it("says it cannot be cancelled, never that nothing was written", async () => {
+    changeSetting(FREE, 41);
+    const release = gated();
+    const saving = settingsVerbs.save();
+    await writtenOnce();
+    changeSetting(FREE, 43);
+    settingsVerbs.cancelEdit(FREE);
+
+    expect(said).toEqual([tooLate()]);
+    expect(SETTINGS_STATE.modifs.get(FREE)).toBe(41);
+    release();
+    await saving;
+    expect(SETTINGS_STATE.modifs.size).toBe(0);
+  });
+});
+
+describe("a new edit saved while the save's own write is held", () => {
+  it("is queued behind it, and written with it", async () => {
+    changeSetting(FREE, 41);
+    engine.offline = true;
+    await settingsVerbs.save();
+    changeSetting(DISK, 42);
+    await settingsVerbs.save();
+    expect(held.size).toBe(2);
+    engine.offline = false;
+    await departAll();
+
+    expect(engine.files.thresholds.values["thresholds.disk"]).toBe(42);
+    expect(refusedDepartures()).toHaveLength(0);
+    expect(SETTINGS_STATE.modifs.size).toBe(0);
+  });
+});
+
+describe("a held write a later save replaced, once taken", () => {
+  it("keeps a value retyped back to what it carried, pending over the later one", async () => {
+    changeSetting(FREE, 41);
+    engine.offline = true;
+    await settingsVerbs.save();
+    changeSetting(FREE, 43);
+    await settingsVerbs.save();
+    changeSetting(FREE, 41);
+    engine.offline = false;
+    await departAll();
+
+    expect(engine.files.thresholds.values["thresholds.free"]).toBe(43);
+    expect([...SETTINGS_STATE.modifs]).toEqual([[FREE, 41]]);
+  });
+
+  it("lets go of what it put in the file, though the write that replaced it is refused", async () => {
+    let refusing = true;
+    onReplayed(() => {
+      if (refusing) engine.invalid = { keys: ["thresholds.disk"], codes: ["greater_than"] };
+    });
+    changeSetting(FREE, 41);
+    engine.offline = true;
+    await settingsVerbs.save();
+    changeSetting(DISK, -1);
+    await settingsVerbs.save();
+    engine.offline = false;
+    await departAll();
+    refusing = false;
+
+    expect(engine.files.thresholds.values["thresholds.free"]).toBe(41);
+    expect(refusedDepartures()).toHaveLength(1);
+    expect([...SETTINGS_STATE.modifs]).toEqual([]);
   });
 });
 

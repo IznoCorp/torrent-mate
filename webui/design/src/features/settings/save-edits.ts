@@ -1,7 +1,8 @@
 // The save of the pending edits, and the rules it keeps.
 //
-// ONE SAVE IN FLIGHT: a second press joins the one under way, and a file whose
-// write the outbox holds is not sent again — it would conflict with itself.
+// ONE SAVE IN FLIGHT: a second press joins the one under way. A file whose write
+// the outbox holds is sent again only with an edit that write does not carry: the
+// new one is queued behind it.
 // ONLY WHAT WAS SENT AND WRITTEN LEAVES the pending edits: a value retyped since
 // waits for the next save. THE VERSION AN EDIT IS PINNED ON is renewed only by a
 // write this interface made over that same version (`renewPins`), so another
@@ -30,6 +31,9 @@ import type { SentWrite } from "./types";
 
 // The status a write the engine REFUSES is answered with: a value it will not take.
 const REFUSED = 422;
+
+// The refusal that names a tracker rather than a key.
+const STILL_FAILING = "tracker.still_failing";
 
 // The address one file is written at.
 const FILE_ADDRESS = "/api/v1/config/files/";
@@ -70,13 +74,27 @@ function names(refused: string, key: string): boolean {
 }
 
 /**
+ * The key a refusal without `params.keys` is about, when it says one: the key
+ * itself, or the switch of the tracker it names.
+ *
+ * @param failure What the write earned.
+ * @returns The key, or undefined.
+ */
+function keyRefused({ code, params }: RequestFailure): string | undefined {
+  if (typeof params?.key === "string") return params.key;
+  return code === STILL_FAILING && typeof params?.tracker === "string"
+    ? `tracker.providers.${params.tracker}.enabled`
+    : undefined;
+}
+
+/**
  * Keeps a failed write where it is drawn, until the setting is written again.
  *
  * A REFUSAL (422) is the engine's answer: what it names will not happen, so
  * those edits are dropped and the others wait. One that names none of them — the
  * configuration as a whole — is kept under the file's own `<file>:`, and drops
- * nothing. A refusal that names no key is every edit's. Any other failure decided
- * nothing about the values: the edits stay, to be saved again.
+ * nothing; so is one that says nothing of which key it is about. Any other failure
+ * decided nothing about the values: the edits stay, to be saved again.
  *
  * @param file The file.
  * @param write What was sent.
@@ -97,7 +115,14 @@ function refuse(file: string, write: SentWrite, failure: RequestFailure): void {
     }
   };
   if (!Array.isArray(keys) || !Array.isArray(codes)) {
-    for (const identifier of write.values.keys()) {
+    const key = keyRefused(failure);
+    const named = key === undefined ? []
+      : [...write.values.keys()].filter((identifier) => names(key, identifier.slice(file.length + 1)));
+    if (named.length === 0 && failure.status === REFUSED) {
+      refused(`${file}:`);
+      return;
+    }
+    for (const identifier of named.length === 0 ? write.values.keys() : named) {
       refused(identifier);
       drop(identifier);
     }
@@ -146,14 +171,14 @@ async function writePending(): Promise<void> {
   const waiting: string[] = [];
   let failed = false;
   for (const file of changedFiles()) {
-    if (SETTINGS_STATE.sent.has(file) && heldWrites() > 0) {
+    const values = new Map([...SETTINGS_STATE.modifs].filter(([identifier]) => identifier.startsWith(`${file}:`)));
+    const held = SETTINGS_STATE.sent.get(file);
+    if (held !== undefined && heldWrites() > 0
+      && [...values].every(([identifier, value]) => held.values.has(identifier) && sameValue(held.values.get(identifier), value))) {
       waiting.push(file);
       continue;
     }
-    const write: SentWrite = {
-      digest: SETTINGS_STATE.digests.get(file) ?? heldDigest(file),
-      values: new Map([...SETTINGS_STATE.modifs].filter(([identifier]) => identifier.startsWith(`${file}:`))),
-    };
+    const write: SentWrite = { digest: SETTINGS_STATE.digests.get(file) ?? heldDigest(file), values };
     SETTINGS_STATE.sent.set(file, write);
     SETTINGS_STATE.refused.delete(`${file}:`);
     let answered;
@@ -208,7 +233,7 @@ export function saveEdits(): Promise<void> {
  *
  * @param replayed The write, and what it came back with.
  */
-async function settle({ path, body, answer, failure }: Replayed): Promise<void> {
+async function settle({ key, path, body, answer, failure }: Replayed): Promise<void> {
   if (!path.startsWith(FILE_ADDRESS)) return;
   const name = decodeURIComponent(path.slice(FILE_ADDRESS.length).split("?")[0]);
   const file = fileStem(name);
@@ -231,12 +256,18 @@ async function settle({ path, body, answer, failure }: Replayed): Promise<void> 
     }
     toast?.show({ message: saidOf("screens.settings.replayConflict", [file]).join("") });
   } else {
-    await rebaseHeld(path, digest, left);
+    await rebaseHeld(path, digest, left, key);
     await renewPins(name, digest, left);
-    if (write !== undefined) {
-      leave(write);
-      toast?.show({ message: saidOf("panels.setting.savedToast", [file]).join("") });
-    }
+    // WHAT IS WRITTEN LEAVES, a write a later save has since replaced too — save what the write
+    // now under way carries with another value: retyped back to the departed one, it still waits.
+    const underWay = SETTINGS_STATE.sent.get(file)?.values;
+    leave({
+      digest,
+      values: new Map(Object.entries(edits)
+        .map(([one, value]) => [`${file}:${one}`, value] as const)
+        .filter(([identifier, value]) => !underWay?.has(identifier) || sameValue(underWay.get(identifier), value))),
+    });
+    if (write !== undefined) toast?.show({ message: saidOf("panels.setting.savedToast", [file]).join("") });
   }
   await readAgain();
   store.touch();

@@ -19,8 +19,12 @@ from _repo_paths import DESIGN_SRC
 from pydantic import BaseModel
 
 import personalscraper.verify.checks  # noqa: F401 — registers the checks
+from personalscraper.app.accounts.actor import Actor, RoleKind
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId, RoleId
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.runner import _ROW_COMMANDS
-from personalscraper.app.configuration.catalogue import TopicId
+from personalscraper.app.configuration.catalogue import Setting, SettingsCatalogue, TopicId
 from personalscraper.app.configuration.secrets import NOT_OFFERED
 from personalscraper.app.maintenance.actions import CATALOGUE
 from personalscraper.app.pipeline_queue import PIPELINE_QUEUE_COMMAND
@@ -30,6 +34,7 @@ from personalscraper.app.supervisor.model import RunTrigger
 from personalscraper.app.system.reads import _ORPHAN_PREFIXES
 from personalscraper.app.trackers.activation import ProbeRefusal
 from personalscraper.conf.envfile import read_env_catalog
+from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.indexer import destructive_journal
@@ -311,3 +316,48 @@ def test_every_settings_topic_has_its_words(language: str, topic: TopicId) -> No
 def test_every_probe_refusal_has_a_word(language: str, reason: ProbeRefusal) -> None:
     """``tracker.still_failing`` says its reason in words."""
     assert _said(language, f"settings.trackerReasons.{reason.value}"), f"{reason.value} has no word in {language}"
+
+
+def _example_settings() -> list[Setting]:
+    """Every setting the engine serves over ``config.example``.
+
+    Returns:
+        The settings, as one who may view the configuration reads them.
+    """
+    reader = Actor(
+        account_id=AccountId("account-reader"),
+        name="Reader",
+        role_id=RoleId("role-reader"),
+        role_kind=RoleKind.ORDINARY,
+        role_rights=frozenset({Right.CONFIGURATION_VIEW}),
+        ceiling=InstanceCeiling(forbidden=frozenset(), read_only=False),
+    )
+    topics = SettingsCatalogue(_REPO_ROOT / "config.example", Environment.DEV).topics(reader)
+    return [setting for topic in topics for setting in topic.settings]
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+def test_every_setting_of_the_example_is_named_in_words(language: str) -> None:
+    """A setting's name and its subjects are words, never its key's own segments."""
+    settings = _example_settings()
+    assert len(settings) > 200, "the example answered no setting: the test would check nothing"
+    # The segments the naming drops, read from where it declares them.
+    source = (DESIGN_SRC / "features" / "settings" / "labels.ts").read_text(encoding="utf-8")
+    declared = re.search(r"SETTING_CONTAINERS = new Set\(\[(.*?)\]\)", source, re.DOTALL)
+    assert declared is not None, "labels.ts no longer declares SETTING_CONTAINERS"
+    containers = set(re.findall(r'"(\w+)"', declared.group(1)))
+    words = _words(language)["settings"]
+    unnamed: set[str] = set()
+    for setting in settings:
+        *path, leaf = setting.key.split(".")
+        if not (setting.key in words["labels"] or leaf in words["labels"] or leaf.isdigit()):
+            unnamed.add(f"labels: {setting.key}")
+        # A scheduled job is named as the system page names it, which its own test holds.
+        if setting.key.startswith("schedules.jobs."):
+            continue
+        unnamed.update(
+            f"subjects: {segment}"
+            for segment in path
+            if segment != setting.file and segment not in containers and segment not in words["subjects"]
+        )
+    assert sorted(unnamed) == [], f"no word in {language}"
