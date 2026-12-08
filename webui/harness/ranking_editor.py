@@ -314,7 +314,8 @@ async def main():
                 await page.keyboard.type(str(value))
 
         async def tap_save():
-            if await page.locator(button).count():
+            # A button closed is a reading, never a tap waited on.
+            if await page.locator(button).count() and await page.locator(button).first.is_enabled():
                 await page.locator(button).first.tap()
 
         async def save_over():
@@ -322,9 +323,13 @@ async def main():
                 === words""", SAVE)
             await page.wait_for_timeout(SETTLED)
 
-        await page.evaluate("()=>window.__mocks.reset()")
-        await page.evaluate(REREAD)
-        await arrived(page)
+        # A screen left and entered again holds nothing typed by an earlier hold.
+        async def fresh():
+            await enter("settings")
+            await page.evaluate("()=>window.__mocks.reset()")
+            await enter("ranking-editor")
+
+        await fresh()
         await page.evaluate("(held)=>window.__mocks.setOperationOutcome('updateConfigurationFile', "
                             "{latencyMilliseconds: held})", SLOW_WRITE_MS)
         await type_into(weight, typed)
@@ -343,9 +348,7 @@ async def main():
                       f"field {field!r} · read {stored!r} · conflict banners {banner}")
 
         # ── the version compared is the one the weight was typed on ──────
-        await page.evaluate("()=>window.__mocks.reset()")
-        await page.evaluate(REREAD)
-        await arrived(page)
+        await fresh()
         await type_into(weight, typed)
         elsewhere = await page.evaluate(WRITTEN_ELSEWHERE, {"field": second["field"], "weight": retyped})
         await until(page, """([selector, value])=>document.querySelector(selector)?.value === value""",
