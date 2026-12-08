@@ -1,10 +1,11 @@
 """The standalone v1 server: the v1 sub-application in a process of its own, behind a reverse proxy.
 
-The dev interface talks to this process for the operations v1 serves. It mounts
+This is v1's web process in every environment. It mounts
 :func:`~personalscraper.http_v1.app.create_v1_app` at :data:`~personalscraper.http_v1.app.V1_PREFIX`
-(its routes are prefix-less) and nothing else: no v0 route, no SPA, no indexer migration,
-no ``library.db`` access. Starlette runs no mounted application's lifespan, so the parent's
-enters :func:`~personalscraper.http_v1.app.v1_lifespan`.
+(its routes are prefix-less) and nothing else: no v0 route, no SPA. Building it brings an
+existing index to the code's schema, and refuses one newer than the code. Answers over 1 KB are
+compressed here, whatever the reverse proxy does. Starlette runs no mounted application's
+lifespan, so the parent's enters :func:`~personalscraper.http_v1.app.v1_lifespan`.
 
 The reverse proxy terminates TLS and keeps ``Host``; its ``X-Forwarded-Proto`` is trusted
 from the given proxy addresses only, so the perimeter's cross-origin check compares an
@@ -16,20 +17,27 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from fastapi import FastAPI
+from starlette.middleware.gzip import GZipMiddleware
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from personalscraper.app.composition import build_app_services
+from personalscraper.app.composition import build_app_services, ensure_index_schema
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.app import V1_PREFIX, create_v1_app, v1_lifespan
 from personalscraper.http_v1.security_headers import SecurityHeaders
 
+if TYPE_CHECKING:
+    from personalscraper.api.metadata.registry import ProviderRegistry
+
 #: The reverse proxy runs on the same machine: only loopback is trusted by default.
 DEFAULT_TRUSTED_PROXIES: Final = "127.0.0.1"
+
+#: The smallest answer worth compressing, in bytes.
+_COMPRESS_FROM_BYTES: Final = 1024
 
 
 def build_standalone_v1_app(
@@ -37,6 +45,7 @@ def build_standalone_v1_app(
     settings: Settings,
     *,
     event_bus: EventBus,
+    providers: ProviderRegistry | None = None,
     trusted_proxies: str = DEFAULT_TRUSTED_PROXIES,
 ) -> FastAPI:
     """Build the standalone v1 application: v1 mounted at ``/api/v1``, behind the trusted proxy.
@@ -48,11 +57,19 @@ def build_standalone_v1_app(
         trusted_proxies: The addresses whose ``X-Forwarded-*`` headers are believed, in
             uvicorn's ``trusted_hosts`` form (comma-separated).
         event_bus: The process's bus, which the caller may stream to Redis.
+        providers: The process's registry, from its application context, so a provider's
+            health is one per process; its owner closes it. ``None`` lets the services
+            build their own on first use.
 
     Returns:
         The parent application; its lifespan closes the v1 services on exit.
+
+    Raises:
+        SqliteSchemaNewerError: The index's schema is newer than the code's.
     """
-    v1_app = create_v1_app(config, settings, build_app_services(config, settings, event_bus=event_bus))
+    ensure_index_schema(config)
+    services = build_app_services(config, settings, event_bus=event_bus, providers=providers)
+    v1_app = create_v1_app(config, settings, services)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -69,6 +86,7 @@ def build_standalone_v1_app(
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.mount(V1_PREFIX, v1_app)
+    app.add_middleware(GZipMiddleware, minimum_size=_COMPRESS_FROM_BYTES)
     app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies)
     # Outside the mount: a path v1 does not own (the parent's 404) carries them too.
     app.add_middleware(SecurityHeaders, with_policy=True)

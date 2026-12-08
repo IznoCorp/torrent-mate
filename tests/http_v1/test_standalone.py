@@ -125,22 +125,40 @@ def test_proxy_headers_from_an_untrusted_client_are_ignored(test_config: Config)
     assert response.json()["code"] == "request.cross_origin"
 
 
+def test_a_large_json_answer_is_compressed(test_config: Config) -> None:
+    """A JSON answer of more than 1 KB goes out gzipped; a small one goes out as it is."""
+    _seed_password_account(test_config)
+
+    with TestClient(
+        build_standalone_v1_app(test_config, _settings(), event_bus=EventBus()), base_url="https://testserver"
+    ) as client:
+        client.post("/api/v1/auth/login", json={"email": _EMAIL, "password": _PASSWORD})
+        large = client.get("/api/v1/config/schema", headers={"Accept-Encoding": "gzip"})
+        small = client.get("/api/v1/health", headers={"Accept-Encoding": "gzip"})
+
+    assert large.status_code == 200, large.text
+    assert len(large.content) > 1024
+    assert large.headers.get("content-encoding") == "gzip"
+    assert "content-encoding" not in small.headers
+
+
 def test_lifespan_exit_closes_the_services(test_config: Config) -> None:
     """The v1 services are closed when the server stops, not before: their ``app.db`` is released."""
     built: list[AppServices] = []
 
-    def _build(config: Config, settings: Settings, *, event_bus: EventBus) -> AppServices:
+    def _build(config: Config, settings: Settings, *, event_bus: EventBus, providers: None) -> AppServices:
         """Build the real services and keep them.
 
         Args:
             config: The configuration.
             settings: The settings.
             event_bus: The process's bus.
+            providers: The process's registry; this test hands none over.
 
         Returns:
             The services.
         """
-        services = build_app_services(config, settings, event_bus=event_bus)
+        services = build_app_services(config, settings, event_bus=event_bus, providers=providers)
         built.append(services)
         return services
 
@@ -156,7 +174,7 @@ def test_lifespan_exit_closes_the_services(test_config: Config) -> None:
 
 
 def test_no_library_store_is_opened(test_config: Config) -> None:
-    """Building and serving v1 creates no indexer database: no migration, no library.db access."""
+    """Building and serving v1 creates no indexer database: only an existing one is brought to the schema."""
     _seed_password_account(test_config)
     library_db = Path(test_config.indexer.db_path)
     existed = library_db.exists()
