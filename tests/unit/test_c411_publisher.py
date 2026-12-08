@@ -30,7 +30,7 @@ from personalscraper.api.tracker._publish import (
     Unanswered,
 )
 from personalscraper.api.tracker.c411 import C411Client
-from personalscraper.api.tracker.c411_publish import C411Publisher
+from personalscraper.api.tracker.c411_publish import _SUBCATEGORIES, C411Publisher
 from personalscraper.api.transport._rate import RateLimiter
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.conf import ids as CID
@@ -667,3 +667,24 @@ def test_without_a_passkey_there_is_no_announce_url() -> None:
     """No URL is made up."""
     with pytest.raises(ValueError, match="C411_PASSKEY"):
         _publisher({}).announce_url()
+
+
+@pytest.mark.parametrize(
+    ("category", "words"),
+    [
+        (CID.MOVIES, "Films & Vid\u00e9os / Film"),
+        (CID.TV_SHOWS_DOCUMENTARY, "Films & Vid\u00e9os / S\u00e9rie Documentaire"),
+        (CID.AUDIOBOOKS, None),
+        ("", None),
+    ],
+)
+def test_a_category_is_said_in_c411s_own_words(category: str, words: str | None) -> None:
+    """The sheet shows the sub-category the publication would be sent as, or none."""
+    assert _publisher().category_words(category) == words
+
+
+def test_every_category_c411_takes_has_its_words() -> None:
+    """A sub-category with no name would break the sheet of its media."""
+    publisher = _publisher()
+
+    assert all(publisher.category_words(category) for category in _SUBCATEGORIES)

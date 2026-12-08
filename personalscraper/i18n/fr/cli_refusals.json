@@ -141,9 +141,17 @@
   },
   "cross_seed": {
     "not_running": "Ce cross-seed ne tourne plus : rien n'a été coupé.",
-    "duplicate": "Cette recherche attend déjà ou tourne.",
+    "duplicate": "Ce cross-seed attend déjà, tourne ou est en cours de traitement.",
     "engine_off": "Le moteur de cross-seed est coupé : il n'y cherche ni n'y injecte rien.",
-    "not_searchable": "Ce cross-seed ne peut pas être cherché : il est exclu ou actif, le téléchargement n'est pas terminé, ou le tracker est coupé."
+    "not_searchable": "Ce cross-seed ne peut pas être cherché : il est exclu ou actif, le téléchargement n'est pas terminé, ou le tracker est coupé.",
+    "not_uploadable": "Ce cross-seed ne se prête pas à ce geste de publication.",
+    "already_published": "Ce tracker a déjà pris la publication : rien n'a été envoyé.",
+    "unanswered": "La dernière publication est restée sans réponse : dites d'abord si elle est sur le tracker.",
+    "sheet_changed": "La fiche a changé depuis sa lecture : rien n'a été envoyé.",
+    "draft_exists": "Ce cross-seed a déjà un brouillon : rien n'a été envoyé.",
+    "no_draft": "Ce cross-seed n'a pas de brouillon : rien n'a été supprimé.",
+    "draft_missing": "Le tracker n'a plus ce brouillon : rien n'a été supprimé.",
+    "tracker_unavailable": "Le tracker a refusé ou n'a pas répondu : rien n'a changé."
   },
   "maintenance": {
     "action_unknown": "Aucune action de maintenance ne porte cet identifiant.",

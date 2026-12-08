@@ -415,6 +415,35 @@ class PublicationService:
             self._dropped(source, tracker)
             return "deleted"
 
+    def settle_unanswered(self, source_hash: str, tracker: str, *, published: bool) -> PublicationResult:
+        """Take the person's word about a publication that had no answer (§ 2.11, O-2). Nothing is sent.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The tracker.
+            published: It is on the tracker's site; else its entry is taken back, without its files, and
+                the act is offered again.
+
+        Returns:
+            ``published``, ``unfinished``, ``deleted``, or ``nothing`` when the publication waits for no
+            word, the pair is being worked on or runs on that entry, or it was excluded meanwhile.
+        """
+        source = source_hash.lower()
+        injection = self._cross_seed.injection()
+        with injection.locks:
+            if not injection.locks.take(_lock_name(source, tracker)):
+                return "nothing"
+            publication = self._store.publications.get(source, tracker)
+            if publication is None or publication.state != "unanswered":
+                return "nothing"
+            if not published:
+                return self._not_there(injection, publication)
+            # Claimed first: a pass that dies from here is finished by the next one.
+            if not injection.excluded(source, tracker):
+                self._claim(injection, publication)
+            self._store.publications.answered_sent(source, tracker, self._wall_clock())
+            return self._complete(injection, self._publication(source, tracker))
+
     def discard(self, source_hash: str, tracker: str) -> DiscardResult:
         """Delete a draft TorrentMate sent, on the person's gesture, and take its entry back (§ 2.13).
 
@@ -459,6 +488,29 @@ class PublicationService:
                     return "deleted"
             self._missing(publication)
             return "missing"
+
+    def _not_there(self, injection: CrossSeedInjection, publication: CrossSeedPublication) -> PublicationResult:
+        """Write an unanswered publication the person did not find, and take its entry back.
+
+        The pair keeps its failure; the act is offered again. A removal the client refuses keeps the
+        claim, and the next pass does it.
+
+        Returns:
+            ``deleted``, or ``nothing`` when the entry is another's by now: the pair runs on it, a search
+            having found it, or another pass holds it.
+        """
+        source, tracker, ours = publication.source_hash, publication.tracker, publication.info_hash
+        pair = self._store.cross_seed_pairs.get(source, tracker)
+        if pair is not None and pair.state == "active" and pair.entry_hash == ours:
+            return "nothing"
+        if ours is not None and not injection.locks.take(ours):
+            return "nothing"
+        self._claim(injection, publication)
+        self._store.publications.answered_refused(source, tracker, self._wall_clock())
+        if ours is not None and self._remove(ours) and self._claimed(publication) == ours:
+            self._fail(publication, "publish_failed")
+        self._rejected(publication, "publish_failed")
+        return "deleted"
 
     # ------------------------------------------------------------------
     # Step 1: what an earlier publication of the pair leaves to do

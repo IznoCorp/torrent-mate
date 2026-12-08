@@ -137,6 +137,15 @@ class RulesUnread(NotSent):
 
 
 @runtime_checkable
+class CategoryNamer(Protocol):
+    """Capability — say a library category in the tracker's own words, for the sheet the person reads."""
+
+    def category_words(self, category: str) -> str | None:
+        """Return what a library category is sent as; ``None`` when the tracker takes no such category."""
+        ...
+
+
+@runtime_checkable
 class TorrentPublisher(Protocol):
     """Capability — publish a torrent on a tracker, in the account's name."""
 
@@ -257,6 +266,7 @@ def clean_words(text: str, secrets: Iterable[str]) -> str:
 
 
 __all__ = [
+    "CategoryNamer",
     "Draft",
     "DraftKeeper",
     "NotSent",
