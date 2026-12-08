@@ -36,6 +36,7 @@ from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability, resolve_capability
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.text_utils import _NTFS_ILLEGAL
 from personalscraper.verify.verifier import VerifyResult
 
@@ -167,6 +168,7 @@ class Dispatcher:
                         source=vr.media_path,
                         action="skipped",
                         reason="No category assigned",
+                        step_reason=StepReason(StepReasonCode.DISPATCH_NO_CATEGORY, {"name": vr.media_path.name}),
                     )
                 )
                 continue

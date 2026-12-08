@@ -114,6 +114,7 @@ class StepReasonCode(StrEnum):
     VERIFY_FIXED = "step.verify.fixed"  # name, category, checks: list of check names
     VERIFY_BLOCKED = "step.verify.blocked"  # name, checks: list of check names
 
+    TRAILERS_STATE_LOCKED = "step.trailers.state_locked"  # another process holds the state file
     TRAILERS_STATE_WRITE_FAILED = "step.trailers.state_write_failed"  # errorClass
 
     DISPATCH_MOVED = "step.dispatch.moved"  # name, disk
@@ -183,6 +184,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.ENFORCE_TVSHOW_NFO_MISSING,
         StepReasonCode.ENFORCE_INCOHERENT,
         StepReasonCode.VERIFY_BLOCKED,
+        StepReasonCode.TRAILERS_STATE_LOCKED,
         StepReasonCode.TRAILERS_STATE_WRITE_FAILED,
         StepReasonCode.DISPATCH_NO_CATEGORY,
         StepReasonCode.DISPATCH_ILLEGAL_NAMES,

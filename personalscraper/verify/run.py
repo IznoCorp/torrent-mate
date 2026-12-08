@@ -19,6 +19,7 @@ from personalscraper.models import StepReport
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.pipeline_protocol import record
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 from personalscraper.reports.verify import VerifyDetails, VerifyIssue
 from personalscraper.verify.events import VerifyItemDone
 from personalscraper.verify.verifier import Verifier, VerifyResult
@@ -282,11 +283,14 @@ def _record_verify_terminal(report: StepReport, bus: EventBus, r: VerifyResult) 
     name = r.media_path.name
     cat = f" [{r.category}]" if r.category else ""
     if r.status in ("valid", "fixed"):
+        params: dict[str, ReasonParam] = {"name": name, "category": r.category or ""}
         if r.status == "valid":
             detail = f"[valid] {name}{cat}"
+            reason = StepReason(StepReasonCode.VERIFY_VALID, params)
         else:
             fixes = ", ".join(r.fixes_applied)
             detail = f"[fixed] {name}{cat} — {fixes}"
+            reason = StepReason(StepReasonCode.VERIFY_FIXED, {**params, "checks": list(r.fixed_checks)})
         record(
             report,
             bus,
@@ -294,6 +298,7 @@ def _record_verify_terminal(report: StepReport, bus: EventBus, r: VerifyResult) 
             item=name,
             status="ok",
             detail=detail,
+            reason=reason,
             event_details={"status": r.status, "category": r.category or ""},
         )
     elif r.status == "blocked":
@@ -306,6 +311,9 @@ def _record_verify_terminal(report: StepReport, bus: EventBus, r: VerifyResult) 
             status="blocked",
             detail=f"[blocked] {name} — {errs}",
             warning=f"{name}: {errs}",
+            reason=StepReason(
+                StepReasonCode.VERIFY_BLOCKED, {"name": name, "checks": list(dict.fromkeys(r.error_codes))}
+            ),
             event_details={"errors": list(r.errors)},
         )
         # skip_count also holds ordinary skips: the history needs the blocked media apart.

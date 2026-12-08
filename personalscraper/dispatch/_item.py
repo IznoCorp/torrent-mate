@@ -49,7 +49,7 @@ from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_wit
 from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS
 from personalscraper.dispatch import _transfer
-from personalscraper.dispatch._identity import media_ref_from_nfo
+from personalscraper.dispatch._identity import conflicting_ids, media_ref_from_nfo
 from personalscraper.dispatch._types import DispatchResult, EpisodeKey, FilingPrecedencePort
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.dispatch.events import ItemDispatched
@@ -61,6 +61,7 @@ from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.lock import dispatch_disk_lock
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.dispatch.dispatcher import Dispatcher
@@ -117,6 +118,7 @@ def _refused_by_sandbox_guard(dispatcher: Dispatcher, result: DispatchResult, de
         log.error("preprod_destination_refused", destination=str(dest), error=str(exc))
         result.action = "error"
         result.reason = f"Sandbox guard refused the destination: {exc}"
+        result.step_reason = StepReason(StepReasonCode.DISPATCH_DESTINATION_REFUSED, {"name": result.source.name})
         return True
     return False
 
@@ -521,6 +523,55 @@ def _set_aside(show: Path, held: frozenset[EpisodeKey]) -> Path:
     return aside
 
 
+def _superseded_reason(src: Path, winner: str) -> StepReason:
+    """Give the code of a medium a later choice holds the place of.
+
+    Args:
+        src: The staged medium.
+        winner: The release line in place.
+
+    Returns:
+        The reason.
+    """
+    return StepReason(StepReasonCode.DISPATCH_SUPERSEDED, {"name": src.name, "winner": winner})
+
+
+def _disk_full_reason(src: Path, disk_id: str) -> StepReason:
+    """Give the code of a destination disk without room.
+
+    Args:
+        src: The staged medium.
+        disk_id: The disk.
+
+    Returns:
+        The reason.
+    """
+    return StepReason(StepReasonCode.DISPATCH_DISK_FULL, {"name": src.name, "disk": disk_id})
+
+
+def _identity_conflict_reason(src: Path, dest: Path, spec: DispatchSpec) -> StepReason:
+    """Give the code of a §7 guard's veto.
+
+    Args:
+        src: The staged medium.
+        dest: The folder in place.
+        spec: Its family: a replace or a merge.
+
+    Returns:
+        The reason, naming the ids that differ when the two NFOs show them.
+    """
+    replacing = spec.existing_action == "replaced"
+    code = (
+        StepReasonCode.DISPATCH_REPLACE_IDENTITY_CONFLICT
+        if replacing
+        else StepReasonCode.DISPATCH_MERGE_IDENTITY_CONFLICT
+    )
+    params: dict[str, ReasonParam] = {"name": src.name}
+    if ids := conflicting_ids("movie" if replacing else "tvshow", src, dest):
+        params["provider"], params["sourceId"], params["targetId"] = ids
+    return StepReason(code, params)
+
+
 def _apply_precedence(
     result: DispatchResult, src: Path, spec: DispatchSpec, precedence: FilingPrecedencePort
 ) -> frozenset[EpisodeKey] | None:
@@ -547,6 +598,7 @@ def _apply_precedence(
         result.action = "superseded"
         result.winner = winner
         result.reason = f"Superseded by {winner}"
+        result.step_reason = _superseded_reason(src, winner)
         return None
     videos = [covered for covered, file in _episode_files(src) if _is_library_content(file.relative_to(src))]
     episodes = sorted({key for covered in videos for key in covered})
@@ -558,6 +610,7 @@ def _apply_precedence(
         result.action = "superseded"
         result.winner = holders[min(holders)]
         result.reason = f"Superseded by {result.winner}"
+        result.step_reason = _superseded_reason(src, result.winner)
         return None
     return frozenset(holders)
 
@@ -796,6 +849,7 @@ def _dispatch_item_holding(
                 return result
             result.action = "skipped"
             result.reason = f"Disk {existing.disk} full, cannot {verb}"
+            result.step_reason = _disk_full_reason(src, existing.disk)
             _lacks_room(result, item_size_gb, threshold, existing.disk)
             return result
 
@@ -816,6 +870,7 @@ def _dispatch_item_holding(
             if identity_conflict is not None:
                 result.action = "skipped"
                 result.reason = identity_conflict
+                result.step_reason = _identity_conflict_reason(src, dest, spec)
                 return result
 
         # The last chosen wins (K4b DESIGN § 2.8): only a tunnel's dispatch hands a precedence. Asked
@@ -848,6 +903,7 @@ def _dispatch_item_holding(
             if _free_space_gb_now(dispatcher, existing.disk) < threshold:
                 result.action = "skipped"
                 result.reason = f"Disk {existing.disk} full, cannot {verb}"
+                result.step_reason = _disk_full_reason(src, existing.disk)
                 _lacks_room(result, item_size_gb, threshold, existing.disk)
                 return result
 
@@ -926,6 +982,9 @@ def _dispatch_item_holding(
         if not target_disk:
             result.action = "skipped"
             result.reason = f"No disk with enough space for category '{category_id}'"
+            result.step_reason = StepReason(
+                StepReasonCode.DISPATCH_NO_DISK_WITH_ROOM, {"name": src.name, "category": category_id}
+            )
             _lacks_room(
                 result,
                 item_size_gb,
@@ -957,6 +1016,7 @@ def _dispatch_item_holding(
             if _free_space_gb_now(dispatcher, target_disk.id) < pick_threshold:
                 result.action = "skipped"
                 result.reason = f"Disk {target_disk.id} full, cannot move"
+                result.step_reason = _disk_full_reason(src, target_disk.id)
                 # New media: any disk of the category may take it, not only the one picked.
                 _lacks_room(result, item_size_gb, pick_threshold, None)
                 return result

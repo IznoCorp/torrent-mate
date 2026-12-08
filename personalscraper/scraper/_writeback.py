@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, cast
 
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import extract_nfo_metadata
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -163,3 +164,6 @@ def recover_artwork(
     except Exception as e:  # mixed API+IO path; see comment above
         log.warning("artwork_recovery_failed", directory=media_dir.name, exc_info=True, error=str(e))
         result.warnings.append(f"Artwork recovery failed: {e}")
+        result.reasons.append(
+            StepReason(StepReasonCode.SCRAPE_ARTWORK_RECOVERY_FAILED, {"errorClass": type(e).__name__})
+        )

@@ -26,6 +26,7 @@ from personalscraper.models import StepReport
 from personalscraper.naming_patterns import PATTERNS, SEASON_DIR_RE
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 from personalscraper.reports.scrape import ScrapeDetails
 from personalscraper.scraper.scraper import Scraper, ScrapeResult, verify_tvshow_scrape_drift
 
@@ -821,6 +822,7 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
     warnings: list[str] = []
     details: list[str] = []
     unmatched_paths: list[str] = []
+    reasons: list[StepReason] = []
     # Typed-payload accumulators (STEP_REPORT_CONTRACT: ScrapeDetails).
     payload = ScrapeDetails()
 
@@ -837,6 +839,17 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
             if r.episodes_renamed > 0:
                 parts.append(f"{r.episodes_renamed} episodes")
             details.append(" | ".join(parts))
+            reasons.append(
+                StepReason(
+                    StepReasonCode.SCRAPE_SCRAPED,
+                    {
+                        "name": name,
+                        "nfo": int(r.nfo_written),
+                        "artwork": len(r.artwork_downloaded),
+                        "episodes": r.episodes_renamed,
+                    },
+                )
+            )
         elif r.action == "artwork_recovered":
             success += 1
             payload.scraped.append(name)
@@ -844,10 +857,16 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
             if r.artwork_downloaded:
                 parts.append(f"{len(r.artwork_downloaded)} artwork")
             details.append(" | ".join(parts))
+            reasons.append(
+                StepReason(
+                    StepReasonCode.SCRAPE_ARTWORK_RECOVERED, {"name": name, "artwork": len(r.artwork_downloaded)}
+                )
+            )
         elif r.action == "repaired":
             success += 1
             payload.scraped.append(name)
             details.append(f"[repaired] {name}")
+            reasons.append(StepReason(StepReasonCode.SCRAPE_REPAIRED, {"name": name}))
         elif r.action == "skipped_low_confidence":
             # Counted as both skipped (for backward compat) and unmatched
             # (distinct observable counter for diagnosis).
@@ -855,22 +874,36 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
             unmatched += 1
             payload.skipped_low_confidence.append(name)
             details.append(f"[unmatched] {name}")
+            reasons.append(StepReason(StepReasonCode.SCRAPE_UNMATCHED, {"name": name}))
             unmatched_paths.append(name)
         elif r.action == "queued_for_decision":
             details.append(f"[queued_for_decision] {name}")
+            reasons.append(StepReason(StepReasonCode.SCRAPE_QUEUED_FOR_DECISION, {"name": name}))
             unmatched_paths.append(name)
         elif r.action == "skipped_already_done":
             skipped += 1
             payload.existing_validated.append(name)
             details.append(f"[skipped] {name} ({r.action})")
+            reasons.append(StepReason(StepReasonCode.SCRAPE_ALREADY_DONE, {"name": name}))
         elif r.action.startswith("skipped"):
             skipped += 1
             details.append(f"[skipped] {name} ({r.action})")
+            reasons.append(
+                StepReason(StepReasonCode.SCRAPE_NO_CATEGORY, {"name": name})
+                if r.action == "skipped_no_category"
+                else StepReason(StepReasonCode.SCRAPE_SKIPPED, {"name": name, "action": r.action})
+            )
         elif r.action == "error":
             errors += 1
             payload.failed.append((name, r.error or ""))
             details.append(f"[error] {name}: {r.error}")
             warnings.append(f"{name}: {r.error}")
+            failure: dict[str, ReasonParam] = {"name": name}
+            if error_class := getattr(r, "error_class", None):
+                failure["errorClass"] = error_class
+            reasons.append(StepReason(getattr(r, "code", None) or StepReasonCode.SCRAPE_FAILED, failure))
+        # A result's own warnings are no line of the report: their codes alone carry them there.
+        reasons.extend(StepReason(w.code, {"name": name, **w.params}) for w in getattr(r, "reasons", []))
 
     payload.unmatched_paths = list(unmatched_paths)
 
@@ -891,6 +924,7 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
         error_count=errors,
         warnings=warnings,
         details=details,
+        reasons=reasons,
         counts=counts,
         unmatched_paths=unmatched_paths,
         details_payload=payload,  # type: ignore[arg-type]  # coerced to dict via StepReport.__post_init__
