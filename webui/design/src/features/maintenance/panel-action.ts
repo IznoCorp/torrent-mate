@@ -68,7 +68,7 @@ function maintenancePanel(
   return {
     address: "action:" + identifier,
     title: words.title,
-    subtitle: action.id,
+    identifier: action.id,
     meta: words.description,
     puce: [riskPip(action.risk), riskLabel(action.risk)],
     blocs: [

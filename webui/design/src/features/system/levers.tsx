@@ -18,7 +18,7 @@ import "./lever-verbs";
 import { useTranslation } from "react-i18next";
 import { Skeletons } from "../../ui/state-surfaces";
 import { actionButton } from "../../ui/variants/controls";
-import { factList, guidance, topicRow } from "../../ui/variants";
+import { factList, guidance, section, topicRow } from "../../ui/variants";
 import { FactRows } from "../../ui/fact-rows";
 import { ageInWords } from "./compose";
 import { WatchBlock } from "./watch";
@@ -52,7 +52,7 @@ export function Levers(): ReactElement {
   // values do — a part with no value is the shape §13 refuses.
   if (locks === undefined || pipeline === undefined) {
     return (
-      <div data-part="levers" data-region="system/levers">
+      <div className={section()} data-part="levers" data-region="system/levers">
         <Skeletons count={WAITING_ROWS} shape="card" />
       </div>
     );
@@ -66,7 +66,7 @@ export function Levers(): ReactElement {
   const watching = pipeline.watcherEnabled === true && pipeline.watcherDown !== true;
 
   return (
-    <div data-part="levers" data-region="system/levers">
+    <div className={section()} data-part="levers" data-region="system/levers">
       {/* A PATH ONLY WHERE THERE IS SOMEWHERE TO GO. While the key is a demand
           the catalogue does not hold, the row says what it is worth — « pas
           encore réglable » — and offers no door onto a panel that would not

@@ -31,3 +31,9 @@ export const runLog = cva(
   "mt-3 max-h-[60dvh] overflow-x-hidden overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-1 " +
     "text-foreground bg-muted rounded-2 p-4",
 );
+
+/**
+ * A heading with what it heads, inside one section of a page: the page's body
+ * spaces its own children, and a section that wraps several keeps that rhythm.
+ */
+export const headedBlock = cva("flex flex-col gap-7");

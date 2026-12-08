@@ -82,8 +82,10 @@ export const screenBarNote = cva("ml-auto text-2 text-muted-foreground");
  * drawing, and the others keep their bar where it is.
  */
 export const backAction = cva(
-  "fback flex items-center gap-2 [border:0] bg-transparent text-primary-text text-4 font-semibold py-2 px-1",
-  { variants: { floor: { true: "min-h-[44px]", false: "" } }, defaultVariants: { floor: false } },
+  "fback flex items-center gap-2 [border:0] bg-transparent text-primary-text text-4 font-semibold py-2",
+  // The grown control grows sideways too, its ink left where it was: a focus ring then stands as
+  // far from the words at their sides as above and below them.
+  { variants: { floor: { true: "min-h-[44px] px-4 -mx-3", false: "px-1" } }, defaultVariants: { floor: false } },
 );
 
 /**
