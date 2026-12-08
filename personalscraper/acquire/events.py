@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from personalscraper.acquire.domain import CrossSeedOutcome, TrackerDisabledReason
+from personalscraper.acquire.domain import CrossSeedOutcome, CrossSeedReason, TrackerDisabledReason
 from personalscraper.core.event_bus import Event
 from personalscraper.core.identity import MediaRef
 
@@ -488,11 +488,16 @@ class CrossSeedSearched(Event):
         info_hash: The info-hash of the ORIGIN torrent.
         tracker: The tracker searched.
         state: What the pair now reads: ``"active"``, ``"error"`` or ``"noMatch"``.
+        entered_failure: The failure's code when this search put the pair in failure and it was not in one
+            before; ``None`` otherwise, a mismatch included.
+        origin_tracker: The tracker the origin torrent runs on, ``None`` when nothing says it.
     """
 
     info_hash: str
     tracker: str
     state: CrossSeedOutcome
+    entered_failure: CrossSeedReason | None = None
+    origin_tracker: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

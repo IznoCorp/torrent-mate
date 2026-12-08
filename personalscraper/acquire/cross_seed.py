@@ -19,7 +19,7 @@ from personalscraper.acquire._cross_seed_support import (
     _candidate_id,
     _media_type_for,
 )
-from personalscraper.acquire.domain import CrossSeedOutcome, CrossSeedReason, SeedObligation
+from personalscraper.acquire.domain import CrossSeedOutcome, CrossSeedReason, CrossSeedWrite, SeedObligation
 from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.events import CrossSeedInjected, CrossSeedRejected, CrossSeedSearched
 from personalscraper.acquire.title_ids import AcquireTitleIds, TitleIds
@@ -680,7 +680,7 @@ class CrossSeedService:
         """Write a pair's outcome, then the search history, then the events.
 
         An outcome that injected nothing leaves a pair another process claimed to that claim, and says
-        nothing of it.
+        nothing of it. The write itself says whether the pair entered a failure, which the event carries.
 
         Args:
             item: The origin torrent.
@@ -698,6 +698,7 @@ class CrossSeedService:
             via="search",
             entry_hash=outcome.entry_hash,
             keep_claim=outcome.state != "active",
+            failures=_FAILURES,
         )
         if not written:
             logger.info("acquire.cross_seed.pair_claimed", info_hash=item.hash, tracker=tracker)
@@ -714,7 +715,15 @@ class CrossSeedService:
                     save_path=item.save_path or "",
                 )
             )
-        self._event_bus.emit(CrossSeedSearched(info_hash=item.hash, tracker=tracker, state=outcome.state))
+        self._event_bus.emit(
+            CrossSeedSearched(
+                info_hash=item.hash,
+                tracker=tracker,
+                state=outcome.state,
+                entered_failure=outcome.reason if written is CrossSeedWrite.ENTERED_FAILURE else None,
+                origin_tracker=self._entry_tracker.of(item),
+            )
+        )
 
     def _reject(self, result: CrossSeedResult, rejected_id: str, tracker: str, reason: str, source_hash: str) -> None:
         """Record a per-candidate rejection AND emit its ``CrossSeedRejected`` event.

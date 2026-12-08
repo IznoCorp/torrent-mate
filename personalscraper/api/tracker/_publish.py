@@ -54,6 +54,7 @@ class PublicationRules:
         max_torrent_bytes: Largest ``.torrent`` accepted.
         max_nfo_bytes: Largest NFO accepted.
         seeds_first: The torrent must already be shared when it is submitted.
+        description_language: The language the tracker's description is written in.
     """
 
     source_tag: str
@@ -61,6 +62,7 @@ class PublicationRules:
     max_torrent_bytes: int
     max_nfo_bytes: int
     seeds_first: bool
+    description_language: str = "fr"
 
 
 @dataclass(frozen=True)
