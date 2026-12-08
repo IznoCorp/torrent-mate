@@ -308,9 +308,9 @@ class CrossSeedService:
         """Return the trackers a pass on *item* would search, in priority order (K6 DESIGN § 2.2).
 
         A due tracker is enabled, switched on (``cross_seed``), in ``tracker.priority``, queryable for
-        the medium (so not held off by a failure) and not the origin's. A pair that is active or
-        excluded (itself, or its title) is not due; nor, unless *by_hand*, is one searched within
-        ``exclude_recent_search_days``. The engine's own switch is not read here.
+        the medium (so not held off by a failure) and not the origin's. A pair that is active, that has
+        an open draft, or is excluded (itself, or its title) is not due; nor, unless *by_hand*, is one
+        searched within ``exclude_recent_search_days``. The engine's own switch is not read here.
 
         Args:
             item: The origin torrent.
@@ -425,13 +425,16 @@ class CrossSeedService:
 
         pairs = self._store.cross_seed_pairs
         active = {p.tracker for p in pairs.of_source(item.hash) if p.state == "active"}
+        # A draft holds the pair's one attempt: a search could only spend quota.
+        origin = item.hash.lower()
+        drafted = {d.tracker for d in self._store.publications.open_drafts() if d.source_hash == origin}
         keys = self._title_ids.keys_of(item.hash)
         days = self._config.cross_seed.exclude_recent_search_days
         recent = {t for t in targets if self._store.cross_seed.was_searched_recently(item.hash, t, days)}
         due = [
             t
             for t in targets
-            if t not in active and not pairs.is_excluded(item.hash, t, keys) and (by_hand or t not in recent)
+            if t not in active | drafted and not pairs.is_excluded(item.hash, t, keys) and (by_hand or t not in recent)
         ]
         if due:
             return due, None

@@ -1,9 +1,14 @@
-"""One publication, in order (K7 DESIGN § 2.5, § 2.6 and § 2.9).
+"""One publication, in order (K7 DESIGN § 2.5, § 2.6, § 2.9 and § 2.13).
 
 A publication is one torrent made from an origin's files and sent to one tracker. One line of this
 module sends it (:meth:`PublicationService._sending`), once at most, behind
 :meth:`~personalscraper.acquire._publication_store._PublicationSubStore.claim_sending`: everything
 before it can be undone, nothing after it can.
+
+Asked as a draft, the same steps end in :meth:`PublicationService._saving` instead, which never sends a
+publication: the tracker keeps it, public to no one, its entry shared from the start. The pair then has
+no match and keeps its claim while the draft lives; only the person's own gesture deletes a draft, and
+the tracker's list is what says whether it is still there.
 
 Every pass on a pair holds an OS lock named after it (the attempts' own,
 :class:`~personalscraper.acquire._cross_seed_injection.AttemptLocks`), so that only what a dead process
@@ -26,8 +31,8 @@ from personalscraper.acquire._cross_seed_quota import take_search_turn
 from personalscraper.acquire._cross_seed_support import _media_type_for
 from personalscraper.acquire._piece_hash import hash_pieces
 from personalscraper.acquire.entry_tracker import EntryTracker
-from personalscraper.acquire.events import CrossSeedInjected, CrossSeedRejected
-from personalscraper.acquire.publication_sheet import build_sheet, release_layout
+from personalscraper.acquire.events import CrossSeedDraftChanged, CrossSeedInjected, CrossSeedRejected
+from personalscraper.acquire.publication_sheet import as_draft, build_sheet, draft_issues, release_layout
 from personalscraper.acquire.title_ids import AcquireTitleIds
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.torrent._base import (
@@ -45,23 +50,28 @@ from personalscraper.api.torrent._contracts import (
     TorrentStateInspector,
 )
 from personalscraper.api.torrent._create import build_torrent, piece_length_for
-from personalscraper.api.tracker._publish import NotSent, Published, Refused, RulesUnread
+from personalscraper.api.tracker._publish import DraftKeeper, NotSent, Published, Refused, RulesUnread
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._cross_seed_injection import CrossSeedInjection
     from personalscraper.acquire.cross_seed import CrossSeedService
-    from personalscraper.acquire.domain import CrossSeedPublication, CrossSeedReason, CrossSeedUploadIssue
+    from personalscraper.acquire.domain import (
+        CrossSeedPublication,
+        CrossSeedPublicationAct,
+        CrossSeedReason,
+        CrossSeedUploadIssue,
+    )
     from personalscraper.acquire.publication_sheet import FileStreams, PublicationSheet, SheetMediumReader
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.acquire.title_ids import TitleIds
     from personalscraper.api.torrent._base import TorrentItem
-    from personalscraper.api.tracker._publish import Publication, TorrentPublisher
+    from personalscraper.api.tracker._publish import Draft, Publication, TorrentPublisher
     from personalscraper.api.tracker._registry import TrackerRegistry
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
 
-__all__ = ["PublicationClient", "PublicationResult", "PublicationService"]
+__all__ = ["DiscardResult", "PublicationClient", "PublicationResult", "PublicationService"]
 
 log = get_logger("acquire.publication")
 
@@ -69,14 +79,32 @@ log = get_logger("acquire.publication")
 #: the search found it, nothing was published. ``refused``: nothing was sent, or the tracker did not take
 #: it. ``unanswered``: it may be online. ``unfinished``: the tracker took it and the entry is not
 #: finished; a new gesture goes on. ``waiting``: the day's search quota is spent. ``nothing``: nothing
-#: to do, or another process has it.
-PublicationResult = Literal["published", "found", "refused", "unanswered", "unfinished", "waiting", "nothing"]
+#: to do, or another process has it. ``drafted``: the tracker keeps it as a draft. ``draft_missing``:
+#: it may, and its list could not be read. ``deleted``: the person said their draft is gone.
+PublicationResult = Literal[
+    "published",
+    "found",
+    "refused",
+    "unanswered",
+    "unfinished",
+    "waiting",
+    "nothing",
+    "drafted",
+    "draft_missing",
+    "deleted",
+]
+#: What a deletion of a draft ended in. ``deleted``: it is gone. ``no_draft``: the pair has none.
+#: ``missing``: the tracker does not have it, and the person is asked. ``busy``: the pair is being worked
+#: on. ``tracker_unavailable`` and ``client_unavailable``: refused or silent, nothing changed.
+DiscardResult = Literal["deleted", "no_draft", "missing", "busy", "tracker_unavailable", "client_unavailable"]
 
 #: How long a tracker that asks for seeds is given to answer the first announce.
 _ANNOUNCE_WAIT_S: Final = 60
 _ANNOUNCE_POLL_S: Final = 2
 #: How long a publication the tracker has yet to list is asked about.
 _FOLLOW_S: Final = 30 * 86_400
+#: The states of a publication the tracker keeps as a draft, or may.
+_DRAFT_STATES: Final = ("draft", "draft_missing")
 #: The rejections of a candidate that was never read: it may be the very torrent about to be made.
 _UNREAD: Final = frozenset({"fetch_failed", "magnet_not_supported", "parse_failed"})
 
@@ -115,6 +143,17 @@ def _lock_name(source: str, tracker: str) -> str:
     return f"publication.{source}.{tracker}"
 
 
+def _listed(publication: CrossSeedPublication, drafts: Sequence[Draft]) -> Draft | None:
+    """Return a publication's draft in its tracker's list: by its id, by its title when none is known.
+
+    A draft corrected on the site keeps its id and not its text, so the title is never read once the
+    id is known.
+    """
+    if publication.draft_id is not None:
+        return next((one for one in drafts if one.id == publication.draft_id), None)
+    return next((one for one in drafts if one.title == publication.title), None)
+
+
 def _torrent_layout(files: Sequence[tuple[str, int]]) -> tuple[str, list[tuple[str, int]], bool]:
     """Read the client's file list as a torrent holds it.
 
@@ -137,7 +176,7 @@ def _torrent_layout(files: Sequence[tuple[str, int]]) -> tuple[str, list[tuple[s
 
 
 class PublicationService:
-    """Publishes one origin on one tracker, settles what was left, and follows what waits."""
+    """Publishes or drafts one origin on one tracker, settles what was left, and follows what waits."""
 
     def __init__(
         self,
@@ -189,17 +228,26 @@ class PublicationService:
         self._wall_clock = wall_clock
 
     # ------------------------------------------------------------------
-    # The three passes
+    # The passes
     # ------------------------------------------------------------------
 
-    def publish(self, source_hash: str, tracker: str, sheet_digest: str, asked_by: str) -> PublicationResult:
-        """Publish an origin on a tracker, or go on with what an earlier pass left (§ 2.5).
+    def publish(
+        self,
+        source_hash: str,
+        tracker: str,
+        sheet_digest: str,
+        asked_by: str,
+        *,
+        act: CrossSeedPublicationAct = "publication",
+    ) -> PublicationResult:
+        """Publish or draft an origin on a tracker, or go on with what an earlier pass left (§ 2.5).
 
         Args:
             source_hash: The origin's info-hash.
             tracker: The tracker.
             sheet_digest: The digest of the sheet the person read.
             asked_by: The account that asked.
+            act: ``publication``, or ``draft`` to have the tracker keep it, public to no one.
 
         Returns:
             What it ended in.
@@ -216,7 +264,7 @@ class PublicationService:
                 answer = self._earlier(injection, self._publication(source, tracker))
                 if answer is not None:
                     return answer
-            return self._anew(injection, source, tracker, sheet_digest, asked_by)
+            return self._anew(injection, source, tracker, sheet_digest, asked_by, act)
 
     def settle_publications(self) -> None:
         """Finish or undo what every dead process left (§ 2.9). It never sends anything."""
@@ -238,7 +286,9 @@ class PublicationService:
                     )
 
     def follow(self, source_hash: str, tracker: str) -> None:
-        """Ask the tracker once whether it lists a publication that waits (§ 2.9, O-3).
+        """Ask the tracker once whether it lists a publication that waits (§ 2.9, O-3, § 2.13).
+
+        A draft that left its tracker's list waits here too: found, it was published, and is finished.
 
         One search of the title, one unit of the quota, and nothing is sent. Not found proves nothing: a
         waiting torrent is in no list. Nothing is asked with the engine off, nor after thirty days.
@@ -254,7 +304,9 @@ class PublicationService:
             if not injection.locks.take(_lock_name(source, tracker)):
                 return
             publication = publications.get(source, tracker)
-            if publication is None or publication.state not in ("sent", "unanswered") or publication.title is None:
+            if publication is None or publication.title is None:
+                return
+            if publication.state not in ("sent", "unanswered", "draft_missing"):
                 return
             if publication.sent_at is None or self._wall_clock() - publication.sent_at > _FOLLOW_S:
                 return
@@ -284,13 +336,129 @@ class PublicationService:
             )
             if matched is None:
                 return
-            if publication.state == "unanswered":
+            if publication.state in ("unanswered", "draft_missing"):
                 # Claimed first: a pass that dies from here is finished by the next one.
                 if not injection.excluded(source, tracker):
                     self._claim(injection, publication)
                 publications.answered_sent(source, tracker, self._wall_clock(), site_hash=matched)
                 self._complete(injection, self._publication(source, tracker))
             publications.listed(source, tracker)
+
+    # ------------------------------------------------------------------
+    # The drafts: what the person did on the site, and their gestures
+    # ------------------------------------------------------------------
+
+    def follow_drafts(self, tracker: str) -> None:
+        """Read a tracker's list once and say which drafts are still in it (§ 2.13).
+
+        No search, so no unit of the quota, and the engine's switch is not read. A draft that is not
+        there was published or deleted on the site, which the list cannot say: nothing is removed. An
+        unread list proves nothing.
+
+        Args:
+            tracker: The tracker.
+        """
+        keeper = self._publishers.get(tracker)
+        if not isinstance(keeper, DraftKeeper):
+            return
+        injection = self._cross_seed.injection()
+        with injection.locks:
+            # Locked before the list is read: a draft saved after it must not be looked for in it.
+            held = [
+                one.source_hash
+                for one in self._store.publications.open_drafts(tracker)
+                if injection.locks.take(_lock_name(one.source_hash, tracker))
+            ]
+            if not held:
+                return
+            drafts = self._drafts_of(keeper, tracker)
+            if drafts is None:
+                return
+            for source in held:
+                publication = self._publication(source, tracker)
+                if publication.state not in _DRAFT_STATES:
+                    continue
+                found = _listed(publication, drafts)
+                if found is None:
+                    self._missing(publication)
+                    continue
+                self._store.publications.draft_found(source, tracker, draft_id=found.id)
+                if publication.state == "draft_missing":
+                    self._draft_changed(publication, "draft")
+
+    def settle(self, source_hash: str, tracker: str, *, published: bool) -> PublicationResult:
+        """Take the person's word about a draft they dealt with on the site (§ 2.13).
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The tracker.
+            published: They published it; else they deleted it, which is taken only once the draft left the
+                tracker's list.
+
+        Returns:
+            ``published``, ``unfinished``, ``deleted``, or ``nothing`` when there is nothing to take that
+            answer.
+        """
+        source = source_hash.lower()
+        injection = self._cross_seed.injection()
+        with injection.locks:
+            if not injection.locks.take(_lock_name(source, tracker)):
+                return "nothing"
+            publication = self._store.publications.get(source, tracker)
+            if publication is None or publication.state not in _DRAFT_STATES:
+                return "nothing"
+            if published:
+                self._store.publications.answered_sent(source, tracker, self._wall_clock())
+                return self._complete(injection, self._publication(source, tracker))
+            if publication.state != "draft_missing":
+                return "nothing"
+            self._dropped(source, tracker)
+            return "deleted"
+
+    def discard(self, source_hash: str, tracker: str) -> DiscardResult:
+        """Delete a draft TorrentMate sent, on the person's gesture, and take its entry back (§ 2.13).
+
+        The client is asked first, then the list, then one deletion by the draft's id. It is allowed with
+        the engine or a switch off: it only undoes.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The tracker.
+
+        Returns:
+            What it ended in.
+        """
+        source = source_hash.lower()
+        injection = self._cross_seed.injection()
+        with injection.locks:
+            if not injection.locks.take(_lock_name(source, tracker)):
+                return "busy"
+            publication = self._store.publications.get(source, tracker)
+            if publication is None or publication.state not in _DRAFT_STATES:
+                return "no_draft"
+            try:
+                self._client.get_by_hashes({self._claimed(publication) or publication.info_hash or source})
+            except Exception as exc:  # noqa: BLE001 — a client that does not answer: nothing is done
+                log.warning("acquire.publication.client_unread", info_hash=source, error=type(exc).__name__)
+                return "client_unavailable"
+            keeper = self._publishers.get(tracker)
+            if not isinstance(keeper, DraftKeeper):
+                return "tracker_unavailable"
+            drafts = self._drafts_of(keeper, tracker)
+            if drafts is None:
+                return "tracker_unavailable"
+            found = _listed(publication, drafts)
+            if found is not None and found.id is not None:
+                try:
+                    deleted = keeper.delete_draft(found.id)
+                except Exception as exc:  # noqa: BLE001 — refused or silent: nothing is written
+                    log.warning("acquire.publication.discard_failed", info_hash=source, error=type(exc).__name__)
+                    return "tracker_unavailable"
+                if deleted:
+                    self._dropped(source, tracker)
+                    return "deleted"
+            self._missing(publication)
+            return "missing"
 
     # ------------------------------------------------------------------
     # Step 1: what an earlier publication of the pair leaves to do
@@ -306,7 +474,7 @@ class PublicationService:
         Returns:
             What the gesture ends in; ``None`` when a new publication may start.
         """
-        if earlier.state in ("sending", "unanswered"):
+        if earlier.state in ("sending", "unanswered", *_DRAFT_STATES):
             return "nothing"
         if earlier.state not in ("sent", "listed"):
             # An entry the client would not remove: its hash must not be forgotten.
@@ -334,9 +502,15 @@ class PublicationService:
     # ------------------------------------------------------------------
 
     def _anew(
-        self, injection: CrossSeedInjection, source: str, tracker: str, sheet_digest: str, asked_by: str
+        self,
+        injection: CrossSeedInjection,
+        source: str,
+        tracker: str,
+        sheet_digest: str,
+        asked_by: str,
+        act: CrossSeedPublicationAct,
     ) -> PublicationResult:
-        """Prepare, send and finish a publication.
+        """Prepare, send and finish a publication, or save it as a draft.
 
         Args:
             injection: The client side of the pass.
@@ -344,6 +518,7 @@ class PublicationService:
             tracker: The tracker.
             sheet_digest: The digest of the sheet the person read.
             asked_by: The account that asked.
+            act: What is asked.
 
         Returns:
             What it ended in.
@@ -356,22 +531,32 @@ class PublicationService:
             sheet_digest=sheet_digest,
             asked_by=asked_by,
             at=self._wall_clock(),
+            act=act,
         ):
             return "nothing"
         try:
-            item = self._gates(injection, source, tracker)
+            item = self._gates(injection, source, tracker, act)
             answer = self._search(item, tracker)
             if answer is not None:
                 publications.answered_refused(source, tracker, self._wall_clock())
                 return answer
             publisher = self._publishers[tracker]
+            # The gates hold that a draft is asked of a keeper only.
+            keeper = publisher if act == "draft" and isinstance(publisher, DraftKeeper) else None
             files = self._client.list_files(source)
-            sheet = self._sheet(item, files, publisher, sheet_digest)
+            sheet = self._sheet(item, files, publisher, sheet_digest, act)
+            content = sheet.publication
+            if keeper is not None:
+                content = as_draft(sheet)
+                self._room_for(keeper, tracker, content.title)
             torrent, info_hash = self._build(item, tracker, files, publisher)
             self._inject(injection, item, tracker, torrent, info_hash)
-            if publisher.rules.seeds_first:
+            # A draft is shared from the start: the person may submit it on the site at any minute.
+            if keeper is not None or publisher.rules.seeds_first:
                 self._seed_first(info_hash)
-            self._gates(injection, source, tracker, entry=info_hash)
+            self._gates(injection, source, tracker, act, entry=info_hash)
+            if keeper is not None:
+                self._room_for(keeper, tracker, content.title)
         except _Stop as stop:
             self._stop(source, tracker, stop)
             return "refused"
@@ -381,7 +566,10 @@ class PublicationService:
             return "refused"
         if not publications.claim_sending(source, tracker, self._wall_clock()):
             return "nothing"
-        return self._sending(injection, publisher, replace(sheet.publication, torrent=torrent), source, tracker)
+        content = replace(content, torrent=torrent)
+        if keeper is not None:
+            return self._saving(keeper, content, source, tracker)
+        return self._sending(injection, publisher, content, source, tracker)
 
     def _title_of(self, source: str) -> str | None:
         """Return the release name of an origin, ``None`` when the client cannot list it."""
@@ -392,7 +580,13 @@ class PublicationService:
             return None
 
     def _gates(
-        self, injection: CrossSeedInjection, source: str, tracker: str, *, entry: str | None = None
+        self,
+        injection: CrossSeedInjection,
+        source: str,
+        tracker: str,
+        act: CrossSeedPublicationAct,
+        *,
+        entry: str | None = None,
     ) -> TorrentItem:
         """Read everything that must hold for a publication to be sent (steps 2 and 8).
 
@@ -400,6 +594,7 @@ class PublicationService:
             injection: The client side of the pass.
             source: The origin's info-hash.
             tracker: The tracker.
+            act: What is asked: a draft needs a tracker that keeps them.
             entry: The entry injected for the publication, which must still be there.
 
         Returns:
@@ -408,7 +603,8 @@ class PublicationService:
         Raises:
             _Stop: A gate is closed.
         """
-        if tracker not in self._publishers:
+        publisher = self._publishers.get(tracker)
+        if publisher is None or (act == "draft" and not isinstance(publisher, DraftKeeper)):
             raise _Stop(issue="tracker_unsupported")
         closed = _Stop(issue="conditions_changed")
         config = self._read_config()
@@ -479,7 +675,12 @@ class PublicationService:
         return None
 
     def _sheet(
-        self, item: TorrentItem, files: Sequence[tuple[str, int]], publisher: TorrentPublisher, digest: str
+        self,
+        item: TorrentItem,
+        files: Sequence[tuple[str, int]],
+        publisher: TorrentPublisher,
+        digest: str,
+        act: CrossSeedPublicationAct,
     ) -> PublicationSheet:
         """Build the sheet again and refuse anything but the one the person read (step 4).
 
@@ -489,9 +690,24 @@ class PublicationService:
         sheet = build_sheet(item, self._medium, files, self._streams, publisher)
         if sheet.digest != digest:
             raise _Stop(issue="sheet_changed")
-        if sheet.issues:
-            raise _Stop(issue=sheet.issues[0])
+        issues = draft_issues(sheet.issues) if act == "draft" else sheet.issues
+        if issues:
+            raise _Stop(issue=issues[0])
         return sheet
+
+    def _room_for(self, keeper: DraftKeeper, tracker: str, title: str) -> None:
+        """Read the tracker's list and refuse a draft it has no room for, or already has (step 4, step 10).
+
+        Raises:
+            _Stop: A draft of that title is there, the account has its maximum, or the list is unread.
+        """
+        drafts = self._drafts_of(keeper, tracker)
+        if drafts is None:
+            raise _Stop("fetch_failed")
+        if any(one.title == title for one in drafts):
+            raise _Stop(issue="draft_there")
+        if len(drafts) >= keeper.max_drafts:
+            raise _Stop(issue="drafts_full")
 
     def _build(
         self, item: TorrentItem, tracker: str, files: Sequence[tuple[str, int]], publisher: TorrentPublisher
@@ -664,6 +880,136 @@ class PublicationService:
                 injection.resume_and_tag(entry.hash, entry.save_path)
         self._fail(publication, "publish_failed")
         self._rejected(publication, "publish_failed")
+
+    # ------------------------------------------------------------------
+    # Steps 10 and 11 of a draft: the saving and its answer
+    # ------------------------------------------------------------------
+
+    def _saving(self, keeper: DraftKeeper, publication: Publication, source: str, tracker: str) -> PublicationResult:
+        """Save the draft, once, and write what came back (§ 2.13).
+
+        No answer is not a question for the person: the list is read at once, and step 4 held that no other
+        draft of this title was there.
+
+        Args:
+            keeper: The tracker's drafts.
+            publication: Everything kept, the torrent included.
+            source: The origin's info-hash.
+            tracker: The tracker.
+
+        Returns:
+            What it ended in.
+        """
+        try:
+            draft = keeper.save_draft(publication)
+        except Refused as exc:
+            return self._not_online(source, tracker, words=exc.words or None)
+        except RulesUnread:  # before ``NotSent``, which it is
+            return self._not_online(source, tracker, issue="rules_unread")
+        except NotSent:
+            return self._not_online(source, tracker)
+        except Exception as exc:  # noqa: BLE001 — ``Unanswered``, or anything unforeseen: it may be kept
+            log.warning("acquire.publication.draft_unanswered", info_hash=source, error=type(exc).__name__)
+            drafts = self._drafts_of(keeper, tracker)
+            if drafts is None:
+                return self._kept(source, tracker, draft_id=None, seen=False)
+            found = next((one for one in drafts if one.title == publication.title), None)
+            if found is None:
+                return self._not_online(source, tracker)
+            return self._kept(source, tracker, draft_id=found.id, seen=True)
+        draft_id = draft.id
+        if draft_id is None:
+            drafts = self._drafts_of(keeper, tracker) or ()
+            draft_id = next((one.id for one in drafts if one.title == publication.title), None)
+        return self._kept(source, tracker, draft_id=draft_id, seen=True)
+
+    def _kept(self, source: str, tracker: str, *, draft_id: str | None, seen: bool) -> PublicationResult:
+        """Write a sending that left a draft, or may have: the pair has no match and keeps its claim.
+
+        Args:
+            source: The origin's info-hash.
+            tracker: The tracker.
+            draft_id: The tracker's identifier, when something gave it.
+            seen: The tracker took it or lists it; else it is ``draft_missing``.
+
+        Returns:
+            ``drafted`` or ``draft_missing``.
+        """
+        publications = self._store.publications
+        publication = self._publication(source, tracker)
+        with self._store.transaction():
+            if seen:
+                publications.drafted(source, tracker, draft_id=draft_id)
+            else:
+                publications.draft_missing(source, tracker, self._wall_clock())
+            self._no_match(publication, shared=True)
+        self._draft_changed(publication, "draft" if seen else "draft_missing")
+        return "drafted" if seen else "draft_missing"
+
+    def _left_saving(self, injection: CrossSeedInjection, publication: CrossSeedPublication) -> None:
+        """Settle a saving a dead process left: listed it is a draft, else it is missing, never refused.
+
+        The person may have published it meanwhile, so the entry keeps sharing.
+        """
+        source, tracker = publication.source_hash, publication.tracker
+        claimed = self._claimed(publication)
+        if claimed is not None:
+            for entry in self._client.get_by_hashes({claimed}):
+                injection.resume_and_tag(entry.hash, entry.save_path)
+        keeper = self._publishers.get(tracker)
+        drafts = self._drafts_of(keeper, tracker) if isinstance(keeper, DraftKeeper) else None
+        found = _listed(publication, drafts or ())
+        self._kept(source, tracker, draft_id=None if found is None else found.id, seen=found is not None)
+
+    def _missing(self, publication: CrossSeedPublication) -> None:
+        """Write that a draft is not in its tracker's list; one already missing keeps its date."""
+        if self._store.publications.draft_missing(publication.source_hash, publication.tracker, self._wall_clock()):
+            self._draft_changed(publication, "draft_missing")
+
+    def _dropped(self, source: str, tracker: str) -> None:
+        """Write a draft that is gone and take its entry back: both acts are possible again.
+
+        A removal the client refuses keeps the claim, and the next pass does it.
+        """
+        self._store.publications.answered_refused(source, tracker, self._wall_clock())
+        publication = self._publication(source, tracker)
+        claimed = self._claimed(publication)
+        if claimed is None or self._remove(claimed):
+            self._no_match(publication, shared=False)
+        self._draft_changed(publication, "deleted")
+
+    def _no_match(self, publication: CrossSeedPublication, *, shared: bool) -> None:
+        """Write a draft's pair, or a deleted draft's: no match and no failure.
+
+        A running pair, or another's attempt, is left as it is.
+
+        Args:
+            publication: The draft.
+            shared: The draft's entry stays claimed.
+        """
+        pairs = self._store.cross_seed_pairs
+        source, tracker = publication.source_hash, publication.tracker
+        claimed = self._claimed(publication)
+        with self._store.transaction():
+            pairs.write_outcome(source, tracker, state="noMatch", at=self._wall_clock(), keep_claim=claimed is None)
+            if shared and claimed is not None:
+                pairs.begin_attempt(source, tracker, claimed, self._wall_clock())
+
+    def _draft_changed(
+        self, publication: CrossSeedPublication, status: Literal["draft", "draft_missing", "deleted"]
+    ) -> None:
+        """Say what a draft became, so that an open page reads it."""
+        self._event_bus.emit(
+            CrossSeedDraftChanged(info_hash=publication.source_hash, tracker=publication.tracker, status=status)
+        )
+
+    def _drafts_of(self, keeper: DraftKeeper, tracker: str) -> tuple[Draft, ...] | None:
+        """Return the tracker's list, ``None`` when it is unread: it then proves nothing."""
+        try:
+            return keeper.drafts()
+        except Exception as exc:  # noqa: BLE001 — whatever went wrong, the list is not read
+            log.warning("acquire.publication.drafts_unread", tracker=tracker, error=type(exc).__name__)
+            return None
 
     # ------------------------------------------------------------------
     # Steps 12 and 13: the tracker has it
@@ -902,8 +1248,14 @@ class PublicationService:
             self._stop(source, tracker, _Stop(issue="interrupted"))
             return
         if publication.state == "sending":
+            if publication.act == "draft":
+                self._left_saving(injection, publication)
+                return
             self._store.publications.unanswered(source, tracker)
             self._unanswered(injection, self._publication(source, tracker))
+            return
+        # A draft's claim is its living entry: only the list and the person's gestures move it.
+        if publication.state in _DRAFT_STATES:
             return
         claimed = self._claimed(publication)
         if claimed is None:
@@ -913,8 +1265,11 @@ class PublicationService:
         elif publication.state != "refused":
             self._complete(injection, publication)
         elif self._remove(claimed):
-            # ``sent_at`` says whether the tracker refused it or nothing was ever sent.
-            if publication.sent_at is None:
+            # ``draft_at`` says a draft that is gone, which is no failure; ``sent_at`` says whether the
+            # tracker refused it or nothing was ever sent.
+            if publication.draft_at is not None:
+                self._no_match(publication, shared=False)
+            elif publication.sent_at is None:
                 self._fail(publication, "creation_failed", issue="interrupted")
                 self._rejected(publication, "creation_failed")
             else:

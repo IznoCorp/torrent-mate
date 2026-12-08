@@ -41,6 +41,7 @@ from personalscraper.acquire.domain import (
     CrossSeedOutcome,
     CrossSeedPair,
     CrossSeedPublication,
+    CrossSeedPublicationAct,
     CrossSeedReason,
     CrossSeedStopCause,
     CrossSeedUploadIssue,
@@ -669,7 +670,7 @@ class CrossSeedPairSubStore(Protocol):
 
 @runtime_checkable
 class PublicationSubStore(Protocol):
-    """Writer + reader for the ``cross_seed_publication`` table (migration 033)."""
+    """Writer + reader for the ``cross_seed_publication`` table (migrations 033 and 035)."""
 
     def get(self, source_hash: str, tracker: str) -> CrossSeedPublication | None:
         """Return the publication of one pair, ``None`` when it was never asked."""
@@ -687,12 +688,16 @@ class PublicationSubStore(Protocol):
         """Return those ended whose pair still claims their hash."""
         ...
 
+    def open_drafts(self, tracker: str | None = None) -> list[CrossSeedPublication]:
+        """Return those ``draft`` or ``draft_missing``, of one tracker or of all."""
+        ...
+
     def keeps_files(self, info_hash: str) -> bool:
         """Say whether the torrent is the origin or the entry of a publication that is out, or may be."""
         ...
 
     def waiting(self, followed_before: float) -> list[CrossSeedPublication]:
-        """Return those ``sent`` or ``unanswered`` not asked about since *followed_before*."""
+        """Return those ``sent``, ``unanswered`` or ``draft_missing`` not asked about since *followed_before*."""
         ...
 
     def prepare(
@@ -704,8 +709,9 @@ class PublicationSubStore(Protocol):
         sheet_digest: str,
         asked_by: str,
         at: float,
+        act: CrossSeedPublicationAct = "publication",
     ) -> bool:
-        """Open a publication; ``False`` when the earlier one may be online."""
+        """Open a publication; ``False`` when the earlier one may be online or kept as a draft."""
         ...
 
     def built(self, source_hash: str, tracker: str, info_hash: str) -> bool:
@@ -738,6 +744,18 @@ class PublicationSubStore(Protocol):
 
     def unanswered(self, source_hash: str, tracker: str) -> bool:
         """Record that the sending got no answer; ``True`` when this call did."""
+        ...
+
+    def drafted(self, source_hash: str, tracker: str, *, draft_id: str | None) -> bool:
+        """Record that the tracker keeps the draft; ``True`` when this call did."""
+        ...
+
+    def draft_missing(self, source_hash: str, tracker: str, at: float) -> bool:
+        """Record that the draft was not found; ``True`` when this call did."""
+        ...
+
+    def draft_found(self, source_hash: str, tracker: str, *, draft_id: str | None) -> bool:
+        """Record that the draft is in the list; ``True`` when it was a draft."""
         ...
 
     def listed(self, source_hash: str, tracker: str) -> bool:

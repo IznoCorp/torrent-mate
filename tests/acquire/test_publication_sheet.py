@@ -21,7 +21,9 @@ from personalscraper.acquire.publication_sheet import (
     UPLOAD_ISSUES,
     PublicationSheet,
     SheetMedium,
+    as_draft,
     build_sheet,
+    draft_issues,
 )
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.api.tracker._publish import Publication, PublicationRules, Published
@@ -833,3 +835,27 @@ def test_a_blocked_sheet_asks_c411_nothing(
 
     assert sheet.issues == issues
     assert asked == (["GET"] if issues == ("rules_unread",) else [])
+
+
+def test_what_stops_a_draft_is_every_issue_but_the_three_filled_in_on_the_site() -> None:
+    """O-4: the category, the language and the quality are left to him."""
+    assert draft_issues(UPLOAD_ISSUES) == tuple(
+        issue for issue in UPLOAD_ISSUES if issue not in ("category_unknown", "language_unknown", "quality_unknown")
+    )
+    assert draft_issues(("category_unknown", "language_unknown", "quality_unknown")) == ()
+    assert draft_issues(("archive_files", "language_unknown")) == ("archive_files",)
+
+
+def test_a_draft_leaves_out_the_fields_in_doubt(tmp_path: Path) -> None:
+    """Never defaulted: absent from what is kept."""
+    sheet = _sheet(tmp_path, streams=FakeStreams((_VIDEO, _ENGLISH)))
+    assert sheet.issues == ("language_unknown",)
+
+    kept = as_draft(sheet)
+
+    assert kept.language == ""
+    assert (kept.category, kept.source, kept.resolution) == (
+        sheet.publication.category,
+        sheet.publication.source,
+        sheet.publication.resolution,
+    )

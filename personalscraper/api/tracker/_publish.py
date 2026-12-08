@@ -10,6 +10,10 @@ retried. What it answers is read as:
 * :class:`NotSent` — nothing left, :class:`RulesUnread` when the tracker's rules could not be read;
 * :class:`Unanswered` — it may be online.
 
+A tracker that keeps drafts also offers :class:`DraftKeeper`, apart: one that has none has no such
+methods, and nothing asks them. Its two writes go through
+:meth:`~personalscraper.api.transport._http.HttpTransport.json_once`.
+
 C411's is :mod:`~personalscraper.api.tracker.c411_publish`; nothing builds it yet.
 """
 
@@ -168,6 +172,61 @@ class TorrentPublisher(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class Draft:
+    """A draft a tracker keeps.
+
+    Attributes:
+        id: The tracker's identifier of it; ``None`` only when the answer to a saving gave none.
+        title: Its title as the tracker holds it.
+    """
+
+    id: str | None
+    title: str
+
+
+@runtime_checkable
+class DraftKeeper(Protocol):
+    """Capability — keep a publication on a tracker as a draft, in the account's name, public to no one."""
+
+    @property
+    def max_drafts(self) -> int:
+        """Return how many drafts the account may have there."""
+        ...
+
+    def drafts(self) -> tuple[Draft, ...]:
+        """Return the account's drafts.
+
+        Raises:
+            Exception: The list could not be read or understood: it then proves nothing.
+        """
+        ...
+
+    def save_draft(self, publication: Publication) -> Draft:
+        """Save the publication as a draft, once. An empty field, or no resolution, is left out.
+
+        Raises:
+            Refused: The tracker did not take it.
+            NotSent: Nothing left.
+            Unanswered: No usable answer came back.
+        """
+        ...
+
+    def delete_draft(self, draft_id: str) -> bool:
+        """Delete one draft; ``False`` when there is no such draft.
+
+        Raises:
+            Refused: The tracker would not.
+            NotSent: Nothing left.
+            Unanswered: No usable answer came back.
+        """
+        ...
+
+    def draft_url(self, draft_id: str | None) -> str:
+        """Return the draft's page on the site, or the page of the drafts."""
+        ...
+
+
 def _printable(text: str) -> str:
     """Turn line breaks and tabs into spaces and drop every other control or invisible character."""
     spaced = re.sub(r"\s", " ", text)
@@ -198,6 +257,8 @@ def clean_words(text: str, secrets: Iterable[str]) -> str:
 
 
 __all__ = [
+    "Draft",
+    "DraftKeeper",
     "NotSent",
     "Publication",
     "PublicationRules",

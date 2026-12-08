@@ -16,7 +16,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import resources
 from pathlib import Path, PurePosixPath
 from string import Template
@@ -43,18 +43,25 @@ __all__ = [
     "SheetMedium",
     "SheetMediumReader",
     "StreamTrack",
+    "as_draft",
     "build_sheet",
+    "draft_issues",
     "release_layout",
 ]
 
 log = get_logger("acquire.publication_sheet")
 
-#: Every issue code, in the order a sheet lists them: why TorrentMate sends nothing. The last four are
+#: Every issue code, in the order a sheet lists them: why TorrentMate sends nothing. ``sheet_changed``,
+#: ``already_there``, ``conditions_changed``, ``interrupted``, ``drafts_full`` and ``draft_there`` are
 #: said by the publication, not by the sheet.
 UPLOAD_ISSUES: Final[tuple[CrossSeedUploadIssue, ...]] = get_args(CrossSeedUploadIssue)
 
 _VIDEO_EXTENSIONS: Final = frozenset(
     {".mkv", ".mp4", ".m4v", ".avi", ".ts", ".m2ts", ".iso", ".vob", ".mov", ".wmv", ".mpg", ".mpeg"}
+)
+#: What a draft may lack: it is what one fills in on the site (O-4).
+_FILLED_ON_THE_SITE: Final[frozenset[CrossSeedUploadIssue]] = frozenset(
+    {"category_unknown", "language_unknown", "quality_unknown"}
 )
 _SUBTITLE_EXTENSIONS: Final = frozenset({".srt", ".ass", ".ssa", ".sub", ".vtt"})
 _ARCHIVE: Final = re.compile(r"\.(?:rar|r\d{2,3}|zip|z\d{2}|7z|tar|tgz|gz|bz2|xz)$|\.(?:7z|zip)\.\d{3}$", re.IGNORECASE)
@@ -687,3 +694,35 @@ def build_sheet(
         media_ref=found.media_ref if found is not None else None,
         issues=tuple(sorted(issues, key=UPLOAD_ISSUES.index)),
     )
+
+
+def draft_issues(issues: Sequence[CrossSeedUploadIssue]) -> tuple[CrossSeedUploadIssue, ...]:
+    """Return what stops a draft, among what stops a publication.
+
+    Args:
+        issues: The sheet's issues.
+
+    Returns:
+        Those no one can fill in on the site, in the same order.
+    """
+    return tuple(issue for issue in issues if issue not in _FILLED_ON_THE_SITE)
+
+
+def as_draft(sheet: PublicationSheet) -> Publication:
+    """Return what a draft of *sheet* keeps: a field in doubt is left out, never defaulted (T-11).
+
+    Args:
+        sheet: A sheet nothing of :func:`draft_issues` stops.
+
+    Returns:
+        The publication, with an empty category, language or source, and no resolution, where the
+        sheet could not say it.
+    """
+    publication = sheet.publication
+    if "category_unknown" in sheet.issues:
+        publication = replace(publication, category="")
+    if "language_unknown" in sheet.issues:
+        publication = replace(publication, language="")
+    if "quality_unknown" in sheet.issues:
+        publication = replace(publication, source="", resolution=None)
+    return publication
