@@ -51,7 +51,7 @@ HOST = "https://tm-design.iznogoudatall.xyz"
 # The icons the shipped application serves. What this host hands out is
 # compared against them: an icon identical to the app's tells a home screen
 # nothing, whatever the label under it says.
-APPLICATION = pathlib.Path(__file__).resolve().parents[2] / "frontend" / "public"
+APPLICATION = pathlib.Path(__file__).resolve().parents[1] / "design" / "assets"
 
 # Chrome's install criteria, as facts about the manifest.
 REQUIRED_SIZES = {"192x192", "512x512"}

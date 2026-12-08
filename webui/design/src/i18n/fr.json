@@ -25,6 +25,11 @@
       "heading": "Hors ligne",
       "body": "La maquette est servie par le serveur de design. Elle n'est pas mise en cache, pour que ce que vous jugez soit toujours la version du jour."
     },
+    "appOffline": {
+      "title": "TorrentMate — hors ligne",
+      "heading": "Hors ligne",
+      "body": "Le serveur de TorrentMate est injoignable. Vérifiez la connexion, puis rouvrez l'application."
+    },
     "buildFailure": {
       "title": "Build en échec",
       "heading": "Le build de la maquette a échoué",
@@ -36,7 +41,9 @@
       "body": "La connexion passe par le serveur de TorrentMate, qui n'a pas répondu. Réessayez dans un instant."
     },
     "manifest": {
-      "description": "Prototype de référence de l'interface TorrentMate."
+      "description": "Prototype de référence de l'interface TorrentMate.",
+      "appDescription": "Interface de supervision du pipeline média self-hosted TorrentMate.",
+      "preprodDescription": "Interface de supervision TorrentMate — build de staging (liseré cyan)."
     }
   },
   "common": {
