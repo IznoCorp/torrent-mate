@@ -20,11 +20,14 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from personalscraper.conf.environment import Environment, current_environment, is_sandboxed
-from personalscraper.conf.models.config import Config
 from personalscraper.core.sqlite._fs_probe import is_mounted
+
+if TYPE_CHECKING:
+    # The isolation guard imports this module while ``Config`` is being defined.
+    from personalscraper.conf.models.config import Config
 
 ROOT_MARKERS: Final[Mapping[Environment, str]] = MappingProxyType(
     {Environment.STAGING: ".tm-preprod-root", Environment.DEV: ".tm-dev-root"}
@@ -88,6 +91,25 @@ def assert_sandbox_root(root: Path, env: Environment | None = None) -> None:
     marker = root / marker_name
     if marker.is_symlink() or not marker.is_file():
         raise SandboxGuardError(f"sandbox root {root} has no {marker_name} marker")
+
+
+def assert_mounted_root_is_own(root: Path, env: Environment) -> None:
+    """Raise when *root* is a folder on a mounted volume that *env* has not marked as its own.
+
+    A root that is not mounted, or does not exist yet, passes: a disk that dropped off the
+    bus must not stop the sandbox, and a write there still meets :func:`assert_within_sandbox`.
+
+    Args:
+        root: A configured disk or staging directory.
+        env: A sandboxed environment.
+
+    Raises:
+        SandboxGuardError: The real path of *root* is mounted and has no marker file of
+            *env*'s own, or *env* is prod.
+    """
+    real = Path(os.path.realpath(root))
+    if is_mounted(real):
+        assert_sandbox_root(real, env)
 
 
 def assert_within_sandbox(config: Config, path: Path, env: Environment | None = None) -> None:

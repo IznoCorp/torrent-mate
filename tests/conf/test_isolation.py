@@ -15,6 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 from personalscraper.conf import ids as CID
+from personalscraper.conf import sandbox_guard
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.isolation import (
     ENVIRONMENT_MARKER,
@@ -332,6 +333,26 @@ def test_dev_refuses_each_store_outside_its_data_dir(
     )
     with pytest.raises(ValidationError, match="elsewhere"):
         _config(data_dir, tmp_path, **extra)
+
+
+@pytest.mark.parametrize("unmarked", ["disk_a", "staging"])
+def test_a_sandbox_refuses_a_mounted_root_it_has_not_marked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unmarked: str
+) -> None:
+    """A disk or ``paths.staging_dir`` naming a folder with no marker of the sandbox's own (prod's) is refused."""
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+    # tmp_path is never a mount point, so the probe is patched and only the markers decide.
+    monkeypatch.setattr(sandbox_guard, "is_mounted", lambda _path: True)
+    data_dir = _data_dir(tmp_path, "staging")
+    for name in ("disk_a", "staging"):
+        (tmp_path / name).mkdir()
+        if name != unmarked:
+            (tmp_path / name / sandbox_guard.root_marker(Environment.STAGING)).touch()
+    with pytest.raises(ValidationError) as excinfo:
+        _config(data_dir, tmp_path, web=WebConfig(stream_key=_STAGING_KEY))
+    cause = excinfo.value.errors()[0]["ctx"]["error"]
+    assert isinstance(cause, EnvironmentIsolationError)
+    assert str(tmp_path / unmarked) in str(cause)
 
 
 def test_prod_loads_with_a_store_outside_its_data_dir(tmp_path: Path) -> None:
