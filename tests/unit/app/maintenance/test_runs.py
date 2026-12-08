@@ -12,6 +12,7 @@ import os
 import shutil
 import sqlite3
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -27,6 +28,7 @@ from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.errors import AppRefusal, RefusalCode
 from personalscraper.app.maintenance import execution
+from personalscraper.app.maintenance import runs as maintenance_runs
 from personalscraper.app.maintenance.actions import CATALOGUE, DRY_RUN_VALID_S
 from personalscraper.app.maintenance.runs import MaintenanceRuns
 from personalscraper.app.store.store import AppStore
@@ -223,7 +225,6 @@ def maintenance(test_config: Config, store: AppStore) -> _Maintenance:
         runs=RunService(store=store, data_dir=test_config.paths.data_dir, clock=clock),
         store=store,
         db_path=Path(test_config.indexer.db_path),
-        clock=clock,
     )
     return _Maintenance(test_config, store, clock, runs)
 
@@ -298,16 +299,76 @@ class TestDuplicate:
     """The same action in the same mode, waiting or running, is refused."""
 
     @pytest.mark.parametrize("running", [False, True])
-    def test_an_identical_one_is_refused(self, maintenance: _Maintenance, running: bool) -> None:
-        """Queued or running."""
-        first = maintenance.runs.run(_PILOT, "library-gc", dry_run=False)
+    @pytest.mark.parametrize(
+        ("action", "dry_run"),
+        [
+            ("library-gc", False),  # a live write, in the pipeline lane
+            ("library-gc", True),  # its dry run, in the jobs lane
+            ("library-status", False),  # a read-only action, in the jobs lane
+        ],
+    )
+    def test_an_identical_one_is_refused(
+        self, maintenance: _Maintenance, action: str, dry_run: bool, running: bool
+    ) -> None:
+        """Queued or running, in either lane."""
+        first = maintenance.runs.run(_PILOT, action, dry_run=dry_run)
         if running:
             request = maintenance.store.runs.get(first.uid)
             assert request is not None
             request.admit(os.getpid(), maintenance.clock.now)
             maintenance.store.runs.save(request)
 
-        assert maintenance.refusal(_PILOT, "library-gc", dry_run=False) is RefusalCode.MAINTENANCE_DUPLICATE
+        assert maintenance.refusal(_PILOT, action, dry_run=dry_run) is RefusalCode.MAINTENANCE_DUPLICATE
+
+    def test_of_two_asks_at_once_one_is_queued_and_the_other_refused(
+        self, maintenance: _Maintenance, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The duplicate and the guard are read in the transaction that queues: the second ask waits for it."""
+        maintenance.dry_run_ended("library-clean", ago=60)
+        # Migrated before the two askers open it, each on a connection of its own.
+        assert maintenance.store.runs.queued() == ()
+        assert maintenance.config.indexer.db_path is not None
+        db_path = Path(maintenance.config.indexer.db_path)
+        first_inside, second_inside = threading.Event(), threading.Event()
+        entered_beside_the_first: list[bool] = []
+        read = maintenance_runs.dry_run_succeeded
+
+        def held(path: Path, action_id: str, *, asked_at: float) -> bool:
+            if first_inside.is_set():
+                second_inside.set()
+            else:
+                first_inside.set()
+                # The second asker has this long to get into the guard while the first is in it.
+                entered_beside_the_first.append(second_inside.wait(timeout=1.0))
+            return read(path, action_id, asked_at=asked_at)
+
+        monkeypatch.setattr(maintenance_runs, "dry_run_succeeded", held)
+        outcomes: list[str | RefusalCode | None] = []
+
+        def ask() -> None:
+            store = AppStore(tmp_path / "app.db")
+            try:
+                service = MaintenanceRuns(
+                    runs=RunService(store=store, data_dir=maintenance.config.paths.data_dir, clock=maintenance.clock),
+                    store=store,
+                    db_path=db_path,
+                )
+                outcomes.append(service.run(_PILOT, "library-clean", dry_run=False).state)
+            except AppRefusal as exc:
+                outcomes.append(exc.code)
+            finally:
+                store.close()
+
+        first, second = threading.Thread(target=ask), threading.Thread(target=ask)
+        first.start()
+        assert first_inside.wait(timeout=10)
+        second.start()
+        first.join(timeout=30)
+        second.join(timeout=30)
+
+        assert entered_beside_the_first == [False]
+        assert sorted(map(str, outcomes)) == sorted(["queued", str(RefusalCode.MAINTENANCE_DUPLICATE)])
+        assert len(maintenance.store.runs.queued()) == 1
 
     def test_the_other_mode_is_another_run(self, maintenance: _Maintenance) -> None:
         """A preview beside a real run is not a duplicate."""

@@ -10,8 +10,6 @@ engine's own root guard still holds the command, and the worker reads the dry ru
 
 from __future__ import annotations
 
-import time
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -88,7 +86,6 @@ class MaintenanceRuns:
         runs: RunService,
         store: AppStore,
         db_path: Path,
-        clock: Callable[[], float] = time.time,
     ) -> None:
         """Build the service; nothing is opened until the first call.
 
@@ -96,12 +93,10 @@ class MaintenanceRuns:
             runs: The queue's one enqueue.
             store: The environment's ``app.db``, the queue's.
             db_path: ``library.db``: the runs' history and the deletion journal.
-            clock: The epoch clock.
         """
         self._runs = runs
         self._store = store
         self._db_path = db_path
-        self._clock = clock
 
     @requires("readMaintenanceActions")
     def list(self, actor: Actor) -> tuple[ListedAction, ...]:
