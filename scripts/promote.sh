@@ -33,8 +33,9 @@
 #      refuses a promotion while a hotfix is not yet merged back);
 #   3. main only: every first-parent commit it brings is the merge of a PR into
 #      `develop` whose required checks (read from develop's branch rules)
-#      passed at its head — the latest run of each name, as GitHub counts it,
-#      concluded `success`, `skipped` or `neutral`; a commit with no PR is named.
+#      passed at its head — the latest run of each name, a cancelled
+#      suite where nothing failed left out (a `success` of a suite that did its
+#      work is then needed), concluded `success`, `skipped` or `neutral`; a commit with no PR is named.
 #      Exemption: a PR listed in scripts/promote-exemptions.txt (`<number> | <reason>`,
 #      added by a PR) skips the required-checks test; each one used is printed as
 #      `promote: #<n> exempt — <reason>`, and an entry with no reason stops the script;
@@ -172,20 +173,42 @@ for pull in json.load(sys.stdin):
       continue
     fi
     head="${pr#* }"
-    missing="$("$GH" api "repos/{owner}/{repo}/commits/$head/check-runs?per_page=100" | python3 -c '
+    missing="$("$GH" api "repos/{owner}/{repo}/commits/$head/check-runs?per_page=100&filter=all" --paginate --slurp | python3 -c '
 import json, sys
 required = sys.argv[1].split()
-# GitHub counts only the latest run of a name (a run cancelled by a newer event,
-# or a failure re-run green, precedes it at the same head): the most recent
-# completion wins, a tie broken by the run id; a run not completed yet is the
-# newest of all, and not passed. What GitHub counts as passed:
+runs = [run for page in json.load(sys.stdin) for run in page.get("check_runs", [])]
+# GitHub counts only the latest run of a name (a failure re-run green precedes
+# it at the same head). The label written at a merge also starts suites that end
+# cancelled after the green ones: a cancelled suite in which nothing failed is no
+# verdict and is left out whole. A name it held last then needs a success from a
+# suite that did its work, its `changes` job passed: a draft run skips that job, and
+# `harness-full` reports success there with nothing run.
+# filter=all: a failure re-run then cancelled is still listed. A suite cancelled
+# then re-run to its end is not cancelled.
 passing = {"success", "skipped", "neutral"}
-latest = {}
-for run in json.load(sys.stdin).get("check_runs", []):
+suite = lambda run: (run.get("check_suite") or {}).get("id")
+failed = {suite(run) for run in runs if run.get("conclusion") not in passing | {"cancelled"}}
+ends = {}
+for run in sorted(runs, key=lambda run: (run.get("completed_at") or "9999", run.get("id") or 0)):
+    ends[suite(run), run["name"]] = run.get("conclusion")
+cut = {of for (of, _), conclusion in ends.items() if conclusion == "cancelled"} - failed
+worked = {suite(run) for run in runs if run["name"] == "changes" and run.get("conclusion") == "success"}
+# The most recent completion wins, a tie broken by the run id; a run not
+# completed yet is the newest of all, and not passed.
+latest, left_out = {}, {}
+for run in runs:
+    of = left_out if suite(run) in cut else latest
     key = (run.get("completed_at") or "9999", run.get("id") or 0)
-    if run["name"] not in latest or key > latest[run["name"]][0]:
-        latest[run["name"]] = (key, run.get("conclusion"))
-print(" ".join(n for n in required if n not in latest or latest[n][1] not in passing))
+    if run["name"] not in of or key > of[run["name"]][0]:
+        of[run["name"]] = (key, run.get("conclusion"), suite(run))
+def passed(name):
+    if name not in latest:
+        return False
+    key, conclusion, of = latest[name]
+    if name in left_out and left_out[name][0] > key:
+        return conclusion == "success" and of in worked
+    return conclusion in passing
+print(" ".join(n for n in required if not passed(n)))
 ' "$required")" || refuse "cannot read the checks of PR #${pr%% *} through $GH"
     [ -z "$missing" ] || refuse "PR #${pr%% *} ($(short "$commit")): required checks not green at its head: $missing"
     numbers="$numbers #${pr%% *}"
