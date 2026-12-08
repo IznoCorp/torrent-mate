@@ -22,7 +22,7 @@ from personalscraper.acquire._cross_seed_injection import AttemptLocks
 from personalscraper.acquire._title_keys import title_keys
 from personalscraper.acquire.cross_seed import CrossSeedService
 from personalscraper.acquire.domain import SeedObligation
-from personalscraper.acquire.events import CrossSeedInjected, CrossSeedRejected
+from personalscraper.acquire.events import CrossSeedInjected, CrossSeedRejected, CrossSeedSearched
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -280,6 +280,8 @@ class TestAKilledProcess:
         assert pair is not None and (pair.state, pair.reason, pair.attempt_hash) == ("error", "verify_timeout", None)
         assert scene.obligations() == []
         assert scene.searched() == [(_TARGET, "error")]
+        said = [e for e in scene.events if isinstance(e, CrossSeedSearched)]
+        assert [(e.entered_failure, e.origin_tracker) for e in said] == [("verify_timeout", "c411")]
 
     def test_the_absent_entry_is_cleared(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
         """The client never got it: the claim goes and nothing is touched."""
