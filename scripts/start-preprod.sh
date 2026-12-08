@@ -3,9 +3,10 @@
 # start-preprod.sh — the PM2 step of a staging deploy (scripts/deploy-staging.sh).
 #
 # Starts or restarts the preprod's apps of ecosystem.config.js, never one of prod's:
-#   - its web always (the staging UI must come back after a deploy);
-#   - the supervisor is restarted between two works, and the step fails unless the new one holds its
-#     lease (scripts/supervisor_watch.py);
+#   - its web always, and at once (the staging UI must come back after a deploy, and it reads the
+#     published files at every request);
+#   - then the supervisor, between two works, and the step fails unless the new one holds its lease
+#     (scripts/supervisor_watch.py);
 #   - its watcher daemon (the supervisor, which fires its scheduled jobs) only when the preprod is set
 #     up — they act on the torrent client prod shares and write into the preprod's roots. The preconditions are
 #     judged by scripts/preprod_preconditions.py with the staging venv's python (the
@@ -61,34 +62,34 @@ if [ "$stored_role" = "yes" ]; then
 fi
 
 # ── The preconditions of the scheduled jobs ────────────────────────────────────
-apps="$PREPROD_WEB,$PREPROD_JOBS"
+jobs=true
 if ! missing="$("$PYTHON" scripts/preprod_preconditions.py "$PREPROD_CONFIG" "$PREPROD_ENV_FILE" 2>&1)"; then
   printf '\n⚠ PREPROD JOBS NOT STARTED — a precondition does not hold:\n%s\n   Only %s is (re)started.\n\n' \
     "$(printf '%s\n' "$missing" | sed 's/^/   - /')" "$PREPROD_WEB" >&2
-  apps="$PREPROD_WEB"
+  jobs=false
 fi
 
-# ── The supervisor is restarted between two works ──────────────────────────────
-supervisor() {
-  PERSONALSCRAPER_ENV=staging PERSONALSCRAPER_CONFIG="$PREPROD_CONFIG" "$PYTHON" scripts/supervisor_watch.py "$@"
-}
-old_pid=""
-if [ "$apps" != "$PREPROD_WEB" ]; then
-  supervisor idle --timeout "${TM_SUPERVISOR_IDLE_WAIT:-1800}" \
-    || printf '⚠ a work is still running — restarting anyway: it goes on, and the new supervisor adopts it.\n' >&2
-  old_pid="$(supervisor pid "$PREPROD_JOBS" || true)"
-fi
-
-# ── Start-or-restart ───────────────────────────────────────────────────────────
+# ── The web, at once ───────────────────────────────────────────────────────────
 # startOrRestart (not restart): the first staging deploy must START the apps if they
 # were never launched; --update-env picks up their env from this clone's file.
 failed=false
-if ! out="$(pm2 startOrRestart ecosystem.config.js --only "$apps" --update-env 2>&1)"; then
-  printf '⚠ pm2 startOrRestart --only %s failed:\n%s\n' "$apps" "$out" >&2
+if ! out="$(pm2 startOrRestart ecosystem.config.js --only "$PREPROD_WEB" --update-env 2>&1)"; then
+  printf '⚠ pm2 startOrRestart --only %s failed:\n%s\n' "$PREPROD_WEB" "$out" >&2
   failed=true
 fi
 
-if [ "$apps" != "$PREPROD_WEB" ]; then
+# ── The supervisor, between two works ──────────────────────────────────────────
+supervisor() {
+  PERSONALSCRAPER_ENV=staging PERSONALSCRAPER_CONFIG="$PREPROD_CONFIG" "$PYTHON" scripts/supervisor_watch.py "$@"
+}
+if $jobs; then
+  supervisor idle --timeout "${TM_SUPERVISOR_IDLE_WAIT:-1800}" \
+    || printf '⚠ a work is still running — restarting anyway: it goes on, and the new supervisor adopts it.\n' >&2
+  old_pid="$(supervisor pid "$PREPROD_JOBS" || true)"
+  if ! out="$(pm2 startOrRestart ecosystem.config.js --only "$PREPROD_JOBS" --update-env 2>&1)"; then
+    printf '⚠ pm2 startOrRestart --only %s failed:\n%s\n' "$PREPROD_JOBS" "$out" >&2
+    failed=true
+  fi
   if ! supervisor back "$PREPROD_JOBS" --old-pid "$old_pid" --timeout "${TM_SUPERVISOR_BACK_WAIT:-120}"; then
     printf '❌ %s did not come back — check: pm2 logs %s\n' "$PREPROD_JOBS" "$PREPROD_JOBS" >&2
     failed=true

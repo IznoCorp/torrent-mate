@@ -420,8 +420,9 @@ module.exports = {
 
     // ---- v1's production (K9 DESIGN § 2.1, § 2.7) ----
     // Started on the switchover day, v0's apps stopped: the web first, the supervisor once the
-    // reprise is checked. scripts/deploy.sh restarts both. One authority: the supervisor starts
-    // everything (tunnels, acquisitions, jobs), so v1 has no `schedule` app and no watcher.
+    // reprise is checked. scripts/deploy.sh restarts the web, and the supervisor only when PM2
+    // already keeps it running from v1's clone: it never starts it. One authority: the supervisor
+    // starts everything (tunnels, acquisitions, jobs), so v1 has no `schedule` app and no watcher.
     {
       name: "torrentmate-app",
       script: `${HOME}/deploy/torrentmate-app-venv/bin/personalscraper`,

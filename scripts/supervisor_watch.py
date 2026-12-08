@@ -4,6 +4,8 @@ Usage, with the deployed venv's interpreter:
 
     supervisor_watch.py idle --timeout <s>      until the supervisor runs no work
     supervisor_watch.py pid <app>               the PM2 app's pid, nothing when it does not run
+    supervisor_watch.py standing <app> <clone>  « running » when PM2 keeps the app running from the
+                                                clone, else why not
     supervisor_watch.py back <app> --timeout <s> [--old-pid <pid>]
                                                 until a new process of the app holds the lease
 
@@ -27,6 +29,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Final
 
 from personalscraper.app.supervisor.lease_repository import LeaseRepository
 from personalscraper.app.supervisor.model import Lease, RequestState
@@ -35,6 +38,9 @@ from personalscraper.conf.loader import load_config_dir
 
 #: Seconds between two looks.
 _EVERY_S = 1.0
+
+#: The PM2 states of an app PM2 keeps running: up, starting, or between two of its own restarts.
+_KEPT_RUNNING: Final = frozenset({"online", "launching", "waiting restart"})
 
 
 def _read(app_db: Path) -> tuple[Lease | None, int]:
@@ -146,6 +152,49 @@ def pid_in(listing: str, app: str) -> int | None:
     return None
 
 
+def standing(listing: str, app: str, clone: Path) -> str | None:
+    """Say whether PM2 keeps an app running from a clone, from what ``pm2 jlist`` printed.
+
+    Args:
+        listing: PM2's JSON.
+        app: The app's name.
+        clone: The folder it must run from.
+
+    Returns:
+        ``running``; ``not held`` when PM2 holds no such app; the app's PM2 state when PM2 does
+        not keep it running; ``running from <folder>`` when it runs from another; ``None`` when
+        the listing cannot be read.
+    """
+    try:
+        for entry in json.loads(listing):
+            if entry.get("name") != app:
+                continue
+            env = entry.get("pm2_env") or {}
+            status = str(env.get("status"))
+            if status not in _KEPT_RUNNING:
+                return status
+            cwd = str(env.get("pm_cwd") or "")
+            if cwd and Path(cwd).is_dir() and Path(cwd).samefile(clone):
+                return "running"
+            return f"running from {cwd}"
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return "not held"
+
+
+def _pm2_listing() -> str:
+    """Ask PM2 for what it holds.
+
+    Returns:
+        The JSON ``pm2 jlist`` printed; empty when PM2 does not answer.
+    """
+    try:
+        done = subprocess.run(["pm2", "jlist"], capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout
+
+
 def _pm2_pid(app: str) -> int | None:
     """Ask PM2 for an app's pid.
 
@@ -155,11 +204,7 @@ def _pm2_pid(app: str) -> int | None:
     Returns:
         The pid, or ``None`` when the app does not run or PM2 does not answer.
     """
-    try:
-        done = subprocess.run(["pm2", "jlist"], capture_output=True, text=True, timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return pid_in(done.stdout, app)
+    return pid_in(_pm2_listing(), app)
 
 
 def _app_db() -> Path:
@@ -173,7 +218,7 @@ def _app_db() -> Path:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run one of the three waits.
+    """Run one of the two waits, or read what PM2 holds.
 
     Args:
         argv: The arguments, ``sys.argv[1:]`` when ``None``.
@@ -187,6 +232,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     idle.add_argument("--timeout", type=float, required=True)
     pid = commands.add_parser("pid")
     pid.add_argument("app")
+    held = commands.add_parser("standing")
+    held.add_argument("app")
+    held.add_argument("clone", type=Path)
     back = commands.add_parser("back")
     back.add_argument("app")
     back.add_argument("--timeout", type=float, required=True)
@@ -197,6 +245,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         current = _pm2_pid(args.app)
         if current is not None:
             print(current)
+        return 0
+    if args.command == "standing":
+        state = standing(_pm2_listing(), args.app, args.clone)
+        if state is None:
+            print("pm2 jlist cannot be read", file=sys.stderr)
+            return 1
+        print(state)
         return 0
     if args.command == "idle":
         return 0 if wait_idle(_app_db(), args.timeout) else 1

@@ -10,9 +10,10 @@
 # Run this INSIDE v1's production clone (~/deploy/torrentmate-app, tracks `prod`) with its venv
 # (TM_VENV). Why the guards: a build from a dirty or non-prod tree would serve non-committed code.
 # This script refuses unless the tree is a clean `prod` in sync with origin/prod, builds the
-# application, publishes and stamps it (scripts/build-app.sh), restarts the web and the supervisor
-# — the supervisor between two works — and fails unless the health route answers the commit just
-# deployed and a new supervisor holds its lease.
+# application, publishes and stamps it (scripts/build-app.sh), restarts the web at once and fails
+# unless the health route answers the commit just deployed. The supervisor is restarted after,
+# between two works, only when PM2 already keeps it running from this clone, and the deploy fails
+# unless the new one holds its lease. A deploy never starts it: the switchover day's step D12 does.
 #
 # Usage:  ./scripts/deploy.sh
 #   TM_SUPERVISOR_IDLE_WAIT  seconds waited for the work in progress (default 1800).
@@ -31,7 +32,7 @@ CONFIG="$HOME/.torrentmate/config-prod"
 PORT=8710
 HEALTH_URL="http://127.0.0.1:${PORT}/api/v1/health"
 # The PM2 apps of v1's production (ecosystem.config.js).
-APPS="torrentmate-app,torrentmate-supervisor"
+WEB_APP="torrentmate-app"
 SUPERVISOR_APP="torrentmate-supervisor"
 
 fail() { printf '\n❌ DEPLOYMENT REFUSED: %s\n' "$*" >&2; exit 1; }
@@ -78,21 +79,14 @@ printf '✓ prod clean and in sync @ %s — building the SPA…\n' "$local_sha"
 # ── Build, install, publish, stamp ────────────────────────────────────────────
 TM_UV="$UV" "$REPO/scripts/build-app.sh" "$VENV" "$local_sha" || fail "the build failed — nothing was restarted."
 
-# ── Restart the web and the supervisor, the supervisor between two works ──────
-supervisor() {
-  PERSONALSCRAPER_ENV=prod PERSONALSCRAPER_CONFIG="$CONFIG" "$VENV/bin/python" scripts/supervisor_watch.py "$@"
-}
-supervisor idle --timeout "${TM_SUPERVISOR_IDLE_WAIT:-1800}" \
-  || printf '⚠ a work is still running — restarting anyway: it goes on, and the new supervisor adopts it.\n' >&2
-old_pid="$(supervisor pid "$SUPERVISOR_APP" || true)"
-
-# startOrRestart (not restart): a deploy must START an app that is not running. Uses this clone's
-# own tracked ecosystem.config.js (absolute-path entries).
-if ! out="$(pm2 startOrRestart ecosystem.config.js --only "$APPS" --update-env 2>&1)"; then
-  printf '⚠ pm2 startOrRestart --only %s failed:\n%s\n' "$APPS" "$out" >&2
-fi
-
 failed=false
+
+# ── Restart the web at once: it reads the published files at every request ────
+# startOrRestart (not restart): a deploy must START a web that is not running. Uses this clone's
+# own tracked ecosystem.config.js (absolute-path entries).
+if ! out="$(pm2 startOrRestart ecosystem.config.js --only "$WEB_APP" --update-env 2>&1)"; then
+  printf '⚠ pm2 startOrRestart --only %s failed:\n%s\n' "$WEB_APP" "$out" >&2
+fi
 
 # ── Post-check: the public health route answers THIS commit ───────────────────
 # The route answers the commit read at boot, so a process that did not restart is caught.
@@ -106,19 +100,40 @@ for i in $(seq 1 "$tries"); do
   [ "$i" -lt "$tries" ] && sleep 2
 done
 if [ "$served_sha" != "$local_sha" ]; then
-  printf '\n❌ Deployed (prod): %s — but %s answers buildCommit="%s".\n   Check: pm2 logs torrentmate-app\n' \
-    "$local_sha" "$HEALTH_URL" "$served_sha" >&2
+  printf '\n❌ Deployed (prod): %s — but %s answers buildCommit="%s".\n   Check: pm2 logs %s\n' \
+    "$local_sha" "$HEALTH_URL" "$served_sha" "$WEB_APP" >&2
   failed=true
 fi
 
-# ── Post-check: a new supervisor holds its lease ──────────────────────────────
-if ! supervisor back "$SUPERVISOR_APP" --old-pid "$old_pid" --timeout "${TM_SUPERVISOR_BACK_WAIT:-120}"; then
-  printf '\n❌ Deployed (prod): %s — but %s did not come back.\n   Check: pm2 logs %s\n' \
-    "$local_sha" "$SUPERVISOR_APP" "$SUPERVISOR_APP" >&2
+# ── The supervisor: restarted between two works, never started ────────────────
+supervisor() {
+  PERSONALSCRAPER_ENV=prod PERSONALSCRAPER_CONFIG="$CONFIG" "$VENV/bin/python" scripts/supervisor_watch.py "$@"
+}
+supervised="$SUPERVISOR_APP holds its lease"
+if ! standing="$(supervisor standing "$SUPERVISOR_APP" "$REPO")"; then
+  printf '\n❌ Deployed (prod): %s — but PM2 cannot be read: %s was not restarted.\n' \
+    "$local_sha" "$SUPERVISOR_APP" >&2
   failed=true
+elif [ "$standing" != "running" ]; then
+  # Not held, or stopped (before the day, after a way back): starting it here would run it before
+  # the reprise, or beside v0.
+  supervised="$SUPERVISOR_APP left as it is"
+  printf 'ℹ %s is not restarted (PM2: %s): a deploy starts nothing of it. The day'\''s step D12 starts it,\n   from this clone: pm2 start ecosystem.config.js --only %s && pm2 save\n' \
+    "$SUPERVISOR_APP" "$standing" "$SUPERVISOR_APP"
+else
+  supervisor idle --timeout "${TM_SUPERVISOR_IDLE_WAIT:-1800}" \
+    || printf '⚠ a work is still running — restarting anyway: it goes on, and the new supervisor adopts it.\n' >&2
+  old_pid="$(supervisor pid "$SUPERVISOR_APP" || true)"
+  if ! out="$(pm2 startOrRestart ecosystem.config.js --only "$SUPERVISOR_APP" --update-env 2>&1)"; then
+    printf '⚠ pm2 startOrRestart --only %s failed:\n%s\n' "$SUPERVISOR_APP" "$out" >&2
+  fi
+  if ! supervisor back "$SUPERVISOR_APP" --old-pid "$old_pid" --timeout "${TM_SUPERVISOR_BACK_WAIT:-120}"; then
+    printf '\n❌ Deployed (prod): %s — but %s did not come back.\n   Check: pm2 logs %s\n' \
+      "$local_sha" "$SUPERVISOR_APP" "$SUPERVISOR_APP" >&2
+    failed=true
+  fi
 fi
 
 $failed && exit 1
 
-printf '\n✅ Deployed (prod): %s\n   %s answers this commit · %s holds its lease\n' \
-  "$local_sha" "$HEALTH_URL" "$SUPERVISOR_APP"
+printf '\n✅ Deployed (prod): %s\n   %s answers this commit · %s\n' "$local_sha" "$HEALTH_URL" "$supervised"

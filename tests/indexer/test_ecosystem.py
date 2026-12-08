@@ -1008,9 +1008,9 @@ def test_only_preprod_apps_name_the_staging_environment() -> None:
 
 
 def _deploy_only_list(script: str) -> set[str]:
-    """Read the app names a deploy script passes to ``pm2 startOrRestart ... --only``.
+    """Read the app names a deploy script passes to its ``pm2 startOrRestart ... --only`` lines.
 
-    The list is either written on the pm2 line or held in a shell variable the line expands.
+    Each list is either written on its pm2 line or held in a shell variable the line expands.
 
     Args:
         script: The script's path, relative to the repository root.
@@ -1019,18 +1019,21 @@ def _deploy_only_list(script: str) -> set[str]:
         The app names the script starts or restarts.
 
     Raises:
-        AssertionError: The script has not exactly one such pm2 line, or its variable is unset.
+        AssertionError: The script has no such pm2 line, or a line's variable is unset.
     """
     text = (_REPO_ROOT / script).read_text()
     lines = re.findall(r"pm2 startOrRestart ecosystem\.config\.js --only (\S+)", text)
-    assert len(lines) == 1, f"{script}: expected one 'pm2 startOrRestart ... --only' line, got {lines}"
-    only = lines[0].strip('"')
-    variable = re.fullmatch(r"\$\{?(\w+)\}?", only)
-    if variable is not None:
-        assignment = re.search(rf'^{variable.group(1)}="([^"]*)"', text, re.MULTILINE)
-        assert assignment is not None, f"{script}: {only} is never assigned"
-        only = assignment.group(1)
-    return {name for name in re.split(r"[,\s]+", only) if name}
+    assert lines, f"{script}: no 'pm2 startOrRestart ... --only' line"
+    names: set[str] = set()
+    for line in lines:
+        only = line.strip('"')
+        variable = re.fullmatch(r"\$\{?(\w+)\}?", only)
+        if variable is not None:
+            assignment = re.search(rf'^{variable.group(1)}="([^"]*)"', text, re.MULTILINE)
+            assert assignment is not None, f"{script}: {only} is never assigned"
+            only = assignment.group(1)
+        names |= {name for name in re.split(r"[,\s]+", only) if name}
+    return names
 
 
 def test_prod_deploy_never_starts_a_preprod_app() -> None:

@@ -8,6 +8,7 @@ PM2 would answer and the clock: nothing reaches the machine's PM2.
 from __future__ import annotations
 
 import importlib.util
+import json
 import sqlite3
 import sys
 from collections.abc import Callable
@@ -206,3 +207,30 @@ def test_pm2s_pid_of_an_app_is_read_only_while_it_runs() -> None:
     assert watch.pid_in(listing, "b") is None
     assert watch.pid_in(listing, "c") is None
     assert watch.pid_in("not json", "a") is None
+
+
+@pytest.mark.parametrize(
+    ("status", "folder", "said"),
+    [
+        ("online", "clone", "running"),
+        ("launching", "clone", "running"),
+        ("waiting restart", "clone", "running"),  # between two of PM2's own restarts
+        ("stopped", "clone", "stopped"),
+        ("errored", "clone", "errored"),
+        ("online", "other", "running from"),
+    ],
+)
+def test_pm2_keeps_an_app_running_from_a_clone_or_not(tmp_path: Path, status: str, folder: str, said: str) -> None:
+    """Only an app PM2 keeps running, from this clone, is a deploy's to restart."""
+    for name in ("clone", "other"):
+        (tmp_path / name).mkdir()
+    listing = json.dumps([{"name": "a", "pm2_env": {"status": status, "pm_cwd": str(tmp_path / folder)}}])
+    assert _load().standing(listing, "a", tmp_path / "clone").startswith(said)
+
+
+def test_an_app_pm2_does_not_hold_and_a_listing_that_is_none(tmp_path: Path) -> None:
+    """Absent is said; what cannot be read is not taken for absent."""
+    watch = _load()
+    assert watch.standing("[]", "a", tmp_path) == "not held"
+    assert watch.standing("[PM2][ERROR] connect EPERM", "a", tmp_path) is None
+    assert watch.standing("", "a", tmp_path) is None

@@ -13,6 +13,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ import pytest
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf import ids as CID
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
+from tests.scripts.test_supervisor_watch import _lease, _running_work
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,41 +29,70 @@ ROOT = Path(__file__).resolve().parents[2]
 _SCRIPTS = ("deploy.sh", "deploy-staging.sh", "start-preprod.sh", "build-app.sh", "publish-interface.py",
             "supervisor_watch.py")  # fmt: skip
 
-#: `npm`: writes what `build:app` writes, as far as the publication reads it.
+#: `npm`: writes what `build:app` writes, as far as the publication reads it; fails where told.
 _NPM = """#!/usr/bin/env bash
 printf '%s\\n' "npm $*" >> "$TM_CALLS"
+[ "npm $*" = "${TM_FAILS:-}" ] && exit 1
 if [ "$*" = "run build:app" ]; then
   mkdir -p dist/gate
   echo '<html><head></head></html>' > dist/index.html
   echo '{}' > dist/addresses.json
   echo '{}' > dist/gate/gate.json
 fi
+exit 0
 """
 
 _UV = """#!/usr/bin/env bash
 printf '%s\\n' "uv $*" >> "$TM_CALLS"
+[ "uv $1" = "${TM_FAILS:-}" ] && exit 1
+exit 0
 """
 
-#: `pm2`: lists the supervisor under the pid the state file holds; a start gives it a new one and,
-#: unless the test says it does not come back, hands that process the lease.
-_PM2 = """#!{python}
-import json, os, sqlite3, sys, time
+#: `pm2`: holds the supervisor under the pid the state file holds (4242 before any start). Its start
+#: gives it a new one and, unless the test says it does not come back, hands that process the lease,
+#: and notes how many works were running then. The web's start may end the work in progress later.
+_PM2 = """#!@PYTHON@
+import json, os, sqlite3, subprocess, sys, time
 from pathlib import Path
 
 calls, state = Path(os.environ["TM_CALLS"]), Path(os.environ["TM_PM2_PID"])
-with calls.open("a") as log:
-    log.write("pm2 " + " ".join(sys.argv[1:]) + "\\n")
+supervisor, app_db = os.environ["TM_SUPERVISOR_APP"], os.environ["TM_APP_DB"]
+
+
+def note(line):
+    with calls.open("a") as log:
+        log.write(line + "\\n")
+
+
+note("pm2 " + " ".join(sys.argv[1:]))
 if sys.argv[1] == "jlist":
-    pid = int(state.read_text()) if state.exists() else 0
-    print(json.dumps([{{"name": os.environ["TM_SUPERVISOR_APP"], "pid": pid,
-                       "pm2_env": {{"status": "online" if pid else "stopped", "env": {{}}}}}}]))
+    if os.environ.get("TM_PM2_UNREADABLE"):
+        sys.exit("[PM2][ERROR] connect EPERM")
+    if os.environ.get("TM_NOT_HELD") and not state.exists():
+        print("[]")
+        sys.exit(0)
+    pid = int(state.read_text()) if state.exists() else 4242
+    status = os.environ.get("TM_SUPERVISOR_STATUS") or ("online" if pid else "stopped")
+    pm2_env = {"status": status, "pm_cwd": os.environ["TM_SUPERVISOR_CWD"], "env": {}}
+    print(json.dumps([{"name": supervisor, "pid": pid if status == "online" else 0, "pm2_env": pm2_env}]))
 elif sys.argv[1] == "startOrRestart":
+    only = sys.argv[sys.argv.index("--only") + 1].split(",")
+    if os.environ["TM_WEB_APP"] in only and os.environ.get("TM_WORK_ENDS"):
+        end = "import sqlite3, sys, time; time.sleep(float(sys.argv[2])); c = sqlite3.connect(sys.argv[1]); "
+        end += "c.execute(\\"UPDATE run_request SET state = 'settled'\\"); c.commit()"
+        quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "start_new_session": True}
+        subprocess.Popen([sys.executable, "-c", end, app_db, os.environ["TM_WORK_ENDS"]], **quiet)
+    if supervisor not in only:
+        sys.exit(0)
+    with sqlite3.connect(app_db) as conn:
+        (running,) = conn.execute("SELECT COUNT(*) FROM run_request WHERE state = 'running'").fetchone()
+    note(f"works running at the supervisor's restart: {running}")
     if os.environ.get("TM_SUPERVISOR_GONE"):
         state.write_text("0")
     else:
         state.write_text("4343")
         now = time.time()
-        with sqlite3.connect(os.environ["TM_APP_DB"]) as conn:
+        with sqlite3.connect(app_db) as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO run_lease (id, holder_pid, holder_host, taken_at, renewed_at, expires_at)"
                 " VALUES (1, 4343, 'host', ?, ?, ?)", (now, now, now + 3600))
@@ -97,7 +128,7 @@ class Deploy:
             folder.mkdir(parents=True)
         self._executable(bin_dir / "npm", _NPM)
         self._executable(bin_dir / "uv", _UV)
-        self._executable(bin_dir / "pm2", _PM2.format(python=sys.executable))
+        self._executable(bin_dir / "pm2", _PM2.replace("@PYTHON@", sys.executable))
         self._executable(bin_dir / "curl", _CURL)
         self._executable(venv_bin / "python", f'#!/usr/bin/env bash\nexec "{sys.executable}" "$@"\n')
 
@@ -152,6 +183,8 @@ class Deploy:
             "TM_PM2_PID": str(tmp_path / "pm2.pid"),
             "TM_APP_DB": str(self.app_db),
             "TM_SUPERVISOR_APP": supervisor,
+            "TM_SUPERVISOR_CWD": str(self.clone),
+            "TM_WEB_APP": "torrentmate-app" if environment == "prod" else "torrentmate-web-staging",
             "TM_HEALTH_TRIES": "2",
             "TM_SUPERVISOR_BACK_WAIT": "3",
             "TM_SUPERVISOR_IDLE_WAIT": "3",
@@ -212,6 +245,20 @@ class Deploy:
             check=False,
         )
 
+    def work_in_progress(self) -> None:
+        """Give the supervisor PM2 holds a live lease, and one work being run."""
+        _lease(self.app_db, 4242, expires_at=time.time() + 3600)
+        _running_work(self.app_db)
+
+    def started(self) -> list[str]:
+        """The apps PM2 was asked to start or restart, in order.
+
+        Returns:
+            The ``--only`` value of each call.
+        """
+        calls = [line.split() for line in self.called() if line.startswith("pm2 startOrRestart ")]
+        return [words[words.index("--only") + 1] for words in calls]
+
     def called(self) -> list[str]:
         """What the stand-in tools were asked.
 
@@ -243,9 +290,9 @@ def test_the_prod_deploy_builds_publishes_stamps_and_restarts_the_two_apps(prod:
     calls = prod.called()
     assert "npm run build:app" in calls
     assert "npm run check:app-bundle" in calls
-    restart = "pm2 startOrRestart ecosystem.config.js --only torrentmate-app,torrentmate-supervisor --update-env"
-    assert restart in calls
-    assert calls.index("npm run build:app") < calls.index(restart)
+    assert prod.started() == ["torrentmate-app", "torrentmate-supervisor"]
+    web = "pm2 startOrRestart ecosystem.config.js --only torrentmate-app --update-env"
+    assert calls.index("npm run build:app") < calls.index(web)
     assert "curl http://127.0.0.1:8710/api/v1/health" in calls
     # The tree stays clean: the next deploy's guard accepts it.
     assert prod._git(prod.clone, "status", "--porcelain") == ""
@@ -264,6 +311,88 @@ def test_the_prod_deploy_fails_when_the_web_serves_another_commit(prod: Deploy) 
     done = prod.run("deploy.sh", serves="0" * 40)
     assert done.returncode != 0, done.stdout
     assert "0" * 40 in done.stderr, done.stderr
+
+
+def test_the_web_restarts_at_once_and_the_supervisor_waits_for_the_work(prod: Deploy) -> None:
+    """The web reads the published files at every request: its restart waits for no work.
+
+    The work in progress ends two seconds after the web's restart: a deploy that waited before
+    restarting the web would wait in vain, and one that did not wait would cut in on the work.
+    """
+    prod.work_in_progress()
+    done = prod.run("deploy.sh", serves=prod.sha, TM_WORK_ENDS="2", TM_SUPERVISOR_IDLE_WAIT="20")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "still running" not in done.stderr, done.stderr
+    assert "works running at the supervisor's restart: 0" in prod.called()
+
+
+def test_past_the_wait_the_supervisor_is_restarted_and_it_is_said(prod: Deploy) -> None:
+    """A work that outlasts the wait: the deploy says it, and restarts the supervisor under it."""
+    prod.work_in_progress()
+    done = prod.run("deploy.sh", serves=prod.sha, TM_SUPERVISOR_IDLE_WAIT="2")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "still running" in done.stderr
+    assert "works running at the supervisor's restart: 1" in prod.called()
+
+
+@pytest.mark.parametrize("fails", ["npm run build:app", "npm run check:app-bundle", "uv sync"])
+def test_a_failed_build_restarts_nothing_and_leaves_what_is_served(prod: Deploy, fails: str) -> None:
+    """The former build stays published and stamped, and no process is restarted.
+
+    Args:
+        prod: Production's layout.
+        fails: The step of the build that fails.
+    """
+    served = prod.clone / "personalscraper" / "build_stamp"
+    (served / "interface").mkdir(parents=True)
+    (served / "BUILD_COMMIT").write_text("former\n", encoding="utf-8")
+    (served / "interface" / "index.html").write_text("former\n", encoding="utf-8")
+    done = prod.run("deploy.sh", serves=prod.sha, TM_FAILS=fails)
+    assert done.returncode != 0, done.stdout
+    assert "nothing was restarted" in done.stderr, done.stderr
+    assert prod.started() == []
+    assert (served / "BUILD_COMMIT").read_text(encoding="utf-8") == "former\n"
+    assert (served / "interface" / "index.html").read_text(encoding="utf-8") == "former\n"
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        {"TM_NOT_HELD": "1"},  # before the day's step D12
+        {"TM_SUPERVISOR_STATUS": "stopped"},  # after a way back
+        {"TM_SUPERVISOR_STATUS": "errored"},
+        {"TM_SUPERVISOR_CWD": "/"},  # running from another folder than v1's clone
+    ],
+)
+def test_the_prod_deploy_starts_no_supervisor_pm2_is_not_running_from_this_clone(
+    prod: Deploy, held: dict[str, str]
+) -> None:
+    """Its first start is the day's, by hand: the deploy says so, restarts the web and ends well.
+
+    Args:
+        prod: Production's layout.
+        held: What PM2 holds of the supervisor.
+    """
+    done = prod.run("deploy.sh", serves=prod.sha, **held)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert prod.started() == ["torrentmate-app"]
+    assert "D12" in done.stdout, done.stdout + done.stderr
+    assert "holds its lease" not in done.stdout
+
+
+def test_a_pm2_that_cannot_be_read_fails_the_deploy(prod: Deploy) -> None:
+    """Not knowing whether PM2 holds the supervisor is no ground to leave it and end well."""
+    done = prod.run("deploy.sh", serves=prod.sha, TM_PM2_UNREADABLE="1")
+    assert done.returncode != 0, done.stdout
+    assert prod.started() == ["torrentmate-app"]
+    assert "torrentmate-supervisor was not restarted" in done.stderr, done.stderr
+
+
+def test_the_staging_deploy_starts_a_supervisor_pm2_does_not_hold(preprod: Deploy) -> None:
+    """The preprod keeps starting its own."""
+    done = preprod.run("deploy-staging.sh", serves=f"staging @ {preprod.sha}", TM_NOT_HELD="1")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert preprod.started() == ["torrentmate-web-staging", "personalscraper-preprod-watch"]
 
 
 def test_the_staging_deploy_expects_its_branch_and_commit(preprod: Deploy) -> None:

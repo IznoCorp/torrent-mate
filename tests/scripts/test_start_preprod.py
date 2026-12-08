@@ -122,7 +122,7 @@ def _run(
 
 
 def _started(calls: list[str]) -> set[str]:
-    """Read the app names the run passed to `pm2 startOrRestart ... --only`.
+    """Read the app names the run passed to its `pm2 startOrRestart ... --only` calls.
 
     Args:
         calls: The pm2 command lines of a run.
@@ -130,10 +130,9 @@ def _started(calls: list[str]) -> set[str]:
     Returns:
         The app names started or restarted.
     """
-    starts = [c for c in calls if c.startswith("startOrRestart ")]
-    assert len(starts) == 1, calls
-    words = starts[0].split()
-    return set(words[words.index("--only") + 1].split(","))
+    starts = [c.split() for c in calls if c.startswith("startOrRestart ")]
+    assert starts, calls
+    return {name for words in starts for name in words[words.index("--only") + 1].split(",")}
 
 
 def test_every_preprod_app_starts_when_the_preprod_is_set_up(tmp_path: Path) -> None:
@@ -201,11 +200,12 @@ def test_a_web_without_the_role_is_never_deleted(tmp_path: Path, web_env: dict[s
 
 
 def test_the_supervisor_is_restarted_between_two_works_and_checked(tmp_path: Path) -> None:
-    """The step waits for the work in progress, restarts, then waits for the new supervisor."""
+    """The web restarts at once; the supervisor after the work in progress, then waited for."""
     done, calls = _run(tmp_path)
     assert done.returncode == 0, done.stderr
-    restart = next(i for i, c in enumerate(calls) if c.startswith("startOrRestart "))
-    assert calls.index("watch idle --timeout 1800") < restart
+    web = calls.index(f"startOrRestart ecosystem.config.js --only {WEB} --update-env")
+    restart = calls.index("startOrRestart ecosystem.config.js --only personalscraper-preprod-watch --update-env")
+    assert web < calls.index("watch idle --timeout 1800") < restart
     assert calls.index("watch back personalscraper-preprod-watch --old-pid 4242 --timeout 120") > restart
 
 
