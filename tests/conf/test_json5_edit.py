@@ -214,6 +214,7 @@ def test_a_value_is_found_whatever_surrounds_it(text: str, wanted: dict[str, Any
         pytest.param("{ a: 1, b: 2 }", {"b": 2}, id="a key of the file removed"),
         pytest.param("{ a: 1", {"a": 2}, id="not json5"),
         pytest.param("[1]", {"a": 2}, id="not an object"),
+        pytest.param("{\\r  a: 1 // c\\r}", {"a": 1, "b": 2}, id="the added key would fall in a comment"),
     ],
 )
 def test_what_cannot_be_placed_is_refused(text: str, wanted: dict[str, Any]) -> None:
