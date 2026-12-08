@@ -669,6 +669,7 @@ class CrossSeedService:
                 entry_hash=outcome.entry_hash,
                 keep_claim=not outcome.added,
                 failures=_FAILURES,
+                adopted=outcome.state == "active" and not outcome.added,
             )
             if not written:
                 logger.info("acquire.cross_seed.pair_claimed", info_hash=source_hash, tracker=tracker)

@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -26,10 +27,16 @@ from personalscraper.acquire.cross_seed import CrossSeedService
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import CrossSeedInjected, CrossSeedRejected, CrossSeedSearched
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.acquire.title_ids import AcquireTitleIds
 from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.composition import build_app_context
+from personalscraper.app.trackers.cross_seed import CrossSeedService as GestureService
+from personalscraper.app.trackers.cross_seed import Cut
+from personalscraper.app.trackers.pairs import PairsRead
 from personalscraper.conf.loader import load_config_dir
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from tests.fixtures.torrent_scope import OTHER_CATEGORY, SCOPED_TORRENT_CONFIG
 from tests.integration.acquire.test_cross_seed_pass import _FILES, _Scene, _scene, _torrent
@@ -40,6 +47,8 @@ from tests.integration.acquire.test_cross_seed_service import (
     _source_item,
     _tracker_provider,
 )
+from tests.unit.app.trackers.read_fixtures import NoTunnels
+from tests.unit.app.trackers.test_cross_seed_service import _actor
 
 _TARGET = "draupnirr"
 
@@ -188,6 +197,39 @@ class TestAHashAlreadyHeld:
         scene.service.check(_SOURCE_HASH)
 
         assert scene.obligations() == [(candidate, _TARGET)]
+
+    @pytest.mark.parametrize("gesture", ["removed", "switch"])
+    def test_an_adopted_entry_survives_the_cut_and_the_switch(
+        self, tmp_path: Path, store: ConcreteAcquireStore, gesture: str
+    ) -> None:
+        """The operator grabbed it themselves: only the pair stops, the entry seeds on and still owes."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        _hold(scene, _held_entry(candidate))
+        store.seed.add(_obligation(candidate))
+        scene.service.check(_SOURCE_HASH)
+        client = scene.client
+        client.get_all_hashes = lambda: {item.hash for item in client._completed}  # type: ignore[attr-defined]
+        config = scene.service._config
+        gestures = GestureService(
+            config=config,
+            session=lambda: nullcontext(client),  # type: ignore[arg-type, return-value]
+            open_store=lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")),
+            event_bus=EventBus(),
+            title_ids=AcquireTitleIds,
+            pairs=PairsRead(NoTunnels(), lambda: []),
+            switches=lambda: config,
+            runs=MagicMock(),
+        )
+
+        if gesture == "removed":
+            assert gestures.cut(_actor(Right.TRACKERS_CONTROL), _SOURCE_HASH, _TARGET) == Cut(removed=(), released=())
+        else:
+            gestures.stop_switched_off(_actor(Right.CONFIGURATION_WRITE), [_TARGET])
+
+        assert client.deleted == []
+        assert scene.obligations() == [(candidate, _TARGET)]
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.stop_cause, pair.entry_hash) == ("stopped", gesture, None)
 
     @pytest.mark.parametrize(
         ("changes", "files"),

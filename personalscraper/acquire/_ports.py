@@ -630,6 +630,7 @@ class CrossSeedPairSubStore(Protocol):
         upload_issue: CrossSeedUploadIssue | None = None,
         keep_claim: bool = False,
         failures: Collection[str] = (),
+        adopted: bool = False,
     ) -> CrossSeedWrite:
         """Write what an attempt ended in, replacing the earlier row; false when *keep_claim* held back."""
         ...
