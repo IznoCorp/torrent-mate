@@ -149,10 +149,12 @@ export const saveBarNotice = cva("basis-full min-w-0");
 
 /**
  * A ranking criterion's row on a desktop: the weight BESIDE its criterion, at the row's end, as a
- * switch sits beside its row (DECIDED 1 = C). On a phone the field keeps its line under the criterion.
+ * switch sits beside its row (DECIDED 1 = C). On a phone the field keeps its line under the criterion,
+ * in line with its text and off the row's lower edge.
  */
 export const rankingCriterion = cva(
-  "desk:flex desk:items-center desk:gap-x-4 desk:pr-5 desk:[&>.fw]:flex-1 desk:[&>.fw]:min-w-0",
+  "[&>input]:ml-5 [&>input]:mb-4 desk:[&>input]:ml-0 desk:[&>input]:mb-0 " +
+    "desk:flex desk:items-center desk:gap-x-4 desk:pr-5 desk:[&>.fw]:flex-1 desk:[&>.fw]:min-w-0",
 );
 
 /** « Relire le classement »: the conflict's way out, at a finger's height. */

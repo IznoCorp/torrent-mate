@@ -2375,6 +2375,7 @@
       "cancelEdit": "Cancel the change",
       "nothingWritten": "Nothing is written until the bottom bar is used. It says which files will be touched.",
       "cancelledToast": "Change cancelled — nothing had been written.",
+      "cancelTooLate": "The value already sent to be saved can no longer be cancelled.",
       "savedToast": "Saved — {{files}}.",
       "commit": "Apply",
       "notSavedHere": "This setting is edited by hand, in {{file}}: it is not saved from here.",

@@ -22,7 +22,7 @@ import { dialog, panel, toast, redraw, icons } from "../../lib/shell-doors";
 import { settingLabels, settingNote } from "./labels";
 import { settingInWords } from "../../lib/setting-words";
 import { refusalWords } from "../../lib/refusal";
-import { changeSetting } from "./pending-edits";
+import { changeSetting, sameValue } from "./pending-edits";
 import { SETTINGS_STATE, fileName, typedValue } from "./state";
 
 // THE ICONS COME THROUGH THE ENGINE'S DRAWING SLICE, not by importing
@@ -191,11 +191,18 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
    The panel closes, and the page is redrawn and the message said in the same
    tap: the layer's own exit animates while the page under it changes. */
 function cancelEdit(identifier: string): void {
-  SETTINGS_STATE.modifs.delete(identifier);
+  // A VALUE WHOSE WRITE HAS LEFT, or waits to, is not cancelled: what was typed
+  // over it goes back to it, and it stays pending until the write is answered.
+  const sent = SETTINGS_STATE.sent.get(identifier.split(":")[0])?.values;
+  const left = sent?.has(identifier) === true;
+  if (!left) SETTINGS_STATE.modifs.delete(identifier);
+  else if (!sameValue(SETTINGS_STATE.modifs.get(identifier), sent.get(identifier))) {
+    SETTINGS_STATE.modifs.set(identifier, sent.get(identifier));
+  }
   panel.close();
   redraw();
   toast?.show({
-    message: i18next.t("panels.setting.cancelledToast"),
+    message: i18next.t(left ? "panels.setting.cancelTooLate" : "panels.setting.cancelledToast"),
   });
 }
 

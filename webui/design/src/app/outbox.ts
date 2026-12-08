@@ -128,13 +128,13 @@ export async function holdBack(envelope: Envelope): Promise<boolean> {
 }
 
 /**
- * Whether a waiting envelope matches.
+ * The waiting envelopes that match.
  *
  * @param matches What is looked for.
- * @returns True when one does.
+ * @returns Them, in the order they depart.
  */
-export async function holds(matches: (envelope: Envelope) => boolean): Promise<boolean> {
-  return (await waiting()).some(matches);
+export async function matching(matches: (envelope: Envelope) => boolean): Promise<Envelope[]> {
+  return (await waiting()).filter(matches);
 }
 
 /**

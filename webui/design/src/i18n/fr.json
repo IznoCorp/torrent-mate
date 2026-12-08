@@ -2375,6 +2375,7 @@
       "cancelEdit": "Annuler la modification",
       "nothingWritten": "Rien n'est écrit tant que la barre du bas n'est pas utilisée. Elle dit quels fichiers seront touchés.",
       "cancelledToast": "Modification annulée — rien n'avait été écrit.",
+      "cancelTooLate": "La valeur envoyée à l'enregistrement ne s'annule plus.",
       "savedToast": "Enregistré — {{files}}.",
       "commit": "Valider",
       "notSavedHere": "Ce réglage se modifie à la main, dans {{file}} : il ne s'enregistre pas d'ici.",
