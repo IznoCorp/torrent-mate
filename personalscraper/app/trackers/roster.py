@@ -97,7 +97,7 @@ class TrackerRoster:
                 if name in TRACKER_BASE_URLS
             )
 
-    def mark_seen(self, tracker: str, info_hash: str, seen_at: int) -> BrokenObligation | None:
+    def mark_seen(self, tracker: str, info_hash: str, seen_at: int) -> tuple[BrokenObligation, bool] | None:
         """Mark a tracker's broken obligation on a torrent seen: seen is not gone, it stays listed.
 
         Args:
@@ -106,8 +106,8 @@ class TrackerRoster:
             seen_at: Unix epoch seconds; a row already seen keeps its first date.
 
         Returns:
-            The broken obligation as it now reads, or ``None`` when the roster lists no broken
-            obligation of that tracker on that torrent.
+            The broken obligation as it now reads, and whether this call is the one that marked it; ``None``
+            when the roster lists no broken obligation of that tracker on that torrent.
         """
         if tracker not in self._config.tracker.providers or tracker not in TRACKER_BASE_URLS:
             return None
@@ -122,10 +122,12 @@ class TrackerRoster:
             if not rows:
                 return None
             # The store matches the hash as it was written, which the asked one may not spell.
-            for written in {record.obligation.info_hash for record in rows}:
+            marked = sum(
                 store.seed.mark_breach_seen(written, tracker, seen_at)
+                for written in {record.obligation.info_hash for record in rows}
+            )
             (broken,) = _broken_obligations(store, rows)
-        return replace(broken, seen=True)
+        return replace(broken, seen=True), marked > 0
 
     def _tracker(
         self,

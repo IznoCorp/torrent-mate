@@ -44,8 +44,10 @@ from personalscraper.app.decisions.search import BoundSearch, ProviderSearchErro
 from personalscraper.app.errors import AppBadRequest, AppConflict, AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.service import RunAsked
+from personalscraper.app.tunnels.events import DecisionsChanged
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.service import TunnelService, runs, scrape_begun
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 from personalscraper.scraper.decision_candidate import DecisionCandidate
@@ -531,6 +533,7 @@ class DecisionService:
         tunnels: TunnelService,
         search: BoundSearch,
         staging_root: PurePath,
+        bus: EventBus,
         clock: Callable[[], float] = time.time,
         new_id: Callable[[], TunnelId] = _new_tunnel_id,
     ) -> None:
@@ -543,6 +546,7 @@ class DecisionService:
             tunnels: What moves a tunnel.
             search: The provider search, for a reopen's fresh candidates and a search by hand.
             staging_root: The staging: a resolve opens a tunnel only on a folder in it.
+            bus: The process's bus, where a decision moved is published, after its write.
             clock: The epoch clock.
             new_id: Names a tunnel the service opens.
         """
@@ -551,6 +555,7 @@ class DecisionService:
         self._tunnels = tunnels
         self._search = search
         self._staging_root = staging_root
+        self._bus = bus
         self._clock = clock
         self._new_id = new_id
 
@@ -655,12 +660,14 @@ class DecisionService:
             raise DecisionNotPending(row.id)
         log.info("app.tunnels.decisions.resolved", decision_id=row.id, provider=provider, account_id=actor.account_id)
         if carriers:
+            self._announce(row.id)
             answers = [self._tunnels.settle_identity(actor, tunnel.id) for tunnel in carriers]
             return next((answer for answer in answers if answer is not None), None)
         opened = self._open_on(actor, row)
         if opened is None:  # the folder left the staging since: the choice reaches nothing, undone
             self._write(lambda writer: writer.unresolve(row.id))
             raise DecisionMediumGone(row.id)
+        self._announce(row.id)
         return opened
 
     @requires("unresolveDecision")
@@ -697,6 +704,7 @@ class DecisionService:
                 self._restore_resolve(actor, row, withheld)
                 raise DecisionStarted(row.id)
             withheld.append(tunnel.id)
+        self._announce(row.id)
         log.info("app.tunnels.decisions.unresolved", decision_id=row.id, account_id=actor.account_id)
 
     @requires("reopenDecision")
@@ -766,6 +774,7 @@ class DecisionService:
         if not self._move_for_reopen(actor, filed, filing, held):
             self._undo_reopen(row)
             raise DecisionStarted(row.id)
+        self._announce(row.id)
         log.info(
             "app.tunnels.decisions.reopened",
             decision_id=row.id,
@@ -803,9 +812,18 @@ class DecisionService:
             raise DecisionStarted(row.id)
         if not self._write(lambda writer: writer.dismiss(row.id)):
             raise DecisionNotPending(row.id)
+        self._announce(row.id)
         for tunnel in on_their_way:
             self._tunnels.keep_identity(actor, tunnel.id)
         log.info("app.tunnels.decisions.dismissed", decision_id=row.id, account_id=actor.account_id)
+
+    def _announce(self, decision_id: int) -> None:
+        """Publish that a committed act moved a decision.
+
+        Args:
+            decision_id: The decision.
+        """
+        self._bus.emit(DecisionsChanged(decision_id=str(decision_id)))
 
     @requires("searchForDecision")
     def search(self, actor: Actor, decision_id: str, query: str) -> list[DecisionCandidate]:

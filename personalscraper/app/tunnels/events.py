@@ -21,8 +21,10 @@ from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Resume
 from personalscraper.core.event_bus import Event
 
 __all__ = [
+    "DecisionsChanged",
     "PipelineState",
     "PipelineStateChanged",
+    "StagingChanged",
     "TunnelAdmitted",
     "TunnelBlocked",
     "TunnelClosed",
@@ -147,6 +149,28 @@ class TunnelClosed(Event, _TunnelFields):
 @dataclass(frozen=True, kw_only=True)
 class TunnelDone(Event, _TunnelFields):
     """A tunnel ended: its last rung passed, or it was abandoned off the queue."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class DecisionsChanged(Event):
+    """An operator's act moved a decision: resolved, undone, reopened or dismissed.
+
+    Attributes:
+        decision_id: The decision.
+    """
+
+    decision_id: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class StagingChanged(Event):
+    """An operator moved or removed a staged folder: reclassified, put back, discarded or deleted.
+
+    Attributes:
+        media_id: The staged medium's id, as the act named it.
+    """
+
+    media_id: str
 
 
 @dataclass(frozen=True, kw_only=True)

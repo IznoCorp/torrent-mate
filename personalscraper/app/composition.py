@@ -561,7 +561,7 @@ def build_app_services(
     acquire_db = config.acquire.db_path
     assert acquire_db is not None  # resolved by the config loader
     runs = RunService(store=app_store, data_dir=config.paths.data_dir, requesters=AcquireRequesters(acquire_db))
-    view, library, sheets, rescrape, deletion = _build_library_services(config, lookup, plex, runs)
+    view, library, sheets, rescrape, deletion = _build_library_services(config, lookup, plex, runs, event_bus)
     sessions = SessionService(app_store, idle_days=config.web.session_idle_days)
     accounts = RosterService(app_store, event_bus)
     roles = RoleService(app_store, event_bus)
@@ -877,6 +877,7 @@ def _build_tunnel_services(
             tunnels=tunnels,
             search=search,
             staging_root=config.paths.staging_dir,
+            bus=event_bus,
         ),
         decision_media=lambda: DecisionMedia(
             app_store.tunnels, StagingTree(config), staging_root=config.paths.staging_dir
@@ -1001,7 +1002,7 @@ def _build_tracker_services(config: Config, app_store: AppStore, event_bus: Even
         event_bus=event_bus,
         title_ids=lambda store: TunnelTitleIds(AcquireTitleIds(store), tunnels),
     )
-    return TrackerServices(roster=TrackerService(roster), downloads=downloads, cross_seed=cross_seed)
+    return TrackerServices(roster=TrackerService(roster, bus=event_bus), downloads=downloads, cross_seed=cross_seed)
 
 
 def _build_acquisition_services(
@@ -1122,6 +1123,7 @@ def _build_acquisition_services(
             cursor_key=partial(load_or_make_key, cursor_key_path(store_path(config.paths.data_dir, StoreName.APP))),
             rejections=AccountRejections(app_store),
             owner=owner,
+            bus=event_bus,
         ),
         triggers=AcquisitionRuns(
             open_store=open_store,
@@ -1241,7 +1243,7 @@ def _build_plex_sign_in(
 
 
 def _build_library_services(
-    config: Config, providers: ProviderLookup, plex: PlexClient | None, runs: RunService
+    config: Config, providers: ProviderLookup, plex: PlexClient | None, runs: RunService, event_bus: EventBus
 ) -> tuple[CatalogueView, LibraryReads, MediaSheets, LibraryRescrape, LibraryDeletion]:
     """Build the library's services over one catalogue view, one index, the providers and Plex.
 
@@ -1263,6 +1265,7 @@ def _build_library_services(
         providers: Where the TMDB and TVDB clients are found.
         plex: The process's client of the Plex server; ``None`` without a ``PLEX_TOKEN``.
         runs: The run service the rescrape asks through.
+        event_bus: The process's bus, where a deletion is published.
 
     Returns:
         The catalogue view (which owns and closes the catalogue store and the ownership
@@ -1317,6 +1320,7 @@ def _build_library_services(
             index=index,
             index_db=index_db,
             data_dir=config.paths.data_dir,
+            bus=event_bus,
             plex=plex,
             delete_permit=delete_permit,
             config=config,
