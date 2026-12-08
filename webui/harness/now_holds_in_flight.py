@@ -91,7 +91,7 @@ async def main():
         note = await page.evaluate(
             "()=>document.querySelector('#view [data-region=\"acquisition/body\"] [data-part=\"note\"]')?.textContent ?? ''")
         journal.check("acq-now-loaded: the note says what is blocked is « À traiter » (Q7)",
-                      BLOCKED_WORDS in NOTE and NOTE.strip() in " ".join(note.split()), repr(NOTE))
+                      BLOCKED_WORDS in NOTE and " ".join(NOTE.split()) in " ".join(note.split()), repr(NOTE))
         twice = sorted({medium for medium in read["media"] if read["media"].count(medium) > 1})
         journal.check("acq-now-loaded: no medium is drawn twice in « En vol »",
                       len(read["media"]) > 1 and not twice,
