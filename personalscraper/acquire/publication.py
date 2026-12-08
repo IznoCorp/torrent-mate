@@ -338,8 +338,9 @@ class PublicationService:
             if matched is None:
                 return
             if publication.state in ("unanswered", "draft_missing"):
-                # Claimed first: a pass that dies from here is finished by the next one.
-                if not injection.excluded(source, tracker):
+                # Claimed first: a pass that dies from here is finished by the next one. A pair that may not
+                # run is not claimed: what is online keeps its entry (§ 2.13).
+                if injection.stop_cause(source, tracker, self._read_config()) is None:
                     self._claim(injection, publication)
                 publications.answered_sent(source, tracker, self._wall_clock(), site_hash=matched)
                 self._complete(injection, self._publication(source, tracker))

@@ -40,6 +40,7 @@ from personalscraper.conf.loader import load_config_dir
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.tags import SEED_PURE
 from tests.fixtures.torrent_scope import (
     OTHER_CATEGORY,
     PRODUCTION,
@@ -1056,6 +1057,9 @@ class TestTwoOriginsOneEntry:
         scene.service.check(_SOURCE_HASH)
 
         assert scene.client.deleted == []
+        # The pair that holds it reads ``active``: it must share, and never read as new work.
+        assert scene.client.resumed == [candidate]
+        assert scene.client.tags_added[candidate] == {SEED_PURE}
         pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
         assert pair is not None and (pair.state, pair.stop_cause) == ("stopped", "removed")
 

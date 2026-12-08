@@ -1681,9 +1681,9 @@ def test_a_claimed_site_torrent_moved_to_another_category_is_not_taken(world: Wo
     assert world.pair().state != "active" and world.pair().reason == "inject_failed"
 
 
-@pytest.mark.parametrize("closed", ["running", "excluded"])
+@pytest.mark.parametrize("closed", ["running", "excluded", "switch"])
 def test_a_follow_claims_nothing_on_a_pair_that_is_not_to_be_finished(world: World, closed: str) -> None:
-    """A running pair keeps its entry alone, and an exclusion met late withdraws nothing."""
+    """A running pair keeps its entry alone, and an exclusion or a switch off met late withdraws nothing."""
     world.publisher.answer = Unanswered("timeout")
     world.publish()
     _listed(world, world.built_hash())
@@ -1691,6 +1691,8 @@ def test_a_follow_claims_nothing_on_a_pair_that_is_not_to_be_finished(world: Wor
         world.store.cross_seed_pairs.write_outcome(
             _SOURCE, _TARGET, state="active", at=1.0, via="search", entry_hash="b" * 40
         )
+    elif closed == "switch":
+        world.switch(cross_seed=False)
     else:
         world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET)
 

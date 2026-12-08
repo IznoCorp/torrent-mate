@@ -502,7 +502,8 @@ class CrossSeedInjection:
     ) -> Placement:
         """Take back an injection excluded or switched off while it was checked: the pair ends ``stopped``.
 
-        An entry another running pair has taken meanwhile stays, with its obligation: only this pair stops.
+        An entry another running pair has taken meanwhile stays, with its obligation, resumed and tagged:
+        only this pair stops.
 
         Args:
             source: The origin's info-hash.
@@ -523,7 +524,12 @@ class CrossSeedInjection:
             one.state == "active" and (one.source_hash, one.tracker) != (source.lower(), tracker)
             for one in self._store.cross_seed_pairs.by_entry(injected_hash)
         )
-        if not taken:
+        if taken:
+            # Withdrawn before its own resume, perhaps: the pair that holds it needs it sharing and tagged.
+            own, _ = lookup_scoped(self._lister, {injected_hash}, self._config.torrent.active_scope())
+            for entry in own:
+                self.resume_and_tag(entry.hash, entry.save_path)
+        else:
             if not self._delete(injected_hash, "acquire.cross_seed.forbidden_delete_error"):
                 return Placement()
             for obligation in self._open_obligations(injected_hash, tracker):
