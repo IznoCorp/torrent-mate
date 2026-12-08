@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from datetime import date
+from enum import IntEnum
 from typing import Final, Literal
 
 from personalscraper.core.identity import MediaRef
@@ -730,6 +731,15 @@ class TrackerHealthRow:
     updated_at: int
 
 
+class CrossSeedWrite(IntEnum):
+    """What writing a pair's outcome did; false when nothing was written."""
+
+    HELD = 0
+    WRITTEN = 1
+    #: Written, and the pair entered a failure: it was not in one when the write replaced it.
+    ENTERED_FAILURE = 2
+
+
 @dataclass(frozen=True)
 class SearchClaim:
     """The answer to a claim of one cross-seed search (K6 DESIGN § 2.4).
@@ -839,6 +849,7 @@ __all__ = [
     "CrossSeedStopCause",
     "CrossSeedUploadIssue",
     "CrossSeedVia",
+    "CrossSeedWrite",
     "FollowRequester",
     "FollowScope",
     "FollowedSeries",

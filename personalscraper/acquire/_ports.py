@@ -26,7 +26,7 @@ domain VOs + stdlib — never from triage packages (layering, RP5c D3).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
@@ -45,6 +45,7 @@ from personalscraper.acquire.domain import (
     CrossSeedStopCause,
     CrossSeedUploadIssue,
     CrossSeedVia,
+    CrossSeedWrite,
     FollowCard,
     FollowedSeries,
     FollowKind,
@@ -619,8 +620,9 @@ class CrossSeedPairSubStore(Protocol):
         tracker_reason: str | None = None,
         upload_issue: CrossSeedUploadIssue | None = None,
         keep_claim: bool = False,
-    ) -> bool:
-        """Write what an attempt ended in, replacing the earlier row; ``False`` when *keep_claim* held back."""
+        failures: Collection[str] = (),
+    ) -> CrossSeedWrite:
+        """Write what an attempt ended in, replacing the earlier row; false when *keep_claim* held back."""
         ...
 
     def stop(self, source_hash: str, tracker: str, cause: CrossSeedStopCause, at: float) -> bool:
