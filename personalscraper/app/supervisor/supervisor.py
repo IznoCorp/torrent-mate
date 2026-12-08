@@ -67,6 +67,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from personalscraper.acquire.events import DownloadRates
 from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherService, WatcherState
 from personalscraper.app.errors import AppForbidden
+from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
 from personalscraper.app.supervisor.events import RunAdmitted, RunQueued, RunSettled
 from personalscraper.app.supervisor.launcher import (
     KILLED_EXIT,
@@ -86,6 +87,7 @@ from personalscraper.app.supervisor.model import (
     WaitReason,
 )
 from personalscraper.app.supervisor.sweeps import record_sweep
+from personalscraper.app.system.components import SUPERVISOR
 from personalscraper.app.tunnels.model import TunnelId, TunnelState
 from personalscraper.indexer.library_view import IndexUnavailable
 from personalscraper.lock import (
@@ -708,6 +710,8 @@ class Supervisor:
         self._holding = True
         self._held_logged = False
         log.info("supervisor.lease_taken", pid=self._pid, host=self._host, expires_at=claimed.expires_at)
+        # The engine is back, whether or not the web's watch saw it down: its next outage is pushed again.
+        push_memory_of(self._config).forget(component_entry(SUPERVISOR))
         for request in self._store.runs.running():
             log.info(
                 "supervisor.adopted", uid=request.uid, worker_pid=request.worker_pid, heartbeat_at=request.heartbeat_at

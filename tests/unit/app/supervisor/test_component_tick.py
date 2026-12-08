@@ -7,14 +7,21 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.app.accounts.actor import Actor
+from personalscraper.api.notify.fcm import PushMessage
+from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID, Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.model import Account
+from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
+from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
+from personalscraper.app.system.components import ComponentWatch, LeaseWatch
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
+from personalscraper.i18n import Language
+from personalscraper.push.dispatch import DispatchReport
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
 
 _ADMIN = Actor.system(
@@ -105,3 +112,62 @@ def test_the_loop_ticks_the_looks_and_closes_them(store: AppStore, test_config: 
     _supervisor(store, test_config, looks).run(lambda: next(turns), sleep=lambda _s: None)
 
     assert (looks.ticks, looks.closed) == ([1000.0, 1000.0], True)
+
+
+class _Push:
+    """Records each push's code."""
+
+    def __init__(self) -> None:
+        """Start with nothing sent."""
+        self.sent: list[str] = []
+
+    def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+        """Record the fan-out.
+
+        Args:
+            account_id: The account.
+            message: The message.
+
+        Returns:
+            One device took it.
+        """
+        self.sent.append(message.code)
+        return DispatchReport(delivered=1)
+
+
+def test_an_engine_back_is_pushed_at_its_next_outage_though_the_web_never_saw_it_down(
+    store: AppStore, test_config: Config
+) -> None:
+    """A refused boot's push is re-armed by the boot that takes the lease, not only by the web's watch."""
+    store.accounts.insert_account(
+        Account(
+            id=AccountId("account-admin"),
+            name="admin",
+            email="admin@example.org",
+            avatar="",
+            role_id=SYSTEM_ROLE_ID,
+            password_hash=None,
+            created_at=1.0,
+            updated_at=1.0,
+            language=Language.EN,
+        )
+    )
+    push, bus, memory = _Push(), EventBus(), push_memory_of(test_config)
+    relay = PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), push, memory=memory, defer=lambda send: send())
+    relay.subscribe(bus)
+    lease = LeaseWatch(store, ComponentWatch(store, bus, clock=lambda: 1000.0), clock=lambda: 1000.0)
+    store.lease.claim(1, "host-a", 1000.0, 60.0, lambda _pid: True)
+    lease.look()
+    # The refused boot told everyone; the web had judged one failed look at most when the engine came back.
+    memory.remember(component_entry("supervisor"), True, UNTIL_REARMED_S)
+    store.lease.release(1, "host-a")
+    lease.look()
+
+    supervisor = _supervisor(store, test_config, _Looks())
+    supervisor.tick_admission()
+    lease.look()
+    supervisor.stop()
+    lease.look()
+    lease.look()
+
+    assert push.sent == ["system.supervisor_down"]
