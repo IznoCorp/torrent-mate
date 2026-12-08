@@ -330,21 +330,34 @@ class CrossSeedService:
 
         Returns:
             Their info-hashes, as the client names them.
+
+        Raises:
+            Exception: The last failure, when something failed and no torrent could be read at all.
         """
         scope = self._config.torrent.active_scope()
         completed = scoped(self._lister.get_completed(), scope)
         last = self._store.cross_seed.last_searches()
         chosen: list[str] = []
+        failure: Exception | None = None
+        read = False
         for item in sorted(completed, key=lambda one: last.get(one.hash.lower(), 0.0)):
             if len(chosen) >= limit:
                 break
             if item.hash.lower() in asked or triage_skip_reason(item, scope) is not None:
                 continue
             try:
-                if self.due_trackers(item) and not isinstance(self._local_layout(item), str):
-                    chosen.append(item.hash)
+                if not self.due_trackers(item):
+                    continue
+                layout = self._local_layout(item)
             except Exception as exc:  # noqa: BLE001 — one torrent never costs the others their pass
+                failure = exc
                 logger.warning("acquire.cross_seed.backlog_item_error", info_hash=item.hash, error=str(exc))
+                continue
+            read = True
+            if not isinstance(layout, str):
+                chosen.append(item.hash)
+        if failure is not None and not read:
+            raise failure
         return chosen
 
     def _local_layout(self, item: TorrentItem) -> TorrentLayout | str:

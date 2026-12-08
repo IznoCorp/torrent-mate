@@ -6,6 +6,7 @@ It searches nothing: what is checked is what it asks of the supervisor's cross-s
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -15,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from personalscraper.acquire._title_keys import title_keys
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.app.accounts.actor import Actor
@@ -25,9 +27,13 @@ from personalscraper.app.jobs.base import JobResult
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.model import CrossSeedJob, Lane, RunRequest, RunTrigger, Settlement
 from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
+from personalscraper.core.tags import SEED_ONLY, SEED_PURE
+from tests.fixtures.torrent_scope import SCOPE, SCOPED_TORRENT_CONFIG
 from tests.integration.acquire.test_cross_seed_service import (
     _TRACKER_C411,
     _TRACKER_DRAUPNIRR,
@@ -87,16 +93,18 @@ class _World:
         opened: One entry per context the job opened, its ``build_torrent_client``.
     """
 
-    def __init__(self, tmp_path: Path, **config: Any) -> None:
+    def __init__(self, tmp_path: Path, *, scoped: bool = False, **config: Any) -> None:
         """Build an empty client with one other tracker to search.
 
         Args:
             tmp_path: The test's temporary directory.
+            scoped: The client is shared and this instance owns its scope's category alone.
             **config: Settings of the cross-seed engine (:func:`make_config`).
         """
-        self.config = make_config(tmp_path, **config).model_copy(
-            update={"acquire": AcquireConfig(db_path=tmp_path / "acquire.db")}
-        )
+        update: dict[str, Any] = {"acquire": AcquireConfig(db_path=tmp_path / "acquire.db")}
+        if scoped:
+            update["torrent"] = SCOPED_TORRENT_CONFIG
+        self.config = make_config(tmp_path, **config).model_copy(update=update)
         self.acquire: ConcreteAcquireStore = build_acquire_store(self.config.acquire)
         self.app = build_app_store(self.config)
         self.runs = RunService(store=self.app, data_dir=self.config.paths.data_dir)
@@ -107,13 +115,23 @@ class _World:
         self.engine = _build_service(self.config, self.acquire, self.client, registry)
         self.opened: list[bool] = []
 
-    def origins(self, count: int, *, meta_version: int | None = None, start: int = 0) -> list[str]:
+    def origins(
+        self,
+        count: int,
+        *,
+        meta_version: int | None = None,
+        start: int = 0,
+        tags: list[str] | None = None,
+        category: str | None = None,
+    ) -> list[str]:
         """Give the client completed torrents from c411.
 
         Args:
             count: How many.
             meta_version: Their ``meta version``; ``None`` for plain v1 torrents.
             start: The first one's number.
+            tags: Their tags; c411's alone when ``None``.
+            category: Their client category.
 
         Returns:
             Their hashes, in the client's order.
@@ -121,7 +139,8 @@ class _World:
         hashes = []
         for number in range(start, start + count):
             info_hash = _hash(number)
-            self.client.seed_item(_source_item(info_hash=info_hash, name=f"Movie.{number}.2024.1080p-GROUP"))
+            item = _source_item(info_hash=info_hash, name=f"Movie.{number}.2024.1080p-GROUP", tags=tags)
+            self.client.seed_item(dataclasses.replace(item, category=category))
             self.client.seed_files(info_hash, [(f"Movie.{number}.mkv", 2_000_000_000)])
             props: dict[str, object] = {"piece_size": 262144}
             if meta_version is not None:
@@ -278,8 +297,8 @@ class TestTheChoice:
     """Never searched first, then the oldest search."""
 
     def test_never_searched_first_then_the_oldest(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A quota of 96 asks 4 an hour."""
-        world = _World(tmp_path, max_searches_per_day=96)
+        """A quota of 120 asks 5 an hour, one more than are due."""
+        world = _World(tmp_path, max_searches_per_day=120)
         try:
             recent, old, older, never, fresh = world.origins(5)
             world.searched(recent, 4, monkeypatch)
@@ -291,6 +310,61 @@ class TestTheChoice:
 
             # ``fresh`` was searched within the three days: it is not due.
             assert world.asked() == [never, older, old, recent]
+        finally:
+            world.close()
+
+    def test_a_torrent_with_nothing_due_takes_no_place(self, world: _World) -> None:
+        """Never searched and never to be, it would head the list at every pass: excluded, or already running."""
+        excluded, running, due = world.origins(3)
+        pairs = world.acquire.cross_seed_pairs
+        pairs.exclude_pair(excluded, _TRACKER_DRAUPNIRR)
+        pairs.write_outcome(running, _TRACKER_DRAUPNIRR, state="active", at=1.0, entry_hash="d" * 40)
+
+        world.run()
+
+        assert world.asked() == [due]
+
+    def test_a_title_excluded_by_an_id_only_its_tunnel_knows_takes_no_place(self, world: _World) -> None:
+        """The ids of ``app.db``'s tunnels name the title too."""
+        excluded, due = world.origins(2)
+        world.app.tunnels.save(
+            Tunnel(
+                id=TunnelId("tunnel-1"),
+                created_at=1000,
+                updated_at=1000,
+                info_hash=excluded,
+                release_name="Movie.0.2024.1080p-GROUP",
+                kind=TunnelKind.MOVIE,
+                media_key="tmdb:603",
+            )
+        )
+        world.acquire.cross_seed_pairs.exclude_title(title_keys("e" * 40, "movie", MediaRef(tmdb_id=603)))
+
+        world.run()
+
+        assert world.asked() == [due]
+
+    def test_a_seed_pure_torrent_takes_no_place(self, world: _World) -> None:
+        """The check leaves it alone, so it records no search."""
+        world.origins(1, tags=[_TRACKER_C411, SEED_PURE])
+        (due,) = world.origins(1, start=1)
+
+        world.run()
+
+        assert world.asked() == [due]
+
+    def test_under_a_scope_only_the_instances_own_downloads_are_asked(self, tmp_path: Path) -> None:
+        """Neither another instance's torrent nor an own cross-seed entry."""
+        world = _World(tmp_path, scoped=True)
+        try:
+            own = [_TRACKER_C411, *SCOPE.grab_tags]
+            world.origins(1)
+            world.origins(1, start=1, tags=[*own, SEED_ONLY], category=SCOPE.category)
+            (due,) = world.origins(1, start=2, tags=own, category=SCOPE.category)
+
+            world.run()
+
+            assert world.asked() == [due]
         finally:
             world.close()
 
@@ -335,6 +409,22 @@ class TestTheChoice:
 
         assert world.run() == JobResult(0, {"asked": 1})
         assert world.asked() == [other]
+
+    def test_a_client_that_fails_every_read_fails_the_pass(
+        self, world: _World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A successful pass of a quiet job is not listed: asking nothing must not pass for one."""
+        world.origins(3)
+
+        def _files(info_hash: str) -> list[tuple[str, int]]:
+            """Fail for every torrent."""
+            raise RuntimeError("the client dropped the call")
+
+        monkeypatch.setattr(world.client, "list_files", _files)
+
+        with pytest.raises(RuntimeError, match="the client dropped the call"):
+            world.run()
+        assert world.queued() == ()
 
 
 class TestTheEngineOff:
