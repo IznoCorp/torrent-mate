@@ -9,8 +9,10 @@ which no agent ever sees, and records what a client needs to be written from.
 few values on an allow-list (the title the probe itself uses, category and option ids, the
 description's format, a status, dates, the public catalogue of options, the site's words on a
 refusal). No file's content, no account's identity, no passkey. Of a ``.torrent`` it says its
-info-hash, ``private``, ``source`` and whether an announce is there. A key that is not a field's
-name, or that is a dropped value, is not written either.
+info-hash, ``private``, ``source`` and whether an announce is there. A key may be a map's, and so an
+identity: it is written only when it is made of the words of field names (:data:`_FIELD_WORDS`), is an
+option type's number under ``options``, or is a name given on the command line; any other, and one
+that is a dropped value, reads ``DROPPED_KEY<n>``.
 
 **The final scan** is ``capture-tracker-sample.py``'s: every known secret, and every announce met
 in a ``.torrent``, is redacted then looked for again, as written and decoded; a dropped value that
@@ -24,6 +26,10 @@ drafts (``/api/user/drafts``) and one sub-category's options are called, never t
 - ``--round-trip``: two copies of that draft under other titles, one whole and one without the
   names given by ``--without``. Each is read back, compared field by field, then deleted by the id
   its own creation gave. The draft that was read is never changed nor deleted.
+
+**Whatever ends a round trip** once a creation may have left (Ctrl-C, a termination, a closed
+terminal, a lost answer, a fault): the copy is deleted by the id its creation gave, else « CHECK THE
+SITE » says which title to look for; and what was recorded is still written.
 
 **No name is guessed**: a copy sends the names given by ``--send``, which must be in the draft as
 read, and those given by ``--set`` or ``--set-file``, taken from what the site's own page sends.
@@ -39,12 +45,14 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import copy
 import importlib.util
 import json
 import re
+import signal
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -93,8 +101,24 @@ _FILM = 6
 _TIMEOUT: tuple[float, float] = (5.0, 60.0)
 #: What a draft identifier may be: one path segment, nothing that reaches another path.
 _DRAFT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
-#: What a field name looks like; any other key is not written.
+#: What a field name looks like.
 _FIELD_NAME = re.compile(r"[A-Za-z0-9_.-]{1,40}")
+#: The words of a name written in camel case or with separators.
+_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
+#: The words field names are made of. A key with any other word may be a person's, and is not written.
+_FIELD_WORDS = frozenset(
+    """
+    allows announce anonymous at author avatar base bbcode binary blocked body by cat categories category
+    certified code content count created current data date deleted description display download draft drafts
+    encoded episode error errors expires field fields file filename files first form format genre genres group
+    has hash html id ids image imdb info is items json justification kind label language last length level
+    limit list media message meta mime modified more multiple name next nfo note of offset option options order
+    original owner page pages pagination payload per poster presentation prev private quality raw rawg required
+    result results role season size slot slug sort source standard status string sub subcategory success tags
+    team template text title tmdb torrent tpdb total type updated upload uploaded uploader url user username
+    value values version year
+    """.split()
+)
 _DATE_NAME = re.compile(r"(?:created|updated|modified|expires|deleted)_?(?:at)?|date", re.IGNORECASE)
 _DATE_TEXT = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ][0-9:.]+(?:Z|[+-]\d{2}:?\d{2})?)?")
 _NUMBER_NAMES = frozenset({"categoryId", "subcategoryId", "total", "count", "page", "limit"})
@@ -207,18 +231,39 @@ def _torrent_facts(data: bytes) -> tuple[dict[str, Any], list[str]]:
     return facts, secrets
 
 
+def _is_field_name(name: str, given: frozenset[str] | set[str]) -> bool:
+    """Says whether a key may be written: a name that cannot hold an identity.
+
+    Args:
+        name: The key.
+        given: The names given on the command line.
+
+    Returns:
+        ``True`` when it was given, or every word of it is a word of field names.
+    """
+    if not _FIELD_NAME.fullmatch(name):
+        return False
+    if name in given:
+        return True
+    words = [word.lower() for word in _WORD.findall(name)]
+    # A number alone is an identifier; « base64 » is the only one a name carries.
+    return any(word.isalpha() for word in words) and all(word in _FIELD_WORDS or word == "64" for word in words)
+
+
 class _Shape:
     """Reduces one JSON value to names, types, lengths and allow-listed values."""
 
-    def __init__(self, secrets: list[str], *, catalogue: bool = False, refusal: bool = False) -> None:
+    def __init__(self, secrets: list[str], given: set[str], *, catalogue: bool = False, refusal: bool = False) -> None:
         """Starts an empty reduction.
 
         Args:
             secrets: Every known secret; an announce met in a torrent is added to it.
+            given: The names given on the command line.
             catalogue: The value is the public catalogue of options.
             refusal: The value is the site's words on a refusal.
         """
         self.secrets = secrets
+        self.given = given
         self.catalogue = catalogue
         self.refusal = refusal
         #: Each kept text with the name that holds it.
@@ -226,7 +271,7 @@ class _Shape:
         self.dropped: set[str] = set()
 
     def reduce(self, body: Any) -> Any:
-        """Reduces a whole body, then hides the keys that are not field names.
+        """Reduces a whole body, then hides the keys that may not be written.
 
         Args:
             body: A parsed JSON value.
@@ -234,13 +279,14 @@ class _Shape:
         Returns:
             The same structure with what may be written.
         """
-        return self._hide(self._walk(body, ()))
+        return self._hide(self._walk(body, ()), ())
 
-    def _hide(self, node: Any) -> Any:
-        """Renames each key that is no field name, or that is a dropped value.
+    def _hide(self, node: Any, path: tuple[str, ...]) -> Any:
+        """Renames each key that may hold an identity, or that is a dropped value.
 
         Args:
             node: A reduced value.
+            path: Its key path.
 
         Returns:
             The node, each such key ``DROPPED_KEY<n>``.
@@ -248,11 +294,13 @@ class _Shape:
         if isinstance(node, dict):
             out: dict[str, Any] = {}
             for key, value in node.items():
-                shown = key if _FIELD_NAME.fullmatch(key) and key not in self.dropped else f"DROPPED_KEY{len(out)}"
-                out[shown] = self._hide(value)
+                # Under ``options``, a short number is an option type of the public catalogue.
+                option = "options" in path and key.isdigit() and len(key) <= 6
+                written = (option or _is_field_name(key, self.given)) and key not in self.dropped
+                out[key if written else f"DROPPED_KEY{len(out)}"] = self._hide(value, (*path, key))
             return out
         if isinstance(node, list):
-            return [self._hide(value) for value in node]
+            return [self._hide(value, path) for value in node]
         return node
 
     def _allowed(self, path: tuple[str, ...], value: str | int | float) -> bool:
@@ -464,6 +512,8 @@ class _Probe:
         self.secrets = [key, *(env.get(name) or "" for name in sorted(capture.secret_envs()))]
         self.session = session
         self.say = say
+        #: The names given on the command line, which may be written as they are.
+        self.given: set[str] = set()
         #: What each file will hold, rendered at the end so that every secret met is looked for.
         self.records: list[tuple[str, Callable[[], tuple[dict[str, Any], list[_Shape]]]]] = []
 
@@ -513,7 +563,7 @@ class _Probe:
         """
 
         def render() -> tuple[dict[str, Any], list[_Shape]]:
-            shape = _Shape(self.secrets, catalogue=catalogue and answer.ok, refusal=not answer.ok)
+            shape = _Shape(self.secrets, self.given, catalogue=catalogue and answer.ok, refusal=not answer.ok)
             head = {"request": request, "status": answer.status, "content_type": answer.content_type}
             return {**head, **extra, "body": shape.reduce(answer.body)}, [shape]
 
@@ -529,7 +579,7 @@ class _Probe:
         held = copy.deepcopy(body)
 
         def render() -> tuple[dict[str, Any], list[_Shape]]:
-            shape = _Shape(self.secrets)
+            shape = _Shape(self.secrets, self.given)
             return {"request": f"POST {_DRAFTS}", "body": shape.reduce(held)}, [shape]
 
         self.records.append((f"{name}.json", render))
@@ -552,7 +602,7 @@ class _Probe:
             for one in names
         }
         sent_roots = {one.split(".")[0] for one in names}
-        added = sorted(key for key in read if key not in sent_roots and _FIELD_NAME.fullmatch(key))
+        added = sorted(key for key in read if key not in sent_roots and _is_field_name(key, self.given))
         self.records.append((f"{name}.json", lambda: ({"fields": fields, "not_sent": added}, [])))
 
     def write(self, out_dir: Path) -> None:
@@ -673,6 +723,7 @@ class _Probe:
         Raises:
             capture.CaptureError: A name nobody gave, or anything that may have left a copy.
         """
+        self.given = {part for name in (*send, *set_texts, *set_files) for part in name.split(".")}
         listed = self.listing("drafts-list-before")
         before = {_identifier(one.get("id")) for one in _objects(listed.body)}
         titles = {value for one in _objects(listed.body) for value in one.values() if isinstance(value, str)}
@@ -740,35 +791,111 @@ class _Probe:
         Raises:
             capture.CaptureError: The copy may be left on the site; nothing else is created.
         """
-        left = f"a draft titled « {title} » may be on C411: delete it on the site"
+        left = f"CHECK THE SITE: a draft titled « {title} » may be on C411: delete it on the site"
         self.record_sent(f"drafts-{label}-sent", body)
+        created: _Answer | None = None
         try:
             created = self.call("POST", _DRAFTS, body=body)
-        except capture.CaptureError:
-            self.say(f"CHECK THE SITE: {left}")
-            raise
-        self.record(f"drafts-{label}-create", f"POST {_DRAFTS}", created)
-        if 400 <= created.status < 500:
-            return
-        identifier = _identifier(_draft_object(created.body).get("id"))
-        if not created.ok or identifier is None or identifier in never:
-            self.say(f"CHECK THE SITE: {left}")
-            raise capture.CaptureError(f"the creation answered {created.status} and no id of its own to delete")
-        try:
+            self.record(f"drafts-{label}-create", f"POST {_DRAFTS}", created)
+            if 400 <= created.status < 500:
+                return
+            identifier = _own_identifier(created, never)
+            if identifier is None:
+                raise capture.CaptureError(f"the creation answered {created.status} and no id of its own to delete")
             back = self.call("GET", _ONE, id=identifier)
             self.record(f"drafts-{label}-read", f"GET {_ONE}", back)
             if back.ok:
                 self.record_compared(f"drafts-{label}-compare", body, names, _draft_object(back.body))
         finally:
-            try:
-                deleted = self.call("DELETE", _ONE, id=identifier)
-            except capture.CaptureError:
-                self.say(f"CHECK THE SITE: {left}")
-                raise
+            # From the POST on, a copy may be on the site: whatever ends this, it is deleted or said.
+            if created is None or not 400 <= created.status < 500:
+                held = None if created is None else _own_identifier(created, never)
+                if held is None:
+                    self.say(left)
+                else:
+                    self._delete(label, held, left)
+
+    def _delete(self, label: str, identifier: str, left: str) -> None:
+        """Deletes one copy by its id; an interrupted deletion is asked once more.
+
+        Args:
+            label: The files' middle name.
+            identifier: The copy's id.
+            left: What to say when it may still be there.
+
+        Raises:
+            capture.CaptureError: The deletion was refused or got no answer.
+        """
+
+        def ask() -> None:
+            deleted = self.call("DELETE", _ONE, id=identifier)
             self.record(f"drafts-{label}-delete", f"DELETE {_ONE}", deleted)
             if not deleted.ok:
-                self.say(f"CHECK THE SITE: {left}")
                 raise capture.CaptureError(f"the deletion was refused with {deleted.status}")
+
+        try:
+            ask()
+        except capture.CaptureError:
+            self.say(left)
+            raise
+        except BaseException:
+            # Interrupted: the request may never have left.
+            try:
+                ask()
+            except BaseException:
+                self.say(left)
+                raise
+            raise
+
+
+def _own_identifier(created: _Answer, never: set[str | None]) -> str | None:
+    """Reads the id a creation gave its own draft.
+
+    Args:
+        created: The creation's answer.
+        never: Identifiers that were there before.
+
+    Returns:
+        The id, ``None`` when the creation did not succeed, or gave none of its own.
+    """
+    identifier = _identifier(_draft_object(created.body).get("id"))
+    return identifier if created.ok and identifier not in never else None
+
+
+def _unbroken(say: Callable[[str], None]) -> Callable[[str], None]:
+    """Keeps a closed pipe or a gone terminal from stopping what the run still has to delete.
+
+    Args:
+        say: Where the lines go.
+
+    Returns:
+        The same, silent when it cannot be written to.
+    """
+
+    def said(line: str) -> None:
+        with contextlib.suppress(OSError):
+            say(line)
+
+    return said
+
+
+@contextlib.contextmanager
+def _terminations_interrupt() -> Iterator[None]:
+    """Makes a termination and a closed terminal end the run as Ctrl-C does, through its cleanup.
+
+    Yields:
+        Nothing; the previous handlers are put back after.
+    """
+
+    def interrupt(_number: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+
+    previous = {number: signal.signal(number, interrupt) for number in (signal.SIGTERM, signal.SIGHUP)}
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 def _run(
@@ -778,7 +905,7 @@ def _run(
     say: Callable[[str], None],
     act: Callable[[_Probe], int],
 ) -> int:
-    """Runs one mode, then writes what was recorded, even after a failure.
+    """Runs one mode, then writes what was recorded, whatever ended it.
 
     Args:
         env: The env file's values.
@@ -790,21 +917,25 @@ def _run(
     Returns:
         The exit code.
     """
+    say = _unbroken(say)
     try:
         probe = _Probe(env, session, say)
     except capture.CaptureError as exc:
         say(f"probe failed: {exc}")
         return 1
+    code = 1
     try:
         code = act(probe)
     except capture.CaptureError as exc:
         say(f"probe failed: {exc}")
-        code = 1
-    try:
-        probe.write(out_dir)
-    except capture.RedactionLeak as exc:
-        say(f"probe failed: {exc}")
-        return 1
+    except KeyboardInterrupt:
+        say("probe interrupted")
+    finally:
+        try:
+            probe.write(out_dir)
+        except capture.RedactionLeak as exc:
+            say(f"probe failed: {exc}")
+            code = 1
     return code
 
 
@@ -944,7 +1075,7 @@ def main(argv: list[str] | None = None, *, session: Any = None) -> int:
     from dotenv import dotenv_values
 
     env = dotenv_values(args.env, interpolate=False)
-    with requests.Session() as real:
+    with _terminations_interrupt(), requests.Session() as real:
         used = real if session is None else session
         if args.read:
             return read(env, session=used, out_dir=args.out, draft_id=args.draft_id, subcategory=args.subcategory)

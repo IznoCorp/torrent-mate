@@ -14,6 +14,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import signal
 import sys
 from pathlib import Path
 from typing import Any
@@ -382,6 +383,42 @@ def test_a_key_named_after_the_account_is_not_written(tmp_path: Path) -> None:
     assert list(draft["byUser"]) == ["DROPPED_KEY0"] and "weird key!" not in draft
 
 
+def test_a_key_is_written_only_when_it_cannot_hold_an_identity(tmp_path: Path) -> None:
+    """None of these is a value anywhere: the key alone must say it is not written."""
+    site = _FakeC411()
+    others = ["SomeoneElse", "PLANTEDotherkeypasskey000111", "98765", "jane_doe", "u-42", "someone@host.invalid"]
+    site.extra = {"byUser": {name: 1 for name in others}, "uploaderNote": "a note of ten"}
+
+    probe.read(ENV, session=site, out_dir=tmp_path, say=lambda _line: None)
+
+    text = _written(tmp_path)
+    assert [name for name in others if f'"{name}"' in text] == []
+    draft = _file(tmp_path, "drafts-read.json")["body"]["data"]
+    assert list(draft["byUser"]) == [f"DROPPED_KEY{n}" for n in range(len(others))]
+    assert draft["uploaderNote"] == "<str:13>" and list(draft["options"]) == ["1", "2"]
+
+
+def test_a_key_the_site_adds_to_a_copy_is_not_listed_by_its_name(tmp_path: Path) -> None:
+    """Neither in what was read back, nor in the comparison."""
+    site, said = _FakeC411(), []
+    site.extra = {"SomeoneElse": 1}
+
+    assert _round_trip(site, tmp_path, said) == 0
+
+    assert "SomeoneElse" not in _written(tmp_path)
+    assert _file(tmp_path, "drafts-copy-compare.json")["not_sent"] == ["id", "user"]
+
+
+def test_a_name_given_on_the_command_line_is_written(tmp_path: Path) -> None:
+    """He read it in the site's own page: it is a field's name."""
+    site, said = _FakeC411(), []
+
+    assert _round_trip(site, tmp_path, said, set_texts={"zzqPayload.zzqInner": "text"}) == 0
+
+    sent = _file(tmp_path, "drafts-copy-sent.json")["body"]
+    assert sent["zzqPayload"] == {"zzqInner": "<str:4>"}
+
+
 # ---------------------------------------------------------------------------
 # --round-trip
 # ---------------------------------------------------------------------------
@@ -545,6 +582,230 @@ def test_a_copy_already_there_stops_the_round_trip(tmp_path: Path) -> None:
     assert _round_trip(site, tmp_path, said) == 1
 
     assert site.made("POST") == [] and site.made("DELETE") == []
+
+
+# ---------------------------------------------------------------------------
+# Whatever ends a round trip once a creation may have left
+# ---------------------------------------------------------------------------
+
+
+def _breaking(site: _FakeC411, method: str, error: BaseException, *, times: int = 1, reaches: bool = True) -> None:
+    """Makes the first requests of one method raise.
+
+    Args:
+        site: The stub.
+        method: The HTTP method.
+        error: What is raised.
+        times: How many requests raise.
+        reaches: The site did what was asked before the answer was lost.
+    """
+    original = site.request
+    remaining = [times]
+
+    def request(asked: str, url: str, **kwargs: Any) -> _Response:
+        if asked != method or not remaining[0]:
+            return original(asked, url, **kwargs)
+        remaining[0] -= 1
+        if reaches:
+            original(asked, url, **kwargs)
+        else:
+            site.calls.append({"method": asked, "url": url, **kwargs})
+        raise error
+
+    site.request = request  # type: ignore[method-assign]
+
+
+def _interrupted_round_trip(site: _FakeC411, out: Path, said: list[str]) -> int:
+    """Runs a round trip that must not let an interruption through.
+
+    Args:
+        site: The stub.
+        out: Where it writes.
+        said: Where its lines go.
+
+    Returns:
+        The exit code.
+    """
+    try:
+        return _round_trip(site, out, said)
+    except KeyboardInterrupt:
+        pytest.fail("the interruption left the probe")
+
+
+def _asks_to_check(said: list[str]) -> bool:
+    """Says whether the operator was told to look for the first copy on the site.
+
+    Args:
+        said: What the probe printed.
+
+    Returns:
+        ``True`` when a line does.
+    """
+    return any(line.startswith("CHECK THE SITE") and probe.COPY_TITLE in line for line in said)
+
+
+@pytest.mark.parametrize("error", [TimeoutError("read timed out"), KeyboardInterrupt()])
+def test_a_creation_with_no_answer_says_check_the_site(tmp_path: Path, error: BaseException) -> None:
+    """The draft may be there and no id is held: said, nothing deleted, nothing more created."""
+    site, said = _FakeC411(), []
+    _breaking(site, "POST", error)
+
+    assert _interrupted_round_trip(site, tmp_path, said) == 1
+
+    assert _asks_to_check(said)
+    assert len(site.made("POST")) == 1 and site.made("DELETE") == []
+    assert (tmp_path / "drafts-copy-sent.json").exists() and (tmp_path / "drafts-list-before.json").exists()
+
+
+def test_an_interruption_once_the_creation_answered_still_deletes_the_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While its answer is being recorded: the id is held."""
+    site, said = _FakeC411(), []
+    record = probe._Probe.record
+
+    def interrupted(self: Any, name: str, *args: Any, **kwargs: Any) -> None:
+        if name == "drafts-copy-create":
+            raise KeyboardInterrupt
+        record(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(probe._Probe, "record", interrupted)
+
+    assert _interrupted_round_trip(site, tmp_path, said) == 1
+
+    assert site.made("DELETE") == ["/api/user/drafts/5000"] and len(site.made("POST")) == 1
+    assert set(site.drafts) == {HIS_ID}
+    assert (tmp_path / "drafts-copy-delete.json").exists()
+
+
+def test_an_interrupted_read_back_deletes_the_copy_and_writes_the_records(tmp_path: Path) -> None:
+    """Ctrl-C between the creation and the deletion."""
+    site, said = _FakeC411(), []
+    original = site.request
+
+    def request(method: str, url: str, **kwargs: Any) -> _Response:
+        if method == "GET" and url.endswith("/drafts/5000"):
+            raise KeyboardInterrupt
+        return original(method, url, **kwargs)
+
+    site.request = request  # type: ignore[method-assign]
+
+    assert _interrupted_round_trip(site, tmp_path, said) == 1
+
+    assert site.made("DELETE") == ["/api/user/drafts/5000"] and set(site.drafts) == {HIS_ID}
+    assert (tmp_path / "drafts-copy-create.json").exists() and (tmp_path / "drafts-copy-delete.json").exists()
+
+
+def test_an_interrupted_deletion_is_asked_again(tmp_path: Path) -> None:
+    """The request may never have left: the copy goes before the run stops."""
+    site, said = _FakeC411(), []
+    _breaking(site, "DELETE", KeyboardInterrupt(), reaches=False)
+
+    assert _interrupted_round_trip(site, tmp_path, said) == 1
+
+    assert site.made("DELETE") == ["/api/user/drafts/5000"] * 2 and set(site.drafts) == {HIS_ID}
+    assert len(site.made("POST")) == 1 and (tmp_path / "drafts-copy-delete.json").exists()
+
+
+def test_a_deletion_interrupted_twice_says_check_the_site(tmp_path: Path) -> None:
+    """A second Ctrl-C ends it, and says what may be left."""
+    site, said = _FakeC411(), []
+    _breaking(site, "DELETE", KeyboardInterrupt(), times=2, reaches=False)
+
+    assert _interrupted_round_trip(site, tmp_path, said) == 1
+
+    assert _asks_to_check(said) and (tmp_path / "drafts-copy-create.json").exists()
+
+
+def test_a_server_error_that_carries_an_id_is_not_deleted_by_it(tmp_path: Path) -> None:
+    """Only a success says the id is the copy's own."""
+    site, said = _FakeC411(), []
+    original = site.request
+
+    def request(method: str, url: str, **kwargs: Any) -> _Response:
+        answer = original(method, url, **kwargs)
+        return _Response(502, {"data": {"id": 5000}}) if method == "POST" else answer
+
+    site.request = request  # type: ignore[method-assign]
+
+    assert _round_trip(site, tmp_path, said) == 1
+
+    assert _asks_to_check(said)
+    assert site.made("DELETE") == [] and len(site.made("POST")) == 1
+
+
+def test_a_refused_deletion_says_check_the_site_and_creates_nothing_more(tmp_path: Path) -> None:
+    """The first copy is still there."""
+    site, said = _FakeC411(), []
+    original = site.request
+
+    def request(method: str, url: str, **kwargs: Any) -> _Response:
+        if method != "DELETE":
+            return original(method, url, **kwargs)
+        site.calls.append({"method": method, "url": url, **kwargs})
+        return _Response(403, {"message": "no"})
+
+    site.request = request  # type: ignore[method-assign]
+
+    assert _round_trip(site, tmp_path, said) == 1
+
+    assert _asks_to_check(said)
+    assert len(site.made("DELETE")) == 1 and len(site.made("POST")) == 1
+    assert _file(tmp_path, "drafts-copy-delete.json")["status"] == 403
+
+
+def test_a_deletion_with_no_answer_says_check_the_site_and_creates_nothing_more(tmp_path: Path) -> None:
+    """Whether it was done is unknown: it is not asked again, he looks."""
+    site, said = _FakeC411(), []
+    _breaking(site, "DELETE", TimeoutError("read timed out"), reaches=False)
+
+    assert _round_trip(site, tmp_path, said) == 1
+
+    assert _asks_to_check(said)
+    assert len(site.made("DELETE")) == 1 and len(site.made("POST")) == 1
+    assert (tmp_path / "drafts-copy-create.json").exists()
+
+
+def test_output_that_breaks_never_stops_the_cleanup(tmp_path: Path) -> None:
+    """A closed pipe or a gone terminal: the copies are still deleted."""
+    site = _FakeC411()
+
+    def broken(line: str) -> None:
+        raise BrokenPipeError(line)
+
+    assert probe.round_trip(ENV, session=site, out_dir=tmp_path, send=SEND, without=WITHOUT, say=broken) == 0
+
+    assert set(site.drafts) == {HIS_ID} and len(site.made("DELETE")) == 2
+
+
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGHUP])
+def test_a_termination_signal_ends_as_ctrl_c_does(tmp_path: Path, number: signal.Signals) -> None:
+    """A killed process or a closed terminal deletes the copy too, and the handlers are put back."""
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"C411_UPLOAD_API_KEY={KEY}\n", encoding="utf-8")
+    site = _FakeC411()
+    original = site.request
+
+    def request(method: str, url: str, **kwargs: Any) -> _Response:
+        if method == "GET" and url.endswith("/drafts/5000"):
+            signal.raise_signal(number)
+        return original(method, url, **kwargs)
+
+    site.request = request  # type: ignore[method-assign]
+
+    def unhandled(*_args: Any) -> None:
+        pytest.fail("the probe did not take the signal")
+
+    before = signal.signal(number, unhandled)
+    try:
+        arguments = ["--env", str(env_file), "--out", str(tmp_path / "out"), "--round-trip"]
+        arguments += ["--send", ",".join(SEND), "--without", ",".join(WITHOUT)]
+        assert probe.main(arguments, session=site) == 1
+        assert signal.getsignal(number) is unhandled
+    finally:
+        signal.signal(number, before)
+
+    assert set(site.drafts) == {HIS_ID} and (tmp_path / "out" / "drafts-copy-delete.json").exists()
 
 
 # ---------------------------------------------------------------------------
