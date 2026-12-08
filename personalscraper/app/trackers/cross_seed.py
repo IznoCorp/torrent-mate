@@ -213,6 +213,7 @@ class CrossSeedService:
             AppUnavailable: ``download.client_unavailable``.
         """
         with self._origin(info_hash) as origin:
+            self._refuse_copy(origin)
             if tracker is None:
                 self._exclude_title(origin)
             else:
@@ -245,6 +246,7 @@ class CrossSeedService:
             AppUnavailable: ``download.client_unavailable``.
         """
         with self._origin(info_hash) as origin:
+            self._refuse_copy(origin)
             pairs = origin.store.cross_seed_pairs
             keys = self._title_ids(origin.store).keys_of(origin.info_hash)
             if tracker is None:
@@ -436,6 +438,19 @@ class CrossSeedService:
                 raise DownloadNotFound(wanted)
             with closing(self._open_store()) as store:
                 yield _Origin(info_hash=wanted, client=client, entries=entries, store=store)
+
+    def _refuse_copy(self, origin: _Origin) -> None:
+        """Refuse a cross-seed's own entry, which is no origin: the pairs' read lists none for it.
+
+        Args:
+            origin: What the gesture was asked on.
+
+        Raises:
+            DownloadNotFound: ``download.not_found``, the entry is a cross-seed's.
+        """
+        item = origin.entries[origin.info_hash]
+        if origin.info_hash not in self._pairs.read(self._config, origin.store, [item]):
+            raise DownloadNotFound(origin.info_hash)
 
     def _exclude_title(self, origin: _Origin) -> None:
         """Exclude the origin's title, then cut every running pair of the origin.
