@@ -39,3 +39,17 @@ def test_the_roster_lists_the_owner(app_server: AppServer, signed_in_page: Page)
     assert rows.count() == 1
     assert OWNER_EMAIL in rows.first.inner_text()
     assert_the_app_document(page)
+
+
+def test_a_role_row_holds_its_words_in_its_middle(app_server: AppServer, signed_in_page: Page) -> None:
+    """A role's name sits in the middle of its row, with no strip left under it."""
+    page = signed_in_page
+    page.goto(app_server.origin + "/accounts")
+    rows = page.locator('[data-part="accounts/role"]')
+    rows.first.wait_for()
+
+    for row in rows.all():
+        box = row.bounding_box()
+        name = row.locator('[data-part="flux/name"]').bounding_box()
+        assert box is not None and name is not None
+        assert name["y"] + name["height"] / 2 == pytest.approx(box["y"] + box["height"] / 2, abs=1)
