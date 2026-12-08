@@ -963,6 +963,23 @@ class _Heartbeat:
         self._thread.join()
 
 
+def _release_own_lock(lock_file: Path) -> None:
+    """Remove ``pipeline.lock`` only while it still names this worker.
+
+    A command that took it over and died without handing it back left its own pid there: the lock
+    reads as free, and another process may have claimed it since.
+
+    Args:
+        lock_file: ``pipeline.lock``.
+    """
+    try:
+        holder = lock_file.read_text().strip()
+    except OSError:
+        return
+    if holder == str(os.getpid()):
+        release_lock(lock_file)
+
+
 def run_request(
     uid: RunUid,
     *,
@@ -1021,7 +1038,7 @@ def run_request(
                 code = FAILED_EXIT
     finally:
         if takes_lock:
-            release_lock(lock_file)
+            _release_own_lock(lock_file)
         # The mark is this run's: a request queued again is never stopped by an old kill.
         kill_mark(data_dir, uid).unlink(missing_ok=True)
     log.info("worker.ended", uid=uid, kind=request.kind, code=code)

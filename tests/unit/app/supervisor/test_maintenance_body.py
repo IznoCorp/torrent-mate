@@ -29,6 +29,7 @@ from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunReq
 from personalscraper.conf.loader import load_config
 from personalscraper.conf.models.config import Config
 from personalscraper.indexer.db import ensure_library_schema
+from personalscraper.lock import is_lock_held
 from personalscraper.pipeline_history import PipelineRunWriter
 
 _EXAMPLE_CONFIG = Path(__file__).resolve().parents[4] / "config.example"
@@ -247,6 +248,39 @@ class TestTheLock:
 
         assert asked == []
         assert _lock(config).read_text() == str(os.getppid())
+
+    def test_a_command_that_dies_holding_the_lock_never_costs_another_holder_its_own(
+        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The command took the lock over and died: it reads free, is claimed, and the worker leaves it."""
+        lock = _lock(config)
+        monkeypatch.setenv("PERSONALSCRAPER_ENV_FILE", str(tmp_path / "no.env"))
+        _script(
+            monkeypatch,
+            f"""
+            import os, pathlib, signal
+            from personalscraper.lock import acquire_pipeline_lock
+            lock = pathlib.Path({str(lock)!r})
+            assert acquire_pipeline_lock(lock, lock.parent / "locks" / "scrape")
+            os.kill(os.getpid(), signal.SIGKILL)
+            """,
+        )
+        finalize = PipelineRunWriter.finalize
+        free: list[bool] = []
+
+        def claimed_first(self: PipelineRunWriter, *args: Any, **kwargs: Any) -> None:
+            """Another process claims after the command died and before the worker releases."""
+            free.append(not is_lock_held(lock))
+            lock.write_text(str(os.getppid()))
+            finalize(self, *args, **kwargs)
+
+        monkeypatch.setattr(PipelineRunWriter, "finalize", claimed_first)
+        request = _running(store, "library-gc", dry_run=False)
+
+        assert _run(store, config, request) == 1
+
+        assert free == [True], "the dead command's lock did not read as free"
+        assert lock.exists() and lock.read_text() == str(os.getppid()), "the worker removed another holder's lock"
 
 
 class TestADryRunOrReadOnlyJob:

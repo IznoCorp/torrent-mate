@@ -150,8 +150,10 @@ def _hand_back(lock_file: Path) -> None:
     if holder != str(os.getpid()):
         log.debug("lock_left_to_its_holder", lock_file=str(lock_file))
         return
-    if os.environ.get(PARENT_LOCK_ENV) == str(os.getppid()):
-        _write_holder(lock_file, os.getppid())
+    # Read once: a parent dying between two reads would put pid 1, held for ever, in the lock.
+    parent = os.getppid()
+    if os.environ.get(PARENT_LOCK_ENV) == str(parent):
+        _write_holder(lock_file, parent)
         log.debug("lock_handed_back", lock_file=str(lock_file))
         return
     lock_file.unlink(missing_ok=True)
