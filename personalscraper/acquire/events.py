@@ -251,10 +251,11 @@ class GrabReswitched(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class SeedObligationRecorded(Event):
-    """A seed obligation was created when a dispatched payload is registered.
+    """A seed obligation was created.
 
-    Emitted by the dispatch step / O2 when a new ``SeedObligation`` row is
-    inserted (e.g. after a successful real dispatch with ``action != "dry_run"``).
+    Emitted once a new ``SeedObligation`` row is written: at grab, at dispatch
+    (before the move), and for a grab recovered from the crash window. A
+    cross-seed's row is announced by ``CrossSeedInjected``.
 
     Attributes:
         info_hash: Torrent info-hash (hex string).

@@ -27,6 +27,7 @@ import pytest
 
 from personalscraper.acquire.delete_authority import DeleteAuthority, build_delete_authority
 from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.events import SeedObligationRecorded
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
@@ -798,3 +799,60 @@ def test_record_dispatch_under_scope_ignores_the_other_instances_torrent(
 def test_record_dispatch_without_scope_correlates_any_torrent(store: ConcreteAcquireStore, tmp_path: Path) -> None:
     """Characterisation: no scope, the same torrent is correlated and recorded as today."""
     assert _correlate_over_shared_client(store, tmp_path, scoped=False) == 1
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# An obligation created is announced
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _recorded(bus: EventBus) -> list[SeedObligationRecorded]:
+    """Collect what *bus* says of obligations recorded.
+
+    Args:
+        bus: The bus listened to.
+
+    Returns:
+        The list the events land in.
+    """
+    said: list[SeedObligationRecorded] = []
+    bus.subscribe(SeedObligationRecorded, said.append)
+    return said
+
+
+def test_record_dispatch_announces_the_obligation_it_creates_and_not_the_one_it_backfills(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """One ``SeedObligationRecorded`` for the row inserted; a second pass only fills its path."""
+    staging = tmp_path / "staging" / "MyShow.S01E01.mkv"
+    staging.parent.mkdir()
+    staging.write_bytes(b"x" * 2048)
+    dest = tmp_path / "library" / "MyShow.S01E01.mkv"
+    item = _torrent_item(name="MyShow.S01E01.mkv", size_bytes=2048, tags=["c411"], info_hash="abc123def456")
+    bus = EventBus()
+    said = _recorded(bus)
+    auth = DeleteAuthority(store=store, torrent_client=_client([item]), economy={"c411": _C411_ECONOMY}, event_bus=bus)
+
+    auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
+    auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
+
+    assert [(one.info_hash, one.source_tracker, one.min_seed_time_s, one.dispatched_path) for one in said] == [
+        ("abc123def456", "c411", 259200, str(dest))
+    ]
+
+
+def test_record_grab_obligation_announces_it_once(store: ConcreteAcquireStore) -> None:
+    """The recovered grab's obligation is announced; one already recorded is not."""
+    item = _torrent_item(name="MyShow.S01E01.mkv", size_bytes=2048, tags=["c411"], info_hash="abc123def456")
+    client = _client([item])
+    client.get_by_hashes.return_value = [item]
+    bus = EventBus()
+    said = _recorded(bus)
+    auth = DeleteAuthority(store=store, torrent_client=client, economy={"c411": _C411_ECONOMY}, event_bus=bus)
+
+    auth.record_grab_obligation("abc123def456")
+    auth.record_grab_obligation("abc123def456")
+
+    assert [(one.info_hash, one.source_tracker, one.min_seed_time_s, one.dispatched_path) for one in said] == [
+        ("abc123def456", "c411", 259200, None)
+    ]
