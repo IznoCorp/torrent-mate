@@ -82,6 +82,9 @@ _FAILURES: Final[frozenset[str]] = frozenset(
         "obligation_write_failed",
         "verify_timeout",
         "recheck_failed",
+        # A publication's two, which its service writes on the pair.
+        "creation_failed",
+        "publish_failed",
     }
 )
 

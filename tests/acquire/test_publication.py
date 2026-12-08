@@ -908,6 +908,41 @@ def test_a_follow_asks_nothing(world: World, stopped: str) -> None:
     assert world.row().state == "sent" and world.row().followed_at is None
 
 
+def test_a_tracker_that_does_not_answer_a_follow_changes_nothing_and_waits_a_day(world: World) -> None:
+    """The question was asked: the row and the pair stand, and it is not due again before tomorrow."""
+    world.publisher.answer = Unanswered("timeout")
+    world.publish()
+    before = (world.row().state, world.pair())
+    world.registry.seed_errored({_TARGET})
+
+    world.service().follow(_SOURCE, _TARGET)
+
+    assert (world.row().state, world.pair()) == before
+    assert world.store.publications.waiting(world.wall.now - 86_400) == []
+
+
+def test_a_follow_never_asks_the_publisher(world: World) -> None:
+    """Found, finished: nothing is sent, saved nor fetched."""
+    world.publisher.answer = Unanswered("timeout")
+    world.publish()
+    _listed(world, world.built_hash())
+    world.publisher.site_torrent = AssertionError("the follow-up asked the publisher")
+
+    world.service().follow(_SOURCE, _TARGET)
+
+    assert world.row().state == "listed" and len(world.publisher.sent) == 1
+
+
+def test_a_follow_that_names_no_origin_does_nothing(world: World) -> None:
+    """The hourly job's settlement and list reads name none."""
+    world.publish()
+    quota = world.store.cross_seed.daily_searches_remaining(250)
+
+    world.service().follow("", _TARGET)
+
+    assert world.store.cross_seed.daily_searches_remaining(250) == quota and world.row().followed_at is None
+
+
 # ---------------------------------------------------------------------------
 # The files of an open publication are kept
 # ---------------------------------------------------------------------------

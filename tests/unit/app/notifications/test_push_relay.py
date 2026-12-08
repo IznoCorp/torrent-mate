@@ -12,6 +12,8 @@ from typing import Any
 import pytest
 
 from personalscraper.acquire.events import (
+    CrossSeedDraftChanged,
+    CrossSeedRejected,
     RatioAlertRaised,
     SeedObligationBreached,
     SeedObligationReleased,
@@ -593,3 +595,45 @@ def test_a_dependency_and_its_breaker_are_one_outage(
     event_bus.emit(_changed("tmdb", ServiceState.OFFLINE))
 
     assert len(push.sent) == 2
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        CrossSeedRejected(info_hash="e" * 40, tracker="c411", reason="fetch_failed", source_hash=_HASH),
+        CrossSeedRejected(
+            info_hash="e" * 40, tracker="c411", reason="inject_failed", source_hash=_HASH, publication=1.0
+        ),
+        CrossSeedDraftChanged(info_hash=_HASH, tracker="c411", status="draft_missing"),
+    ],
+    ids=["a-search-candidate", "a-publication-stopped-for-another-reason", "a-draft-gone-missing"],
+)
+def test_only_an_uploads_two_failures_are_pushed(bus: EventBus, push: _Push, event: Event) -> None:
+    """A search's rejection says one candidate, never a pair's failure."""
+    bus.emit(event)
+
+    assert push.sent == []
+
+
+def test_a_publications_failure_no_device_took_is_pushed_at_its_next_announcement(store: AppStore) -> None:
+    """Nobody was told: the publication is not remembered as pushed."""
+
+    class _Deaf(_Push):
+        """Records each fan-out; no device takes it."""
+
+        def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+            """Record the fan-out, delivered to nobody."""
+            super().notify_account(account_id, message)
+            return DispatchReport(delivered=0)
+
+    deaf, event_bus = _Deaf(), EventBus()
+    relay = PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), deaf, defer=lambda send: send())
+    relay.subscribe(event_bus)
+    event = CrossSeedRejected(
+        info_hash="e" * 40, tracker="c411", reason="publish_failed", source_hash=_HASH, publication=1.0
+    )
+
+    event_bus.emit(event)
+    event_bus.emit(replace(event))
+
+    assert len(deaf.sent) == 2

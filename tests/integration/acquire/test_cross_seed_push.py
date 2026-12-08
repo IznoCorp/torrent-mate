@@ -1,30 +1,40 @@
-"""The push ``crossseed.failed``: one per pair entering a failure (K6 P16, DESIGN § 2.10).
+"""The push ``crossseed.failed``: per pair entering a failure, and per publication or draft that fails.
 
-The real engine of :mod:`tests.integration.acquire.test_cross_seed_pass` over a real store, with the real push
-relay listening on its bus.
+K6 P16 (DESIGN § 2.10) and K7 P12 (DESIGN § 2.12).
+The real engine of :mod:`tests.integration.acquire.test_cross_seed_pass` and the real publication service
+of :mod:`tests.acquire.test_publication` over a real store, with the real push relay listening on its bus.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from personalscraper.acquire.cross_seed import _FAILURES
+from personalscraper.acquire.domain import CrossSeedPublicationAct
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.api._contracts import ApiError
 from personalscraper.api.notify.fcm import PushMessage
+from personalscraper.api.tracker._publish import Refused, Unanswered
 from personalscraper.app.accounts.actor import RoleKind
 from personalscraper.app.accounts.ids import RoleId
 from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
+from personalscraper.app.notifications.push_memory import PushMemory
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.i18n import Language
 from personalscraper.push.dispatch import DispatchReport
+from tests.acquire.test_publication import _ORIGIN_TRACKER as _PUBLISHED_ORIGIN
+from tests.acquire.test_publication import _SOURCE as _PUBLISHED_SOURCE
+from tests.acquire.test_publication import _TARGET, Killed, World, _die
+from tests.acquire.test_publication_draft import Keeper
 from tests.integration.acquire.test_cross_seed_pass import (
     _ORIGIN,
     _SIZE,
@@ -304,3 +314,184 @@ def test_the_contract_names_a_code_per_failure() -> None:
     assert sorted(code for code in codes if code.startswith("crossseed.")) == sorted(
         ["crossseed.failed", *(f"crossseed.failed.{reason}" for reason in _FAILURES)]
     )
+
+
+# ---------------------------------------------------------------------------
+# A publication's own failure (K7 P12, DESIGN § 2.12)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def world(tmp_path: Path, store: ConcreteAcquireStore) -> World:
+    """An origin ready to be published or drafted.
+
+    Args:
+        tmp_path: The test's temporary directory.
+        store: The acquire store.
+
+    Returns:
+        The publication's world.
+    """
+    made = World(tmp_path, store)
+    made.publisher = Keeper(made)
+    return made
+
+
+def _listen_to(world: World, app_store: AppStore) -> _Push:
+    """Put the push relay on a publication world's bus, its sends run at once.
+
+    Args:
+        world: The publication's world.
+        app_store: The accounts.
+
+    Returns:
+        The fake channel.
+    """
+    push = _Push()
+    PushRelay(
+        AppStoreAccounts(app_store),
+        AppStoreSwitches(app_store),
+        push,
+        title_of=lambda info_hash, dispatched_path: _TITLE,
+        defer=lambda send: send(),
+    ).subscribe(world.bus)
+    return push
+
+
+def _ask(world: World, act: CrossSeedPublicationAct = "publication") -> str:
+    """Ask for the publication or the draft."""
+    return world.service().publish(_PUBLISHED_SOURCE, _TARGET, world.digest(), "account-1", act=act)
+
+
+def _the_one_push(world: World, code: str) -> list[tuple[str, str, dict[str, object], str]]:
+    """Return the single push a failed publication of the world's origin makes."""
+    link = f"/trackers?panel=torrent:{_PUBLISHED_SOURCE}:{_PUBLISHED_ORIGIN}"
+    return [(_VIEWER, code, {"title": _TITLE, "tracker": _TARGET}, link)]
+
+
+def _sent(push: _Push) -> list[tuple[str, str, dict[str, object], str]]:
+    """Return what was pushed."""
+    return [(account, m.code, dict(m.params), m.link) for account, m in push.sent]
+
+
+@pytest.mark.parametrize("act", ["publication", "draft"])
+def test_a_refused_publication_pushes_once(world: World, app_store: AppStore, act: CrossSeedPublicationAct) -> None:
+    """The tracker refuses: one push, for a draft as for a publication."""
+    keeper = world.publisher
+    assert isinstance(keeper, Keeper)
+    keeper.answer = Refused("no")
+    keeper.save_error = Refused("no")
+    keeper.keeps = False
+    push = _listen_to(world, app_store)
+
+    assert _ask(world, act) == "refused"
+    world.service().settle_publications()
+
+    assert _sent(push) == _the_one_push(world, "crossseed.failed.publish_failed")
+
+
+def test_a_removal_the_client_refused_does_not_push_again(world: World, app_store: AppStore) -> None:
+    """The settlement that ends the removal announces the failure again; the account was told."""
+    world.publisher.answer = Refused("no")
+    push = _listen_to(world, app_store)
+
+    def refuse(info_hash: str) -> None:
+        raise ApiError("qbittorrent", 500, "busy")
+
+    world.client.on_delete = refuse
+    assert _ask(world) == "refused"
+    world.client.on_delete = None
+    world.service().settle_publications()
+
+    assert world.entries() == set() and len(world.rejected()) == 2
+    assert _sent(push) == _the_one_push(world, "crossseed.failed.publish_failed")
+
+
+def test_an_unanswered_publication_pushes_once(world: World, app_store: AppStore) -> None:
+    """It may be online: the account is told once, however many passes settle it."""
+    world.publisher.answer = Unanswered("timeout")
+    push = _listen_to(world, app_store)
+
+    assert _ask(world) == "unanswered"
+    world.service().settle_publications()
+    world.service().settle_publications()
+
+    assert _sent(push) == _the_one_push(world, "crossseed.failed.publish_failed")
+
+
+def test_a_publication_that_died_before_its_sending_pushes_once(world: World, app_store: AppStore) -> None:
+    """Said by the pass that settles it."""
+    push = _listen_to(world, app_store)
+    world.client.on_announce = _die
+    with pytest.raises(Killed):
+        _ask(world)
+    world.client.on_announce = None
+    assert push.sent == []
+
+    world.service().settle_publications()
+    world.service().settle_publications()
+
+    assert _sent(push) == _the_one_push(world, "crossseed.failed.creation_failed")
+
+
+def test_the_next_publication_of_the_pair_pushes_again(world: World, app_store: AppStore) -> None:
+    """Once per publication, not once per pair."""
+    world.publisher.answer = Refused("no")
+    push = _listen_to(world, app_store)
+
+    assert _ask(world) == "refused"
+    world.wall.now += 60
+    assert _ask(world) == "refused"
+
+    assert [m.code for _, m in push.sent] == ["crossseed.failed.publish_failed"] * 2
+
+
+def test_another_process_does_not_push_the_same_publication_again(
+    tmp_path: Path, world: World, app_store: AppStore
+) -> None:
+    """The lane's next worker is another process: the environment remembers what it pushed."""
+    world.publisher.answer = Refused("no")
+    memory = PushMemory(tmp_path / "pushed.json")
+    push = _Push()
+    relays = [
+        PushRelay(AppStoreAccounts(app_store), AppStoreSwitches(app_store), push, memory=memory, defer=lambda s: s())
+        for _ in range(2)
+    ]
+    relays[0].subscribe(world.bus)
+    assert _ask(world) == "refused"
+    relays[1].subscribe(world.bus)
+
+    world.bus.emit(replace(world.rejected()[0]))
+
+    assert len(push.sent) == 1
+
+
+def test_a_draft_saved_missing_or_deleted_pushes_nothing(world: World, app_store: AppStore) -> None:
+    """None of the three is a failure."""
+    keeper = world.publisher
+    assert isinstance(keeper, Keeper)
+    push = _listen_to(world, app_store)
+
+    assert _ask(world, "draft") == "drafted"
+    kept = dict(keeper.kept)
+    keeper.kept.clear()
+    world.service().follow_drafts(_TARGET)
+    keeper.kept.update(kept)
+    world.service().follow_drafts(_TARGET)
+    assert world.service().discard(_PUBLISHED_SOURCE, _TARGET) == "deleted"
+
+    assert push.sent == []
+
+
+def test_a_search_after_an_upload_failure_pushes_nothing_more(
+    tmp_path: Path, store: ConcreteAcquireStore, app_store: AppStore
+) -> None:
+    """A pair a publication left in failure does not enter one again when a search fails."""
+    store.cross_seed_pairs.write_outcome(_SOURCE_HASH, "draupnirr", state="error", reason="publish_failed", at=1.0)
+    scene = _scene(tmp_path, store, {"draupnirr": [_UNREADABLE]})
+    push = _listen(scene, app_store)
+
+    scene.service.check(_SOURCE_HASH)
+
+    assert scene.searched() == [("draupnirr", "error")]
+    assert push.sent == []

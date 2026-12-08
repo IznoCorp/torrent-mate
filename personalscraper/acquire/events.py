@@ -626,12 +626,18 @@ class CrossSeedRejected(Event):
                 The tracker did not take a publication, or never answered.
         source_hash: The info-hash of the source torrent that triggered the
             cross-seed attempt.
+        publication: On a publication's or a draft's failure, when it was prepared: it names the
+            publication, which a later pass may announce again. ``None`` on a search's candidate.
+        origin_tracker: With *publication*, the tracker the source torrent runs on, ``None`` when
+            nothing says it.
     """
 
     info_hash: str
     tracker: str
     reason: str
     source_hash: str
+    publication: float | None = None
+    origin_tracker: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
