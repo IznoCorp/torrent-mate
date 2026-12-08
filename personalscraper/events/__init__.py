@@ -26,6 +26,7 @@ from personalscraper.acquire import events as _acquire_events  # noqa: F401
 from personalscraper.acquire.events import (
     AcquisitionChanged,
     BrokenObligationSeen,
+    CrossSeedDraftChanged,
     CrossSeedExclusionChanged,
     CrossSeedInjected,
     CrossSeedRejected,
@@ -101,6 +102,7 @@ __all__ = [
     "CircuitBreakerClosed",
     "CircuitBreakerHalfOpened",
     "CircuitBreakerOpened",
+    "CrossSeedDraftChanged",
     "CrossSeedExclusionChanged",
     "CrossSeedInjected",
     "CrossSeedRejected",

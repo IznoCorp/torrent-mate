@@ -129,6 +129,8 @@ def test_the_lists_are_those_of_the_design() -> None:
         "refused",
         "sent",
         "listed",
+        "draft",
+        "draft_missing",
     }
     assert set(get_args(CrossSeedUploadIssue)) == {
         "medium_unidentified",
@@ -148,4 +150,6 @@ def test_the_lists_are_those_of_the_design() -> None:
         "already_there",
         "conditions_changed",
         "interrupted",
+        "drafts_full",
+        "draft_there",
     }

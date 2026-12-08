@@ -178,17 +178,13 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "CrossSeedRejected": ("readTrackers", "readDownloads", "readMediaCrossSeed"),
         "CrossSeedSearched": ("readTrackers", "readDownloads", "readMediaCrossSeed"),
         "CrossSeedExclusionChanged": ("readTrackers", "readDownloads", "readMediaCrossSeed"),
+        "CrossSeedDraftChanged": ("readTrackers", "readDownloads", "readMediaCrossSeed"),
     }
 )
 
 #: The types a live rule names and the relay leaves unmapped, each with why. A reason that
 #: stops holding fails ``tests/http_v1/test_event_rights.py``.
-UNRELAYED_LIVE_TYPES: Final[Mapping[str, str]] = MappingProxyType(
-    {
-        "CrossSeedDraftChanged": "no engine event carries it yet: it comes with the engine that writes drafts, "
-        "and is then mapped to the reads CrossSeedRejected refreshes.",
-    }
-)
+UNRELAYED_LIVE_TYPES: Final[Mapping[str, str]] = MappingProxyType({})
 
 #: The payload fields relayed, per type: what a live rule's predicate reads. Every other
 #: field of every event stays on the server.

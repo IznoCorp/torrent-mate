@@ -41,19 +41,19 @@
   "seed": {
     "group_help": "Tag torrents as seed-only (seed-pure) or inspect the list.",
     "mark": {
-      "help": "Apply the ``seed-pure`` tag to a torrent already in the client.\n\nIdempotent: tagging a torrent that already carries ``seed-pure`` is a\nno-op at the client level.\n\nArgs:\n    ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.\n    info_hash: Lowercase-hex info hash of the torrent to tag.\n\nRaises:\n    typer.Exit: Exit code 1 when no torrent client is configured.",
+      "help": "Mark a torrent already in the client as seeded only, never triaged.\n\nThe tag is ``seed-pure``; under ``production_scope`` it is ``seed-only``, written with the\ninstance tag it is read with, and refused on a torrent that is not production's.\nIdempotent: tagging a torrent that already carries them is a no-op at the client level.\n\nArgs:\n    ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.\n    info_hash: Lowercase-hex info hash of the torrent to tag.\n\nRaises:\n    typer.Exit: Exit code 1 when no torrent client is configured, or, under\n        ``production_scope``, when the torrent is not production's.",
       "hash_help": "Lowercase-hex info hash of the torrent to tag.",
       "done_label": "Marked",
       "done": "{{info_hash}} as {{tag}}."
     },
     "unmark": {
-      "help": "Remove the ``seed-pure`` tag from a torrent in the client.\n\nIdempotent: removing the tag from a torrent that does not carry it is a\nno-op at the client level.\n\nArgs:\n    ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.\n    info_hash: Lowercase-hex info hash of the torrent to untag.\n\nRaises:\n    typer.Exit: Exit code 1 when no torrent client is configured.",
+      "help": "Remove the seeded-only mark from a torrent in the client.\n\nThe tag is ``seed-pure``; under ``production_scope`` it is ``seed-only``, the instance tag\nstaying, and refused on a torrent that is not production's.\nIdempotent: removing the tag from a torrent that does not carry it is a no-op at the\nclient level.\n\nArgs:\n    ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.\n    info_hash: Lowercase-hex info hash of the torrent to untag.\n\nRaises:\n    typer.Exit: Exit code 1 when no torrent client is configured, or, under\n        ``production_scope``, when the torrent is not production's.",
       "hash_help": "Lowercase-hex info hash of the torrent to untag.",
       "done_label": "Unmarked",
       "done": "{{info_hash}} — {{tag}} tag removed."
     },
     "list": {
-      "help": "List all completed torrents currently tagged ``seed-pure``.\n\nQueries the torrent client for completed torrents and filters those\nwhose ``tags`` list contains ``SEED_PURE``. Output is a Rich table\nwith columns: Hash, Name, Tags, State.\n\nArgs:\n    ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.\n\nRaises:\n    typer.Exit: Exit code 1 when no torrent client is configured.",
+      "help": "List all completed torrents currently marked as seeded only.\n\nQueries the torrent client for completed torrents and filters those whose\n``tags`` list contains ``seed-pure``; under ``production_scope``, those whose\n``seed-only`` production reads. Output is a Rich table with columns: Hash,\nName, Tags, State.\n\nArgs:\n    ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.\n\nRaises:\n    typer.Exit: Exit code 1 when no torrent client is configured.",
       "none": "No completed torrents tagged {{tag}}.",
       "title": "Torrents tagged '{{tag}}'",
       "col_hash": "Hash",
@@ -62,8 +62,11 @@
       "col_state": "State"
     },
     "sweep": {
-      "help": "Run one seed-obligation sweep and print its report as one JSON line.\n\nAsks the torrent client once about every open obligation, stamps\n``satisfied_at`` on those whose floor is reached and ``released_at`` on those\nwhose torrent stayed gone for the confirmation delay, and emits the matching\nevents. Meant to run under ``personalscraper schedule`` (hourly).\n\nArgs:\n    ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.\n\nRaises:\n    typer.Exit: Exit code 1 when no torrent client or no acquire store is\n        configured, or when the client failed (nothing was written).",
-      "not_configured": "No torrent client or acquire store configured."
+      "help": "Run one seed-obligation sweep and print its report as one JSON line.\n\nAsks the torrent client once about every open obligation, stamps\n``satisfied_at`` on those whose floor is reached and ``released_at`` on those\nwhose torrent stayed gone for the confirmation delay, and emits the matching\nevents. Meant to run under ``personalscraper schedule`` (hourly).\n\n``--silent`` settles the obligations and tells nobody: nothing is pushed nor streamed, and no\ntracker is read. It is the first sweep after the reprise, run twice at least 30 minutes apart,\nand it is refused while a supervisor holds its lease (exit code 2).\n\nArgs:\n    ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.\n\nRaises:\n    typer.Exit: Exit code 1 when no torrent client or no acquire store is\n        configured, or when the client failed (nothing was written).",
+      "not_configured": "No torrent client or acquire store configured.",
+      "silent_help": "Settle the obligations and tell nobody: no push, no live stream, no tracker read. Refused while a supervisor holds its lease.",
+      "supervisor_running": "A supervisor holds its lease: the silent sweep is refused, nothing was swept. Stop the supervisor first.",
+      "lease_unreadable": "The supervisor's state cannot be read right now: the silent sweep is refused, nothing was swept. Retry in a moment."
     },
     "purge": {
       "help": "Delete the preprod's torrents whose seed obligation is met, and keep every other one.\n\nRuns only under PERSONALSCRAPER_ENV=staging. Prints one line per decision\n(verdict, info hash, name), then a summary.",
@@ -78,7 +81,8 @@
       "no_journal": "The purge is refused: its journal {{path}} does not exist, and no torrent is deleted without a journal row."
     },
     "error_label": "Error:",
-    "no_client": "No torrent client configured. Check config/torrent.json5."
+    "no_client": "No torrent client configured. Check config/torrent.json5.",
+    "not_own": "{{info_hash}} is not a torrent of production: absent from the client, or a sandbox's. Nothing was changed."
   },
   "spine": {
     "rescrape": {

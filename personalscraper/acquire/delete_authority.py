@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent._contracts import TorrentLister, TorrentStateInspector
-    from personalscraper.conf.models.api_config import TorrentScope, TrackerEconomyConfig
+    from personalscraper.conf.models.api_config import ClientScope, TrackerEconomyConfig
     from personalscraper.core.event_bus import Event, EventBus
 
     class _ReadOnlyTorrentClient(TorrentLister, TorrentStateInspector, Protocol):
@@ -78,7 +78,7 @@ class DeleteAuthority:
         store: ConcreteAcquireStore | None,
         torrent_client: _ReadOnlyTorrentClient | None = None,
         economy: dict[str, TrackerEconomyConfig] | None = None,
-        scope: TorrentScope | None = None,
+        scope: ClientScope | None = None,
         *,
         event_bus: EventBus,
     ) -> None:
@@ -106,7 +106,7 @@ class DeleteAuthority:
 
         Owed: the hash has an unreleased seed obligation, it is the origin of a running cross-seed,
         whose entry seeds the very same files, or a publication of them is out, or may be, with no
-        running pair.
+        running pair, or their tracker keeps a draft of them.
 
         Implements :class:`~personalscraper.core.delete_permit.SeedObligationChecker`
         for ingest's fail-safe copy-vs-move decision. Fail-SAFE: on any lookup
@@ -736,7 +736,7 @@ def build_delete_authority(
     store: ConcreteAcquireStore | None,
     torrent_client: _ReadOnlyTorrentClient | None = None,
     economy: dict[str, TrackerEconomyConfig] | None = None,
-    scope: TorrentScope | None = None,
+    scope: ClientScope | None = None,
     *,
     event_bus: EventBus,
 ) -> DeleteAuthority:

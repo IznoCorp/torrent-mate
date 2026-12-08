@@ -1,4 +1,4 @@
-"""``cross_seed_publication`` sub-store (migration 033).
+"""``cross_seed_publication`` sub-store (migrations 033 and 035).
 
 What was asked to be published, per (origin torrent, tracker), and how far it went. This module only
 stores: what to write is decided by its callers. The one rule it holds itself is which state each write
@@ -16,11 +16,15 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import cast
 
-from personalscraper.acquire.domain import CrossSeedPublication, CrossSeedPublicationState
+from personalscraper.acquire.domain import (
+    CrossSeedPublication,
+    CrossSeedPublicationAct,
+    CrossSeedPublicationState,
+)
 
 _COLUMNS = (
     "source_hash, tracker, state, info_hash, site_hash, site_id, title, sheet_digest, asked_by, "
-    "prepared_at, sent_at, answered_at, followed_at"
+    "prepared_at, sent_at, answered_at, followed_at, act, draft_id, draft_at"
 )
 
 
@@ -47,6 +51,9 @@ def _row_to_publication(row: sqlite3.Row | tuple[object, ...]) -> CrossSeedPubli
         sent_at=cast("float | None", row[10]),
         answered_at=cast("float | None", row[11]),
         followed_at=cast("float | None", row[12]),
+        act=cast(CrossSeedPublicationAct, row[13]),
+        draft_id=cast("str | None", row[14]),
+        draft_at=cast("float | None", row[15]),
     )
 
 
@@ -163,11 +170,24 @@ class _PublicationSubStore:
             (),
         )
 
+    def open_drafts(self, tracker: str | None = None) -> list[CrossSeedPublication]:
+        """Return the drafts a tracker keeps, or may still.
+
+        Args:
+            tracker: Only this tracker's; ``None`` for every tracker's.
+
+        Returns:
+            Those ``draft`` or ``draft_missing``.
+        """
+        return self._select(
+            "WHERE state IN ('draft', 'draft_missing') AND (? IS NULL OR tracker = ?)", (tracker, tracker)
+        )
+
     def keeps_files(self, info_hash: str) -> bool:
         """Say whether a torrent is the origin or the entry of a publication that is out, or may be.
 
-        Those ``prepared``, ``sending`` or ``unanswered``, and those ``sent`` or ``listed`` whose pair is
-        neither running nor stopped: in error, or not written yet.
+        Those ``prepared``, ``sending``, ``unanswered``, ``draft`` or ``draft_missing``, and those
+        ``sent`` or ``listed`` whose pair is neither running nor stopped: in error, or not written yet.
 
         Args:
             info_hash: The torrent's info-hash.
@@ -178,7 +198,8 @@ class _PublicationSubStore:
         wanted = info_hash.lower()
         row = self._conn.execute(
             "SELECT 1 FROM cross_seed_publication p WHERE (p.source_hash = ? OR p.info_hash = ? OR p.site_hash = ?) "
-            "AND (p.state IN ('prepared', 'sending', 'unanswered') OR (p.state IN ('sent', 'listed') "
+            "AND (p.state IN ('prepared', 'sending', 'unanswered', 'draft', 'draft_missing') "
+            "OR (p.state IN ('sent', 'listed') "
             "AND NOT EXISTS (SELECT 1 FROM cross_seed_pair c WHERE c.source_hash = p.source_hash "
             "AND c.tracker = p.tracker AND c.state IN ('active', 'stopped')))) LIMIT 1",
             (wanted, wanted, wanted),
@@ -192,10 +213,11 @@ class _PublicationSubStore:
             followed_before: A publication asked about at or after this instant is left out.
 
         Returns:
-            Those ``sent`` or ``unanswered``, never asked about or last asked before *followed_before*.
+            Those ``sent``, ``unanswered`` or ``draft_missing``, never asked about or last asked before
+            *followed_before*.
         """
         return self._select(
-            "WHERE state IN ('sent', 'unanswered') AND (followed_at IS NULL OR followed_at < ?)",
+            "WHERE state IN ('sent', 'unanswered', 'draft_missing') AND (followed_at IS NULL OR followed_at < ?)",
             (followed_before,),
         )
 
@@ -208,6 +230,7 @@ class _PublicationSubStore:
         sheet_digest: str,
         asked_by: str,
         at: float,
+        act: CrossSeedPublicationAct = "publication",
     ) -> bool:
         """Open a publication, before its torrent is built.
 
@@ -220,24 +243,26 @@ class _PublicationSubStore:
             sheet_digest: The digest of the sheet the person read.
             asked_by: The account that asked.
             at: When it is prepared.
+            act: What is asked.
 
         Returns:
             ``False``, writing nothing, when the earlier one is ``sending``, ``unanswered``, ``sent`` or
-            ``listed``: it may be online.
+            ``listed``, which may be online, or ``draft`` or ``draft_missing``, which the tracker may keep.
         """
         with self._write_tx(self._conn):
             cursor = self._conn.execute(
                 """
                 INSERT INTO cross_seed_publication
-                    (source_hash, tracker, state, title, sheet_digest, asked_by, prepared_at)
-                VALUES (?, ?, 'prepared', ?, ?, ?, ?)
+                    (source_hash, tracker, state, title, sheet_digest, asked_by, prepared_at, act)
+                VALUES (?, ?, 'prepared', ?, ?, ?, ?, ?)
                 ON CONFLICT(source_hash, tracker) DO UPDATE SET
                     state = 'prepared', info_hash = NULL, site_hash = NULL, site_id = NULL,
                     title = excluded.title, sheet_digest = excluded.sheet_digest, asked_by = excluded.asked_by,
-                    prepared_at = excluded.prepared_at, sent_at = NULL, answered_at = NULL, followed_at = NULL
+                    prepared_at = excluded.prepared_at, sent_at = NULL, answered_at = NULL, followed_at = NULL,
+                    act = excluded.act, draft_id = NULL, draft_at = NULL
                 WHERE state IN ('prepared', 'refused')
                 """,
-                (source_hash.lower(), tracker, title, sheet_digest, asked_by, at),
+                (source_hash.lower(), tracker, title, sheet_digest, asked_by, at, act),
             )
         return cursor.rowcount == 1
 
@@ -295,6 +320,8 @@ class _PublicationSubStore:
     ) -> bool:
         """Record that the tracker took the publication.
 
+        A draft the person published on the site is dated by this call: ``sent_at`` is a publication's.
+
         Args:
             source_hash: The origin's info-hash.
             tracker: The tracker.
@@ -303,15 +330,16 @@ class _PublicationSubStore:
             site_hash: The info-hash the tracker's answer gave, when it gave one.
 
         Returns:
-            ``True`` when the publication was ``sending`` or ``unanswered``.
+            ``True`` when the publication was ``sending``, ``unanswered``, ``draft`` or ``draft_missing``.
         """
         theirs = site_hash.lower() if site_hash is not None else None
         return self._move(
             source_hash,
             tracker,
-            ("sending", "unanswered"),
-            "state = 'sent', answered_at = ?, site_id = ?, site_hash = ?",
-            (at, site_id, theirs),
+            ("sending", "unanswered", "draft", "draft_missing"),
+            "state = 'sent', answered_at = ?, site_id = ?, site_hash = ?, "
+            "sent_at = CASE WHEN state IN ('draft', 'draft_missing') THEN ? ELSE sent_at END",
+            (at, site_id, theirs, at),
         )
 
     def site_hashed(self, source_hash: str, tracker: str, site_hash: str) -> bool:
@@ -330,7 +358,8 @@ class _PublicationSubStore:
     def answered_refused(self, source_hash: str, tracker: str, at: float) -> bool:
         """Record that the publication is known not to be online.
 
-        The tracker refused it, or it stopped before the sending.
+        The tracker refused it, it stopped before the sending, or its draft was deleted: ``draft_at``
+        then stays, and says which.
 
         Args:
             source_hash: The origin's info-hash.
@@ -338,12 +367,13 @@ class _PublicationSubStore:
             at: When that was known.
 
         Returns:
-            ``True`` when the publication was ``prepared``, ``sending`` or ``unanswered``.
+            ``True`` when the publication was ``prepared``, ``sending``, ``unanswered``, ``draft`` or
+            ``draft_missing``.
         """
         return self._move(
             source_hash,
             tracker,
-            ("prepared", "sending", "unanswered"),
+            ("prepared", "sending", "unanswered", "draft", "draft_missing"),
             "state = 'refused', answered_at = ?",
             (at,),
         )
@@ -360,6 +390,63 @@ class _PublicationSubStore:
         """
         return self._move(source_hash, tracker, ("sending",), "state = 'unanswered'", ())
 
+    def drafted(self, source_hash: str, tracker: str, *, draft_id: str | None) -> bool:
+        """Record that the tracker keeps the draft sent to it: the sending's date becomes the draft's.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The tracker.
+            draft_id: The tracker's identifier of the draft, ``None`` when nothing gave it.
+
+        Returns:
+            ``True`` when the publication was ``sending``.
+        """
+        return self._move(
+            source_hash,
+            tracker,
+            ("sending",),
+            "state = 'draft', draft_id = ?, draft_at = sent_at, sent_at = NULL",
+            (draft_id,),
+        )
+
+    def draft_missing(self, source_hash: str, tracker: str, at: float) -> bool:
+        """Record the first look that did not find a draft in its tracker's list, or could not read it.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The tracker.
+            at: When it was looked for.
+
+        Returns:
+            ``True`` when the publication was ``sending`` or ``draft``.
+        """
+        return self._move(
+            source_hash,
+            tracker,
+            ("sending", "draft"),
+            "state = 'draft_missing', draft_at = COALESCE(draft_at, sent_at), sent_at = ?",
+            (at,),
+        )
+
+    def draft_found(self, source_hash: str, tracker: str, *, draft_id: str | None) -> bool:
+        """Record that a draft is in its tracker's list, and its identifier if none was held.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The tracker.
+            draft_id: The identifier the list gives.
+
+        Returns:
+            ``True`` when the publication was ``draft`` or ``draft_missing``.
+        """
+        return self._move(
+            source_hash,
+            tracker,
+            ("draft", "draft_missing"),
+            "state = 'draft', sent_at = NULL, draft_id = COALESCE(draft_id, ?)",
+            (draft_id,),
+        )
+
     def listed(self, source_hash: str, tracker: str) -> bool:
         """Record that the tracker lists the publication.
 
@@ -368,9 +455,9 @@ class _PublicationSubStore:
             tracker: The tracker.
 
         Returns:
-            ``True`` when the publication was ``sent`` or ``unanswered``.
+            ``True`` when the publication was ``sent``, ``unanswered`` or ``draft_missing``.
         """
-        return self._move(source_hash, tracker, ("sent", "unanswered"), "state = 'listed'", ())
+        return self._move(source_hash, tracker, ("sent", "unanswered", "draft_missing"), "state = 'listed'", ())
 
     def followed(self, source_hash: str, tracker: str, at: float) -> bool:
         """Date the last question asked about a publication the tracker has yet to list.
@@ -381,6 +468,6 @@ class _PublicationSubStore:
             at: When it was asked.
 
         Returns:
-            ``True`` when the publication was ``sent`` or ``unanswered``.
+            ``True`` when the publication was ``sent``, ``unanswered`` or ``draft_missing``.
         """
-        return self._move(source_hash, tracker, ("sent", "unanswered"), "followed_at = ?", (at,))
+        return self._move(source_hash, tracker, ("sent", "unanswered", "draft_missing"), "followed_at = ?", (at,))

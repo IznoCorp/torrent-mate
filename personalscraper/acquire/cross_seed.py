@@ -153,6 +153,7 @@ class CrossSeedService:
         self._sleep = sleep
         self._wall_clock = wall_clock
         self._title_ids = title_ids or AcquireTitleIds(store)
+        self._switches: Callable[[], Config] = lambda: self._config
         self._entry_tracker = EntryTracker(config)
 
     def use_title_ids(self, title_ids: TitleIds) -> None:
@@ -164,6 +165,14 @@ class CrossSeedService:
             title_ids: The title keys the title exclusions are read by.
         """
         self._title_ids = title_ids
+
+    def use_switches(self, switches: Callable[[], Config]) -> None:
+        """Read the trackers' cross-seed switches by *switches* from now on, not as they were at the start.
+
+        Args:
+            switches: The configuration with its cross-seed switches as the files say them now.
+        """
+        self._switches = switches
 
     def check(
         self,
@@ -181,8 +190,8 @@ class CrossSeedService:
         2. Settle the attempts a dead process left; locate source torrent via
            :meth:`TorrentLister.get_completed`.
         3. Skip a torrent the triage leaves alone (``triage_skip_reason``):
-           ``SEED_PURE`` unscoped; under a scope, another instance's or an
-           untagged torrent and an own ``seed-only`` cross-seed.
+           ``SEED_PURE`` unscoped; under a scope, a torrent that is not the
+           instance's and an own ``seed-only`` cross-seed.
         4. Read local layout via :meth:`TorrentInjector.list_files` +
            :meth:`TorrentInjector.properties`.
         5. Take the trackers still due (:meth:`due_trackers`).
@@ -308,9 +317,9 @@ class CrossSeedService:
         """Return the trackers a pass on *item* would search, in priority order (K6 DESIGN § 2.2).
 
         A due tracker is enabled, switched on (``cross_seed``), in ``tracker.priority``, queryable for
-        the medium (so not held off by a failure) and not the origin's. A pair that is active or
-        excluded (itself, or its title) is not due; nor, unless *by_hand*, is one searched within
-        ``exclude_recent_search_days``. The engine's own switch is not read here.
+        the medium (so not held off by a failure) and not the origin's. A pair that is active, that has
+        an open draft, or is excluded (itself, or its title) is not due; nor, unless *by_hand*, is one
+        searched within ``exclude_recent_search_days``. The engine's own switch is not read here.
 
         Args:
             item: The origin torrent.
@@ -425,13 +434,16 @@ class CrossSeedService:
 
         pairs = self._store.cross_seed_pairs
         active = {p.tracker for p in pairs.of_source(item.hash) if p.state == "active"}
+        # A draft holds the pair's one attempt: a search could only spend quota.
+        origin = item.hash.lower()
+        drafted = {d.tracker for d in self._store.publications.open_drafts() if d.source_hash == origin}
         keys = self._title_ids.keys_of(item.hash)
         days = self._config.cross_seed.exclude_recent_search_days
         recent = {t for t in targets if self._store.cross_seed.was_searched_recently(item.hash, t, days)}
         due = [
             t
             for t in targets
-            if t not in active and not pairs.is_excluded(item.hash, t, keys) and (by_hand or t not in recent)
+            if t not in active | drafted and not pairs.is_excluded(item.hash, t, keys) and (by_hand or t not in recent)
         ]
         if due:
             return due, None
@@ -452,6 +464,7 @@ class CrossSeedService:
             entry_tracker=self._entry_tracker,
             clock=self._clock,
             sleep=self._sleep,
+            switches=self._switches,
         )
 
     def _try_tracker(
@@ -476,9 +489,9 @@ class CrossSeedService:
             held: Lower-case hashes the client already holds for this origin; a new entry is added.
 
         Returns:
-            ``active`` on the first verified candidate; ``stopped`` when the operator excluded the pair
-            during its check; ``noMatch`` with no candidate; else ``error`` with the last failure, or the
-            last mismatch when nothing failed. ``None`` leaves the pair to what holds it.
+            ``active`` on the first verified candidate; ``stopped`` when the pair was excluded or its
+            tracker switched off during its check; ``noMatch`` with no candidate; else ``error`` with the
+            last failure, or the last mismatch when nothing failed. ``None`` leaves the pair to what holds it.
         """
         if not candidates:
             logger.debug("acquire.cross_seed.no_candidates", info_hash=item.hash, tracker=tracker)
@@ -668,6 +681,7 @@ class CrossSeedService:
                 entry_hash=outcome.entry_hash,
                 keep_claim=not outcome.added,
                 failures=_FAILURES,
+                adopted=outcome.state == "active" and not outcome.added,
             )
             if not written:
                 logger.info("acquire.cross_seed.pair_claimed", info_hash=source_hash, tracker=tracker)

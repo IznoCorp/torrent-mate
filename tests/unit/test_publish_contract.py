@@ -11,6 +11,7 @@ import dataclasses
 import pytest
 
 from personalscraper.api.tracker._publish import (
+    DraftKeeper,
     NotSent,
     Publication,
     PublicationRules,
@@ -20,7 +21,9 @@ from personalscraper.api.tracker._publish import (
     Unanswered,
     clean_words,
 )
+from personalscraper.api.tracker.c411_publish import C411Publisher
 from personalscraper.api.transport import _http
+from personalscraper.core.event_bus import EventBus
 
 KEY = "SENTINEL-upload-key-4f1c9a"
 PASSKEY = "PLANTED0123456789abcdef0123456789abcdef"
@@ -173,3 +176,11 @@ def test_a_publisher_is_recognised_by_what_it_does() -> None:
     assert isinstance(_Publisher(), TorrentPublisher)
     assert not isinstance(object(), TorrentPublisher)
     assert Published() == Published(site_id=None, info_hash=None)
+
+
+def test_no_real_publisher_keeps_drafts() -> None:
+    """Until a tracker's drafts are written, nothing can be drafted."""
+    publisher = C411Publisher(upload_key=None, passkey=None, event_bus=EventBus())
+
+    assert isinstance(publisher, TorrentPublisher)
+    assert not isinstance(publisher, DraftKeeper)

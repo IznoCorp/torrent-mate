@@ -17,6 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, PropertyMock, patch
 
+import pytest
 import qbittorrentapi
 
 from personalscraper.acquire._dedup import SearchOutcome
@@ -31,7 +32,7 @@ from personalscraper.api.torrent.qbittorrent import QBitClient
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig
-from personalscraper.conf.models.api_config import TorrentScope
+from personalscraper.conf.models.api_config import ProductionScope, TorrentScope
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
@@ -578,3 +579,42 @@ def test_unscoped_grab_gives_way_to_the_next_candidate_when_a_sandbox_holds_the_
 
     assert outcome.disposition == "success"
     assert len(client.add_calls) == 1
+
+
+# -- production's scope: the whole client less the sandboxes' categories -------------------------
+
+_PRODUCTION = ProductionScope(sandbox_categories=("tm-preprod", "tm-dev"))
+
+
+def test_production_add_carries_its_tag_and_no_category() -> None:
+    """What v1 adds in production carries ``tm-prod``, files under no category and never ``seed-pure``."""
+    client = _SharedClient()
+    outcome = _grab(_orchestrator(client, scope=_PRODUCTION))
+
+    assert client.add_calls == [{"category": None, "tags": [PROVIDER, "tm-prod"], "limits": None}]
+    assert (outcome.category, outcome.tags) == (None, (PROVIDER, "tm-prod"))
+
+
+@pytest.mark.parametrize("category", ["tm-preprod", "tm-dev", "tm-dev/shows"])
+def test_production_refuses_a_hash_a_sandbox_holds(category: str) -> None:
+    """A sandbox's torrent is never taken for production's by an add of the same hash."""
+    client = _SharedClient(present={INFO_HASH})
+    client.held = {category: {INFO_HASH}}
+    outcome = _grab(_orchestrator(client, scope=_PRODUCTION))
+
+    assert client.add_calls == []
+    assert outcome.reason == "sandbox_hash"
+
+
+def test_production_keeps_the_global_caps() -> None:
+    """The caps are the client's owner's: production applies them, as it did unscoped."""
+    client = _SharedClient()
+    bandwidth = BandwidthConfig(global_down=1000, global_up=500)
+    _orchestrator(client, scope=_PRODUCTION, bw=bandwidth).apply_global_caps()
+
+    assert client.global_calls == [{"down": 1000, "up": 500}]
+
+
+def test_production_runs_a_grab_pass_without_a_category_check() -> None:
+    """There is no category of its own to check before a pass."""
+    assert _orchestrator(_SharedClient(), scope=_PRODUCTION).scope_allows_grab() is True

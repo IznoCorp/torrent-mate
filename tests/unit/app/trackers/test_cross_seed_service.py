@@ -797,6 +797,23 @@ def test_a_search_on_a_cross_seeds_own_entry_is_not_found(
     assert _queued(app_store) == []
 
 
+@pytest.mark.parametrize("gesture", ["exclude", "undo"])
+@pytest.mark.parametrize("tracker", ["draupnirr", None])
+def test_an_exclusion_or_its_undo_on_a_cross_seeds_own_entry_is_not_found(
+    store: ConcreteAcquireStore, tmp_path: Path, gesture: str, tracker: str | None
+) -> None:
+    """A cross-seed's own entry is no origin: 404, as for a search, and nothing is written."""
+    _running(store, _ORIGIN, "v3x", _ENTRY)
+    store.cross_seed_pairs.exclude_pair(_ENTRY, "c411")
+    service = _service(FakeClient(_ORIGIN, _ENTRY), tmp_path, EventBus())
+
+    with pytest.raises(DownloadNotFound):
+        getattr(service, gesture)(_CONTROL, _ENTRY, tracker)
+
+    assert not store.cross_seed_pairs.is_excluded(_ENTRY, "draupnirr", AcquireTitleIds(store).keys_of(_ENTRY))
+    assert store.cross_seed_pairs.is_excluded(_ENTRY, "c411", ())
+
+
 def test_a_search_on_an_unknown_tracker_is_refused(app_store: AppStore, tmp_path: Path) -> None:
     """400 ``request.invalid``, as an exclusion on an unknown tracker."""
     service = _service(_film_client(), tmp_path, EventBus(), config=_search_config(), app_store=app_store)

@@ -551,6 +551,29 @@ def test_the_publisher_is_closed_when_the_server_stops_or_fails(
     publisher.close.assert_called_once_with()
 
 
+def test_production_refuses_an_unscoped_torrent_client(
+    cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under ``prod`` an enabled client with no scope: exit 1, the key is named, uvicorn never started.
+
+    Args:
+        cli_runner: The runner.
+        test_config: The synthetic configuration.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
+
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
+    torrent = TorrentConfig(active="qbittorrent", clients={"qbittorrent": TorrentClientEntry()})
+    config = _forwarding(test_config).model_copy(update={"torrent": torrent})
+
+    result, run = _invoke(cli_runner, config, [])
+
+    assert result.exit_code == 1  # type: ignore[attr-defined]
+    assert "production_scope" in result.stderr  # type: ignore[attr-defined]
+    run.assert_not_called()
+
+
 @pytest.mark.parametrize(("args", "served"), [([], None), (["--interface", "published"], Path("published"))])
 def test_the_interface_option_reaches_the_server(
     cli_runner: CliRunner,

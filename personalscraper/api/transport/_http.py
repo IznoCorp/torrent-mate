@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import requests
@@ -361,6 +362,90 @@ class HttpTransport:
             Unanswered: Anything else that gave no answer, a body cut short included: the server may
                 have taken the form.
         """
+        return self._once(
+            self._session.post,
+            path,
+            event="api_form_post",
+            header=header,
+            prefix=prefix,
+            timeout=(connect_s, read_s),
+            data=dict(fields),
+            files=dict(files),
+        )
+
+    def json_once(
+        self,
+        method: str,
+        path: str,
+        body: Mapping[str, Any] | None = None,
+        *,
+        header: str,
+        prefix: str = "",
+        connect_s: float = 10.0,
+        read_s: float = 120.0,
+    ) -> FormAnswer:
+        """Send one write carrying JSON that is never sent again, whatever comes back.
+
+        :meth:`post_form_once`'s promises: no retry, no redirect, no circuit of the searches, no query
+        parameter, the key in ``header``, no URL in the log.
+
+        Args:
+            method: The HTTP method (``"POST"``, ``"DELETE"``…).
+            path: URL path appended to the base URL.
+            body: The JSON object sent, ``None`` for a request with no body.
+            header: Name of the header carrying the key.
+            prefix: Text before the key in the header's value (``"Bearer "``).
+            connect_s: Seconds to make the connection.
+            read_s: Seconds to wait for the answer.
+
+        Returns:
+            The status and the body, as :meth:`post_form_once` hands them back.
+
+        Raises:
+            TypeError: The policy's auth is not an :class:`ApiKeyAuth`, so there is no key to send.
+            NotSent: The connection was never made: nothing left.
+            Unanswered: Anything else that gave no answer: the server may have taken it.
+        """
+        return self._once(
+            partial(self._session.request, method),
+            path,
+            event="api_json_once",
+            header=header,
+            prefix=prefix,
+            timeout=(connect_s, read_s),
+            json=None if body is None else dict(body),
+        )
+
+    def _once(
+        self,
+        send: Callable[..., requests.Response],
+        path: str,
+        *,
+        event: str,
+        header: str,
+        prefix: str,
+        timeout: tuple[float, float],
+        **content: Any,
+    ) -> FormAnswer:
+        """Make the one request of :meth:`post_form_once` and :meth:`json_once`.
+
+        Args:
+            send: The session's call, taking the URL and the keyword arguments.
+            path: URL path appended to the base URL.
+            event: The log event of the answer; ``_failed`` is appended to that of a silence.
+            header: Name of the header carrying the key.
+            prefix: Text before the key in the header's value.
+            timeout: Seconds to connect, then to read.
+            **content: What the request carries.
+
+        Returns:
+            The status and the body.
+
+        Raises:
+            TypeError: The policy's auth is not an :class:`ApiKeyAuth`.
+            NotSent: The connection was never made.
+            Unanswered: Anything else that gave no answer.
+        """
         auth = self._policy.auth
         if not isinstance(auth, ApiKeyAuth):
             raise TypeError(f"{self._policy.provider_name}: no API key to send in {header!r}")
@@ -369,14 +454,13 @@ class HttpTransport:
         start = time.monotonic()
         try:
             # Streamed, so that the status is held before the body is read and decoded.
-            with self._session.post(
+            with send(
                 f"{self._policy.base_url.rstrip('/')}{path}",
-                data=dict(fields),
-                files=dict(files),
                 headers=auth.header_form(header, prefix),
                 allow_redirects=False,
-                timeout=(connect_s, read_s),
+                timeout=timeout,
                 stream=True,
+                **content,
             ) as response:
                 answer = FormAnswer(status=response.status_code, body=_body_text(response))
         except Exception as exc:
@@ -386,7 +470,7 @@ class HttpTransport:
             error = type(exc).__name__
         else:
             self._log.info(
-                "api_form_post",
+                event,
                 provider=self._policy.provider_name,
                 status=answer.status,
                 duration_ms=int((time.monotonic() - start) * 1000),
@@ -394,7 +478,7 @@ class HttpTransport:
             return answer
 
         self._log.warning(
-            "api_form_post_failed",
+            f"{event}_failed",
             provider=self._policy.provider_name,
             outcome=outcome.__name__,
             error=error,
