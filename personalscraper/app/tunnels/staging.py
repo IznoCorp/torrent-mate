@@ -52,10 +52,12 @@ from personalscraper.conf.models.staging import StagingDirConfig
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, folder_name, staging_path
 from personalscraper.core import ApiError
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.indexer.destructive_journal import OP_DELETE, journal_reachable, list_recent, record_destruction
 from personalscraper.ingest.tracker import IngestTracker
 from personalscraper.logger import get_logger
+from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 
 __all__ = [
@@ -419,6 +421,7 @@ class StagedMedia:
         client: TorrentHolder | None,
         tracker_path: Path,
         grabs: GrabRecords,
+        bus: EventBus,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Bind the verbs to where they act.
@@ -432,6 +435,7 @@ class StagedMedia:
             client: The download client, by hash; ``None`` when none is configured.
             tracker_path: The ingest tracker's file (``ingested_torrents.json``).
             grabs: The grab records, repointed with each folder a verb moves, closed with each it removes.
+            bus: The process's bus, where a decision queued by hand is published.
             clock: The epoch clock.
         """
         self._config = config
@@ -442,6 +446,7 @@ class StagedMedia:
         self._client = client
         self._tracker_path = tracker_path
         self._grabs = grabs
+        self._bus = bus
         self._clock = clock
 
     @requires("continueStagedMedia")
@@ -760,6 +765,8 @@ class StagedMedia:
         if folder != staged.folder:
             # The medium left for good: a move of its still recorded would say it can be put back.
             self._forget_medium(staged.folder)
+        # The status the scrape step queues a decision with: what another screen reads its decisions again on.
+        self._bus.emit(ItemProgressed(step="scrape", item=folder.name, status="queued_for_decision"))
         log.info(
             "app.tunnels.staging.enqueued",
             media_id=media_id,

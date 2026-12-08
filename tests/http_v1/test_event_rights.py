@@ -63,7 +63,12 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/config/status": ("readConfigurationStatus",),
     "/api/v1/config/files/ranking.json5": ("readConfigurationFile",),
     "/api/v1/trackers": ("readTrackers",),
+    "/api/v1/auth/me": ("readAccount",),
 }
+
+#: The reads the interface refreshes on a type delivered to the accounts it lists. No right is
+#: derived from them, so they stand apart from the table of rights.
+_ADDRESSED_OPERATIONS: Final[dict[str, set[str]]] = {"AccountRightsChanged": {"readAccount"}}
 
 
 @dataclass(frozen=True)
@@ -148,7 +153,7 @@ def test_the_rules_are_read() -> None:
     """The reader finds the rules: a reader finding none would hold everything below green."""
     features = {rule.feature for rule in _live_rules()}
 
-    assert features == {"acquisition", "library", "maintenance", "media", "settings", "system", "trackers"}
+    assert features == {"account", "acquisition", "library", "maintenance", "media", "settings", "system", "trackers"}
     assert all(rule.types for rule in _live_rules())
     assert len(_live_rules()) >= 30
 
@@ -192,7 +197,11 @@ def test_each_mapped_type_names_the_reads_its_live_rules_refresh() -> None:
                     operation for address in rule.addresses for operation in _KEY_OPERATIONS[address]
                 )
 
-    assert {name: set(operations) for name, operations in EVENT_OPERATIONS.items()} == refreshed
+    addressed = {name for name, requirement in EVENT_RIGHTS.items() if isinstance(requirement, Addressed)}
+    assert {name: reads for name, reads in refreshed.items() if name in addressed} == _ADDRESSED_OPERATIONS
+    assert {name: set(operations) for name, operations in EVENT_OPERATIONS.items()} == {
+        name: reads for name, reads in refreshed.items() if name not in addressed
+    }
 
 
 def test_each_right_is_read_from_the_operations_it_follows() -> None:

@@ -11,11 +11,15 @@ from collections.abc import Iterable
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.errors import AppBadRequest
+
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import WantedItem
+    from personalscraper.core.identity import MediaRef
 
-__all__ = ["composed_title", "follow_title", "wanted_by_hash"]
+__all__ = ["composed_title", "follow_title", "ids_of", "wanted_by_hash"]
 
 #: The extensions dropped from a filed file's name when it stands for the title.
 _VIDEO_EXTENSIONS: Final = frozenset({".mkv", ".mp4", ".avi"})
@@ -83,3 +87,20 @@ def composed_title(store: AcquireStore, wanted: WantedItem | None, dispatched_pa
         return None
     path = PurePosixPath(dispatched_path)
     return (path.stem if path.suffix.lower() in _VIDEO_EXTENSIONS else path.name) or None
+
+
+def ids_of(media_key: str | None) -> MediaRef | None:
+    """Read the provider ids a tunnel's key names.
+
+    Args:
+        media_key: The ``<provider>:<id>`` wire key, if any.
+
+    Returns:
+        The reference, ``None`` with no key or one that names no provider id.
+    """
+    if media_key is None:
+        return None
+    try:
+        return AcquisitionKey.parse(media_key).ref()
+    except AppBadRequest:
+        return None

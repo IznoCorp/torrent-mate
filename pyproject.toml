@@ -103,6 +103,8 @@ include = ["personalscraper*"]
 # this, a wheel/pip install of the package boots with an empty DB and no schema.
 "personalscraper.indexer.migrations" = ["*.sql"]
 "personalscraper.acquire.migrations" = ["*.sql"]
+# The publication sheet's description templates are read at runtime through importlib.resources.
+"personalscraper.acquire" = ["templates/*.bbcode"]
 "personalscraper.app.store.migrations" = ["*.sql"]
 # The web UI SPA (Vite build output) is served by web/static.py. Ship whatever is
 # present under web/static/: the .gitkeep placeholder in a source checkout, or the

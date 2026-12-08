@@ -18,6 +18,7 @@ import pytest
 
 from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire.catalogue import CatalogueStore
+from personalscraper.acquire.events import SeasonAbsorbedEpisodes, WantedAbandoned, WantedEnqueued
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.seasons import HeldShow, IndexedShows
 from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden, AppNotFound, RefusalCode
@@ -263,6 +264,41 @@ def test_a_removed_follow_whose_season_is_still_open_is_reused_and_primed(world:
     assert asked.run_uid is not None
     assert world.primes() == [row]
     assert len(world.store.wanted.list_for_followed(row, kind="season")) == 1
+
+
+def test_an_asked_season_is_announced_with_what_it_absorbs_and_a_reused_one_is_not(world: FollowWorld) -> None:
+    """``WantedEnqueued`` and ``SeasonAbsorbedEpisodes`` move the queue; a grabbed episode is not absorbed."""
+    row = _followed(world)
+    pending = world.episode(row, 1, 1, "pending")
+    world.episode(row, 1, 2, "grabbed")
+    queued: list[WantedEnqueued] = []
+    absorbed: list[SeasonAbsorbedEpisodes] = []
+    world.bus.subscribe(WantedEnqueued, queued.append)
+    world.bus.subscribe(SeasonAbsorbedEpisodes, absorbed.append)
+
+    world.seasons.ask(actor(ALICE), SHOW, 1)
+    world.seasons.ask(actor(ALICE), SHOW, 1)
+
+    (season,) = world.store.wanted.list_for_followed(row, kind="season")
+    assert [(one.media_ref, one.kind, one.season, one.episode, one.trigger) for one in queued] == [
+        (SHOW.ref(), "season", 1, None, "manual")
+    ]
+    assert [(one.season_wanted_id, one.season, one.absorbed_ids) for one in absorbed] == [(season.id, 1, (pending,))]
+
+
+def test_a_revived_request_announces_the_rows_it_gives_up(world: FollowWorld) -> None:
+    """Each row abandoned outside the asked season leaves the queue: ``WantedAbandoned``."""
+    _hold_show(world)
+    row = _followed(world)
+    world.season_row(row, 1)
+    world.episode(row, 1, 5, "available")
+    world.follows.remove(actor(ALICE), SHOW)
+    abandoned: list[WantedAbandoned] = []
+    world.bus.subscribe(WantedAbandoned, abandoned.append)
+
+    world.seasons.ask(actor(BOB), SHOW, 2)
+
+    assert [(one.media_ref, one.reason) for one in abandoned] == [(SHOW.ref(), "narrowed_to_season")] * 2
 
 
 def _hold_uncatalogued(world: FollowWorld) -> None:

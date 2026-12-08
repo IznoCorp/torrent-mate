@@ -119,6 +119,17 @@
     "library_catalogue_refresh_help": "Rafraîchit le catalogue des épisodes diffusés des séries qui en ont besoin, au\nplus ``--max``.\n\nAffiche un résumé JSON (refreshed, failed, skipped, remaining). L'échec d'un\nfournisseur sur une série conserve les lignes précédentes de cette série et\nl'exécution continue.\n\nExemples :\n    personalscraper library-catalogue-refresh --max 20",
     "library_catalogue_refresh_max_shows_help": "Nombre maximal de séries traitées lors de cette exécution."
   },
+  "clean_entry": {
+    "file": "[DRY-RUN] Supprimerait ({{kind}}) : {{entry}}",
+    "folder": "[DRY-RUN] Supprimerait ({{kind}}) : {{entry}} ({{size}} o)",
+    "kind": {
+      "actors": "dossier .actors",
+      "empty_dir": "dossier vide",
+      "junk_file": "fichier parasite",
+      "orphan_release": "release orpheline",
+      "release_artifact": "reste de release"
+    }
+  },
   "dedup_titles": {
     "apply_help": "Appliquer les corrections (par défaut : essai à blanc).",
     "command_help": "Dédoublonne les lignes ``media_item`` qui ne diffèrent que par la\nnormalisation NFD/NFC.\n\nRegroupe les lignes par ``(NFC(canonical_title).lower(), kind, year)``. Pour\nchaque groupe de plus d'une ligne partageant le même ``dispatch_path``,\nconserve la ligne qui porte des fichiers actifs (sinon la plus récente\n``date_metadata_refreshed``, à égalité : l'``id`` le plus élevé) et supprime\nles autres via ``ON DELETE CASCADE``, en journalisant chaque suppression. Un\ngroupe où deux lignes portent des fichiers est signalé et ignoré. Normalise\naussi en NFC le ``title`` de toute ligne non doublon stockée en NFD. Essai à\nblanc par défaut.",
@@ -450,6 +461,22 @@
     "library_init_canonical_command_help": "Amorce ``canonical_provider`` et renseigne ``external_ids_json`` depuis les\nfichiers NFO.\n\nParcourt les lignes ``media_item`` en deux cohortes :\n\n* {{bold}}cohorte canonique{{bold}} : ``canonical_provider IS NULL`` —\n  renseigne à la fois canonical ET external_ids_json depuis les éléments\n  ``{{uniqueid}}`` du NFO.\n* {{bold}}cohorte de l'œuf et de la poule{{bold}} : ``canonical_provider`` est\n  déjà renseigné mais ``external_ids_json IS NULL`` ou ``='{}'`` — ne\n  renseigne que les ids externes sans toucher au fournisseur canonique\n  existant.\n\nQuand la valeur par défaut déclare un type non pris en charge (par ex.\n``imdb``), se rabat sur le premier uniqueid frère pris en charge (``tvdb`` ou\n``tmdb``). Utilise une sémantique de fusion additive : les familles existantes\nne sont jamais écrasées.\n\nCela résout le blocage de l'œuf et de la poule (DEV #27 / #54) : backfill-ids\nexige ``external_ids_json[canonical].series_id`` comme ancre, mais aucune des\ndeux valeurs n'est renseignée sur les bases antérieures à la fonctionnalité\nd'ids de fournisseur.\n\n.. note::\n   Cette commande ne MODIFIE jamais une valeur ``canonical_provider``\n   existante. Pour migrer d'un fournisseur canonique à un autre (par ex.\n   ``tmdb`` → ``tvdb`` pour les séries, afin de profiter de la discipline de\n   scrape TVDB-primaire), utilisez le flux du Plan A (``library-rescrape``),\n   qui réinitialise puis re-scrape explicitement. Voir\n   ``docs/archive/features/provider-ids/DESIGN.md`` §3 pour la justification\n   de conception TVDB-primaire pour les séries / TMDB-primaire pour les films.\n\nLes éléments sans ``dispatch_path`` ou sans NFO lisible/valide sont comptés\ndans le détail (no_dispatch_path, nfo_missing, nfo_parse_error,\nunsupported_no_fallback) pour que l'opérateur voie POURQUOI\n``populated {{less_than}} total_visited``.\n\nExemples :\n    personalscraper library-init-canonical\n    personalscraper library-init-canonical --dry-run",
     "library_init_canonical_dry_run_help": "Rapporter les nombres sans écrire en base",
     "library_scan_help": "Indexe la médiathèque média — alias visible de ``library-index --mode full``.\n\nParcourt tous les disques de stockage configurés (ou un seul disque avec\n``--disk``), lit les fichiers NFO et écrit les lignes riches ``media_item`` /\n``season`` / ``episode`` ainsi que les lignes ``media_file`` / ``path`` au\nniveau fichier dans la base de l'indexeur.  Cette commande est un alias mince,\nre-pointé : elle délègue à la même\nfonction :func:`~personalscraper.indexer.commands.scan.library_index_command`\nque celle qui porte ``library-index``, en fixant ``mode=\"full\"``.\n\nLa cible de délégation étant partagée, cet alias préserve exactement le\ncomportement de l'indexeur : validation de ``--disk`` (un libellé inconnu\nquitte avec un code non nul), re-scans idempotents, un savepoint annulé pour\n``--dry-run`` (aucune ligne persistée) et un\nseul :class:`~personalscraper.indexer.events.LibraryScanCompleted` émis par\nscan.  Le résumé JSON affiché est celui de l'indexeur, pas l'ancienne forme\nsur mesure.\n\nLa commande est conservée pour la rétrocompatibilité et reste visible dans\n``--help``.  Contrairement à l'ancienne commande, elle n'expose plus\n``--mode`` : l'alias équivaut toujours à ``--mode full``.\n\nUtilisez ``--dry-run`` pour simuler sans valider aucune ligne en base.\nUtilisez ``--disk`` pour restreindre le parcours au niveau fichier à un seul\nlibellé de disque (tel que configuré dans ``config/paths.json5``).\n\nExemples :\n    personalscraper library-scan\n    personalscraper library-scan --disk disk_1\n    personalscraper library-scan --dry-run\n    personalscraper library-scan --disk disk_1 --dry-run"
+  },
+  "trial": {
+    "not_read": "Non lu : {{entry}} ({{reason}})",
+    "reason": {
+      "disk_not_mounted": "disque non monté",
+      "disk_frozen": "disque gelé",
+      "folder": "dossier illisible",
+      "nfo": "NFO illisible",
+      "catalogue": "le catalogue n'a pas répondu",
+      "failed": "examen impossible"
+    },
+    "season": "{{entry}}, saison {{season}}",
+    "nothing_deleted": "Rien ne serait supprimé.",
+    "nothing_rewritten": "Rien ne serait réécrit.",
+    "would_delete": "Supprimerait : {{entry}}",
+    "would_rewrite": "Réécrirait : {{entry}}"
   },
   "validation": {
     "artwork_landscape": "Image landscape/thumb manquante",

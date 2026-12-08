@@ -99,6 +99,20 @@ describe("the FCM notification types and their push codes", () => {
     }
   });
 
+  // The worker words a variant it has no words for with its type's line, so a missing entry no longer
+  // shows the generic line: each code's own entry is read in the catalogues.
+  it.each(LANGUAGES)("has every code its own title and body in %s", (language) => {
+    const words = { fr: catalogue, en: english }[language] as unknown as { push: unknown };
+    const missing = CODES.filter((code) => {
+      const entry = code.split(".").reduce<unknown>(
+        (node, part) => (node !== null && typeof node === "object" ? (node as Record<string, unknown>)[part] : undefined),
+        words.push,
+      ) as { title?: unknown; body?: unknown } | undefined;
+      return !entry?.title || !entry.body;
+    });
+    expect(missing).toEqual([]);
+  });
+
   it("words every code differently in each language — an English push is not the French one", async () => {
     for (const code of CODES) {
       const [fr, en] = await Promise.all(LANGUAGES.map((language) => shown(code, language)));

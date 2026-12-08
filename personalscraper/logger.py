@@ -219,6 +219,11 @@ def _register_settings_secrets() -> None:
             register_secret_values(env_value)
 
 
+#: Set by v1's worker on a deleting command's trial, whose output a person reads before the real
+#: run: the console then carries no log line below an error, and no colour. The file keeps all.
+TRIAL_ENV = "PERSONALSCRAPER_TRIAL"
+
+
 def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
     """Configure structlog + stdlib logging for dual output.
 
@@ -238,6 +243,7 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
         log_level = "WARNING"
     else:
         log_level = "INFO"
+    trial = bool(os.environ.get(TRIAL_ENV))
 
     shared_processors: list[Processor] = [
         structlog.contextvars.merge_contextvars,
@@ -286,7 +292,7 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
                         # The console is captured by PM2, so those locals land in
                         # a file on disk. Six such leaks were found live.
                         structlog.dev.ConsoleRenderer(
-                            colors=True,
+                            colors=not trial,
                             exception_formatter=_RedactingTracebackFormatter(),
                         ),
                     ],
@@ -297,7 +303,7 @@ def configure_logging(verbose: bool = False, quiet: bool = False) -> None:
                 "console": {
                     "class": "logging.StreamHandler",
                     "formatter": "colored",
-                    "level": log_level,
+                    "level": "ERROR" if trial else log_level,
                 },
                 "file": {
                     "class": "logging.handlers.TimedRotatingFileHandler",

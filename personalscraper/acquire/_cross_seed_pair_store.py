@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 import sqlite3
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from contextlib import AbstractContextManager
 from typing import cast
 
@@ -23,12 +23,14 @@ from personalscraper.acquire.domain import (
     CrossSeedPairState,
     CrossSeedReason,
     CrossSeedStopCause,
+    CrossSeedUploadIssue,
     CrossSeedVia,
+    CrossSeedWrite,
 )
 
 _PAIR_COLUMNS = (
     "source_hash, tracker, state, reason, candidate, via, at, stopped_at, stop_cause, entry_hash, "
-    "attempt_hash, attempt_at"
+    "attempt_hash, attempt_at, absent_since, tracker_reason, upload_issue"
 )
 
 
@@ -54,6 +56,9 @@ def _row_to_pair(row: sqlite3.Row | tuple[object, ...]) -> CrossSeedPair:
         entry_hash=cast("str | None", row[9]),
         attempt_hash=cast("str | None", row[10]),
         attempt_at=cast("float | None", row[11]),
+        absent_since=cast("float | None", row[12]),
+        tracker_reason=cast("str | None", row[13]),
+        upload_issue=cast("CrossSeedUploadIssue | None", row[14]),
     )
 
 
@@ -217,11 +222,16 @@ class _CrossSeedPairSubStore:
         candidate: str | None = None,
         via: CrossSeedVia | None = None,
         entry_hash: str | None = None,
-    ) -> None:
+        tracker_reason: str | None = None,
+        upload_issue: CrossSeedUploadIssue | None = None,
+        keep_claim: bool = False,
+        failures: Collection[str] = (),
+    ) -> CrossSeedWrite:
         """Write what an attempt on a pair ended in, replacing the whole earlier row.
 
         The open attempt is closed with it, so a caller :meth:`begin_attempt` refused writes no outcome
-        for that pair.
+        for that pair: one that claimed none passes *keep_claim*, which also keeps a running pair from a
+        pass that started before it ran.
 
         Args:
             source_hash: The origin's info-hash.
@@ -232,14 +242,41 @@ class _CrossSeedPairSubStore:
             candidate: The candidate's release name.
             via: How the pair got there.
             entry_hash: The cross-seed's own client entry, on ``active``.
+            tracker_reason: The tracker's words on a refused publication, already bounded and cleaned.
+            upload_issue: Why TorrentMate sent nothing.
+            keep_claim: Write nothing when the pair is active, or an attempt is open on it, whoever holds it.
+            failures: The reason codes that are a failure.
+
+        Returns:
+            ``HELD`` when *keep_claim* left the pair as it was; ``ENTERED_FAILURE`` when *reason* is one of
+            *failures* and the replaced row was not in one; ``WRITTEN`` otherwise.
         """
+        source = source_hash.lower()
         entry = entry_hash.lower() if entry_hash is not None else None
         with self._write_tx(self._conn):
+            if keep_claim:
+                claimed = self._conn.execute(
+                    "SELECT 1 FROM cross_seed_pair WHERE source_hash = ? AND tracker = ? "
+                    "AND (state = 'active' OR attempt_hash IS NOT NULL)",
+                    (source, tracker),
+                ).fetchone()
+                if claimed is not None:
+                    return CrossSeedWrite.HELD
+            written = CrossSeedWrite.WRITTEN
+            if reason in failures:
+                # Read in the write's own transaction: of two processes failing a pair, one enters it.
+                before = self._conn.execute(
+                    "SELECT state, reason FROM cross_seed_pair WHERE source_hash = ? AND tracker = ?",
+                    (source, tracker),
+                ).fetchone()
+                if before is None or before[0] != "error" or before[1] not in failures:
+                    written = CrossSeedWrite.ENTERED_FAILURE
             self._conn.execute(
                 f"INSERT OR REPLACE INTO cross_seed_pair ({_PAIR_COLUMNS}) "  # noqa: S608
-                "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL)",
-                (source_hash.lower(), tracker, state, reason, candidate, via, at, entry),
+                "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, ?, ?)",
+                (source, tracker, state, reason, candidate, via, at, entry, tracker_reason, upload_issue),
             )
+        return written
 
     def stop(self, source_hash: str, tracker: str, cause: CrossSeedStopCause, at: float) -> bool:
         """Mark a running pair stopped: it holds no entry and no attempt any more.
@@ -259,11 +296,43 @@ class _CrossSeedPairSubStore:
         with self._write_tx(self._conn):
             cursor = self._conn.execute(
                 "UPDATE cross_seed_pair SET state = 'stopped', stop_cause = ?, stopped_at = ?, "
-                "entry_hash = NULL, attempt_hash = NULL, attempt_at = NULL "
+                "entry_hash = NULL, attempt_hash = NULL, attempt_at = NULL, absent_since = NULL "
                 "WHERE source_hash = ? AND tracker = ? AND (state = 'active' OR attempt_hash IS NOT NULL)",
                 (cause, at, source_hash.lower(), tracker),
             )
         return cursor.rowcount == 1
+
+    def mark_absent(self, source_hash: str, tracker: str, seen_at: float) -> bool:
+        """Record the first pass that did not find a running pair's entry in the client.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The other tracker.
+            seen_at: When that pass ran.
+
+        Returns:
+            ``True`` when this call marked it; ``False`` when the pair is not active or already marked.
+        """
+        with self._write_tx(self._conn):
+            cursor = self._conn.execute(
+                "UPDATE cross_seed_pair SET absent_since = ? "
+                "WHERE source_hash = ? AND tracker = ? AND state = 'active' AND absent_since IS NULL",
+                (seen_at, source_hash.lower(), tracker),
+            )
+        return cursor.rowcount == 1
+
+    def clear_absent(self, source_hash: str, tracker: str) -> None:
+        """Forget a pair's absence.
+
+        Args:
+            source_hash: The origin's info-hash.
+            tracker: The other tracker.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                "UPDATE cross_seed_pair SET absent_since = NULL WHERE source_hash = ? AND tracker = ?",
+                (source_hash.lower(), tracker),
+            )
 
     def exclude_pair(self, source_hash: str, tracker: str) -> None:
         """Exclude one pair from the engine's passes; excluding it again changes nothing.

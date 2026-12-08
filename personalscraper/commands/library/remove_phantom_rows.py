@@ -27,7 +27,7 @@ import typer
 
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
-from personalscraper.cli_helpers.output import emit
+from personalscraper.commands.library._trial import emit_with_trial, would_delete_row
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.i18n import t
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
@@ -77,14 +77,21 @@ def library_remove_phantom_rows(
     _apply_pragmas(conn)
     try:
         ids = phantom_rows(find_provider_id_duplicates(conn))
+        chosen: list[int] = []
         removed = remove_phantom_rows(
             conn,
             ids,
             db_path=db_path,
             run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or uuid.uuid4().hex,
             dry_run=not apply,
+            chosen=chosen,
         )
+        trial = [
+            would_delete_row(item_id, title)
+            for item_id in chosen
+            for (title,) in conn.execute("SELECT title FROM media_item WHERE id = ?", (item_id,))
+        ]
     finally:
         conn.close()
 
-    emit({"apply": apply, "phantom_rows": ids, "deleted" if apply else "would_delete": removed})
+    emit_with_trial({"apply": apply, "phantom_rows": ids, "deleted" if apply else "would_delete": removed}, trial)

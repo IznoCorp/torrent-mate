@@ -1,0 +1,240 @@
+"""An origin torrent's cross-seed, tracker by tracker (K6 DESIGN § 2.7).
+
+:class:`PairsRead` is the one reading of the pairs: ``readDownloads``, ``readTrackers`` and
+``readMediaCrossSeed`` all take theirs from it, so a count and the rows it counts cannot differ (§ 13).
+It reads ``acquire.db``, the tunnels and the queue; it calls no tracker and no client.
+
+``active``, ``stopped``, ``error`` and ``noMatch`` are the stored row's. A pair with no row is
+``trackerWithout`` when its tracker takes no medium of that kind, else ``notSearched``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Final, Literal, Protocol
+
+from personalscraper.acquire.cross_seed_reach import trackers_for_release
+from personalscraper.acquire.title_ids import AcquireTitleIds
+from personalscraper.app.trackers.entries import is_cross_seed
+from personalscraper.app.trackers.entry_tracker import TRACKER_BASE_URLS, EntryTracker
+from personalscraper.app.trackers.title_ids import TunnelTitleIds
+
+if TYPE_CHECKING:
+    from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.domain import CrossSeedPair, CrossSeedReason, CrossSeedStopCause, CrossSeedVia
+    from personalscraper.api.torrent._base import TorrentItem
+    from personalscraper.app.supervisor.model import CrossSeedJob
+    from personalscraper.app.tunnels.model import Tunnel
+    from personalscraper.conf.models.config import Config
+
+__all__ = ["CROSS_SEED_FAILURES", "CrossSeedPairView", "PairsRead", "TorrentCrossSeed"]
+
+#: The six words a pair reads (the contract's ``CrossSeedPair.state``).
+type PairWord = Literal["active", "stopped", "trackerWithout", "error", "noMatch", "notSearched"]
+
+#: The reasons that are a failure, the attempt or the engine not finishing: every other one is a mismatch.
+#: The engine's seven, and the two of an upload.
+CROSS_SEED_FAILURES: Final[frozenset[str]] = frozenset(
+    {
+        "fetch_failed",
+        "verify_timeout",
+        "recheck_failed",
+        "magnet_not_supported",
+        "parse_failed",
+        "inject_failed",
+        "obligation_write_failed",
+        "creation_failed",
+        "publish_failed",
+    }
+)
+
+
+@dataclass(frozen=True)
+class CrossSeedPairView:
+    """One origin torrent on one other tracker, as it is read (the contract's ``CrossSeedPair``).
+
+    Attributes:
+        tracker: The other tracker.
+        state: Where the pair stands.
+        reason: On ``error``, the last attempt's code.
+        candidate: On ``active`` and ``error``, the candidate's release name.
+        via: On ``active`` and ``error``, how the pair got its candidate.
+        tracker_reason: The tracker's own words on a refused publication; ``None`` until uploads.
+        upload_issue: Why TorrentMate sent nothing; ``None`` until uploads.
+        publication: The publication that may be online; ``None`` until uploads.
+        wait_reason: On ``notSearched``, what it waits on.
+        at: When an ``active``, ``error`` or ``noMatch`` state was taken, Unix epoch seconds.
+        stopped_at: On ``stopped``, when it stopped.
+        stop_cause: On ``stopped``, why.
+        entry_hash: On ``active``, the cross-seed's own client entry.
+        excluded: Whether the pair, or its title, is excluded from the engine's passes.
+        searching: Whether a search asked by hand is queued or running for it.
+        uploading: Whether an upload is; ``False`` until uploads.
+    """
+
+    tracker: str
+    state: PairWord
+    reason: CrossSeedReason | None = None
+    candidate: str | None = None
+    via: CrossSeedVia | None = None
+    tracker_reason: str | None = None
+    upload_issue: None = None
+    publication: None = None
+    wait_reason: Literal["downloading", "quota"] | None = None
+    at: float | None = None
+    stopped_at: float | None = None
+    stop_cause: CrossSeedStopCause | None = None
+    entry_hash: str | None = None
+    excluded: bool = False
+    searching: bool = False
+    uploading: bool = False
+
+
+@dataclass(frozen=True)
+class TorrentCrossSeed:
+    """An origin's cross-seed (the contract's ``TorrentCrossSeed``).
+
+    Attributes:
+        pairs: One per other tracker, in the configuration's order.
+        title_excluded: Whether the whole title is excluded.
+    """
+
+    pairs: tuple[CrossSeedPairView, ...]
+    title_excluded: bool
+
+
+class _TunnelsByHash(Protocol):
+    """The slice of the tunnel repository the title keys need."""
+
+    def by_hash(self, info_hash: str) -> Tunnel | None:
+        """Return a torrent's tunnel, or ``None``."""
+        ...
+
+
+class PairsRead:
+    """Reads the pairs of the client's origin torrents."""
+
+    def __init__(self, tunnels: _TunnelsByHash, asked: Callable[[], Iterable[CrossSeedJob]]) -> None:
+        """Wire the read.
+
+        Args:
+            tunnels: The tunnels, whose ids name a title too.
+            asked: The cross-seed requests still queued or running.
+        """
+        self._tunnels = tunnels
+        self._asked = asked
+
+    def read(self, config: Config, store: AcquireStore, entries: Sequence[TorrentItem]) -> dict[str, TorrentCrossSeed]:
+        """Read the cross-seed of every origin among some client entries.
+
+        An entry is a cross-seed's own, so no origin, when a pair names it or when it carries the
+        instance's cross-seed tag.
+
+        Args:
+            config: The configuration, its cross-seed switches as they are now.
+            store: The open acquire store.
+            entries: Entries of the client.
+
+        Returns:
+            Each origin's lower-case hash → its cross-seed.
+        """
+        stored: dict[str, dict[str, CrossSeedPair]] = {}
+        named: set[str] = set()
+        for pair in store.cross_seed_pairs.all():
+            stored.setdefault(pair.source_hash, {})[pair.tracker] = pair
+            named.update(held.lower() for held in (pair.entry_hash, pair.attempt_hash) if held is not None)
+        asked: dict[str, set[str | None]] = {}
+        for job in self._asked():
+            if job.by_hand:
+                asked.setdefault(job.info_hash.lower(), set()).add(job.tracker)
+        scope = config.torrent.active_scope()
+        entry_tracker = EntryTracker(config)
+        titles = TunnelTitleIds(AcquireTitleIds(store), self._tunnels)
+        spent = store.cross_seed.daily_searches_remaining(config.cross_seed.max_searches_per_day) == 0
+
+        found: dict[str, TorrentCrossSeed] = {}
+        for item in entries:
+            info_hash = item.hash.lower()
+            if info_hash in named or is_cross_seed(item, scope):
+                continue
+            origin = entry_tracker.of(item)
+            rows = stored.get(info_hash, {})
+            switched = {
+                name
+                for name, provider in config.tracker.providers.items()
+                if name in TRACKER_BASE_URLS and name != origin and provider.enabled and provider.cross_seed
+            }
+            # A stored row keeps its tracker listed, so switching one off erases neither « stoppé » nor « actif ».
+            listed = [name for name in config.tracker.providers if name in switched or name in rows]
+            listed += sorted(set(rows) - set(listed))
+            keys = titles.keys_of(info_hash)
+            # The name is parsed only when a pair has nothing stored to say: the read is polled.
+            unknown = any(name not in rows or rows[name].state is None for name in listed)
+            reached = trackers_for_release(config.tracker, item.name) if unknown else frozenset()
+            wait: Literal["downloading", "quota"] | None = None
+            if item.progress < 1.0:
+                wait = "downloading"
+            elif spent:
+                wait = "quota"
+            by_hand = asked.get(info_hash, set())
+            pairs = []
+            for name in listed:
+                excluded = store.cross_seed_pairs.is_excluded(info_hash, name, keys)
+                view = _view(name, rows.get(name), takes=name in reached, wait=wait, excluded=excluded)
+                # A request naming no tracker asks those a pass could search.
+                searching = name in by_hand or (
+                    None in by_hand
+                    and name in switched
+                    and not excluded
+                    and view.state not in ("active", "trackerWithout")
+                )
+                pairs.append(replace(view, searching=searching))
+            found[info_hash] = TorrentCrossSeed(
+                pairs=tuple(pairs),
+                # No pair is excluded under an empty tracker name, so this asks the title alone.
+                title_excluded=store.cross_seed_pairs.is_excluded(info_hash, "", keys),
+            )
+        return found
+
+
+def _view(
+    tracker: str,
+    row: CrossSeedPair | None,
+    *,
+    takes: bool,
+    wait: Literal["downloading", "quota"] | None,
+    excluded: bool,
+) -> CrossSeedPairView:
+    """Say what one pair reads.
+
+    Args:
+        tracker: The pair's tracker.
+        row: Its stored row, if any.
+        takes: Whether the tracker takes a medium of the origin's kind.
+        wait: What a pair never searched waits on.
+        excluded: Whether it is excluded.
+
+    Returns:
+        The pair; each field only on the states the contract gives it.
+    """
+    # A row with no state is a first attempt still in progress: nothing was found yet.
+    if row is None or row.state is None:
+        if not takes:
+            return CrossSeedPairView(tracker=tracker, state="trackerWithout", excluded=excluded)
+        return CrossSeedPairView(tracker=tracker, state="notSearched", wait_reason=wait, excluded=excluded)
+    if row.state == "stopped":
+        return CrossSeedPairView(
+            tracker=tracker, state="stopped", stopped_at=row.stopped_at, stop_cause=row.stop_cause, excluded=excluded
+        )
+    found = row.state in ("active", "error")
+    return CrossSeedPairView(
+        tracker=tracker,
+        state=row.state,
+        reason=row.reason if row.state == "error" else None,
+        candidate=row.candidate if found else None,
+        via=row.via if found else None,
+        at=row.at,
+        entry_hash=row.entry_hash if row.state == "active" else None,
+        excluded=excluded,
+    )

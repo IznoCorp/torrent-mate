@@ -19,7 +19,7 @@ const MEDIA_CROSS_SEED_KEY = ["/api/v1/media/cross-seed"];
 /** Every rule this feature contributes to the relay. */
 export const trackersLiveRules: readonly LiveRule[] = [
   {
-    types: ["BlockLifted"],
+    types: ["TunnelResumed"],
     keys: [TRACKERS_KEY],
     because:
       "a block lifted because its tracker answers again (maquette-blocked "

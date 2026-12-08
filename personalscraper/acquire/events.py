@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from personalscraper.acquire.domain import TrackerDisabledReason
+from personalscraper.acquire.domain import CrossSeedPairState, CrossSeedReason, TrackerDisabledReason
 from personalscraper.core.event_bus import Event
 from personalscraper.core.identity import MediaRef
 
@@ -251,10 +251,11 @@ class GrabReswitched(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class SeedObligationRecorded(Event):
-    """A seed obligation was created when a dispatched payload is registered.
+    """A seed obligation was created.
 
-    Emitted by the dispatch step / O2 when a new ``SeedObligation`` row is
-    inserted (e.g. after a successful real dispatch with ``action != "dry_run"``).
+    Emitted once a new ``SeedObligation`` row is written: at grab, at dispatch
+    (before the move), and for a grab recovered from the crash window. A
+    cross-seed's row is announced by ``CrossSeedInjected``.
 
     Attributes:
         info_hash: Torrent info-hash (hex string).
@@ -464,15 +465,41 @@ class CrossSeedInjected(Event):
 
     Attributes:
         info_hash: The info-hash of the injected torrent.
-        source_tracker: The tracker the ``.torrent`` was fetched from (target).
+        tracker: The tracker the cross-seed runs on (the target).
+        source_tracker: The same value, under the name v0's readers know.
         source_hash: The info-hash of the original (source) torrent.
         save_path: Absolute path to the data directory used as save path.
     """
 
     info_hash: str
+    tracker: str
     source_tracker: str
     source_hash: str
     save_path: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class CrossSeedSearched(Event):
+    """Emitted once per (origin torrent, tracker) pair a cross-seed pass searched.
+
+    Emitted by :class:`~personalscraper.acquire.cross_seed.CrossSeedService` after the pair's row and the
+    search history are written, whoever asked.
+
+    Attributes:
+        info_hash: The info-hash of the ORIGIN torrent.
+        tracker: The tracker searched.
+        state: What the pair now reads: ``"active"``, ``"error"``, ``"noMatch"``, or ``"stopped"`` when
+            it was excluded while its candidate was checked.
+        entered_failure: The failure's code when this search put the pair in failure and it was not in one
+            before; ``None`` otherwise, a mismatch included.
+        origin_tracker: The tracker the origin torrent runs on, ``None`` when nothing says it.
+    """
+
+    info_hash: str
+    tracker: str
+    state: CrossSeedPairState
+    entered_failure: CrossSeedReason | None = None
+    origin_tracker: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -513,10 +540,9 @@ class CrossSeedRejected(Event):
             ``"obligation_write_failed"``
                 Seed obligation persist failed — injection deleted.
             ``"verify_timeout"``
-                Recheck verification deadline passed without progress ≥ 1.0.
+                Recheck verification deadline passed with the check not over.
             ``"recheck_failed"``
-                **Reserved** — recheck finished but progress < 1.0 (not
-                reachable with the current progress-only poll).
+                The recheck finished with progress < 1.0.
         source_hash: The info-hash of the source torrent that triggered the
             cross-seed attempt.
     """
@@ -653,6 +679,7 @@ class DownloadRates(Event):
 __all__ = [
     "CrossSeedInjected",
     "CrossSeedRejected",
+    "CrossSeedSearched",
     "DownloadCompleted",
     "DownloadProgressed",
     "DownloadRate",

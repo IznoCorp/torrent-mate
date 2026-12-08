@@ -1,0 +1,201 @@
+"""The publisher's contract: what a tracker that takes uploads offers.
+
+A publisher is a capability apart from a tracker's search client, with its own key and its own
+transport. Its one irreversible act, :meth:`TorrentPublisher.send`, goes through
+:meth:`~personalscraper.api.transport._http.HttpTransport.post_form_once`: one request, never
+retried. What it answers is read as:
+
+* a :class:`Published` — the tracker took it;
+* :class:`Refused` — it did not, and :func:`clean_words` made its reason fit to show;
+* :class:`NotSent` — nothing left;
+* :class:`Unanswered` — it may be online.
+
+No client implements it yet.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+import unicodedata
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import Protocol, runtime_checkable
+
+from personalscraper.api.transport._http import NotSent, Unanswered
+
+#: Longest text kept of what a tracker wrote.
+_MAX_WORDS = 300
+
+#: Elements whose content is not words, comments included; an unterminated one runs to the end.
+_UNREAD = re.compile(r"<(script|style)\b.*?(?:</\1\s*>|\Z)|<!--.*?(?:-->|\Z)", re.IGNORECASE | re.DOTALL)
+#: A tag that separates words, as a browser shows it.
+_BLOCK_TAG = re.compile(
+    r"</?(?:address|article|blockquote|body|br|div|dd|dl|dt|footer|h[1-6]|head|header|hr|html|li|main|nav|ol|p|pre"
+    r"|section|table|tbody|td|th|thead|title|tr|ul)\b[^<>]*>",
+    re.IGNORECASE,
+)
+#: Any other tag, or the start of one cut at the end. A ``<`` followed by a space is a sentence's.
+_TAG = re.compile(r"<[A-Za-z/!?][^<>]*(?:>|\Z)")
+#: Anything with a scheme and ``//``, a magnet link, or a bare ``www.`` address. The lookbehind
+#: starts a scheme only at the head of its run, which keeps a long unbroken word linear.
+_URL = re.compile(r"(?:(?<![a-z0-9+.-])[a-z0-9+.-]*://|magnet:|\bwww\.)\S*", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class PublicationRules:
+    """What a tracker asks of a torrent before it looks at it.
+
+    Attributes:
+        source_tag: The ``source`` written in the torrent's ``info``: it makes the hash the
+            tracker's own.
+        piece_sizes: The piece length by total size, as ``(size below which, piece length)`` in
+            bytes, in ascending order; the last bound is ``None``.
+        max_torrent_bytes: Largest ``.torrent`` accepted.
+        max_nfo_bytes: Largest NFO accepted.
+        seeds_first: The torrent must already be shared when it is submitted.
+        description_language: The language the tracker's description is written in.
+    """
+
+    source_tag: str
+    piece_sizes: tuple[tuple[int | None, int], ...]
+    max_torrent_bytes: int
+    max_nfo_bytes: int
+    seeds_first: bool
+    description_language: str = "fr"
+
+
+@dataclass(frozen=True)
+class Publication:
+    """Everything one publication sends: the sheet's content, then the torrent built from it.
+
+    The sheet is checked before the files are read, so the torrent is absent until then.
+
+    Attributes:
+        title: The release's original name.
+        category: The library's category of the medium; the publisher maps it to the tracker's.
+        language: The name's language tag (``MULTI``, ``VFF``, ``VOSTFR``…).
+        source: The name's source tag (``WEB-DL``, ``BluRay``…).
+        resolution: The name's resolution tag, when it has one.
+        nfo: The NFO's content.
+        description: The description, in the tracker's format.
+        files: Each file's name and size, in the torrent's order.
+        season: The season of a series, else ``None``.
+        episode: The episode, ``None`` for a whole season or a film.
+        torrent: The ``.torrent``. Its announce URL carries the passkey: left out of the ``repr``.
+    """
+
+    title: str
+    category: str
+    language: str
+    source: str
+    resolution: str | None
+    nfo: bytes = field(repr=False)
+    description: str
+    files: tuple[tuple[str, int], ...]
+    season: int | None = None
+    episode: int | None = None
+    torrent: bytes | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class Published:
+    """The tracker took the torrent. Either field is ``None`` when its answer did not say.
+
+    Attributes:
+        site_id: The tracker's identifier of the torrent.
+        info_hash: The hash the tracker gives it, which differs from ours when it rewrites it.
+    """
+
+    site_id: str | None = None
+    info_hash: str | None = None
+
+
+class Refused(Exception):
+    """The tracker did not take the torrent: it is known not to be online.
+
+    Attributes:
+        words: What the tracker wrote, already through :func:`clean_words`.
+    """
+
+    def __init__(self, words: str) -> None:
+        """Keep the tracker's words.
+
+        Args:
+            words: What the tracker wrote, cleaned.
+        """
+        super().__init__(words)
+        self.words = words
+
+
+@runtime_checkable
+class TorrentPublisher(Protocol):
+    """Capability — publish a torrent on a tracker, in the account's name."""
+
+    @property
+    def rules(self) -> PublicationRules:
+        """Return what the tracker asks of a torrent."""
+        ...
+
+    def announce_url(self) -> str:
+        """Return the announce URL, passkey included. It is never logged nor stored."""
+        ...
+
+    def check(self, publication: Publication) -> tuple[str, ...]:
+        """Return the issue codes this tracker adds for a sheet; empty when it can be sent."""
+        ...
+
+    def send(self, publication: Publication) -> Published:
+        """Send the publication, once.
+
+        Raises:
+            Refused: The tracker did not take it.
+            NotSent: Nothing left.
+            Unanswered: No usable answer came back.
+        """
+        ...
+
+    def fetch(self, published: Published) -> bytes:
+        """Download the tracker's own ``.torrent``, for a site that rewrites it."""
+        ...
+
+
+def _printable(text: str) -> str:
+    """Turn line breaks and tabs into spaces and drop every other control or invisible character."""
+    spaced = re.sub(r"\s", " ", text)
+    return "".join(char for char in spaced if not unicodedata.category(char).startswith("C"))
+
+
+def clean_words(text: str, secrets: Iterable[str]) -> str:
+    """Make what a tracker wrote fit to store and show.
+
+    Markup, control characters, URLs and the known secrets are removed, in that order, so that a
+    secret split by a tag or an invisible character is whole again when it is looked for. The cut
+    to 300 characters comes last: it can leave no piece of what was removed.
+
+    Args:
+        text: The tracker's words, or its whole answer.
+        secrets: Every secret the request carried.
+
+    Returns:
+        Plain text on one line, 300 characters at most.
+    """
+    # An inline tag leaves nothing behind: it may sit in the middle of a word, or of a secret.
+    words = _TAG.sub("", _BLOCK_TAG.sub(" ", _UNREAD.sub(" ", html.unescape(text))))
+    words = _URL.sub(" ", _printable(words))
+    # Longest first: a secret inside another must not leave the rest of it behind.
+    for secret in sorted(filter(None, secrets), key=len, reverse=True):
+        words = re.sub(re.escape(secret), " ", words, flags=re.IGNORECASE)
+    return " ".join(words.split())[:_MAX_WORDS].rstrip()
+
+
+__all__ = [
+    "NotSent",
+    "Publication",
+    "PublicationRules",
+    "Published",
+    "Refused",
+    "TorrentPublisher",
+    "Unanswered",
+    "clean_words",
+]

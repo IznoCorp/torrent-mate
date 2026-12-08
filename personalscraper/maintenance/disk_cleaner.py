@@ -34,6 +34,8 @@ from personalscraper.conf.ids import NON_VIDEO_CATEGORY_IDS
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.core.delete_permit import ALLOW, AllowAllPermit, DeletePermit, PermitDecision
 from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.core.unread import Unread, UnreadReason
+from personalscraper.i18n import t
 from personalscraper.indexer.deletion import DeleteOutcome, _publish_deleted, delete_media_folder
 from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
 from personalscraper.logger import get_logger
@@ -88,6 +90,7 @@ class CleanResult:
             apply modes).
         details: Per-item details (path + action).
         errors: Per-item error details (path + error message).
+        unread: The disks and folders the pass could not read.
     """
 
     dry_run: bool = True
@@ -97,6 +100,25 @@ class CleanResult:
     skipped_by_obligation: int = 0
     details: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    unread: list[Unread] = field(default_factory=list)
+
+
+def _kind_in_words(label: str) -> str:
+    """The words a trial's line says an entry's kind with.
+
+    Args:
+        label: The kind as the logs and the destruction journal name it.
+
+    Returns:
+        Its words in the current language; the label itself for an unknown one.
+    """
+    return {
+        ".actors": t("cli_library.clean_entry.kind.actors"),
+        "empty dir": t("cli_library.clean_entry.kind.empty_dir"),
+        "junk file": t("cli_library.clean_entry.kind.junk_file"),
+        "orphan release": t("cli_library.clean_entry.kind.orphan_release"),
+        "release artifact": t("cli_library.clean_entry.kind.release_artifact"),
+    }.get(label, label)
 
 
 def _delete_dir(
@@ -145,8 +167,12 @@ def _delete_dir(
     if outcome.outcome is DeleteOutcome.DELETED:
         result.deleted_count += outcome.deleted_count
         result.freed_bytes += outcome.size_bytes
-        prefix = "[DRY-RUN] Would delete" if dry_run else "Deleted"
-        result.details.append(f"{prefix} {label}: {path} ({outcome.size_bytes} bytes)")
+        if dry_run:
+            kind = _kind_in_words(label)
+            line = t("cli_library.clean_entry.folder", kind=kind, entry=str(path), size=outcome.size_bytes)
+        else:
+            line = f"Deleted {label}: {path} ({outcome.size_bytes} bytes)"
+        result.details.append(line)
         return
     result.error_count += 1
     if outcome.ghosts:
@@ -228,7 +254,7 @@ def _delete_file(
     if dry_run:
         result.deleted_count += 1
         result.freed_bytes += size
-        result.details.append(f"[DRY-RUN] Would delete {label}: {path}")
+        result.details.append(t("cli_library.clean_entry.file", kind=_kind_in_words(label), entry=str(path)))
         return
 
     try:
@@ -246,14 +272,16 @@ def _delete_file(
         log.warning("library_clean_file_delete_failed", label=label, path=str(path), exc_info=True, error=str(exc))
 
 
-def _is_effectively_empty(directory: Path) -> bool:
-    """Check if a directory is empty or contains only junk files."""
+def _is_effectively_empty(directory: Path, unread: list[Unread] | None = None) -> bool:
+    """Check if a directory is empty or contains only junk files; one it cannot list goes to *unread*."""
     try:
         for item in directory.iterdir():
             if item.name not in _JUNK_FILES and not is_apple_double(item.name):
                 return False
         return True
     except OSError:
+        if unread is not None:
+            unread.append(Unread(str(directory), UnreadReason.FOLDER))
         return False
 
 
@@ -309,7 +337,7 @@ def _looks_like_main_video(path: Path) -> bool:
         return False
 
 
-def _is_orphan_release_dir(media_dir: Path) -> bool:
+def _is_orphan_release_dir(media_dir: Path, unread: list[Unread]) -> bool:
     """Return True if *media_dir* looks like a stale release with no main video.
 
     A release directory is considered an orphan when it has no main video
@@ -324,11 +352,12 @@ def _is_orphan_release_dir(media_dir: Path) -> bool:
 
     Args:
         media_dir: Absolute path to the candidate release directory.
+        unread: Receives the folder when it cannot be listed, so a dry run names it.
 
     Returns:
         True if the directory is non-empty AND contains no main video.
     """
-    if _is_effectively_empty(media_dir):
+    if _is_effectively_empty(media_dir, unread):
         return False
     return not _has_main_video(media_dir)
 
@@ -387,12 +416,18 @@ def clean_library(
             continue
         if not is_mounted(disk.path):
             log.warning("library_disk_not_mounted", disk=disk.id, path=str(disk.path))
+            result.unread.append(Unread(disk.id, UnreadReason.DISK_NOT_MOUNTED))
             continue
 
         # A disk's ``categories`` gate where NEW media go, not what exists on it: every
         # video category folder present is cleaned. Its own non-video categories
         # (audiobooks) are not video, so the helper skips them; they stay cleaned.
-        category_dirs = _category_dirs_on_disk(config, disk)
+        try:
+            category_dirs = _category_dirs_on_disk(config, disk)
+        except OSError as exc:
+            log.warning("library_clean_list_error", path=str(disk.path), error=str(exc))
+            result.unread.append(Unread(str(disk.path), UnreadReason.FOLDER))
+            continue
         category_dirs.extend(
             (category_id, disk.path / config.category(category_id).folder_name)
             for category_id in disk.categories
@@ -412,13 +447,22 @@ def clean_library(
             # their .m4b / .mp3 / etc. files are not in _VIDEO_EXTENSIONS.
             skip_orphans_for_category = clean_orphans and category_id in _ORPHAN_NON_VIDEO_CATEGORIES
 
-            for media_dir in sorted(category_dir.iterdir()):
+            try:
+                media_dirs = sorted(category_dir.iterdir())
+            except OSError as exc:
+                result.error_count += 1
+                result.errors.append(f"Cannot list directory: {category_dir} — {exc}")
+                result.unread.append(Unread(str(category_dir), UnreadReason.FOLDER))
+                log.warning("library_clean_list_error", media_dir=str(category_dir), exc_info=True, error=str(exc))
+                continue
+
+            for media_dir in media_dirs:
                 if not media_dir.is_dir() or media_dir.name.startswith("."):
                     continue
                 if clean_orphans:
                     if skip_orphans_for_category:
                         continue
-                    if _is_orphan_release_dir(media_dir):
+                    if _is_orphan_release_dir(media_dir, result.unread):
                         db_path = config.indexer.db_path
                         assert db_path is not None, "indexer.db_path must be resolved"
                         _delete_dir(
@@ -482,6 +526,7 @@ def _clean_media_dir(
     except OSError as exc:
         result.error_count += 1
         result.errors.append(f"Cannot list directory: {media_dir} — {exc}")
+        result.unread.append(Unread(str(media_dir), UnreadReason.FOLDER))
         log.warning("library_clean_list_error", media_dir=str(media_dir), exc_info=True, error=str(exc))
         return
 
@@ -499,7 +544,7 @@ def _clean_media_dir(
             continue
 
         # Empty directories and release-group artifacts
-        if item.is_dir() and _is_effectively_empty(item):
+        if item.is_dir() and _is_effectively_empty(item, result.unread):
             # Detect release-group style names (contain dots + group suffix)
             is_release = "." in name and any(c.isupper() for c in name.split(".")[-1] if c.isalpha())
             if clean_release and is_release:

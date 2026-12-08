@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from collections.abc import Iterator, Sequence
+import time
+from collections.abc import Collection, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -90,6 +91,7 @@ def make_torrent_bytes(
     files: list[tuple[str, int]] | None = None,
     piece_length: int = 262144,
     meta_version: int | None = None,
+    source: str | None = None,
 ) -> bytes:
     """Craft a minimal valid ``.torrent`` file as bencoded bytes.
 
@@ -104,6 +106,7 @@ def make_torrent_bytes(
             ``length=1000`` entry.
         piece_length: ``info.piece length`` in bytes.
         meta_version: Optional ``info.meta version`` integer (v2 hybrid marker).
+        source: Optional ``info.source`` marker a private tracker adds: the same layout under another info-hash.
 
     Returns:
         Raw bencoded bytes suitable for ``TorrentSource.from_file``.
@@ -129,6 +132,8 @@ def make_torrent_bytes(
 
     if meta_version is not None:
         info_items.append((b"meta version", _bencode_int(meta_version)))
+    if source is not None:
+        info_items.append((b"source", _bencode_str(source.encode())))
 
     torrent = _bencode_dict_items(
         [
@@ -551,16 +556,19 @@ class FakeRegistry:
         query: str,
         media_type: MediaType = MediaType.MOVIE,
         year: int | None = None,
+        *,
+        only: Collection[str] | None = None,
     ) -> SearchOutcome:
-        """Search every tracker in priority order and return a raw :class:`SearchOutcome`.
+        """Search every tracker, or the named ones, in priority order and return a raw :class:`SearchOutcome`.
 
         Args:
             query: Search query string.
             media_type: Media type filter.
             year: Optional release year.
+            only: Names of the only trackers that may be queried, ``None`` for all of them.
 
         Returns:
-            Merged :class:`SearchOutcome` with results from all configured trackers.
+            Merged :class:`SearchOutcome` with the results of the trackers queried.
         """
         self.last_media_type = media_type
         all_results: list[TrackerResult] = []
@@ -569,6 +577,8 @@ class FakeRegistry:
         errored_names: list[str] = []
         queried_names: list[str] = []
         for name in self._priority_for(str(media_type)):
+            if only is not None and name not in only:
+                continue
             tracker = self._trackers.get(name)
             if tracker is None:
                 continue
@@ -678,6 +688,33 @@ def _candidate_result(
     )
 
 
+class FakeWallClock:
+    """The wall clock the search delay is read on: it moves only when the service sleeps."""
+
+    def __init__(self, sleep: Any = None) -> None:
+        """Start at the present instant, so the quota's day is today.
+
+        Args:
+            sleep: Told of every sleep (default: nobody).
+        """
+        self.now = time.time()
+        self._told = sleep
+
+    def __call__(self) -> float:
+        """Return the instant."""
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        """Move the clock forward by *seconds* without waiting.
+
+        Args:
+            seconds: The duration asked for.
+        """
+        self.now += seconds
+        if self._told is not None:
+            self._told(seconds)
+
+
 def _build_service(
     config: Config,
     store: ConcreteAcquireStore,
@@ -708,6 +745,9 @@ def _build_service(
     if event_bus is None:
         event_bus = EventBus()
 
+    # No test burns real time on the search delay; one that asserts sleeps passes ``sleep=``.
+    wall_clock = FakeWallClock(sleep)
+
     return CrossSeedService(
         registry=fake_registry,  # type: ignore[arg-type]  # FakeRegistry, not TrackerRegistry
         lister=fake_client,
@@ -718,11 +758,8 @@ def _build_service(
         config=config,
         event_bus=event_bus,
         clock=clock if clock is not None else _time_module.monotonic,
-        # Default to a no-op sleep so sweep tests that don't inject their own
-        # fake sleep don't burn real wall-clock on ``min_delay_between_searches_s``
-        # (two sweep tests were spending 60s + 30s of real time.sleep). Tests
-        # that assert sleep behaviour still pass an explicit ``sleep=`` capture.
-        sleep=sleep if sleep is not None else (lambda _s: None),
+        sleep=wall_clock.sleep,
+        wall_clock=wall_clock,
     )
 
 
@@ -931,15 +968,18 @@ class TestScopedInjectionNeverTakesAnotherInstancesHash:
         assert result.injected == [candidate_hash]
         assert {candidate_hash} in client.by_hashes_calls
 
-    def test_unscoped_inject_asks_the_client_nothing(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
-        """Without a scope the injection is today's: no hash lookup, whatever the client holds."""
+    def test_unscoped_held_hash_is_refused_with_no_write(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Without a scope too, a hash the client holds is left as it is: no inject, resume nor delete."""
         svc, client, candidate_hash = _scoped_check_scenario(tmp_path, store, UNSCOPED_TORRENT_CONFIG)
         client.seed_item(torrent(candidate_hash, OTHER_CATEGORY))
 
         result = svc.check(_SOURCE_HASH)
 
-        assert result.injected == [candidate_hash]
-        assert client.by_hashes_calls == []
+        assert result.injected == []
+        assert [reason for _, _, reason in result.rejected] == ["self_candidate"]
+        assert client.injected == []
+        assert client.resumed == []
+        assert client.deleted == []
 
 
 class _CategoryAwareClient(FakeTorrentClient):
@@ -3052,11 +3092,10 @@ class TestSweepItemErrors:
         store: ConcreteAcquireStore,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """One item raises in sweep → item_errors=1, quota consumed, throttle holds.
+        """One item's search raises in sweep → item_errors=1, quota consumed, throttle holds.
 
-        The throttle-hole fix: per-item errors used to bypass quota+need_sleep,
-        allowing an unbounded fast-iterate error loop.  After the fix, even
-        errored items consume a daily quota slot and set the need_sleep flag.
+        ``check`` claims its quota unit and waits out the delay before it searches, so a search that
+        raises has been counted and the next torrent still waits: errors cannot fast-iterate.
         """
         # -- Arrange ----------------------------------------------------------
         source_files = [("Movie.2024.1080p.BluRay.x264-GROUP.mkv", 2_000_000_000)]
@@ -3098,17 +3137,15 @@ class TestSweepItemErrors:
             priority=[_TRACKER_C411, _TRACKER_DRAUPNIRR],
         )
 
-        # Make check() raise on the second call (item index 1).
-        import personalscraper.acquire.cross_seed as cs_module
+        # Make the tracker search raise on its second call (item index 1).
+        search_calls = [0]
+        original_search = fake_registry.search_candidates
 
-        check_calls = [0]
-        original_check = cs_module.CrossSeedService.check
-
-        def _check_raises_on_nth(self: Any, info_hash: str) -> CrossSeedResult:
-            check_calls[0] += 1
-            if check_calls[0] == 2:
+        def _search_raises_on_nth(*args: Any, **kwargs: Any) -> SearchOutcome:
+            search_calls[0] += 1
+            if search_calls[0] == 2:
                 raise RuntimeError("simulated transient error")
-            return original_check(self, info_hash)
+            return original_search(*args, **kwargs)
 
         cfg = make_config(tmp_path, max_searches_per_day=10)
         sleep_log: list[float] = []
@@ -3116,7 +3153,7 @@ class TestSweepItemErrors:
 
         # -- Act --------------------------------------------------------------
         with (
-            patch.object(cs_module.CrossSeedService, "check", _check_raises_on_nth),
+            patch.object(fake_registry, "search_candidates", _search_raises_on_nth),
             caplog.at_level(logging.ERROR, logger="personalscraper.acquire.cross_seed"),
         ):
             result = svc.sweep()

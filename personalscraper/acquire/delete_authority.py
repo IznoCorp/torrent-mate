@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.domain import SeedObligation
-from personalscraper.acquire.events import SeedObligationBreached
+from personalscraper.acquire.events import SeedObligationBreached, SeedObligationRecorded
 from personalscraper.acquire.store import _SeedSubStore
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
@@ -70,7 +70,7 @@ class DeleteAuthority:
         _economy: Mapping of tracker name → TrackerEconomyConfig used to
             resolve the source tracker from the torrent's tags and snapshot
             the min_seed_time / min_ratio into the obligation, or None.
-        _event_bus: The bus ``mark_breach`` announces a breach on.
+        _event_bus: The bus an obligation created, or breached, is announced on.
     """
 
     def __init__(
@@ -93,7 +93,7 @@ class DeleteAuthority:
             scope: The instance's scope in a shared client — ``record_dispatch``
                 then correlates only the torrents of its category; ``None`` =
                 the whole client.
-            event_bus: The bus ``mark_breach`` emits ``SeedObligationBreached`` on.
+            event_bus: The bus ``SeedObligationRecorded`` and ``SeedObligationBreached`` are emitted on.
         """
         self._store = store
         self._torrent_client = torrent_client
@@ -102,7 +102,10 @@ class DeleteAuthority:
         self._event_bus = event_bus
 
     def has_active_obligation(self, info_hash: str) -> bool:
-        """Return ``True`` when *info_hash* has a live, unmet seed obligation.
+        """Return ``True`` when *info_hash*'s files are owed to a seed.
+
+        Owed: the hash has an unreleased seed obligation, or it is the origin of a running cross-seed,
+        whose entry seeds the very same files.
 
         Implements :class:`~personalscraper.core.delete_permit.SeedObligationChecker`
         for ingest's fail-safe copy-vs-move decision. Fail-SAFE: on any lookup
@@ -115,12 +118,14 @@ class DeleteAuthority:
             info_hash: The torrent info-hash to check.
 
         Returns:
-            ``True`` when a positively-known active obligation exists.
+            ``True`` when a positively-known active obligation or running cross-seed exists.
         """
         if self._store is None:
             return False
         try:
-            return self._store.seed.find_active_by_hash(info_hash) is not None
+            if self._store.seed.find_active_by_hash(info_hash) is not None:
+                return True
+            return any(pair.state == "active" for pair in self._store.cross_seed_pairs.of_source(info_hash))
         except Exception as exc:  # noqa: BLE001 — fail-safe: unknown → no positive obligation
             log.warning("acquire.delete_authority.obligation_check_failed", info_hash=info_hash, error=str(exc))
             return False
@@ -365,7 +370,8 @@ class DeleteAuthority:
             dispatched_dest: The destination path recorded on the obligation.
 
         Returns:
-            Always an empty list — the recorder announces nothing itself. The
+            Always an empty list — an obligation created is announced here, once
+            written, whether or not the move then lands. The
             ``list[Event]`` return is kept so the dispatch template's emit loop
             is byte-identical (it iterates an empty list).
         """
@@ -426,7 +432,8 @@ class DeleteAuthority:
         # obligations are created at grab, path-less), BACKFILL its
         # dispatched_path instead of inserting a duplicate.
         try:
-            if self._store.seed.find_active_by_hash(item.hash) is not None:
+            created = self._store.seed.find_active_by_hash(item.hash) is None
+            if not created:
                 self._store.seed.set_dispatched_path(item.hash, str(dispatched_dest))
             else:
                 self._store.seed.add(
@@ -448,6 +455,8 @@ class DeleteAuthority:
             )
             return []
 
+        if created:
+            self._announce_recorded(item.hash, tracker_name, economy.min_seed_time, str(dispatched_dest))
         log.info(
             "acquire.record_dispatch.hit",
             info_hash=item.hash,
@@ -517,8 +526,29 @@ class DeleteAuthority:
         except Exception as exc:  # noqa: BLE001 — fail-soft: the sweep must survive
             log.warning("acquire.record_grab_obligation.failed", info_hash=info_hash, error=str(exc))
             return False
+        self._announce_recorded(item.hash, tracker_name, economy.min_seed_time, None)
         log.info("acquire.record_grab_obligation.recorded", info_hash=info_hash, tracker=tracker_name)
         return True
+
+    def _announce_recorded(
+        self, info_hash: str, source_tracker: str, min_seed_time_s: int, dispatched_path: str | None
+    ) -> None:
+        """Announce an obligation just written.
+
+        Args:
+            info_hash: The torrent's info-hash.
+            source_tracker: Its tracker.
+            min_seed_time_s: The seed time it owes, in seconds.
+            dispatched_path: Where its media was filed; ``None`` before a move.
+        """
+        self._event_bus.emit(
+            SeedObligationRecorded(
+                info_hash=info_hash,
+                source_tracker=source_tracker,
+                min_seed_time_s=min_seed_time_s,
+                dispatched_path=dispatched_path,
+            )
+        )
 
     def _resolve_tracker(self, item: TorrentItem) -> tuple[str, TrackerEconomyConfig] | None:
         """Resolve the source tracker for *item* from its tags and the economy map.

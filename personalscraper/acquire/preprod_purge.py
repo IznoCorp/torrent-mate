@@ -7,6 +7,7 @@ one, saying why. A torrent is purged only when all of these hold:
 
 * it is in scope: the scope's category (other categories are never read, as for every
   scoped reader), every instance tag, and a save path under the scope's download root;
+* it is neither the origin nor the entry of a running cross-seed, which share their files;
 * its hash has an unreleased obligation in the preprod's acquire store whose
   ``satisfied_at`` is set — no obligation row keeps it (a tracker with no economy
   block keeps its downloads until its block is written, operator ruling O-3 B);
@@ -58,6 +59,7 @@ class PurgeVerdict(StrEnum):
     KEPT_OUTSIDE_ROOT = "kept_outside_root"
     KEPT_CAP = "kept_cap"
     KEPT_CLIENT_ERROR = "kept_client_error"
+    KEPT_CROSS_SEED = "kept_cross_seed"
 
 
 @dataclass(frozen=True)
@@ -180,6 +182,20 @@ def _tracker_of(item: TorrentItem, config: Config) -> TrackerProviderConfig | No
         if tracker_cfg is not None:
             return tracker_cfg
     return None
+
+
+def _in_running_cross_seed(store: AcquireStore, info_hash: str) -> bool:
+    """Say whether a torrent is the origin or the entry of a running cross-seed pair.
+
+    Args:
+        store: The preprod's acquire store.
+        info_hash: The torrent's info-hash.
+
+    Returns:
+        ``True`` when deleting its files would take another entry's.
+    """
+    pairs = store.cross_seed_pairs
+    return any(pair.state == "active" for pair in (*pairs.of_source(info_hash), *pairs.by_entry(info_hash)))
 
 
 def _guard_content_path(config: Config, item: TorrentItem, scope: TorrentScope) -> Path | None:
@@ -308,6 +324,8 @@ def _decide(
         return _kept(PurgeVerdict.KEPT_OUT_OF_SCOPE)
 
     try:
+        if _in_running_cross_seed(store, item.hash):
+            return _kept(PurgeVerdict.KEPT_CROSS_SEED)
         obligation = store.seed.find_active_by_hash(item.hash.lower())
     except Exception as exc:  # noqa: BLE001 — fail-closed: a store that cannot answer keeps the torrent
         log.warning("acquire.preprod_purge.store_unreadable", info_hash=item.hash, error=str(exc))

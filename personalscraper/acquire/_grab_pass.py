@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.acquire._pass_gates import PassGatesMixin
 from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, CHOSEN_RELEASE_GONE, SeedObligation
-from personalscraper.acquire.events import GrabSucceeded
+from personalscraper.acquire.events import GrabSucceeded, SeedObligationRecorded
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.logger import get_logger
 
@@ -415,6 +415,14 @@ class GrabPassMixin(PassGatesMixin):
                 min_seed_time_s=economy.min_seed_time,
                 min_ratio=economy.min_ratio,
                 added_at=int(time.time()),
+                dispatched_path=None,
+            )
+        )
+        self._event_bus.emit(
+            SeedObligationRecorded(
+                info_hash=info_hash,
+                source_tracker=source_tracker,
+                min_seed_time_s=economy.min_seed_time,
                 dispatched_path=None,
             )
         )

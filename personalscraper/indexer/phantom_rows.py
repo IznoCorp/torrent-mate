@@ -168,7 +168,13 @@ def tombstone_item(conn: sqlite3.Connection, item_id: int, now: int, *, reason: 
 
 
 def remove_phantom_rows(
-    conn: sqlite3.Connection, item_ids: Sequence[int], *, db_path: Path, run_uid: str, dry_run: bool
+    conn: sqlite3.Connection,
+    item_ids: Sequence[int],
+    *,
+    db_path: Path,
+    run_uid: str,
+    dry_run: bool,
+    chosen: list[int] | None = None,
 ) -> int:
     """Delete those media_item rows (tombstone as today) and journal each; files untouched.
 
@@ -185,6 +191,7 @@ def remove_phantom_rows(
         db_path: Path of the same database, for the journal.
         run_uid: The run correlating the journal rows.
         dry_run: When ``True``, count the rows that would be removed and write nothing.
+        chosen: When given, receives in a dry run the ids that would be removed.
 
     Returns:
         The number of rows removed (would be removed, in a dry run).
@@ -197,6 +204,8 @@ def remove_phantom_rows(
     if dry_run:
         doomed = [item_id for item_id in candidates if _removable(conn, item_id)]
         log.info("indexer.phantom_rows.plan", dry_run=True, rows=doomed)
+        if chosen is not None:
+            chosen.extend(doomed)
         return len(doomed)
 
     now = int(time.time())

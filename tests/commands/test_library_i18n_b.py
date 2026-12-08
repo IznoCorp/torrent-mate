@@ -6,11 +6,17 @@ languages read differently.
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+from unittest.mock import patch
+
 import pytest
 from typer.testing import CliRunner
 
 from personalscraper.cli import app
+from personalscraper.conf.models.config import Config
 from personalscraper.i18n import Language, t, use_language
+from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, run_cli
 
 runner = CliRunner()
 
@@ -33,6 +39,25 @@ def test_maintenance_clean_exclusive_line_comes_from_the_catalogue(language: Lan
         expected = t("cli_library.maintenance.clean_exclusive")
     assert result.exit_code == 1
     assert expected in result.output
+
+
+@pytest.mark.parametrize(
+    ("language", "size"),
+    [
+        (Language.FR, "(0,0 Mo"),  # french-ok: rendered output
+        (Language.EN, "(0.0 MB"),
+    ],
+)
+@pytest.mark.parametrize("argv", [["library-clean"], ["library-clean", "--apply"]])
+def test_maintenance_clean_size_takes_the_languages_decimal_mark(
+    argv: list[str], language: Language, size: str, tmp_path: Path, test_config: Config
+) -> None:
+    """The size ``library-clean`` frees, or would, is written with the language's decimal mark."""
+    cfg = make_test_config_with_db(test_config, make_synthetic_db(tmp_path))
+    with use_language(language), patch("personalscraper.conf.loader.load_config", return_value=cfg):
+        result = run_cli(argv)
+    assert result.exit_code == 0, result.output
+    assert size in re.sub(r"\x1b\[[0-9;]*m", "", result.output)
 
 
 def test_analyze_and_maintenance_lines_differ_between_the_languages() -> None:

@@ -29,6 +29,7 @@ from personalscraper.app.supervisor.model import JobKind, RunKind, Settlement
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 
 NO_CEILING = InstanceCeiling(forbidden=frozenset(), read_only=False)
@@ -223,6 +224,7 @@ class FollowWorld:
             clock=lambda: self.clock,
             requesters=AcquireRequesters(self.acquire_db),
         )
+        self.bus = EventBus()
         self.follows = FollowService(
             open_store=self.open_store,
             open_ownership=lambda: self.ownership,
@@ -230,6 +232,7 @@ class FollowWorld:
             runs=self.runs,
             owner=lambda: OWNER,
             system=lambda: SYSTEM,
+            bus=self.bus,
             clock=lambda: self.clock,
             today=lambda: TODAY,
         )
@@ -240,6 +243,7 @@ class FollowWorld:
             app_store=self.app_store,
             runs=self.runs,
             owner=lambda: OWNER,
+            bus=self.bus,
             clock=lambda: self.clock,
             today=lambda: TODAY,
         )

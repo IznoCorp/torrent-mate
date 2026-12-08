@@ -1,6 +1,6 @@
 """The push relay: the engine's events pushed to the accounts that receive them (K5 DESIGN § 2.7).
 
-:class:`PushRelay` maps nine events to their notification type, push code, parameters and link
+:class:`PushRelay` maps ten events to their notification type, push code, parameters and link
 (``contract/openapi.json`` ``NotificationType`` / ``PushCode``; the device's worker words them):
 
 - ``SeedObligationSatisfied`` → ``obligation.met``;
@@ -8,6 +8,7 @@
 - ``SeedObligationBreached`` → ``obligation.breached``;
 - ``RatioAlertRaised`` → ``tracker.ratio_low``;
 - ``TrackerDisabled`` → ``tracker.disabled``;
+- ``CrossSeedSearched`` of a pair entering a failure → ``crossseed.failed``, its code naming the failure;
 - ``StepErrored`` → ``system.run_failed``;
 - ``DiskFullWarning`` → ``system.disk_full``, the disk's crossing remembered once a device took it;
 - ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``, and at
@@ -33,6 +34,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from weakref import WeakKeyDictionary, ref
 
 from personalscraper.acquire.events import (
+    CrossSeedSearched,
     RatioAlertRaised,
     SeedObligationBreached,
     SeedObligationReleased,
@@ -68,6 +70,7 @@ _RELEASED: Final = "obligation.released"
 _BREACHED: Final = "obligation.breached"
 _RATIO_LOW: Final = "tracker.ratio_low"
 _DISABLED: Final = "tracker.disabled"
+_CROSSSEED_FAILED: Final = "crossseed.failed"
 _RUN_FAILED: Final = "system.run_failed"
 _DISK_FULL: Final = "system.disk_full"
 _SERVICE_DOWN: Final = "system.service_down"
@@ -256,6 +259,7 @@ class PushRelay:
             bus.subscribe(SeedObligationBreached, self.on_obligation_breached),
             bus.subscribe(RatioAlertRaised, self.on_ratio_alert_raised),
             bus.subscribe(TrackerDisabled, self.on_tracker_disabled),
+            bus.subscribe(CrossSeedSearched, self.on_cross_seed_searched),
             bus.subscribe(StepErrored, self.on_step_errored),
             bus.subscribe(DiskFullWarning, self.on_disk_full),
             bus.subscribe(CircuitBreakerOpened, self.on_breaker_opened),
@@ -328,6 +332,22 @@ class PushRelay:
             event: The switch-off.
         """
         self._relay(_DISABLED, _DISABLED, lambda: {"tracker": event.tracker}, _TRACKERS_LINK)
+
+    def on_cross_seed_searched(self, event: CrossSeedSearched) -> None:
+        """Push ``crossseed.failed``, worded by the failure the pair enters, the tap on the origin entry's panel.
+
+        Args:
+            event: The searched pair; one that did not enter a failure is not pushed.
+        """
+        if event.entered_failure is None:
+            return
+        lower = event.info_hash.lower()
+        self._relay(
+            _CROSSSEED_FAILED,
+            f"{_CROSSSEED_FAILED}.{event.entered_failure}",
+            lambda: {"title": self._title_of(lower, None), "tracker": event.tracker},
+            f"/trackers?panel=torrent:{lower}:{event.origin_tracker or ''}",
+        )
 
     def on_step_errored(self, event: StepErrored) -> None:
         """Push ``system.run_failed``.

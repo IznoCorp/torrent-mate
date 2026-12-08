@@ -41,6 +41,7 @@ from personalscraper.app.services import (
     TunnelServices,
 )
 from personalscraper.app.store.store import build_app_store
+from personalscraper.app.supervisor.model import Lane
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.tunnels.service import TunnelService
@@ -77,6 +78,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.sheets import MediaSheets
     from personalscraper.app.store.boot_repository import BootRepository, ConfigurationBoot
     from personalscraper.app.store.store import AppStore
+    from personalscraper.app.supervisor.model import CrossSeedJob
     from personalscraper.app.trackers.health import TrackerHealth
     from personalscraper.app.tunnels.levers import PipelineLevers
     from personalscraper.app.tunnels.model import Tunnel
@@ -749,12 +751,13 @@ class _PerCallTrackerHealth:
         return call
 
 
-def _build_levers(config: Config, app_store: AppStore) -> PipelineLevers:
+def _build_levers(config: Config, app_store: AppStore, event_bus: EventBus) -> PipelineLevers:
     """Build the pipeline's levers (K4b P21), inert: ``library.db`` is opened only to read the last run.
 
     Args:
         config: The typed configuration; ``indexer.db_path`` is resolved.
         app_store: The environment's ``app.db``.
+        event_bus: The process's bus.
 
     Returns:
         The levers.
@@ -769,6 +772,7 @@ def _build_levers(config: Config, app_store: AppStore) -> PipelineLevers:
         data_dir=config.paths.data_dir,
         open_index=LibraryIndex(index_db).reader,
         index_path=index_db,
+        bus=event_bus,
     )
 
 
@@ -863,9 +867,10 @@ def _build_tunnel_services(
             client=client,
             tracker_path=tracker_file(config.paths.data_dir),
             grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
+            bus=event_bus,
         ),
         cards=open_cards,
-        levers=_build_levers(config, app_store),
+        levers=_build_levers(config, app_store, event_bus),
         decisions=DecisionService(
             db_path=index_db,
             store=app_store,
@@ -920,7 +925,9 @@ class _AppTunnels:
 def _build_tracker_services(config: Config, app_store: AppStore, event_bus: EventBus) -> TrackerServices:
     """Build the trackers' services (K5), inert: ``acquire.db`` and the client are opened at each call.
 
-    No tracker is called by them: every figure is what ``acquire.db`` holds.
+    No tracker is called by them: every figure is what ``acquire.db`` holds. The three reads of the
+    cross-seed share one :class:`~personalscraper.app.trackers.pairs.PairsRead`, and read its switches
+    again from the files, so one saved shows without a restart.
 
     Args:
         config: The typed configuration; ``acquire.db_path`` and ``indexer.db_path`` are resolved.
@@ -932,10 +939,14 @@ def _build_tracker_services(config: Config, app_store: AppStore, event_bus: Even
     """
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.app import torrent_session  # noqa: PLC0415 — loads the torrent clients
+    from personalscraper.app.configuration.switches import LiveSwitches  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.downloads import DownloadsRead  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.pairs import PairsRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.roster import TrackerRoster  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.service import DownloadService, TrackerService  # noqa: PLC0415 — idem
+    from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — idem
 
     active = config.torrent.active and not config.torrent.active_client_disabled()
 
@@ -955,12 +966,25 @@ def _build_tracker_services(config: Config, app_store: AppStore, event_bus: Even
         """
         return build_acquire_store(config.acquire)
 
+    def asked_cross_seeds() -> list[CrossSeedJob]:
+        """Read what the cross-seed lane still holds.
+
+        Returns:
+            The jobs of its running and queued requests.
+        """
+        runs = app_store.runs
+        return [request.cross_seed_job for request in (*runs.running(Lane.CROSS_SEED), *runs.queued(Lane.CROSS_SEED))]
+
     index_db = config.indexer.db_path
     assert index_db is not None  # resolved by the config loader
-    roster = TrackerRoster(config, open_store, session)
+    tunnels = _AppTunnels(app_store)
+    pairs = PairsRead(tunnels, asked_cross_seeds)
+    switches = LiveSwitches(resolve_config_path(), config).read
+    roster = TrackerRoster(config, open_store, session, pairs=pairs, switches=switches)
     downloads = DownloadService(
-        DownloadsRead(config, open_store, _AppTunnels(app_store), session),
+        DownloadsRead(config, open_store, tunnels, session, pairs=pairs, switches=switches),
         ObligationsRead(open_store),
+        MediaCrossSeedRead(config, open_store, tunnels, session, pairs=pairs, switches=switches),
         config=config,
         session=session,
         open_store=open_store,
@@ -1056,6 +1080,7 @@ def _build_acquisition_services(
         runs=runs,
         owner=owner,
         system=credentials.system_actor,
+        bus=event_bus,
     )
     follows.subscribe(event_bus)
     return AcquisitionServices(
@@ -1067,6 +1092,7 @@ def _build_acquisition_services(
             app_store=app_store,
             runs=runs,
             owner=owner,
+            bus=event_bus,
         ),
         completeness=FollowCompleteness(open_store=open_store, open_ownership=open_ownership, owner=owner),
         releases=ReleaseOffers(open_store=open_store, owner=owner),

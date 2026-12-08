@@ -26,7 +26,7 @@ domain VOs + stdlib — never from triage packages (layering, RP5c D3).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
@@ -40,9 +40,12 @@ from personalscraper.acquire.domain import (
     AiredEpisodeRow,
     CrossSeedOutcome,
     CrossSeedPair,
+    CrossSeedPublication,
     CrossSeedReason,
     CrossSeedStopCause,
+    CrossSeedUploadIssue,
     CrossSeedVia,
+    CrossSeedWrite,
     FollowCard,
     FollowedSeries,
     FollowKind,
@@ -52,6 +55,7 @@ from personalscraper.acquire.domain import (
     RatioState,
     ReleasedBy,
     SatisfiedBy,
+    SearchClaim,
     SeedObligation,
     SuggestionRow,
     TrackerDisabledReason,
@@ -547,7 +551,7 @@ class WatchSubStore(Protocol):
 
 @runtime_checkable
 class CrossSeedSubStore(Protocol):
-    """Writer + reader for the ``cross_seed_history`` and ``cross_seed_quota`` tables."""
+    """Writer + reader for ``cross_seed_history``, ``cross_seed_quota`` and ``cross_seed_clock``."""
 
     def record_search(self, source_hash: str, tracker: str) -> None:
         """Record a cross-seed search attempt (upsert by source_hash+tracker)."""
@@ -557,18 +561,18 @@ class CrossSeedSubStore(Protocol):
         """Return ``True`` if the pair was searched within *days*."""
         ...
 
-    def daily_searches_remaining(self, max_per_day: int) -> int:
-        """Return remaining quota for today (max_per_day - today's count)."""
+    def claim_search(self, max_per_day: int, delay_s: int, now: float) -> SearchClaim:
+        """Claim one torrent's search against the daily quota and the delay, in one transaction."""
         ...
 
-    def increment_daily_count(self) -> None:
-        """Increment today's search count (UPSERT)."""
+    def daily_searches_remaining(self, max_per_day: int) -> int:
+        """Return remaining quota for today (max_per_day - today's count)."""
         ...
 
 
 @runtime_checkable
 class CrossSeedPairSubStore(Protocol):
-    """Writer + reader for the cross-seed pair and exclusion tables (migration 031)."""
+    """Writer + reader for the cross-seed pair and exclusion tables (migrations 031 and 032)."""
 
     def get(self, source_hash: str, tracker: str) -> CrossSeedPair | None:
         """Return one pair, ``None`` when nothing was ever written of it."""
@@ -613,12 +617,24 @@ class CrossSeedPairSubStore(Protocol):
         candidate: str | None = None,
         via: CrossSeedVia | None = None,
         entry_hash: str | None = None,
-    ) -> None:
-        """Write what an attempt ended in, replacing the earlier row and closing the attempt."""
+        tracker_reason: str | None = None,
+        upload_issue: CrossSeedUploadIssue | None = None,
+        keep_claim: bool = False,
+        failures: Collection[str] = (),
+    ) -> CrossSeedWrite:
+        """Write what an attempt ended in, replacing the earlier row; false when *keep_claim* held back."""
         ...
 
     def stop(self, source_hash: str, tracker: str, cause: CrossSeedStopCause, at: float) -> bool:
         """Mark a running pair stopped; ``True`` when this call did it."""
+        ...
+
+    def mark_absent(self, source_hash: str, tracker: str, seen_at: float) -> bool:
+        """Record a running pair's entry first seen missing; ``True`` when this call did it."""
+        ...
+
+    def clear_absent(self, source_hash: str, tracker: str) -> None:
+        """Forget a pair's absence."""
         ...
 
     def exclude_pair(self, source_hash: str, tracker: str) -> None:
@@ -639,6 +655,76 @@ class CrossSeedPairSubStore(Protocol):
 
     def is_excluded(self, source_hash: str, tracker: str, keys: Sequence[str]) -> bool:
         """Whether the pair, or its title by one of the keys, is excluded."""
+        ...
+
+
+@runtime_checkable
+class PublicationSubStore(Protocol):
+    """Writer + reader for the ``cross_seed_publication`` table (migration 033)."""
+
+    def get(self, source_hash: str, tracker: str) -> CrossSeedPublication | None:
+        """Return the publication of one pair, ``None`` when it was never asked."""
+        ...
+
+    def by_hash(self, info_hash: str) -> list[CrossSeedPublication]:
+        """Return the publications bearing this hash, built here or the tracker's own."""
+        ...
+
+    def open_ones(self) -> list[CrossSeedPublication]:
+        """Return those ``prepared``, ``sending`` or ``unanswered``."""
+        ...
+
+    def waiting(self, followed_before: float) -> list[CrossSeedPublication]:
+        """Return those ``sent`` or ``unanswered`` not asked about since *followed_before*."""
+        ...
+
+    def prepare(
+        self,
+        source_hash: str,
+        tracker: str,
+        *,
+        title: str | None,
+        sheet_digest: str,
+        asked_by: str,
+        at: float,
+    ) -> bool:
+        """Open a publication; ``False`` when the earlier one may be online."""
+        ...
+
+    def built(self, source_hash: str, tracker: str, info_hash: str) -> bool:
+        """Record the built torrent's hash on a ``prepared`` publication."""
+        ...
+
+    def claim_sending(self, source_hash: str, tracker: str, at: float) -> bool:
+        """Move ``prepared`` to ``sending``; ``True`` for the one caller that did it."""
+        ...
+
+    def answered_sent(
+        self,
+        source_hash: str,
+        tracker: str,
+        at: float,
+        *,
+        site_id: str | None = None,
+        site_hash: str | None = None,
+    ) -> bool:
+        """Record that the tracker took it; ``True`` when this call did."""
+        ...
+
+    def answered_refused(self, source_hash: str, tracker: str, at: float) -> bool:
+        """Record that it is known not to be online; ``True`` when this call did."""
+        ...
+
+    def unanswered(self, source_hash: str, tracker: str) -> bool:
+        """Record that the sending got no answer; ``True`` when this call did."""
+        ...
+
+    def listed(self, source_hash: str, tracker: str) -> bool:
+        """Record that the tracker lists it; ``True`` when this call did."""
+        ...
+
+    def followed(self, source_hash: str, tracker: str, at: float) -> bool:
+        """Date the last question asked about it; ``True`` when this call did."""
         ...
 
 
@@ -809,6 +895,11 @@ class AcquireStore(Protocol):
     @property
     def cross_seed_pairs(self) -> CrossSeedPairSubStore:
         """Cross-seed pair and exclusion sub-store (opens on access)."""
+        ...
+
+    @property
+    def publications(self) -> PublicationSubStore:
+        """Cross-seed publication sub-store (opens on access)."""
         ...
 
     @property
@@ -1047,6 +1138,7 @@ __all__ = [
     "CrossSeedSubStore",
     "DownloadMarksSubStore",
     "FollowSubStore",
+    "PublicationSubStore",
     "RatioSubStore",
     "SeedSubStore",
     "SuggestionSubStore",

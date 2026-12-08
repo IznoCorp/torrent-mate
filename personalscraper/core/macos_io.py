@@ -1,4 +1,4 @@
-"""macOS-specific I/O advisory hints for the media indexer.
+"""macOS-specific I/O advisory hints for the long reads (index scan, piece hashing).
 
 Exposes two public functions:
 
@@ -178,7 +178,7 @@ def disable_cache(fd: int) -> None:
     if not _IS_DARWIN:
         return
     try:
-        import fcntl as _fcntl
+        import fcntl as _fcntl  # noqa: PLC0415 — fcntl exists on POSIX only
 
         _fcntl.fcntl(fd, _F_NOCACHE, 1)
     except (OSError, ValueError):

@@ -364,3 +364,76 @@ def test_a_pair_and_a_title_are_undone_apart(store: ConcreteAcquireStore) -> Non
 
     assert pairs.is_excluded("aa", "v3x", keys) is True
     assert pairs.is_excluded("aa", "draupnirr", keys) is False
+
+
+def test_an_absence_is_marked_once_on_a_running_pair_and_cleared(store: ConcreteAcquireStore) -> None:
+    """The first sighting of an absence stands; a return forgets it."""
+    pairs = store.cross_seed_pairs
+    _activate(store, "aa", "v3x", "ee")
+
+    assert pairs.mark_absent("AA", "v3x", 200.0)
+    assert not pairs.mark_absent("aa", "v3x", 300.0)
+    marked = pairs.get("aa", "v3x")
+    assert marked is not None and marked.absent_since == 200.0
+
+    pairs.clear_absent("AA", "v3x")
+    cleared = pairs.get("aa", "v3x")
+    assert cleared is not None and cleared.absent_since is None
+
+
+def test_a_new_outcome_forgets_the_absence(store: ConcreteAcquireStore) -> None:
+    """The absence was the replaced entry's: the new one is not already half-way to gone."""
+    pairs = store.cross_seed_pairs
+    _activate(store, "aa", "v3x", "ee")
+    pairs.mark_absent("aa", "v3x", 200.0)
+
+    _activate(store, "aa", "v3x", "ff", at=300.0)
+
+    replaced = pairs.get("aa", "v3x")
+    assert replaced is not None and (replaced.entry_hash, replaced.absent_since) == ("ff", None)
+
+
+def test_a_stopped_pair_keeps_no_absence_and_takes_none(store: ConcreteAcquireStore) -> None:
+    """Stopping drops the mark, and nothing marks a pair that no longer runs."""
+    pairs = store.cross_seed_pairs
+    _activate(store, "aa", "v3x", "ee")
+    pairs.mark_absent("aa", "v3x", 200.0)
+
+    assert pairs.stop("aa", "v3x", "removed", 300.0)
+
+    stopped = pairs.get("aa", "v3x")
+    assert stopped is not None and stopped.absent_since is None
+    assert not pairs.mark_absent("aa", "v3x", 400.0)
+
+
+def test_an_upload_outcome_keeps_the_trackers_words_and_the_issue(store: ConcreteAcquireStore) -> None:
+    """The two upload columns are read back, and the next outcome clears them."""
+    store.cross_seed_pairs.write_outcome(
+        "aa", "c411", state="error", reason="publish_failed", at=100.0, tracker_reason="Already uploaded"
+    )
+    store.cross_seed_pairs.write_outcome(
+        "bb", "c411", state="error", reason="creation_failed", at=100.0, upload_issue="sheet_changed"
+    )
+
+    assert store.cross_seed_pairs.get("aa", "c411") == CrossSeedPair(
+        source_hash="aa",
+        tracker="c411",
+        state="error",
+        reason="publish_failed",
+        at=100.0,
+        tracker_reason="Already uploaded",
+    )
+    assert store.cross_seed_pairs.get("bb", "c411") == CrossSeedPair(
+        source_hash="bb",
+        tracker="c411",
+        state="error",
+        reason="creation_failed",
+        at=100.0,
+        upload_issue="sheet_changed",
+    )
+
+    store.cross_seed_pairs.write_outcome("bb", "c411", state="noMatch", at=200.0)
+
+    assert store.cross_seed_pairs.get("bb", "c411") == CrossSeedPair(
+        source_hash="bb", tracker="c411", state="noMatch", at=200.0
+    )

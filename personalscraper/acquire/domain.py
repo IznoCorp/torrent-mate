@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from datetime import date
+from enum import IntEnum
 from typing import Final, Literal
 
 from personalscraper.core.identity import MediaRef
@@ -83,6 +84,29 @@ CrossSeedReason = Literal[
 CrossSeedVia = Literal["search", "upload"]
 #: Why a pair was stopped: the tracker's switch, a removal by the application, or its entry gone from the client.
 CrossSeedStopCause = Literal["switch", "removed", "gone"]
+#: How far a publication went. ``refused``: known not to be online, the tracker refused it or it stopped
+#: before the sending.
+CrossSeedPublicationState = Literal["prepared", "sending", "unanswered", "refused", "sent", "listed"]
+#: Why TorrentMate itself sent nothing to a tracker: the closed list of the upload's issues.
+CrossSeedUploadIssue = Literal[
+    "medium_unidentified",
+    "kind_unsupported",
+    "category_unknown",
+    "language_unknown",
+    "quality_unknown",
+    "archive_files",
+    "forbidden_source",
+    "banned_team",
+    "several_seasons",
+    "file_too_large",
+    "upload_key_missing",
+    "tracker_unsupported",
+    "sheet_changed",
+    "rules_unread",
+    "already_there",
+    "conditions_changed",
+    "interrupted",
+]
 
 #: The ``failure_kind`` of a refusal of the tracker's identifier (HTTP 401/403, Torznab 100-102): the one
 #: kind that counts toward ``TrackerHealthRow.auth_failures``.
@@ -707,6 +731,30 @@ class TrackerHealthRow:
     updated_at: int
 
 
+class CrossSeedWrite(IntEnum):
+    """What writing a pair's outcome did; false when nothing was written."""
+
+    HELD = 0
+    WRITTEN = 1
+    #: Written, and the pair entered a failure: it was not in one when the write replaced it.
+    ENTERED_FAILURE = 2
+
+
+@dataclass(frozen=True)
+class SearchClaim:
+    """The answer to a claim of one cross-seed search (K6 DESIGN § 2.4).
+
+    With both fields at their default the search is counted and may go.
+
+    Attributes:
+        spent: No unit is left today; nothing was counted.
+        wait_s: Seconds of the delay still to run before a claim can go; nothing was counted.
+    """
+
+    spent: bool = False
+    wait_s: int = 0
+
+
 @dataclass(frozen=True)
 class CrossSeedPair:
     """What is stored of one (origin torrent, other tracker) pair (``cross_seed_pair``, migration 031).
@@ -724,6 +772,10 @@ class CrossSeedPair:
         entry_hash: The cross-seed's own client entry, while active.
         attempt_hash: The info-hash of an injection in progress.
         attempt_at: Unix epoch seconds that injection began.
+        absent_since: Unix epoch seconds the sweep first did not find the entry of a running pair that
+            has no obligation of its own (migration 032).
+        tracker_reason: The tracker's words on a refused publication (migration 033).
+        upload_issue: Why TorrentMate sent nothing (migration 033).
     """
 
     source_hash: str
@@ -738,6 +790,44 @@ class CrossSeedPair:
     entry_hash: str | None = None
     attempt_hash: str | None = None
     attempt_at: float | None = None
+    absent_since: float | None = None
+    tracker_reason: str | None = None
+    upload_issue: CrossSeedUploadIssue | None = None
+
+
+@dataclass(frozen=True)
+class CrossSeedPublication:
+    """What is stored of one publication asked for a pair (``cross_seed_publication``, migration 033).
+
+    Attributes:
+        source_hash: The origin's info-hash, lower case.
+        tracker: The tracker published to.
+        state: How far it went.
+        sheet_digest: The digest of the sheet the person read.
+        asked_by: The account that asked.
+        prepared_at: Unix epoch seconds it was prepared.
+        title: The release name sent, ``None`` when the origin could not be read.
+        info_hash: The hash of the torrent built here, ``None`` until it is.
+        site_hash: The tracker's own hash, when it differs.
+        site_id: The tracker's identifier of the torrent.
+        sent_at: Unix epoch seconds the sending was claimed.
+        answered_at: Unix epoch seconds it was known accepted or refused.
+        followed_at: Unix epoch seconds of the last question asked about it afterwards.
+    """
+
+    source_hash: str
+    tracker: str
+    state: CrossSeedPublicationState
+    sheet_digest: str
+    asked_by: str
+    prepared_at: float
+    title: str | None = None
+    info_hash: str | None = None
+    site_hash: str | None = None
+    site_id: str | None = None
+    sent_at: float | None = None
+    answered_at: float | None = None
+    followed_at: float | None = None
 
 
 __all__ = [
@@ -753,9 +843,13 @@ __all__ = [
     "CrossSeedOutcome",
     "CrossSeedPair",
     "CrossSeedPairState",
+    "CrossSeedPublication",
+    "CrossSeedPublicationState",
     "CrossSeedReason",
     "CrossSeedStopCause",
+    "CrossSeedUploadIssue",
     "CrossSeedVia",
+    "CrossSeedWrite",
     "FollowRequester",
     "FollowScope",
     "FollowedSeries",
@@ -764,6 +858,7 @@ __all__ = [
     "ReleasedBy",
     "RequesterVia",
     "SatisfiedBy",
+    "SearchClaim",
     "SeedObligation",
     "SuggestionReason",
     "SuggestionRow",

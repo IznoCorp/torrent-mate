@@ -3,8 +3,9 @@
 The client is listed once. Each entry's medium comes from the acquisition that grabbed it, else its
 tunnel, else its name; its tracker from its tag, else its announce host. A finished torrent the
 ingest leaves says why, by the ingest's own predicate (``classify_deferrals``) and the floor the
-tunnel applies (``ratio_threshold``). ``cross_seed`` is ``None`` on every entry until K6 keeps the
-per-pair state (O-15 A); the quota is served from the configuration and ``cross_seed_quota``.
+tunnel applies (``ratio_threshold``). An origin carries its cross-seed tracker by tracker
+(:class:`~personalscraper.app.trackers.pairs.PairsRead`); a cross-seed's own entry carries none. The
+quota is served from the configuration and ``cross_seed_quota``.
 """
 
 from __future__ import annotations
@@ -16,11 +17,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
-from personalscraper.app.acquisition.model import AcquisitionKey
-from personalscraper.app.errors import AppBadRequest
-from personalscraper.app.trackers.entries import ClientSession, is_cross_seed, read_client
+from personalscraper.app.trackers.entries import ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import EntryTracker
-from personalscraper.app.trackers.media import follow_title, wanted_by_hash
+from personalscraper.app.trackers.media import follow_title, ids_of, wanted_by_hash
 from personalscraper.app.tunnels.blocks import ratio_threshold
 from personalscraper.logger import get_logger
 
@@ -28,6 +27,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import SeedObligation, WantedItem
     from personalscraper.api.torrent._base import TorrentItem
+    from personalscraper.app.trackers.pairs import PairsRead, TorrentCrossSeed
     from personalscraper.app.tunnels.model import Tunnel
     from personalscraper.conf.models.config import Config
     from personalscraper.core.identity import MediaRef
@@ -128,7 +128,7 @@ class Download:
         upload_rate: Bytes per second, ``None`` when unknown.
         poster: The medium's poster, ``None`` when none is held.
         folder: The staging folder the engine holds for it, ``None`` when none.
-        cross_seed: The origin's cross-seed, tracker by tracker: ``None`` until K6 (O-15 A).
+        cross_seed: The origin's cross-seed, tracker by tracker; ``None`` on a cross-seed's own entry.
     """
 
     info_hash: str
@@ -157,7 +157,7 @@ class Download:
     upload_rate: int | None
     poster: str | None
     folder: str | None
-    cross_seed: None = None
+    cross_seed: TorrentCrossSeed | None = None
 
 
 @dataclass(frozen=True)
@@ -231,6 +231,8 @@ class DownloadsRead:
         tunnels: _TunnelsByHash,
         session: ClientSession,
         *,
+        pairs: PairsRead,
+        switches: Callable[[], Config],
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Wire the read.
@@ -240,12 +242,16 @@ class DownloadsRead:
             open_store: Opens ``acquire.db`` for one read; the store is closed after it.
             tunnels: The tunnels, read by torrent hash.
             session: Borrows the download client for one listing.
+            pairs: Reads the origins' cross-seed.
+            switches: The configuration with its cross-seed switches as they are now.
             clock: Unix epoch seconds now.
         """
         self._config = config
         self._open_store = open_store
         self._tunnels = tunnels
         self._session = session
+        self._pairs = pairs
+        self._switches = switches
         self._clock = clock
         self._entry_tracker = EntryTracker(config)
 
@@ -266,8 +272,10 @@ class DownloadsRead:
             owed: dict[str, list[SeedObligation]] = {}
             for obligation in store.seed.list_unreleased():
                 owed.setdefault(obligation.info_hash.lower(), []).append(obligation)
+            cross_seed = self._pairs.read(self._switches(), store, client.entries)
             rows = tuple(
-                self._download(store, item, wanted.get(item.hash.lower()), owed, deferrals) for item in client.entries
+                self._download(store, item, wanted.get(item.hash.lower()), owed, deferrals, cross_seed)
+                for item in client.entries
             )
         return Downloads(client_available=True, downloads=rows, cross_seed_quota=quota)
 
@@ -295,6 +303,7 @@ class DownloadsRead:
         wanted: WantedItem | None,
         owed: dict[str, list[SeedObligation]],
         deferrals: dict[str, DownloadDeferral],
+        cross_seed: dict[str, TorrentCrossSeed],
     ) -> Download:
         """Build one entry's row.
 
@@ -304,6 +313,7 @@ class DownloadsRead:
             wanted: The acquisition that grabbed it, if any.
             owed: The unreleased obligations by hash.
             deferrals: The deferrals by hash.
+            cross_seed: Each origin's cross-seed by hash; a hash absent is a cross-seed's own entry.
 
         Returns:
             The row.
@@ -326,7 +336,7 @@ class DownloadsRead:
             error_reason=item.error_reason or None,
             ids=medium.ids,
             tracker=self._entry_tracker.of(item),
-            provenance="crossSeed" if is_cross_seed(item, self._config.torrent.active_scope()) else "downloaded",
+            provenance="downloaded" if info_hash in cross_seed else "crossSeed",
             ratio=item.ratio,
             deadline=self._deadline(item, owed.get(info_hash, [])),
             deferral=deferrals.get(info_hash),
@@ -339,6 +349,7 @@ class DownloadsRead:
             upload_rate=item.upload_speed,
             poster=medium.poster,
             folder=medium.folder,
+            cross_seed=cross_seed.get(info_hash),
         )
 
     def _medium(self, store: AcquireStore, item: TorrentItem, wanted: WantedItem | None) -> _Medium:
@@ -364,10 +375,10 @@ class DownloadsRead:
             kind, season, episode, ids = wanted.kind, wanted.season, wanted.episode, wanted.media_ref
         elif tunnel is not None and tunnel.kind is not None:
             kind, season, episode = tunnel.kind.value, tunnel.season, tunnel.episode
-            ids = _ids_of(tunnel.media_key)
+            ids = ids_of(tunnel.media_key)
         else:
             kind, season, episode = _kind_of_name(item.name)
-            ids = _ids_of(tunnel.media_key) if tunnel is not None else None
+            ids = ids_of(tunnel.media_key) if tunnel is not None else None
         return _Medium(
             title=title,
             kind=kind,
@@ -474,23 +485,6 @@ def _kind_of_name(name: str) -> tuple[DownloadKind, int | None, int | None]:
     if isinstance(episode, int):
         return "episode", season, episode
     return "season", season, None
-
-
-def _ids_of(media_key: str | None) -> MediaRef | None:
-    """Read the provider ids a tunnel's key names.
-
-    Args:
-        media_key: The ``<provider>:<id>`` wire key, if any.
-
-    Returns:
-        The reference, ``None`` with no key or one that names no provider id.
-    """
-    if media_key is None:
-        return None
-    try:
-        return AcquisitionKey.parse(media_key).ref()
-    except AppBadRequest:
-        return None
 
 
 def _folder_of(store: AcquireStore, info_hash: str, tunnel: Tunnel | None) -> str | None:

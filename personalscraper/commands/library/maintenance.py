@@ -10,8 +10,10 @@ from personalscraper import cli_helpers
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import CommandContext, _resolve_category, boundary, handle_cli_errors
 from personalscraper.cli_state import state
+from personalscraper.commands.library._trial import echo_trial, echo_unread, would_delete
 from personalscraper.core.event_bus import EventBus
-from personalscraper.i18n import t
+from personalscraper.core.unread import Unread
+from personalscraper.i18n import format_decimal, t
 
 
 @app.command("library-verify", help=t("cli_library.maintenance.verify_help"))
@@ -233,7 +235,7 @@ def library_clean(
                     "cli_library.maintenance.would_delete",
                     label="[yellow]" + t("cli_library.maintenance.dry_run_label") + "[/yellow]",
                     items=result.deleted_count,
-                    size=f"{result.freed_bytes / 1024 / 1024:.1f}",
+                    size=format_decimal(result.freed_bytes / 1024 / 1024),
                 )
             )
             if result.skipped_by_obligation:
@@ -262,13 +264,19 @@ def library_clean(
                         + t("cli_library.maintenance.and_more", items=len(result.details) - len(preview))
                         + "[/dim]"
                     )
+            else:
+                # Every entry the real run would delete, one per line: ``typer.echo``, since the
+                # console would wrap a long path and read a bracketed name as markup.
+                for line in result.details:
+                    typer.echo(line)
+            echo_unread(result.unread)
         else:
             console.print(
                 t(
                     "cli_library.maintenance.deleted",
                     label="[green]" + t("cli_library.maintenance.deleted_label") + "[/green]",
                     items=result.deleted_count,
-                    size=f"{result.freed_bytes / 1024 / 1024:.1f}",
+                    size=format_decimal(result.freed_bytes / 1024 / 1024),
                 )
             )
             if result.skipped_by_obligation:
@@ -382,6 +390,8 @@ def library_validate(
             console.print(row)
         raise typer.Exit(0)
     only = frozenset(check) if check else None
+    deletions: list[str] = []
+    unread: list[Unread] = []
     if only is not None:
         from personalscraper.verify.checks.base import CheckStage
         from personalscraper.verify.checks.catalog import list_checks as _list_checks
@@ -481,6 +491,8 @@ def library_validate(
                     fix=fix,
                     apply=apply,
                     only=only,
+                    deletions=deletions,
+                    unread=unread,
                 )
             except KeyError as exc:
                 raise typer.BadParameter(str(exc)) from exc
@@ -500,6 +512,9 @@ def library_validate(
                 path=str(output_path),
             )
         )
+
+        if not (fix and apply):
+            echo_trial([would_delete(folder) for folder in deletions], unread)
 
         if fix and result.issues_count:
             console.print(

@@ -4,7 +4,8 @@ The one v1 route outside :func:`~personalscraper.http_v1.perimeter.v1_perimeter`
 authorises requests: a socket is refused by a close code, and authorised again at every
 delivery (:mod:`personalscraper.http_v1.relay_registry`, ``EVENT_RIGHTS``). The protocol is
 v0's: accept, then read the cookie, ``ws.hello``, the replay after ``?last_id=``, then live,
-``ws.ping`` and 4401.
+``ws.ping`` and 4401. One addition: the hello names the stream's newest entry (``last_id``), which
+a client holding no cursor adopts, so that a reconnection before any event still reads the gap.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import asyncio
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 from personalscraper.app.build_info import BUILD_INFO
-from personalscraper.app.relay import _ReplayGuard, replay_events
+from personalscraper.app.relay import _ReplayGuard, last_entry_id, replay_events
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.event_rights import admit
 from personalscraper.http_v1.perimeter import is_cross_origin
@@ -53,20 +54,28 @@ async def events(websocket: WebSocket, last_id: str | None = Query(None)) -> Non
     if session_id is None or actor is None:
         await websocket.close(code=SESSION_REFUSED_CODE)
         return
-    await websocket.send_json({"type": "ws.hello", "data": {"build_commit": BUILD_INFO.commit}})
+    pool = websocket.app.state.redis
+    stream_key = websocket.app.state.config.web.stream_key
+    # Read before the socket is registered: nothing this socket is sent comes before it.
+    head = await last_entry_id(pool, stream_key) if pool is not None else None
+    hello = {"build_commit": BUILD_INFO.commit} | ({"last_id": head} if head else {})
 
     # Registered before the replay: what arrives meanwhile is buffered, then flushed once.
     guard = _ReplayGuard(websocket)
     registry.add(websocket, sink=guard, session_id=session_id)
     try:
+        # A client with no cursor is replayed from the head it is told, so an entry that landed
+        # before the registration is not lost. Read before the hello leaves: what is published
+        # once the client has it is delivered live, once.
+        after = last_id or head
+        replayed = await replay_events(pool, stream_key, after) if after and pool is not None else []
+        await websocket.send_json({"type": "ws.hello", "data": hello})
         floor: str | None = None
-        pool = websocket.app.state.redis
-        if last_id and pool is not None:
-            for message in await replay_events(pool, websocket.app.state.config.web.stream_key, last_id):
-                admitted = admit(message, actor)
-                if admitted is not None:
-                    await websocket.send_json(admitted)
-                floor = str(message["id"])
+        for message in replayed:
+            admitted = admit(message, actor)
+            if admitted is not None:
+                await websocket.send_json(admitted)
+            floor = str(message["id"])
         await guard.open_live(floor)
         while True:
             # A client's frames are its pongs: read and ignored.

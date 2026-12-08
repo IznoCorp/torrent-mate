@@ -102,8 +102,6 @@ class CrossSeedPublicationModel(ContractModel):
 class CrossSeedPairModel(ContractModel):
     """The contract's ``CrossSeedPair``: one origin torrent on one other tracker.
 
-    Declared so the shape is the contract's; no pair is served before K6 keeps their state (O-15 A).
-
     Attributes:
         tracker: The other tracker.
         state: Where the pair stands.
@@ -211,7 +209,7 @@ class DownloadModel(ContractModel):
         upload_rate: Bytes per second.
         poster: The medium's poster.
         folder: The staging folder held for it.
-        cross_seed: The origin's cross-seed: ``None`` until K6 (O-15 A).
+        cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.
     """
 
     info_hash: str
@@ -279,7 +277,9 @@ class DownloadModel(ContractModel):
             upload_rate=download.upload_rate,
             poster=download.poster,
             folder=download.folder,
-            cross_seed=download.cross_seed,
+            cross_seed=None
+            if download.cross_seed is None
+            else TorrentCrossSeedModel.model_validate(download.cross_seed, from_attributes=True),
         )
 
 

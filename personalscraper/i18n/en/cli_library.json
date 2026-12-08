@@ -119,6 +119,17 @@
     "library_catalogue_refresh_help": "Refresh the aired catalogue of the shows that are due, at most ``--max``.\n\nPrints a JSON summary (refreshed, failed, skipped, remaining). A provider\nfailure on one show keeps that show's previous rows and the run goes on.\n\nExamples:\n    personalscraper library-catalogue-refresh --max 20",
     "library_catalogue_refresh_max_shows_help": "Upper bound of shows attempted in this run."
   },
+  "clean_entry": {
+    "file": "[DRY-RUN] Would delete {{kind}}: {{entry}}",
+    "folder": "[DRY-RUN] Would delete {{kind}}: {{entry}} ({{size}} bytes)",
+    "kind": {
+      "actors": ".actors",
+      "empty_dir": "empty dir",
+      "junk_file": "junk file",
+      "orphan_release": "orphan release",
+      "release_artifact": "release artifact"
+    }
+  },
   "dedup_titles": {
     "apply_help": "Apply fixes (default: dry-run).",
     "command_help": "De-duplicate ``media_item`` rows that differ only by NFD/NFC normalization.\n\nGroups rows by ``(NFC(canonical_title).lower(), kind, year)``. For each\ngroup with > 1 row sharing the same ``dispatch_path``, keeps the row holding\nlive files (else the newest ``date_metadata_refreshed``, tie-break: highest\n``id``) and deletes the rest via ``ON DELETE CASCADE``, journaling each\ndeletion. A group where two rows both hold files is reported and skipped.\nAlso NFC-normalizes the ``title`` of any non-duplicate row stored as NFD.\nDry-run by default.",
@@ -450,6 +461,22 @@
     "library_init_canonical_command_help": "Bootstrap ``canonical_provider`` and seed ``external_ids_json`` from NFO files.\n\nWalks ``media_item`` rows in two cohorts:\n\n* {{bold}}canonical cohort{{bold}}: ``canonical_provider IS NULL`` — sets both\n  canonical AND external_ids_json from NFO ``{{uniqueid}}`` elements.\n* {{bold}}chicken-and-egg cohort{{bold}}: ``canonical_provider`` is already set but\n  ``external_ids_json IS NULL`` or ``='{}'`` — only seeds external IDs\n  without touching the existing canonical provider.\n\nWhen the default declares an unsupported type (e.g. ``imdb``), falls\nback to the first supported sibling uniqueid (``tvdb`` or ``tmdb``).\nUses merge-additive semantics: existing families are never overwritten.\n\nThis resolves the chicken-and-egg blocker (DEV #27 / #54): backfill-ids\nrequires ``external_ids_json[canonical].series_id`` as its anchor, but\nneither value is set on databases that pre-date the provider-ids feature.\n\n.. note::\n   This command never CHANGES an existing ``canonical_provider`` value.\n   To migrate between canonical providers (e.g. ``tmdb`` → ``tvdb`` for\n   shows to leverage TVDB-primary scrape discipline), use the Plan A\n   workflow (``library-rescrape``) which resets + re-scrapes explicitly.\n   See ``docs/archive/features/provider-ids/DESIGN.md`` §3 for the\n   TVDB-primary-for-shows / TMDB-primary-for-movies design rationale.\n\nItems without a ``dispatch_path`` or without a readable/valid NFO are\ncounted in the breakdown (no_dispatch_path, nfo_missing, nfo_parse_error,\nunsupported_no_fallback) so the operator can see WHY\n``populated {{less_than}} total_visited``.\n\nExamples:\n    personalscraper library-init-canonical\n    personalscraper library-init-canonical --dry-run",
     "library_init_canonical_dry_run_help": "Report counts without writing to DB",
     "library_scan_help": "Index the media library — visible alias of ``library-index --mode full``.\n\nWalks all configured storage disks (or a single disk with ``--disk``),\nreads NFO files, and writes the rich ``media_item`` / ``season`` /\n``episode`` rows together with the file-level ``media_file`` / ``path``\nrows into the indexer database.  This command is a thin, re-pointed\nalias: it delegates to the very same\n:func:`~personalscraper.indexer.commands.scan.library_index_command`\nthat backs ``library-index``, fixing ``mode=\"full\"``.\n\nBecause the delegation target is shared, this alias preserves the\nindexer's behaviour exactly: ``--disk`` validation (an unknown label\nexits non-zero), idempotent re-scans, a rolled-back savepoint for\n``--dry-run`` (no rows persisted), and a single\n:class:`~personalscraper.indexer.events.LibraryScanCompleted` emitted\nper scan.  The printed JSON summary is the indexer's summary, not the\nlegacy bespoke shape.\n\nThe command is kept for backwards compatibility and remains visible in\n``--help``.  Unlike the legacy command, it no longer exposes ``--mode``:\nthe alias is always equivalent to ``--mode full``.\n\nUse ``--dry-run`` to simulate without committing any DB rows.  Use\n``--disk`` to restrict the file-level walk to a single disk label (as\nconfigured in ``config/paths.json5``).\n\nExamples:\n    personalscraper library-scan\n    personalscraper library-scan --disk disk_1\n    personalscraper library-scan --dry-run\n    personalscraper library-scan --disk disk_1 --dry-run"
+  },
+  "trial": {
+    "not_read": "Not read: {{entry}} ({{reason}})",
+    "reason": {
+      "disk_not_mounted": "disk not mounted",
+      "disk_frozen": "disk frozen",
+      "folder": "folder cannot be read",
+      "nfo": "NFO cannot be read",
+      "catalogue": "catalogue did not answer",
+      "failed": "could not be examined"
+    },
+    "season": "{{entry}}, season {{season}}",
+    "nothing_deleted": "Nothing would be deleted.",
+    "nothing_rewritten": "Nothing would be rewritten.",
+    "would_delete": "Would delete: {{entry}}",
+    "would_rewrite": "Would rewrite: {{entry}}"
   },
   "validation": {
     "artwork_landscape": "Landscape/thumb image missing",

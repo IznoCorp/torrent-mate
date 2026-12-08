@@ -162,7 +162,9 @@ class SeedObligationChecker(Protocol):
     """
 
     def has_active_obligation(self, info_hash: str) -> bool:
-        """Return ``True`` when *info_hash* has a live, unmet seed obligation.
+        """Return ``True`` when *info_hash* has a live seed to preserve.
+
+        An unreleased seed obligation, or a running cross-seed seeding the same files.
 
         Args:
             info_hash: The torrent info-hash to check.

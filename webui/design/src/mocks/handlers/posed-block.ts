@@ -139,7 +139,7 @@ export function poseBlock(title: string, cause: string, details: BlockDetails = 
 
 // The live event the engine emits when it sees a cause lifted and resumes the
 // step (BK2): « À traiter » and « En cours » read the queue again.
-const LIFTED_EVENT = "BlockLifted";
+const LIFTED_EVENT = "TunnelResumed";
 // The state a resumed rung runs in.
 const RUNNING = "now";
 

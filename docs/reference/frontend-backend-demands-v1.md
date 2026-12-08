@@ -33,7 +33,7 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | served, answered with a different status | 0 |
 | fields carried pre-formatted | 1 |
 | v1 serves and the interface does not declare | 0 |
-| served, a value v1 cannot give yet | 5 |
+| served, a value v1 cannot give yet | 3 |
 
 ---
 
@@ -88,5 +88,3 @@ documents declare these fields, so no diff sees them; only the value differs.
 | `GET /api/v1/staging/media` (`readStaging`) | `QueueCard.acquisitionId` | `null` for a staged folder no tunnel carries yet, even when an acquisition asked for it | the staging's folders carry no wanted row: the link from a torrent to its acquisition is row 100 |
 | `GET /api/v1/staging/media` (`readStaging`) | `QueueCard.poster`, `QueueCard.withoutPoster` | `null` and `true` on every card | the card read model knows no poster |
 | `POST /api/v1/staging/media/{mediaId}/continue` (`continueStagedMedia`) | request `choice` | every outcome resumes the tunnel; a picked title is logged `http_v1.staging.choice_not_applied`, not applied | no verb applies a picked title to a staged medium yet |
-| `GET /api/v1/acquisition/downloads` (`readDownloads`) | `Download.crossSeed` | `null` on every entry | the per-pair cross-seed state is K6's (K5 O-15 A) |
-| `GET /api/v1/trackers` (`readTrackers`) | `TrackerCrossSeed.failed`, `TrackerCrossSeed.lastInjectedAt` | `0` and `null` on every tracker | no pair state or injection date is kept before K6 (K5 O-15 A) |
