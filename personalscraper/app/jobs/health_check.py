@@ -3,7 +3,8 @@
 Every check is fail-soft: one that itself errors is reported, never crashes. The push says one
 thing a run: the services that do not answer, named together, else what was found in the log
 (``contract/openapi.json`` ``PushCode``). A finding that persists is pushed once, again when it
-changes, and after a healthy pass.
+changes, and after a healthy pass. A daemon the component watch already pushed as down
+(:mod:`personalscraper.app.system.components`) is not pushed again: one outage, one push.
 """
 
 from __future__ import annotations
@@ -16,8 +17,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.jobs.base import JobResult
-from personalscraper.app.notifications.push_memory import push_memory_of
+from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
 from personalscraper.app.notifications.wiring import attach_push_relay, push_health_finding, rearm_health_finding
+from personalscraper.app.system.components import service_apps
 from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.disk_full import signal_full_disks
@@ -192,12 +194,20 @@ def check_stuck_lock(config: Config, max_run_minutes: int) -> list[str]:
 def _push(config: Config, settings: Settings, anomalies: list[str]) -> None:
     """Push what the run found, once: the services that do not answer, else the log's finding.
 
+    A daemon the component watch pushed as down and has not seen back is left out of both.
+
     Args:
         config: The loaded configuration.
         settings: The loaded settings.
         anomalies: The run's anomaly lines.
     """
-    found = [line for line in anomalies if isinstance(line, _Anomaly)]
+    memory = push_memory_of(config)
+    told = {
+        app
+        for component, app in service_apps(current_environment()).items()
+        if memory.recall(component_entry(component))
+    }
+    found = [line for line in anomalies if isinstance(line, _Anomaly) and line.params.get("service") not in told]
     if not found:
         return
     down = [str(line.params["service"]) for line in found if line.code == _SERVICE_DOWN]

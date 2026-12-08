@@ -153,8 +153,8 @@ class Config(_StrictModel):
 
         The store file names follow ``PERSONALSCRAPER_ENV`` (``prod`` keeps the
         historical ``library.db`` / ``acquire.db``; absent is refused). Then the isolation guard checks
-        that ``paths.data_dir``, the store paths and ``web.stream_key`` belong to this
-        environment.
+        that ``paths.data_dir``, the store paths, ``web.stream_key``, the disks and
+        ``paths.staging_dir`` belong to this environment.
 
         Returns:
             self with derived paths resolved.
@@ -165,7 +165,8 @@ class Config(_StrictModel):
             EnvironmentIsolationError: ``paths.data_dir`` is marked for another
                 environment or its marker is unreadable, is unmarked outside prod, a
                 store lies outside it outside prod, or, outside prod, the stream key is
-                prod's or an enabled torrent client has no scope (a ``ValueError`` too).
+                prod's, an enabled torrent client has no scope, or a mounted disk or staging
+                directory lacks the environment's root marker (a ``ValueError`` too).
         """
         if self.indexer.db_path is None:
             object.__setattr__(self.indexer, "db_path", store_path(self.paths.data_dir, StoreName.LIBRARY))

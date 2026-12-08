@@ -235,6 +235,24 @@ class QueueRepository:
         return None if row is None else _request(row)
 
     @serialised
+    def open_like(self, kind: RunKind, options_json: str) -> RunRequest | None:
+        """The oldest request of this kind and these options still queued or running.
+
+        Args:
+            kind: The kind.
+            options_json: The canonical options.
+
+        Returns:
+            The request, or ``None``.
+        """
+        row = self._conn.execute(
+            f"SELECT {_COLUMNS} FROM run_request WHERE kind = ? AND options_json = ? AND state IN (?, ?)"  # noqa: S608 — fixed columns
+            f" {_FIFO} LIMIT 1",
+            (kind.value, options_json, RequestState.QUEUED.value, RequestState.RUNNING.value),
+        ).fetchone()
+        return None if row is None else _request(row)
+
+    @serialised
     def open_for_tunnel(self, tunnel_id: str) -> tuple[RunRequest, ...]:
         """Every request of a tunnel still queued or running, oldest ask first: the ones an ask for it may join.
 

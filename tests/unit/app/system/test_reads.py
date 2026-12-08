@@ -1,0 +1,875 @@
+"""The system's reads (K8 DESIGN § 2.6): errors, disks, index, locks, journal, schedulers."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+from collections.abc import Iterator
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.errors import AppUnavailable
+from personalscraper.app.store.schedule_repository import ScheduleState
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.model import (
+    MaintenanceJob,
+    RunKind,
+    RunOptions,
+    RunRequest,
+    RunTrigger,
+)
+from personalscraper.app.system import reads
+from personalscraper.app.system.reads import SystemReads
+from personalscraper.conf.environment import Environment
+from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
+from personalscraper.indexer.db import ensure_library_schema
+
+_GIB = 1024**3
+
+#: Wednesday 2026-03-18, 03:16 on the machine's clock.
+_NOW = datetime(2026, 3, 18, 3, 16).timestamp()
+
+
+class _Clock:
+    """A clock the test moves."""
+
+    def __init__(self) -> None:
+        """Start at :data:`_NOW`."""
+        self.now = _NOW
+
+    def __call__(self) -> float:
+        """Read it.
+
+        Returns:
+            The epoch.
+        """
+        return self.now
+
+
+@pytest.fixture
+def config(test_config: Config) -> Config:
+    """The synthetic configuration, its library store migrated and its data directory made.
+
+    Args:
+        test_config: The synthetic configuration.
+
+    Returns:
+        The configuration.
+    """
+    assert test_config.indexer.db_path is not None
+    Path(test_config.indexer.db_path).parent.mkdir(parents=True, exist_ok=True)
+    ensure_library_schema(Path(test_config.indexer.db_path))
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    return test_config
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[AppStore]:
+    """An ``app.db``.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The store.
+    """
+    app_store = AppStore(tmp_path / "app.db")
+    try:
+        yield app_store
+    finally:
+        app_store.close()
+
+
+@pytest.fixture
+def clock() -> _Clock:
+    """The fake clock.
+
+    Returns:
+        The clock.
+    """
+    return _Clock()
+
+
+def _reads(config: Config, store: AppStore, clock: _Clock, schedules: SchedulesConfig | None = None) -> SystemReads:
+    """The reads over the test's stores, as prod.
+
+    Args:
+        config: The configuration.
+        store: ``app.db``.
+        clock: The clock.
+        schedules: The ``schedules`` file; the configuration's when not given.
+
+    Returns:
+        The reads.
+    """
+    if schedules is not None:
+        config = config.model_copy(update={"schedules": schedules})
+    assert config.indexer.db_path is not None
+    return SystemReads(
+        config, store, library_db=Path(config.indexer.db_path), environment=Environment.PROD, clock=clock
+    )
+
+
+def _sql(config: Config, statement: str, *params: Any) -> int:
+    """Write one row in ``library.db``.
+
+    Args:
+        config: The configuration.
+        statement: The statement.
+        *params: Its values.
+
+    Returns:
+        The inserted row's id.
+    """
+    assert config.indexer.db_path is not None
+    conn = sqlite3.connect(config.indexer.db_path)
+    try:
+        cursor = conn.execute(statement, params)
+        conn.commit()
+        return int(cursor.lastrowid or 0)
+    finally:
+        conn.close()
+
+
+def _run_row(
+    config: Config,
+    uid: str,
+    started_at: float,
+    *,
+    outcome: str = "success",
+    kind: str = "maintenance",
+    command: str | None = None,
+    steps: list[dict[str, Any]] | None = None,
+    pid: int | None = None,
+    trigger: str = "web",
+    dry_run: bool = False,
+    ended_at: float | None = None,
+    options_json: str | None = None,
+) -> None:
+    """Insert one ``pipeline_run`` row.
+
+    Args:
+        config: The configuration.
+        uid: The run's uid.
+        started_at: When it started.
+        outcome: How it ended, or ``running``.
+        kind: Its kind.
+        command: Its command.
+        steps: Its steps.
+        pid: Its process.
+        trigger: Its trigger.
+        dry_run: Whether it only previewed.
+        ended_at: When it ended.
+        options_json: What it was asked.
+    """
+    _sql(
+        config,
+        "INSERT INTO pipeline_run (run_uid, trigger, dry_run, started_at, outcome, steps_json, pid, kind, command,"
+        " ended_at, options_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        uid,
+        trigger,
+        int(dry_run),
+        started_at,
+        outcome,
+        json.dumps(steps or []),
+        pid,
+        kind,
+        command,
+        ended_at,
+        options_json,
+    )
+
+
+def _supervisor_up(store: AppStore, clock: _Clock) -> None:
+    """Give the supervisor a live lease.
+
+    Args:
+        store: ``app.db``.
+        clock: The clock.
+    """
+    store.lease.claim(os.getpid(), "host", clock.now, 60.0, lambda pid: True)
+
+
+def _running(store: AppStore, request: RunRequest) -> None:
+    """Queue a request and admit it.
+
+    Args:
+        store: ``app.db``.
+        request: The request.
+    """
+    store.runs.insert(request)
+    request.admit(os.getpid(), request.asked_at)
+    assert store.runs.save(request)
+
+
+# --- errors ------------------------------------------------------------------
+
+
+def test_two_of_nine_runs_failed_over_seven_days(config: Config, store: AppStore, clock: _Clock) -> None:
+    """Quiet passes count as ran; a killed run is no failure; what is older than a week is not counted."""
+    day = 86400.0
+    for index in range(5):
+        _run_row(config, f"ok-{index}", clock.now - day - index, command="seed-sweep")
+    _run_row(config, "killed", clock.now - 2 * day, outcome="killed", command="grab")
+    _run_row(config, "live", clock.now - 60, outcome="running", command="grab")
+    _run_row(
+        config,
+        "first-error",
+        clock.now - 3 * day,
+        outcome="error",
+        kind="pipeline",
+        steps=[{"name": "scrape", "status": "error"}],
+    )
+    _run_row(config, "last-error", clock.now - day / 2, outcome="error", command="library-gc")
+    _run_row(config, "old-error", clock.now - 8 * day, outcome="error", command="grab")
+
+    errors = _reads(config, store, clock).errors()
+
+    assert (errors.total, errors.out_of) == (2, 9)
+    latest = errors.latest
+    assert latest is not None
+    assert (latest.run_uid, latest.at, latest.command, latest.step, latest.code) == (
+        "last-error",
+        clock.now - day / 2,
+        "library-gc",
+        None,
+        None,
+    )
+
+
+def test_the_latest_failure_names_its_step_and_no_command_for_a_pipeline_run(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """A step that failed is a ``step_error``."""
+    _run_row(
+        config,
+        "run",
+        clock.now - 60,
+        outcome="error",
+        kind="pipeline",
+        command="tunnel",
+        steps=[{"name": "sort", "status": "success"}, {"name": "scrape", "status": "error"}],
+    )
+
+    latest = _reads(config, store, clock).errors().latest
+
+    assert latest is not None
+    assert (latest.command, latest.step, latest.code) == (None, "scrape", "step_error")
+
+
+def test_a_week_without_failure_has_no_latest(config: Config, store: AppStore, clock: _Clock) -> None:
+    """Nothing failed."""
+    errors = _reads(config, store, clock).errors()
+
+    assert (errors.total, errors.out_of, errors.latest) == (0, 0, None)
+
+
+def test_an_unreadable_index_is_refused(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The reads over ``library.db`` refuse rather than answer zeros."""
+    assert config.indexer.db_path is not None
+    Path(config.indexer.db_path).write_bytes(b"not a database")
+    system = _reads(config, store, clock)
+
+    for read in (system.errors, system.index_health, system.deletion_journal, system.schedulers):
+        with pytest.raises(AppUnavailable):
+            read()
+
+
+# --- disks -------------------------------------------------------------------
+
+
+def test_a_disk_under_its_floor_is_nearly_full_and_an_unmounted_one_offline(
+    config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each disk against the floor the engine files by, the staging disk against the ingest's."""
+    first, second, third = config.disks
+    floor = config.thresholds.min_free_space_disk_gb * _GIB
+    free = {
+        first.path: int(floor) + 1,
+        second.path: int(floor) - 1,
+        config.paths.staging_dir: config.thresholds.min_free_space_staging_gb * _GIB - 1,
+    }
+    monkeypatch.setattr(
+        reads,
+        "get_disk_status",
+        lambda disk: SimpleNamespace(is_mounted=disk.path != third.path, free_space_gb=0.0),
+    )
+    monkeypatch.setattr(reads, "is_mounted", lambda path: True)
+    monkeypatch.setattr(
+        reads.shutil, "disk_usage", lambda path: SimpleNamespace(free=free[path], total=1000 * _GIB, used=0)
+    )
+
+    disks = _reads(config, store, clock).disks()
+
+    assert [(disk.id, disk.state, disk.free_bytes, disk.total_bytes) for disk in disks] == [
+        (first.id, "room", free[first.path], 1000 * _GIB),
+        (second.id, "nearly_full", free[second.path], 1000 * _GIB),
+        (third.id, "offline", None, None),
+        ("staging", "nearly_full", free[config.paths.staging_dir], 1000 * _GIB),
+    ]
+
+
+def test_a_staging_whose_volume_is_not_mounted_is_offline(
+    config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A folder left on the system disk under an unmounted volume's name is not that volume: no figure."""
+    monkeypatch.setattr(reads, "get_disk_status", lambda disk: SimpleNamespace(is_mounted=False, free_space_gb=0.0))
+    monkeypatch.setattr(reads, "is_mounted", lambda path: False)
+    monkeypatch.setattr(reads.shutil, "disk_usage", lambda path: SimpleNamespace(free=1, total=2, used=0))
+    paths = config.paths.model_copy(update={"staging_dir": Path("/Volumes/Absent/staging")})
+
+    staging = _reads(config.model_copy(update={"paths": paths}), store, clock).disks()[-1]
+
+    assert (staging.id, staging.state, staging.free_bytes) == ("staging", "offline", None)
+
+
+def test_a_staging_on_the_system_disk_is_read(
+    config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The system disk is always there, though it is no mounted volume."""
+    monkeypatch.setattr(reads, "get_disk_status", lambda disk: SimpleNamespace(is_mounted=False, free_space_gb=0.0))
+    monkeypatch.setattr(reads, "is_mounted", lambda path: False)
+    config.paths.staging_dir.mkdir(parents=True, exist_ok=True)
+
+    staging = _reads(config, store, clock).disks()[-1]
+
+    assert staging.state != "offline"
+    assert staging.free_bytes is not None
+
+
+# --- the index's health -------------------------------------------------------
+
+
+def _item(config: Config, kind: str, *, nfo: str | None, provider: str | None) -> int:
+    """Insert one ``media_item``.
+
+    Args:
+        config: The configuration.
+        kind: ``movie`` or ``show``.
+        nfo: Its NFO status.
+        provider: Its canonical provider.
+
+    Returns:
+        Its id.
+    """
+    return _sql(
+        config,
+        "INSERT INTO media_item (kind, title, title_sort, category_id, nfo_status, canonical_provider, date_created,"
+        " date_modified) VALUES (?, ?, ?, 'movies', ?, ?, 0, 0)",
+        kind,
+        f"title-{kind}-{nfo}-{provider}",
+        "t",
+        nfo,
+        provider,
+    )
+
+
+def test_the_index_health_is_figures_with_a_state_where_one_is_an_anomaly(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """The seven figures, in the contract's order."""
+    _item(config, "movie", nfo="valid", provider="tmdb")
+    _item(config, "movie", nfo="invalid", provider=None)
+    _item(config, "show", nfo=None, provider="tvdb")
+    _sql(
+        config,
+        "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('full', 'ok', ?, 1)",
+        int(clock.now) - 100,
+    )
+
+    facts = _reads(config, store, clock).index_health()
+
+    assert [(fact.id, fact.count, fact.state, fact.parts) for fact in facts] == [
+        ("items", 3, None, {"files": 0, "movies": 2, "shows": 1}),
+        ("last_scan", None, "succeeded", None),
+        ("repair_queue", 0, "none", None),
+        ("outbox", 0, "none", None),
+        ("nfo", 2, "to_clean", {"invalid": 1, "missing": 1}),
+        ("soft_deleted", 0, "none", None),
+        ("unidentified", 1, "to_clean", None),
+    ]
+    assert (facts[1].at, facts[1].mode) == (int(clock.now) - 100, "full")
+
+
+def test_what_waits_on_the_index_and_its_files_are_counted(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The pending repairs and writes alone, the live files apart from the tombstoned ones."""
+    disk = _sql(config, "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('u', 'd', '/vol/d', 1)")
+    folder = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, 'films/Film (2020)')", disk)
+    item = _item(config, "movie", nfo="valid", provider="tmdb")
+    release = _sql(config, "INSERT INTO media_release (item_id) VALUES (?)", item)
+    for index, deleted_at in enumerate((None, None, None, 100, 100)):
+        _file(config, release, folder, f"{index}.mkv", deleted_at=deleted_at)
+    for index, status in enumerate(("pending", "pending", "done", "failed", "running")):
+        _sql(
+            config,
+            "INSERT INTO repair_queue (scope, scope_id, reason, enqueued_at, status) VALUES ('item', ?, 'r', 1, ?)",
+            index,
+            status,
+        )
+    for status in ("pending", "done", "failed", "deferred"):
+        _sql(
+            config,
+            "INSERT INTO index_outbox (source, op, payload_json, created_at, status)"
+            " VALUES ('dispatch', 'move', '{}', 1, ?)",
+            status,
+        )
+
+    facts = {fact.id: fact for fact in _reads(config, store, clock).index_health()}
+
+    assert facts["items"].parts == {"files": 3, "movies": 1, "shows": 0}
+    assert [
+        (fact_id, facts[fact_id].count, facts[fact_id].state) for fact_id in ("repair_queue", "outbox", "soft_deleted")
+    ] == [
+        ("repair_queue", 2, "to_clean"),
+        ("outbox", 1, "to_clean"),
+        ("soft_deleted", 2, "to_clean"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("status", "age", "state"),
+    [("running", 60, None), ("running", 3601, "late"), ("failed", 60, "failed"), ("aborted", 60, "failed")],
+)
+def test_the_last_scan_says_how_it_ended_or_that_it_is_late(
+    config: Config, store: AppStore, clock: _Clock, status: str, age: int, state: str | None
+) -> None:
+    """Late once it has run for over an hour."""
+    _sql(
+        config,
+        "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('quick', ?, ?, 1)",
+        status,
+        int(clock.now) - age,
+    )
+
+    facts = {fact.id: fact for fact in _reads(config, store, clock).index_health()}
+
+    assert facts["last_scan"].state == state
+
+
+def test_an_index_never_scanned_has_no_last_scan(config: Config, store: AppStore, clock: _Clock) -> None:
+    """A null state means « still running »: a scan that never was is not listed."""
+    assert "last_scan" not in [fact.id for fact in _reads(config, store, clock).index_health()]
+
+
+# --- the locks ---------------------------------------------------------------
+
+
+def _hold(config: Config, pid: int) -> None:
+    """Write ``pipeline.lock``.
+
+    Args:
+        config: The configuration.
+        pid: Its holder.
+    """
+    (config.paths.data_dir / "pipeline.lock").write_text(str(pid))
+
+
+def test_a_lock_held_by_a_maintenance_run_names_it(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The running request of the pipeline lane is the holder."""
+    request = RunRequest.ask(
+        RunKind.MAINTENANCE, RunTrigger.WEB, MaintenanceJob("library-clean", False), AccountId("a"), clock.now
+    )
+    _running(store, request)
+    _hold(config, os.getpid())
+
+    lock = _reads(config, store, clock).locks().pipeline_lock
+
+    assert (lock.held, lock.stale, lock.pid) == (True, False, os.getpid())
+    assert (lock.holder, lock.command, lock.run_uid) == ("maintenance", "library-clean", request.uid)
+    assert lock.age_s is not None
+
+
+def test_a_dry_run_holds_no_lock(config: Config, store: AppStore, clock: _Clock) -> None:
+    """A dry maintenance action runs in the jobs lane: nothing is held, nothing is drawn as held."""
+    _running(
+        store,
+        RunRequest.ask(RunKind.JOB, RunTrigger.WEB, MaintenanceJob("library-clean", True), AccountId("a"), clock.now),
+    )
+    _run_row(config, "dry", clock.now, outcome="running", command="library-clean", pid=os.getpid(), dry_run=True)
+
+    lock = _reads(config, store, clock).locks().pipeline_lock
+
+    assert (lock.held, lock.stale, lock.pid, lock.age_s) == (False, False, None, None)
+    assert (lock.holder, lock.command, lock.run_uid) == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("kind", "trigger", "options", "holder"),
+    [
+        (RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), "pipeline"),
+        (RunKind.PIPELINE, RunTrigger.SCRAPE_RESOLVE, RunOptions(), "decision"),
+        (RunKind.RESCRAPE, RunTrigger.WEB, RunOptions(), "rescrape"),
+    ],
+)
+def test_a_running_request_says_what_holds_the_lock(
+    config: Config,
+    store: AppStore,
+    clock: _Clock,
+    kind: RunKind,
+    trigger: RunTrigger,
+    options: RunOptions,
+    holder: str,
+) -> None:
+    """A run, an identification resume, a re-identification: none names a command."""
+    _running(store, RunRequest.ask(kind, trigger, options, AccountId("a"), clock.now))
+    _hold(config, os.getpid())
+
+    lock = _reads(config, store, clock).locks().pipeline_lock
+
+    assert (lock.holder, lock.command) == (holder, None)
+
+
+@pytest.mark.parametrize(
+    ("kind", "command", "trigger", "holder"),
+    [
+        ("pipeline", None, "web", "pipeline"),
+        ("pipeline", None, "scrape-resolve", "decision"),
+        ("maintenance", "library-gc", "web", "maintenance"),
+    ],
+)
+def test_without_a_request_the_run_row_of_the_locks_pid_names_the_holder(
+    config: Config, store: AppStore, clock: _Clock, kind: str, command: str | None, trigger: str, holder: str
+) -> None:
+    """v0's own runs are in no queue: their row carries the pid."""
+    _run_row(config, "v0", clock.now, outcome="running", kind=kind, command=command, pid=os.getpid(), trigger=trigger)
+    _hold(config, os.getpid())
+
+    lock = _reads(config, store, clock).locks().pipeline_lock
+
+    assert (lock.holder, lock.command, lock.run_uid) == (holder, command, "v0")
+
+
+def test_a_lock_nothing_explains_is_unknown(config: Config, store: AppStore, clock: _Clock) -> None:
+    """A command run by hand records no row for this pid; an unreadable index changes nothing."""
+    _hold(config, os.getpid())
+    assert config.indexer.db_path is not None
+    Path(config.indexer.db_path).write_bytes(b"not a database")
+
+    lock = _reads(config, store, clock).locks().pipeline_lock
+
+    assert (lock.held, lock.holder, lock.run_uid) == (True, "unknown", None)
+
+
+def test_a_dead_holders_lock_is_stale_and_held_by_nothing(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The file stands, its process does not."""
+    _hold(config, 2**22 + 12345)
+
+    lock = _reads(config, store, clock).locks().pipeline_lock
+
+    assert (lock.held, lock.stale, lock.holder) == (False, True, None)
+
+
+def test_the_two_pauses_are_read_with_their_ages(config: Config, store: AppStore, clock: _Clock) -> None:
+    """Each sentinel file is a pause."""
+    pause = config.paths.data_dir / "pipeline.pause"
+    pause.write_text("")
+    os.utime(pause, (clock.now - 30, clock.now - 30))
+
+    sentinels = _reads(config, store, clock).locks().sentinels
+
+    assert (sentinels.pause, sentinels.pause_age_s) == (True, 30.0)
+    assert (sentinels.watcher_paused, sentinels.watcher_paused_age_s) == (False, None)
+
+
+def test_the_orphan_sweep_answers_pending_first_then_what_it_found(
+    config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The walk runs in a thread; its result is remembered for 60 s."""
+    config.paths.staging_dir.mkdir(parents=True, exist_ok=True)
+    (config.paths.staging_dir / ".tmp_dispatch_x").mkdir()
+    walking = threading.Event()
+    walked: list[int] = []
+    walk = reads._walk_orphans
+
+    def held(*args: Any) -> Any:
+        """Count the walk, and hold it until the test lets it go.
+
+        Returns:
+            What the walk found.
+        """
+        walked.append(1)
+        walking.wait(5)
+        return walk(*args)
+
+    monkeypatch.setattr(reads, "_walk_orphans", held)
+    system = _reads(config, store, clock)
+
+    first = system.locks().sweep
+    assert (first.status, first.orphans, first.age_s) == ("pending", (), None)
+    # A read while the walk runs starts no second one over the disks.
+    assert system.locks().sweep.status == "pending"
+    walking.set()
+    system.join_sweep()
+    clock.now += 59
+    ready = system.locks().sweep
+
+    assert (ready.status, ready.age_s) == ("ready", 59.0)
+    assert [(orphan.prefix, Path(orphan.path).name) for orphan in ready.orphans] == [
+        (".tmp_dispatch_", ".tmp_dispatch_x")
+    ]
+    assert len(walked) == 1
+    clock.now += 2
+    assert system.locks().sweep.status == "ready"
+    system.join_sweep()
+    assert len(walked) == 2
+
+
+# --- the journal of deletions -------------------------------------------------
+
+
+def _journal(config: Config, at: float, path: str, actor: str = "dispatch", op: str = "delete") -> None:
+    """Append one ``destructive_op`` row.
+
+    Args:
+        config: The configuration.
+        at: When.
+        path: What.
+        actor: By what.
+        op: Which operation.
+    """
+    _sql(
+        config,
+        "INSERT INTO destructive_op (ts, op, path, actor, detail, run_uid) VALUES (?, ?, ?, ?, ?, NULL)",
+        at,
+        op,
+        path,
+        actor,
+        "a French sentence",
+    )
+
+
+def test_the_journals_second_page(config: Config, store: AppStore, clock: _Clock) -> None:
+    """Newest first, the total the whole journal's, the account kept out of the actor."""
+    for index in range(5):
+        _journal(config, 1000.0 + index, f"/medias/{index}", actor="web:account-1" if index == 2 else "dispatch")
+
+    page = _reads(config, store, clock).deletion_journal(limit=2, offset=2)
+
+    assert page.total == 5
+    assert [(row.at, row.path, row.actor, row.op) for row in page.rows] == [
+        (1002.0, "/medias/2", "web", "delete"),
+        (1001.0, "/medias/1", "dispatch", "delete"),
+    ]
+    assert not hasattr(page.rows[0], "detail")
+
+
+def test_a_journal_row_carries_the_title_the_index_holds_for_its_folder(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """A path in a medium's folder on a mounted disk is named; any other is not."""
+    disk = _sql(config, "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('u', 'd', '/vol/d', 1)")
+    folder = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, 'films/Some Film (2020)')", disk)
+    item = _item(config, "movie", nfo="valid", provider="tmdb")
+    release = _sql(config, "INSERT INTO media_release (item_id) VALUES (?)", item)
+    _sql(
+        config,
+        "INSERT INTO media_file (release_id, path_id, filename, size_bytes, mtime_ns, scan_generation,"
+        " last_verified_at) VALUES (?, ?, 'f.mkv', 1, 1, 1, 1)",
+        release,
+        folder,
+    )
+    _journal(config, 1001.0, "/vol/d/films/Some Film (2020)", op="overwrite")
+    _journal(config, 1000.0, "/vol/d/films/Gone Film (1999)")
+
+    rows = _reads(config, store, clock).deletion_journal().rows
+
+    assert [row.title for row in rows] == ["title-movie-valid-tmdb", None]
+
+
+def _file(config: Config, release: int, folder: int, name: str, *, deleted_at: int | None = None) -> None:
+    """Insert one ``media_file``.
+
+    Args:
+        config: The configuration.
+        release: Its release.
+        folder: Its ``path`` row.
+        name: Its file name.
+        deleted_at: When it was tombstoned; ``None`` for a live file.
+    """
+    _sql(
+        config,
+        "INSERT INTO media_file (release_id, path_id, filename, size_bytes, mtime_ns, scan_generation,"
+        " last_verified_at, deleted_at) VALUES (?, ?, ?, 1, 1, 1, 1, ?)",
+        release,
+        folder,
+        name,
+        deleted_at,
+    )
+
+
+def test_a_folder_two_items_hold_names_no_medium(config: Config, store: AppStore, clock: _Clock) -> None:
+    """No title rather than one of the two."""
+    disk = _sql(config, "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('u', 'd', '/vol/d', 1)")
+    folder = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, 'films/Shared (2020)')", disk)
+    for provider in ("tmdb", "tvdb"):
+        item = _item(config, "movie", nfo="valid", provider=provider)
+        release = _sql(config, "INSERT INTO media_release (item_id) VALUES (?)", item)
+        _file(config, release, folder, f"{provider}.mkv")
+    _journal(config, 1000.0, "/vol/d/films/Shared (2020)")
+
+    (row,) = _reads(config, store, clock).deletion_journal().rows
+
+    assert row.title is None
+
+
+# --- the schedulers -----------------------------------------------------------
+
+
+def _facts(system: SystemReads) -> dict[str, Any]:
+    """The schedulers by job id.
+
+    Args:
+        system: The reads.
+
+    Returns:
+        Job id → fact.
+    """
+    return {fact.id: fact for fact in system.schedulers()}
+
+
+def test_a_job_sixteen_minutes_late_is_late(config: Config, store: AppStore, clock: _Clock) -> None:
+    """Follow-detect runs at 03:00: at 03:16 with no pass asked since yesterday's, it is late."""
+    _supervisor_up(store, clock)
+    yesterday = datetime(2026, 3, 17, 3, 0).timestamp()
+    _run_row(config, "detect", yesterday, command="follow-detect")
+
+    late = _facts(_reads(config, store, clock))["follow-detect"]
+
+    assert (late.state, late.enabled, late.cron) == ("late", True, "0 3 * * *")
+    assert (late.last_at, late.last_outcome, late.last_run_uid) == (yesterday, "success", "detect")
+    assert late.next_at == datetime(2026, 3, 19, 3, 0).timestamp()
+
+    clock.now -= 120
+    _supervisor_up(store, clock)
+    assert _facts(_reads(config, store, clock))["follow-detect"].state == "on_time"
+
+
+def test_a_job_watched_that_never_ran_is_late(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The scheduler stands at yesterday's boundary and nothing was ever asked: today's passed unanswered."""
+    _supervisor_up(store, clock)
+    store.schedules.save(ScheduleState("follow-detect", datetime(2026, 3, 17, 3, 0).timestamp()))
+
+    fact = _facts(_reads(config, store, clock))["follow-detect"]
+
+    assert (fact.last_at, fact.state) == (None, "late")
+
+
+def test_a_pass_asked_since_the_boundary_is_on_time(config: Config, store: AppStore, clock: _Clock) -> None:
+    """Asked and still waiting: not late, whatever the last run says."""
+    _supervisor_up(store, clock)
+    boundary = datetime(2026, 3, 18, 3, 0).timestamp()
+    store.schedules.save(ScheduleState("follow-detect", boundary, boundary + 1, RunUid("asked")))
+    _run_row(config, "detect", boundary - 86400, command="follow-detect")
+
+    assert _facts(_reads(config, store, clock))["follow-detect"].state == "on_time"
+
+
+def test_a_job_that_never_ran_and_was_never_watched_awaits_its_first_pass(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """Nothing to be late against."""
+    _supervisor_up(store, clock)
+
+    fact = _facts(_reads(config, store, clock))["follow-detect"]
+
+    assert (fact.state, fact.last_at, fact.last_outcome, fact.last_run_uid) == ("on_time", None, None, None)
+
+
+def test_with_no_supervisor_every_job_is_offline(config: Config, store: AppStore, clock: _Clock) -> None:
+    """No live lease: nothing fires."""
+    facts = _reads(config, store, clock).schedulers()
+
+    assert [fact.id for fact in facts] == [job.value for job in JobId]
+    assert {fact.state for fact in facts} == {"offline"}
+
+
+def test_a_job_turned_off_has_no_next_pass_and_is_never_late(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The configuration's switch."""
+    _supervisor_up(store, clock)
+    _run_row(config, "detect", clock.now - 7 * 86400, command="follow-detect")
+    schedules = SchedulesConfig(jobs={JobId.FOLLOW_DETECT: JobScheduleConfig(enabled=False)})
+
+    fact = _facts(_reads(config, store, clock, schedules))["follow-detect"]
+
+    assert (fact.enabled, fact.next_at, fact.state) == (False, None, "on_time")
+
+
+def test_a_dry_run_is_no_pass_of_its_job(config: Config, store: AppStore, clock: _Clock) -> None:
+    """A maintenance action tried out under the job's command is not the job's last pass."""
+    _run_row(config, "dry", clock.now - 60, command="library-backfill-ids", dry_run=True)
+
+    assert _facts(_reads(config, store, clock))["backfill-ids"].last_at is None
+
+
+def test_the_two_index_jobs_are_told_apart(config: Config, store: AppStore, clock: _Clock) -> None:
+    """They record the same command: the asked request names its row, else the scan of its mode."""
+    _run_row(config, "asked-full", clock.now - 500, outcome="error", command="library-index")
+    _run_row(config, "other", clock.now - 100, command="library-index")
+    store.schedules.save(ScheduleState("index-full", clock.now - 500, clock.now - 500, RunUid("asked-full")))
+    _sql(
+        config,
+        "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('enrich', 'ok', ?, 1)",
+        int(clock.now) - 900,
+    )
+
+    facts = _facts(_reads(config, store, clock))
+
+    full, enrich = facts["index-full"], facts["index-enrich"]
+    assert (full.last_run_uid, full.last_outcome, full.last_at) == ("asked-full", "error", clock.now - 500)
+    assert (enrich.last_run_uid, enrich.last_outcome, enrich.last_at) == (None, "success", int(clock.now) - 900)
+
+
+def test_a_pass_on_one_follow_is_no_pass_of_the_scheduled_job(config: Config, store: AppStore, clock: _Clock) -> None:
+    """Someone's « search » of one follow neither stands for the scheduled search nor hides that it is late."""
+    _supervisor_up(store, clock)
+    yesterday = datetime(2026, 3, 17, 15, 10).timestamp()
+    _run_row(config, "scheduled", yesterday, command="search")
+    _run_row(config, "one-follow", clock.now - 60, outcome="error", command="search", options_json='{"followed_id": 7}')
+    clock.now = datetime(2026, 3, 18, 16, 0).timestamp()
+    _supervisor_up(store, clock)
+
+    fact = _facts(_reads(config, store, clock))["search"]
+
+    assert (fact.last_run_uid, fact.last_at, fact.last_outcome) == ("scheduled", yesterday, "success")
+    assert fact.state == "late"
+
+
+def test_an_index_scan_after_the_asked_run_ended_is_the_last_pass(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """Once the scheduler stops asking, the passes run otherwise are read: the job is not late for good."""
+    _supervisor_up(store, clock)
+    asked = datetime(2026, 2, 23, 1, 0).timestamp()
+    _run_row(config, "asked-full", asked, command="library-index", ended_at=asked + 600)
+    store.schedules.save(ScheduleState("index-full", asked, asked, RunUid("asked-full")))
+    scanned = int(datetime(2026, 3, 16, 1, 0).timestamp())
+    _sql(config, "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('full', 'ok', ?, 1)", scanned)
+
+    fact = _facts(_reads(config, store, clock))["index-full"]
+
+    assert (fact.last_at, fact.last_outcome, fact.last_run_uid, fact.state) == (scanned, "success", None, "on_time")
+
+
+def test_the_asked_runs_own_scan_leaves_the_run_standing(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The scan that started while the asked run ran is that run's: its uid and its outcome stand."""
+    asked = clock.now - 900
+    _run_row(config, "asked-full", asked, outcome="error", command="library-index", ended_at=asked + 600)
+    store.schedules.save(ScheduleState("index-full", asked, asked, RunUid("asked-full")))
+    _sql(
+        config,
+        "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('full', 'ok', ?, 1)",
+        int(asked) + 5,
+    )
+
+    fact = _facts(_reads(config, store, clock))["index-full"]
+
+    assert (fact.last_run_uid, fact.last_outcome, fact.last_at) == ("asked-full", "error", asked)

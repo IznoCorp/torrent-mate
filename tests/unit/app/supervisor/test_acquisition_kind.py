@@ -8,7 +8,9 @@ calls the engine's services with the job's follow (fakes here), never a CLI step
 
 from __future__ import annotations
 
+import json
 import os
+import sqlite3
 import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -821,6 +823,34 @@ class TestWorker:
         assert calls[0][1]["series"] == "7"
         assert calls[1][1]["followed_id"] == 7
         assert calls[2][1]["followed_id"] == 7
+
+    @pytest.mark.parametrize(
+        ("job", "followed"),
+        [
+            (AcquisitionJob(JobKind.DETECT, followed_id=7), 7),
+            (AcquisitionJob(JobKind.SEARCH, followed_id=7), 7),
+            (AcquisitionJob(JobKind.GRAB, followed_id=7), 7),
+            (AcquisitionJob(JobKind.PRIME, followed_id=7), 7),
+            (AcquisitionJob(JobKind.SEARCH), None),
+        ],
+    )
+    def test_the_row_of_a_pass_on_one_follow_names_it(
+        self, store: AppStore, test_config: Config, job: AcquisitionJob, followed: int | None
+    ) -> None:
+        """Told apart from the scheduled pass of the same command, which names none."""
+        request = _running(store, job)
+
+        _run_worker(store, test_config, request.uid, _engine([]))
+
+        assert test_config.indexer.db_path is not None
+        conn = sqlite3.connect(test_config.indexer.db_path)
+        try:
+            (options,) = conn.execute(
+                "SELECT options_json FROM pipeline_run WHERE run_uid = ?", (request.uid,)
+            ).fetchone()
+        finally:
+            conn.close()
+        assert (None if options is None else json.loads(options)["followed_id"]) == followed
 
     def test_it_takes_no_pipeline_lock_and_leaves_a_foreign_one_alone(
         self, store: AppStore, test_config: Config

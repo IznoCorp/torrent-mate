@@ -105,6 +105,9 @@ jobs:
       # The attempt that decided to rely on an earlier run, empty when the CI must run:
       # a job re-run alone keeps an old decision.
       relied: ${{ steps.proof.outputs.proof && github.run_attempt || '' }}
+      # Written by the last step: the jobs below fail without it, since a verdict that
+      # was never given reads like « nothing to run ».
+      read: ${{ steps.read.outputs.read }}
     steps:
       # A Ready/Not Ready label on a head that already passed does not replay the CI:
       # with a proof, nothing is filtered, so every job is out of scope and goes green.
@@ -191,6 +194,9 @@ jobs:
               - '**'
               - '!docs/**'
               - '!**/*.md'
+      # Stays last, with no condition: any step that failed or never ran leaves it unwritten.
+      - id: read
+        run: echo "read=true" >> "$GITHUB_OUTPUT"
 
   # ── Stage 1: Fast checks (parallel) ───────────────────
   lint:
@@ -198,13 +204,20 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes]
     if: >-
-      github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
+      (github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled()
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
         run: |
           echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
+      - name: The changes job did not read what changed
+        if: needs.changes.outputs.read != 'true'
+        env:
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job ended '$CHANGES': nothing says what had to run."
           exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.python == 'true'
@@ -277,13 +290,20 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes]
     if: >-
-      github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
+      (github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled()
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
         run: |
           echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
+      - name: The changes job did not read what changed
+        if: needs.changes.outputs.read != 'true'
+        env:
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job ended '$CHANGES': nothing says what had to run."
           exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.python == 'true'
@@ -338,13 +358,20 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes]
     if: >-
-      github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
+      (github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled()
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
         run: |
           echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
+      - name: The changes job did not read what changed
+        if: needs.changes.outputs.read != 'true'
+        env:
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job ended '$CHANGES': nothing says what had to run."
           exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.deps == 'true'
@@ -363,8 +390,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes, lint, typecheck]
     if: >-
-      github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
+      (github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled() &&
+      (needs.changes.outputs.read != 'true' ||
+      needs.lint.result == 'success' && needs.typecheck.result == 'success')
     # config-home (#326): the live config left the repo; fixtures that resolve a config
     # dir (CWD fallback) get the tracked config.example via the resolver's env-first seam.
     env:
@@ -374,6 +403,13 @@ jobs:
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
         run: |
           echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
+      - name: The changes job did not read what changed
+        if: needs.changes.outputs.read != 'true'
+        env:
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job ended '$CHANGES': nothing says what had to run."
           exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.python == 'true'
@@ -441,13 +477,22 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes, lint, typecheck]
     if: >-
-      github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
+      (github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled() &&
+      (needs.changes.outputs.read != 'true' ||
+      needs.lint.result == 'success' && needs.typecheck.result == 'success')
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
         run: |
           echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
+      - name: The changes job did not read what changed
+        if: needs.changes.outputs.read != 'true'
+        env:
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job ended '$CHANGES': nothing says what had to run."
           exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.deps == 'true'
@@ -470,13 +515,22 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes, lint, typecheck]
     if: >-
-      github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
+      (github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled() &&
+      (needs.changes.outputs.read != 'true' ||
+      needs.lint.result == 'success' && needs.typecheck.result == 'success')
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
         run: |
           echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
+      - name: The changes job did not read what changed
+        if: needs.changes.outputs.read != 'true'
+        env:
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job ended '$CHANGES': nothing says what had to run."
           exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.frontend_app == 'true' || needs.changes.outputs.maquette == 'true'
@@ -586,13 +640,22 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes, lint, typecheck]
     if: >-
-      github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
+      (github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled() &&
+      (needs.changes.outputs.read != 'true' ||
+      needs.lint.result == 'success' && needs.typecheck.result == 'success')
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
         run: |
           echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
+      - name: The changes job did not read what changed
+        if: needs.changes.outputs.read != 'true'
+        env:
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job ended '$CHANGES': nothing says what had to run."
           exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
@@ -657,6 +720,13 @@ jobs:
         run: |
           echo "An earlier attempt relied on another run: re-run all jobs."
           exit 1
+      - name: The changes job did not read what changed
+        if: needs.changes.outputs.read != 'true'
+        env:
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job ended '$CHANGES': nothing says what had to run."
+          exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.python == 'true' && needs.test.result == 'success'
         with:
@@ -716,13 +786,20 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes]
     if: >-
-      github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
+      (github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled()
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
         run: |
           echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
+      - name: The changes job did not read what changed
+        if: needs.changes.outputs.read != 'true'
+        env:
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job ended '$CHANGES': nothing says what had to run."
           exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.python == 'true' || needs.changes.outputs.docs == 'true'
