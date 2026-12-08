@@ -83,7 +83,7 @@ class Config(_StrictModel):
         schedules: The scheduled jobs' cadences (K8). Off by default (enabled=False).
     """
 
-    config_version: int = Field(default=1, description="Schéma version pour migration future.")
+    config_version: int = Field(default=1, description="Schema version, kept for a future migration.")
 
     paths: PathConfig
     disks: Annotated[list[DiskConfig], Field(min_length=1)]
@@ -91,14 +91,14 @@ class Config(_StrictModel):
     # Categories: the 11 builtin IDs + user-declared customs
     custom_categories: list[str] = Field(
         default_factory=list,
-        description="IDs user-défini au-delà des builtin.",
+        description="User-defined category IDs beyond the built-in ones.",
     )
     categories: dict[str, CategoryConfig] = Field(default_factory=dict)
 
     # Classification layers (priority 2-5, see DESIGN §Classification pipeline)
     category_rules: list[CategoryRule] = Field(
         default_factory=list,
-        description="Règles pattern-based, évaluées en ordre.",
+        description="Pattern-based classification rules, evaluated in order.",
     )
     anime_rule: AnimeRule = Field(default_factory=AnimeRule)
     genre_mapping: GenreMapping = Field(default_factory=GenreMapping)
