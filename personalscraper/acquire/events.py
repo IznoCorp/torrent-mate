@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from personalscraper.acquire.domain import CrossSeedOutcome, CrossSeedReason, TrackerDisabledReason
+from personalscraper.acquire.domain import CrossSeedPairState, CrossSeedReason, TrackerDisabledReason
 from personalscraper.core.event_bus import Event
 from personalscraper.core.identity import MediaRef
 
@@ -487,7 +487,8 @@ class CrossSeedSearched(Event):
     Attributes:
         info_hash: The info-hash of the ORIGIN torrent.
         tracker: The tracker searched.
-        state: What the pair now reads: ``"active"``, ``"error"`` or ``"noMatch"``.
+        state: What the pair now reads: ``"active"``, ``"error"``, ``"noMatch"``, or ``"stopped"`` when
+            it was excluded while its candidate was checked.
         entered_failure: The failure's code when this search put the pair in failure and it was not in one
             before; ``None`` otherwise, a mismatch included.
         origin_tracker: The tracker the origin torrent runs on, ``None`` when nothing says it.
@@ -495,7 +496,7 @@ class CrossSeedSearched(Event):
 
     info_hash: str
     tracker: str
-    state: CrossSeedOutcome
+    state: CrossSeedPairState
     entered_failure: CrossSeedReason | None = None
     origin_tracker: str | None = None
 
@@ -538,10 +539,9 @@ class CrossSeedRejected(Event):
             ``"obligation_write_failed"``
                 Seed obligation persist failed — injection deleted.
             ``"verify_timeout"``
-                Recheck verification deadline passed without progress ≥ 1.0.
+                Recheck verification deadline passed with the check not over.
             ``"recheck_failed"``
-                **Reserved** — recheck finished but progress < 1.0 (not
-                reachable with the current progress-only poll).
+                The recheck finished with progress < 1.0.
         source_hash: The info-hash of the source torrent that triggered the
             cross-seed attempt.
     """

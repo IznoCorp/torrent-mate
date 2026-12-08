@@ -230,7 +230,8 @@ class _CrossSeedPairSubStore:
         """Write what an attempt on a pair ended in, replacing the whole earlier row.
 
         The open attempt is closed with it, so a caller :meth:`begin_attempt` refused writes no outcome
-        for that pair: one that claimed none passes *keep_claim*.
+        for that pair: one that claimed none passes *keep_claim*, which also keeps a running pair from a
+        pass that started before it ran.
 
         Args:
             source_hash: The origin's info-hash.
@@ -243,19 +244,20 @@ class _CrossSeedPairSubStore:
             entry_hash: The cross-seed's own client entry, on ``active``.
             tracker_reason: The tracker's words on a refused publication, already bounded and cleaned.
             upload_issue: Why TorrentMate sent nothing.
-            keep_claim: Write nothing when an attempt is open on the pair, whoever holds it.
+            keep_claim: Write nothing when the pair is active, or an attempt is open on it, whoever holds it.
             failures: The reason codes that are a failure.
 
         Returns:
-            ``HELD`` when *keep_claim* left the pair to the open attempt; ``ENTERED_FAILURE`` when *reason*
-            is one of *failures* and the replaced row was not in one; ``WRITTEN`` otherwise.
+            ``HELD`` when *keep_claim* left the pair as it was; ``ENTERED_FAILURE`` when *reason* is one of
+            *failures* and the replaced row was not in one; ``WRITTEN`` otherwise.
         """
         source = source_hash.lower()
         entry = entry_hash.lower() if entry_hash is not None else None
         with self._write_tx(self._conn):
             if keep_claim:
                 claimed = self._conn.execute(
-                    "SELECT 1 FROM cross_seed_pair WHERE source_hash = ? AND tracker = ? AND attempt_hash IS NOT NULL",
+                    "SELECT 1 FROM cross_seed_pair WHERE source_hash = ? AND tracker = ? "
+                    "AND (state = 'active' OR attempt_hash IS NOT NULL)",
                     (source, tracker),
                 ).fetchone()
                 if claimed is not None:

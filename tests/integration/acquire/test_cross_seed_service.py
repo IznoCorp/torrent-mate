@@ -968,15 +968,18 @@ class TestScopedInjectionNeverTakesAnotherInstancesHash:
         assert result.injected == [candidate_hash]
         assert {candidate_hash} in client.by_hashes_calls
 
-    def test_unscoped_inject_asks_the_client_nothing(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
-        """Without a scope the injection is today's: no hash lookup, whatever the client holds."""
+    def test_unscoped_held_hash_is_refused_with_no_write(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Without a scope too, a hash the client holds is left as it is: no inject, resume nor delete."""
         svc, client, candidate_hash = _scoped_check_scenario(tmp_path, store, UNSCOPED_TORRENT_CONFIG)
         client.seed_item(torrent(candidate_hash, OTHER_CATEGORY))
 
         result = svc.check(_SOURCE_HASH)
 
-        assert result.injected == [candidate_hash]
-        assert client.by_hashes_calls == []
+        assert result.injected == []
+        assert [reason for _, _, reason in result.rejected] == ["self_candidate"]
+        assert client.injected == []
+        assert client.resumed == []
+        assert client.deleted == []
 
 
 class _CategoryAwareClient(FakeTorrentClient):
