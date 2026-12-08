@@ -14,6 +14,12 @@ application's included; the build lists the ones it does (``addresses.json``, fr
 application's own address table). Signed in, the answer is still the application, which draws its
 not-found page with a link home — an installed application has no address bar to leave by. Signed
 out it is the sign-in page, returning home. Nothing under ``/api`` is answered here.
+
+THE SIGN-IN ADDRESS is never not found: signed out it is the sign-in page, since a page of the
+former application reloads there when it loses its session; signed in it goes to the root.
+
+THE SIGN-IN ADDRESS is never not found: signed out it is the sign-in page, since a page of the
+former application reloads there when it loses its session; signed in it goes to the root.
 """
 
 from __future__ import annotations
@@ -259,7 +265,10 @@ class Interface:
         reason = self._reasons.get(refused_code or "") or self._reasons.get(params.get("why", ""))
         variant = f"-{reason}" if reason else "-refused" if "refus" in params else ""
         page = self._file(f"gate/{self._language(request)}/signin{variant}.html", status=status)
-        place = return_target(asked)
+        # On the sign-in address the place is the one a page of the former application wrote
+        # there (``redirect``); anywhere else it is the address asked.
+        asked_sign_in = urlsplit(asked).path == self._sign_in
+        place = safe_return_path(params.get("redirect")) if asked_sign_in else return_target(asked)
         path = urlsplit(place).path
         # Only an address the interface serves is a place to return to; any other is the home.
         if path == self._sign_in or not self._serves(path):
@@ -285,11 +294,10 @@ class Interface:
             return self._file(f"gate/{self._language(request)}{path}")
         if path == "/api" or path.startswith("/api/"):
             return Response(status_code=404, headers={"Cache-Control": _NEVER})
-        if path == self._sign_in:
-            # The application's sign-in address: the server's page is the root's.
-            return Response(status_code=303, headers={"Location": "/", "Cache-Control": _NEVER})
         token = session_token(request)
         signed_in = token is not None and self._sessions.resolve(token) is not None
+        if path == self._sign_in and signed_in:
+            return Response(status_code=303, headers={"Location": "/", "Cache-Control": _NEVER})
         name = path.lstrip("/")
         if path.startswith(_FILE_PREFIXES) or self._inside(name) is not None:
             if not signed_in:

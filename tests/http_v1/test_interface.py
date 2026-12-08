@@ -287,9 +287,33 @@ def test_signed_in_the_bundle_is_cached_for_good_and_the_worker_never(signed_in:
     assert signed_in.get("/assets/posters/x.webp").status_code == 404
 
 
-def test_the_sign_in_address_goes_to_the_root(client: TestClient) -> None:
-    """The application's sign-in address is no page of the server's."""
-    answer = client.get("/login")
+@pytest.mark.parametrize(
+    ("asked", "returns"),
+    [
+        ("/login", "/"),
+        ("/login?redirect=%2Facquisition", "/acquisition"),
+        ("/login?redirect=%2Fmedias", "/"),
+        ("/login?redirect=%2Flogin", "/"),
+        ("/login?redirect=https%3A%2F%2Fevil.example%2F", "/"),
+        ("/login?redirect=%2F%2Fevil.example%2Fmedia", "/"),
+    ],
+)
+def test_the_sign_in_address_is_the_sign_in_page(client: TestClient, asked: str, returns: str) -> None:
+    """A page of the former application reloads here signed out: never not found, no redirect.
+
+    Its ``redirect`` is returned to only when the interface serves it.
+    """
+    answer = client.get(asked)
+
+    assert answer.status_code == 401
+    assert "location" not in answer.headers
+    assert _is_sign_in(answer.text)
+    assert _return_to(answer.text) == returns
+
+
+def test_the_sign_in_address_signed_in_goes_to_the_root(signed_in: TestClient) -> None:
+    """Someone already signed in has nothing to do on it."""
+    answer = signed_in.get("/login")
 
     assert (answer.status_code, answer.headers["location"]) == (303, "/")
 
