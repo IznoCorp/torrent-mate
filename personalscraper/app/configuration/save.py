@@ -21,7 +21,7 @@ import contextlib
 import copy
 import datetime
 import hashlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, get_args, get_origin
@@ -192,6 +192,55 @@ def _segments(key: str, held: Mapping[str, Any]) -> list[str] | None:
     return segments
 
 
+def _written(key: str, value: Any, held: Mapping[str, Any]) -> Any:
+    """Place an edit's value under its key, as the file would hold it.
+
+    Args:
+        key: The dotted key.
+        value: Its value.
+        held: The file's content.
+
+    Returns:
+        The nested object that holds this edit alone.
+    """
+    written = value
+    for segment in reversed(_segments(key, held) or []):
+        written = {segment: written}
+    return written
+
+
+def _unheld_keys(annotation: Any, value: Any, path: str = "") -> Iterator[str]:
+    """Find the keys no model holds where the model would load them and ignore them.
+
+    A model that forbids extras is left to the validator, which names the key itself; the
+    ranking models do not forbid them.
+
+    Args:
+        annotation: The type the value is written under.
+        value: What is written: an object, a list, or a leaf.
+        path: The dotted key of ``value``.
+
+    Yields:
+        Each such key, dotted.
+    """
+    base = _unwrap(annotation)
+    prefix = f"{path}." if path else ""
+    if isinstance(base, type) and issubclass(base, pydantic.BaseModel):
+        if isinstance(value, Mapping):
+            for name, item in value.items():
+                field = base.model_fields.get(name)
+                if field is not None:
+                    yield from _unheld_keys(field.annotation, item, f"{prefix}{name}")
+                elif base.model_config.get("extra") != "forbid":
+                    yield f"{prefix}{name}"
+    elif get_origin(base) is dict and isinstance(value, Mapping):
+        for name, item in value.items():
+            yield from _unheld_keys(get_args(base)[1], item, f"{prefix}{name}")
+    elif get_origin(base) is list and isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _unheld_keys(get_args(base)[0], item, f"{prefix}{index}")
+
+
 def _is_encodable(value: object) -> bool:
     """Whether a value can be written to a UTF-8 file.
 
@@ -220,9 +269,7 @@ def _trackers_named(edits: Mapping[str, Any], held: Mapping[str, Any]) -> set[st
     """
     named: set[str] = set()
     for key, value in edits.items():
-        written = value
-        for segment in reversed(_segments(key, held) or []):
-            written = {segment: written}
+        written = _written(key, value, held)
         tracker = written.get("tracker") if isinstance(written, Mapping) else None
         providers = tracker.get("providers") if isinstance(tracker, Mapping) else None
         if isinstance(providers, Mapping):
@@ -416,6 +463,8 @@ class ConfigurationSave:
                 problems.append((key, "unknown_key"))
             elif not _is_encodable(value):
                 problems.append((key, "unreadable"))
+            elif unheld := list(_unheld_keys(Config, _written(key, value, candidate))):
+                problems.extend((path, "unknown_key") for path in unheld)
             else:
                 node = candidate
                 for segment in segments[:-1]:

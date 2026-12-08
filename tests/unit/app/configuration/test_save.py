@@ -427,6 +427,47 @@ def test_a_save_that_names_no_switch_probes_nothing(rig: Rig, writer: Actor) -> 
     assert rig.health.disabled("c411") is True
 
 
+@pytest.mark.parametrize(
+    ("edits", "key"),
+    [
+        ({"ranking.no_such_key": 1}, "ranking.no_such_key"),
+        ({"ranking.bonuses.freeleeech": 5}, "ranking.bonuses.freeleeech"),
+        ({"ranking.criteria": [{"field": "codec", "wieght": 2}]}, "ranking.criteria.0.wieght"),
+        ({"ranking.bonuses": {"freeleeech": 5}}, "ranking.bonuses.freeleeech"),
+        (
+            {"ranking.criteria": [{"field": "size", "thresholds": [{"at": 0, "score": 0, "scroe": 1}]}]},
+            "ranking.criteria.0.thresholds.0.scroe",
+        ),
+        (
+            {"ranking.size_thresholds_by_type": {"movie": [{"at": 0, "score": 0, "att": 1}]}},
+            "ranking.size_thresholds_by_type.movie.0.att",
+        ),
+    ],
+)
+def test_a_key_the_ranking_models_do_not_hold_is_refused(
+    rig: Rig, writer: Actor, edits: dict[str, Any], key: str
+) -> None:
+    """Those models would load and ignore a mistyped key: the save refuses it itself."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "ranking", edits, rig.digest("ranking"))
+
+    assert refused.value.params == {"keys": [key], "codes": ["unknown_key"]}
+    assert rig.snapshot() == before
+
+
+def test_the_ranking_screen_saves_its_whole_list(rig: Rig, writer: Actor) -> None:
+    """The criteria as the file holds them, one weight changed, are one edit and are written."""
+    criteria = rig.values("ranking")["ranking"]["criteria"]
+    criteria[0]["weight"] = 9
+
+    outcome = rig.save.update(writer, "ranking", {"ranking.criteria": criteria}, rig.digest("ranking"))
+
+    assert outcome.conflict is False
+    assert rig.values("ranking")["ranking"]["criteria"][0]["weight"] == 9
+
+
 def test_an_undeclared_overlay_is_created_then_declared(rig: Rig, writer: Actor) -> None:
     """The first save of a file the environment does not declare makes it and adds it to the master."""
     master = rig.values("config")
