@@ -154,6 +154,16 @@ class CrossSeedService:
         self._title_ids = title_ids or AcquireTitleIds(store)
         self._entry_tracker = EntryTracker(config)
 
+    def use_title_ids(self, title_ids: TitleIds) -> None:
+        """Name the torrents' titles by *title_ids* from now on.
+
+        For a caller that holds what the composition of the engine does not: the tunnels of ``app.db``.
+
+        Args:
+            title_ids: The title keys the title exclusions are read by.
+        """
+        self._title_ids = title_ids
+
     def check(
         self,
         info_hash: str,

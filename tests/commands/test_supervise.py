@@ -11,7 +11,8 @@ import json
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -19,7 +20,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from typer.testing import CliRunner
 
-from personalscraper.acquire.watcher import WatcherDecision, WatcherOutput, WatcherState
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherState
 from personalscraper.api.notify.fcm import PushMessage, PushOutcome, PushResult
 from personalscraper.app.accounts import system_notice
 from personalscraper.app.accounts.actor import RoleKind
@@ -27,17 +29,19 @@ from personalscraper.app.accounts.ids import RoleId
 from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.accounts.system_notice import BOOT_REFUSED_CODE, SUPERVISOR_DOWN_NOTIFICATION_TYPE
+from personalscraper.app.composition import build_app_services
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
 from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
 from personalscraper.app.store.component_repository import ComponentKind
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor.model import Lease
+from personalscraper.app.supervisor.model import CrossSeedJob, Lease, RunKind, RunOptions, RunTrigger
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
 from personalscraper.app.system import components
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
 from personalscraper.cli import app as cli_app
 from personalscraper.commands import supervise as supervise_command
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER
+from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import apply_migrations, db_lock
@@ -46,6 +50,7 @@ from personalscraper.indexer import db as indexer_db
 from personalscraper.indexer.migrations import MIGRATIONS_DIR
 from personalscraper.push.dispatch import PushDispatcher
 from tests.conftest import LoggedEvents
+from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
 _PATCH_RESOLVE_PATH = "personalscraper.conf.loader.resolve_config_path"
@@ -604,22 +609,41 @@ class TestWatchHelpers:
 
         assert snapshots == [{}, {"hash": "ratio"}]
 
-    def test_cross_seed_keeps_its_failure_counter(self, test_config: Config) -> None:
-        """The per-hash failure counter outlives a cycle, as in the watch daemon."""
-        helpers = supervise_command.WatchHelpers(test_config, MagicMock(), None)
-        counters: list[int] = []
+    def test_a_completion_not_taken_is_asked_again_and_one_taken_is_not(self, test_config: Config) -> None:
+        """An ask that fails leaves its hash to the next cycle; a hash asked stays dispatched."""
+        asked: list[str] = []
 
-        def cross_seed(out: object, state: WatcherState, config: object, failures: dict[str, int]) -> WatcherState:
-            failures["h"] = failures.get("h", 0) + 1
-            counters.append(failures["h"])
-            return state
+        def ask(info_hash: str) -> None:
+            if info_hash == "bad":
+                raise RuntimeError("app.db is locked")
+            asked.append(info_hash)
 
+        helpers = supervise_command.WatchHelpers(test_config, MagicMock(), None, ask=ask)
+        dispatched = frozenset({"bad", "good"})
+        out = WatcherOutput(
+            decision=WatcherDecision.FIRE_CROSS_SEED, new_state=WatcherState(), cross_seed_hashes=["bad", "good"]
+        )
+
+        state = helpers.cross_seed(out, WatcherState(cross_seed_dispatched=dispatched))
+
+        assert asked == ["good"]
+        assert state.cross_seed_dispatched == frozenset({"good"})
+
+    def test_a_completion_refused_three_times_is_given_up(self, test_config: Config) -> None:
+        """As the watch daemon does: a hash asked for ever would keep the run's trigger from ever being read."""
+
+        def ask(info_hash: str) -> None:
+            raise RuntimeError("refused")
+
+        helpers = supervise_command.WatchHelpers(test_config, MagicMock(), None, ask=ask)
         out = WatcherOutput(decision=WatcherDecision.FIRE_CROSS_SEED, new_state=WatcherState(), cross_seed_hashes=["h"])
-        with patch("personalscraper.commands.supervise.watch_command._trigger_cross_seed", side_effect=cross_seed):
-            helpers.cross_seed(out, WatcherState())
-            helpers.cross_seed(out, WatcherState())
 
-        assert counters == [1, 2]
+        kept = [
+            helpers.cross_seed(out, WatcherState(cross_seed_dispatched=frozenset({"h"}))).cross_seed_dispatched
+            for _ in range(3)
+        ]
+
+        assert kept == [frozenset(), frozenset(), frozenset({"h"})]
 
     def test_the_state_goes_to_the_acquire_store(self, test_config: Config) -> None:
         """The pending run and a success are written to the acquire store; none is a no-op."""
@@ -634,6 +658,122 @@ class TestWatchHelpers:
         bare = supervise_command.WatchHelpers(test_config, MagicMock(), None)
         bare.publish_pending(fires_at=None, active_downloads=0, now=1.0)
         bare.record_success(1.0)
+
+
+class _Completed:
+    """A watcher half whose every poll sees one completed torrent, over the command's own cross-seed seam."""
+
+    def __init__(self, helpers: supervise_command.WatchHelpers) -> None:
+        """Keep the real seam.
+
+        Args:
+            helpers: The command's watcher half.
+        """
+        self.cross_seed = helpers.cross_seed
+
+    def restore(self, state: WatcherState) -> None:
+        """Nothing was stored."""
+
+    def poll(self) -> WatcherInput:
+        """See the same completion again."""
+        return WatcherInput(
+            now=1000.0,
+            completed_hashes=frozenset({"AB" * 20}),
+            ingested_hashes=frozenset(),
+            triage_skipped_hashes=frozenset(),
+            sentinel_present=False,
+            pipeline_lock_held=False,
+        )
+
+    def publish_pending(self, fires_at: float | None, active_downloads: int, now: float) -> None:
+        """Nothing reads it here."""
+
+    def record_success(self, now: float) -> None:
+        """No run succeeds here."""
+
+
+class TestCompletions:
+    """A completion is asked of the queue: the supervisor's loop starts no process for it."""
+
+    @pytest.fixture
+    def services(self, test_config: Config) -> Iterator[Any]:
+        """The command's services over a fresh ``app.db``.
+
+        Args:
+            test_config: The synthetic configuration.
+
+        Yields:
+            The services, closed afterwards.
+        """
+        test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+        built = build_app_services(test_config, MagicMock(fcm_service_account_file=None), event_bus=EventBus())
+        try:
+            yield built
+        finally:
+            built.close()
+
+    def test_a_run_is_admitted_while_the_check_lasts_and_the_completion_is_asked_once(
+        self, test_config: Config, services: Any
+    ) -> None:
+        """The check's worker never ends; the loop goes on, and each later poll asks nothing."""
+        config = test_config.model_copy(update={"watch": test_config.watch.model_copy(update={"enabled": True})})
+        helpers = supervise_command.WatchHelpers(
+            config, MagicMock(), None, ask=supervise_command.completion_ask(services)
+        )
+        launcher = FakeWorkerLauncher()
+        supervisor = Supervisor.from_services(services, config, launcher, watcher=_Completed(helpers))
+
+        with patch("subprocess.run") as child, patch("subprocess.Popen") as spawned:
+            supervisor.tick_admission()
+            supervisor.tick_watcher()
+            supervisor.tick_admission()
+            supervisor.tick_watcher()
+            supervisor.tick_watcher()
+            run = services.runs.ask_run(
+                services.credentials.system_actor(), trigger=RunTrigger.WEB, options=RunOptions()
+            )
+            supervisor.tick_admission()
+
+        child.assert_not_called()
+        spawned.assert_not_called()
+        checks = [services.runs.request(uid) for uid in launcher.started]
+        assert [request.kind for request in checks if request is not None] == [RunKind.CROSS_SEED, RunKind.PIPELINE]
+        assert launcher.started[-1] == run.uid
+        first = checks[0]
+        assert first is not None
+        assert first.cross_seed_job == CrossSeedJob("ab" * 20, None, False)
+        assert first.trigger is RunTrigger.COMPLETION
+        assert services.app_store.runs.queued() == ()
+
+
+class TestTheQuotaRead:
+    """What the supervisor reads of the day's searches, over ``acquire.db``."""
+
+    def test_it_reads_spent_until_the_next_day(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The quota is the local calendar day's."""
+        store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+        try:
+            assert not store.cross_seed.claim_search(1, 0, time.time()).spent
+            spent = supervise_command.quota_spent(MagicMock(store=store), 1)
+            assert spent()
+
+            class _Tomorrow(date):
+                @classmethod
+                def today(cls) -> date:
+                    return date.today() + timedelta(days=1)
+
+            monkeypatch.setattr("personalscraper.acquire._cross_seed_store.date", _Tomorrow)
+            assert not spent()
+        finally:
+            store.close()
+
+    def test_a_store_that_cannot_be_read_holds_nothing(self) -> None:
+        """The worker's own claim is what bounds the searches."""
+        store = MagicMock()
+        store.cross_seed.daily_searches_remaining.side_effect = sqlite3.OperationalError("locked")
+
+        assert supervise_command.quota_spent(MagicMock(store=store), 1)() is False
+        assert supervise_command.quota_spent(MagicMock(store=None), 1)() is False
 
 
 class TestCatalogue:

@@ -6,12 +6,14 @@ starts are detached and outlive it.
 
 This module is the composition root of the watcher half: :class:`WatchHelpers` implements the
 supervisor's :class:`~personalscraper.app.supervisor.supervisor.WatcherHalf` port over
-``personalscraper watch``'s own poll, cross-seed and state helpers, called as they are (that
-command stays, unchanged, as the rollback path). The application layer never imports them.
+``personalscraper watch``'s own poll and state helpers, called as they are (that command stays,
+unchanged, as the rollback path); its cross-seed asks the supervisor's queue instead of running the
+command's children. The application layer never imports them.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import signal
 import time
@@ -33,6 +35,7 @@ from personalscraper.app.configuration.restart import BootProcess
 from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
+from personalscraper.app.supervisor.model import CrossSeedJob, RunTrigger
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
 from personalscraper.app.system.components import (
     SUPERVISOR,
@@ -64,6 +67,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
     from personalscraper.acquire.watcher import WatcherInput, WatcherOutput, WatcherState
     from personalscraper.api.torrent._contracts import TorrentLister
+    from personalscraper.app.services import AppServices
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
     from personalscraper.core.event_bus import EventBus
@@ -74,6 +78,10 @@ log = get_logger(__name__)
 #: (``EX_CONFIG``). The supervisor's PM2 entries list it in ``stop_exit_codes``, so PM2 leaves the app stopped.
 LIBRARY_REFUSED_EXIT: Final = 78
 
+#: How many times a completion's cross-seed is asked before it is left alone, as ``watch`` gives up on a
+#: failing child: the decision engine reads the cross-seeds before the run's trigger.
+MAX_CROSS_SEED_ASKS: Final = 3
+
 # Set by the SIGTERM/SIGINT handler; the loop checks it before each tick.
 _stop_requested = False
 
@@ -81,40 +89,89 @@ _stop_requested = False
 def _on_signal(signum: int, _frame: object) -> None:
     """Ask the loop to stop after the current tick; the workers are never signalled.
 
-    The watch module's own flag is raised too: a cross-seed list in flight stops at its next hash,
-    exactly as it does under ``personalscraper watch``.
-
     Args:
         signum: The signal received.
         _frame: The interrupted frame (unused).
     """
     global _stop_requested
     _stop_requested = True
-    watch_command._shutdown_requested = True
     log.info("supervisor.signal_received", signum=signum)
+
+
+def completion_ask(services: AppServices) -> Callable[[str], None]:
+    """Build the watcher half's ask of a completion's cross-seed, as the system actor.
+
+    Args:
+        services: The process's services.
+
+    Returns:
+        Asks one completed hash of the cross-seed lane; raises when the ask is not taken.
+    """
+
+    def ask(info_hash: str) -> None:
+        services.runs.ask_cross_seed(
+            services.credentials.system_actor(),
+            CrossSeedJob(info_hash, tracker=None, by_hand=False),
+            trigger=RunTrigger.COMPLETION,
+        )
+
+    return ask
+
+
+def quota_spent(acquire: AcquireContext, max_per_day: int) -> Callable[[], bool]:
+    """Build the supervisor's « are today's cross-seed searches spent » read over ``acquire.db``.
+
+    Args:
+        acquire: The acquisition handle of the application context.
+        max_per_day: ``cross_seed.max_searches_per_day`` as the process booted with it.
+
+    Returns:
+        ``True`` when no search is left today. A store absent or unreadable answers ``False``: the
+        worker's own claim is what bounds the searches.
+    """
+
+    def spent() -> bool:
+        try:
+            store = acquire.store
+            return store is not None and store.cross_seed.daily_searches_remaining(max_per_day) == 0
+        except Exception:  # an unreadable quota never stops the admission of the other lanes
+            log.warning("supervisor.cross_seed_quota_unreadable", exc_info=True)
+            return False
+
+    return spent
 
 
 class WatchHelpers:
     """The supervisor's watcher half, over ``personalscraper watch``'s helpers (the K6 cross-seed seam).
 
     It carries, between cycles, what the watch loop carried in its locals: the deferral probe
-    directories (resolved once), the last deferred snapshot and the per-hash cross-seed failures.
+    directories (resolved once), the last deferred snapshot and the per-hash failed asks.
     """
 
-    def __init__(self, config: Config, torrent_client: TorrentLister, store: AcquireStore | None) -> None:
+    def __init__(
+        self,
+        config: Config,
+        torrent_client: TorrentLister,
+        store: AcquireStore | None,
+        *,
+        ask: Callable[[str], None] | None = None,
+    ) -> None:
         """Resolve what the watch loop resolved once at boot.
 
         Args:
             config: Loaded configuration.
             torrent_client: The active torrent client.
             store: The acquisition store, or ``None`` when acquisition is absent.
+            ask: Asks the cross-seed of one completed hash (:func:`completion_ask`); ``None`` asks
+                nothing.
         """
+        self._ask = ask
         self._config = config
         self._client = torrent_client
         self._store = store
         self._deferral_dirs, self._deferral_ingest_dir = watch_command._resolve_deferral_dirs(config)
         self._last_deferred: dict[str, str] = {}
-        self._cross_seed_failures: dict[str, int] = {}
+        self._ask_failures: dict[str, int] = {}
 
     def restore(self, state: WatcherState) -> None:
         """Restore the last successful run from the acquire store (fail-soft).
@@ -141,16 +198,29 @@ class WatchHelpers:
         return inp
 
     def cross_seed(self, out: WatcherOutput, state: WatcherState) -> WatcherState:
-        """Run the cross-seed children of a decision, sequentially, as the watch daemon does.
+        """Ask the cross-seed of each completion of a decision, and return at once.
 
         Args:
             out: The ``FIRE_CROSS_SEED`` decision.
             state: The current state.
 
         Returns:
-            The state after the cross-seeds.
+            The state, each hash whose ask raised no longer dispatched, so the next cycle asks it again,
+            until :data:`MAX_CROSS_SEED_ASKS` failures of it.
         """
-        return watch_command._trigger_cross_seed(out, state, self._config, self._cross_seed_failures)
+        if self._ask is None:
+            return state
+        refused: set[str] = set()
+        for info_hash in out.cross_seed_hashes:
+            try:
+                self._ask(info_hash)
+            except Exception:  # a refusal or a locked store: the next cycle asks again
+                failures = self._ask_failures.get(info_hash, 0) + 1
+                self._ask_failures[info_hash] = failures
+                log.warning("supervisor.cross_seed_not_asked", info_hash=info_hash, attempts=failures, exc_info=True)
+                if failures < MAX_CROSS_SEED_ASKS:
+                    refused.add(info_hash)
+        return dataclasses.replace(state, cross_seed_dispatched=state.cross_seed_dispatched - refused)
 
     def publish_pending(self, fires_at: float | None, active_downloads: int, now: float) -> None:
         """Write the pending run for the web to read; nothing without an acquire store.
@@ -296,7 +366,7 @@ def supervise(ctx: typer.Context) -> None:
     # contacts it.
     tunnels_on = config.pipeline.tunnels.enabled
     app_context = build_app_context(config, settings, build_torrent_client=config.watch.enabled or tunnels_on)
-    # The watcher's cross-seed searches and the trackers' breakers are real calls: the tracker health hears them (K5).
+    # The trackers' breakers on this bus come from real calls: the tracker health hears them (K5).
     attach_tracker_health(app_context.tracker_health, app_context.event_bus)
     services = build_app_services(config, settings, event_bus=app_context.event_bus)
     # The supervisor's events reach the stream like the watcher's did (fail-soft: Redis down never
@@ -317,7 +387,12 @@ def supervise(ctx: typer.Context) -> None:
                 )
             typer.echo(t("cli_core.supervise.no_client"), err=True)
         else:
-            watcher = WatchHelpers(config, app_context.torrent_client, acquire.store if acquire is not None else None)
+            watcher = WatchHelpers(
+                config,
+                app_context.torrent_client,
+                acquire.store if acquire is not None else None,
+                ask=completion_ask(services),
+            )
 
     plex = partial(PlexClient, settings.plex_url, settings.plex_token) if settings.plex_token else None
     # The arrival watch (tunnels on) reads the same client the watcher half polls.
@@ -349,6 +424,9 @@ def supervise(ctx: typer.Context) -> None:
         supervisor = Supervisor.from_services(
             services, config, ProcessWorkerLauncher(), watcher=watcher, torrent_client=app_context.torrent_client
         )
+    if acquire is not None:
+        # While today's searches are spent the cross-seed lane starts nothing (K6 DESIGN § 2.5).
+        supervisor.attach_cross_seed_quota(quota_spent(acquire, config.cross_seed.max_searches_per_day))
     # The services and dependencies of this site, looked at under the lease (K8 DESIGN § 2.5).
     supervisor.attach_components(
         SupervisorLooks(
