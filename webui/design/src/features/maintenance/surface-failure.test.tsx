@@ -24,13 +24,20 @@ const answered = { isError: false, isPending: false, isFetching: false, isPlaceh
 // refuse the LAST read of a `??` chain alone.
 const JOURNAL_ADDRESS = "/api/v1/maintenance/destructive-log";
 const reads = vi.hoisted(() => ({ onlyRefused: undefined as string | undefined, holdsData: false }));
-vi.mock("@tanstack/react-query", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@tanstack/react-query")>()),
-  useQuery: (options: { queryKey: readonly unknown[] }) =>
+vi.mock("@tanstack/react-query", async (importOriginal) => {
+  const answerTo = (options: { queryKey: readonly unknown[] }) =>
     reads.onlyRefused === undefined || reads.onlyRefused === options.queryKey[0]
-      ? reads.holdsData ? { ...refused, data: options.queryKey[0] === JOURNAL_ADDRESS ? { total: 0, rows: [] } : [] } : refused
-      : answered,
-}));
+      ? reads.holdsData
+        ? { ...refused, data: options.queryKey[0] === JOURNAL_ADDRESS ? { pages: [{ total: 0, rows: [] }] } : [] }
+        : refused
+      : answered;
+  return {
+    ...(await importOriginal<typeof import("@tanstack/react-query")>()),
+    useQuery: answerTo,
+    // THE JOURNAL IS READ A PAGE AT A TIME: the same answer, held as pages.
+    useInfiniteQuery: answerTo,
+  };
+});
 // THE SERVER-RENDERED PASS has no snapshot to subscribe to: the version stands still.
 vi.mock("../../lib/query-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/query-client")>()),

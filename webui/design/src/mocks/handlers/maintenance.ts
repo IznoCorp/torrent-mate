@@ -15,6 +15,9 @@ const RUNNING: PipelineState = "running";
 const QUEUED: PipelineState = "queued";
 const IDLE: PipelineState = "idle";
 
+// The rows the server answers when no limit is asked.
+const JOURNAL_PAGE = 50;
+
 // Why an action nobody holds is refused, in the problem body's own words.
 const UNKNOWN_ACTION = "no maintenance action carries that identifier";
 
@@ -27,7 +30,7 @@ const UNKNOWN_ACTION = "no maintenance action carries that identifier";
 function journalPage(query: URLSearchParams): components["schemas"]["DeletionJournal"] {
   const journal = DELETION_JOURNAL as components["schemas"]["DeletionJournal"];
   const offset = Number(query.get("offset") ?? 0);
-  const limit = Number(query.get("limit") ?? journal.rows.length);
+  const limit = Number(query.get("limit") ?? JOURNAL_PAGE);
   return { total: journal.total, rows: journal.rows.slice(offset, offset + limit) };
 }
 
@@ -45,11 +48,11 @@ export function maintenanceRoutes(): MockRoute[] {
           (action) => action.id === request.parameters.actionId,
         );
         if (known === undefined) return refused(404, UNKNOWN_ACTION, "maintenance.action_unknown");
-        // A DRY run changes nothing, including the state: that is the whole of
-        // what a blank run means, and answering « running » to one would be the
-        // interface lying about what it just did.
+        // THE ANSWER IS ALWAYS « queued », as the server's: an ask is queued and
+        // never started in the request. A DRY run changes nothing, including the
+        // machine's state: that is the whole of what a blank run means.
         if (field(request.body, "dryRun") === true) {
-          return { state: held.pipelineState, uid: null };
+          return { state: QUEUED, uid: null };
         }
         // THE LOCK IS THE COMMAND'S when it starts at once; queued behind a run, it is not yet.
         if (held.pipelineState === IDLE) {
@@ -60,7 +63,7 @@ export function maintenanceRoutes(): MockRoute[] {
         // NOT the last run's identifier. A run that has just been asked for has
         // no record yet, and answering the previous one's uid made a maintenance
         // action claim the pipeline's last run as its own.
-        return { state: held.pipelineState, uid: null };
+        return { state: QUEUED, uid: null };
       },
     ),
     route("readDeletionJournal", GET, "/maintenance/destructive-log", (request) => journalPage(request.query)),

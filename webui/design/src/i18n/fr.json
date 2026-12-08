@@ -1105,7 +1105,7 @@
         "killed": "interrompu",
         "paused": "en pause"
       },
-      "triggeredBy": "déclenché par {{trigger}}",
+      "triggeredBy": "déclenchement : {{trigger}}",
       "dryRun": "à blanc",
       "steps": "Étapes",
       "step": {
@@ -1614,8 +1614,11 @@
       "deletesOne": " · {{count}} qui supprime",
       "deletesMany": " · {{count}} qui suppriment",
       "arrow": " →",
-      "journal": "Journal des suppressions",
-      "journalNote": "Les {{total}} opérations destructrices ou réécritures que la médiathèque a subies, la plus récente en tête.",
+      "journal": "Journal des modifications",
+      "journalNote": "Les {{total}} opérations que la médiathèque a subies (suppressions, remplacements, réécritures et déplacements), la plus récente en tête.",
+      "loadErrorLead": "Impossible de charger la suite.",
+      "loadErrorRest": " Les {{count}} lignes déjà affichées restent valides.",
+      "retry": "Réessayer",
       "topics": {
         "query": {
           "title": "Regarder",
@@ -2667,9 +2670,8 @@
       "watchLaunched": "Vérification lancée — elle est en cours, son résultat s'affichera dans Système."
     },
     "maintenance": {
-      "started": "Commande lancée — suivez-la dans « Système ».",
-      "queued": "Commande en file — pipeline en cours.",
-      "dryDone": "Essai à blanc terminé — rien n'a été modifié.",
+      "queued": "Commande en file — suivez-la dans « Système ».",
+      "dryQueued": "Essai à blanc en file — il ne modifiera rien. Suivez-le dans « Système ».",
       "held": "Commande demandée — en attente du réseau, elle partira au retour.",
       "dryHeld": "Essai à blanc demandé — en attente du réseau.",
       "refused": "La commande n'a pas abouti."
@@ -3056,7 +3058,7 @@
       "action_unknown": "Cette commande n'existe plus : rien n'a été lancé.",
       "duplicate": "La même commande attend déjà ou tourne : rien n'a été lancé.",
       "dry_run_first": "Lancez d'abord cette commande à blanc : aucun essai réussi depuis 30 minutes.",
-      "journal_unavailable": "Le journal des suppressions ne répond pas : rien n'a été lancé."
+      "journal_unavailable": "Le journal des modifications ne répond pas : rien n'a été lancé."
     }
   },
   "push": {
