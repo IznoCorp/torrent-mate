@@ -373,6 +373,30 @@ def test_a_stop_of_three_hours_over_a_daily_boundary_fires_it_once(world: _World
     assert JobId.FOLLOW_DETECT not in world.jobs(_at(2026, 11, 27, 5, 56))
 
 
+def test_a_boundary_missed_thirty_hours_ago_is_skipped(world: _World) -> None:
+    """The weekly index missed more than a day ago waits for its next week, its boundary written as passed."""
+    # Wednesday 2 December 2026, 01:00 is the preprod's full index.
+    world.tick(_at(2026, 12, 2, 0, 0))
+    world.restarted()
+
+    assert JobId.INDEX_FULL not in world.jobs(_at(2026, 12, 3, 7, 0))
+    state = world.store.schedules.get(JobId.INDEX_FULL)
+    assert state is not None
+    assert (state.last_boundary, state.last_asked_at) == (_at(2026, 12, 2, 1, 0), None)
+
+
+def test_a_daily_job_stopped_for_thirty_hours_runs_once_for_its_latest_boundary(world: _World) -> None:
+    """Two detects missed, the later one under a day old: one pass, not two."""
+    world.tick(_at(2026, 11, 27, 2, 55))
+    world.restarted()
+
+    caught_up = world.jobs(_at(2026, 11, 28, 8, 55))
+
+    assert caught_up.count(JobId.FOLLOW_DETECT) == 1
+    state = world.store.schedules.get(JobId.FOLLOW_DETECT)
+    assert state is not None and state.last_boundary == _at(2026, 11, 28, 3, 30)
+
+
 def test_an_hourly_job_never_catches_up(world: _World) -> None:
     """A missed health check waits for its next hour, however recent its boundary."""
     world.tick(_at(2026, 11, 27, 4, 0))
