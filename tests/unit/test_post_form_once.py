@@ -10,6 +10,7 @@ by a socket on the loopback or by a patched resolver, so that the exceptions cla
 
 from __future__ import annotations
 
+import gzip
 import logging
 import socket
 import struct
@@ -259,7 +260,6 @@ def test_a_request_that_left_and_got_nothing_is_unanswered(behaviour: str) -> No
     [
         pytest.param(b"HTTP/1.1 302 Found\r\nLocation: http://[oops/x\r\n", id="unparsable Location"),
         pytest.param(b"HTTP/1.1 302 Found\r\nLocation: /torrents/\xe9t\xe9\r\n", id="latin-1 Location"),
-        pytest.param(b"HTTP/1.1 201 Created\r\nContent-Type: text/plain; charset=undefined\r\n", id="charset"),
     ],
 )
 def test_an_answer_that_cannot_be_read_is_unanswered(answer: bytes) -> None:
@@ -269,6 +269,90 @@ def test_an_answer_that_cannot_be_read_is_unanswered(answer: bytes) -> None:
             _send(_transport(base))
 
     assert len(received) == 1
+
+
+def _raw_answer(status: int, header: str, body: bytes, length: int | None = None) -> bytes:
+    """Write one raw HTTP answer.
+
+    Args:
+        status: The status of the first line.
+        header: One more header line, without its end.
+        body: The body's bytes, as they go on the wire.
+        length: The announced length, when it is not the body's.
+
+    Returns:
+        The bytes a stand-in writes back.
+    """
+    announced = len(body) if length is None else length
+    head = f"HTTP/1.1 {status} X\r\n{header}\r\nContent-Length: {announced}\r\nConnection: close\r\n\r\n"
+    return head.encode("latin-1") + body
+
+
+_BAD_CHARSET = "Content-Type: text/plain; charset=undefined"
+_GZIP = "Content-Encoding: gzip"
+#: A gzip stream whose checksum is wrong.
+_BAD_CRC = gzip.compress(b"ok")[:-8] + bytes(4) + gzip.compress(b"ok")[-4:]
+
+
+@pytest.mark.parametrize(
+    ("status", "header", "body", "words"),
+    [
+        pytest.param(201, _BAD_CHARSET, b"ok", "ok", id="201 charset"),
+        pytest.param(201, "Content-Type: text/plain; charset=idna", b"\xe9t\xe9", "\ufffdt\ufffd", id="201 idna"),
+        pytest.param(409, _BAD_CHARSET, b'{"error": "duplicate"}', '{"error": "duplicate"}', id="409 charset"),
+        pytest.param(200, _GZIP, b"plain", "", id="200 gzip that is not"),
+        pytest.param(201, "Content-Encoding: deflate", b"\xff" * 8, "", id="201 deflate junk"),
+        pytest.param(201, _GZIP, _BAD_CRC, "", id="201 gzip bad CRC"),
+        pytest.param(401, _GZIP, b"plain", "", id="401 gzip that is not"),
+        pytest.param(302, _GZIP, b"plain", "", id="302 gzip that is not"),
+        pytest.param(503, _BAD_CHARSET, b"later", "later", id="503 charset"),
+    ],
+)
+def test_a_received_status_is_kept_when_the_body_cannot_be_decoded(
+    status: int, header: str, body: bytes, words: str
+) -> None:
+    """The status says what happened; the body is only details, replaced or left empty."""
+    with _server(_raw_answer(status, header, body)) as (base, received):
+        answer = _send(_transport(base))
+
+    assert answer == FormAnswer(status=status, body=words)
+    assert len(received) == 1
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(_raw_answer(201, "Content-Type: text/plain", b"ok", length=50), id="shorter than announced"),
+        pytest.param(_raw_answer(201, _GZIP, gzip.compress(b"ok" * 50)[:12], length=500), id="cut gzip"),
+        pytest.param(
+            b"HTTP/1.1 201 X\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n10\r\nok",
+            id="cut chunk",
+        ),
+    ],
+)
+def test_a_body_cut_short_by_the_network_is_unanswered(answer: bytes) -> None:
+    """A status followed by a lost connection is not an answer."""
+    with _server(answer) as (base, received):
+        with pytest.raises(Unanswered) as raised:
+            _send(_transport(base))
+
+    _assert_key_free(raised.value)
+    assert len(received) == 1
+
+
+def test_an_error_of_no_known_family_is_unanswered_too() -> None:
+    """Whatever the libraries raise: the outcomes are three, and the key stays out of them."""
+    transport = _transport()
+
+    def _fail(*_args: Any, **_kwargs: Any) -> None:
+        raise Exception(f"Bearer {KEY}")
+
+    transport._session.post = _fail  # type: ignore[assignment]
+
+    with pytest.raises(Unanswered) as raised:
+        _send(transport)
+
+    _assert_key_free(raised.value)
 
 
 def test_a_key_that_cannot_be_written_in_a_header_stays_out_of_what_is_raised() -> None:

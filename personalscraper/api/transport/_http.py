@@ -79,6 +79,30 @@ def _never_connected(exc: Exception) -> bool:
     return isinstance(cause, MaxRetryError) and isinstance(cause.reason, ConnectTimeoutError)
 
 
+def _body_text(response: requests.Response) -> str:
+    """Read a streamed answer's whole body, as text, whatever its encodings claim.
+
+    The status is already held, so a body that cannot be decoded costs only the details: it is
+    empty when its ``Content-Encoding`` is not what it says, and read as UTF-8 with replacement
+    characters when its charset is unusable. A body the network cut short is another matter: that
+    error is left to the caller.
+
+    Args:
+        response: An answer whose body has not been read.
+
+    Returns:
+        The body as text, possibly empty.
+    """
+    try:
+        content = response.content
+    except requests.exceptions.ContentDecodingError:
+        return ""
+    try:
+        return response.text
+    except Exception:  # a codec the server names can raise what it likes; the bytes are all here
+        return content.decode("utf-8", errors="replace")
+
+
 class HttpTransport:
     """Provider-agnostic HTTP transport consuming a TransportPolicy.
 
@@ -328,13 +352,14 @@ class HttpTransport:
             read_s: Seconds to wait for the answer.
 
         Returns:
-            The status and the body, whatever the status.
+            The status and the body, whatever the status, and whether or not the body could be
+            decoded (:func:`_body_text`).
 
         Raises:
             TypeError: The policy's auth is not an :class:`ApiKeyAuth`, so there is no key to send.
             NotSent: The connection was never made: nothing left.
-            Unanswered: Anything else that gave no answer, or an answer that could not be read:
-                the server may have taken the form.
+            Unanswered: Anything else that gave no answer, a body cut short included: the server may
+                have taken the form.
         """
         auth = self._policy.auth
         if not isinstance(auth, ApiKeyAuth):
@@ -343,18 +368,20 @@ class HttpTransport:
 
         start = time.monotonic()
         try:
-            response = self._session.post(
+            # Streamed, so that the status is held before the body is read and decoded.
+            with self._session.post(
                 f"{self._policy.base_url.rstrip('/')}{path}",
                 data=dict(fields),
                 files=dict(files),
                 headers=auth.header_form(header, prefix),
                 allow_redirects=False,
                 timeout=(connect_s, read_s),
-            )
-            answer = FormAnswer(status=response.status_code, body=response.text)
+                stream=True,
+            ) as response:
+                answer = FormAnswer(status=response.status_code, body=_body_text(response))
         except Exception as exc:
             # Every exception, not only the library's: ``requests`` also raises bare ``ValueError``
-            # and ``UnicodeError`` once the form has left (a redirect's target, a charset).
+            # and ``UnicodeError`` once the form has left (a redirect's target).
             outcome = NotSent if _never_connected(exc) else Unanswered
             error = type(exc).__name__
         else:
