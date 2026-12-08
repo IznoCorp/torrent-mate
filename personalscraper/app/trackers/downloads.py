@@ -16,11 +16,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
-from personalscraper.app.acquisition.model import AcquisitionKey
-from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.trackers.entries import ClientSession, is_cross_seed, read_client
 from personalscraper.app.trackers.entry_tracker import EntryTracker
-from personalscraper.app.trackers.media import follow_title, wanted_by_hash
+from personalscraper.app.trackers.media import follow_title, ids_of, wanted_by_hash
 from personalscraper.app.tunnels.blocks import ratio_threshold
 from personalscraper.logger import get_logger
 
@@ -364,10 +362,10 @@ class DownloadsRead:
             kind, season, episode, ids = wanted.kind, wanted.season, wanted.episode, wanted.media_ref
         elif tunnel is not None and tunnel.kind is not None:
             kind, season, episode = tunnel.kind.value, tunnel.season, tunnel.episode
-            ids = _ids_of(tunnel.media_key)
+            ids = ids_of(tunnel.media_key)
         else:
             kind, season, episode = _kind_of_name(item.name)
-            ids = _ids_of(tunnel.media_key) if tunnel is not None else None
+            ids = ids_of(tunnel.media_key) if tunnel is not None else None
         return _Medium(
             title=title,
             kind=kind,
@@ -474,23 +472,6 @@ def _kind_of_name(name: str) -> tuple[DownloadKind, int | None, int | None]:
     if isinstance(episode, int):
         return "episode", season, episode
     return "season", season, None
-
-
-def _ids_of(media_key: str | None) -> MediaRef | None:
-    """Read the provider ids a tunnel's key names.
-
-    Args:
-        media_key: The ``<provider>:<id>`` wire key, if any.
-
-    Returns:
-        The reference, ``None`` with no key or one that names no provider id.
-    """
-    if media_key is None:
-        return None
-    try:
-        return AcquisitionKey.parse(media_key).ref()
-    except AppBadRequest:
-        return None
 
 
 def _folder_of(store: AcquireStore, info_hash: str, tunnel: Tunnel | None) -> str | None:

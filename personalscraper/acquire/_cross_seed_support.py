@@ -13,11 +13,17 @@ Layering: ``acquire/`` imports ``api/`` downward — never ``sorter`` /
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from guessit import guessit as guess
 
 from personalscraper.api._contracts import MediaType
+from personalscraper.api.torrent._layout import TorrentLayout
 from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.api.torrent._base import TorrentItem
+    from personalscraper.api.torrent._contracts import TorrentInjector
 
 logger = get_logger(__name__)
 
@@ -161,24 +167,109 @@ def _normalize_qbit_files(
     return (tuple(files), item_name)
 
 
+def _build_local_layout(injector: TorrentInjector, item: TorrentItem) -> TorrentLayout | None:
+    """Build a :class:`TorrentLayout` from the local torrent's metadata.
+
+    Normalizes the qBittorrent :meth:`list_files` output to the same
+    root-excluded frame that :func:`~personalscraper.api.torrent._base.parse_torrent_layout`
+    produces (see :func:`_normalize_qbit_files` for the convention).
+
+    Args:
+        injector: The client's file list and properties.
+        item: The source :class:`TorrentItem`.
+
+    Returns:
+        A :class:`TorrentLayout` built from the local torrent's file list
+        and properties, or ``None`` if ``piece_size`` is missing from
+        properties or if the layout construction raises
+        :class:`ValueError` (e.g., empty file list or invalid
+        ``piece_size``).
+    """
+    files = injector.list_files(item.hash)
+    props = injector.properties(item.hash)
+    piece_size_raw = props.get("piece_size")
+    if piece_size_raw is None:
+        logger.warning(
+            "acquire.cross_seed.no_piece_size",
+            info_hash=item.hash,
+            properties_keys=list(props.keys()),
+        )
+        return None
+    if isinstance(piece_size_raw, int):
+        piece_length = piece_size_raw
+    elif isinstance(piece_size_raw, str):
+        piece_length = int(piece_size_raw)
+    else:
+        logger.warning(
+            "acquire.cross_seed.no_piece_size",
+            info_hash=item.hash,
+            piece_size_type=type(piece_size_raw).__name__,
+        )
+        return None
+    # Read meta_version from properties when available.
+    # qBittorrent does not expose this in ``torrents/properties``, but
+    # the fake injector in tests can inject it so the v2/hybrid skip is
+    # exercised — and a future qBit API that DOES include it Just Works.
+    meta_version_raw = props.get("meta_version")
+    if meta_version_raw is not None:
+        if isinstance(meta_version_raw, int):
+            meta_version = meta_version_raw
+        elif isinstance(meta_version_raw, str):
+            meta_version = int(meta_version_raw)
+        else:
+            meta_version = 1
+    else:
+        meta_version = 1
+
+    # Normalize qBit list_files output to the candidate frame: qBittorrent
+    # ``torrents/files`` returns names INCLUDING the root folder for
+    # multi-file torrents, while parse_torrent_layout yields root-excluded
+    # paths.  Stripping the shared prefix and using it as the layout name
+    # makes the two frames comparable.
+    normalized_files, layout_name = _normalize_qbit_files(files, item.name)
+    total_size = sum(size for _, size in normalized_files)
+    try:
+        return TorrentLayout(
+            name=layout_name,
+            piece_length=piece_length,
+            files=normalized_files,
+            total_size=total_size,
+            meta_version=meta_version,
+        )
+    except ValueError:
+        logger.warning(
+            "acquire.cross_seed.no_piece_size",
+            info_hash=item.hash,
+            reason="layout_construction_failed",
+            file_count=len(normalized_files),
+        )
+        return None
+
+
 def _candidate_id(candidate: object) -> str:
     """Return a stable identifier string for a tracker search result.
 
-    Prefers ``info_hash`` (hex or base32) when available; falls back to
-    a truncated download URL for results that carry no hash.
+    Prefers ``info_hash`` (hex or base32) when available, then
+    ``<provider>:<tracker_id>``.  The download URL is never read: it carries
+    the tracker's key, and this identifier goes into ``CrossSeedRejected`` and
+    the CLI's output.
 
     Args:
         candidate: A :class:`~personalscraper.api.tracker._base.TrackerResult`
-            or compatible object with ``info_hash`` and ``download_url``
-            attributes.
+            or compatible object with ``info_hash``, ``provider`` and
+            ``tracker_id`` attributes.
 
     Returns:
-        A human-readable identifier string (≤ 80 chars).
+        An identifier string (≤ 80 chars), ``"unknown"`` when the result has
+        neither a hash nor an id that is safe to show.
     """
     info_hash = getattr(candidate, "info_hash", None)
     if info_hash:
         return str(info_hash)[:80]
-    download_url = getattr(candidate, "download_url", None)
-    if download_url:
-        return str(download_url)[:80]
+    provider = getattr(candidate, "provider", None)
+    tracker_id = getattr(candidate, "tracker_id", None)
+    # A Torznab ``<guid>`` may be a permalink, so an id can be a URL holding the key too,
+    # absolute or relative.  No tracker's own id holds a ``/`` or a ``?``.
+    if provider and tracker_id and not {"/", "?"} & set(str(tracker_id)):
+        return f"{provider}:{tracker_id}"[:80]
     return "unknown"

@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from personalscraper.acquire.domain import TrackerDisabledReason
+from personalscraper.acquire.domain import CrossSeedOutcome, TrackerDisabledReason
 from personalscraper.core.event_bus import Event
 from personalscraper.core.identity import MediaRef
 
@@ -464,15 +464,35 @@ class CrossSeedInjected(Event):
 
     Attributes:
         info_hash: The info-hash of the injected torrent.
-        source_tracker: The tracker the ``.torrent`` was fetched from (target).
+        tracker: The tracker the cross-seed runs on (the target).
+        source_tracker: The same value, under the name v0's readers know.
         source_hash: The info-hash of the original (source) torrent.
         save_path: Absolute path to the data directory used as save path.
     """
 
     info_hash: str
+    tracker: str
     source_tracker: str
     source_hash: str
     save_path: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class CrossSeedSearched(Event):
+    """Emitted once per (origin torrent, tracker) pair a cross-seed pass searched.
+
+    Emitted by :class:`~personalscraper.acquire.cross_seed.CrossSeedService` after the pair's row and the
+    search history are written, whoever asked.
+
+    Attributes:
+        info_hash: The info-hash of the ORIGIN torrent.
+        tracker: The tracker searched.
+        state: What the pair now reads: ``"active"``, ``"error"`` or ``"noMatch"``.
+    """
+
+    info_hash: str
+    tracker: str
+    state: CrossSeedOutcome
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -485,8 +505,8 @@ class CrossSeedRejected(Event):
 
     Attributes:
         info_hash: The info-hash of the CANDIDATE ``.torrent`` (not the
-            source). When the candidate carries no hash, this is the
-            download URL or ``"unknown"``.
+            source). When the candidate carries no hash, this is
+            ``<provider>:<tracker_id>`` or ``"unknown"``, never a URL.
         tracker: The tracker the candidate was fetched from.
         reason: Closed-set rejection reason:
             ``"fetch_failed"``
@@ -653,6 +673,7 @@ class DownloadRates(Event):
 __all__ = [
     "CrossSeedInjected",
     "CrossSeedRejected",
+    "CrossSeedSearched",
     "DownloadCompleted",
     "DownloadProgressed",
     "DownloadRate",

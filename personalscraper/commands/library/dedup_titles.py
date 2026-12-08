@@ -42,8 +42,8 @@ import typer
 
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
-from personalscraper.cli_helpers.output import emit
 from personalscraper.commands.library._fix_stats_base import CliFixStatsMixin
+from personalscraper.commands.library._trial import emit_with_trial, would_delete_row
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.i18n import t
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
@@ -315,6 +315,8 @@ def library_dedup_titles(
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             log.info("dedup_titles.done", deleted=stats.deleted, normalized=stats.normalized)
 
-        emit(stats.snapshot().to_cli_json(apply=apply))
+        titles = {int(r["id"]): str(r["title"]) for r in all_rows}
+        trial = [] if apply else [would_delete_row(item_id, titles[item_id]) for item_id in to_delete]
+        emit_with_trial(stats.snapshot().to_cli_json(apply=apply), trial)
     finally:
         conn.close()

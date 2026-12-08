@@ -18,12 +18,7 @@ import { Chip } from "../../ui/chip";
 import { factDetail, factList, factName, factRow, factRowBody, optionKind, sectionHeading, sheetFacts } from "../../ui/variants";
 import { CROSS_SEED_TONE, familyWord, reasonSentence, stateWord, type CrossSeedPair } from "./cross-seed-state";
 import { orderedPairs } from "./panel-cross-seed";
-
-/**
- * The key the block is cached under — its own, so the stream's cross-seed
- * events refresh it (`live.ts`) and nothing else does.
- */
-export const mediaCrossSeedKey = ["/api/v1/media/cross-seed"];
+import { mediaCrossSeedKey } from "./queries";
 
 /**
  * One medium's cross-seed, read once per visit of its sheet (R-L17-k): no
@@ -97,7 +92,9 @@ export function MediaCrossSeed({ provider, identifier }: { provider: string; ide
       {data.torrents.map((origin) => (
         <div key={origin.infoHash} data-part="media/cross-seed-origin" data-origin={origin.infoHash}>
           <p className={optionKind()} data-part="media/cross-seed-origin-name">
-            {t("screens.crossSeed.media.origin", { name: origin.name, tracker: origin.tracker })}
+            {origin.tracker === null
+              ? t("screens.crossSeed.media.originAlone", { name: origin.name })
+              : t("screens.crossSeed.media.origin", { name: origin.name, tracker: origin.tracker })}
           </p>
           {origin.pairs.length === 0 ? (
             <p className={factDetail()}>{t("screens.crossSeed.panel.none")}</p>

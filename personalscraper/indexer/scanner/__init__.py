@@ -23,7 +23,8 @@ from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from personalscraper.indexer._throttle import TokenBucket, set_active_bucket
+from personalscraper.core.read_throttle import TokenBucket
+from personalscraper.indexer._throttle import set_active_bucket
 from personalscraper.indexer.breaker import DiskCircuitBreaker
 
 if TYPE_CHECKING:

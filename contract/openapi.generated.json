@@ -825,7 +825,8 @@
               {
                 "enum": [
                   "switch",
-                  "removed"
+                  "removed",
+                  "gone"
                 ],
                 "type": "string"
               },

@@ -34,7 +34,7 @@ from personalscraper.app.maintenance.registry import canonical_options_json
 from personalscraper.app.maintenance.runner import _build_argv
 from personalscraper.indexer.library_view import IndexUnavailable
 from personalscraper.lock import PARENT_LOCK_ENV
-from personalscraper.logger import get_logger
+from personalscraper.logger import TRIAL_ENV, get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
 
 if TYPE_CHECKING:
@@ -237,6 +237,10 @@ def run_action(
         return 1
 
     env = {**os.environ, _RUN_UID_ENV: run_uid}
+    if dry_run and action.risk is ActionRisk.DESTRUCTIVE:
+        env[TRIAL_ENV] = "1"
+        # A forced colour would put escape sequences in what the operator reads.
+        env.pop("FORCE_COLOR", None)
     env.pop(PARENT_LOCK_ENV, None)
     if holds_lock:
         env[PARENT_LOCK_ENV] = str(os.getpid())

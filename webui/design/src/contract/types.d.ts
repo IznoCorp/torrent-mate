@@ -436,7 +436,7 @@ export interface paths {
         };
         /**
          * The medium's cross-seed, tracker by tracker
-         * @description Demand C (L17's first drawing, taken over by L18, F25): for each origin torrent of the medium still in the client, its state on every other eligible tracker. Gated by `trackers.view`, the same right as the Trackers page it summarises (L18 DESIGN § 1.2), refused 403 to an account without it. Read once per visit of the sheet, never polled (R-L17-k); the stream's cross-seed events refresh it.
+         * @description Demand C (L17's first drawing, taken over by L18, F25): for each origin torrent of the medium still in the client, its state on every other eligible tracker. Gated by `trackers.view`, the same right as the Trackers page it summarises (L18 DESIGN § 1.2), refused 403 to an account without it. Read once per visit of the sheet, never polled (R-L17-k); the stream's cross-seed events refresh it. Refused 503 `download.client_unavailable`, the download client does not answer. A medium with no torrent in the client answers an empty list, never a 404.
          */
         get: operations["readMediaCrossSeed"];
         put?: never;
@@ -1851,7 +1851,7 @@ export interface paths {
         put?: never;
         /**
          * Cut one torrent's cross-seed on one tracker
-         * @description « Couper le cross-seed sur ce tracker » (round 9 Q5, Q8; M4): the cross-seed's own client entry on that tracker is REMOVED without its files — the origin keeps its copy and keeps seeding — the pair reads `stopped`, `stopCause: removed`, dated; a running obligation there is closed « libérée » (`releasedAt` set, never left in breach); and the pair is EXCLUDED from future passes in the SAME call (round 9 Q11).
+         * @description « Couper le cross-seed sur ce tracker » (round 9 Q5, Q8; M4): the cross-seed's own client entry on that tracker is REMOVED without its files — the origin keeps its copy and keeps seeding — the pair reads `stopped`, `stopCause: removed`, dated; a running obligation there is closed « libérée » (`releasedAt` set, never left in breach); and the pair is EXCLUDED from future passes in the SAME call (round 9 Q11). Refused: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.not_running`, the pair does not run; 503 `download.client_unavailable`, the download client does not answer, and the exclusion stays as it was.
          */
         post: operations["cutCrossSeed"];
         delete?: never;
@@ -1871,7 +1871,7 @@ export interface paths {
         put?: never;
         /**
          * Search a cross-seed for one torrent, on one tracker or on every eligible one
-         * @description « Chercher un cross-seed » (OPEN 3 = A, round 9 Q10; demand E): ONE search, asked once, bounded ONLY by the engine's daily quota and its delay between searches — never by the 3-day exclusion window, which governs the automatic sweep alone (F45). The answer is a visible « en file », never « occupé » (DOIT-4, NE-DOIT-PAS-3); a second ask on a pair already searching is the one refusal (409, a duplicate). `tracker` names one pair (the torrent's panel); null asks every eligible pair in the engine's one search (the card's swipe). Its outcome arrives on the stream (`CrossSeedSearched`).
+         * @description « Chercher un cross-seed » (OPEN 3 = A, round 9 Q10; demand E): ONE search, asked once, bounded ONLY by the engine's daily quota and its delay between searches — never by the 3-day exclusion window, which governs the automatic sweep alone (F45). The answer is a visible « en file », never « occupé » (DOIT-4, NE-DOIT-PAS-3); a second ask on a pair already waiting or running is refused as a duplicate. `tracker` names one pair (the torrent's panel); null asks every eligible pair in the engine's one search (the card's swipe). Its outcome arrives on the stream (`CrossSeedSearched`). Refused, and nothing is queued: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.duplicate`, the pair is already waiting or running (with `tracker` null only the pairs not already asked are asked, and this is answered when none is left); 409 `cross_seed.engine_off`, the engine's own switch is off (M6); 409 `cross_seed.not_searchable`, the pair is excluded or active, the origin is incomplete, or the tracker is off; 503 `download.client_unavailable`, the download client does not answer.
          */
         post: operations["searchCrossSeed"];
         delete?: never;
@@ -1890,13 +1890,13 @@ export interface paths {
         get?: never;
         /**
          * Exclude one pair, or a whole title, from the engine's future cross-seed passes
-         * @description « Ne plus partager ce titre » with `tracker` null (round 9 Q11): every running pair is cut the way `cutCrossSeed` cuts one, and the WHOLE title is excluded from every future pass on every tracker; the origin itself keeps seeding. With a tracker, one pair is excluded (a cut does this in its own call).
+         * @description « Ne plus partager ce titre » with `tracker` null (round 9 Q11): every running pair is cut the way `cutCrossSeed` cuts one, and the WHOLE title is excluded from every future pass on every tracker; the origin itself keeps seeding. With a tracker, one pair is excluded (a cut does this in its own call). Refused: 404 `download.not_found`, the client holds no such origin; 503 `download.client_unavailable`, the download client does not answer.
          */
         put: operations["writeCrossSeedExclusion"];
         post?: never;
         /**
          * Lift an exclusion, of one pair or of a whole title
-         * @description The undo (round 9 Q11): never destructive, so never confirmed; the pair (or the title) is searchable again — by the engine's next pass or by « Chercher un cross-seed ». A stopped pair stays `stopped` until a search moves it.
+         * @description The undo (round 9 Q11): never destructive, so never confirmed; the pair (or the title) is searchable again — by the engine's next pass or by « Chercher un cross-seed ». A stopped pair stays `stopped` until a search moves it. Refused: 404 `download.not_found`, the client holds no such origin; 503 `download.client_unavailable`, the download client does not answer.
          */
         delete: operations["undoCrossSeedExclusion"];
         options?: never;
@@ -2803,7 +2803,7 @@ export interface components {
             /** @description when it ended early — a removal confirmed in the app always sets this — Unix-epoch seconds, or null */
             releasedAt: number | null;
             /**
-             * @description how it ended early: `removedHere`, « Retirer de qBittorrent » confirmed in the application; `goneFromClient`, the torrent left the download client by any other way (removed by hand in qBittorrent, a reswitch, an ingest's delete — the sweep's confirmed absence). Null exactly when `releasedAt` is null. What the torrent's in-app message says as its why
+             * @description how it ended early: `removedHere`, a removal confirmed in the application — « Retirer de qBittorrent », a cross-seed cut (`cutCrossSeed`, or « Ne plus partager ce titre »), or a tracker's cross-seed switch turned off with `stopRunningCrossSeeds`; `goneFromClient`, the torrent left the download client by any other way (removed by hand in qBittorrent, a reswitch, an ingest's delete — the sweep's confirmed absence). Null exactly when `releasedAt` is null. What the torrent's in-app message says as its why
              * @enum {string|null}
              */
             releasedBy: "removedHere" | "goneFromClient" | null;
@@ -3204,8 +3204,8 @@ export interface components {
             at: number | null;
             /** @description on `stopped`: when the pair was stopped, Unix-epoch seconds; null otherwise */
             stoppedAt: number | null;
-            /** @description on `stopped`: the tracker's switch cut with its « running ones too » option, or the pair cut from the torrent (or its origin removed); null otherwise. The engine's own switch is NEVER a stop cause (M6) */
-            stopCause: ("switch" | "removed") | null;
+            /** @description on `stopped`: `switch`, the tracker's switch cut with its « running ones too » option; `removed`, the pair cut from the torrent (or its origin removed); `gone`, its entry left the download client outside the application, which excludes the pair as a cut does; null otherwise. The engine's own switch is NEVER a stop cause (M6) */
+            stopCause: ("switch" | "removed" | "gone") | null;
             /** @description on `active`: the hash of the cross-seed's own client entry on that tracker, or null */
             entryHash: string | null;
             /** @description whether the pair is excluded from the engine's future passes (round 9 Q11) — a cut excludes it; an undo lifts it */
@@ -3246,8 +3246,8 @@ export interface components {
             infoHash: string;
             /** @description the torrent's name in the client */
             name: string;
-            /** @description the tracker the origin was grabbed on */
-            tracker: string;
+            /** @description the tracker the origin was grabbed on, or null when it came from none of the configured trackers */
+            tracker: string | null;
             /** @description one per other eligible tracker, in the operator's six words */
             pairs: components["schemas"]["CrossSeedPair"][];
             /** @description whether « Ne plus partager ce titre » excluded the whole title */
@@ -3287,7 +3287,7 @@ export interface components {
          *     - `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`
          *     - `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`
          *     - `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`
-         *     - `crossseed.failed` — right `trackers.view`; raised by `CrossSeedRejected` of the two FAILURE families only (OPEN 8 = A) — never a mismatch, never « sans correspondance »; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`
+         *     - `crossseed.failed` — right `trackers.view`; raised by `CrossSeedSearched`, when a pair enters a failure of the two FAILURE families only (OPEN 8 = A), not again while it stays there — never a mismatch, never « sans correspondance »; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`
          *     - `acquisition.arrived` — right `acquisition.follow`; raised by `FilmAcquired`, and `ItemDispatched` of an episode or a season of a followed series — the medium reached the library; lands on `/media/<provider>/<providerId>`
          *     - `acquisition.to_handle` — right `acquisition.todo.view`; raised by an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); lands on `/acquisition?tab=todo`
          *     - `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`
@@ -3377,7 +3377,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "provider.unavailable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "follow.not_restorable" | "follow.ambiguous" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "maintenance.action_unknown" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.cross_seed_stop" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "provider.unavailable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "follow.not_restorable" | "follow.ambiguous" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "maintenance.action_unknown" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.cross_seed_stop" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -7497,7 +7497,7 @@ export interface operations {
                         queued: boolean;
                         /** @description the pairs the search covers */
                         trackers: string[];
-                        /** @description when the engine's delay lets it start, Unix-epoch seconds, or null when at once */
+                        /** @description null when it may start now; else when the quota opens again, Unix-epoch seconds */
                         startsAt: number | null;
                     };
                 };

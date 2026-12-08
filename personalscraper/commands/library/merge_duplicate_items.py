@@ -25,7 +25,7 @@ import typer
 
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
-from personalscraper.cli_helpers.output import emit
+from personalscraper.commands.library._trial import emit_with_trial, would_delete_row
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.i18n import t
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
@@ -88,7 +88,12 @@ def library_merge_duplicate_items(
             skipped=len(report.skipped),
             merged=report.merged,
         )
-        emit(
+        trial = [
+            would_delete_row(item_id, group.titles[item_id])
+            for group in (report.groups if dry_run else ())
+            for item_id in group.duplicate_ids
+        ]
+        emit_with_trial(
             {
                 "dry_run": dry_run,
                 "groups": [
@@ -112,7 +117,8 @@ def library_merge_duplicate_items(
                 "would_merge" if dry_run else "merged": (
                     sum(len(group.duplicate_ids) for group in report.groups) if dry_run else report.merged
                 ),
-            }
+            },
+            trial,
         )
     finally:
         conn.close()

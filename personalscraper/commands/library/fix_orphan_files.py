@@ -47,8 +47,8 @@ import typer
 
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
-from personalscraper.cli_helpers.output import emit
 from personalscraper.commands.library._fix_stats_base import CliFixStatsMixin
+from personalscraper.commands.library._trial import emit_with_trial
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.i18n import t
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
@@ -469,12 +469,14 @@ def library_fix_orphan_files(
         # back to FixOrphanFilesStats so its ``purge_unrecoverable`` kwarg is
         # visible to mypy. The actual returned object is the same dataclass.
         snap: FixOrphanFilesStats = stats.snapshot()  # type: ignore[assignment]
-        emit(
+        # It deletes rows only under a purge flag, which no v1 run passes: its trial names none.
+        emit_with_trial(
             snap.to_cli_json(
                 apply=apply,
                 purge_unrecoverable=purge_unrecoverable,
                 purge_release_orphans=purge_release_orphans,
-            )
+            ),
+            [],
         )
     finally:
         conn.close()

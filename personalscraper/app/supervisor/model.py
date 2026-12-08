@@ -47,6 +47,8 @@ class RunKind(StrEnum):
     MAINTENANCE = "maintenance"
     #: A scheduled job, or a read-only or dry maintenance action.
     JOB = "job"
+    #: One origin torrent offered to the other trackers.
+    CROSS_SEED = "cross_seed"
 
     @property
     def lane(self) -> Lane:
@@ -54,7 +56,8 @@ class RunKind(StrEnum):
 
         Returns:
             :attr:`Lane.ACQUISITION` for an acquisition pass, :attr:`Lane.TUNNEL` for a tunnel,
-            :attr:`Lane.JOBS` for a job, :attr:`Lane.PIPELINE` for the rest.
+            :attr:`Lane.JOBS` for a job, :attr:`Lane.CROSS_SEED` for a cross-seed,
+            :attr:`Lane.PIPELINE` for the rest.
         """
         if self is RunKind.ACQUISITION:
             return Lane.ACQUISITION
@@ -62,6 +65,8 @@ class RunKind(StrEnum):
             return Lane.TUNNEL
         if self is RunKind.JOB:
             return Lane.JOBS
+        if self is RunKind.CROSS_SEED:
+            return Lane.CROSS_SEED
         return Lane.PIPELINE
 
 
@@ -76,12 +81,15 @@ class Lane(StrEnum):
     ``pipeline.tunnels.max_parallel`` at once, never beside a pipeline-lane request.
     The jobs lane holds the scheduled jobs and the maintenance actions that write nothing, which take no
     lock: two at once, at most one heavy job, never two identical ones.
+    The cross-seed lane holds the cross-seed checks, which take no lock: one at a time, beside every
+    other lane (K6 DESIGN § 2.5).
     """
 
     PIPELINE = "pipeline"
     ACQUISITION = "acquisition"
     TUNNEL = "tunnel"
     JOBS = "jobs"
+    CROSS_SEED = "cross_seed"
 
     @property
     def kinds(self) -> tuple[RunKind, ...]:
@@ -150,6 +158,21 @@ class ScheduledJob:
     job: str
 
 
+@dataclass(frozen=True)
+class CrossSeedJob:
+    """What a cross-seed request is asked to run: one origin torrent, offered elsewhere.
+
+    Attributes:
+        info_hash: The origin's hash.
+        tracker: The one tracker asked; ``None`` for every tracker still due.
+        by_hand: Whether a person asks it.
+    """
+
+    info_hash: str
+    tracker: str | None
+    by_hand: bool
+
+
 class RunTrigger(StrEnum):
     """Who asked: the codes the ``run_request.trigger`` column and the events carry."""
 
@@ -190,6 +213,8 @@ class WaitReason(StrEnum):
     PIPELINE_LOCK_HELD = "pipeline_lock_held"
     PAUSED = "paused"
     WORKER_START_FAILED = "worker_start_failed"
+    #: The day's cross-seed searches are spent.
+    QUOTA_SPENT = "quota_spent"
     SUPERVISOR_ABSENT = "supervisor_absent"
 
 
@@ -259,7 +284,7 @@ class AcquisitionJob:
 
 
 #: What a request may be asked to do, by one kind or another.
-type Asked = RunOptions | AcquisitionJob | TunnelJob | MaintenanceJob | ScheduledJob
+type Asked = RunOptions | AcquisitionJob | TunnelJob | MaintenanceJob | ScheduledJob | CrossSeedJob
 
 #: What each kind may carry.
 _CARRIES: Final[dict[RunKind, tuple[type[Asked], ...]]] = {
@@ -269,6 +294,7 @@ _CARRIES: Final[dict[RunKind, tuple[type[Asked], ...]]] = {
     RunKind.TUNNEL: (TunnelJob,),
     RunKind.MAINTENANCE: (MaintenanceJob,),
     RunKind.JOB: (ScheduledJob, MaintenanceJob),
+    RunKind.CROSS_SEED: (CrossSeedJob,),
 }
 
 
@@ -276,7 +302,7 @@ def _canonical(options: Asked) -> str:
     """The canonical text of what a request asks: sorted keys, so two equal asks have equal text.
 
     Args:
-        options: The run's flags, or the acquisition, tunnel, maintenance or scheduled job.
+        options: The run's flags, or the acquisition, tunnel, maintenance, scheduled or cross-seed job.
 
     Returns:
         Its JSON.
@@ -294,7 +320,8 @@ class RunRequest:
 
     Attributes:
         uid: Its key.
-        kind: A pipeline run, an item rescrape, an acquisition pass, a tunnel, a maintenance write or a job.
+        kind: A pipeline run, an item rescrape, an acquisition pass, a tunnel, a maintenance write, a job
+            or a cross-seed.
         trigger: Who asked.
         options_json: What was asked, canonical (sorted keys): two equal asks have equal text.
         asked_by: The account that asked.
@@ -343,13 +370,13 @@ class RunRequest:
         """Make a new request, queued.
 
         Args:
-            kind: A pipeline run, an item rescrape, an acquisition pass, a tunnel, a maintenance write
-                or a job.
+            kind: A pipeline run, an item rescrape, an acquisition pass, a tunnel, a maintenance write,
+                a job or a cross-seed.
             trigger: Who asks.
             options: What the run is asked to do: an :class:`AcquisitionJob` for an acquisition pass,
                 a :class:`TunnelJob` for a tunnel, a :class:`MaintenanceJob` for a maintenance write,
-                a :class:`ScheduledJob` or a :class:`MaintenanceJob` for a job, :class:`RunOptions` for
-                the others.
+                a :class:`ScheduledJob` or a :class:`MaintenanceJob` for a job, a :class:`CrossSeedJob`
+                for a cross-seed, :class:`RunOptions` for the others.
             asked_by: The account that asks.
             now: The epoch of the ask.
             uid: The request's key when the caller already minted one (it is kept); ``None`` for a new one.
@@ -422,6 +449,31 @@ class RunRequest:
         data = json.loads(self.options_json)
         return ScheduledJob(**data) if "job" in data else MaintenanceJob(**data)
 
+    @property
+    def cross_seed_job(self) -> CrossSeedJob:
+        """What a cross-seed request was asked, parsed back from its canonical text.
+
+        Raises:
+            RunRequestStateError: If this is not a cross-seed request.
+        """
+        if self.kind is not RunKind.CROSS_SEED:
+            raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries no cross-seed job")
+        return CrossSeedJob(**json.loads(self.options_json))
+
+    @property
+    def cross_seed_rank(self) -> int:
+        """Where a cross-seed request stands in its lane, the lowest first (K6 DESIGN § 2.5).
+
+        Returns:
+            0 for one asked by hand, 1 for a completion's, 2 for the schedule's and any other.
+
+        Raises:
+            RunRequestStateError: If this is not a cross-seed request.
+        """
+        if self.cross_seed_job.by_hand:
+            return 0
+        return 1 if self.trigger is RunTrigger.COMPLETION else 2
+
     def joins(self, other: RunRequest) -> bool:
         """Whether this ask is answered by *other*, a request already in the queue.
 
@@ -432,7 +484,9 @@ class RunRequest:
         A rescrape joins a queued or a running request of the same item. A tunnel ask joins a
         queued or a running request of the same tunnel (the tunnel's state is in ``app.db``: the
         request that runs it reads it as the ask left it) — save a tunnel rescrape, which joins only
-        a rescrape: a start or a resume may run past the scrape, so it is no duplicate of one. Never
+        a rescrape: a start or a resume may run past the scrape, so it is no duplicate of one. A
+        cross-seed ask joins a queued request of the same hash and tracker, whoever asked either
+        (:meth:`promote` keeps the higher rank); an ask for every tracker is not an ask for one. Never
         a refusal: an ask that does not join is queued.
 
         Args:
@@ -457,7 +511,35 @@ class RunRequest:
                 and other.options.item_id == item_id
                 and other.state in (RequestState.QUEUED, RequestState.RUNNING)
             )
+        if self.kind is RunKind.CROSS_SEED:
+            asked, queued = self.cross_seed_job, other.cross_seed_job
+            return other.state is RequestState.QUEUED and (queued.info_hash, queued.tracker) == (
+                asked.info_hash,
+                asked.tracker,
+            )
         return other.state is RequestState.QUEUED and other.options_json == self.options_json
+
+    def promote(self, asked: RunRequest) -> bool:
+        """Give a queued cross-seed request the rank of an ask that joins it, when that one is higher.
+
+        The one request left then runs as the higher of the two asks: a search a person asks is never
+        left behind the schedule's, nor loses its ``by_hand``.
+
+        Args:
+            asked: The ask that joins this request.
+
+        Returns:
+            ``True`` when this request took the ask's trigger and ``by_hand``.
+
+        Raises:
+            RunRequestStateError: If either is not a cross-seed request, or this one is not queued.
+        """
+        self._require(RequestState.QUEUED, "promote")
+        if asked.cross_seed_rank >= self.cross_seed_rank:
+            return False
+        self.trigger = asked.trigger
+        self.options_json = asked.options_json
+        return True
 
     def wait(self, reason: WaitReason) -> None:
         """Record why it still waits: it stays ``queued``.

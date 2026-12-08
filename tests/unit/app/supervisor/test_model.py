@@ -145,7 +145,15 @@ class TestAsk:
             "system",
             "schedule",
         }
-        assert {k.value for k in RunKind} == {"pipeline", "rescrape", "acquisition", "tunnel", "maintenance", "job"}
+        assert {k.value for k in RunKind} == {
+            "pipeline",
+            "rescrape",
+            "acquisition",
+            "tunnel",
+            "maintenance",
+            "job",
+            "cross_seed",
+        }
         assert {s.value for s in RequestState} == {"queued", "running", "settled"}
         assert {s.value for s in Settlement} == {"success", "error", "killed", "interrupted", "abandoned"}
         assert {w.value for w in WaitReason} == {
@@ -153,6 +161,7 @@ class TestAsk:
             "pipeline_lock_held",
             "paused",
             "worker_start_failed",
+            "quota_spent",
             "supervisor_absent",
         }
 

@@ -35,7 +35,7 @@ def test_a_029_store_keeps_its_marks(tmp_path: Path) -> None:
     before = tmp_path / "scripts"
     before.mkdir()
     for script in sorted(MIGRATIONS_DIR.glob("*.sql")):
-        if not script.name.startswith("030"):
+        if int(script.name.split("_", 1)[0]) < 30:
             shutil.copy(script, before / script.name)
     conn = sqlite3.connect(str(tmp_path / "acquire.db"))
     apply_migrations(conn, before)
