@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from typing import Any, cast
 
 import redis.asyncio as aioredis
@@ -27,6 +28,13 @@ PING_INTERVAL = 30.0
 #: that cannot accept a frame within this window is treated as dead and dropped,
 #: so one stalled client never blocks fan-out for every other connection.
 BROADCAST_SEND_TIMEOUT = 1.0
+
+#: How long one ``XREAD`` of the live loop waits on a quiet stream, in milliseconds.
+READ_BLOCK_MS = 5000
+
+#: Socket read timeout of the relay's client, in seconds.  It outlasts the blocking read: the server
+#: answers an expired block up to one timer tick late, and redis-py's own default equals the block.
+SOCKET_TIMEOUT = READ_BLOCK_MS / 1000 + 5.0
 
 
 class ConnectionRegistry:
@@ -98,7 +106,7 @@ async def init_redis_pool(web_config: WebConfig) -> aioredis.Redis:
     Returns:
         An async Redis client ready for use (pool connects on first command).
     """
-    return aioredis.from_url(web_config.redis_url, decode_responses=True)
+    return aioredis.from_url(web_config.redis_url, decode_responses=True, socket_timeout=SOCKET_TIMEOUT)
 
 
 def _entry_to_message(entry_id: str, fields: dict[str, str]) -> dict[str, Any]:
@@ -180,7 +188,7 @@ async def read_stream_loop(
 ) -> None:
     """Tail the Redis Stream and broadcast every new entry to all connected WebSockets.
 
-    Starts from ``$`` (live-only — no history).  Blocks on ``XREAD`` with a 5 s
+    Starts at the time of the call (live-only — no history).  Blocks on ``XREAD`` with a 5 s
     timeout so the asyncio event loop stays responsive.  Runs forever as a
     background task.  Redis exceptions are logged once and retried after a short
     sleep — this loop **never crashes the app**.
@@ -197,14 +205,17 @@ async def read_stream_loop(
         projection: Optional :class:`RegistryHealthProjection` instance to
             feed with every relayed event.
     """
-    last_id = "$"
+    # A fixed cursor, not ``$``: ``$`` means newer than that very call, so an entry added between two
+    # reads, or during the pause after a failed one, was skipped.  Stream ids are the server's
+    # milliseconds, on this machine's clock; one earlier keeps an entry of the starting millisecond.
+    last_id = str(int(time.time() * 1000) - 1)
     warned_down = False
 
     while True:
         try:
             result = cast(
                 "list[tuple[str, list[tuple[str, dict[str, str]]]]] | None",
-                await redis_pool.xread({stream_key: last_id}, block=5000, count=100),
+                await redis_pool.xread({stream_key: last_id}, block=READ_BLOCK_MS, count=100),
             )
             warned_down = False  # Redis is reachable — reset warning flag.
 
