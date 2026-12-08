@@ -7,6 +7,9 @@
 // each other).
 import i18next from "i18next";
 
+// ONE FORMATTER PER NUMBER OF DECIMALS: building one costs far more than using it.
+const formats = new Map<number, Intl.NumberFormat>();
+
 /**
  * A number as the interface writes it, with fixed decimals.
  *
@@ -15,10 +18,15 @@ import i18next from "i18next";
  * @returns The number, written in the interface's language.
  */
 export function written(value: number, decimals: number): string {
-  return new Intl.NumberFormat("fr-FR", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }).format(value);
+  let format = formats.get(decimals);
+  if (format === undefined) {
+    format = new Intl.NumberFormat("fr-FR", {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+    formats.set(decimals, format);
+  }
+  return format.format(value);
 }
 
 // THE UNITS A BYTE COUNT IS WRITTEN IN, each a thousand of the one before —

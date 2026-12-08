@@ -3,7 +3,7 @@
 // WHAT MAKES THIS NON-VACUOUS. Every expectation is a whole sentence of the committed
 // French resource, rebuilt from the fact's own figures: a composition that dropped a
 // figure, printed a code or kept a sentence the wire used to carry fails by the string.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 import { momentOf } from "../../lib/clock";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -259,5 +259,19 @@ describe("what the review asked of the system page's lines", () => {
   it("reads the errors tally again when a run settles", () => {
     const keys = systemLiveRules.filter((rule) => rule.types.includes("RunSettled")).flatMap((rule) => rule.keys.map(String));
     expect(keys).toContain("/api/v1/system/errors");
+  });
+});
+
+describe("the lines drawn again, as every re-read draws them", () => {
+  it("build no formatter a second time", () => {
+    const draw = () => [
+      indexRow({ id: "items", count: 1863, state: null, parts: { files: 97999 }, at: null, mode: null }),
+      indexRow({ id: "last_scan", count: null, state: "succeeded", parts: null, at: SINCE, mode: "full" }),
+    ];
+    const first = draw();
+    const built = [vi.spyOn(Intl, "DateTimeFormat"), vi.spyOn(Intl, "NumberFormat")];
+    expect(draw()).toEqual(first);
+    expect(built.map((spy) => spy.mock.calls.length)).toEqual([0, 0]);
+    built.forEach((spy) => spy.mockRestore());
   });
 });

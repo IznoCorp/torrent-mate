@@ -81,14 +81,29 @@ export function timeOfDay(epoch: number): string {
 export function momentOf(epoch: number, now: Date = new Date()): string {
   const instant = new Date(epoch * 1000);
   if (instant.toDateString() === now.toDateString()) return timeOfDay(epoch);
-  const date = new Intl.DateTimeFormat(i18next.language, {
-    day: "numeric",
-    month: "long",
-  }).format(instant);
   return i18next.t("surfaces.clock.dayAndTime", {
-    day: date,
+    day: dayAndMonth(instant),
     time: timeOfDay(epoch),
   });
+}
+
+// ONE FORMATTER PER LANGUAGE: building one costs far more than using it, and a re-read draws a page's
+// lines many times over — Système's pull wheel stopped late on a slow processor.
+const dayAndMonthFormats = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * The day and the month an instant falls on.
+ *
+ * @param instant The instant.
+ * @returns Them, in the interface's language.
+ */
+function dayAndMonth(instant: Date): string {
+  let format = dayAndMonthFormats.get(i18next.language);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat(i18next.language, { day: "numeric", month: "long" });
+    dayAndMonthFormats.set(i18next.language, format);
+  }
+  return format.format(instant);
 }
 
 /**
@@ -102,10 +117,7 @@ export function momentOf(epoch: number, now: Date = new Date()): string {
  * @returns The day in the interface's language.
  */
 export function dayOf(epochSeconds: number): string {
-  return new Intl.DateTimeFormat(i18next.language, {
-    day: "numeric",
-    month: "long",
-  }).format(new Date(epochSeconds * 1000));
+  return dayAndMonth(new Date(epochSeconds * 1000));
 }
 
 /**

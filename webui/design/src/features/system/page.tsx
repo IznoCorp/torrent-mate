@@ -17,7 +17,7 @@
 // descriptor names, which are what the delegated click handlers read.
 import { useTranslation } from "react-i18next";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
-import type { ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 import { PipelinePanel } from "./pipeline-panel";
 import { RunList } from "./run-list";
 import { schedulersDown, servicesDown } from "./fault";
@@ -37,6 +37,30 @@ import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { TopicRow } from "../../ui/topic-row";
 import { dependencyRow, diskRow, errorRows, indexRow, schedulerRow, serviceRow } from "./compose";
 
+/**
+ * A read's lines, composed once per answer.
+ *
+ * NOT ON EVERY DRAWING: the page draws again for each answer of a re-read, and composing every line each
+ * time held the pull wheel past its reload on a slow processor. When the answer came is a key too, so an
+ * answer saying the same facts still says their ages anew.
+ *
+ * @param read The read: what it holds, when it was answered, and whether its section says a refusal
+ *     instead, in which case nothing of what it holds is composed.
+ * @param compose How its answer is drawn; the same on every drawing.
+ * @param say The translator, another one in another language.
+ * @returns The lines, none while there is nothing to compose.
+ */
+function useLines<Answer>(
+  read: { data?: Answer; dataUpdatedAt: number; isError?: boolean },
+  compose: (answer: Answer) => FactRow[],
+  say: unknown,
+): FactRow[] {
+  return useMemo(
+    () => (read.isError || read.data === undefined ? [] : compose(read.data)),
+    [read.isError, read.data, read.dataUpdatedAt, say],
+  );
+}
+
 export function SystemPage(): ReactElement | null {
   const state = useUiState();
   const { t } = useTranslation();
@@ -53,6 +77,19 @@ export function SystemPage(): ReactElement | null {
   // The errors are an OBJECT, not a list: nothing is drawn of them before they
   // are read, and « aucune » is never said over an unread tally.
   const errors = useSystemErrors();
+  const lines = {
+    services: useLines(services, (facts) => facts.map(serviceRow), t),
+    // The schedulers' section draws what it holds, refused or not.
+    schedulers: useLines(
+      { data: schedulers.data, dataUpdatedAt: schedulers.dataUpdatedAt },
+      (jobs) => jobs.map((job) => schedulerRow(job)),
+      t,
+    ),
+    disks: useLines(disks, (facts) => facts.map(diskRow), t),
+    index: useLines(index, (facts) => facts.map(indexRow), t),
+    dependencies: useLines(dependencies, (facts) => facts.map(dependencyRow), t),
+    errors: useLines(errors, errorRows, t),
+  };
   // WHY THE PAGE FAILED is the first of its six reads that a server refused: the surface names one
   // reason, and the readers of the others are no less wrong to say a timeout.
   const failure =
@@ -86,11 +123,7 @@ export function SystemPage(): ReactElement | null {
   // A SECTION WHOSE OWN READ FAILED SAYS SO, in its place, while the others
   // stay drawn (L24 S2). Defaulting the answer to `[]` drew the heading over
   // nothing: « rien ne se passe » without a reason, which § 8 forbids.
-  function factsOf<Fact>(
-    read: { data?: Fact[]; isError: boolean },
-    section: string,
-    row: (fact: Fact) => FactRow,
-  ) {
+  function factsOf(read: { isError: boolean }, section: string, rows: FactRow[]) {
     return facts(
       read.isError
         ? [{
@@ -99,7 +132,7 @@ export function SystemPage(): ReactElement | null {
             value: t("screens.system.unavailable"),
             secondaryLine: t(`screens.system.unavailableLine.${section}`),
           }]
-        : (read.data ?? []).map(row),
+        : rows,
     );
   }
 
@@ -116,14 +149,14 @@ export function SystemPage(): ReactElement | null {
         </div>
       ) : null}
       <h2 className={sectionHeading()} data-part="heading">{t("screens.system.services")}</h2>
-      {state.fault ? facts(servicesDown(SERVICES).map(serviceRow)) : factsOf(services, "services", serviceRow)}
+      {state.fault ? facts(servicesDown(SERVICES).map(serviceRow)) : factsOf(services, "services", lines.services)}
 
       <h2 className={sectionHeading()} data-part="heading">{t("screens.system.schedulers")}</h2>
       <div className={guidance()} data-part="guidance">
         <b>{t("screens.system.schedulerLead")}</b>
         {t("screens.system.schedulerRest")}
       </div>
-      {facts((state.fault ? schedulersDown(SCHEDULERS) : SCHEDULERS).map((job) => schedulerRow(job)))}
+      {facts(state.fault ? schedulersDown(SCHEDULERS).map((job) => schedulerRow(job)) : lines.schedulers)}
 
       <PipelinePanel />
 
@@ -131,10 +164,10 @@ export function SystemPage(): ReactElement | null {
 
       {/* A SECTION A DOOR LANDS ON is named and takes the focus (`./landing`). */}
       <h2 className={sectionHeading()} data-part="heading" data-section="disks" tabIndex={-1}>{t("screens.system.disks")}</h2>
-      {factsOf(disks, "disks", diskRow)}
+      {factsOf(disks, "disks", lines.disks)}
 
       <h2 className={sectionHeading()} data-part="heading">{t("screens.system.index")}</h2>
-      {factsOf(index, "index", indexRow)}
+      {factsOf(index, "index", lines.index)}
       <button className={crossReference()} data-part="cross-reference" data-page="maint">
         {t("screens.system.toMaintenance")}
         <span className={crossReferenceLink()}>{t("screens.system.toMaintenanceLink")}</span>
@@ -143,10 +176,10 @@ export function SystemPage(): ReactElement | null {
       <h2 className={sectionHeading()} data-part="heading" data-section="dependencies" tabIndex={-1}>
         {t("screens.system.dependencies")}
       </h2>
-      {factsOf(dependencies, "dependencies", dependencyRow)}
+      {factsOf(dependencies, "dependencies", lines.dependencies)}
 
       <h2 className={sectionHeading()} data-part="heading">{t("screens.system.codeErrors")}</h2>
-      {factsOf({ data: errors.data && [errors.data], isError: errors.isError }, "errors", (tally) => errorRows(tally)[0])}
+      {factsOf(errors, "errors", lines.errors)}
 
       <h2 className={sectionHeading()} data-part="heading">{t("screens.system.settings")}</h2>
       <TopicRow
