@@ -10,6 +10,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import DISKS from "../../mocks/seeds/disks.json";
 import RUNS from "../../mocks/seeds/pipeline-runs.json";
 import { systemLiveRules } from "./live";
+import { passageOutcome } from "./outcome";
 import {
   commandName,
   dependencyRow,
@@ -187,6 +188,32 @@ describe("a passage's row", () => {
     expect(whatItDid(run({ outcome: "error", failedStep: "verify", steps: [] }), say))
       // french-ok: the rendered line
       .toBe("arrêté à l'étape « Vérification » · 1 min 44");
+  });
+});
+
+describe("one medium's passage", () => {
+  const passage = (extra: Partial<Schemas["RunSummary"]>): Schemas["RunSummary"] => ({
+    runUid: "a", trigger: "completion", dryRun: false, startedAt: "2026-08-14T05:08:22+00:00", endedAt: null,
+    outcome: "success", durationS: 104, kind: "pipeline", command: null, subject: "Silo", failedStep: null,
+    blockedCount: 1, steps: [{ name: "plex", status: "blocked", counts: { blocked: 1 } }], ...extra,
+  });
+
+  it("names the step it stayed blocked at, its one medium counted by the row's word", () => {
+    expect(whatItDid(passage({}), say))
+      // french-ok: the rendered line
+      .toBe("arrêté à l'étape « Vérification Plex » · 1 min 44");
+    expect(passageOutcome(passage({}))).toEqual({ word: "screens.run.outcome.blocked", tone: "warning" });
+    expect(say("screens.run.outcome.blocked")).toBe("bloqué"); // french-ok: the rendered word
+  });
+
+  it("keeps a failed or a stopped passage's own word", () => {
+    expect(passageOutcome(passage({ outcome: "killed" }))?.word).toBe("screens.run.outcome.killed");
+    expect(passageOutcome(passage({ outcome: null }))).toBeUndefined();
+  });
+
+  it("never says « rien de nouveau » of a medium whose passage filed nothing", () => {
+    expect(whatItDid(passage({ blockedCount: 0, steps: [{ name: "scrape", status: "success", successCount: 1 }] }), say))
+      .toBe("1 min 44");
   });
 });
 

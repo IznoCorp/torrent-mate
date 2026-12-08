@@ -131,6 +131,7 @@ class RunDetail:
         error: The error as the run recorded it.
         options_json: What it was asked, as recorded.
         output_tail: The tail of its output.
+        subject: For one medium's passage, its title; ``None`` otherwise.
     """
 
     run_uid: str
@@ -146,6 +147,7 @@ class RunDetail:
     error: str | None
     options_json: str | None
     output_tail: str | None
+    subject: str | None
 
 
 def outcome_of(value: str | None) -> RunOutcome | None:
@@ -316,4 +318,5 @@ class RunHistory:
             error=row.error,
             options_json=row.options_json,
             output_tail=row.output_tail,
+            subject=_subject(row.options_json),
         )

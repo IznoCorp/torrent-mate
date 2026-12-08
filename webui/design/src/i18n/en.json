@@ -1169,7 +1169,8 @@
         "error": "failed",
         "running": "in progress",
         "killed": "interrupted",
-        "paused": "paused"
+        "paused": "paused",
+        "blocked": "blocked"
       },
       "triggeredBy": "trigger: {{trigger}}",
       "dryRun": "dry run",
@@ -1186,14 +1187,17 @@
         "dispatch": "Shelving on the disks",
         "follow-detect": "Follow detection",
         "search": "Search for releases",
-        "grab": "Grabbing"
+        "grab": "Grabbing",
+        "plex": "Plex check"
       },
       "stepStatus": {
         "success": "done",
         "skipped": "skipped",
         "error": "failed",
         "running": "Step in progress",
-        "unknown": "—"
+        "unknown": "—",
+        "blocked": "blocked",
+        "unfinished": "not finished"
       },
       "succeeded_one": "{{count}} succeeded",
       "succeeded_other": "{{count}} succeeded",

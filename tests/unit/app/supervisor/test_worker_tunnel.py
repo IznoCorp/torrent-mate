@@ -276,6 +276,37 @@ def test_a_body_failing_outside_a_kernel_blocks_its_tunnel(store: AppStore, test
     assert not is_lock_held(test_config.paths.data_dir / "pipeline.lock")
 
 
+def test_a_tunnel_unreadable_before_it_climbs_is_blocked(
+    store: AppStore, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The read for the history's mark fails: the tunnel is blocked, not left queued with no request."""
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    real_get = store.tunnels.get
+    reads: list[int] = []
+
+    def flaky_get(tunnel_id: TunnelId) -> Tunnel | None:
+        reads.append(1)
+        if len(reads) == 1:
+            raise sqlite3.OperationalError("disk I/O error")
+        return real_get(tunnel_id)
+
+    monkeypatch.setattr(store.tunnels, "get", flaky_get)
+
+    code = worker.run_request(
+        request.uid,
+        config=test_config,
+        settings=None,  # type: ignore[arg-type] — the fake opener never reads it
+        store=store,
+        bodies=worker.Bodies(tunnel=worker.tunnel_body(_opener({}))),
+    )
+
+    assert code == worker.FAILED_EXIT
+    tunnel = real_get(TunnelId("tunnel-1"))
+    assert tunnel is not None
+    assert (tunnel.state, tunnel.block_reason) == (TunnelState.BLOCKED, BlockReason.STEP_ERROR)
+
+
 def test_a_body_failing_mid_climb_blocks_its_tunnel_on_its_rung(store: AppStore, test_config: Config) -> None:
     """The store fails the save of a rung's exit: the tunnel is blocked on that rung, not left running."""
     request = _running_tunnel(store)

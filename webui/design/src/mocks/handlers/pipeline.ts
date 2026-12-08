@@ -148,8 +148,8 @@ function summaryOf(run: RunDetail): RunSummary {
     steps: steps.map(countsOf),
     failedStep: steps.find((step) => step.status === FAILED)?.name ?? null,
     blockedCount: steps.reduce((count, step) => count + (step.counts?.[BLOCKED] ?? 0), 0),
-    // NO PASSAGE OF ONE MEDIUM IS SEEDED: the tunnel's rows are the engine's (O-4).
-    subject: null,
+    // NO PASSAGE OF ONE MEDIUM IS SEEDED: a state that draws one sets it (O-4).
+    subject: run.subject ?? null,
   };
 }
 
