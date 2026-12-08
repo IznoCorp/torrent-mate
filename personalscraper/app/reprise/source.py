@@ -23,6 +23,9 @@ from personalscraper.ingest.tracker import tracker_file
 ACQUIRE_SCHEMA: Final = 24
 LIBRARY_SCHEMA: Final = 16
 
+#: The primary result code of « unable to open database file » (``SQLITE_CANTOPEN``).
+_CANTOPEN: Final = 14
+
 #: v0's trailers state, beside its stores.
 _TRAILERS_FILE: Final = "trailers_state.json"
 
@@ -114,14 +117,12 @@ def _connect(path: Path) -> sqlite3.Connection:
     try:
         conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
         return conn
-    except sqlite3.OperationalError:
+    except sqlite3.Error as exc:
         conn.close()
         wal = path.with_name(path.name + "-wal")
-        if wal.exists() and wal.stat().st_size:
+        # Only « cannot open »: a locked store has a writer, and ``immutable`` would read past it.
+        if getattr(exc, "sqlite_errorcode", 0) & 0xFF != _CANTOPEN or (wal.exists() and wal.stat().st_size):
             raise
-    except sqlite3.Error:
-        conn.close()
-        raise
     return sqlite3.connect(f"{uri}?mode=ro&immutable=1", uri=True, isolation_level=None)
 
 
