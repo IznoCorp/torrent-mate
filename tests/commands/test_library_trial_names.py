@@ -630,3 +630,18 @@ def test_a_trial_that_fails_keeps_its_error(tmp_path: Path, monkeypatch: pytest.
 
     assert "retire_ghost_items.disk_failed" in kept, kept
     _said_unread(kept, "d1", "could not be examined")
+
+
+@pytest.mark.parametrize("action_id", ["library-clean", "library-validate", "library-rescrape"])
+def test_a_trial_says_a_disk_whose_root_cannot_be_read(
+    tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch, action_id: str
+) -> None:
+    """A mounted disk that refuses to be read is said; the trial still succeeds."""
+    _mock_providers(monkeypatch, tmp_path)
+    config, _movies = _media_config(tmp_path, test_config)
+    monkeypatch.setenv("PERSONALSCRAPER_TRIAL", "1")
+
+    with _unreadable(tmp_path / "drive_a"):
+        trial = _run(config, action_id, dry_run=True)
+
+    _said_unread(trial, tmp_path / "drive_a", "folder cannot be read")

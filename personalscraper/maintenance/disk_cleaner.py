@@ -398,7 +398,12 @@ def clean_library(
         # A disk's ``categories`` gate where NEW media go, not what exists on it: every
         # video category folder present is cleaned. Its own non-video categories
         # (audiobooks) are not video, so the helper skips them; they stay cleaned.
-        category_dirs = _category_dirs_on_disk(config, disk)
+        try:
+            category_dirs = _category_dirs_on_disk(config, disk)
+        except OSError as exc:
+            log.warning("library_clean_list_error", path=str(disk.path), error=str(exc))
+            result.unread.append(Unread(str(disk.path), UnreadReason.FOLDER))
+            continue
         category_dirs.extend(
             (category_id, disk.path / config.category(category_id).folder_name)
             for category_id in disk.categories

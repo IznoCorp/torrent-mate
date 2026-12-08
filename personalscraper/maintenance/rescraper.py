@@ -1118,7 +1118,13 @@ def _collect_rescrape_candidates(
 
             # Every video category folder present on the disk, as the full scan
             # walks it: a disk frozen to audiobooks still holds series.
-            for category_id, category_dir in _category_dirs_on_disk(config, disk):
+            try:
+                category_dirs = _category_dirs_on_disk(config, disk)
+            except OSError as exc:
+                log.warning("library_rescrape_list_error", path=str(disk.path), error=str(exc))
+                unread.append(Unread(str(disk.path), UnreadReason.FOLDER))
+                continue
+            for category_id, category_dir in category_dirs:
                 if category_filter and category_id != category_filter:
                     continue
 

@@ -308,7 +308,13 @@ def validate_library(
 
         # A disk's ``categories`` gate where NEW media go, not what exists on it: walk
         # every video category folder present, as the scan does.
-        for category_id, category_dir in _category_dirs_on_disk(config, disk):
+        try:
+            category_dirs = _category_dirs_on_disk(config, disk)
+        except OSError as exc:
+            log.warning("library_validate_fs_error", path=str(disk.path), error=str(exc))
+            unread.append(Unread(str(disk.path), UnreadReason.FOLDER))
+            continue
+        for category_id, category_dir in category_dirs:
             if category_filter and category_id != category_filter:
                 continue
 
