@@ -25,6 +25,7 @@ import { releaseName, releaseRow, releaseScore, releaseTags } from "../../featur
 import { Icon } from "../../ui/icon";
 import { bridge } from "../../lib/shell-doors";
 import { baseTitle } from "../../lib/titles";
+import { readsTheMocksSample } from "../../lib/mock-sample";
 import { useAcquisitionQueue } from "../../lib/queue";
 import { useStoreContent } from "../../lib/store-access";
 import { acquisitionKey, liveCards, tabHolding } from "../../lib/arrival-slots";
@@ -103,6 +104,8 @@ export function ReleasesScreen() {
             {allCovered
               ? t("screens.releases.allCovered", { season: covered[0], count: RELEASES.length })
               : t("screens.releases.rescount", { count: RELEASES.length })}
+            {/* No server answers when it last searched: the age is the mocks' sample's. */}
+            {!allCovered && readsTheMocksSample() ? ` ${t("screens.releases.sampleSearchAge")}` : null}
           </p>
           {RELEASES.map((release, index) => (
             <article

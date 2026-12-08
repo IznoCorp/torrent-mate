@@ -9,6 +9,7 @@ import { Icon } from "../../ui/icon";
 import { SkeletonLine } from "../../ui/state-surfaces";
 import { actionButton, factKey, factsPanel, keyValueRow, sectionHeading, sheetActions } from "../../ui/variants";
 import { dateLabel } from "./format";
+import { readsTheMocksSample } from "../../lib/mock-sample";
 import { useRights } from "../../lib/account";
 import { mediaRefOf, refKey } from "../../lib/membership";
 
@@ -94,14 +95,17 @@ export function MediaDetails({
               begun, and the row then says what it has always said. Named because
               this screen's whole subject is what a surface may claim about data
               it has not got. */}
-          <div className={keyValueRow()} data-part="key-value">
-            <span>{t("screens.media.metadataRefreshed")}</span>
-            <span data-part="media/refreshed">
-              {metadataRefreshedAt
-                ? dateLabel(metadataRefreshedAt) ?? metadataRefreshedAt
-                : t("screens.media.metadataRefreshedValue")}
-            </span>
-          </div>
+          {/* The constant is the mocks' sample's: a server that holds no date gets no row. */}
+          {metadataRefreshedAt || readsTheMocksSample() ? (
+            <div className={keyValueRow()} data-part="key-value">
+              <span>{t("screens.media.metadataRefreshed")}</span>
+              <span data-part="media/refreshed">
+                {metadataRefreshedAt
+                  ? dateLabel(metadataRefreshedAt) ?? metadataRefreshedAt
+                  : t("screens.media.metadataRefreshedValue")}
+              </span>
+            </div>
+          ) : null}
         </div>
       </div>
 

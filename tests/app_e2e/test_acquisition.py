@@ -1,0 +1,58 @@
+"""The acquisition surfaces behind v1: the follows, the releases and the suggestions."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+
+from tests.app_e2e.conftest import AppServer, assert_the_app_document
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Page
+
+pytestmark = pytest.mark.app_e2e
+
+#: The height under which the empty note's sentence holds on one line: its line is under 20 px.
+_ONE_LINE_PX = 30
+
+
+def test_the_empty_follows_say_how_to_add_one_on_one_line(app_server: AppServer, signed_in_page: Page) -> None:
+    """On a desktop the sentence naming the « + » is one line, not one per piece of it."""
+    page = signed_in_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(app_server.origin + "/acquisition")
+    note = page.locator('[data-part="empty-state"]')
+    note.get_by_text("adds a movie or a series").wait_for()
+
+    height = note.evaluate(
+        """node => {
+            const sentence = document.createRange();
+            sentence.setStartAfter(node.firstElementChild);
+            sentence.setEndAfter(node.lastChild);
+            return sentence.getBoundingClientRect().height;
+        }"""
+    )
+    assert height < _ONE_LINE_PX
+    assert_the_app_document(page)
+
+
+def test_the_releases_count_dates_no_search(app_server: AppServer, signed_in_page: Page) -> None:
+    """No server says when it last searched: behind v1 the count states no time."""
+    page = signed_in_page
+    page.goto(app_server.origin + "/releases/" + app_server.library.movie)
+    count = page.locator('[data-part="result/count"]')
+    count.get_by_text("kept by the quality profile").wait_for()
+
+    assert "min ago" not in count.inner_text()
+
+
+def test_the_end_of_the_suggestions_speaks_of_no_mockup(app_server: AppServer, signed_in_page: Page) -> None:
+    """Behind v1 the reserve is the server's: no sentence says a mockup loaded it."""
+    page = signed_in_page
+    with page.expect_response(lambda response: "/api/v1/acquisition/suggestions" in response.url) as suggestions:
+        page.goto(app_server.origin + "/discover")
+    assert suggestions.value.status == 200
+    page.locator('[data-part="empty-state"]').wait_for()
+
+    assert "mockup" not in page.locator("body").inner_text()

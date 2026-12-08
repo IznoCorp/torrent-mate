@@ -18,6 +18,7 @@
 // click delegation and its swipe handlers all still call them by name, and the
 // day it goes this file loses an importer rather than a subject.
 import i18next from "i18next";
+import { readsTheMocksSample } from "../../lib/mock-sample";
 import { actionButton, emptyNote, endMark, loadFooterAction, posterGrid, skeleton } from "../../ui/variants";
 import { cx } from "../../ui/cva";
 import { deckCard, deckHints, suggestionRow, suggestionTile, type Suggestion } from "./discover-cards";
@@ -355,7 +356,10 @@ export function sugFoot(): void {
   if (!foot) return;
   const state = uiState();
   if ((state.sugCount as number) >= reserve().length) {
-    const end = `<p class="${endMark()}">${say("endOfReserve", { loaded: reserve().length })}</p>`;
+    // THE SENTENCE IS THE SAMPLE'S: a server's reserve says nothing at its end.
+    const end = readsTheMocksSample()
+      ? `<p class="${endMark()}">${say("endOfReserve", { loaded: reserve().length })}</p>`
+      : "";
     if (end !== lastFooter || foot.innerHTML === "") {
       lastFooter = end;
       foot.innerHTML = end;

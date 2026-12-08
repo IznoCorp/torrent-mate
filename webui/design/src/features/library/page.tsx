@@ -27,7 +27,7 @@ import { useLibraryIncomplete } from "./queries";
 import { useRights } from "../../lib/account";
 import { IncompleteLens } from "./incomplete-lens";
 import { CountLine } from "./library-count";
-import { INCOMPLETE_COUNT, LibraryHead } from "./library-head";
+import { incompleteCount, LibraryHead } from "./library-head";
 import { LibraryList } from "./library-list";
 import { body, countLine, countLineAction, sectionCount, statusDot } from "../../ui/variants";
 
@@ -51,7 +51,7 @@ export function LibraryPage(): ReactElement | null {
         <div className={countLine()} data-part="count-line" data-region="library/count-line">
           <span className={statusDot({ tone: "warning" })} data-part="status-dot"></span>
           <span>{t("screens.library.incompleteTitle")}</span>
-          <span className={sectionCount()} data-part="count-line/count">{INCOMPLETE_COUNT}</span>
+          <span className={sectionCount()} data-part="count-line/count">{incompleteCount(INCOMPLETE.length)}</span>
         </div>
         <IncompleteLens rows={INCOMPLETE} />
       </>
