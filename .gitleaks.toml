@@ -18,4 +18,6 @@ regexes = [
     '''^(tok|not-a-key|not-a-fernet-key)-PLANTED-[a-z0-9]+$''',
     # The deletion test's former fake Plex token (PLEX-T0KEN-DELETION-<hex>) stays in the commit range gitleaks scans.
     '''^PLEX-T0KEN-DELETION-[a-z0-9]+$''',
+    # A keyword argument's own name, read as the value of the one before it: Settings(tmdb_api_key="key", tvdb_api_key=…).
+    '''^tvdb_api_key=$''',
 ]
