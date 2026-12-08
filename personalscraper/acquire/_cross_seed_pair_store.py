@@ -285,7 +285,8 @@ class _CrossSeedPairSubStore:
     def stop(self, source_hash: str, tracker: str, cause: CrossSeedStopCause, at: float) -> bool:
         """Mark a running pair stopped: it holds no entry and no attempt any more.
 
-        The injection's instant, candidate and origin are kept.
+        The injection's instant, candidate and origin are kept. A pair whose draft is open is left: its
+        attempt is the draft's entry, which only the person's own gesture removes.
 
         Args:
             source_hash: The origin's info-hash.
@@ -295,13 +296,16 @@ class _CrossSeedPairSubStore:
 
         Returns:
             ``True`` when this call stopped it; ``False`` when the pair is neither active nor being
-            attempted, so an earlier stop keeps its cause and date.
+            attempted, so an earlier stop keeps its cause and date, or holds an open draft.
         """
         with self._write_tx(self._conn):
             cursor = self._conn.execute(
                 "UPDATE cross_seed_pair SET state = 'stopped', stop_cause = ?, stopped_at = ?, "
                 "entry_hash = NULL, attempt_hash = NULL, attempt_at = NULL, absent_since = NULL "
-                "WHERE source_hash = ? AND tracker = ? AND (state = 'active' OR attempt_hash IS NOT NULL)",
+                "WHERE source_hash = ? AND tracker = ? AND (state = 'active' OR attempt_hash IS NOT NULL) "
+                "AND NOT EXISTS (SELECT 1 FROM cross_seed_publication d "
+                "WHERE d.source_hash = cross_seed_pair.source_hash AND d.tracker = cross_seed_pair.tracker "
+                "AND d.state IN ('draft', 'draft_missing'))",
                 (cause, at, source_hash.lower(), tracker),
             )
         return cursor.rowcount == 1

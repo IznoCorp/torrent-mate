@@ -376,3 +376,147 @@ def test_the_files_of_a_publication_that_is_out_or_may_be_are_kept(
     assert store.publications.keeps_files("AA") is kept
     if state != "prepared":
         assert store.publications.keeps_files("built-aa") is kept
+
+
+# ---------------------------------------------------------------------------
+# A draft (migration 035)
+# ---------------------------------------------------------------------------
+
+
+def _to_draft(store: ConcreteAcquireStore, state: CrossSeedPublicationState, source: str = "aa") -> None:
+    """Bring a publication to *state* by the writes of a draft.
+
+    Args:
+        store: The store.
+        state: ``sending``, ``draft`` or ``draft_missing``.
+        source: The origin's hash.
+    """
+    publications = store.publications
+    assert publications.prepare(
+        source, "c411", title="Some.Release", sheet_digest="digest", asked_by="account-1", at=10.0, act="draft"
+    )
+    assert publications.built(source, "c411", f"built-{source}")
+    assert publications.claim_sending(source, "c411", at=20.0)
+    if state == "sending":
+        return
+    assert publications.drafted(source, "c411", draft_id="d1")
+    if state == "draft_missing":
+        assert publications.draft_missing(source, "c411", at=40.0)
+
+
+def test_a_draft_moves_the_sending_date_to_its_own(store: ConcreteAcquireStore) -> None:
+    """``sent_at`` stays the date of a publication; a draft not found is dated when first seen so."""
+    _to_draft(store, "draft")
+    held = store.publications.get("aa", "c411")
+    assert held is not None
+    assert (held.state, held.act, held.draft_id, held.draft_at, held.sent_at) == ("draft", "draft", "d1", 20.0, None)
+
+    assert store.publications.draft_missing("aa", "c411", at=40.0)
+    assert not store.publications.draft_missing("aa", "c411", at=99.0)
+    missing = store.publications.get("aa", "c411")
+    assert missing is not None
+    assert (missing.state, missing.draft_at, missing.sent_at) == ("draft_missing", 20.0, 40.0)
+
+    assert store.publications.draft_found("aa", "c411", draft_id="d9")
+    found = store.publications.get("aa", "c411")
+    assert found is not None
+    assert (found.state, found.draft_id, found.draft_at, found.sent_at) == ("draft", "d1", 20.0, None)
+
+
+def test_a_sending_never_answered_may_go_straight_to_missing(store: ConcreteAcquireStore) -> None:
+    """The claim's instant is the draft's date; an id learnt later is kept."""
+    _to_draft(store, "sending")
+
+    assert store.publications.draft_missing("aa", "c411", at=40.0)
+    held = store.publications.get("aa", "c411")
+    assert held is not None
+    assert (held.draft_at, held.sent_at, held.draft_id) == (20.0, 40.0, None)
+
+    assert store.publications.draft_found("aa", "c411", draft_id="d9")
+    found = store.publications.get("aa", "c411")
+    assert found is not None and found.draft_id == "d9"
+
+
+@pytest.mark.parametrize("state", ["draft", "draft_missing"])
+def test_nothing_is_prepared_over_a_draft(store: ConcreteAcquireStore, state: CrossSeedPublicationState) -> None:
+    """Delete it first."""
+    _to_draft(store, state)
+    held = store.publications.get("aa", "c411")
+
+    assert not _prepare(store, at=99.0)
+
+    assert store.publications.get("aa", "c411") == held
+
+
+@pytest.mark.parametrize("state", ["draft", "draft_missing"])
+def test_a_draft_he_published_is_sent_when_that_is_learnt(
+    store: ConcreteAcquireStore, state: CrossSeedPublicationState
+) -> None:
+    """``sent_at`` is the publication's, ``draft_at`` stays the draft's."""
+    _to_draft(store, state)
+
+    assert store.publications.answered_sent("aa", "c411", at=50.0)
+
+    held = store.publications.get("aa", "c411")
+    assert held is not None
+    assert (held.state, held.sent_at, held.draft_at) == ("sent", 50.0, 20.0)
+
+
+@pytest.mark.parametrize("state", ["draft", "draft_missing"])
+def test_a_deleted_draft_is_refused_and_may_be_prepared_again(
+    store: ConcreteAcquireStore, state: CrossSeedPublicationState
+) -> None:
+    """The new preparation keeps nothing of the draft."""
+    _to_draft(store, state)
+
+    assert store.publications.answered_refused("aa", "c411", at=50.0)
+    assert _prepare(store, at=99.0)
+
+    held = store.publications.get("aa", "c411")
+    assert held is not None
+    assert (held.act, held.draft_id, held.draft_at, held.sent_at) == ("publication", None, None, None)
+
+
+def test_a_missing_draft_is_followed_and_may_be_listed(store: ConcreteAcquireStore) -> None:
+    """The daily search also asks about it; a draft still there is not asked about."""
+    _to_draft(store, "draft", "there")
+    _to_draft(store, "draft_missing", "gone")
+
+    assert [one.source_hash for one in store.publications.waiting(followed_before=100.0)] == ["gone"]
+    assert not store.publications.followed("there", "c411", at=100.0)
+    assert not store.publications.listed("there", "c411")
+    assert store.publications.followed("gone", "c411", at=100.0)
+    assert store.publications.listed("gone", "c411")
+
+
+def test_the_open_drafts_are_those_the_tracker_may_still_hold(store: ConcreteAcquireStore) -> None:
+    """Of one tracker, or of all."""
+    _to_draft(store, "draft", "aa")
+    _to_draft(store, "draft_missing", "bb")
+    _to_draft(store, "sending", "cc")
+
+    assert [one.source_hash for one in store.publications.open_drafts()] == ["aa", "bb"]
+    assert [one.source_hash for one in store.publications.open_drafts("c411")] == ["aa", "bb"]
+    assert store.publications.open_drafts("v3x") == []
+    assert [one.source_hash for one in store.publications.open_ones()] == ["cc"]
+
+
+@pytest.mark.parametrize("state", ["draft", "draft_missing"])
+def test_the_files_of_a_draft_are_kept(store: ConcreteAcquireStore, state: CrossSeedPublicationState) -> None:
+    """By the origin's hash or the entry's."""
+    _to_draft(store, state)
+
+    assert store.publications.keeps_files("aa")
+    assert store.publications.keeps_files("built-aa")
+
+
+@pytest.mark.parametrize("state", ["draft", "draft_missing"])
+def test_a_stop_leaves_the_pair_of_a_draft(store: ConcreteAcquireStore, state: CrossSeedPublicationState) -> None:
+    """The pair holds an attempt a stop would otherwise write over."""
+    _to_draft(store, state)
+    assert store.cross_seed_pairs.begin_attempt("aa", "c411", "built-aa", 1.0)
+
+    assert not store.cross_seed_pairs.stop("aa", "c411", "switch", 2.0)
+
+    pair = store.cross_seed_pairs.get("aa", "c411")
+    assert pair is not None and (pair.state, pair.attempt_hash) == (None, "built-aa")

@@ -84,9 +84,14 @@ CrossSeedReason = Literal[
 CrossSeedVia = Literal["search", "upload"]
 #: Why a pair was stopped: the tracker's switch, a removal by the application, or its entry gone from the client.
 CrossSeedStopCause = Literal["switch", "removed", "gone"]
-#: How far a publication went. ``refused``: known not to be online, the tracker refused it or it stopped
-#: before the sending.
-CrossSeedPublicationState = Literal["prepared", "sending", "unanswered", "refused", "sent", "listed"]
+#: How far a publication went. ``refused``: known not to be online, the tracker refused it, it stopped
+#: before the sending, or its draft was deleted. ``draft``: the tracker keeps it, nothing is public.
+#: ``draft_missing``: the draft left the tracker's list, published or deleted on the site.
+CrossSeedPublicationState = Literal[
+    "prepared", "sending", "unanswered", "refused", "sent", "listed", "draft", "draft_missing"
+]
+#: What was asked of a publication: that the tracker publish it, or keep it as a draft.
+CrossSeedPublicationAct = Literal["publication", "draft"]
 #: Why TorrentMate itself sent nothing to a tracker: the closed list of the upload's issues.
 CrossSeedUploadIssue = Literal[
     "medium_unidentified",
@@ -106,6 +111,8 @@ CrossSeedUploadIssue = Literal[
     "already_there",
     "conditions_changed",
     "interrupted",
+    "drafts_full",
+    "draft_there",
 ]
 
 #: The ``failure_kind`` of a refusal of the tracker's identifier (HTTP 401/403, Torznab 100-102): the one
@@ -800,7 +807,7 @@ class CrossSeedPair:
 
 @dataclass(frozen=True)
 class CrossSeedPublication:
-    """What is stored of one publication asked for a pair (``cross_seed_publication``, migration 033).
+    """What is stored of one publication asked for a pair (``cross_seed_publication``, migrations 033 and 035).
 
     Attributes:
         source_hash: The origin's info-hash, lower case.
@@ -813,9 +820,13 @@ class CrossSeedPublication:
         info_hash: The hash of the torrent built here, ``None`` until it is.
         site_hash: The hash the tracker gives it, ``info_hash`` again when it confirms ours.
         site_id: The tracker's identifier of the torrent.
-        sent_at: Unix epoch seconds the sending was claimed.
+        sent_at: Unix epoch seconds the sending was claimed; ``None`` while a draft, and on
+            ``draft_missing`` when the draft was first not found.
         answered_at: Unix epoch seconds it was known accepted or refused.
         followed_at: Unix epoch seconds of the last question asked about it afterwards.
+        act: What was asked.
+        draft_id: The tracker's identifier of the draft, ``None`` when it never gave one.
+        draft_at: Unix epoch seconds the draft was sent, ``None`` for what was never a draft.
     """
 
     source_hash: str
@@ -831,6 +842,9 @@ class CrossSeedPublication:
     sent_at: float | None = None
     answered_at: float | None = None
     followed_at: float | None = None
+    act: CrossSeedPublicationAct = "publication"
+    draft_id: str | None = None
+    draft_at: float | None = None
 
 
 __all__ = [
@@ -847,6 +861,7 @@ __all__ = [
     "CrossSeedPair",
     "CrossSeedPairState",
     "CrossSeedPublication",
+    "CrossSeedPublicationAct",
     "CrossSeedPublicationState",
     "CrossSeedReason",
     "CrossSeedStopCause",

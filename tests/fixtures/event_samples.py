@@ -869,3 +869,12 @@ from personalscraper.acquire.events import CrossSeedExclusionChanged  # noqa: E4
 def make_cross_seed_exclusion_changed() -> CrossSeedExclusionChanged:
     """Realistic :class:`CrossSeedExclusionChanged` factory."""
     return CrossSeedExclusionChanged(info_hash="a" * 40, tracker=None)
+
+
+from personalscraper.acquire.events import CrossSeedDraftChanged  # noqa: E402
+
+
+@register_factory(CrossSeedDraftChanged)
+def make_cross_seed_draft_changed() -> CrossSeedDraftChanged:
+    """Realistic :class:`CrossSeedDraftChanged` factory."""
+    return CrossSeedDraftChanged(info_hash="a" * 40, tracker="c411", status="draft")

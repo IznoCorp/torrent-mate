@@ -558,6 +558,26 @@ class CrossSeedExclusionChanged(Event):
 
 
 @dataclass(frozen=True, kw_only=True)
+class CrossSeedDraftChanged(Event):
+    """A draft kept on a tracker was saved, went missing, was found again or was deleted.
+
+    Emitted by :class:`~personalscraper.acquire.publication.PublicationService` after the publication's
+    row is written. A draft is neither injected for good nor rejected, so neither of those two events
+    would be true of it; a draft the person published is :class:`CrossSeedInjected`, a refused or
+    stopped one :class:`CrossSeedRejected`.
+
+    Attributes:
+        info_hash: The info-hash of the ORIGIN torrent.
+        tracker: The tracker keeping the draft.
+        status: ``"draft"`` (saved, or found again), ``"draft_missing"`` or ``"deleted"``.
+    """
+
+    info_hash: str
+    tracker: str
+    status: Literal["draft", "draft_missing", "deleted"]
+
+
+@dataclass(frozen=True, kw_only=True)
 class CrossSeedRejected(Event):
     """Emitted when a cross-seed candidate is rejected before injection.
 
@@ -738,6 +758,7 @@ class DownloadRates(Event):
 
 
 __all__ = [
+    "CrossSeedDraftChanged",
     "CrossSeedExclusionChanged",
     "CrossSeedInjected",
     "CrossSeedRejected",

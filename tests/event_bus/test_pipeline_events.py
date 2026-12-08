@@ -163,6 +163,7 @@ def test_event_registry_has_all_v1_events() -> None:
     The ``v1-events-b`` fix adds ``AcquisitionChanged``, ``SuggestionsChanged``, ``BrokenObligationSeen``,
     ``DecisionsChanged``, ``StagingChanged`` and ``LibraryItemsDeleted`` — the writes no event named (→ 78).
     The ``k6-routes`` feature adds ``CrossSeedExclusionChanged`` — an exclusion written or lifted by hand (→ 79).
+    The ``k7-draft`` feature adds ``CrossSeedDraftChanged`` — a draft kept on a tracker moved (→ 80).
     The literal count guards against silent
     additions that bypass the documented event catalog in
     ``docs/production/event-bus.md``.
@@ -174,10 +175,10 @@ def test_event_registry_has_all_v1_events() -> None:
     import personalscraper.app.tunnels.events  # registers the tunnel events and PipelineStateChanged
     import personalscraper.events  # noqa: F401 — eager-import side effect
 
-    assert len(_EVENT_CLASS_REGISTRY) == 79, (
-        f"Expected 79 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
+    assert len(_EVENT_CLASS_REGISTRY) == 80, (
+        f"Expected 80 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
         f"+ DownloadRates + TorrentRemoved + RatioAlertRaised + ServiceStateChanged + ConfigurationChanged "
-        f"+ CrossSeedSearched + the six writes made by hand + CrossSeedExclusionChanged), "
+        f"+ CrossSeedSearched + the six writes made by hand + CrossSeedExclusionChanged + CrossSeedDraftChanged), "
         f"found {len(_EVENT_CLASS_REGISTRY)}: {sorted(_EVENT_CLASS_REGISTRY)}"
     )
 
