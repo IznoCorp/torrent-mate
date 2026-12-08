@@ -23,7 +23,9 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import QUOTA_SPENT_EXIT
 from personalscraper.app.supervisor.model import (
+    STALE_AFTER_S,
     AcquisitionJob,
+    CrossSeedAct,
     CrossSeedJob,
     JobKind,
     Lane,
@@ -51,6 +53,22 @@ _ADMIN = Actor.system(
 )
 
 _WAITING = (RequestState.QUEUED, WaitReason.BEHIND_RUN)
+
+
+def _job(act: CrossSeedAct, info_hash: str = "aaaa", tracker: str = "c411") -> CrossSeedJob:
+    """A job of one pair for *act*, with what that act carries.
+
+    Args:
+        act: What is asked.
+        info_hash: The origin's hash.
+        tracker: The tracker.
+
+    Returns:
+        The job.
+    """
+    if act in (CrossSeedAct.UPLOAD, CrossSeedAct.DRAFT):
+        return CrossSeedJob(info_hash, tracker, True, act, sheet_digest="digest-1", asked_by="account-admin")
+    return CrossSeedJob(info_hash, tracker, False, act)
 
 
 class _Clock:
@@ -145,6 +163,20 @@ class _Lanes:
             _ADMIN.account_id,
             self.clock.now,
         )
+        return self.service._ask(request)
+
+    def ask(self, job: CrossSeedJob, *, trigger: RunTrigger = RunTrigger.WEB) -> RunAsked:
+        """Ask one job as it is, through the service's one enqueue.
+
+        Args:
+            job: What is asked.
+            trigger: What the ask comes from.
+
+        Returns:
+            The answer.
+        """
+        self.clock.now += 1
+        request = RunRequest.ask(RunKind.CROSS_SEED, trigger, job, _ADMIN.account_id, self.clock.now)
         return self.service._ask(request)
 
     def insert(self, kind: RunKind, work: AcquisitionJob | TunnelJob) -> RunUid:
@@ -314,6 +346,118 @@ class TestJoining:
         assert (request.cross_seed_job.by_hand, request.trigger) == (True, RunTrigger.WEB)
 
 
+class TestTheAct:
+    """What a request asks of the pair: a search, a publication, a draft or a follow-up (K7 DESIGN § 2.8)."""
+
+    @pytest.mark.parametrize("act", list(CrossSeedAct))
+    def test_the_act_and_what_it_carries_survive_the_store(self, lanes: _Lanes, act: CrossSeedAct) -> None:
+        """The digest and the account of a publication are read back as asked."""
+        uid = lanes.ask(_job(act)).uid
+
+        assert lanes.request(uid).cross_seed_job == _job(act)
+        assert lanes.request(uid).cross_seed_job.act is act
+
+    def test_a_request_written_before_the_act_is_read_as_a_search_and_still_joined(self, lanes: _Lanes) -> None:
+        """What the queue holds at the deploy."""
+        old = RunRequest(
+            uid=RunUid("before-the-act"),
+            kind=RunKind.CROSS_SEED,
+            trigger=RunTrigger.COMPLETION,
+            options_json='{"by_hand": false, "info_hash": "aaaa", "tracker": "c411"}',
+            asked_by=_ADMIN.account_id,
+            asked_at=1.0,
+        )
+        lanes.store.runs.insert(old)
+
+        job = lanes.request(old.uid).cross_seed_job
+        assert (job.act, job.sheet_digest, job.asked_by) == (CrossSeedAct.SEARCH, None, None)
+
+        searched = lanes.ask(_job(CrossSeedAct.SEARCH))
+        assert (searched.uid, searched.joined) == (old.uid, True)
+
+    @pytest.mark.parametrize(
+        ("first", "second"),
+        [
+            (CrossSeedAct.SEARCH, CrossSeedAct.UPLOAD),
+            (CrossSeedAct.UPLOAD, CrossSeedAct.SEARCH),
+            (CrossSeedAct.SEARCH, CrossSeedAct.DRAFT),
+            (CrossSeedAct.DRAFT, CrossSeedAct.SEARCH),
+            (CrossSeedAct.SEARCH, CrossSeedAct.FOLLOW),
+            (CrossSeedAct.FOLLOW, CrossSeedAct.SEARCH),
+            (CrossSeedAct.FOLLOW, CrossSeedAct.UPLOAD),
+            (CrossSeedAct.UPLOAD, CrossSeedAct.FOLLOW),
+            (CrossSeedAct.UPLOAD, CrossSeedAct.UPLOAD),
+            (CrossSeedAct.DRAFT, CrossSeedAct.DRAFT),
+            (CrossSeedAct.UPLOAD, CrossSeedAct.DRAFT),
+        ],
+    )
+    def test_an_ask_joins_no_other_act_and_a_publication_or_a_draft_joins_nothing(
+        self, lanes: _Lanes, first: CrossSeedAct, second: CrossSeedAct
+    ) -> None:
+        """Else a publication would vanish into a search of its pair (F5)."""
+        one = lanes.ask(_job(first))
+        two = lanes.ask(_job(second))
+
+        assert two.joined is False
+        assert [lanes.request(uid).cross_seed_job.act for uid in (one.uid, two.uid)] == [first, second]
+        assert len(lanes.store.runs.queued(Lane.CROSS_SEED)) == 2
+
+    def test_a_queued_search_is_found_past_an_older_publication_of_the_pair(self, lanes: _Lanes) -> None:
+        """The queue is read by act: an older request of another act hides nothing."""
+        lanes.ask(_job(CrossSeedAct.UPLOAD))
+        search = lanes.ask(_job(CrossSeedAct.SEARCH))
+
+        again = lanes.ask(_job(CrossSeedAct.SEARCH))
+
+        assert (again.uid, again.joined) == (search.uid, True)
+
+    def test_two_follow_ups_of_a_pair_are_one(self, lanes: _Lanes) -> None:
+        """The hourly job asks again while the first still waits."""
+        first = lanes.ask(_job(CrossSeedAct.FOLLOW), trigger=RunTrigger.SCHEDULE)
+
+        second = lanes.ask(_job(CrossSeedAct.FOLLOW), trigger=RunTrigger.SCHEDULE)
+
+        assert (second.uid, second.joined) == (first.uid, True)
+
+    @pytest.mark.parametrize("act", [CrossSeedAct.UPLOAD, CrossSeedAct.DRAFT])
+    def test_a_publication_passes_before_an_older_sweeps_request(self, lanes: _Lanes, act: CrossSeedAct) -> None:
+        """It stands with the hand searches."""
+        swept = lanes.cross_seed("bbbb")
+        asked = lanes.ask(_job(act))
+
+        lanes.tick()
+
+        assert lanes.launcher.started == [asked.uid]
+        assert lanes.request(swept.uid).state is RequestState.QUEUED
+
+    @pytest.mark.parametrize("act", [CrossSeedAct.UPLOAD, CrossSeedAct.DRAFT])
+    def test_a_publication_stands_with_the_hand_searches_oldest_first(self, lanes: _Lanes, act: CrossSeedAct) -> None:
+        """A hand search asked before it keeps its place."""
+        hand = lanes.cross_seed("bbbb", by_hand=True, trigger=RunTrigger.WEB)
+        lanes.ask(_job(act))
+
+        lanes.tick()
+
+        assert lanes.launcher.started == [hand.uid]
+
+    @pytest.mark.parametrize("act", [CrossSeedAct.UPLOAD, CrossSeedAct.DRAFT])
+    @pytest.mark.parametrize(
+        ("tracker", "digest", "account"),
+        [(None, "digest-1", "account-admin"), ("c411", None, "account-admin"), ("c411", "digest-1", None)],
+    )
+    def test_a_publication_names_its_tracker_its_sheet_and_its_account(
+        self, act: CrossSeedAct, tracker: str | None, digest: str | None, account: str | None
+    ) -> None:
+        """No worker is started on a publication it could not run."""
+        with pytest.raises(ValueError, match="needs"):
+            CrossSeedJob("aaaa", tracker, True, act, sheet_digest=digest, asked_by=account)
+
+    def test_a_follow_up_names_its_tracker(self) -> None:
+        """It reads one tracker's list."""
+        with pytest.raises(ValueError, match="needs"):
+            CrossSeedJob("aaaa", None, False, CrossSeedAct.FOLLOW)
+
+
 class TestTheHead:
     """One at a time: hand, completion, schedule, then the oldest."""
 
@@ -474,6 +618,27 @@ class TestADeadWorker:
 
         assert lanes.request(first).settlement is Settlement.INTERRUPTED
         assert lanes.launcher.started == [first, second]
+
+    @pytest.mark.parametrize("act", [CrossSeedAct.UPLOAD, CrossSeedAct.DRAFT])
+    @pytest.mark.parametrize("death", ["signal", "gone", "silent"])
+    def test_a_publication_is_settled_and_never_queued_again(
+        self, lanes: _Lanes, act: CrossSeedAct, death: str
+    ) -> None:
+        """It may have sent: a second worker could send a second time."""
+        uid = lanes.ask(_job(act)).uid
+        lanes.tick()
+        if death == "signal":
+            lanes.launcher.exit(uid, -9)
+        elif death == "gone":
+            lanes.gone.add(lanes.launcher.pid_of(uid))
+        else:
+            lanes.clock.now += STALE_AFTER_S + 1
+
+        lanes.tick()
+        lanes.tick()
+
+        assert lanes.request(uid).state is RequestState.SETTLED
+        assert lanes.launcher.started == [uid]
 
 
 class TestAskCrossSeed:
