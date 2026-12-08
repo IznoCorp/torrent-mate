@@ -120,6 +120,8 @@ def _pair(tracker: str, **facts: object) -> dict[str, object]:
         "candidate": None,
         "via": None,
         "trackerReason": None,
+        "uploadIssue": None,
+        "publication": None,
         "waitReason": None,
         "at": None,
         "stoppedAt": None,

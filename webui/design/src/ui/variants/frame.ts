@@ -426,23 +426,53 @@ export const drawerIdentitySecondary = cva(
    where that is decided. It was 48 — under the tab bar's 50 — so a delete
    confirmation opened with four tappable tabs painted over its lower edge. */
 export const dialog = cva(
-  "dlg absolute left-[16px] right-[16px] top-1/2 z-[56] bg-popover "
-    + "border border-border rounded-4 p-7 [box-shadow:var(--mq-shadow-dlg)] "
-    + "duration-200 ease-standard "
-    // A CONFIRMATION READS AS ONE on a desktop (DECIDED 1): the sign-in card's bounded width, centred.
-    + "desk:mx-auto desk:max-w-[480px]",
+  "dlg absolute z-[56] bg-popover border-border [box-shadow:var(--mq-shadow-dlg)] duration-200 ease-standard ",
   {
     variants: {
       open: {
-        true: "open opacity-100 visible [transform:translateY(-50%)_scale(1)] "
-          + "transition-[opacity,transform]",
+        true: "open opacity-100 visible transition-[opacity,transform]",
         // B-249's idiom, on the CLOSED state only.
-        false: "opacity-0 invisible [transform:translateY(-50%)_scale(0.96)] "
-          + "transition-[opacity,transform,visibility] "
-          + "[transition-delay:0s,0s,200ms]",
+        false: "opacity-0 invisible transition-[opacity,transform,visibility] [transition-delay:0s,0s,200ms]",
+      },
+      size: {
+        // A CONFIRMATION READS AS ONE on a desktop (DECIDED 1): the sign-in card's bounded width, centred.
+        regular: "left-[16px] right-[16px] top-1/2 border rounded-4 p-7 desk:mx-auto desk:max-w-[480px]",
+        // A CONFIRMATION THAT SHOWS A CONTENT takes the whole phone, edge to edge, and nearly the
+        // whole height on a desktop, at the same bounded width (DECIDED 1): its body scrolls
+        // between the heading and the buttons.
+        full: "inset-0 flex flex-col p-7 pt-[max(var(--spacing-7),env(safe-area-inset-top))] "
+          + "pb-[max(var(--spacing-7),env(safe-area-inset-bottom))] "
+          + "desk:inset-y-[5%] desk:mx-auto desk:max-w-[480px] desk:border desk:rounded-4",
       },
     },
-    defaultVariants: { open: false },
+    compoundVariants: [
+      { size: "regular", open: true, class: "[transform:translateY(-50%)_scale(1)]" },
+      { size: "regular", open: false, class: "[transform:translateY(-50%)_scale(0.96)]" },
+      { size: "full", open: true, class: "[transform:scale(1)]" },
+      { size: "full", open: false, class: "[transform:scale(0.96)]" },
+    ],
+    defaultVariants: { open: false, size: "regular" },
+  },
+);
+
+/* The scrolling part of a full confirmation: it takes what the heading and the buttons leave. */
+export const dialogBody = cva("flex-1 min-h-0 overflow-y-auto overscroll-contain mb-5");
+
+export const dialogFacts = cva("mb-5");
+
+export const dialogFact = cva("py-2 border-b border-border last:border-b-0");
+
+export const dialogFactHeading = cva("m-0 text-3 font-bold text-foreground [overflow-wrap:anywhere]");
+
+export const dialogFactLabel = cva("m-0 text-2 text-muted-foreground [overflow-wrap:anywhere]");
+
+export const dialogFactValue = cva("m-0 text-3 font-semibold text-foreground [overflow-wrap:anywhere]");
+
+export const dialogExcerpt = cva(
+  "m-0 mt-2 p-4 rounded-2 border border-border leading-[1.45] text-foreground whitespace-pre-wrap [overflow-wrap:anywhere]",
+  {
+    variants: { columns: { true: "font-mono text-1", false: "text-2" } },
+    defaultVariants: { columns: false },
   },
 );
 

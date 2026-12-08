@@ -139,6 +139,9 @@
     "not_found": "Le client de téléchargement ne tient aucune entrée de ce hash.",
     "client_unavailable": "Le client de téléchargement ne répond pas."
   },
+  "cross_seed": {
+    "not_running": "Ce cross-seed ne tourne plus : rien n'a été coupé."
+  },
   "maintenance": {
     "action_unknown": "Aucune action de maintenance ne porte cet identifiant.",
     "duplicate": "La même action attend déjà ou tourne.",

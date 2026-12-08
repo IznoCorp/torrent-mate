@@ -738,7 +738,7 @@
       },
       "CrossSeedPairModel": {
         "additionalProperties": false,
-        "description": "The contract's ``CrossSeedPair``: one origin torrent on one other tracker.\n\nAttributes:\n    tracker: The other tracker.\n    state: Where the pair stands.\n    reason: Why it was refused.\n    candidate: The release it matched.\n    via: How it was found.\n    tracker_reason: The tracker's own words.\n    wait_reason: What it waits on.\n    at: When it reached that state.\n    stopped_at: When it stopped.\n    stop_cause: Why it stopped.\n    entry_hash: The client entry it made.\n    excluded: Whether it is excluded.\n    searching: Whether a search runs.\n    uploading: Whether an upload runs.",
+        "description": "The contract's ``CrossSeedPair``: one origin torrent on one other tracker.\n\nAttributes:\n    tracker: The other tracker.\n    state: Where the pair stands.\n    reason: Why it was refused.\n    candidate: The release it matched.\n    via: How it was found.\n    tracker_reason: The tracker's own words.\n    upload_issue: Why TorrentMate sent nothing.\n    publication: The publication that may be online.\n    wait_reason: What it waits on.\n    at: When it reached that state.\n    stopped_at: When it stopped.\n    stop_cause: Why it stopped.\n    entry_hash: The client entry it made.\n    excluded: Whether it is excluded.\n    searching: Whether a search runs.\n    uploading: Whether an upload runs.",
         "properties": {
           "at": {
             "anyOf": [
@@ -776,6 +776,16 @@
           "excluded": {
             "title": "Excluded",
             "type": "boolean"
+          },
+          "publication": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CrossSeedPublicationModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "reason": {
             "oneOf": [
@@ -862,6 +872,36 @@
             ],
             "title": "Trackerreason"
           },
+          "uploadIssue": {
+            "oneOf": [
+              {
+                "enum": [
+                  "medium_unidentified",
+                  "kind_unsupported",
+                  "category_unknown",
+                  "language_unknown",
+                  "quality_unknown",
+                  "archive_files",
+                  "forbidden_source",
+                  "banned_team",
+                  "several_seasons",
+                  "file_too_large",
+                  "upload_key_missing",
+                  "tracker_unsupported",
+                  "sheet_changed",
+                  "rules_unread",
+                  "already_there",
+                  "conditions_changed",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uploadissue"
+          },
           "uploading": {
             "title": "Uploading",
             "type": "boolean"
@@ -904,6 +944,8 @@
           "candidate",
           "via",
           "trackerReason",
+          "uploadIssue",
+          "publication",
           "waitReason",
           "at",
           "stoppedAt",
@@ -914,6 +956,31 @@
           "uploading"
         ],
         "title": "CrossSeedPairModel",
+        "type": "object"
+      },
+      "CrossSeedPublicationModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``CrossSeedPublication``: a publication that may be online.\n\nAttributes:\n    status: Waiting for the tracker, in its list, or left without an answer.\n    sent_at: When the request left.",
+        "properties": {
+          "sentAt": {
+            "title": "Sentat",
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "listed",
+              "unanswered"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "sentAt"
+        ],
+        "title": "CrossSeedPublicationModel",
         "type": "object"
       },
       "CrossSeedQuotaModel": {
@@ -5394,6 +5461,7 @@
           "tracker.broken_obligation_not_found",
           "download.not_found",
           "download.client_unavailable",
+          "cross_seed.not_running",
           "maintenance.action_unknown",
           "maintenance.duplicate",
           "maintenance.dry_run_first",

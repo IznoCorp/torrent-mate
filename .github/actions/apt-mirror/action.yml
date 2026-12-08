@@ -1,0 +1,15 @@
+name: Apt mirror
+description: >-
+  Take the cloud region's mirror out of the runner image's mirror list. It is tried first, and when
+  it stalls apt waits 30 s per file before the next one: an install that takes seconds from
+  archive.ubuntu.com then outlives its ten minutes.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        # Only while another mirror is listed: an empty list would leave apt no source at all.
+        LIST=/etc/apt/apt-mirrors.txt
+        if [ -f "$LIST" ] && grep -v '\.ec2\.archive\.ubuntu\.com' "$LIST" | grep -q '://'; then
+          sudo sed -i '/\.ec2\.archive\.ubuntu\.com/d' "$LIST"
+        fi

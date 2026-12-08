@@ -334,9 +334,10 @@ export const factValue = cva("fr text-3 text-right", {
 /**
  * A fact's sub-line. A reason never truncates (§12, R48): it wraps and the row grows.
  * One holding chips keeps their gap, side by side or wrapped: two chips never touch.
+ * One holding answers, right under a row's other acts, keeps those acts' own gap.
  */
 export const factDetail = cva("fs col-span-full text-2 text-muted-foreground [overflow-wrap:anywhere]", {
-  variants: { holds: { chips: "flex flex-wrap items-center gap-2" } },
+  variants: { holds: { chips: "flex flex-wrap items-center gap-2", answers: "[.fs:has(.factacts)+&]:-mt-2" } },
 });
 
 /**

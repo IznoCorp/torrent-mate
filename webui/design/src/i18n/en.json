@@ -2121,7 +2121,15 @@
         "uploadQueued": "Queued — the publication is waiting its turn in the engine",
         "quota": "Searches today: {{used}} of {{perDay}} · at most one every {{delay}}",
         "delaySeconds": "{{seconds}} sec",
-        "delayMinutes": "{{minutes}} minutes"
+        "delayMinutes": "{{minutes}} minutes",
+        "publishedPending": "published by you on {{date}} · waiting for approval",
+        "publishedUnanswered": "publication sent on {{date}} · no answer",
+        "unansweredFamily": "No answer",
+        "unanswered": "The publication left, but {{tracker}} did not answer: it may be there. The files stay shared. Look on the tracker's site, then say it here.",
+        "settleYes": "It is there",
+        "settleNo": "It is not there",
+        "nothingPublished": "Nothing was published. {{issue}}",
+        "uploadEngineOff": "No torrent is created or published while the engine is off."
       },
       "switch": {
         "engineOff": "The cross-seed engine is off: no tracker starts a new one, what is running continues.",
@@ -2143,6 +2151,25 @@
         "heading": "Cross-seed, tracker by tracker",
         "origin": "{{name}} — the original, on {{tracker}}",
         "originAlone": "{{name}} — the original"
+      },
+      "issues": {
+        "medium_unidentified": "The film or series of these files was not recognised.",
+        "kind_unsupported": "This kind of content is not published from TorrentMate.",
+        "category_unknown": "The category to choose on the tracker could not be determined.",
+        "language_unknown": "The language could not be determined with certainty.",
+        "quality_unknown": "The quality (source and definition) could not be determined with certainty.",
+        "archive_files": "The content is in an archive (zip, rar…), which trackers refuse.",
+        "forbidden_source": "This version comes from a forbidden source (filmed in a cinema or a work copy).",
+        "banned_team": "The team that made this version is refused by the tracker.",
+        "several_seasons": "The folder holds several seasons: one publication carries only one.",
+        "file_too_large": "The .torrent file or the technical sheet is larger than the tracker allows.",
+        "upload_key_missing": "This tracker's publishing key is not filled in.",
+        "tracker_unsupported": "TorrentMate cannot publish on this tracker yet.",
+        "sheet_changed": "The sheet changed after you read it.",
+        "rules_unread": "The tracker's publishing rules could not be read.",
+        "already_there": "The tracker already offers the same files.",
+        "conditions_changed": "A condition no longer held at the time of publishing: a switch off, the title excluded or the original stopped.",
+        "interrupted": "The preparation was interrupted before sending."
       }
     },
     "devLots": {
@@ -2855,11 +2882,48 @@
       "uploadRules": "{{tracker}} applies its own publishing rules: if it refuses, the torrent's line will say so, with its reason.",
       "uploadConfirm": "Create and publish",
       "uploadQueued": "Publication queued for {{tracker}}.",
-      "uploadRefused": "{{tracker}} cannot receive this publication right now.",
       "uploadsOnDone": "{{tracker}} accepts uploads.",
       "uploadsOffDone": "{{tracker}} no longer accepts uploads: no torrent will be published there.",
       "conflict": "Nothing was saved: the configuration changed meanwhile. Try again.",
-      "held": "Offline: the change will go out when the network is back."
+      "held": "Offline: the change will go out when the network is back.",
+      "refusedUpload": {
+        "cross_seed": {
+          "duplicate": "A publication is already queued for this tracker.",
+          "engine_off": "The cross-seed engine is off: nothing was queued."
+        }
+      },
+      "refusedSettle": {
+        "cross_seed": {
+          "not_uploadable": "No publication is waiting for an answer here any more: look at the torrent's line."
+        }
+      },
+      "uploadSearchFirst": "TorrentMate searches {{tracker}} first: if the same torrent is already there, it takes it and publishes nothing.",
+      "uploadOffline": "Offline: nothing left, and nothing will leave later.",
+      "uploadNoAnswer": "The server did not answer: the request may have arrived. Look at the torrent's line before trying again.",
+      "sheetLoading": "Preparing what would be published…",
+      "sheetUnread": "The server did not answer: what would be published could not be read.",
+      "sheetBlocked": "Nothing can be published.",
+      "close": "Close",
+      "sheet": {
+        "sent": "What will be sent to the tracker",
+        "title": "Title",
+        "category": "Category",
+        "language": "Language",
+        "quality": "Quality",
+        "files": "Files published — {{total}} in all",
+        "nfo": "Technical sheet (NFO file)",
+        "description": "Description",
+        "unknown": "Not determined"
+      },
+      "cutPublished": "Your publication stays on {{tracker}}: TorrentMate does not withdraw it, and perhaps nobody will share it any more.",
+      "switchPublished": "Among them, torrents you published: once stopped, their publication stays on {{tracker}}, perhaps with nobody to share it.",
+      "settleYesDone": "Publication recorded as present on {{tracker}}.",
+      "settleNoHeading": "The publication is not on {{tracker}}?",
+      "settleNoBody": "The torrent created leaves qBittorrent, without its files: the original keeps its copy. You can then publish again.",
+      "settleNoWarning": "Check the site carefully.",
+      "settleNoRisk": "If it is on {{tracker}}, a second publication would be a duplicate, which the tracker may penalise.",
+      "settleNoConfirm": "It is not there",
+      "settleNoDone": "Recorded: the publication is not on {{tracker}}. You can publish again."
     }
   },
   "discover": {
@@ -3168,7 +3232,11 @@
       "not_running": "This cross-seed no longer runs: nothing was cut.",
       "duplicate": "A search is already queued for this cross-seed.",
       "engine_off": "The cross-seed engine is off: no search was queued.",
-      "not_searchable": "Nothing to search here: the tracker is off, this cross-seed is excluded or already active, or the original is not complete."
+      "not_searchable": "Nothing to search here: the tracker is off, this cross-seed is excluded or already active, or the original is not complete.",
+      "not_uploadable": "Nothing was published: publishing is not possible here right now. Check that the tracker accepts uploads and that the original is being shared.",
+      "already_published": "Nothing was sent: this torrent is already published on this tracker.",
+      "unanswered": "Nothing was sent: the last publication got no answer. Check on the tracker, then say on the torrent's line whether it is there.",
+      "sheet_changed": "Nothing was sent: the sheet changed after you read it. Open it again."
     },
     "maintenance": {
       "action_unknown": "This command no longer exists: nothing was started.",

@@ -4,7 +4,8 @@
 // is INVENTED (L17 DESIGN § 2.3) and its default is the live states: every
 // switch on. A state that needs another scenario turns a dial and says so.
 import { applyState, type NamedState } from "../drive";
-import { openCutConfirm, openSwitchConfirm, openUploadConfirm } from "../../features/trackers/cross-seed-verbs";
+import { openCutConfirm, openSwitchConfirm } from "../../features/trackers/cross-seed-verbs";
+import { openUploadConfirm } from "../../features/trackers/publication-verbs";
 import { owed } from "../owed";
 
 // The page's reads, and the settings the switches are kept in: dropped before a
@@ -179,6 +180,37 @@ export function crossSeedStates(): NamedState[] {
       "Torrents — le tracker a refusé la publication : sa phrase et la raison du tracker (INVENTÉ, POSÉ)",
       () => torrentPanel(`${UPLOADABLE}:c411`,
         () => window.__mocks?.posePairRefusedByUpload(UPLOADABLE, "v3x.club", "publish_failed")),
+    ],
+    // ── K7: the sheet's issues, a publication stopped, waiting or unanswered ──
+    [
+      "torrents-cross-seed-upload-blocked",
+      "Torrents — la fiche a un empêchement : la raison dite, aucun bouton de publication (INVENTÉ, POSÉ, K7)",
+      () => torrentPanel(`${UPLOADABLE}:c411`,
+        () => window.__mocks?.poseSheetIssues(UPLOADABLE, "v3x.club", ["language_unknown", "upload_key_missing"]),
+        () => openUploadConfirm(UPLOADABLE, "v3x.club")),
+    ],
+    [
+      "torrents-cross-seed-upload-issue",
+      "Torrents — rien n'a été publié, et la ligne dit pourquoi (INVENTÉ, POSÉ, K7)",
+      () => torrentPanel(`${UPLOADABLE}:c411`, () => {
+        window.__mocks?.posePairRefusedByUpload(UPLOADABLE, "v3x.club", "creation_failed");
+        window.__mocks?.poseCrossSeedPair(UPLOADABLE, "v3x.club", { uploadIssue: "already_there" });
+      }),
+    ],
+    [
+      "torrents-cross-seed-upload-pending",
+      "Torrents — publié par vous, en attente de validation par le tracker (INVENTÉ, POSÉ, K7 O-3)",
+      () => torrentPanel(`${UPLOADABLE}:c411`, () => window.__mocks?.posePublication(UPLOADABLE, "v3x.club", "pending")),
+    ],
+    [
+      "torrents-cross-seed-upload-unanswered",
+      "Torrents — la publication est sans réponse : « Elle y est » ou « Elle n'y est pas » (INVENTÉ, POSÉ, K7 O-2)",
+      () => torrentPanel(`${UPLOADABLE}:c411`, () => window.__mocks?.posePublication(UPLOADABLE, "v3x.club", "unanswered")),
+    ],
+    [
+      "torrents-cross-seed-upload-engine-off",
+      "Torrents — le moteur coupé : aucune publication offerte, la raison dite (INVENTÉ, POSÉ, K7)",
+      () => torrentPanel(`${UPLOADABLE}:c411`, () => window.__mocks?.poseCrossSeedEngineOff()),
     ],
     [
       "tracker-upload-disabled",
