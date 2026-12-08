@@ -36,8 +36,12 @@ from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
 pytestmark = pytest.mark.integration
 
 
+#: How long the fake channel takes over the web's push: far longer than the supervisor takes to stop.
+_SLOW_SEND_S = 0.2
+
+
 class _Push:
-    """Records each fan-out."""
+    """Records each fan-out; the web's is slow, as a channel may be."""
 
     def __init__(self) -> None:
         """Start with nothing sent."""
@@ -53,6 +57,9 @@ class _Push:
         Returns:
             One device took it.
         """
+        # Still in flight when the supervisor stops: only a drained relay has recorded it.
+        if message.params.get("service") == "web":
+            time.sleep(_SLOW_SEND_S)
         self.sent.append((message.code, dict(message.params)))
         return DispatchReport(delivered=1)
 
@@ -135,6 +142,9 @@ def test_each_process_watches_the_other_and_one_outage_is_one_push(
         ("plex", ServiceState.OFFLINE),
         ("web", ServiceState.OFFLINE),
     ]
+    # The sends run on the relay's worker, which the loop does not wait for: drain it, as the stop does.
+    assert engine.push_relay is not None
+    engine.push_relay.close()
     assert push.sent == [("system.service_down", {"service": "plex"}), ("system.service_down", {"service": "web"})]
     assert engine.app_store.lease.read() is None
 
