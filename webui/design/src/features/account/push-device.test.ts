@@ -292,6 +292,31 @@ describe("after a sign-out, which takes the push subscription with the worker", 
     expect(registeredHere("account-1")).toBe(false);
   });
 
+  it("registers it at a later opening when an attempt failed", async () => {
+    vi.stubGlobal("localStorage", storage());
+    localStorage.setItem("tm-push-registered", "account-1");
+    rememberSignedOut();
+    vi.stubGlobal("fetch", taken);
+    const prompted = vi.fn(async () => "granted");
+    vi.stubGlobal("Notification", { requestPermission: prompted });
+    // The first attempt meets a worker the sign-out unregistered; the next opening has one again.
+    const token = vi.fn<MessagingSdk["token"]>(async () => "fcm-token").mockRejectedValueOnce(new Error("no worker"));
+    const registration = { pushManager: { getSubscription: async () => null } };
+    const channel = {
+      sdk: { token, forget: async () => undefined },
+      registration: async () => registration as unknown as ServiceWorkerRegistration,
+    };
+    const opening = () =>
+      refreshRegistration(SERVED, "account-1", channel, () => ({ ...ANDROID, permission: "granted" }));
+
+    await expect(opening()).rejects.toThrow("no worker");
+    expect(registeredHere("account-1")).toBe(false);
+    await opening();
+
+    expect(registeredHere("account-1")).toBe(true);
+    expect(prompted).not.toHaveBeenCalled();
+  });
+
   it("registers nothing for another account", async () => {
     const { token } = await reopen("account-2", "granted");
     expect(token).not.toHaveBeenCalled();

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from personalscraper.api.notify.fcm import PushMessage, PushOutcome, PushResult
 from personalscraper.app.accounts.passwords import hash_password
+from personalscraper.app.errors import AppUnauthenticated, RefusalCode
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from personalscraper.push.dispatch import PushDispatcher
@@ -262,6 +263,43 @@ class TestTheDeviceSignsInAgain:
         )
 
         assert _receives(client, account_id) == []
+
+    def test_a_token_sent_again_after_the_sign_out_does_not_bring_the_device_back(
+        self, v1_client: Callable[..., TestClient]
+    ) -> None:
+        """A registered token re-sent under its ended session (an opening racing a sign-out) stays silent."""
+        client = v1_client()
+        account_id = _account_id(client)
+        services = _services(client)
+        session_id = services.sessions.live_session_id(client.cookies.get(SESSION_COOKIE) or "")
+        _register(client, _PHONE)
+        client.post("/auth/logout")
+
+        services.app_store.push.upsert(
+            account_id=account_id,
+            token=_PHONE,
+            platform="android",
+            user_agent=None,
+            now=3.0,
+            session_id=session_id,
+        )
+
+        assert _receives(client, account_id) == []
+
+    def test_a_registration_under_an_ended_session_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """Let in before its session ended, a registration writes nothing: no device is left tied to none."""
+        client = v1_client()
+        services = _services(client)
+        session_token = client.cookies.get(SESSION_COOKIE) or ""
+        actor = services.sessions.resolve(session_token)
+        assert actor is not None
+        client.post("/auth/logout")
+
+        with pytest.raises(AppUnauthenticated) as refused:
+            services.notifications.devices.register(actor, session_token, _PHONE, "android", None)
+
+        assert refused.value.code is RefusalCode.AUTH_REQUIRED
+        assert _receives(client, actor.account_id) == []
 
 
 def test_a_device_registered_before_sessions_were_kept_still_receives(
