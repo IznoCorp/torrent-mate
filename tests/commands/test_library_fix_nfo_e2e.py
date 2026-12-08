@@ -7,6 +7,7 @@ error handling, output schema, and BDD closure-of-loop.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import xml.etree.ElementTree as ET
@@ -694,18 +695,18 @@ def test_fix_nfo_truncate_failed_increments_counter_and_cleans_bak(
     test_config,
     monkeypatch,
 ) -> None:
-    """OSError during the truncation write → truncate_failed + .bak unlinked + loop continues.
+    """A disk that fills during the truncation write → truncate_failed, the NFO whole, the loop continues.
 
-    Pins the C2 regression: prior to the wrapper an OSError on
-    ``nfo_path.write_bytes(truncated)`` aborted the entire scan loop
-    mid-pass, losing all accumulated stats and orphaning the .bak.
+    The write takes a few bytes, then fails: the NFO keeps its content, the now useless .bak is
+    unlinked, nothing else is left in the folder, and the next show is still processed.
     """
     db_path = make_synthetic_db(tmp_path)
 
     # Two shows: first one's write_bytes throws, second one must still be processed.
     show_a = tmp_path / "ShowTruncateFail"
     show_a.mkdir()
-    (show_a / "tvshow.nfo").write_text(_trailing_url_tvshow_nfo("Trunc Fail"))
+    original = _trailing_url_tvshow_nfo("Trunc Fail")
+    (show_a / "tvshow.nfo").write_text(original)
 
     show_b = tmp_path / "ShowAfterFail"
     show_b.mkdir()
@@ -721,10 +722,24 @@ def test_fix_nfo_truncate_failed_increments_counter_and_cleans_bak(
 
     def _selective_failing_write_bytes(self: Path, data: bytes) -> int:
         if "ShowTruncateFail" in str(self) and self.suffix == ".nfo":
+            _real_write_bytes(self, data[:5])
             raise OSError("Disk full — truncate failed")
         return _real_write_bytes(self, data)
 
+    _real_os_write = os.write
+    failing_fds: set[int] = set()
+
+    def _selective_failing_os_write(fd: int, data: bytes) -> int:
+        if fd in failing_fds:
+            failing_fds.discard(fd)  # the next file opened may get the same number
+            raise OSError("Disk full — truncate failed")
+        if b"Trunc Fail" in bytes(data):
+            failing_fds.add(fd)
+            return _real_os_write(fd, bytes(data[:5]))
+        return _real_os_write(fd, data)
+
     monkeypatch.setattr(Path, "write_bytes", _selective_failing_write_bytes)
+    monkeypatch.setattr(os, "write", _selective_failing_os_write)
 
     result = _run_fix_nfo(["--apply"], db_path)
     assert result.exit_code == 0, result.output
@@ -737,3 +752,5 @@ def test_fix_nfo_truncate_failed_increments_counter_and_cleans_bak(
 
     # .bak from the failing show should be removed (orphan cleanup).
     assert not (show_a / "tvshow.nfo.bak").exists(), "orphan .bak must be cleaned"
+    assert (show_a / "tvshow.nfo").read_text() == original, "the NFO must keep its content"
+    assert [entry.name for entry in show_a.iterdir()] == ["tvshow.nfo"], "no temporary file may stay"
