@@ -78,7 +78,7 @@ function shownInitial(): string | null {
 
 describe("showAvatar", () => {
   it("shows the picture it is given", () => {
-    showAvatar("https://plex.tv/users/abc/avatar", "izno");
+    showAvatar("https://plex.tv/users/abc/avatar", "camille");
     expect(image.src).toBe("https://plex.tv/users/abc/avatar");
     expect(image.style.display).toBe("");
     expect(shownInitial()).toBeNull();
@@ -106,13 +106,13 @@ describe("showAvatar", () => {
   it("gives a new address its own chance after one failed", () => {
     showAvatar("https://www.gravatar.com/avatar/0?d=404&s=128", "lea");
     image.onerror?.();
-    showAvatar("https://plex.tv/users/abc/avatar", "izno");
+    showAvatar("https://plex.tv/users/abc/avatar", "camille");
     expect(image.src).toBe("https://plex.tv/users/abc/avatar");
     expect(shownInitial()).toBeNull();
   });
 
   it("sends no Referer to the picture's host", () => {
-    showAvatar("https://plex.tv/users/abc/avatar", "izno");
+    showAvatar("https://plex.tv/users/abc/avatar", "camille");
     expect(image.referrerPolicy).toBe("no-referrer");
   });
 

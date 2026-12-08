@@ -150,14 +150,14 @@ async def main():
         await page.click("#sheet [data-remove]")
         await page.wait_for_timeout(ACTED + SETTLED)
         mine = await page.evaluate(FOLLOW, SHARED)
-        await page.evaluate("()=>window.__mocks.setIdentity('izno')")
+        await page.evaluate("()=>window.__mocks.setIdentity('camille')")
         theirs = await page.evaluate(FOLLOW, SHARED)
         journal.check("4: « Retirer de la liste » takes the co-requester off, the follow stays for the others",
                       mine is None and theirs is not None
                       and "household-member" not in [one["id"] for one in theirs["requesters"]],
-                      f"Léa {mine and mine['title']}, izno {theirs and [one['id'] for one in theirs['requesters']]}")
+                      f"Léa {mine and mine['title']}, camille {theirs and [one['id'] for one in theirs['requesters']]}")
         await go("quality-own-offered", PANEL_IN + SETTLED)
-        statuses = [await page.evaluate(PUT_PAUSE, [who, follow_segment(SHARED)]) for who in ("guest-with-quality", "izno")]
+        statuses = [await page.evaluate(PUT_PAUSE, [who, follow_segment(SHARED)]) for who in ("guest-with-quality", "camille")]
         await page.evaluate("()=>window.__mocks.setIdentity('household-member')")
         paused = await page.evaluate(FOLLOW, SHARED)
         journal.check("4: once every requester holding the right has paused, the follow is paused",
@@ -168,7 +168,7 @@ async def main():
         await go("acq-household")
         # THE TARGET IS A TEST ACCOUNT, out of the tester's default world: its roster is turned on.
         await page.evaluate("()=>window.__mocks.setTestRoster(true)")
-        await sign_in("izno", {"page": "acq", "acqTab": "now", "scen": "loaded"})
+        await sign_in("camille", {"page": "acq", "acqTab": "now", "scen": "loaded"})
         await panel("reassign", f"card|{MOVED}")
         await page.click('#sheet [data-reassign-to$="|household-member-sees-all"]')
         await page.wait_for_timeout(ACTED + SETTLED * 2)
@@ -215,7 +215,7 @@ async def main():
         lea = await page.evaluate(avatar)
         await go("no-access")
         tom = await page.evaluate(avatar)
-        journal.check("9: the header shows the connected account, not izno's picture for every identity",
+        journal.check("9: the header shows the connected account, not camille's picture for every identity",
                       "avatar" not in lea["src"] and lea["text"] == "L" and "avatar" not in tom["src"] and tom["text"] == "T",
                       f"Léa {lea}, Tom {tom}, at rest {owner}")
 

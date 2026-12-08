@@ -132,7 +132,7 @@ export function tunnelStates(): NamedState[] {
     ],
     [
       "acq-card-requester",
-      "Carte — ajouté par Izno, dans qBittorrent",
+      "Carte — ajouté par Camille, dans qBittorrent",
       () =>
         applyState({ page: "acq", acqTab: "todo", scen: "real", phase: "ready" }),
     ],

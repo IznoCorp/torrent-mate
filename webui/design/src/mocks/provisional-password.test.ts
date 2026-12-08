@@ -81,7 +81,7 @@ describe("a provisional password reset", () => {
     // (« an Admin's own password »).
     identityDials.setAccountRole("local-account", "admin");
     identityDials.setIdentity("local-account");
-    const owner = post("/accounts/izno/password", { password: LONG });
+    const owner = post("/accounts/camille/password", { password: LONG });
     expect([owner.status, owner.coded?.code]).toEqual([403, "password.held_by_cli"]);
     const linked = post("/accounts/household-member/password", { password: LONG });
     expect([linked.status, linked.coded?.code]).toEqual([403, "auth.plex_only"]);

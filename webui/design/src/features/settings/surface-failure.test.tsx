@@ -55,4 +55,11 @@ describe("the ranking surfaces over a refused read", () => {
     expect(text).toContain(REFUSAL);
     expect(text).not.toContain(TIMEOUT);
   });
+
+  it("RankingPreview with no row draws no list: an empty one is a stray line", async () => {
+    const { RankingPreview } = await import("./ranking-preview");
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() },
+      createElement(RankingPreview, { block: {} })));
+    expect(html).not.toContain("<ol");
+  });
 });

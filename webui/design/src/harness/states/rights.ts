@@ -169,7 +169,7 @@ export function rightsStates(): NamedState[] {
     ],
     [
       "acq-card-plural-requesters",
-      "Droits — une carte demandée par plusieurs comptes : « demandé par izno et Noé »",
+      "Droits — une carte demandée par plusieurs comptes : « demandé par camille et Noé »",
       () => {
         window.__mocks?.setInventedRequests(true);
         reread();

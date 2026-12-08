@@ -92,7 +92,7 @@ describe("an Admin's own password", () => {
   });
 
   it("is never reset by the owner either: its own account answers reset_own, before its kind's held_by_cli", () => {
-    const answer = ask("POST", "/accounts/izno/password", { password: STRONG });
+    const answer = ask("POST", "/accounts/camille/password", { password: STRONG });
     expect([answer.status, answer.coded?.code]).toEqual([403, "password.reset_own"]);
   });
 
@@ -120,12 +120,12 @@ describe("the Admin role", () => {
   });
 
   it("never leaves the owner's account, whoever asks — the owner itself, checked before the last Admin", () => {
-    const own = ask("PATCH", "/accounts/izno", { role: "household" });
+    const own = ask("PATCH", "/accounts/camille", { role: "household" });
     expect([own.status, own.coded?.code]).toEqual([403, "account.owner_admin"]);
     asSecondAdmin();
-    const other = ask("PATCH", "/accounts/izno", { role: "household" });
+    const other = ask("PATCH", "/accounts/camille", { role: "household" });
     expect([other.status, other.coded?.code]).toEqual([403, "account.owner_admin"]);
-    expect(ask("PATCH", "/accounts/izno", { role: "admin" }).role?.kind).toBe("admin");
+    expect(ask("PATCH", "/accounts/camille", { role: "admin" }).role?.kind).toBe("admin");
   });
 
   it("keeps an Admin on Admin for an Admin who is not the owner: nothing is given", () => {

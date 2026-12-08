@@ -37,6 +37,18 @@ describe("a step's blocked media", () => {
   });
 });
 
+describe("a passage's facts", () => {
+  it("are separated as the journal's rows are", () => {
+    const run: Schemas["RunDetail"] = {
+      runUid: "a", trigger: "cli", dryRun: true, startedAt: "2026-07-14T10:01:00+00:00", endedAt: null,
+      outcome: "error", durationS: 1, kind: "pipeline", command: null, steps: [], error: null,
+      optionsJson: null, outputTail: null,
+    };
+    const text = renderToStaticMarkup(createElement(RunBody, { run })).replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    expect(text).toMatch(/en ligne de commande · 14\/07 .* · 1 s · à blanc/); // french-ok: the rendered line
+  });
+});
+
 describe("a failed step", () => {
   it("is not said blocked too, nor to have counted nothing", () => {
     const row = drawn({ status: "error", successCount: 0, counts: { blocked: 1 } });

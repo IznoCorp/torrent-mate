@@ -43,8 +43,14 @@ import { SettingsBanners } from "./banners";
 import { flattenSettings, settingIdentifier, valueShown } from "./catalog";
 import { settingsRow } from "./variants";
 import { guidance } from "../../ui/variants/layout";
+import { Breakable } from "../../ui/breakable";
 import { Markup, emptyNoteMarkup } from "../../ui/markup";
 import { bridge } from "../../lib/shell-doors";
+
+/** Where a key may break: after a segment or a word of it. */
+const KEY_BREAKS = /(?<=[._])/;
+/** Where a value with no space may break: between the parts of a path or an expression. */
+const VALUE_BREAKS = /(?<=[+/_=])|(?=\[)/;
 
 // The pending-edit marker and the row's own identity live on the same element:
 // the row IS the control the delegation reads.
@@ -65,9 +71,6 @@ function SettingRow({
   const said = settingInWords(setting.type, valueShown(setting, SETTINGS_STATE.modifs), setting.precision);
   // `withFile` is false when a group header already names the file: repeating it
   // there prints the file twice on one line and wraps the origin onto two.
-  const origin = withFile
-    ? `${fileName(setting.file)} · ${setting.key}`
-    : setting.key;
   return (
     <button
       className={settingsRow({ modified: edited })}
@@ -77,9 +80,12 @@ function SettingRow({
     >
       <span className="rl" data-part="setting/label">
         {settingLabel(setting)}{" "}
-        <span className="rf" data-part="setting/origin">{origin}</span>
+        <span className="rf" data-part="setting/origin">
+          {withFile ? `${fileName(setting.file)} · ` : null}
+          <Breakable text={setting.key} at={KEY_BREAKS} />
+        </span>
       </span>
-      <span className="rv" data-part="setting/value">{said}</span>
+      <span className="rv" data-part="setting/value"><Breakable text={said} at={VALUE_BREAKS} /></span>
     </button>
   );
 }
