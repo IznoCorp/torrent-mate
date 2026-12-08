@@ -75,6 +75,9 @@ def scratch_root(tmp_path: Path, *, stale: bool) -> Path:
         shutil.copy2(DESIGN / "src" / "i18n" / f"{language}.json", root / "src" / "i18n" / f"{language}.json")
     for folder in ("boot", "fonts"):
         shutil.copytree(DESIGN / folder, root / folder)
+    # The sign-in page draws its password button with the application's icons.
+    (root / "src" / "app").mkdir()
+    shutil.copy2(DESIGN / "src" / "app" / "icons.ts", root / "src" / "app" / "icons.ts")
     for name in ("vite.config.mjs", "build-identity.mjs", "worker-source.mjs", "app-bundle.mjs"):
         (root / name).write_text("// scratch\n", encoding="utf-8")
     (root / "package.json").write_text(

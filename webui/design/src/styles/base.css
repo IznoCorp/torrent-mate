@@ -1323,3 +1323,91 @@ input[type="search"]::-webkit-search-decoration {
   color: var(--color-muted-foreground);
 }
 /* login:entry:end */
+
+/* login:doors:start */
+/* THE SERVED SIGN-IN PAGE'S DOORS. The application's gate draws the same two
+   with utilities (`app/gate.ts`); the served page loads no utility stylesheet,
+   so what those compute to is written here, in tokens, and R62 holds the two
+   renderings equal. No class below is worn inside the application.
+
+   `.logincard` is a flex box, which beats the `hidden` attribute: the page
+   closes its password form by that attribute, and carries none of the
+   application's global rule for it. */
+.logincard[hidden] {
+  display: none;
+}
+
+.loginalt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  margin-top: var(--spacing-4);
+  padding: var(--spacing-5) var(--spacing-6);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-3);
+  background: transparent;
+  color: var(--color-primary-text);
+  font-family: inherit;
+  font-size: var(--text-4);
+  font-weight: 600;
+  line-height: inherit;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.loginaltline {
+  white-space: nowrap;
+}
+
+.loginrevealhost {
+  position: relative;
+  display: flex;
+}
+
+.loginfield .loginrevealhost input {
+  flex: 1;
+  min-width: 0;
+  /* Room for the button: its 32 px and a step, written in steps (24 + 2 × 8). */
+  padding-right: calc(var(--spacing-9) + 2 * var(--spacing-4));
+}
+
+.loginreveal {
+  position: absolute;
+  right: var(--spacing-2);
+  top: 50%;
+  translate: 0 -50%;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-muted-foreground);
+  cursor: pointer;
+}
+
+.loginreveal[aria-pressed="true"] {
+  color: var(--color-foreground);
+}
+
+.loginreveal:focus-visible {
+  outline: 2px solid var(--color-primary);
+}
+
+.loginreveal svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+/* The eye while the secret is hidden, the struck eye while it is shown. */
+.loginreveal[aria-pressed="false"] .loginrevealon,
+.loginreveal[aria-pressed="true"] .loginrevealoff {
+  display: none;
+}
+/* login:doors:end */

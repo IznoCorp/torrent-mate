@@ -68,6 +68,9 @@ from installable import (  # the path line above must run first
     worker,
 )
 
+# The sign-in page's two doors — their own subject, their own file.
+from sign_in_doors import doors_script, with_doors  # the path line above must run first
+
 
 def renamed_env(current: str, former: str) -> str | None:
     """Returns an environment value, answering to the name it used to have.
@@ -113,6 +116,8 @@ THEME_STYLESHEET = DESIGN_ROOT / "src" / "styles" / "theme.css"
 # those from here; its style comes from the two stylesheets above, not from
 # the prototype fragment, which carries no rule.
 SHELL_DOCUMENT = DESIGN_ROOT / "index.html"
+# The application's icons: the sign-in page draws its password button with them.
+ICONS_SOURCE = DESIGN_ROOT / "src" / "app" / "icons.ts"
 DIST = DESIGN_ROOT / "dist" / "index.html"
 # The build inputs that always exist, at the design root.
 BUILD_INPUTS = (
@@ -476,7 +481,12 @@ def login_styles() -> bytes:
     scale = ":root {\n" + extract(theme_source, "scale") + "}\n"
     palette = ":root {\n" + extract(theme_source, "palette") + "}\n" + extract(theme_source, "palette-light")
     styles = (
-        scale + extract(base_source, "font") + palette + extract(base_source, "socle") + extract(base_source, "entry")
+        scale
+        + extract(base_source, "font")
+        + palette
+        + extract(base_source, "socle")
+        + extract(base_source, "entry")
+        + extract(base_source, "doors")
     )
     # After the extract, so they win: inside the prototype the screen covers a
     # phone frame; here it IS the page.
@@ -539,12 +549,19 @@ def login_page(refused: bool, reason: str | None = None, return_to: str = "/", l
     catalogue = json.loads(resource)
     markup = v1_door.worded(markup, catalogue)
     markup = v1_door.as_v1_form(markup, v1_door.email_label(resource))
-    if reason is not None:
-        markup = v1_door.with_reason(markup, served_texts(language)["login"][reason])
     # A refusal v1 explained (`auth.access_disabled`) was not a typing mistake:
     # the reason line says why, and « bad credentials » under it would contradict it.
-    if refused and reason is None:
+    bad_credentials = refused and reason is None
+    if bad_credentials:
         markup = markup.replace('id="loginerr" hidden', 'id="loginerr"', 1)
+    # Plex first, the password behind its link — open only over the refusal it carries.
+    markup = with_doors(
+        markup,
+        catalogue,
+        ICONS_SOURCE.read_text(encoding="utf-8"),
+        password_open=bad_credentials,
+        reason=None if reason is None else served_texts(language)["login"][reason],
+    )
     # Inside the prototype the startup screen is what the document opens on;
     # here it waits for the submit that makes it true — worded in the same
     # language, or an English visitor's sign-in would load in French.
@@ -557,7 +574,7 @@ def login_page(refused: bool, reason: str | None = None, return_to: str = "/", l
         f"{pwa_head(DESIGN_ROOT)}"
         '<link rel="stylesheet" href="/login.css">'
         f"</head><body>{markup}"
-        f"{STARTUP_SWITCH}{v1_door.sign_in_script(return_to)}</body></html>"
+        f"{STARTUP_SWITCH}{v1_door.sign_in_script(return_to)}{doors_script(catalogue)}</body></html>"
     ).encode()
 
 
