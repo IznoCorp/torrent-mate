@@ -731,6 +731,32 @@ def test_the_origin_and_the_entry_of_an_active_pair_are_kept(
     assert run.journal == []
 
 
+@pytest.mark.parametrize("read", ["of_source", "by_entry"])
+def test_unreadable_pairs_keep_the_torrent(
+    roots: Roots,
+    mounted: None,
+    staging: Callable[[], None],
+    store: ConcreteAcquireStore,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    read: str,
+) -> None:
+    """A pair table that cannot answer keeps a met torrent: it may share its files with a running cross-seed."""
+
+    def _locked(info_hash: str) -> list[object]:
+        raise sqlite3.OperationalError("database is locked")
+
+    config = _config(roots)
+    oid = _oblige(store, "aaaa", met=True)
+    monkeypatch.setattr(store.cross_seed_pairs, read, _locked)
+    client = FakeClient([_item(roots, "aaaa")])
+    staging()
+    decisions = run(store, client, config)
+    assert _verdicts(decisions) == {"aaaa": PurgeVerdict.KEPT_UNKNOWN}
+    assert client.deleted == []
+    assert _released_at(store, oid) is None
+
+
 def test_a_stopped_pair_keeps_nothing(
     roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
 ) -> None:
