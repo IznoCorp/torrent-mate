@@ -321,28 +321,6 @@ def worded(markup: str, catalogue: dict[str, object]) -> str:
     )
 
 
-def with_reason(markup: str, reason: str) -> str:
-    """Says why the session ended, under the sign-in form's subtitle.
-
-    Args:
-        markup: The sign-in screen, as extracted from the shell document.
-        reason: The sentence, already the interface's own.
-
-    Returns:
-        The markup with a `login/reason` line after the subtitle.
-
-    Raises:
-        ValueError: When the subtitle is not where the shell puts it — a page
-            that dropped the reason would send a person back to a form that
-            says nothing about why they are there.
-    """
-    line = f'<p class="loginerr" data-part="login/reason" role="status">{html.escape(reason)}</p>'
-    said, found = re.subn(r'(<p class="loginsub"[^>]*>[^<]*</p>)', lambda match: match.group(1) + line, markup, count=1)
-    if found != 1:
-        raise ValueError("the sign-in form carries no subtitle to say the reason under")
-    return said
-
-
 def as_v1_form(markup: str, email_label: str) -> str:
     """Turns the extracted sign-in form into v1's: an e-mail, posted by script.
 
