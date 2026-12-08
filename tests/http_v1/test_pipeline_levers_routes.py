@@ -39,6 +39,7 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
+from personalscraper.app.tunnels.events import PipelineStateChanged
 from personalscraper.app.tunnels.model import Rung
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
@@ -556,6 +557,26 @@ class TestKill:
         client.post("/pipeline/kill")
 
         assert (test_config.paths.data_dir / "pipeline.pause").exists()
+
+
+class TestTheLeversAnnounce:
+    """A lever moved is said on the bus, so another screen's pipeline status moves with it."""
+
+    def test_each_lever_announces_the_state_it_leaves(
+        self, v1_client: Callable[..., TestClient], signals: _Signals
+    ) -> None:
+        """Pause, resume and kill each publish ``PipelineStateChanged`` with the state they leave."""
+        client = v1_client(rights=_CONTROL)
+        services = _services(client)
+        announced: list[PipelineStateChanged] = []
+        services.event_bus.subscribe(PipelineStateChanged, announced.append)
+
+        client.post("/pipeline/pause")
+        client.post("/pipeline/resume")
+        _admitted(services, RunKind.TUNNEL, 4001, 10**10)
+        client.post("/pipeline/kill")
+
+        assert [event.state for event in announced] == ["paused", "idle", "stopping"]
 
 
 class TestSetWatcher:

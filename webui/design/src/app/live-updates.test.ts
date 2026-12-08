@@ -11,6 +11,7 @@ const JOURNEYS = "/api/v1/acquisition/journeys";
 const DEPENDENCIES = "/api/v1/system/dependencies";
 const TRACKERS = "/api/v1/trackers";
 const ACCOUNT = "/api/v1/auth/me";
+const PIPELINE = "/api/v1/pipeline/status";
 
 const asked: string[] = [];
 installLiveUpdates({
@@ -51,5 +52,11 @@ describe("the tunnels' events", () => {
 describe("the signed-in account", () => {
   it("AccountRightsChanged reads it again", () => {
     expect(refreshedBy("AccountRightsChanged")).toEqual([ACCOUNT]);
+  });
+});
+
+describe("the pipeline's levers", () => {
+  it("PipelineStateChanged moves the pipeline's status alone", () => {
+    expect(refreshedBy("PipelineStateChanged")).toEqual([PIPELINE]);
   });
 });

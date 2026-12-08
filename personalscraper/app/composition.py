@@ -749,12 +749,13 @@ class _PerCallTrackerHealth:
         return call
 
 
-def _build_levers(config: Config, app_store: AppStore) -> PipelineLevers:
+def _build_levers(config: Config, app_store: AppStore, event_bus: EventBus) -> PipelineLevers:
     """Build the pipeline's levers (K4b P21), inert: ``library.db`` is opened only to read the last run.
 
     Args:
         config: The typed configuration; ``indexer.db_path`` is resolved.
         app_store: The environment's ``app.db``.
+        event_bus: The process's bus.
 
     Returns:
         The levers.
@@ -769,6 +770,7 @@ def _build_levers(config: Config, app_store: AppStore) -> PipelineLevers:
         data_dir=config.paths.data_dir,
         open_index=LibraryIndex(index_db).reader,
         index_path=index_db,
+        bus=event_bus,
     )
 
 
@@ -865,7 +867,7 @@ def _build_tunnel_services(
             grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
         ),
         cards=open_cards,
-        levers=_build_levers(config, app_store),
+        levers=_build_levers(config, app_store, event_bus),
         decisions=DecisionService(
             db_path=index_db,
             store=app_store,

@@ -49,6 +49,7 @@ export const systemLiveRules: readonly LiveRule[] = [
       "PipelineEnded",
       "PipelinePaused",
       "PipelineResumed",
+      "PipelineStateChanged",
       "StepStarted",
       "StepCompleted",
       "StepErrored",
