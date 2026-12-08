@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
+from personalscraper.indexer.destructive_journal import list_recent
 from tests.commands._e2e_helpers import (
     make_synthetic_db,
     run_cli,
@@ -482,11 +483,11 @@ def test_fix_nfo_output_schema_all_keys_present(tmp_path: Path, test_config) -> 
     assert data["errors"] == []
 
 
-# ── 8. Closure-of-loop — BDD unchanged ───────────────────────────────────────────
+# ── 8. Closure-of-loop — only the journal written ─────────────────────────────
 
 
 def test_fix_nfo_does_not_mutate_db(tmp_path: Path, test_config) -> None:
-    """The fix command does not touch the indexer DB."""
+    """The fix command writes nothing in the indexer DB but its destructive-journal row."""
     db_path = make_synthetic_db(tmp_path)
 
     show_dir = tmp_path / "ShowB"
@@ -499,13 +500,14 @@ def test_fix_nfo_does_not_mutate_db(tmp_path: Path, test_config) -> None:
     _set_dispatch_path(conn, item_id, str(show_dir))
     conn.close()
 
-    before_hash = _db_sha256(db_path)
+    before = _db_content_but_journal(db_path)
+    assert list_recent(db_path) == []
 
     result = _run_fix_nfo(["--apply"], db_path)
     assert result.exit_code == 0, result.output
 
-    after_hash = _db_sha256(db_path)
-    assert before_hash == after_hash, "DB was mutated by library-fix-nfo"
+    assert _db_content_but_journal(db_path) == before, "DB was mutated by library-fix-nfo"
+    assert [(r["op"], r["path"]) for r in list_recent(db_path)] == [("metadata-refresh", str(show_dir / "tvshow.nfo"))]
 
 
 # ── 9. Events ──
@@ -614,11 +616,18 @@ def test_fix_nfo_nfo_unreadable_counted(tmp_path: Path, test_config, monkeypatch
     assert data["nfo_resolved"] == 1
 
 
-def _db_sha256(db_path: Path) -> str:
-    """Return SHA-256 hex digest of the DB file."""
-    import hashlib
-
-    return hashlib.sha256(db_path.read_bytes()).hexdigest()
+def _db_content_but_journal(db_path: Path) -> list[str]:
+    """Return the SQL dump of the DB, schema included, without the destructive journal's rows."""
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return [
+            line
+            for line in conn.iterdump()
+            # The journal's rows, and its AUTOINCREMENT counter in sqlite_sequence.
+            if not (line.startswith("INSERT INTO") and "destructive_op" in line)
+        ]
+    finally:
+        conn.close()
 
 
 # ── 11. Outcome ↔ FixNfoStats ↔ to_cli_json coupling regression test ───────────

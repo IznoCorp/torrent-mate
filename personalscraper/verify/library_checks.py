@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 import personalscraper.verify.checks  # noqa: F401 — trigger plugin registration
 from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.nfo_utils import parse_title_year
@@ -366,6 +367,16 @@ def validate_library(
                             if not actions:
                                 continue
                             fixes_applied.extend(a.description for a in actions)
+                            journal_db = config.indexer.db_path
+                            if apply and c.name == "no_empty_dirs" and journal_db is not None:
+                                for a in actions:
+                                    record_destruction(
+                                        journal_db,
+                                        op=OP_DELETE,
+                                        path=a.old_path,
+                                        actor="maintenance",
+                                        detail="library-validate: empty folder removed",
+                                    )
                             # A name is "fixed" only when its check produced ≥1 action
                             # (mirrors the legacy ``if empty_fixes:`` / per-action guards).
                             fixed_error_names.add(c.name)

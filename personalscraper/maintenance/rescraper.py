@@ -28,6 +28,7 @@ from personalscraper.conf.sandbox_guard import assert_within_sandbox
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.indexer.destructive_journal import OP_DELETE, OP_METADATA_REFRESH, record_destruction
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.nfo_utils import (
@@ -43,6 +44,9 @@ from personalscraper.scraper.confidence import (
 )
 
 log = get_logger("library.rescraper")
+
+#: ``destructive_op.actor`` of the library repair commands.
+_JOURNAL_ACTOR = "maintenance"
 
 
 # --- Rescrape action constants ---
@@ -327,6 +331,27 @@ def _find_largest_video(media_dir: Path) -> Path | None:
     return largest
 
 
+def _write_nfo_journaled(nfo_gen: NFOGenerator, xml: str, path: Path, journal_db: Path | None) -> None:
+    """Write an NFO and, when it replaced a previous one, journal it once written.
+
+    Args:
+        nfo_gen: NFOGenerator used to write.
+        xml: NFO content.
+        path: Destination NFO.
+        journal_db: ``library.db`` holding the destructive journal. ``None`` journals nothing.
+    """
+    replaced = path.exists()
+    nfo_gen.write_nfo(xml, path)
+    if replaced and journal_db is not None:
+        record_destruction(
+            journal_db,
+            op=OP_METADATA_REFRESH,
+            path=path,
+            actor=_JOURNAL_ACTOR,
+            detail="library-rescrape: NFO regenerated over the previous one",
+        )
+
+
 def _inject_db_external_ids(
     data_dict: dict[str, Any],
     external_ids_json: str | None,
@@ -391,6 +416,7 @@ def _rescrape_item(
     episode_default_name: str = "Episode",
     external_ids_json: str | None = None,
     force: bool = False,
+    journal_db: Path | None = None,
 ) -> RescrapeAction | None:
     """Rescrape a single media item.
 
@@ -416,6 +442,8 @@ def _rescrape_item(
         force: The item was targeted by id: its NFO is regenerated whatever the
             detectors find (unless *only* excludes the NFO), and an item left with
             nothing to do is reported skipped (``SKIP_ALREADY_OK``), never dropped.
+        journal_db: ``library.db`` whose destructive journal takes the files this
+            rescrape writes over or deletes. ``None`` journals nothing.
 
     Returns:
         RescrapeAction, or None if the item is already OK and was not forced.
@@ -542,7 +570,7 @@ def _rescrape_item(
                 _inject_db_external_ids(show_dict, external_ids_json)
                 xml = nfo_gen.generate_tvshow_nfo(show_dict)
             if not dry_run:
-                nfo_gen.write_nfo(xml, nfo_path)
+                _write_nfo_journaled(nfo_gen, xml, nfo_path, journal_db)
             actions.append(ACTION_NFO_REGENERATED)
             log.info("library_rescrape_nfo", title=title, dry_run=dry_run)
         except Exception as exc:
@@ -562,6 +590,7 @@ def _rescrape_item(
             dry_run,
             actions,
             errors,
+            journal_db=journal_db,
         )
 
     # Fix artwork
@@ -602,6 +631,7 @@ def _rescrape_item(
                 registry,
                 patterns,
                 dry_run,
+                journal_db=journal_db,
             )
             actions.append(ACTION_EPISODES_RENAMED)
             log.info("library_rescrape_episodes", title=title, dry_run=dry_run)
@@ -711,6 +741,7 @@ def _rescrape_episode_nfos(
     dry_run: bool,
     actions: list[str],
     errors: list[str],
+    journal_db: Path | None = None,
 ) -> None:
     """Regenerate the NFO of each given episode video from the matched provider.
 
@@ -729,6 +760,7 @@ def _rescrape_episode_nfos(
         dry_run: Preview without changes.
         actions: Appended with one ``episode_nfo_regenerated: <relative path>`` per file.
         errors: Appended with one message per file whose generation failed.
+        journal_db: ``library.db`` whose destructive journal takes each NFO written over.
     """
     from personalscraper.scraper._movie_convert import _coerce_to_show_data  # noqa: PLC0415
     from personalscraper.scraper.episode_manager import (  # noqa: PLC0415
@@ -785,7 +817,7 @@ def _rescrape_episode_nfos(
             }
             if not dry_run:
                 xml = nfo_gen.generate_episode_nfo(episode_data, extract_stream_info(video))
-                nfo_gen.write_nfo(xml, video.with_suffix(".nfo"))
+                _write_nfo_journaled(nfo_gen, xml, video.with_suffix(".nfo"), journal_db)
             actions.append(f"{ACTION_EPISODE_NFO_REGENERATED}: {rel}")
             log.info("library_rescrape_episode_nfo", show=show_dir.name, nfo=rel, dry_run=dry_run)
         except Exception as exc:
@@ -801,6 +833,7 @@ def _rescrape_episodes(
     registry: ProviderRegistry,
     patterns: NamingPatterns,
     dry_run: bool,
+    journal_db: Path | None = None,
 ) -> None:
     """Rescrape TV show episodes from the MATCHED provider, then rename.
 
@@ -818,6 +851,7 @@ def _rescrape_episodes(
         registry: ProviderRegistry to resolve the matched provider's client.
         patterns: NamingPatterns instance.
         dry_run: Preview without changes.
+        journal_db: ``library.db`` whose destructive journal takes each sidecar the renames delete.
     """
     from personalscraper.naming_patterns import SEASON_DIR_RE
     from personalscraper.scraper._movie_convert import _coerce_to_show_data
@@ -867,7 +901,18 @@ def _rescrape_episodes(
         needed_seasons = sorted({info["season"] for info in matched.values()})
         season_dicts = [{"season_number": s, "episode_number": 0} for s in needed_seasons]
         create_season_dirs(show_dir, season_dicts, patterns, dry_run)
-        rename_episodes(matched, show_dir, patterns, dry_run)
+
+        def journal_deletion(path: Path) -> None:
+            if journal_db is not None:
+                record_destruction(
+                    journal_db,
+                    op=OP_DELETE,
+                    path=path,
+                    actor=_JOURNAL_ACTOR,
+                    detail="library-rescrape: sidecar of a renamed episode deleted",
+                )
+
+        rename_episodes(matched, show_dir, patterns, dry_run, on_sibling_deleted=journal_deletion)
 
 
 def _collect_rescrape_candidates(
@@ -1126,6 +1171,7 @@ def rescrape_library(
                 episode_default_name=scraper_config.episode_default_name,
                 external_ids_json=external_ids_json,
                 force=item_id is not None,
+                journal_db=config.indexer.db_path,
             )
         except Exception as exc:
             log.exception("library_rescrape_item_error", media_dir=str(media_dir), error=str(exc))

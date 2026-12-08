@@ -10,6 +10,7 @@ to organize episodes after metadata matching.
 """
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -475,6 +476,7 @@ def rename_episodes(
     patterns: NamingPatterns,
     dry_run: bool = False,
     skipped: list[tuple[Path, Path]] | None = None,
+    on_sibling_deleted: Callable[[Path], None] | None = None,
 ) -> int:
     """Rename matched episodes and their subtitles to standard format.
 
@@ -491,6 +493,7 @@ def rename_episodes(
         skipped: When given, receives a ``(source, destination)`` pair for every
             episode left where it was because its destination already exists, so
             the caller can report them; ``None`` keeps them in the log only.
+        on_sibling_deleted: Called with each stale sidecar once it is deleted.
 
     Returns:
         Number of episodes successfully renamed.
@@ -562,7 +565,7 @@ def rename_episodes(
         # confuse the drift validator and the verify checker (the
         # legacy NFO carries an empty ``<uniqueid>`` from before the
         # provider-ids fix).
-        _cleanup_orphan_episode_siblings(video_path, dry_run)
+        _cleanup_orphan_episode_siblings(video_path, dry_run, on_sibling_deleted)
 
     return renamed_count
 
@@ -590,7 +593,11 @@ def _destination_taken(source: Path, dest: Path) -> bool:
         return True
 
 
-def _cleanup_orphan_episode_siblings(old_video_path: Path, dry_run: bool) -> None:
+def _cleanup_orphan_episode_siblings(
+    old_video_path: Path,
+    dry_run: bool,
+    on_deleted: Callable[[Path], None] | None = None,
+) -> None:
     """Delete the sibling .nfo and -thumb.jpg of a just-renamed video.
 
     The new video lives at a different stem after the rename, so the
@@ -603,6 +610,7 @@ def _cleanup_orphan_episode_siblings(old_video_path: Path, dry_run: bool) -> Non
     Args:
         old_video_path: The source path of the rename (now non-existent).
         dry_run: When True, log the actions without unlinking.
+        on_deleted: Called with each sidecar once it is deleted.
     """
     parent = old_video_path.parent
     old_stem = old_video_path.stem
@@ -625,6 +633,9 @@ def _cleanup_orphan_episode_siblings(old_video_path: Path, dry_run: bool) -> Non
                 path=str(candidate),
                 error=str(exc),
             )
+            continue
+        if on_deleted is not None:
+            on_deleted(candidate)
 
 
 def _rename_subtitles(
