@@ -10,6 +10,7 @@ import { maintenanceRoutes } from "../../mocks/handlers/maintenance";
 import { resolve } from "../../mocks/router";
 import SEED from "../../mocks/seeds/deletion-journal.json";
 import { installMaintenanceVerbs } from "./action-verbs";
+import { maintenanceLiveRules } from "./live";
 import { askNextPage, deletionJournalQuery, rereadIfShifted } from "./queries";
 
 const shell = vi.hoisted(() => ({
@@ -115,6 +116,14 @@ describe("the journal", () => {
     await vi.waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false));
     expect(observer.getCurrentResult().data?.pages).toHaveLength(1);
     leave();
+  });
+});
+
+describe("the journal while a run settles", () => {
+  it("is read again: a maintenance run that deletes or moves dispatches nothing", () => {
+    const keys = maintenanceLiveRules.filter((rule) => rule.types.includes("RunSettled") && rule.when === undefined)
+      .flatMap((rule) => rule.keys);
+    expect(keys).toContainEqual(deletionJournalQuery.queryKey);
   });
 });
 

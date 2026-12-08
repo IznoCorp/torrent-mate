@@ -17,6 +17,13 @@ export const maintenanceLiveRules: readonly LiveRule[] = [
       + "settlement frees it",
   },
   {
+    types: ["RunSettled"],
+    keys: [DESTRUCTIVE_LOG_KEY],
+    because:
+      "a maintenance run that deletes or moves writes the journal and "
+      + "dispatches nothing; its settlement does not say which it was",
+  },
+  {
     types: ["ItemDispatched"],
     keys: [DESTRUCTIVE_LOG_KEY],
     // A `moved` DESTROYS NOTHING and journals nothing; the event carries which
