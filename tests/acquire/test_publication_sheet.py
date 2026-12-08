@@ -8,8 +8,8 @@ writes.
 from __future__ import annotations
 
 import wave
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 import pytest
@@ -45,21 +45,31 @@ class FakeTrack:
 _VIDEO = FakeTrack("video", codec="AVC", width=1920, height=1080)
 _FRENCH = FakeTrack("audio", lang="fre", channels=6)
 _ENGLISH = FakeTrack("audio", lang="en", channels=2)
+_VIDEO_720 = FakeTrack("video", codec="AVC", width=1280, height=720)
+_TRACKS_720 = (_VIDEO_720, _FRENCH, _ENGLISH)
 
 
 class FakeStreams:
-    """Fixed tracks for every file, and a report naming the file and its folder as MediaInfo does."""
+    """Tracks for every file or per file name, and a report naming the file and its folder as MediaInfo does."""
 
-    def __init__(self, tracks: Sequence[FakeTrack] = (_VIDEO, _FRENCH, _ENGLISH), *, error: bool = False) -> None:
-        """Keep the tracks, or make every read fail."""
+    def __init__(
+        self,
+        tracks: Sequence[FakeTrack] = (_VIDEO, _FRENCH, _ENGLISH),
+        *,
+        error: bool = False,
+        by_name: Mapping[str, Sequence[FakeTrack] | None] | None = None,
+    ) -> None:
+        """Keep the tracks, or make every read fail; a name in *by_name* has its own, ``None`` unreadable."""
         self.tracks = list(tracks)
         self.error = error
+        self.by_name = by_name or {}
 
     def extract_streams(self, path: Path) -> list[FakeTrack]:
-        """Return the tracks."""
-        if self.error:
+        """Return the file's tracks."""
+        tracks = self.by_name.get(path.name, self.tracks)
+        if self.error or tracks is None:
             raise OSError("unreadable")
-        return self.tracks
+        return list(tracks)
 
     def text_report(self, path: Path) -> str:
         """Return a report holding the file's full path, its folder and the folder above."""
@@ -266,6 +276,12 @@ def test_an_nfo_that_is_a_link_is_not_read(tmp_path: Path) -> None:
         ("VO", (_VIDEO, _ENGLISH), ()),
         ("MULTi", (_VIDEO, FakeTrack("audio"), FakeTrack("audio")), ("language_unknown",)),
         ("", (_VIDEO, _FRENCH), ("language_unknown",)),
+        ("MULTi", (_VIDEO, _FRENCH, FakeTrack("audio", lang="fr-CA")), ("language_unknown",)),
+        ("MULTi", (_VIDEO, _FRENCH, FakeTrack("audio")), ("language_unknown",)),
+        ("VO", (_VIDEO, FakeTrack("audio")), ("language_unknown",)),
+        ("VO", (_VIDEO, _ENGLISH, FakeTrack("audio", lang="und")), ("language_unknown",)),
+        ("VOSTFR", (_VIDEO, FakeTrack("audio"), FakeTrack("subtitle", lang="fra")), ("language_unknown",)),
+        ("SUBFRENCH", (_VIDEO, FakeTrack("audio"), FakeTrack("subtitle", lang="fra")), ("language_unknown",)),
     ],
 )
 def test_the_language_tag_is_checked_against_the_tracks(
@@ -297,11 +313,102 @@ def test_a_french_subtitle_file_of_the_torrent_counts(tmp_path: Path) -> None:
     assert sheet.issues == ()
 
 
-def test_a_file_that_cannot_be_read_leaves_the_language_unknown(tmp_path: Path) -> None:
-    """No track is read, so none bears the tag out."""
+_VOSTFR = "Great.Film.2024.VOSTFR.1080p.BluRay.x264-GRP"
+
+
+@pytest.mark.parametrize(
+    ("release", "subtitle", "issues"),
+    [
+        (_VOSTFR, f"{_VOSTFR}.en.srt", ("language_unknown",)),
+        (_VOSTFR, f"{_VOSTFR}.srt", ("language_unknown",)),
+        (_VOSTFR, "Great.Film.VOSTFR.en.srt", ("language_unknown",)),
+        (_VOSTFR, "Subs/English.srt", ("language_unknown",)),
+        (_VOSTFR, "Subs/French.srt", ()),
+        (f"Fra.Diavolo.{_VOSTFR}", f"Fra.Diavolo.{_VOSTFR}.srt", ("language_unknown",)),
+        (f"Fra.Diavolo.{_VOSTFR}", f"Fra.Diavolo.{_VOSTFR}.fr.srt", ()),
+    ],
+)
+def test_a_subtitle_file_is_french_by_what_its_name_adds(
+    tmp_path: Path, release: str, subtitle: str, issues: tuple[str, ...]
+) -> None:
+    """The release's own tags and title say nothing of a subtitle file's language."""
+    sheet = _sheet(
+        tmp_path, [f"{release}/{release}.mkv", f"{release}/{subtitle}"], streams=FakeStreams((_VIDEO, _ENGLISH))
+    )
+
+    assert sheet.issues == issues
+
+
+@pytest.mark.parametrize(
+    ("subtitles", "issues"),
+    [
+        (("Some.Show.S02E01.fr.srt", "Some.Show.S02E02.fr.srt"), ()),
+        (("Some.Show.S02E01.fr.srt", "Some.Show.S02E01.french.srt"), ("language_unknown",)),
+    ],
+)
+def test_each_episode_needs_its_own_french_subtitle_file(
+    tmp_path: Path, subtitles: tuple[str, ...], issues: tuple[str, ...]
+) -> None:
+    """Two files of one episode do not subtitle the other."""
+    root = "Some.Show.S02.VOSTFR.720p.WEB-DL.x264-GRP"
+    names = [f"{root}/{name}" for name in ("Some.Show.S02E01.mkv", "Some.Show.S02E02.mkv", *subtitles)]
+
+    sheet = _sheet(tmp_path, names, medium=_medium(category=CID.TV_SHOWS), streams=FakeStreams((_VIDEO_720, _ENGLISH)))
+
+    assert sheet.issues == issues
+
+
+@pytest.mark.parametrize(
+    ("second", "issues"),
+    [
+        (_TRACKS_720, ()),
+        ((_VIDEO_720, _ENGLISH), ("language_unknown",)),
+        ((_VIDEO, _FRENCH), ("quality_unknown",)),
+        (None, ("language_unknown", "quality_unknown")),
+    ],
+)
+def test_every_episode_bears_the_name_s_tags_out(
+    tmp_path: Path, second: tuple[FakeTrack, ...] | None, issues: tuple[str, ...]
+) -> None:
+    """One episode without French audio, in another resolution or unreadable is enough."""
+    names = [f"{_EPISODES}/Some.Show.S02E01.mkv", f"{_EPISODES}/Some.Show.S02E02.mkv"]
+    streams = FakeStreams(_TRACKS_720, by_name={"Some.Show.S02E02.mkv": second})
+
+    sheet = _sheet(tmp_path, names, medium=_medium(category=CID.TV_SHOWS), streams=streams)
+
+    assert sheet.issues == issues
+
+
+@pytest.mark.parametrize(
+    ("resolution", "width", "height", "issues"),
+    [
+        ("2160p", 1920, 1080, ("quality_unknown",)),
+        ("2160p", 3840, 1600, ()),
+        ("1080p", 1920, 800, ()),
+        ("1080p", 1280, 720, ("quality_unknown",)),
+        ("1080p", 3840, 2160, ("quality_unknown",)),
+        ("720p", 1280, 534, ()),
+        ("720p", 1920, 1080, ("quality_unknown",)),
+        ("480p", 720, 480, ()),
+        ("1080p", None, None, ("quality_unknown",)),
+    ],
+)
+def test_the_resolution_is_the_one_the_video_bears(
+    tmp_path: Path, resolution: str, width: int | None, height: int | None, issues: tuple[str, ...]
+) -> None:
+    """The width bears the name's resolution: a cropped film keeps it."""
+    tracks = (FakeTrack("video", width=width, height=height), _FRENCH)
+
+    sheet = _sheet(tmp_path, [f"Great.Film.2024.FRENCH.{resolution}.BluRay.x265-GRP.mkv"], streams=FakeStreams(tracks))
+
+    assert sheet.issues == issues
+
+
+def test_a_file_that_cannot_be_read_bears_out_neither_language_nor_resolution(tmp_path: Path) -> None:
+    """No track is read, so none bears the name's tags out."""
     sheet = _sheet(tmp_path, streams=FakeStreams(error=True))
 
-    assert sheet.issues == ("language_unknown",)
+    assert sheet.issues == ("language_unknown", "quality_unknown")
 
 
 @pytest.mark.parametrize(
@@ -363,6 +470,7 @@ def test_two_seasons(tmp_path: Path) -> None:
         tmp_path,
         [f"{root}/Some.Show.S01E01.mkv", f"{root}/Some.Show.S02E01.mkv"],
         medium=_medium(category=CID.TV_SHOWS),
+        streams=FakeStreams(_TRACKS_720),
     )
 
     assert sheet.issues == ("several_seasons",)
@@ -374,6 +482,7 @@ def test_a_complete_series(tmp_path: Path) -> None:
         tmp_path,
         ["Some.Show.INTEGRALE.FRENCH.720p.WEB-DL.x264-GRP/episode.mkv"],
         medium=_medium(category=CID.TV_SHOWS),
+        streams=FakeStreams(_TRACKS_720),
     )
 
     assert sheet.issues == ("several_seasons",)
@@ -388,7 +497,7 @@ def test_a_complete_series(tmp_path: Path) -> None:
 )
 def test_a_season_and_an_episode(tmp_path: Path, names: list[str], season: int, episode: int | None) -> None:
     """A series says its season, and its episode when it is one."""
-    sheet = _sheet(tmp_path, names, medium=_medium(category=CID.TV_SHOWS))
+    sheet = _sheet(tmp_path, names, medium=_medium(category=CID.TV_SHOWS), streams=FakeStreams(_TRACKS_720))
 
     assert sheet.issues == ()
     assert (sheet.publication.season, sheet.publication.episode) == (season, episode)
@@ -403,7 +512,7 @@ def test_a_season_and_an_episode(tmp_path: Path, names: list[str], season: int, 
 )
 def test_episodes_that_cannot_be_said_are_not_sent(tmp_path: Path, name: str) -> None:
     """Two episodes in one, or a number with no season, would be published as something else."""
-    sheet = _sheet(tmp_path, [name], medium=_medium(category=CID.TV_SHOWS))
+    sheet = _sheet(tmp_path, [name], medium=_medium(category=CID.TV_SHOWS), streams=FakeStreams(_TRACKS_720))
 
     assert sheet.issues == ("kind_unsupported",)
 
@@ -432,7 +541,7 @@ def test_the_tracker_s_own_issues_are_added_in_the_list_s_order(tmp_path: Path) 
 
     sheet = _sheet(tmp_path, streams=FakeStreams(error=True), publisher=publisher)
 
-    assert sheet.issues == ("language_unknown", "banned_team", "upload_key_missing")
+    assert sheet.issues == ("language_unknown", "quality_unknown", "banned_team", "upload_key_missing")
     assert publisher.checked == [sheet.publication]
     assert list(sheet.issues) == sorted(sheet.issues, key=UPLOAD_ISSUES.index)
 
@@ -476,6 +585,37 @@ def test_one_file_more_or_another_category_changes_the_digest(tmp_path: Path) ->
     category = _sheet(tmp_path / "c", [f"{root}/{root}.mkv"], medium=_medium(category=CID.MOVIES_ANIMATION))
 
     assert len({base.digest, one_more.digest, category.digest}) == 3
+
+
+_OTHER_PARTS: dict[str, object] = {
+    "title": "Other",
+    "category": "other",
+    "language": "VO",
+    "source": "HDTV",
+    "resolution": "720p",
+    "nfo": b"other",
+    "description": "other",
+    "files": (("other.mkv", 1),),
+    "season": 9,
+    "episode": 9,
+}
+
+
+def test_the_digest_is_tried_on_every_part_of_a_publication() -> None:
+    """A field added to a publication is added to the test below; the torrent is not part of the sheet."""
+    assert set(_OTHER_PARTS) == {field.name for field in fields(Publication)} - {"torrent"}
+
+
+@pytest.mark.parametrize("part", [*_OTHER_PARTS, "media_ref"])
+def test_each_part_of_the_sheet_changes_its_digest(tmp_path: Path, part: str) -> None:
+    """What is not in the digest could be sent without having been read."""
+    sheet = _sheet(tmp_path)
+    if part == "media_ref":
+        changed = replace(sheet, media_ref=MediaRef(tmdb_id=43))
+    else:
+        changed = replace(sheet, publication=replace(sheet.publication, **{part: _OTHER_PARTS[part]}))
+
+    assert changed.digest != sheet.digest
 
 
 def test_the_title_is_the_release_s_not_the_client_s_display_name(tmp_path: Path) -> None:

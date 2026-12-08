@@ -85,6 +85,15 @@ _FRENCH_AUDIO_TAGS: Final = frozenset({"VFF", "VFQ", "VFI", "VOF", "TRUEFRENCH",
 _FRENCH_SUBTITLE_TAGS: Final = frozenset({"VOSTFR", "SUBFRENCH"})
 #: Tokens of a subtitle file's name that say it is French.
 _FRENCH_FILE_TOKENS: Final = frozenset({"fr", "fre", "fra", "french", "vostfr", "vff", "vfq"})
+#: The widths of a video each resolution tag names: a cropped film keeps its width, not its height.
+_WIDTHS: Final = {
+    "2160p": range(3600, 4097),
+    "4k": range(3600, 4097),
+    "uhd": range(3600, 4097),
+    "1080p": range(1800, 2049),
+    "720p": range(1200, 1367),
+    "480p": range(600, 961),
+}
 #: Where a release's name stops being the medium's title: a year, a season or a resolution.
 _FIRST_MARKER: Final = re.compile(
     r"(?<=[\W_])(?:19\d\d|20\d\d|S\d{1,2}(?:E\d{1,3})*|\d{3,4}p)(?=[\W_]|$)", re.IGNORECASE
@@ -305,43 +314,95 @@ def _languages(tracks: Sequence[StreamTrack], kind: str) -> list[str | None]:
     return [language_code(track.lang) for track in tracks if track.kind == kind]
 
 
+def _starts_with(name: str, stem: str) -> bool:
+    """Tell whether *name* is *stem*, or goes on after it past a separator."""
+    return bool(stem) and name.startswith(stem) and not name[len(stem) : len(stem) + 1].isalnum()
+
+
+def _french_subtitled(title: str, videos: Sequence[str], files: Sequence[tuple[str, int]]) -> set[str]:
+    """Return the videos a French subtitle file of the torrent belongs to.
+
+    A file belongs to the video whose name it starts with, else to the only video. Its language is
+    read in what its name adds to that video's or the release's: their own tags and title words say
+    nothing of it.
+
+    Args:
+        title: The release's name.
+        videos: The video entries.
+        files: The torrent's files.
+
+    Returns:
+        The video entries.
+    """
+    stems = {entry: PurePosixPath(entry).stem.lower() for entry in videos}
+    subtitled: set[str] = set()
+    for name, _size in files:
+        path = PurePosixPath(name)
+        if path.suffix.lower() not in _SUBTITLE_EXTENSIONS:
+            continue
+        stem = path.stem.lower()
+        owners = [entry for entry, video in stems.items() if _starts_with(stem, video)]
+        if not owners and len(videos) == 1:
+            owners = [videos[0]]
+        for owner in owners:
+            known = (stems[owner], title.lower())
+            prefix = next((before for before in known if _starts_with(stem, before)), None)
+            added = _tokens(stem[len(prefix) :]) if prefix else _tokens(stem) - _tokens(" ".join(known))
+            if added & _FRENCH_FILE_TOKENS:
+                subtitled.add(owner)
+    return subtitled
+
+
 def _language_holds(
-    tag: str, readings: Sequence[Sequence[StreamTrack] | None], files: Sequence[tuple[str, int]]
+    tag: str,
+    videos: Sequence[str],
+    readings: Sequence[Sequence[StreamTrack] | None],
+    subtitled: set[str],
 ) -> bool:
     """Check the name's language tag against every video's tracks.
 
     Args:
         tag: The name's tag.
-        readings: Each video's tracks, ``None`` for one that could not be read.
-        files: The release's files, for the subtitles beside the videos.
+        videos: The video entries.
+        readings: Each video's tracks, in the same order, ``None`` for one that could not be read.
+        subtitled: The videos with a French subtitle file beside them.
 
     Returns:
         ``True`` only when every video bears the tag out.
     """
-    without_french_subtitles = 0
-    for tracks in readings:
+    for video, tracks in zip(videos, readings, strict=True):
         if tracks is None:
             return False
         audio = _languages(tracks, "audio")
-        if not audio:
-            return False
         if tag == "MULTI":
-            if "fr" not in audio or len(audio) < 2:
+            if "fr" not in audio or not set(audio) - {"fr", None}:
                 return False
         elif tag in _FRENCH_AUDIO_TAGS:
             if "fr" not in audio:
                 return False
-        elif "fr" in audio:
+        # Another language than French is claimed: a track that names none may be French.
+        elif not audio or None in audio or "fr" in audio:
             return False
-        if tag in _FRENCH_SUBTITLE_TAGS and "fr" not in _languages(tracks, "subtitle"):
-            without_french_subtitles += 1
-    beside = sum(
-        1
-        for name, _size in files
-        if PurePosixPath(name).suffix.lower() in _SUBTITLE_EXTENSIONS
-        and _tokens(PurePosixPath(name).stem.lower()) & _FRENCH_FILE_TOKENS
+        if tag in _FRENCH_SUBTITLE_TAGS and "fr" not in _languages(tracks, "subtitle") and video not in subtitled:
+            return False
+    return bool(readings)
+
+
+def _resolution_holds(resolution: str, readings: Sequence[Sequence[StreamTrack] | None]) -> bool:
+    """Check the name's resolution tag against every video's width.
+
+    Args:
+        resolution: The name's tag.
+        readings: Each video's tracks, ``None`` for one that could not be read.
+
+    Returns:
+        ``True`` only when every video has a video track of that width.
+    """
+    widths = _WIDTHS[resolution.lower()]
+    return all(
+        tracks is not None and any(track.kind == "video" and track.width in widths for track in tracks)
+        for tracks in readings
     )
-    return bool(readings) and without_french_subtitles <= beside
 
 
 def _without_folders(content: bytes, folders: Sequence[Path]) -> bytes:
@@ -505,10 +566,10 @@ def build_sheet(
             issues.add(issue)
 
     # A film's main video is its largest; a series', its first episode.
-    ordered = sorted(videos) if series else sorted(videos, key=lambda video: -video[1])
-    readings = [_read_tracks(origin, entry, streams) for entry, _size in ordered]
+    ordered = [entry for entry, _size in (sorted(videos) if series else sorted(videos, key=lambda video: -video[1]))]
+    readings = [_read_tracks(origin, entry, streams) for entry in ordered]
     tracks = (readings[0] if readings else None) or ()
-    main = _local_file(origin, ordered[0][0]) if ordered else None
+    main = _local_file(origin, ordered[0]) if ordered else None
 
     quality = parse_title_quality(title)
     markers = _markers(title)
@@ -517,8 +578,12 @@ def build_sheet(
         issues.add("quality_unknown")
     if markers & _FORBIDDEN_SOURCES:
         issues.add("forbidden_source")
+    if videos and quality["resolution"] is not None and not _resolution_holds(quality["resolution"], readings):
+        issues.add("quality_unknown")
     language = quality["language"]
-    if videos and (language is None or not _language_holds(language, readings, files)):
+    if videos and (
+        language is None or not _language_holds(language, ordered, readings, _french_subtitled(title, ordered, files))
+    ):
         issues.add("language_unknown")
 
     rules = publisher.rules if publisher is not None else None
