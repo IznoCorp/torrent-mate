@@ -79,7 +79,8 @@ WATCH_TOASTS = """() => { window.__seenToasts = [];
 REREAD = """()=>{window.__queries?.removeQueries({queryKey: ['/api/v1/config/files/ranking.json5']});
   window.__screens.ranking()}"""
 STALE_WRITE = """async ({values, digest}) => (await (await fetch('/api/v1/config/files/ranking.json5',
-  {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({values, digest})})).json())"""
+  {method: 'PUT', headers: {'Content-Type': 'application/json'},
+   body: JSON.stringify({edits: {'ranking.criteria': values.ranking.criteria}, digest})})).json())"""
 STORED = """async (field) => (await (await fetch('/api/v1/config/files/ranking.json5')).json())
   .values.ranking.criteria.find((one) => one.field === field)?.weight ?? null"""
 WEIGHTS = SETTINGS_WORDS["profile"]["rankingWeights"]

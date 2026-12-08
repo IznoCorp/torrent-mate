@@ -53,6 +53,10 @@ decimal point is the engine's. A `number` setting is read in French writing, wit
 its comma, as the interface says it; hold 4 also reads the setting's panel, once
 « Valider » filed the edit. Red while the rows said « 1.0 ».
 
+RE-AIMED OUT LOUD (K8-G7): the catalogue answers no rendering any more. What a
+row must say is written here from the value it answers: nothing as « non défini »,
+a number with the decimals its precision asks and a comma, a text as it is.
+
 Red before the move: no entry opens. Holds 6–9 came with correction round C16,
 red while the save left `/api/v1/trackers` stale, the policy read `?? []`, the
 panel fell back to the key's own words and « Voir les torrents » stood at 39 px.
@@ -123,8 +127,10 @@ CATALOGUE = """(id) => {
   const topics = window.__queries?.getQueryData(['/api/v1/config/schema']) || [];
   const one = topics.flatMap((topic) => topic.settings).find((s) => (s.file + ':' + s.key) === id);
   if (!one) return null;
-  const shown = String(one.displayedValue);
-  return {raw: one.raw, shown: one.type === 'number' ? shown.replace('.', ',') : shown};
+  const decimals = Math.max(one.precision ?? 0, (String(one.raw).split('.')[1] || '').length);
+  const shown = one.raw === null ? window.__i18n.t('settingValue.undefined')
+    : one.type === 'number' ? Number(one.raw).toFixed(decimals).replace('.', ',') : String(one.raw);
+  return {raw: one.raw, shown};
 }"""
 # The value lines of the setting's panel, label and value.
 LINES = """() => [...document.querySelectorAll('#sheetin [data-part="key-value"]')]

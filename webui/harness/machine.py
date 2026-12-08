@@ -343,22 +343,8 @@ SCHEDULERS_AS_SYSTEM_DRAWS = {
     "personalscraper-seed-sweep": "Suivi des obligations de seed",
 }
 
-# THE FIVE WHOSE SECOND NAME DISAGREES, accepted BY NAME and not by a count
-# (B-327): the schedule's own label table calls these jobs something else —
-# « Contrôle de santé du système » for the first — and the prototype naming one
-# job twice is a debt with an owner. A SIXTH disagreement is a new one and is
-# refused; the two absent from this tuple must keep the name above.
-SCHEDULERS_NAMED_TWICE = (
-    "personalscraper-health-check",
-    "personalscraper-grab",
-    "personalscraper-search",
-    "personalscraper-follow-detect",
-    "personalscraper-backfill-ids",
-)
-
-
-def setting_labels():
-    """The schedule's own label table, read from the tree this file lives in.
+def scheduled_jobs():
+    """The jobs the engine schedules, each with the name the interface gives it.
 
     READ WHEN THE HOLD RUNS, never at import. A module-level read makes a
     missing file raise before any hold, and this rule runs on import — so an
@@ -366,12 +352,17 @@ def setting_labels():
     which is the silence B-273 is about.
 
     Returns:
-        The table, or None when it cannot be read.
+        A dict job id → name (None where the interface has no name), the ids
+        being the contract's, which a test holds to the engine's own; or None
+        when either file cannot be read.
     """
     try:
-        return json.loads(
+        contract = json.loads((ROOT / "contract" / "openapi.json").read_text(encoding="utf-8"))
+        names = json.loads(
             (ROOT / "webui" / "design" / "src" / "i18n" / "fr.json")
-            .read_text(encoding="utf-8"))["settings"]["labels"]
+            .read_text(encoding="utf-8"))["screens"]["system"]["job"]
+        ids = contract["components"]["schemas"]["SchedulerFact"]["properties"]["id"]["enum"]
+        return {job: names.get(job) for job in ids}
     except Exception:  # noqa: BLE001 — an unreadable resource is a verdict
         return None
 
@@ -884,110 +875,55 @@ async def main():
         # with every tier green. A rule that holds one drawing of a list and
         # not the other holds the drawing, not the list.
         #
-        # THE ROW ITSELF IS NOT HELD HERE, AND B-327 CARRIES THE RULE THAT
-        # WOULD. That surface is one job behind on the branch point too — its
-        # seed is byte-identical there and the machine already ran seven — so
-        # it is not a defect this change introduced; what this change did was
-        # make the disagreement visible. Adding the row needs either the engine
-        # to grow, which the size ledger refuses with an exit code, or a
-        # 1 461-line family to leave it, and that family is read by the
-        # engine's own `allSettings` and by eleven places in `settings.py`.
-        # The hold that reads the drawn set against PM2 is written out in
-        # B-327 with the two lines it printed, so the wave that converts the
-        # family inherits a rule rather than a description.
-        #
-        # WHAT IS HELD IS THE JOIN — the thing this rule's own note used to say
-        # did not exist. `settings.labels` is keyed by the PM2 process name, so
-        # a scheduler the machine runs either has a name written for it there
-        # or it does not, and that is readable today. It is read from the
-        # resource file rather than from the drawing because an absent key
-        # falls back to the humanised key, which LOOKS like a label on screen.
+        # RÉGLAGES' PASSES ARE THE ENGINE'S JOBS, filed in `schedules` (K8-G7): a row
+        # each for a cadence, named by the words « Système » names the job with, so one
+        # job has one name (B-327).
         if pm2 is not None:
-            labels = setting_labels()
             drawn_labels = {x["l"] for x in (sys_view["schedulers"] or [])}
-            if labels is None:
-                journal.check(
-                    "every scheduler the machine runs is named in the schedule's LABEL TABLE",
-                    False, "the label table could not be read from " + str(ROOT))
-            else:
-                unnamed = [name for name in sorted(real_schedulers)
-                           if name not in labels]
-                journal.check(
-                    "every scheduler the machine runs is named in the schedule's LABEL TABLE",
-                    not unnamed, str(unnamed) if unnamed else "all of them")
-                # AND THE TWO VOCABULARIES DO NOT GAIN A THIRD. Presence is not
-                # agreement: the label may be present and say something « Système »
-                # never says, which is what the repair this hold serves promised
-                # not to do. The five that already disagree are accepted by name;
-                # a scheduler that is named ALIKE stays that way, and a new one
-                # has to be placed in one list or the other before it can pass.
-                alike = [n for n in sorted(real_schedulers)
-                         if n in SCHEDULERS_AS_SYSTEM_DRAWS
-                         and n not in SCHEDULERS_NAMED_TWICE]
-                drifted = [f"{name}: the table says {labels.get(name)!r}, "
-                           f"« Système » draws {SCHEDULERS_AS_SYSTEM_DRAWS[name]!r}"
-                           for name in alike
-                           if labels.get(name) != SCHEDULERS_AS_SYSTEM_DRAWS[name]]
-                # AND THE EXPECTATION IS ITSELF READ, never only written here:
-                # a mapping nobody checks against the page is a second fixture,
-                # and it would drift in silence exactly as the label table did.
-                unread = [f"{name}: {SCHEDULERS_AS_SYSTEM_DRAWS[name]!r} is not drawn"
-                          for name in sorted(real_schedulers)
-                          if name in SCHEDULERS_AS_SYSTEM_DRAWS
-                          and SCHEDULERS_AS_SYSTEM_DRAWS[name] not in drawn_labels]
-                unplaced = [name for name in sorted(real_schedulers)
-                            if name not in SCHEDULERS_AS_SYSTEM_DRAWS]
-                journal.check(
-                    "a scheduler the LABEL TABLE names as « Système » does keeps that name, "
-                    "and a new one is placed",
-                    not drifted and not unplaced,
-                    f"drifted: {drifted} · unplaced: {unplaced}"
-                    if (drifted or unplaced)
-                    else f"{len(alike)} named alike, "
-                         f"{len([n for n in SCHEDULERS_NAMED_TWICE if n in real_schedulers])} "
-                         f"named twice and accepted (B-327)")
-                # ITS OWN HOLD, because it is its own question. Folded into the
-                # one above, a fall could mean three things and the name
-                # described two — and the arm fires for schedulers the table
-                # deliberately does NOT name as « Système » does, so its reading
-                # contradicted the hold it was printed under.
-                # AND « RÉGLAGES » DRAWS THE LIST ITSELF, not only names it.
-                # THIS HOLD IS B-327's OWN, kept whole in the register when the
-                # wave that found the defect could not repair it, and restored
-                # here word for word but for its reads: the topic is reached
-                # through the published settings state, and a drawn origin
-                # carries its file before the key, so the key is what is taken
-                # from it. Read as a SET: a name that is WRONG and a name that
-                # is MISSING are different defects a count cannot tell apart.
-                await pg.evaluate("()=>window.__go('settings')")
-                await pg.wait_for_timeout(250)
-                # THE RUBRIC IS OPENED BY ITS OWN ROW, the way a finger opens
-                # it: driving a state puts the settings back, topic included,
-                # so a topic written before the state is a topic written for
-                # nobody. (B-327's kept snippet wrote the state directly, when
-                # the engine drew this page.)
-                await pg.evaluate("""()=>document.querySelector('[data-topic="passages"]')?.click()""")
-                await pg.wait_for_timeout(420)
-                passages = await pg.evaluate("""
-                    ()=>[...document.querySelectorAll('[data-part="setting/row"]')].map((row) => {
-                      const origin = (row.querySelector('[data-part="setting/origin"]') || {})
-                        .textContent || '';
-                      return origin.includes(' · ') ? origin.split(' · ').pop().trim()
-                                                    : origin.trim();
-                    })""")
-                drawn_keys = sorted({key for key in passages if key.startswith('personalscraper-')})
-                journal.check(
-                    "every scheduler the machine runs has a row on Réglages, "
-                    "and no row names one it does not",
-                    drawn_keys == sorted(real_schedulers),
-                    f"drawn: {drawn_keys} vs real: {sorted(real_schedulers)}")
+            jobs = scheduled_jobs()
+            unnamed = None if jobs is None else [job for job, name in jobs.items() if name is None]
+            journal.check(
+                "every scheduled job has a name in the interface's words",
+                jobs is not None and bool(jobs) and not unnamed,
+                "the jobs could not be read from " + str(ROOT) if jobs is None
+                else str(unnamed) if unnamed else f"{len(jobs)} jobs")
+            unread = [f"{name}: {SCHEDULERS_AS_SYSTEM_DRAWS[name]!r} is not drawn"
+                      for name in sorted(real_schedulers)
+                      if name in SCHEDULERS_AS_SYSTEM_DRAWS
+                      and SCHEDULERS_AS_SYSTEM_DRAWS[name] not in drawn_labels]
+            await pg.evaluate("()=>window.__go('settings')")
+            await pg.wait_for_timeout(250)
+            # THE RUBRIC IS OPENED BY ITS OWN ROW, the way a finger opens
+            # it: driving a state puts the settings back, topic included,
+            # so a topic written before the state is a topic written for
+            # nobody.
+            await pg.evaluate("""()=>document.querySelector('[data-topic="passages"]')?.click()""")
+            await pg.wait_for_timeout(420)
+            passages = await pg.evaluate("""
+                ()=>[...document.querySelectorAll('[data-part="setting/row"]')].map((row) => {
+                  const part = (name) => (row.querySelector(`[data-part="${name}"]`) || {}).textContent || '';
+                  const origin = part('setting/origin');
+                  return {key: origin.includes(' · ') ? origin.split(' · ').pop().trim() : origin.trim(),
+                          text: row.textContent};
+                })""")
+            cadences = {row["key"].split(".")[2]: row["text"] for row in passages
+                        if row["key"].startswith("schedules.jobs.") and row["key"].endswith(".cron")}
+            journal.check(
+                "every scheduled job has a row on Réglages, and no row names one it does not",
+                jobs is not None and sorted(cadences) == sorted(jobs),
+                f"drawn: {sorted(cadences)} vs jobs: {sorted(jobs or {})}")
+            misnamed = [job for job, text in cadences.items()
+                        if jobs is None or (jobs.get(job) or "\0") not in text]
+            journal.check(
+                "each of those rows names its job as « Système » names it",
+                bool(cadences) and not misnamed, str(misnamed) if misnamed else f"{len(cadences)} rows")
 
-                journal.check(
-                    "the mapping this rule joins by still describes what « Système » draws",
-                    not unread,
-                    str(unread) if unread
-                    else f"{len([n for n in real_schedulers if n in SCHEDULERS_AS_SYSTEM_DRAWS])} "
-                         f"name(s) drawn as this rule expects")
+            journal.check(
+                "the mapping this rule joins by still describes what « Système » draws",
+                not unread,
+                str(unread) if unread
+                else f"{len([n for n in real_schedulers if n in SCHEDULERS_AS_SYSTEM_DRAWS])} "
+                     f"name(s) drawn as this rule expects")
 
         journal.check("no JS error", not errors, str(errors))
         await ctx.close()

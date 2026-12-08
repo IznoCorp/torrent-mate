@@ -15,11 +15,9 @@
 // unavoidable rather than merely untidy: a panel with eight field kinds has to
 // EDIT what it shows, and « 4 entrées » is not something an editor can open.
 //
-// EVERY RULE HERE IS READ OFF THE DATA, not invented. The tests assert against
-// the 159 `displayedValue` strings still committed in the seed — extracted from
-// `engine/legacy.js@c0a5062ac` and held byte for byte against it while it lived — so this is the engine's own
-// rendering reproduced, and it is checkable. ONE DEPARTURE: a number is written
-// in the interface's language, with a comma in French where the engine put a point.
+// EVERY RULE HERE IS READ OFF THE DATA, not invented: the contract serves the
+// value and no rendering of it (K8-G7). A number is written in the interface's
+// language, with a comma in French.
 //
 // WHAT IS NOT DERIVED, and it is named rather than guessed: seven number fields
 // render a decimal the value does not carry (`4` shows as « 4,0 »). JSON has no
