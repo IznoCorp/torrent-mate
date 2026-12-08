@@ -144,6 +144,15 @@ describe("the layer, installed", () => {
     expect(network).not.toHaveBeenCalled();
   });
 
+  it("on the design host, leaves the browser's WebSocket, so the page opens the real event stream", async () => {
+    class BrowserSocket {}
+    vi.stubGlobal("__DESIGN_HOST__", true);
+    vi.stubGlobal("WebSocket", BrowserSocket);
+    const { installMockNetwork } = await import("./index");
+    installMockNetwork();
+    expect(globalThis.WebSocket).toBe(BrowserSocket);
+  });
+
   it("anywhere else, answers a served operation from the mocks", async () => {
     vi.stubGlobal("__DESIGN_HOST__", false);
     expect((await ask("/api/v1/version")).status).toBe(200);

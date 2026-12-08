@@ -36,11 +36,13 @@ class CrossSeedConfig(_StrictModel):
     Attributes:
         enabled: Global kill-switch. When False, all cross-seed activity
             (per-completion + sweep) is disabled.
-        max_searches_per_day: Daily quota for search operations (back-catalog
-            sweep). Per-completion searches are NOT counted against this quota
-            (they are targeted, one hash = one search).
+        max_searches_per_day: Daily quota of search operations. Every search
+            counts: a completion, a hand search, the back-catalog sweep and the
+            CLI. One unit is one torrent's search, whatever the number of
+            trackers; a skipped torrent costs nothing. The day is the local
+            calendar day.
         min_delay_between_searches_s: Minimum seconds between two search
-            operations (throttle).
+            operations (throttle), shared by every process.
         exclude_recent_search_days: Skip torrents whose info_hash was already
             searched within this many days.
         verify_timeout_s: Maximum seconds to wait for the torrent client to

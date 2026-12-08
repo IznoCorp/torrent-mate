@@ -11,6 +11,7 @@ import dataclasses
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -58,10 +59,15 @@ class _Clock:
         """Start at zero."""
         self.now = 0.0
         self.sleeps = 0
+        self.started = time.time()
 
     def read(self) -> float:
         """Return the time."""
         return self.now
+
+    def wall(self) -> float:
+        """Return the epoch instant the shared search delay is read on: it moves with the sleeps."""
+        return self.started + self.now
 
     def sleep(self, seconds: float) -> None:
         """Advance by *seconds*."""
@@ -81,6 +87,7 @@ def _interrupted_scene(
     scene = _scene(tmp_path, store, {_TARGET: [data]})
     clock = _Clock()
     scene.service._clock = clock.read
+    scene.service._wall_clock = clock.wall
     scene.service._sleep = clock.sleep
     client = scene.client
     record = client.delete
@@ -403,6 +410,7 @@ def _second_service(scene: _Scene) -> CrossSeedService:
         event_bus=scene.service._event_bus,
         clock=clock.read,
         sleep=clock.sleep,
+        wall_clock=clock.wall,
     )
 
 

@@ -1,22 +1,21 @@
-// What a server event refreshes on this feature: NOTHING, and that is written
-// down rather than left as an absent file.
+// What a server event refreshes on the account: who is signed in, when an Admin
+// moves what that account may do.
 //
-// A FEATURE WITH NO `live.ts` IS INDISTINGUISHABLE FROM A FEATURE NOBODY
-// THOUGHT ABOUT. `check-live-relay.py --arm map-completeness` reads every
-// address each feature's `queries.ts` asks for, and refuses one that no rule
-// refreshes and no exemption names — so this file is what makes « nothing
-// refreshes it » a decision.
-import type { LiveExemptions, LiveRule } from "../../lib/live-rule";
+// The map is domain knowledge and lives with the domain (invariant 10,
+// D-L10-1). `app/live-updates.ts` names this feature and nothing more.
+import type { LiveRule } from "../../lib/live-rule";
 
-/** No server event refreshes this feature. */
-export const accountLiveRules: readonly LiveRule[] = [];
+/** Who is signed in, and what they may do. */
+const ACCOUNT_KEY = ["/api/v1/auth/me"];
 
-/** Why nothing does. */
-export const accountLiveExemptions: LiveExemptions = {
-  types: [],
-  keys: ["/api/v1/auth/me"],
-  because:
-    "who is signed in changes when they sign in or out, which is a navigation "
-    + "and not an event. A session ENDING does reach the interface — as the "
-    + "relay's `refused` condition, drawn by the shell (D-L10-5)",
-};
+/** What a server event refreshes on the account. */
+export const accountLiveRules: readonly LiveRule[] = [
+  {
+    types: ["AccountRightsChanged"],
+    keys: [ACCOUNT_KEY],
+    because:
+      "the account's role or its rights moved (E8), and every surface that draws "
+      + "by rights reads them off this answer. The server sends the event to the "
+      + "accounts it concerns and to no other",
+  },
+];

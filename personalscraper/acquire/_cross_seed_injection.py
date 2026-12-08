@@ -588,14 +588,15 @@ class CrossSeedInjection:
     # The attempts a dead process left
     # ------------------------------------------------------------------
 
-    def settle_attempts(self, record: Callable[[str, str, str, PairOutcome], None]) -> None:
+    def settle_attempts(self, record: Callable[[str, str, str, PairOutcome, str | None], None]) -> None:
         """Finish or undo every attempt no living process holds (K6 DESIGN § 2.3).
 
         A verified entry is finished, an unverified one removed without its files, an absent one
         forgotten. An attempt that cannot be settled now (client away, delete refused) keeps its claim.
 
         Args:
-            record: Writes a settled pair and says it: ``(source hash, tracker, save path, outcome)``.
+            record: Writes a settled pair and says it: ``(source hash, tracker, save path, outcome,
+                origin tracker)``.
         """
         for pair in self._store.cross_seed_pairs.open_attempts():
             assert pair.attempt_hash is not None  # an open attempt names its hash
@@ -612,7 +613,9 @@ class CrossSeedInjection:
                     exc_info=True,
                 )
 
-    def _settle_attempt(self, pair: CrossSeedPair, record: Callable[[str, str, str, PairOutcome], None]) -> None:
+    def _settle_attempt(
+        self, pair: CrossSeedPair, record: Callable[[str, str, str, PairOutcome, str | None], None]
+    ) -> None:
         """Settle one abandoned attempt, its lock held.
 
         Args:
@@ -634,9 +637,11 @@ class CrossSeedInjection:
             return
         entry = own[0]
         verified = entry.progress >= 1.0
+        origin = next(iter(self._lister.get_by_hashes({source})), None)
+        origin_tracker = None if origin is None else self._entry_tracker.of(origin)
         if self._excluded(source, tracker):
             if self._withdraw(source, tracker, attempted, True).stopped:
-                record(source, tracker, entry.save_path, PairOutcome("stopped"))
+                record(source, tracker, entry.save_path, PairOutcome("stopped"), origin_tracker)
             return
         if not verified:
             if not self._delete(attempted, "acquire.cross_seed.recheck_failed_delete_error"):
@@ -645,14 +650,16 @@ class CrossSeedInjection:
                 CrossSeedRejected(info_hash=attempted, tracker=tracker, reason="verify_timeout", source_hash=source)
             )
             pairs.clear_attempt(source, tracker)
-            record(source, tracker, entry.save_path, PairOutcome("error", "verify_timeout", entry.name))
+            failed = PairOutcome("error", "verify_timeout", entry.name)
+            record(source, tracker, entry.save_path, failed, origin_tracker)
             return
-        origin = next(iter(self._lister.get_by_hashes({source})), entry)
-        dispatched_path = str(origin.content_path) if origin.content_path else origin.save_path
+        shared = origin or entry
+        dispatched_path = str(shared.content_path) if shared.content_path else shared.save_path
         if not self._owe(attempted, tracker, source, dispatched_path):
             return
         self._resume_and_tag(attempted, entry.save_path)
-        record(source, tracker, entry.save_path, PairOutcome("active", None, entry.name, attempted, added=True))
+        finished = PairOutcome("active", None, entry.name, attempted, added=True)
+        record(source, tracker, entry.save_path, finished, origin_tracker)
         logger.info("acquire.cross_seed.attempt_finished", info_hash=source, injected_hash=attempted, tracker=tracker)
 
 

@@ -431,9 +431,15 @@ def _find_empty_dirs(root: Path) -> list[Path]:
 
     Returns:
         List of empty directory paths.
+
+    Raises:
+        OSError: When *root* itself cannot be listed.
     """
     junk = {".DS_Store", "Thumbs.db"}
     empty = []
+    # rglob skips a root it cannot list without a word: list it first, so the error reaches the
+    # caller, which names the folder as unread instead of reading it as clean.
+    list(root.iterdir())
     # Sort so the returned empty-dir order (which feeds the result message and
     # the fix-action order) is deterministic across filesystems.
     for d in sorted(root.rglob("*")):

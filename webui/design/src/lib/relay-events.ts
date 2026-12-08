@@ -98,6 +98,17 @@ export function readCursor(): string | null {
 }
 
 /**
+ * Takes the position the server names, when this client has none of its own: a
+ * connection dropped before any event then asks for what happened meanwhile. A
+ * cursor already held is the truth of what reached this client, and stays.
+ *
+ * @param position The id of the stream's newest entry, as the hello names it.
+ */
+export function adoptCursor(position: string): void {
+  if (cursor === null) cursor = position;
+}
+
+/**
  * Lets the cursor advance again, because a fresh connection is replaying.
  *
  * Called when a hello arrives. The replay from the frozen id re-delivers the

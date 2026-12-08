@@ -27,7 +27,9 @@ export function installSignedInAvatar(queryClient: QueryClient): void {
   // by a reset, and an observer would keep reading the entry it was given.
   queryClient.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.query.queryKey[0] !== accountQuery.queryKey[0]) return;
-    show(event.query.state.data as Account | undefined);
+    // THE ACCOUNT'S OWN ENTRY, not whatever the moving one holds: another
+    // answer filed under the same address is not an account.
+    show(queryClient.getQueryData<Account>(accountQuery.queryKey));
   });
   void queryClient.fetchQuery(accountQuery).then(show, () => undefined);
 }

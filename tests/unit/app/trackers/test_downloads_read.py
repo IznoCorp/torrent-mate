@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -450,8 +451,8 @@ def test_the_quota_is_the_days_count_against_the_configured_bound(
     config = config_with(
         test_config, cross_seed=CrossSeedConfig(max_searches_per_day=5, min_delay_between_searches_s=7)
     )
-    stores.seeding.cross_seed.increment_daily_count()
-    stores.seeding.cross_seed.increment_daily_count()
+    for _ in range(2):
+        stores.seeding.cross_seed.claim_search(5, 0, time.time())
 
     read = _read(config, stores, tunnels, FakeClient([]))
 

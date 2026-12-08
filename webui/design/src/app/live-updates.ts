@@ -25,6 +25,7 @@ import { subscribeToEvents, type RelayEvent } from "../lib/relay-events";
 // ONE LINE PER FEATURE — the frame naming its features, which is what
 // `router-tree.tsx` does with its pages. What each line brings is the feature's
 // own; nothing here knows an event name or a query key.
+import { accountLiveRules } from "../features/account/live";
 import { acquisitionLiveRules } from "../features/acquisition/live";
 import { libraryLiveRules } from "../features/library/live";
 import { maintenanceLiveRules } from "../features/maintenance/live";
@@ -76,6 +77,7 @@ export function unmatchedCount(): number {
  */
 export function installLiveUpdates(queryClient: QueryClient): void {
   const rules: LiveRule[] = [
+    ...accountLiveRules,
     ...acquisitionLiveRules,
     ...libraryLiveRules,
     ...maintenanceLiveRules,

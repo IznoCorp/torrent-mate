@@ -35,6 +35,7 @@ from tests.integration.acquire.test_cross_seed_service import (
     FakeTorrentClient,
     FakeTracker,
     FakeTransport,
+    FakeWallClock,
     _build_service,
     _candidate_result,
     _derive_injected_hash,
@@ -175,6 +176,7 @@ def _scene(
         bus.subscribe(cls, events.append)
     service = _build_service(config, store, client, registry, event_bus=bus)
     if title_ids is not None:
+        wall_clock = FakeWallClock()
         service = CrossSeedService(
             registry=registry,  # type: ignore[arg-type]
             lister=client,
@@ -184,7 +186,8 @@ def _scene(
             store=store,
             config=config,
             event_bus=bus,
-            sleep=lambda _s: None,
+            sleep=wall_clock.sleep,
+            wall_clock=wall_clock,
             title_ids=title_ids,
         )
     return _Scene(service, client, registry, store, trackers, transports, events)

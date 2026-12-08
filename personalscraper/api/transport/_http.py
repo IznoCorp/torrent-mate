@@ -7,11 +7,13 @@ rate-limit/auth uniformly, and returns parsed responses based on response_format
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import requests
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential_jitter
+from urllib3.exceptions import ConnectTimeoutError, MaxRetryError
 
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.metadata.registry._events import ProviderCallCompleted
@@ -32,6 +34,73 @@ _DEFAULT_MAX_BYTES = 10_485_760
 # Return type of the ``response_mapper`` threaded through ``_request_outer`` —
 # ``dict | str`` for the search path, ``bytes`` for the download path.
 _T = TypeVar("_T")
+
+
+@dataclass(frozen=True)
+class FormAnswer:
+    """What came back from :meth:`HttpTransport.post_form_once`, unjudged.
+
+    Attributes:
+        status: The HTTP status, a refusal or a redirect included.
+        body: The body as text. It is the server's, so it may echo what was sent: left out of the
+            ``repr``.
+    """
+
+    status: int
+    body: str = field(repr=False)
+
+
+class NotSent(Exception):
+    """A one-shot request never left: the connection was never made."""
+
+
+class Unanswered(Exception):
+    """A one-shot request may have left, and no answer came back. The server may have taken it."""
+
+
+def _never_connected(exc: Exception) -> bool:
+    """Tell whether a failed request proves that nothing left.
+
+    Only a connect timeout and a refused or unresolved connection do. ``urllib3`` reports the three
+    as a :class:`ConnectTimeoutError` (its ``NewConnectionError`` is one), which ``requests`` hands
+    over either as ``ConnectTimeout`` or as the ``reason`` of a wrapped :class:`MaxRetryError`.
+
+    Args:
+        exc: What the request raised.
+
+    Returns:
+        True when the connection was never made.
+    """
+    if isinstance(exc, requests.exceptions.ConnectTimeout):
+        return True
+    if not isinstance(exc, requests.exceptions.ConnectionError) or not exc.args:
+        return False
+    cause = exc.args[0]
+    return isinstance(cause, MaxRetryError) and isinstance(cause.reason, ConnectTimeoutError)
+
+
+def _body_text(response: requests.Response) -> str:
+    """Read a streamed answer's whole body, as text, whatever its encodings claim.
+
+    The status is already held, so a body that cannot be decoded costs only the details: it is
+    empty when its ``Content-Encoding`` is not what it says, and read as UTF-8 with replacement
+    characters when its charset is unusable. A body the network cut short is another matter: that
+    error is left to the caller.
+
+    Args:
+        response: An answer whose body has not been read.
+
+    Returns:
+        The body as text, possibly empty.
+    """
+    try:
+        content = response.content
+    except requests.exceptions.ContentDecodingError:
+        return ""
+    try:
+        return response.text
+    except Exception:  # a codec the server names can raise what it likes; the bytes are all here
+        return content.decode("utf-8", errors="replace")
 
 
 class HttpTransport:
@@ -255,6 +324,85 @@ class HttpTransport:
             override_url=full_url,  # D9: skip auth_params() merge.
             stream=True,
         )
+
+    def post_form_once(
+        self,
+        path: str,
+        fields: Mapping[str, str],
+        files: Mapping[str, tuple[str, bytes, str]],
+        *,
+        header: str,
+        prefix: str = "",
+        connect_s: float = 10.0,
+        read_s: float = 120.0,
+    ) -> FormAnswer:
+        """Send one multipart POST that is never sent again, whatever comes back.
+
+        For an act that cannot be undone: a second request could do it twice. It shares nothing
+        with :meth:`post` — no retry, no redirect, no circuit of the searches, no query parameter —
+        and the policy's API key travels in ``header``. No URL is logged.
+
+        Args:
+            path: URL path appended to the base URL.
+            fields: The form's text parts, by name.
+            files: The form's file parts: name to (file name, content, content type).
+            header: Name of the header carrying the key.
+            prefix: Text before the key in the header's value (``"Bearer "``).
+            connect_s: Seconds to make the connection.
+            read_s: Seconds to wait for the answer.
+
+        Returns:
+            The status and the body, whatever the status, and whether or not the body could be
+            decoded (:func:`_body_text`).
+
+        Raises:
+            TypeError: The policy's auth is not an :class:`ApiKeyAuth`, so there is no key to send.
+            NotSent: The connection was never made: nothing left.
+            Unanswered: Anything else that gave no answer, a body cut short included: the server may
+                have taken the form.
+        """
+        auth = self._policy.auth
+        if not isinstance(auth, ApiKeyAuth):
+            raise TypeError(f"{self._policy.provider_name}: no API key to send in {header!r}")
+        self._rate_limiter.acquire()
+
+        start = time.monotonic()
+        try:
+            # Streamed, so that the status is held before the body is read and decoded.
+            with self._session.post(
+                f"{self._policy.base_url.rstrip('/')}{path}",
+                data=dict(fields),
+                files=dict(files),
+                headers=auth.header_form(header, prefix),
+                allow_redirects=False,
+                timeout=(connect_s, read_s),
+                stream=True,
+            ) as response:
+                answer = FormAnswer(status=response.status_code, body=_body_text(response))
+        except Exception as exc:
+            # Every exception, not only the library's: ``requests`` also raises bare ``ValueError``
+            # and ``UnicodeError`` once the form has left (a redirect's target).
+            outcome = NotSent if _never_connected(exc) else Unanswered
+            error = type(exc).__name__
+        else:
+            self._log.info(
+                "api_form_post",
+                provider=self._policy.provider_name,
+                status=answer.status,
+                duration_ms=int((time.monotonic() - start) * 1000),
+            )
+            return answer
+
+        self._log.warning(
+            "api_form_post_failed",
+            provider=self._policy.provider_name,
+            outcome=outcome.__name__,
+            error=error,
+            duration_ms=int((time.monotonic() - start) * 1000),
+        )
+        # Raised outside the handler, so that no ``__context__`` keeps the original error: its text
+        # or its ``repr`` can hold the URL, or the header and its key.
+        raise outcome(f"{self._policy.provider_name}: {error}")
 
     # -- Context manager -----------------------------------------------------
 
