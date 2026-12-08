@@ -1,0 +1,259 @@
+"""Réglages as the wire carries it (K8-G6, G7, G11): keys, values and facts, no word."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from personalscraper.app.configuration.catalogue import Setting, SettingsTopic, SettingType
+from personalscraper.app.configuration.files import FileContent, FileEntry
+from personalscraper.app.configuration.restart import BootProcess, RestartStatus
+from personalscraper.app.configuration.save import SaveOutcome
+from personalscraper.app.configuration.secrets import SecretState
+from personalscraper.http_v1.contract import ContractModel
+
+
+class SettingModel(ContractModel):
+    """One setting (the contract's ``Setting``).
+
+    Attributes:
+        file: The configuration file its value comes from.
+        key: Its full dotted key.
+        type: What its value is.
+        raw: The value as the file holds it.
+        precision: How many decimals it is written with; left out when it has none.
+    """
+
+    file: str
+    key: str
+    type: SettingType
+    raw: Any
+    precision: int = 0
+
+    @classmethod
+    def of(cls, setting: Setting) -> SettingModel:
+        """The wire of one setting.
+
+        Args:
+            setting: The setting.
+
+        Returns:
+            The body, ``precision`` unset where the setting has none (the route leaves it out).
+        """
+        fields: dict[str, Any] = {
+            "file": setting.file,
+            "key": setting.key,
+            "type": setting.type,
+            "raw": setting.raw,
+        }
+        if setting.precision is not None:
+            fields["precision"] = setting.precision
+        return cls(**fields)
+
+
+class TopicFileModel(ContractModel):
+    """One file a topic's settings live in.
+
+    Attributes:
+        name: The file's name.
+        digest: What a save of it compares against; empty for a file not declared yet.
+    """
+
+    name: str
+    digest: str
+
+
+class SettingsTopicModel(ContractModel):
+    """One topic (the contract's ``SettingsTopic``).
+
+    Attributes:
+        id: The topic, by the address the page opens it at.
+        file_names: The files its settings live in.
+        files: The same files, each with its digest.
+        settings: The settings.
+    """
+
+    id: str
+    file_names: list[str]
+    files: list[TopicFileModel]
+    settings: list[SettingModel]
+
+    @classmethod
+    def of(cls, topic: SettingsTopic) -> SettingsTopicModel:
+        """The wire of one topic.
+
+        Args:
+            topic: The topic.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            id=topic.id.value,
+            file_names=list(topic.file_names),
+            files=[TopicFileModel(name=file.name, digest=file.digest) for file in topic.files],
+            settings=[SettingModel.of(setting) for setting in topic.settings],
+        )
+
+
+class ConfigurationFileModel(ContractModel):
+    """One file of the list.
+
+    Attributes:
+        name: Its name.
+        changed: A running process has not loaded it as it is now.
+    """
+
+    name: str
+    changed: bool
+
+    @classmethod
+    def of(cls, entry: FileEntry) -> ConfigurationFileModel:
+        """The wire of one entry.
+
+        Args:
+            entry: The file.
+
+        Returns:
+            The body.
+        """
+        return cls(name=entry.name, changed=entry.changed)
+
+
+class ConfigurationFileContent(ContractModel):
+    """One file's content (the contract's ``ConfigurationFileContent``).
+
+    Attributes:
+        name: The name it was asked by.
+        values: What it holds, by top-level key.
+        digest: What a write compares against.
+        shadowed_keys: Its keys ``local.json5`` overrides.
+    """
+
+    name: str
+    values: dict[str, Any]
+    digest: str
+    shadowed_keys: list[str]
+
+    @classmethod
+    def of(cls, content: FileContent) -> ConfigurationFileContent:
+        """The wire of one file.
+
+        Args:
+            content: The file.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            name=content.name,
+            values=content.values,
+            digest=content.digest,
+            shadowed_keys=list(content.shadowed_keys),
+        )
+
+
+class SaveBody(ContractModel):
+    """``updateConfigurationFile``'s body.
+
+    Attributes:
+        edits: Each dotted key to write and its value.
+        digest: The digest of the file as it was read; empty for a file not declared yet.
+    """
+
+    edits: dict[str, Any]
+    digest: str
+
+
+class SaveAnswer(ContractModel):
+    """What a save answers.
+
+    Attributes:
+        restart_required: A running process holds something else than what is on disk.
+        conflict: The file moved under the edit: nothing was written.
+    """
+
+    restart_required: bool
+    conflict: bool
+
+    @classmethod
+    def of(cls, outcome: SaveOutcome) -> SaveAnswer:
+        """The wire of a save's outcome.
+
+        Args:
+            outcome: The outcome.
+
+        Returns:
+            The body.
+        """
+        return cls(restart_required=outcome.restart_required, conflict=outcome.conflict)
+
+
+class SecretModel(ContractModel):
+    """One secret (the contract's ``Secret``): its name, never its value.
+
+    Attributes:
+        key: Its variable name.
+        defined: Whether a value exists.
+    """
+
+    key: str
+    defined: bool
+
+    @classmethod
+    def of(cls, state: SecretState) -> SecretModel:
+        """The wire of one secret.
+
+        Args:
+            state: The secret, without its value.
+
+        Returns:
+            The body.
+        """
+        return cls(key=state.key, defined=state.defined)
+
+
+class SecretsAnswer(ContractModel):
+    """What a write of secrets answers.
+
+    Attributes:
+        restart_required: A running process holds something else than what is on disk.
+    """
+
+    restart_required: bool
+
+
+class ConfigurationStatus(ContractModel):
+    """Whether a restart is owed.
+
+    Attributes:
+        restart_required: A process holds something else than what is on disk.
+        processes: Those processes.
+    """
+
+    restart_required: bool
+    processes: list[BootProcess]
+
+    @classmethod
+    def of(cls, status: RestartStatus) -> ConfigurationStatus:
+        """The wire of the restart status.
+
+        Args:
+            status: The status.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            restart_required=status.restart_required,
+            processes=[BootProcess(process) for process in status.processes],
+        )
+
+
+class RestartAnswer(ContractModel):
+    """The acknowledgement of a restart asked.
+
+    Attributes:
+        ok: Always true: a refusal is a ``Problem``.
+    """
+
+    ok: bool

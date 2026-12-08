@@ -47,6 +47,11 @@ if TYPE_CHECKING:
     from personalscraper.app.acquisition.suggestions import Suggestions
     from personalscraper.app.acquisition.triggers import AcquisitionRuns
     from personalscraper.app.composition import LazyProviders
+    from personalscraper.app.configuration.catalogue import SettingsCatalogue
+    from personalscraper.app.configuration.files import ConfigurationFiles
+    from personalscraper.app.configuration.restart import ConfigurationRestart
+    from personalscraper.app.configuration.save import ConfigurationSave
+    from personalscraper.app.configuration.secrets import ConfigurationSecrets
     from personalscraper.app.decisions.staged_medium import DecisionMedia
     from personalscraper.app.history.reads import RunHistory
     from personalscraper.app.library.completeness import CatalogueView
@@ -154,6 +159,25 @@ class SystemServices:
 
 
 @dataclass(frozen=True)
+class ConfigurationServices:
+    """Réglages' services (K8 DESIGN § 2.7), one bundle so ``AppServices`` gains one field.
+
+    Attributes:
+        settings: The settings by topic.
+        files: The configuration files, read.
+        save: The save of one file.
+        secrets: The secrets' names, and their write.
+        restart: The restart owed, and the asking of one; one per process, which remembers it.
+    """
+
+    settings: SettingsCatalogue
+    files: ConfigurationFiles
+    save: ConfigurationSave
+    secrets: ConfigurationSecrets
+    restart: ConfigurationRestart
+
+
+@dataclass(frozen=True)
 class AppServices:
     """The application services of one process.
 
@@ -184,6 +208,7 @@ class AppServices:
         trackers: The trackers' services (K5).
         notifications: The push notifications' services (K5).
         system: The system's and maintenance's services (K8).
+        configuration: Réglages' services (K8).
         owned_providers: The provider registry these services built for themselves, closed
             with them; ``None`` when the process handed its own over, which its owner closes.
     """
@@ -210,6 +235,7 @@ class AppServices:
     trackers: TrackerServices
     notifications: NotificationServices
     system: SystemServices
+    configuration: ConfigurationServices
     owned_providers: LazyProviders | None = None
     sign_in_notifier: SignInNotifier | None = None
     push_relay: PushRelay | None = None

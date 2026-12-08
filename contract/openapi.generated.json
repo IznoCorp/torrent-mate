@@ -284,6 +284,15 @@
         "title": "ActionUnavailable",
         "type": "object"
       },
+      "BootProcess": {
+        "description": "The long-running processes that hold the configuration they started with.",
+        "enum": [
+          "supervisor",
+          "web"
+        ],
+        "title": "BootProcess",
+        "type": "string"
+      },
       "BrokenObligationModel": {
         "additionalProperties": false,
         "description": "The contract's ``BrokenObligation``: an obligation broken whose torrent left the client.\n\nAttributes:\n    info_hash: The torrent it was owed on.\n    title: The title the engine composes for it.\n    broken_at: When it was broken (epoch seconds).\n    seen: Whether the operator marked it seen; seen is not gone.",
@@ -440,6 +449,83 @@
           "latest"
         ],
         "title": "CodeErrors",
+        "type": "object"
+      },
+      "ConfigurationFileContent": {
+        "additionalProperties": false,
+        "description": "One file's content (the contract's ``ConfigurationFileContent``).\n\nAttributes:\n    name: The name it was asked by.\n    values: What it holds, by top-level key.\n    digest: What a write compares against.\n    shadowed_keys: Its keys ``local.json5`` overrides.",
+        "properties": {
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "shadowedKeys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Shadowedkeys",
+            "type": "array"
+          },
+          "values": {
+            "additionalProperties": true,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "values",
+          "digest",
+          "shadowedKeys"
+        ],
+        "title": "ConfigurationFileContent",
+        "type": "object"
+      },
+      "ConfigurationFileModel": {
+        "additionalProperties": false,
+        "description": "One file of the list.\n\nAttributes:\n    name: Its name.\n    changed: A running process has not loaded it as it is now.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "changed"
+        ],
+        "title": "ConfigurationFileModel",
+        "type": "object"
+      },
+      "ConfigurationStatus": {
+        "additionalProperties": false,
+        "description": "Whether a restart is owed.\n\nAttributes:\n    restart_required: A process holds something else than what is on disk.\n    processes: Those processes.",
+        "properties": {
+          "processes": {
+            "items": {
+              "$ref": "#/components/schemas/BootProcess"
+            },
+            "title": "Processes",
+            "type": "array"
+          },
+          "restartRequired": {
+            "title": "Restartrequired",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "restartRequired",
+          "processes"
+        ],
+        "title": "ConfigurationStatus",
         "type": "object"
       },
       "ContinueAsk": {
@@ -5603,6 +5689,21 @@
         "title": "ResolveAsk",
         "type": "object"
       },
+      "RestartAnswer": {
+        "additionalProperties": false,
+        "description": "The acknowledgement of a restart asked.\n\nAttributes:\n    ok: Always true: a refusal is a ``Problem``.",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "RestartAnswer",
+        "type": "object"
+      },
       "Right": {
         "description": "One right of the ACL, in the contract's own names (``#/components/schemas/Right``).",
         "enum": [
@@ -6068,6 +6169,47 @@
         "title": "RunSummary",
         "type": "object"
       },
+      "SaveAnswer": {
+        "additionalProperties": false,
+        "description": "What a save answers.\n\nAttributes:\n    restart_required: A running process holds something else than what is on disk.\n    conflict: The file moved under the edit: nothing was written.",
+        "properties": {
+          "conflict": {
+            "title": "Conflict",
+            "type": "boolean"
+          },
+          "restartRequired": {
+            "title": "Restartrequired",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "restartRequired",
+          "conflict"
+        ],
+        "title": "SaveAnswer",
+        "type": "object"
+      },
+      "SaveBody": {
+        "additionalProperties": false,
+        "description": "``updateConfigurationFile``'s body.\n\nAttributes:\n    edits: Each dotted key to write and its value.\n    digest: The digest of the file as it was read; empty for a file not declared yet.",
+        "properties": {
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "edits": {
+            "additionalProperties": true,
+            "title": "Edits",
+            "type": "object"
+          }
+        },
+        "required": [
+          "edits",
+          "digest"
+        ],
+        "title": "SaveBody",
+        "type": "object"
+      },
       "SchedulerFact": {
         "additionalProperties": false,
         "description": "One scheduled job (the contract's ``SchedulerFact``).\n\nAttributes:\n    id: The job.\n    enabled: Whether it is fired.\n    cron: Its cadence.\n    last_at: Its last pass, epoch seconds; ``None`` before any.\n    last_outcome: How it ended.\n    last_run_uid: Its run, when one is recorded.\n    next_at: Its next time; ``None`` when it is off.\n    state: On time, late, or the engine down.",
@@ -6485,6 +6627,41 @@
         "title": "SeasonSummaryModel",
         "type": "object"
       },
+      "SecretModel": {
+        "additionalProperties": false,
+        "description": "One secret (the contract's ``Secret``): its name, never its value.\n\nAttributes:\n    key: Its variable name.\n    defined: Whether a value exists.",
+        "properties": {
+          "defined": {
+            "title": "Defined",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "defined"
+        ],
+        "title": "SecretModel",
+        "type": "object"
+      },
+      "SecretsAnswer": {
+        "additionalProperties": false,
+        "description": "What a write of secrets answers.\n\nAttributes:\n    restart_required: A running process holds something else than what is on disk.",
+        "properties": {
+          "restartRequired": {
+            "title": "Restartrequired",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "restartRequired"
+        ],
+        "title": "SecretsAnswer",
+        "type": "object"
+      },
       "Sentinels": {
         "additionalProperties": false,
         "description": "The two pauses, each with its age (the contract's ``Sentinels``).\n\nAttributes:\n    pause: The pipeline is paused.\n    pause_age_s: Since how long.\n    watcher_paused: The automatic trigger is off.\n    watcher_paused_age_s: Since how long.",
@@ -6668,6 +6845,94 @@
           "profile"
         ],
         "title": "SetQualityBody",
+        "type": "object"
+      },
+      "SettingModel": {
+        "additionalProperties": false,
+        "description": "One setting (the contract's ``Setting``).\n\nAttributes:\n    file: The configuration file its value comes from.\n    key: Its full dotted key.\n    type: What its value is.\n    raw: The value as the file holds it.\n    precision: How many decimals it is written with; left out when it has none.",
+        "properties": {
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "precision": {
+            "default": 0,
+            "title": "Precision",
+            "type": "integer"
+          },
+          "raw": {
+            "title": "Raw"
+          },
+          "type": {
+            "$ref": "#/components/schemas/SettingType"
+          }
+        },
+        "required": [
+          "file",
+          "key",
+          "type",
+          "raw"
+        ],
+        "title": "SettingModel",
+        "type": "object"
+      },
+      "SettingType": {
+        "description": "What a setting's value is, as the contract names the kinds.",
+        "enum": [
+          "boolean",
+          "duration",
+          "empty",
+          "list",
+          "number",
+          "path",
+          "schedule",
+          "structure",
+          "text"
+        ],
+        "title": "SettingType",
+        "type": "string"
+      },
+      "SettingsTopicModel": {
+        "additionalProperties": false,
+        "description": "One topic (the contract's ``SettingsTopic``).\n\nAttributes:\n    id: The topic, by the address the page opens it at.\n    file_names: The files its settings live in.\n    files: The same files, each with its digest.\n    settings: The settings.",
+        "properties": {
+          "fileNames": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Filenames",
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/TopicFileModel"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingModel"
+            },
+            "title": "Settings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "fileNames",
+          "files",
+          "settings"
+        ],
+        "title": "SettingsTopicModel",
         "type": "object"
       },
       "SettledDecisionModel": {
@@ -7508,6 +7773,26 @@
           "orphans"
         ],
         "title": "TmpOrphanSweep",
+        "type": "object"
+      },
+      "TopicFileModel": {
+        "additionalProperties": false,
+        "description": "One file a topic's settings live in.\n\nAttributes:\n    name: The file's name.\n    digest: What a save of it compares against; empty for a file not declared yet.",
+        "properties": {
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "digest"
+        ],
+        "title": "TopicFileModel",
         "type": "object"
       },
       "TorrentCrossSeedModel": {
@@ -13046,6 +13331,773 @@
           }
         },
         "summary": "Revoke Own Session"
+      }
+    },
+    "/config/files": {
+      "get": {
+        "description": "The environment's configuration files, and which a restart is owed for.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The files, in the loader's order.",
+        "operationId": "readConfigurationFiles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConfigurationFileModel"
+                  },
+                  "title": "Response Readconfigurationfiles",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Configuration Files"
+      }
+    },
+    "/config/files/{name}": {
+      "get": {
+        "description": "One configuration file, parsed, with the digest a save of it compares against.\n\nArgs:\n    name: The file's name, with or without its extension.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The file.\n\nRaises:\n    AppNotFound: ``configuration.file_unknown``.",
+        "operationId": "readConfigurationFile",
+        "parameters": [
+          {
+            "description": "the file's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "the file's name",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationFileContent"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Configuration File"
+      },
+      "put": {
+        "description": "Write some of one file's settings over the version the caller read.\n\nArgs:\n    name: The file's name.\n    body: The edits, and the digest read.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    stop_running_cross_seeds: Also stop the running cross-seeds; not served yet.\n\nReturns:\n    Whether the file had moved (then nothing is written) and whether a restart is owed.\n\nRaises:\n    AppForbidden: ``right.missing`` or ``instance.forbidden_write``.\n    AppNotFound: ``configuration.file_unknown``.\n    AppRefusal: 422 ``configuration.invalid``, ``configuration.password_in_url``,\n        ``configuration.cross_seed_stop`` or ``tracker.still_failing``.",
+        "operationId": "updateConfigurationFile",
+        "parameters": [
+          {
+            "description": "the file",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "the file",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stopRunningCrossSeeds",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Stoprunningcrossseeds",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Update Configuration File"
+      }
+    },
+    "/config/restart-web": {
+      "post": {
+        "description": "Ask the restart of this environment's web and supervisor.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppForbidden: ``right.missing`` or ``instance.forbidden_write``.\n    AppConflict: ``restart.not_configured``.",
+        "operationId": "restartWeb",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestartAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Restart Web"
+      }
+    },
+    "/config/schema": {
+      "get": {
+        "description": "Every setting the account may read, by topic, from the files as they are now.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The topics.",
+        "operationId": "readSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SettingsTopicModel"
+                  },
+                  "title": "Response Readsettings",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Settings"
+      }
+    },
+    "/config/secrets": {
+      "get": {
+        "description": "The secrets and whether each is set: never a value.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    One entry per name offered.",
+        "operationId": "readSecrets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SecretModel"
+                  },
+                  "title": "Response Readsecrets",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Secrets"
+      },
+      "put": {
+        "description": "Write secrets into the environment's env file, an empty value clearing one.\n\nArgs:\n    values: Each name and its new value.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether a restart is owed.\n\nRaises:\n    AppForbidden: ``right.missing`` or ``instance.forbidden_write``.\n    AppRefusal: 422 ``secret.unknown`` or ``secret.invalid``.",
+        "operationId": "updateSecrets",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "title": "Values",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretsAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Update Secrets"
+      }
+    },
+    "/config/status": {
+      "get": {
+        "description": "Which processes hold something else than what is on disk.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The status.",
+        "operationId": "readConfigurationStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Configuration Status"
       }
     },
     "/decisions/": {

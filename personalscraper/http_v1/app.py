@@ -34,6 +34,7 @@ from personalscraper.http_v1.routes import (
     acquisition_reads,
     acquisition_runs,
     authentication,
+    configuration,
     decisions,
     downloads,
     library,
@@ -65,18 +66,32 @@ _IDEMPOTENCY_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {409: PROBLEM_R
 _VALIDATION_SCHEMAS: Final = ("HTTPValidationError", "ValidationError")
 
 
+def _is_validation_answer(answer: dict[str, Any] | None) -> bool:
+    """Whether an operation's answer is the one FastAPI declares for an invalid request.
+
+    Args:
+        answer: The declared answer, if any.
+
+    Returns:
+        True when its body is FastAPI's ``HTTPValidationError``.
+    """
+    schema = (answer or {}).get("content", {}).get("application/json", {}).get("schema", {})
+    return str(schema.get("$ref", "")).endswith("/HTTPValidationError")
+
+
 def _without_validation_answers(build: Callable[[], dict[str, Any]]) -> Callable[[], dict[str, Any]]:
-    """Wrap an application's ``openapi`` so its document declares no 422.
+    """Wrap an application's ``openapi`` so its document declares none of FastAPI's 422.
 
     FastAPI declares a 422 ``HTTPValidationError`` on every operation with a body or a
     parameter; v1 answers an invalid request 400 ``request.invalid`` (``problem.py``), so
-    that 422 would be a status v1 never answers, against the contract (DESIGN C.4).
+    that 422 would be a status v1 never answers, against the contract (DESIGN C.4). A 422
+    a route declares itself is a refusal it does answer: it stays.
 
     Args:
         build: FastAPI's own ``openapi``, which builds the document once and caches it.
 
     Returns:
-        The replacement, removing the 422 answers and their then orphan schemas.
+        The replacement, removing those 422 answers and their then orphan schemas.
     """
 
     def openapi() -> dict[str, Any]:
@@ -88,8 +103,8 @@ def _without_validation_answers(build: Callable[[], dict[str, Any]]) -> Callable
         document = build()
         for item in document.get("paths", {}).values():
             for operation in item.values():
-                if isinstance(operation, dict):
-                    operation.get("responses", {}).pop("422", None)
+                if isinstance(operation, dict) and _is_validation_answer(operation.get("responses", {}).get("422")):
+                    del operation["responses"]["422"]
         schemas = document.get("components", {}).get("schemas", {})
         for name in _VALIDATION_SCHEMAS:
             schemas.pop(name, None)
@@ -197,6 +212,7 @@ def create_v1_app(
     include_v1_router(app, decisions.router)
     include_v1_router(app, trackers.router)
     include_v1_router(app, downloads.router)
+    include_v1_router(app, configuration.router)
     return app
 
 
