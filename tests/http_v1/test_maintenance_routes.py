@@ -160,6 +160,26 @@ def test_the_schedulers_are_the_jobs_and_their_cadences(index: Path, reader: Tes
     assert {fact["state"] for fact in facts} == {"offline"}
 
 
+def test_a_cadence_saved_after_the_boot_is_the_one_answered(
+    index: Path, v1_client: Callable[..., TestClient], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cadences are the configuration directory's files, not what the process loaded when it started."""
+    config_dir = tmp_path / "saved-config"
+    config_dir.mkdir()
+    (config_dir / "config.json5").write_text('{overlays: ["schedules.json5"]}', encoding="utf-8")
+    monkeypatch.setenv("PERSONALSCRAPER_CONFIG", str(config_dir))
+    client = v1_client(rights=frozenset({Right.SYSTEM_VIEW}))
+
+    (config_dir / "schedules.json5").write_text(
+        '{schedules: {jobs: {"follow-detect": {cron: "7 7 * * *"}}}}', encoding="utf-8"
+    )
+    response = client.get("/maintenance/schedulers")
+
+    assert response.status_code == 200
+    crons = {fact["id"]: fact["cron"] for fact in response.json()}
+    assert crons["follow-detect"] == "7 7 * * *"
+
+
 def test_the_journal_is_paged_newest_first(index: Path, reader: TestClient) -> None:
     """``limit`` and ``offset`` cut the page; ``total`` counts the whole journal; no French detail is served."""
     for name in ("first", "second", "third"):
