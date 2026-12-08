@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING
 from personalscraper.acquire._cross_seed_support import (
     CrossSeedResult,
     SweepResult,
+    _build_local_layout,
     _candidate_id,
     _media_type_for,
-    _normalize_qbit_files,
 )
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import CrossSeedInjected, CrossSeedRejected
@@ -29,7 +29,7 @@ from personalscraper.api.torrent._base import (
     scoped,
     triage_skip_reason,
 )
-from personalscraper.api.torrent._layout import MatchVerdict, TorrentLayout, structural_match
+from personalscraper.api.torrent._layout import MatchVerdict, structural_match
 from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
 from personalscraper.api.tracker._fetch import resolve_source
 from personalscraper.core._contracts import CircuitOpenError
@@ -184,7 +184,7 @@ class CrossSeedService:
             return result
 
         # 4. Read local layout.
-        local_layout = self._build_local_layout(item)
+        local_layout = _build_local_layout(self._injector, item)
         if local_layout is None:
             logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason="no_piece_size")
             result.skipped = True
@@ -702,83 +702,6 @@ class CrossSeedService:
             if item.hash == info_hash:
                 return item
         return None
-
-    def _build_local_layout(self, item: TorrentItem) -> TorrentLayout | None:
-        """Build a :class:`TorrentLayout` from the local torrent's metadata.
-
-        Normalizes the qBittorrent :meth:`list_files` output to the same
-        root-excluded frame that :func:`~personalscraper.api.torrent._base.parse_torrent_layout`
-        produces (see :func:`_normalize_qbit_files` for the convention).
-
-        Args:
-            item: The source :class:`TorrentItem`.
-
-        Returns:
-            A :class:`TorrentLayout` built from the local torrent's file list
-            and properties, or ``None`` if ``piece_size`` is missing from
-            properties or if the layout construction raises
-            :class:`ValueError` (e.g., empty file list or invalid
-            ``piece_size``).
-        """
-        files = self._injector.list_files(item.hash)
-        props = self._injector.properties(item.hash)
-        piece_size_raw = props.get("piece_size")
-        if piece_size_raw is None:
-            logger.warning(
-                "acquire.cross_seed.no_piece_size",
-                info_hash=item.hash,
-                properties_keys=list(props.keys()),
-            )
-            return None
-        if isinstance(piece_size_raw, int):
-            piece_length = piece_size_raw
-        elif isinstance(piece_size_raw, str):
-            piece_length = int(piece_size_raw)
-        else:
-            logger.warning(
-                "acquire.cross_seed.no_piece_size",
-                info_hash=item.hash,
-                piece_size_type=type(piece_size_raw).__name__,
-            )
-            return None
-        # Read meta_version from properties when available.
-        # qBittorrent does not expose this in ``torrents/properties``, but
-        # the fake injector in tests can inject it so the v2/hybrid skip is
-        # exercised — and a future qBit API that DOES include it Just Works.
-        meta_version_raw = props.get("meta_version")
-        if meta_version_raw is not None:
-            if isinstance(meta_version_raw, int):
-                meta_version = meta_version_raw
-            elif isinstance(meta_version_raw, str):
-                meta_version = int(meta_version_raw)
-            else:
-                meta_version = 1
-        else:
-            meta_version = 1
-
-        # Normalize qBit list_files output to the candidate frame: qBittorrent
-        # ``torrents/files`` returns names INCLUDING the root folder for
-        # multi-file torrents, while parse_torrent_layout yields root-excluded
-        # paths.  Stripping the shared prefix and using it as the layout name
-        # makes the two frames comparable.
-        normalized_files, layout_name = _normalize_qbit_files(files, item.name)
-        total_size = sum(size for _, size in normalized_files)
-        try:
-            return TorrentLayout(
-                name=layout_name,
-                piece_length=piece_length,
-                files=normalized_files,
-                total_size=total_size,
-                meta_version=meta_version,
-            )
-        except ValueError:
-            logger.warning(
-                "acquire.cross_seed.no_piece_size",
-                info_hash=item.hash,
-                reason="layout_construction_failed",
-                file_count=len(normalized_files),
-            )
-            return None
 
     def _resolve_origin(self, item: TorrentItem) -> str | None:
         """Resolve the origin tracker from *item*'s tags.
