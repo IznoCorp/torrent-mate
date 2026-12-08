@@ -13,6 +13,7 @@ import asyncio
 import sys
 
 import pytest
+from _harness_tmpdir import tmpdir_kept
 from _repo_paths import HARNESS
 
 sys.path.insert(0, str(HARNESS))
@@ -20,8 +21,9 @@ sys.path.insert(0, str(HARNESS))
 # The harness modules import Playwright at load; CI's `test` job does not install it.
 pytest.importorskip("playwright")
 
-import drawer_gaps
-from common import browser_channel, chrome_launch_args
+with tmpdir_kept():
+    import drawer_gaps
+    from common import browser_channel, chrome_launch_args
 
 # A drawer whose first group has a heading and no entry, and whose second is whole.
 PAGE = """<!doctype html><body style="margin:0">
