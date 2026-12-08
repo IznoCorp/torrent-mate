@@ -152,6 +152,7 @@ class CrossSeedService:
         self._sleep = sleep
         self._wall_clock = wall_clock
         self._title_ids = title_ids or AcquireTitleIds(store)
+        self._switches: Callable[[], Config] = lambda: self._config
         self._entry_tracker = EntryTracker(config)
 
     def use_title_ids(self, title_ids: TitleIds) -> None:
@@ -163,6 +164,14 @@ class CrossSeedService:
             title_ids: The title keys the title exclusions are read by.
         """
         self._title_ids = title_ids
+
+    def use_switches(self, switches: Callable[[], Config]) -> None:
+        """Read the trackers' cross-seed switches by *switches* from now on, not as they were at the start.
+
+        Args:
+            switches: The configuration with its cross-seed switches as the files say them now.
+        """
+        self._switches = switches
 
     def check(
         self,
@@ -447,6 +456,7 @@ class CrossSeedService:
             entry_tracker=self._entry_tracker,
             clock=self._clock,
             sleep=self._sleep,
+            switches=self._switches,
         )
 
     def _try_tracker(
@@ -471,9 +481,9 @@ class CrossSeedService:
             held: Lower-case hashes the client already holds for this origin; a new entry is added.
 
         Returns:
-            ``active`` on the first verified candidate; ``stopped`` when the operator excluded the pair
-            during its check; ``noMatch`` with no candidate; else ``error`` with the last failure, or the
-            last mismatch when nothing failed. ``None`` leaves the pair to what holds it.
+            ``active`` on the first verified candidate; ``stopped`` when the pair was excluded or its
+            tracker switched off during its check; ``noMatch`` with no candidate; else ``error`` with the
+            last failure, or the last mismatch when nothing failed. ``None`` leaves the pair to what holds it.
         """
         if not candidates:
             logger.debug("acquire.cross_seed.no_candidates", info_hash=item.hash, tracker=tracker)

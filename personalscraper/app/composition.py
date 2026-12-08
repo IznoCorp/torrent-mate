@@ -283,14 +283,20 @@ def _finish_app_context(
         on_outcome=tracker_health.on_search_outcome,
     )
 
+    from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
+
+    config_dir = resolve_config_path()
+    # A tracker's cross-seed switch saved during a pass holds that pass's injections.
+    if acquire.cross_seed is not None:
+        from personalscraper.app.configuration.switches import LiveSwitches  # noqa: PLC0415 — with the engine only
+
+        acquire.cross_seed.use_switches(LiveSwitches(config_dir, config).read)
+
     # DESIGN §3.4: warn if the resolved config dir is inside an ancestor git
     # working tree (the pre-relocation crash-at-boot vector).  ONE call site
     # at the TRUE composition root covers every CLI command AND the web daemon
     # (commands/web.py boot path → build_app_context → here).  Fail-soft:
     # warnings are logged but never block boot.
-    from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
-
-    config_dir = resolve_config_path()
     for warning in check_config_home(config_dir, report_missing=False):
         log.warning(warning)
 

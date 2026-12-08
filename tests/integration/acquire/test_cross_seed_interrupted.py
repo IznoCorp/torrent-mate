@@ -8,6 +8,7 @@ the fakes of :mod:`tests.integration.acquire.test_cross_seed_pass`.
 from __future__ import annotations
 
 import dataclasses
+import shutil
 import signal
 import subprocess
 import sys
@@ -15,6 +16,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -25,12 +27,15 @@ from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import CrossSeedInjected, CrossSeedRejected, CrossSeedSearched
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.app.composition import build_app_context
+from personalscraper.conf.loader import load_config_dir
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from tests.fixtures.torrent_scope import OTHER_CATEGORY, SCOPED_TORRENT_CONFIG
 from tests.integration.acquire.test_cross_seed_pass import _FILES, _Scene, _scene, _torrent
 from tests.integration.acquire.test_cross_seed_service import (
     _SOURCE_HASH,
+    FakeTorrentClient,
     _derive_injected_hash,
     _source_item,
 )
@@ -581,6 +586,103 @@ class TestAnExclusionWrittenDuringThePass:
         assert scene.obligations() == []
         assert scene.searched() == [(_TARGET, "stopped")]
         assert not [e for e in scene.events if isinstance(e, CrossSeedInjected)]
+
+
+class _AddingClient(FakeTorrentClient):
+    """The fake client, composing the adder the composition root asks of the active client."""
+
+    def add(self, source: Any, **kwargs: Any) -> str:
+        """Refuse: a cross-seed only injects."""
+        raise AssertionError("the engine adds nothing")
+
+
+class TestATrackerSwitchedOffDuringThePass:
+    """The switch is read again from the files beside the exclusions, in the engine production composes."""
+
+    @pytest.mark.parametrize("moment", ["download", "check"])
+    def test_nothing_runs_towards_a_tracker_switched_off(
+        self, tmp_path: Path, store: ConcreteAcquireStore, moment: str
+    ) -> None:
+        """Off while the candidate downloads: nothing is sent. Off during the check: removed, ``stopped``."""
+        config_dir = tmp_path / "config"
+        shutil.copytree(Path(__file__).resolve().parents[3] / "config.example", config_dir)
+        tracker_file = config_dir / "tracker.json5"
+        switch_on = "draupnirr: {\n        enabled: true,\n        cross_seed: true,"
+        text = tracker_file.read_text(encoding="utf-8")
+        off = "draupnirr: {\n        enabled: false,\n        cross_seed: false,"
+        assert off in text
+        tracker_file.write_text(text.replace(off, switch_on), encoding="utf-8")
+        engine_file = config_dir / "watch_seed.json5"
+        text = engine_file.read_text(encoding="utf-8")
+        engine_file.write_text(text.replace("enabled: false", "enabled: true", 1), encoding="utf-8")
+        loaded = load_config_dir(config_dir)
+        config = loaded.model_copy(
+            update={"acquire": loaded.acquire.model_copy(update={"db_path": tmp_path / "acquire.db"})}
+        )
+
+        def _switch_off() -> None:
+            """Save the tracker's switch off."""
+            written = tracker_file.read_text(encoding="utf-8")
+            tracker_file.write_text(
+                written.replace(switch_on, switch_on.replace("cross_seed: true", "cross_seed: false")),
+                encoding="utf-8",
+            )
+
+        item = _source_item()
+        client = _AddingClient(completed=[item])
+        client.seed_files(item.hash, _FILES)
+        client.seed_properties(item.hash, {"piece_size": 262144})
+        data = _torrent(_TARGET)
+        # The scene only lends its fake trackers; the engine under test is the composed one.
+        built = _scene(tmp_path, store, {_TARGET: [data]})
+        if moment == "download":
+            real_bytes = built.transports[_TARGET].get_bytes
+
+            def _downloading(url: str) -> bytes:
+                """Switch off as the candidate arrives."""
+                _switch_off()
+                return real_bytes(url)
+
+            built.transports[_TARGET].get_bytes = _downloading  # type: ignore[method-assign]
+        else:
+            real_inject = client.inject
+
+            def _injecting(torrent_bytes: bytes, **kwargs: Any) -> str:
+                """Switch off once the client has the entry."""
+                info_hash = real_inject(torrent_bytes, **kwargs)
+                _switch_off()
+                return info_hash
+
+            client.inject = _injecting  # type: ignore[method-assign]
+
+        with (
+            patch("personalscraper.conf.loader.resolve_config_path", return_value=config_dir),
+            patch("personalscraper.api.metadata.registry.ProviderRegistry"),
+            patch("personalscraper.api.torrent.build_active_torrent_client", return_value=client),
+        ):
+            context = build_app_context(config, MagicMock(), build_torrent_client=True)
+        assert context.acquire is not None and context.acquire.cross_seed is not None
+        engine = context.acquire.cross_seed
+        engine._registry = built.registry  # type: ignore[assignment]
+        engine._sleep = lambda seconds: None
+        try:
+            result = engine.check(_SOURCE_HASH)
+
+            written = context.acquire.store
+            assert written is not None
+            assert result.injected == []
+            candidate = _derive_injected_hash(data)
+            if moment == "download":
+                assert client.injected == []
+                assert written.cross_seed_pairs.of_source(_SOURCE_HASH) == []
+            else:
+                assert client.deleted == [(candidate, False)]
+                pair = written.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+                assert pair is not None
+                assert (pair.state, pair.stop_cause, pair.entry_hash) == ("stopped", "switch", None)
+                assert written.seed.find_active_by_hash(candidate) is None
+        finally:
+            context.acquire.close()
 
 
 def _leave_attempt(store: ConcreteAcquireStore, attempt_hash: str) -> None:
