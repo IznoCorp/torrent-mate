@@ -24,6 +24,11 @@
 //   twice on every reconnect, which is the kind of defect that shows up as a
 //   count being one too high in a place nobody is counting.
 //
+// NOT ON THE DESIGN HOST. There the real v1 serves the stream, as it serves the
+// operations that pass through (`passthrough.ts`): the browser's `WebSocket` is
+// left in place, so the page opens that stream with the session's cookie, and
+// what the still-mocked operations `emit` here reaches no socket.
+//
 // IT EMITS NOTHING ON ITS OWN (D-L10-4). No timer, no seeded traffic. A named
 // state is a world where nothing arrives unless the driver makes it arrive —
 // which is what keeps the oracle's recorded states measurable at all, and it is
@@ -396,7 +401,8 @@ export type StreamDriver = {
 };
 
 /**
- * Installs the fake transport in place of the browser's `WebSocket`.
+ * Installs the fake transport in place of the browser's `WebSocket` — in every
+ * build but the design host's, which opens the real stream.
  *
  * @param deliveries What to call when a delivery starts and when its fan-out
  *   has been issued, so the settle signal can see a frame in flight.
@@ -408,7 +414,7 @@ export function installMockStream(hooks: {
 }): StreamDriver {
   deliveries.began = hooks.began;
   deliveries.ended = hooks.ended;
-  if (!installed) {
+  if (!installed && !__DESIGN_HOST__) {
     installed = true;
     globalThis.WebSocket = MockSocket as unknown as typeof WebSocket;
   }
