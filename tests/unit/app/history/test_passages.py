@@ -32,8 +32,8 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
-from personalscraper.app.tunnels.blocks import RungBlocked
-from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId
+from personalscraper.app.tunnels.blocks import RungBlocked, RungVanished
+from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId
 from personalscraper.app.tunnels.steps import RungKernel, RungWaiting
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
@@ -355,6 +355,20 @@ def test_a_killed_passage_ends_killed_on_its_step(world: _World) -> None:
     assert row.outcome is RunOutcome.KILLED
     assert [(step.name, step.status) for step in row.steps] == [("ingest", "success"), ("sort", "blocked")]
     assert (row.failed_step, row.blocked_count) == (None, 1)
+
+
+def test_a_medium_whose_release_vanished_mid_climb_is_not_said_filed(world: _World) -> None:
+    """The tunnel closes inside a rung: the passage was cut short, not a success."""
+    world.tunnel(release_name="Vanished")
+
+    def vanished(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        raise RungVanished(ClosureReason.TORRENT_REMOVED, "removed from the client")
+
+    world.run({**_passes(world, Rung.INGEST), Rung.SORT: vanished})
+
+    (row,) = world.rows()
+    assert row.outcome is RunOutcome.KILLED
+    assert [(step.name, step.status) for step in row.steps] == [("ingest", "success"), ("sort", "unfinished")]
 
 
 def test_a_plex_recheck_that_climbs_no_rung_writes_no_line(world: _World) -> None:

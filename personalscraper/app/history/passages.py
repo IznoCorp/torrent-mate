@@ -20,7 +20,15 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import RequestState, RunRequest, Settlement
-from personalscraper.app.tunnels.model import BlockDetails, BlockReason, RungEntry, RungState, Tunnel, TunnelId
+from personalscraper.app.tunnels.model import (
+    BlockDetails,
+    BlockReason,
+    RungEntry,
+    RungState,
+    Tunnel,
+    TunnelId,
+    TunnelState,
+)
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
 
@@ -143,12 +151,14 @@ def _write(config: Config, store: AppStore, request: RunRequest, before: int) ->
         else:
             step.update(status="unfinished")
         steps.append(step)
+    # Closed inside a rung (its release gone, or supplanted): cut short, never a success.
+    cut_short = tunnel.state is TunnelState.CLOSED and stays[-1].state is RungState.RUNNING
     PipelineRunWriter(Path(db_path)).insert_settled(
         request.uid,
         trigger=request.trigger.value,
         started_at=float(stays[0].entered_at),
         ended_at=max(float(request.settled_at if stay.left_at is None else stay.left_at) for stay in stays),
-        outcome=_outcome(request.settlement, steps),
+        outcome="killed" if cut_short else _outcome(request.settlement, steps),
         steps=steps,
         command=TUNNEL_COMMAND,
         options_json=json.dumps({"subject": _title(config, tunnel)}, ensure_ascii=False),
