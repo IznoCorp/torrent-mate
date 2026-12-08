@@ -157,7 +157,9 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "cutCrossSeed": holds(Right.TRACKERS_CONTROL),
         "searchCrossSeed": holds(Right.TRACKERS_CONTROL),
         # Publishing at a third party is its own right, never implied by trackers.control.
+        "readCrossSeedUpload": holds(Right.TRACKERS_UPLOAD),
         "uploadCrossSeed": holds(Right.TRACKERS_UPLOAD),
+        "settleCrossSeedUpload": holds(Right.TRACKERS_UPLOAD),
         "writeCrossSeedExclusion": holds(Right.TRACKERS_CONTROL),
         "undoCrossSeedExclusion": holds(Right.TRACKERS_CONTROL),
         "readSettings": AnyOf(frozenset({Right.CONFIGURATION_VIEW, Right.TRACKERS_VIEW, Right.SYSTEM_VIEW})),

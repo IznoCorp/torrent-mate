@@ -22,7 +22,14 @@ import {
 import {
   dialog,
   dialogActions,
+  dialogBody,
   dialogButton,
+  dialogExcerpt,
+  dialogFact,
+  dialogFactHeading,
+  dialogFactLabel,
+  dialogFactValue,
+  dialogFacts,
   dialogHeading,
   dialogManifest,
   dialogManifestEntry,
@@ -87,6 +94,25 @@ function Block({ block }: { block: DialogBlock }): ReactElement {
           ))}
         </ul>
       );
+    case "facts":
+      return (
+        <div className={dialogFacts()} data-part="dialog/facts">
+          <p className={dialogFactHeading()}>{block.label}</p>
+          {block.entries.map((entry, at) => (
+            <div key={at} className={dialogFact()}>
+              <p className={dialogFactLabel()}>{entry.label}</p>
+              <p className={dialogFactValue()}>{entry.value}</p>
+            </div>
+          ))}
+        </div>
+      );
+    case "excerpt":
+      return (
+        <div className={dialogFacts()} data-part="dialog/excerpt">
+          <p className={dialogFactHeading()}>{block.label}</p>
+          <p className={dialogExcerpt({ columns: block.columns ?? false })}>{block.text}</p>
+        </div>
+      );
     case "warning":
       return (
         <div className={dialogWarning()}>
@@ -138,14 +164,21 @@ export function Dialog({
       aria-modal="true"
       aria-label={open ? descriptor?.heading : undefined}
       data-open={open || undefined}
-      className={dialog({ open })}
+      className={dialog({ open, size: descriptor?.size ?? "regular" })}
     >
       {descriptor ? (
         <>
           <h2 className={dialogHeading()}>{descriptor.heading}</h2>
-          {descriptor.body.map((block, at) => (
-            <Block key={at} block={block} />
-          ))}
+          {descriptor.size === "full" ? (
+            <div className={dialogBody()} data-part="dialog/body">
+              {descriptor.body.map((block, at) => (
+                <Block key={at} block={block} />
+              ))}
+            </div>
+          ) : (
+            descriptor.body.map((block, at) => <Block key={at} block={block} />)
+          )}
+          {descriptor.footer?.map((block, at) => <Block key={at} block={block} />)}
           <div className={dialogActions()}>
             {/* THE WAY OUT IS NAMED, and `data-dialog-dismiss` is that name. It
                 was `id="dlgcancel"` — an id the engine's producer invented and

@@ -10,6 +10,7 @@ import {
   ENGINE_KEY, crossSeedKey, crossSeedOfEntry, crossSeedState, nowSeconds, stopRunningOn, switchOf, uploadsKey,
 } from "../cross-seed-state";
 import { enabledKey, trackersState } from "../trackers-state";
+import { publishPair, sheetOf } from "../publication-state";
 import { refused, type MockRoute, type Refusal } from "../router";
 import { emit } from "../stream";
 import type { components } from "../../contract/types";
@@ -48,6 +49,10 @@ const ENGINE_OFF = "the engine's own switch is off: it searches nothing";
 const CLIENT_AWAY = "the download client does not answer";
 const NOT_UPLOADABLE = "an upload is offered only on a pair with no match, in error or not yet searched, not excluded, its original active in the client, complete and seeding, its tracker on and its cross-seed and « accepte les uploads » switches on";
 const DUPLICATE_UPLOAD = "an upload is already queued for that pair";
+const ALREADY_PUBLISHED = "that tracker took the publication already";
+const UNANSWERED = "the last publication had no answer: it is settled first";
+const SHEET_CHANGED = "the digest sent is not the sheet's";
+const NOTHING_TO_SETTLE = "no publication of that pair waits for that word";
 
 /**
  * Whether a tracker is itself on — read where `readTrackers` reads it, the
@@ -136,6 +141,8 @@ export function stopRunningCrossSeeds(values: Record<string, unknown>): void {
 /**
  * Ends a queued search: the pair takes its outcome and the stream says so.
  * Deterministic — a pair with no match still finds none, any other is injected.
+ * An unanswered publication found is finished without asking the person (K7
+ * DESIGN § 2.9); not found, it stays as it was.
  *
  * @param state The layer's state the search was asked in.
  * @param pair The pair searched.
@@ -144,29 +151,22 @@ export function stopRunningCrossSeeds(values: Record<string, unknown>): void {
 function endSearch(state: object, pair: Schemas["CrossSeedPair"], infoHash: string): void {
   if (mockState() !== state || !pair.searching) return;
   const found = pair.state !== "noMatch";
-  Object.assign(pair, found
-    ? { state: "active", reason: null, waitReason: null, stoppedAt: null, stopCause: null }
-    : { state: "noMatch", reason: null, candidate: null }, { at: nowSeconds(), searching: false });
+  if (pair.publication?.status === "unanswered") {
+    if (found) publishPair(infoHash, pair, "listed");
+    pair.searching = false;
+  } else {
+    Object.assign(pair, found
+      ? { state: "active", reason: null, waitReason: null, stoppedAt: null, stopCause: null }
+      : { state: "noMatch", reason: null, candidate: null }, { at: nowSeconds(), searching: false });
+  }
   emit(SEARCHED, { info_hash: infoHash, tracker: pair.tracker, state: pair.state });
 }
 
 /**
- * The hash of the torrent an upload publishes: the engine builds a new one, so
- * the layer derives it — deterministic, never the origin's own.
- *
- * @param infoHash The origin's hash.
- * @param tracker The tracker it is published on.
- * @returns A hash of the same length.
- */
-function publishedHash(infoHash: string, tracker: string): string {
-  const salt = [...tracker].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 0xffffffff, 7);
-  return salt.toString(16).padStart(8, "0").slice(0, 8) + infoHash.slice(8);
-}
-
-/**
  * Ends a queued upload: the pair takes the outcome the scenario chose — by
- * default published, a new entry on its tracker reading « publié par vous »
- * (round 11 OPEN 5 = B) — and the stream says so by the SAME two events.
+ * default taken, waiting for the tracker, a new entry on it reading « publié
+ * par vous » (round 11 OPEN 5 = B) — and the stream says so by the SAME two
+ * events.
  *
  * @param state The layer's state the upload was asked in.
  * @param pair The pair uploaded to.
@@ -175,31 +175,56 @@ function publishedHash(infoHash: string, tracker: string): string {
 function endUpload(state: object, pair: Schemas["CrossSeedPair"], infoHash: string): void {
   if (mockState() !== state || !pair.uploading) return;
   const outcome = crossSeedState().uploadOutcomes[`${infoHash}:${pair.tracker}`] ?? { reason: null };
-  const at = nowSeconds();
-  if (outcome.reason !== null) {
-    Object.assign(pair, {
-      state: "error", reason: outcome.reason, trackerReason: outcome.trackerReason, via: "upload", candidate: null,
-      waitReason: null, at, uploading: false,
-    });
-    emit(REJECTED, { info_hash: infoHash, tracker: pair.tracker, reason: outcome.reason });
+  if (outcome.reason === null) {
+    const entryHash = publishPair(infoHash, pair, "pending");
+    emit(INJECTED, { info_hash: entryHash, tracker: pair.tracker, origin: infoHash });
     return;
   }
-  const held = trackersState();
-  const origin = held.downloads.find((entry) => entry.infoHash === infoHash);
-  const entryHash = publishedHash(infoHash, pair.tracker);
-  if (origin !== undefined && !held.downloads.some((entry) => entry.infoHash === entryHash)) {
-    held.downloads.push({
-      ...structuredClone(origin), infoHash: entryHash, tracker: pair.tracker, provenance: "published", ratio: 0,
-      // A PUBLISHED COPY IS DEFERRED BY NOTHING: the deferral is its origin's, never inherited.
-      deadline: null, deferral: null, addedAt: at, uploadedBytes: 0, downloadedBytes: 0, downloadRate: null,
-      uploadRate: null,
-    });
+  if (outcome.reason === "unanswered") {
+    publishPair(infoHash, pair, "unanswered");
+    emit(REJECTED, { info_hash: infoHash, tracker: pair.tracker, reason: "publish_failed" });
+    return;
   }
   Object.assign(pair, {
-    state: "active", reason: null, trackerReason: null, via: "upload", candidate: origin?.name ?? null,
-    waitReason: null, stoppedAt: null, stopCause: null, entryHash, at, uploading: false,
+    state: "error", reason: outcome.reason, trackerReason: outcome.trackerReason, uploadIssue: outcome.uploadIssue,
+    publication: null, via: "upload", candidate: null, waitReason: null, at: nowSeconds(), uploading: false,
   });
-  emit(INJECTED, { info_hash: entryHash, tracker: pair.tracker, origin: infoHash });
+  emit(REJECTED, { info_hash: infoHash, tracker: pair.tracker, reason: outcome.reason });
+}
+
+/**
+ * The origin and the pair a publication is asked on, or the refusal answered first.
+ *
+ * @param infoHash The origin's hash.
+ * @param tracker The pair's tracker.
+ * @returns The torrent's cross-seed and the pair, or the refusal.
+ */
+function pairFor(infoHash: string, tracker: string):
+  { torrent: Schemas["TorrentCrossSeed"]; pair: Schemas["CrossSeedPair"] } | Refusal {
+  const torrent = originFor(infoHash);
+  if (!("pairs" in torrent)) return torrent;
+  const pair = torrent.pairs.find((one) => one.tracker === tracker);
+  return pair === undefined ? refused(404, NO_PAIR) : { torrent, pair };
+}
+
+/**
+ * Settles an unanswered publication by the person's word: there, it is finished;
+ * not there, its torrent leaves the client without its files and the act is
+ * offered again.
+ *
+ * @param infoHash The origin's hash.
+ * @param pair The pair, unanswered.
+ * @param published Whether it is on the tracker's site.
+ */
+function settlePair(infoHash: string, pair: Schemas["CrossSeedPair"], published: boolean): void {
+  if (published) {
+    const entryHash = publishPair(infoHash, pair, "pending");
+    emit(INJECTED, { info_hash: entryHash, tracker: pair.tracker, origin: infoHash });
+    return;
+  }
+  removeEntry(pair.entryHash);
+  Object.assign(pair, { publication: null, entryHash: null, at: nowSeconds() });
+  emit(REJECTED, { info_hash: infoHash, tracker: pair.tracker, reason: "publish_failed" });
 }
 
 /**
@@ -271,28 +296,54 @@ export function crossSeedRoutes(): MockRoute[] {
       }
       return { queued: true, trackers: pairs.map((one) => one.tracker), startsAt: spent ? nowSeconds() + DAY_SECONDS : null };
     }),
+    route("readCrossSeedUpload", GET, "/torrents/{infoHash}/cross-seed/{tracker}/upload", (request) => {
+      const { infoHash, tracker } = request.parameters;
+      const asked = pairFor(infoHash, tracker);
+      if (!("pair" in asked)) return asked;
+      const entry = trackersState().downloads.find((one) => one.infoHash === infoHash)!;
+      return sheetOf(entry, tracker);
+    }),
     route("uploadCrossSeed", POST, "/torrents/{infoHash}/cross-seed/{tracker}/upload", (request) => {
-      const infoHash = request.parameters.infoHash;
-      const torrent = torrentOf(infoHash);
-      if (torrent === undefined) return refused(404, NO_TORRENT);
-      const tracker = request.parameters.tracker;
-      const pair = torrent.pairs.find((one) => one.tracker === tracker);
-      if (pair === undefined) return refused(404, NO_PAIR);
+      const { infoHash, tracker } = request.parameters;
+      const asked = pairFor(infoHash, tracker);
+      if (!("pair" in asked)) return asked;
+      const { torrent, pair } = asked;
       // A SECOND ASK ON A PAIR ALREADY UPLOADING is a duplicate (DOIT-4).
-      if (pair.uploading) return refused(409, DUPLICATE_UPLOAD);
+      if (pair.uploading) return refused(409, DUPLICATE_UPLOAD, "cross_seed.duplicate");
+      if (!switchOf(ENGINE_KEY)) return refused(409, ENGINE_OFF, "cross_seed.engine_off");
+      // NEVER TWICE: an unanswered one is settled first, a taken one has nothing left to send.
+      if (pair.publication?.status === "unanswered") return refused(409, UNANSWERED, "cross_seed.unanswered");
+      if (pair.publication !== null && pair.state !== "error") {
+        return refused(409, ALREADY_PUBLISHED, "cross_seed.already_published");
+      }
       // ONLY A TORRENT ACTIVE IN THE CLIENT, COMPLETE AND SEEDING (round 11 OPEN 1 = A).
-      const seeding = trackersState().downloads
-        .some((entry) => entry.infoHash === infoHash && entry.progress >= 1 && entry.state === "seeding");
+      const entry = trackersState().downloads.find((one) => one.infoHash === infoHash)!;
+      const seeding = entry.progress >= 1 && entry.state === "seeding";
       // NOTHING OFFERED THE ENGINE WOULD REFUSE (§ 17 point 1): the tracker itself
       // on — neither off nor down — and both of its switches on, its cross-seed and its « accepte les uploads ».
       const uploadable = UPLOADABLE.has(pair.state) && !pair.excluded && !pair.searching && !torrent.titleExcluded
         && seeding && trackerOn(tracker) && switchOf(crossSeedKey(tracker)) && switchOf(uploadsKey(tracker));
-      if (!uploadable) return refused(409, NOT_UPLOADABLE);
+      if (!uploadable) return refused(409, NOT_UPLOADABLE, "cross_seed.not_uploadable");
+      // WHAT IS PUBLISHED IS WHAT WAS READ: the digest is the sheet's, or nothing is queued.
+      if (field(request.body, "sheet") !== sheetOf(entry, tracker).digest) {
+        return refused(409, SHEET_CHANGED, "cross_seed.sheet_changed");
+      }
       crossSeedState().uploads.push({ infoHash, tracker });
       pair.uploading = true;
       const state = mockState();
       setTimeout(() => endUpload(state, pair, infoHash), SEARCH_MILLISECONDS);
       return { queued: true, tracker };
+    }),
+    route("settleCrossSeedUpload", PUT, "/torrents/{infoHash}/cross-seed/{tracker}/upload/outcome", (request) => {
+      const { infoHash, tracker } = request.parameters;
+      const asked = pairFor(infoHash, tracker);
+      if (!("pair" in asked)) return asked;
+      if (asked.pair.publication?.status !== "unanswered") {
+        return refused(409, NOTHING_TO_SETTLE, "cross_seed.not_uploadable");
+      }
+      const published = field(request.body, "published") === true;
+      settlePair(infoHash, asked.pair, published);
+      return { tracker, published };
     }),
     route("writeCrossSeedExclusion", PUT, "/torrents/{infoHash}/cross-seed/exclusions", (request) => {
       const infoHash = request.parameters.infoHash;
