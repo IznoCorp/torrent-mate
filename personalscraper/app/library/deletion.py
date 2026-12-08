@@ -214,7 +214,7 @@ class DeletionReport:
     media: tuple[MediaDeletion, ...]
 
 
-def remove_empty_parents(folder: Path, root: Path) -> tuple[Path, ...]:
+def remove_empty_parents(folder: Path, root: Path, *, gone: set[Path] | None = None) -> tuple[Path, ...]:
     """Remove the parents of a deleted folder that it left empty, up to *root*, never *root*.
 
     Only an empty directory is removed (``rmdir`` refuses any other), from the nearest
@@ -224,18 +224,26 @@ def remove_empty_parents(folder: Path, root: Path) -> tuple[Path, ...]:
     Args:
         folder: The folder just deleted.
         root: The library root holding it (the disk's mount point).
+        gone: When given, a preview: nothing is removed, the folders it holds count as already
+            deleted, and each parent that would go is added to it.
 
     Returns:
-        The parents removed, nearest first.
+        The parents removed (that would be, in a preview), nearest first.
     """
     removed: list[Path] = []
     parent = folder.parent
     while parent != root and parent.is_relative_to(root):
         try:
-            os.rmdir(parent)
+            if gone is None:
+                os.rmdir(parent)
+            elif any(child not in gone for child in parent.iterdir()):
+                break
         except OSError:
             break
-        log.info("app.library.delete_parent_removed", path=str(parent))
+        if gone is None:
+            log.info("app.library.delete_parent_removed", path=str(parent))
+        else:
+            gone.add(parent)
         removed.append(parent)
         parent = parent.parent
     return tuple(removed)

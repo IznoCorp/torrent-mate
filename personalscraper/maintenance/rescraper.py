@@ -7,6 +7,7 @@ then applies only the needed fixes. Reuses existing scraper components.
 
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 from dataclasses import dataclass, field
@@ -28,6 +29,7 @@ from personalscraper.conf.sandbox_guard import assert_within_sandbox
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.indexer.destructive_journal import (
     OP_DELETE,
     OP_METADATA_REFRESH,
@@ -215,6 +217,7 @@ def _resolve_tmdb_id(
     registry: ProviderRegistry,
     interactive: bool,
     external_ids_json: str | None = None,
+    unread: list[Unread] | None = None,
 ) -> tuple[str | None, str | None, float | None, str | None]:
     """Resolve the metadata-provider ID + matched provider for a media item.
 
@@ -233,6 +236,7 @@ def _resolve_tmdb_id(
         external_ids_json: Raw JSON from ``media_item.external_ids_json``,
             consulted when the NFO is absent.  ``None`` for filesystem-walk
             callers that never loaded an indexer row.
+        unread: When given, receives the media directory when a provider did not answer its match.
 
     Returns:
         Tuple of (provider_id_str, id_source, confidence, provider_source).
@@ -280,13 +284,19 @@ def _resolve_tmdb_id(
                     return str(tmdb_sid), "db", None, "tmdb"
 
     # 3. Re-match via API
+    def unanswered() -> None:
+        """Hand up that no provider answered for this media directory."""
+        if unread is not None:
+            unread.append(Unread(str(media_dir), UnreadReason.CATALOGUE))
+
     try:
         if media_type == "movie":
             match = match_movie(tmdb_client, title, year)
         else:
-            match = match_tvshow(tvdb_client, tmdb_client, title, year)
+            match = match_tvshow(tvdb_client, tmdb_client, title, year, on_tvdb_error=unanswered)
     except Exception as exc:
         log.warning("library_rescrape_match_failed", title=title, exc_info=True, error=str(exc))
+        unanswered()
         return None, None, None, None
 
     if match is None:
@@ -422,6 +432,8 @@ def _rescrape_item(
     external_ids_json: str | None = None,
     force: bool = False,
     journal_db: Path | None = None,
+    doomed: list[Path] | None = None,
+    unread: list[Unread] | None = None,
 ) -> RescrapeAction | None:
     """Rescrape a single media item.
 
@@ -449,10 +461,13 @@ def _rescrape_item(
             nothing to do is reported skipped (``SKIP_ALREADY_OK``), never dropped.
         journal_db: ``library.db`` whose destructive journal takes the files this
             rescrape writes over or deletes. ``None`` journals nothing.
+        doomed: When given, receives in a dry run each episode sidecar a real run would delete.
+        unread: When given, receives the show or seasons whose catalogue did not answer.
 
     Returns:
         RescrapeAction, or None if the item is already OK and was not forced.
     """
+    unread = [] if unread is None else unread
     needs_nfo, needs_artwork, needs_episodes = _detect_needs(media_dir, media_type, only)
     # ``--only nfo`` and the unfiltered run also repair the episode NFOs.
     episode_nfo_videos = _episodes_needing_nfo(media_dir) if media_type == "tvshow" and only in (None, "nfo") else []
@@ -489,6 +504,7 @@ def _rescrape_item(
         registry,
         interactive,
         external_ids_json=external_ids_json,
+        unread=unread,
     )
 
     if provider_id is None:
@@ -533,6 +549,7 @@ def _rescrape_item(
             )
             report_tmdb_id = str(xref_tmdb) if xref_tmdb else None
     except Exception as exc:
+        unread.append(Unread(str(media_dir), UnreadReason.CATALOGUE))
         return RescrapeAction(
             path=str(media_dir),
             title=title,
@@ -596,6 +613,7 @@ def _rescrape_item(
             actions,
             errors,
             journal_db=journal_db,
+            unread=unread,
         )
 
     # Fix artwork
@@ -637,11 +655,14 @@ def _rescrape_item(
                 patterns,
                 dry_run,
                 journal_db=journal_db,
+                doomed=doomed,
+                unread=unread,
             )
             actions.append(ACTION_EPISODES_RENAMED)
             log.info("library_rescrape_episodes", title=title, dry_run=dry_run)
         except Exception as exc:
             errors.append(f"Episode rename failed: {exc}")
+            unread.append(Unread(str(media_dir), UnreadReason.FAILED))
             log.error("library_rescrape_episodes_failed", title=title, exc_info=True, error=str(exc))
 
     return RescrapeAction(
@@ -666,19 +687,21 @@ def _fetch_episodes(
     api_id: int,
     registry: ProviderRegistry,
     season_nums: list[int],
+    unread: list[Unread] | None = None,
 ) -> dict[tuple[int, int], dict[str, Any]]:
     """Get the episode catalogue of the seasons from the MATCHED provider.
 
     Source-aware (TVDB-primary): the shared twins are used, never
     ``tmdb.get_tv_season`` on a TVDB id (the divergence that caused the 404 abort).
-    A provider failure is logged and yields an empty catalogue.
+    A provider failure is logged, handed to *unread* and yields nothing for what failed.
 
     Args:
-        show_dir: TV show directory (log context only).
+        show_dir: TV show directory (log context and *unread*).
         source: Matched provider — ``"tvdb"`` or ``"tmdb"``.
         api_id: Provider id (TVDB series id when source == 'tvdb', else TMDB id).
         registry: ProviderRegistry to resolve the matched provider's client.
         season_nums: Season numbers to request.
+        unread: When given, receives the seasons, or the show, whose catalogue did not answer.
 
     Returns:
         ``{(season, episode): episode_info}``, empty when nothing could be obtained.
@@ -688,13 +711,19 @@ def _fetch_episodes(
         _fetch_season_episodes_tvdb,
     )
 
+    unread = [] if unread is None else unread
+    failed: list[int] = []
     try:
         if source == "tvdb":
             tvdb_client = cast("TVDBClient", registry.get("tvdb"))
-            return _fetch_season_episodes_tvdb(tvdb_client, api_id, season_nums)
-        tmdb_client = cast("TMDBClient", registry.get("tmdb"))
-        return _fetch_season_episodes(tmdb_client, api_id, season_nums)
+            episodes = _fetch_season_episodes_tvdb(tvdb_client, api_id, season_nums, failed)
+        else:
+            tmdb_client = cast("TMDBClient", registry.get("tmdb"))
+            episodes = _fetch_season_episodes(tmdb_client, api_id, season_nums, failed)
+        unread.extend(Unread(str(show_dir), UnreadReason.CATALOGUE, season) for season in failed)
+        return episodes
     except Exception as exc:
+        unread.append(Unread(str(show_dir), UnreadReason.CATALOGUE))
         log.warning(
             "library_rescrape_season_fetch_failed",
             show=show_dir.name,
@@ -747,6 +776,7 @@ def _rescrape_episode_nfos(
     actions: list[str],
     errors: list[str],
     journal_db: Path | None = None,
+    unread: list[Unread] | None = None,
 ) -> None:
     """Regenerate the NFO of each given episode video from the matched provider.
 
@@ -766,6 +796,7 @@ def _rescrape_episode_nfos(
         actions: Appended with one ``episode_nfo_regenerated: <relative path>`` per file.
         errors: Appended with one message per file whose generation failed.
         journal_db: ``library.db`` whose destructive journal takes each NFO written over.
+        unread: When given, receives the seasons, or the show, whose catalogue did not answer.
     """
     from personalscraper.scraper._movie_convert import _coerce_to_show_data  # noqa: PLC0415
     from personalscraper.scraper.episode_manager import (  # noqa: PLC0415
@@ -776,7 +807,7 @@ def _rescrape_episode_nfos(
     from personalscraper.scraper.tv_service import _provider_season_numbers  # noqa: PLC0415
 
     season_nums = sorted({s for v in videos if (s := _extract_season_episode(v.name)[0]) is not None and s > 0})
-    all_episodes = _fetch_episodes(show_dir, source, api_id, registry, season_nums) if season_nums else {}
+    all_episodes = _fetch_episodes(show_dir, source, api_id, registry, season_nums, unread) if season_nums else {}
     show_dict = _coerce_to_show_data(show_data)
     # allow_synthetic_rename=False: a file with no provider record is left out, never given a made-up title.
     # A season the provider lists is never a phantom, even when its episodes came back empty:
@@ -839,6 +870,8 @@ def _rescrape_episodes(
     patterns: NamingPatterns,
     dry_run: bool,
     journal_db: Path | None = None,
+    doomed: list[Path] | None = None,
+    unread: list[Unread] | None = None,
 ) -> None:
     """Rescrape TV show episodes from the MATCHED provider, then rename.
 
@@ -858,6 +891,8 @@ def _rescrape_episodes(
         dry_run: Preview without changes.
         journal_db: ``library.db`` whose destructive journal takes each file the renames move
             and each sidecar they delete.
+        doomed: When given, receives in a dry run each episode sidecar a real run would delete.
+        unread: When given, receives the seasons, or the show, whose catalogue did not answer.
     """
     from personalscraper.naming_patterns import SEASON_DIR_RE
     from personalscraper.scraper._movie_convert import _coerce_to_show_data
@@ -883,7 +918,7 @@ def _rescrape_episodes(
     if not season_nums:
         return
 
-    all_episodes = _fetch_episodes(show_dir, source, api_id, registry, season_nums)
+    all_episodes = _fetch_episodes(show_dir, source, api_id, registry, season_nums, unread)
 
     if not all_episodes:
         return
@@ -929,7 +964,13 @@ def _rescrape_episodes(
                 )
 
         rename_episodes(
-            matched, show_dir, patterns, dry_run, on_sibling_deleted=journal_deletion, on_moved=journal_move
+            matched,
+            show_dir,
+            patterns,
+            dry_run,
+            on_sibling_deleted=journal_deletion,
+            on_moved=journal_move,
+            doomed=doomed,
         )
 
 
@@ -939,6 +980,7 @@ def _collect_rescrape_candidates(
     disk_filter: str | None,
     category_filter: str | None,
     item_id: int | None = None,
+    unread: list[Unread] | None = None,
 ) -> list[tuple[Path, str, str, str, str | None]]:
     """Build a list of (media_dir, media_type, disk_id, category_id) candidates.
 
@@ -965,6 +1007,7 @@ def _collect_rescrape_candidates(
         category_filter: Restrict to a single category ID, or ``None`` for all.
         item_id: When set, target exactly this item by its DB primary key.
             Mutually exclusive with *disk_filter* and *category_filter*.
+        unread: When given, receives the disks and category folders the walk could not read.
 
     Returns:
         List of ``(media_dir, media_type, disk_id, category_id, external_ids_json)``
@@ -978,6 +1021,7 @@ def _collect_rescrape_candidates(
     from personalscraper.indexer.scanner._modes._item_stage import _category_dirs_on_disk  # noqa: PLC0415
 
     candidates: list[tuple[Path, str, str, str, str | None]] = []
+    unread = [] if unread is None else unread
 
     # --- item_id fast-path: resolve a single item, bypassing the predicate ---
     if item_id is not None:
@@ -1069,23 +1113,71 @@ def _collect_rescrape_candidates(
                 continue
             if not is_mounted(disk.path):
                 log.warning("library_rescrape_disk_not_mounted", disk=disk.id, path=str(disk.path))
+                unread.append(Unread(disk.id, UnreadReason.DISK_NOT_MOUNTED))
                 continue
 
             # Every video category folder present on the disk, as the full scan
             # walks it: a disk frozen to audiobooks still holds series.
-            for category_id, category_dir in _category_dirs_on_disk(config, disk):
+            try:
+                category_dirs = _category_dirs_on_disk(config, disk)
+            except OSError as exc:
+                log.warning("library_rescrape_list_error", path=str(disk.path), error=str(exc))
+                unread.append(Unread(str(disk.path), UnreadReason.FOLDER))
+                continue
+            for category_id, category_dir in category_dirs:
                 if category_filter and category_id != category_filter:
                     continue
 
                 is_series = category_id in TV_CATEGORY_IDS
                 media_type = "tvshow" if is_series else "movie"
 
-                for media_dir in sorted(category_dir.iterdir()):
+                try:
+                    media_dirs = sorted(category_dir.iterdir())
+                except OSError as exc:
+                    log.warning("library_rescrape_list_error", path=str(category_dir), error=str(exc))
+                    unread.append(Unread(str(category_dir), UnreadReason.FOLDER))
+                    continue
+
+                for media_dir in media_dirs:
                     if not media_dir.is_dir() or media_dir.name.startswith("."):
                         continue
                     candidates.append((media_dir, media_type, disk.id, category_id, None))
 
     return candidates
+
+
+def _unread_in(media_dir: Path, media_type: str) -> list[Unread]:
+    """The folders of a media directory that cannot be listed, and its NFO when it cannot be opened.
+
+    The detectors' recursive globs skip such a folder without a word.
+
+    Args:
+        media_dir: The media directory.
+        media_type: "movie" or "tvshow".
+
+    Returns:
+        What was not read.
+    """
+    found: list[Unread] = []
+
+    def _refused(exc: OSError) -> None:
+        """Keep the folder ``os.walk`` could not list."""
+        found.append(Unread(str(exc.filename), UnreadReason.FOLDER))
+
+    for _walked in os.walk(media_dir, onerror=_refused):
+        pass
+    if any(one.entry == str(media_dir) for one in found):
+        return found
+    title = parse_title_year(media_dir.name)[0]
+    nfo_path = media_dir / (f"{title}.nfo" if media_type == "movie" else "tvshow.nfo")
+    try:
+        with nfo_path.open("rb"):
+            pass
+    except FileNotFoundError:
+        pass
+    except OSError:
+        found.append(Unread(str(nfo_path), UnreadReason.NFO))
+    return found
 
 
 def rescrape_library(
@@ -1101,6 +1193,8 @@ def rescrape_library(
     *,
     event_bus: EventBus,
     registry: ProviderRegistry,
+    doomed: list[Path] | None = None,
+    unread: list[Unread] | None = None,
 ) -> LibraryRescrapeResult:
     """Rescrape library items that need repair.
 
@@ -1135,6 +1229,9 @@ def rescrape_library(
             reach the run's push relay and RichConsole subscribers.
         registry: Configured :class:`ProviderRegistry` for resolving metadata
             clients (TMDB, TVDB).
+        doomed: When given, receives in a dry run each episode sidecar a real run would delete.
+        unread: When given, receives what the run could not read: disks, folders, NFOs and the
+            shows or seasons whose catalogue did not answer.
 
     Returns:
         LibraryRescrapeResult with per-item actions. In a sandbox, an item outside
@@ -1161,13 +1258,23 @@ def rescrape_library(
     items_processed = 0
     start = datetime.now(tz=UTC).isoformat()
 
-    candidates = _collect_rescrape_candidates(config, conn, disk_filter, category_filter, item_id=item_id)
+    unread = [] if unread is None else unread
+    candidates = _collect_rescrape_candidates(
+        config, conn, disk_filter, category_filter, item_id=item_id, unread=unread
+    )
 
     for media_dir, media_type, disk_id, category_id, external_ids_json in candidates:
         if max_items and items_processed >= max_items:
             break
 
         title, year = parse_title_year(media_dir.name)
+
+        if dry_run:
+            hidden = _unread_in(media_dir, media_type)
+            unread.extend(hidden)
+            # A folder that cannot be listed at all holds nothing a trial could examine.
+            if any(one.entry == str(media_dir) for one in hidden):
+                continue
 
         try:
             # Sandbox guard (a no-op in prod): a refusal lands in this item's error branch.
@@ -1190,9 +1297,12 @@ def rescrape_library(
                 external_ids_json=external_ids_json,
                 force=item_id is not None,
                 journal_db=config.indexer.db_path,
+                doomed=doomed,
+                unread=unread,
             )
         except Exception as exc:
             log.exception("library_rescrape_item_error", media_dir=str(media_dir), error=str(exc))
+            unread.append(Unread(str(media_dir), UnreadReason.FAILED))
             items.append(
                 RescrapeAction(
                     path=str(media_dir),

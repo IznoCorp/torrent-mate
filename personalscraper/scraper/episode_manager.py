@@ -478,6 +478,7 @@ def rename_episodes(
     skipped: list[tuple[Path, Path]] | None = None,
     on_sibling_deleted: Callable[[Path], None] | None = None,
     on_moved: Callable[[Path, Path], None] | None = None,
+    doomed: list[Path] | None = None,
 ) -> int:
     """Rename matched episodes and their subtitles to standard format.
 
@@ -496,11 +497,15 @@ def rename_episodes(
             the caller can report them; ``None`` keeps them in the log only.
         on_sibling_deleted: Called with each stale sidecar once it is deleted.
         on_moved: Called with ``(source, destination)`` once each video or subtitle is renamed.
+        doomed: When given, receives in a dry run each stale sidecar a real run would delete.
 
     Returns:
         Number of episodes successfully renamed.
     """
     renamed_count = 0
+    # A dry run moves nothing: the destinations already promised are what it holds taken, so it
+    # names for deletion the sidecars of the very files a real run would rename.
+    claimed: set[Path] = set()
 
     for video_path, info in matched.items():
         season = info["season"]
@@ -542,12 +547,13 @@ def rename_episodes(
         # duplicate source would silently destroy the episode that is there.
         # Both files stay (with the source's subtitles and sidecars) so the
         # operator decides; ``Path.rename`` would overwrite without a word.
-        if _destination_taken(video_path, dest):
+        if dest in claimed or _destination_taken(video_path, dest):
             log.warning("episode_rename_collision", source=str(video_path), dest=str(dest))
             if skipped is not None:
                 skipped.append((video_path, dest))
             continue
 
+        claimed.add(dest)
         if dry_run:
             log.info("episode_would_rename", source=video_path.name, dest=str(dest))
         else:
@@ -569,7 +575,7 @@ def rename_episodes(
         # confuse the drift validator and the verify checker (the
         # legacy NFO carries an empty ``<uniqueid>`` from before the
         # provider-ids fix).
-        _cleanup_orphan_episode_siblings(video_path, dry_run, on_sibling_deleted)
+        _cleanup_orphan_episode_siblings(video_path, dry_run, on_sibling_deleted, doomed)
 
     return renamed_count
 
@@ -601,6 +607,7 @@ def _cleanup_orphan_episode_siblings(
     old_video_path: Path,
     dry_run: bool,
     on_deleted: Callable[[Path], None] | None = None,
+    doomed: list[Path] | None = None,
 ) -> None:
     """Delete the sibling .nfo and -thumb.jpg of a just-renamed video.
 
@@ -615,6 +622,7 @@ def _cleanup_orphan_episode_siblings(
         old_video_path: The source path of the rename (now non-existent).
         dry_run: When True, log the actions without unlinking.
         on_deleted: Called with each sidecar once it is deleted.
+        doomed: When given, receives in a dry run each sidecar that would be deleted.
     """
     parent = old_video_path.parent
     old_stem = old_video_path.stem
@@ -627,6 +635,8 @@ def _cleanup_orphan_episode_siblings(
             continue
         if dry_run:
             log.info("episode_sibling_would_delete", path=str(candidate))
+            if doomed is not None:
+                doomed.append(candidate)
             continue
         try:
             candidate.unlink()

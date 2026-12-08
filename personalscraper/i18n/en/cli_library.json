@@ -451,6 +451,22 @@
     "library_init_canonical_dry_run_help": "Report counts without writing to DB",
     "library_scan_help": "Index the media library — visible alias of ``library-index --mode full``.\n\nWalks all configured storage disks (or a single disk with ``--disk``),\nreads NFO files, and writes the rich ``media_item`` / ``season`` /\n``episode`` rows together with the file-level ``media_file`` / ``path``\nrows into the indexer database.  This command is a thin, re-pointed\nalias: it delegates to the very same\n:func:`~personalscraper.indexer.commands.scan.library_index_command`\nthat backs ``library-index``, fixing ``mode=\"full\"``.\n\nBecause the delegation target is shared, this alias preserves the\nindexer's behaviour exactly: ``--disk`` validation (an unknown label\nexits non-zero), idempotent re-scans, a rolled-back savepoint for\n``--dry-run`` (no rows persisted), and a single\n:class:`~personalscraper.indexer.events.LibraryScanCompleted` emitted\nper scan.  The printed JSON summary is the indexer's summary, not the\nlegacy bespoke shape.\n\nThe command is kept for backwards compatibility and remains visible in\n``--help``.  Unlike the legacy command, it no longer exposes ``--mode``:\nthe alias is always equivalent to ``--mode full``.\n\nUse ``--dry-run`` to simulate without committing any DB rows.  Use\n``--disk`` to restrict the file-level walk to a single disk label (as\nconfigured in ``config/paths.json5``).\n\nExamples:\n    personalscraper library-scan\n    personalscraper library-scan --disk disk_1\n    personalscraper library-scan --dry-run\n    personalscraper library-scan --disk disk_1 --dry-run"
   },
+  "trial": {
+    "not_read": "Not read: {{entry}} ({{reason}})",
+    "reason": {
+      "disk_not_mounted": "disk not mounted",
+      "disk_frozen": "disk frozen",
+      "folder": "folder cannot be read",
+      "nfo": "NFO cannot be read",
+      "catalogue": "catalogue did not answer",
+      "failed": "could not be examined"
+    },
+    "season": "{{entry}}, season {{season}}",
+    "nothing_deleted": "Nothing would be deleted.",
+    "nothing_rewritten": "Nothing would be rewritten.",
+    "would_delete": "Would delete: {{entry}}",
+    "would_rewrite": "Would rewrite: {{entry}}"
+  },
   "validation": {
     "artwork_landscape": "Landscape/thumb image missing",
     "category": "NFO without a genre → cannot verify the right category",
