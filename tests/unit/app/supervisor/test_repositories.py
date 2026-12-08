@@ -126,7 +126,7 @@ class TestMigration:
             assert migrated.lease.read() is None
             conn = sqlite3.connect(db_path)
             try:
-                assert conn.execute("PRAGMA user_version").fetchone()[0] == 23
+                assert conn.execute("PRAGMA user_version").fetchone()[0] == 24
             finally:
                 conn.close()
         finally:
