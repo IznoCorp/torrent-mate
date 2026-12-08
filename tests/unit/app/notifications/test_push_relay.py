@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -21,6 +23,7 @@ from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID, RoleKind
 from personalscraper.app.accounts.ids import RoleId
 from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.notifications import push_events
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
 from personalscraper.app.notifications.push_memory import PushMemory
 from personalscraper.app.store.component_repository import ComponentKind
@@ -348,6 +351,31 @@ def test_a_send_is_deferred_off_the_emitter_and_drained_by_close(store: AppStore
     assert sent_when_emit_returned == []
     assert sent_when_close_returned == [1.1]
     assert len(push.sent) == 1
+
+
+def test_two_first_sends_at_once_share_one_worker(store: AppStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two threads sending first at once get one worker, so ``close`` waits for both sends."""
+    built: list[ThreadPoolExecutor] = []
+    second_is_building = threading.Event()
+
+    def build(*args: Any, **kwargs: Any) -> ThreadPoolExecutor:
+        # The first builder is held until a second one builds too, when the relay lets it.
+        built.append(ThreadPoolExecutor(*args, **kwargs))
+        if len(built) == 2:
+            second_is_building.set()
+        second_is_building.wait(timeout=0.5)
+        return built[-1]
+
+    monkeypatch.setattr(push_events, "ThreadPoolExecutor", build)
+    relay = PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), _Push())
+    sends = [threading.Thread(target=relay._submit, args=(lambda: None,)) for _ in range(2)]
+    for send in sends:
+        send.start()
+    for send in sends:
+        send.join()
+    relay.close()
+
+    assert len(built) == 1
 
 
 @pytest.mark.parametrize(("language", "label"), [(Language.FR, "Un torrent"), (Language.EN, "A torrent")])

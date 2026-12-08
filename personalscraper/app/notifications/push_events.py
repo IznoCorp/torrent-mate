@@ -226,7 +226,9 @@ class PushRelay:
         self._title_of = title_of
         self._memory = memory
         self._disk_name_of = disk_name_of
-        self._executor: ThreadPoolExecutor | None = None
+        # Built here, not on the first send: two threads sending first at once would each build one, and
+        # ``close`` would wait for the last alone. Its thread starts on the first send only.
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="relay-push")
         self._defer = defer if defer is not None else self._submit
         self._bus: EventBus | None = None
         self._tokens: tuple[SubscriptionToken, ...] = ()
@@ -264,9 +266,7 @@ class PushRelay:
     def close(self) -> None:
         """Stop listening, wait for the sends already asked, then release the worker; idempotent."""
         self._unsubscribe()
-        if self._executor is not None:
-            self._executor.shutdown(wait=True)
-            self._executor = None
+        self._executor.shutdown(wait=True)
 
     def _unsubscribe(self) -> None:
         """Stop listening; the sends already asked go on."""
@@ -560,11 +560,9 @@ class PushRelay:
                 settled(False)
 
     def _submit(self, send: Callable[[], None]) -> None:
-        """Run a send on the relay's worker, started on first use.
+        """Run a send on the relay's worker, whose thread starts on first use.
 
         Args:
             send: The send; it logs its own failure and never raises.
         """
-        if self._executor is None:
-            self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="relay-push")
         self._executor.submit(send)
