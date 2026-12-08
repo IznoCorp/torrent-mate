@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import { isLeftOut, keptBlocks, leftOutModules } from "./app-bundle.mjs";
 import { buildIdentity } from "./build-identity.mjs";
+import { PAGE_PATHS, SCREEN_PATHS, SIGN_IN_PATH } from "./src/lib/addresses.ts";
 import { pushCatalogues, shellBundles, substituteWorker } from "./worker-source.mjs";
 // Tailwind v4 as a Vite plugin. WHAT CONFINES ITS SCAN IS `source(none)` on
 // the import in `src/styles/theme.css`, and NOT the `@source` rules beside it:
@@ -120,6 +121,13 @@ function buildWorker() {
       // the bundle so that the page and the worker read ONE number.
       writeFileSync(resolve(output, "build.json"),
                     JSON.stringify({ build: BUILD_ID }, null, 2) + "\n");
+      // THE ADDRESSES THE APPLICATION SERVES, from its own table: the server in
+      // front of it answers « not found » for any other (`http_v1/interface.py`).
+      writeFileSync(resolve(output, "addresses.json"), JSON.stringify({
+        pages: ["/", ...Object.values(PAGE_PATHS), SIGN_IN_PATH],
+        screens: SCREEN_PATHS,
+        signIn: SIGN_IN_PATH,
+      }, null, 2) + "\n");
     },
   };
 }

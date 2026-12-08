@@ -27,6 +27,7 @@ from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.search_ranking import TvProvidersFailed, gather_tv_candidates, rank_search_results
 
 if TYPE_CHECKING:
+    from personalscraper.acquire.catalogue import ProviderLookup
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
     from personalscraper.scraper.search_ranking import RankedResult
@@ -74,7 +75,9 @@ class ProviderSearchError(Exception):
 
 
 def build_provider_clients(config: Config, settings: Settings) -> tuple[object, object]:
-    """Create request-scoped TMDB and TVDB clients for a candidate search.
+    """Create request-scoped TMDB and TVDB clients for a candidate search of v0's routes.
+
+    v1 asks the process's registry instead (:func:`v1_candidate_search`).
 
     Builds a fresh :class:`AppContext` with a :class:`ProviderRegistry` for this
     single request — never stored on ``app.state`` (composition-boundary rule).
@@ -116,6 +119,26 @@ def build_provider_clients(config: Config, settings: Settings) -> tuple[object, 
     return tmdb_client, tvdb_client
 
 
+def _process_clients(providers: ProviderLookup) -> tuple[object, object]:
+    """Return the process's TMDB and TVDB clients, whose circuits count the search's failures.
+
+    Args:
+        providers: Where the process's TMDB and TVDB clients are found.
+
+    Returns:
+        A ``(tmdb_client, tvdb_client)`` tuple of provider client objects.
+
+    Raises:
+        ProviderSearchError: When either client is unavailable.
+    """
+    tmdb_client = providers.get("tmdb")
+    tvdb_client = providers.get("tvdb")
+    if tmdb_client is None or tvdb_client is None:
+        logger.error("decisions_search_registry_failed", error="a provider client is unavailable")
+        raise ProviderSearchError("Provider registry unavailable")
+    return tmdb_client, tvdb_client
+
+
 def search_candidates(
     config: Config,
     settings: Settings,
@@ -124,6 +147,7 @@ def search_candidates(
     year: int | None,
     *,
     raise_when_all_fail: bool = False,
+    providers: ProviderLookup | None = None,
 ) -> list[DecisionCandidate]:
     """Return scored provider candidates for a title/year, by media kind.
 
@@ -143,6 +167,8 @@ def search_candidates(
         raise_when_all_fail: When ``True``, a show search both TV providers fail is a
             :class:`ProviderSearchError` instead of an empty list (v1's binding,
             :func:`v1_candidate_search`); ``False`` keeps v0's degrade-to-empty.
+        providers: The process's providers (v1's binding); ``None``, v0's routes, builds
+            request-scoped clients (:func:`build_provider_clients`).
 
     Returns:
         A list of scored :class:`DecisionCandidate` objects (possibly empty when
@@ -152,7 +178,9 @@ def search_candidates(
         ProviderSearchError: On client-build failure or a provider search error,
             or both TV providers failing under ``raise_when_all_fail``.
     """
-    tmdb_client, tvdb_client = build_provider_clients(config, settings)
+    tmdb_client, tvdb_client = (
+        build_provider_clients(config, settings) if providers is None else _process_clients(providers)
+    )
     now_year = datetime.now(tz=UTC).year
 
     if media_kind == "movie":
@@ -185,7 +213,7 @@ def search_candidates(
 type BoundSearch = Callable[[str, str, int | None], list[DecisionCandidate]]
 
 
-def v1_candidate_search(config: Config, settings: Settings) -> BoundSearch:
+def v1_candidate_search(config: Config, settings: Settings, providers: ProviderLookup) -> BoundSearch:
     """Bind the candidate search for v1's ``enqueueForResolution``: an unreachable provider is never « no match ».
 
     Both TV providers failing raises, as v1's acquisition search does
@@ -195,8 +223,9 @@ def v1_candidate_search(config: Config, settings: Settings) -> BoundSearch:
     Args:
         config: The typed JSON5 configuration.
         settings: The Pydantic env-var settings.
+        providers: The process's providers, whose circuits count a failing search.
 
     Returns:
         ``(media_kind, title, year)`` → the scored candidates; raises :class:`ProviderSearchError`.
     """
-    return partial(search_candidates, config, settings, raise_when_all_fail=True)
+    return partial(search_candidates, config, settings, raise_when_all_fail=True, providers=providers)

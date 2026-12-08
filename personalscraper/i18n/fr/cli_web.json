@@ -3,6 +3,7 @@
     "help": "Sert l'application v1 sous /api/v1, pour un reverse proxy sur cette machine.",
     "host_help": "L'adresse d'écoute (boucle locale par défaut).",
     "port_help": "Le port d'écoute.",
+    "interface_help": "Un build publié de l'interface, servi derrière la session ; sans lui, seul /api/v1 est servi.",
     "setting_missing": "{{key}} n'est pas réglé : l'environnement {{environment}} y attend l'adresse publique de l'interface. Rien n'a été démarré.",
     "unscoped_client": "Rien n'a été démarré : {{error}}"
   },

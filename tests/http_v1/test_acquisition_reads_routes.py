@@ -344,7 +344,7 @@ def tmdb(monkeypatch: pytest.MonkeyPatch) -> _Tmdb:
             )
         ],
     )
-    monkeypatch.setattr(search_module, "scoped_provider_clients", lambda config, settings: nullcontext((fake, _Tvdb())))
+    monkeypatch.setattr(search_module, "scoped_provider_clients", lambda providers: nullcontext((fake, _Tvdb())))
     search_module.SEARCH_CACHE.clear()
     yield fake
     search_module.SEARCH_CACHE.clear()

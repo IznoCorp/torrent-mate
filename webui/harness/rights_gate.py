@@ -2,9 +2,10 @@
 
 DESIGN maquette-l18 § 3.1, § 5 (R-L18-q, R-L18-r), round 8 Q10 = B, F47.
 
-1. R-L18-q — THE HOST'S PAGE IS UNCHANGED: `index.html`'s `login:markup` region is byte for
+1. R-L18-q — THE HOST'S REGION IS UNCHANGED: `index.html`'s `login:markup` region is byte for
    byte the base branch's (`develop`, `main` before the git flow's cut-over), and nothing of the
-   Plex block is in it — the design host extracts it. Two things are set aside before comparing,
+   Plex block is in it — the served sign-in page extracts it, and adds its own two doors around it
+   (`webui/sign_in_doors.py`). Two things are set aside before comparing,
    on both sides: every `data-words*` attribute — the key of an element's words, which the boot or
    the host uses to word the page in the reader's language (FG-1 B) — and the region's one
    comment, the one that opens « The unauthenticated entry screen. » and explains them, matched

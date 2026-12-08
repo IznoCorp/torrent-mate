@@ -11,6 +11,7 @@ class Refusal(StrEnum):
     WRONG_ENVIRONMENT = "wrong_environment"
     PIPELINE_RUNNING = "pipeline_running"
     SUPERVISOR_RUNNING = "supervisor_running"
+    WORKER_RUNNING = "worker_running"
     NO_OWNER = "no_owner"
     SEVERAL_OWNERS = "several_owners"
     INDEX_EMPTY = "index_empty"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import shutil
@@ -216,4 +217,29 @@ def test_the_copies_are_private_and_gone_after_the_run(
             plan_reprise(ready.config, v0.root)
 
     assert modes == [(scratch, 0o700)]
+    assert list(scratch.iterdir()) == []
+
+
+def test_a_copy_that_fails_is_refused(tmp_path: Path, ready: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without its ``-wal`` a store reads as it was before the commits the ``-wal`` holds."""
+    writer = _writer(ready.v0.acquire)
+    _follow_through(writer, "In The Wal", 1)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    copyfile = shutil.copyfile
+
+    def full_disk(source: Path, target: Path) -> None:
+        if Path(source).name == "acquire.db-wal":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        copyfile(source, target)
+
+    monkeypatch.setattr("personalscraper.app.reprise.source.shutil.copyfile", full_disk)
+    try:
+        with pytest.raises(RepriseRefused) as caught:
+            plan_reprise(ready.config, ready.v0.root)
+    finally:
+        writer.close()
+
+    assert caught.value.code is Refusal.SOURCE_UNREADABLE
     assert list(scratch.iterdir()) == []

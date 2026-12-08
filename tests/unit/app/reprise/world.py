@@ -126,7 +126,9 @@ class V0:
         _migrate_to(self.library, LIBRARY_MIGRATIONS, library_schema, root.parent / "scripts")
         self.tracker.write_text("{}", encoding="utf-8")
 
-    def follow(self, title: str, ref: str, *, kind: str = "show", active: int = 1, added_at: int = V0_TIME) -> int:
+    def follow(
+        self, title: str, ref: str, *, kind: str = "show", active: int = 1, added_at: int = V0_TIME, **columns: Any
+    ) -> int:
         """Add a follow.
 
         Args:
@@ -135,6 +137,7 @@ class V0:
             kind: ``show`` or ``movie``.
             active: Its status.
             added_at: When it was followed.
+            **columns: Other columns of the row.
 
         Returns:
             Its rowid.
@@ -142,7 +145,7 @@ class V0:
         return _insert(
             self.acquire,
             "followed_series",
-            {"title": title, "media_ref_json": ref, "kind": kind, "active": active, "added_at": added_at},
+            {"title": title, "media_ref_json": ref, "kind": kind, "active": active, "added_at": added_at, **columns},
         )
 
     def wanted(
@@ -155,6 +158,7 @@ class V0:
         season: int | None = 1,
         episode: int | None = 1,
         tried: list[str] | None = None,
+        **columns: Any,
     ) -> int:
         """Add a wanted row.
 
@@ -166,6 +170,7 @@ class V0:
             season: Season number.
             episode: Episode number.
             tried: The releases already tried.
+            **columns: Other columns of the row.
 
         Returns:
             Its rowid.
@@ -182,6 +187,7 @@ class V0:
                 "status": status,
                 "enqueued_at": V0_TIME,
                 "tried_hashes_json": None if tried is None else json.dumps(tried),
+                **columns,
             },
         )
 
@@ -214,6 +220,7 @@ class V0:
         min_seed_time_s: int = 259200,
         min_ratio: float = 1.0,
         released_at: int | None = None,
+        **columns: Any,
     ) -> int:
         """Add a seed obligation.
 
@@ -224,6 +231,7 @@ class V0:
             min_seed_time_s: Its seed time floor.
             min_ratio: Its ratio floor.
             released_at: When it was released, ``None`` while it is owed.
+            **columns: Other columns of the row.
 
         Returns:
             Its rowid.
@@ -238,6 +246,7 @@ class V0:
                 "min_ratio": min_ratio,
                 "added_at": added_at,
                 "released_at": released_at,
+                **columns,
             },
         )
 
@@ -269,6 +278,7 @@ class V0:
         status: str | None,
         dispatched_at: int | None = None,
         dispatch_path: str | None = None,
+        **columns: Any,
     ) -> None:
         """Add a staging journey.
 
@@ -277,6 +287,7 @@ class V0:
             status: How far it went.
             dispatched_at: When it was filed, if it was.
             dispatch_path: Where it was filed, if it was.
+            **columns: Other columns of the row.
         """
         _insert(
             self.acquire,
@@ -288,6 +299,7 @@ class V0:
                 "kind": "movie",
                 "dispatched_at": dispatched_at,
                 "dispatch_path": dispatch_path,
+                **columns,
             },
         )
 
