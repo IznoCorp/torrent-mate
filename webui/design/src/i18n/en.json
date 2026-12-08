@@ -943,19 +943,19 @@
       "errorsDetail_one": "{{total}} run out of {{over}} · last: {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} runs out of {{over}} · last: {{last}} — {{what}}",
       "command": {
-        "prime": "follow priming",
-        "dispatch": "filing to the disks",
-        "scrape-resolve": "identification resume",
-        "library-search": "library search",
-        "library-show": "a title’s sheet",
-        "library-rescrape-item": "re-identification of a title",
-        "library-refresh-path": "folder re-read",
-        "acquisition-rescrape": "re-identification",
-        "acquisition-requeue": "requeue",
-        "acquisition-suggestions-refresh": "suggestions refresh",
-        "pipeline-queue": "waiting for the pipeline",
-        "verify": "verification",
-        "enforce": "conformity fix"
+        "prime": "Follow priming",
+        "dispatch": "Filing to the disks",
+        "scrape-resolve": "Identification resume",
+        "library-search": "Library search",
+        "library-show": "A title’s sheet",
+        "library-rescrape-item": "Re-identification of a title",
+        "library-refresh-path": "Folder re-read",
+        "acquisition-rescrape": "Re-identification",
+        "acquisition-requeue": "Requeue",
+        "acquisition-suggestions-refresh": "Suggestions refresh",
+        "pipeline-queue": "Waiting for the pipeline",
+        "verify": "Verification",
+        "enforce": "Conformity fix"
       },
       "orphanPrefix": {
         ".tmp_dispatch_": "left by an interrupted filing",
@@ -1655,7 +1655,15 @@
           "description": "Rewrites every follow from its requesters."
         }
       },
-      "indexEntry": "Index entry no. {{id}}"
+      "indexEntry": "Index entry no. {{id}}",
+      "unavailable": {
+        "maintenance": {
+          "duplicate": "The same command is already waiting or running: it can be run again once it has finished."
+        },
+        "instance": {
+          "forbidden_write": "This instance forbids running it, for every account."
+        }
+      }
     },
     "settings": {
       "searchPlaceholder": "Search for a setting",
@@ -2092,7 +2100,8 @@
     "late": "late",
     "unknown": "unknown",
     "failed": "failed",
-    "none_masculine": "none"
+    "none_masculine": "none",
+    "inactive_feminine": "inactive"
   },
   "settingValue": {
     "undefined": "not set",

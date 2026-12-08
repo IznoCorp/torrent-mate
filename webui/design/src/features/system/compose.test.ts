@@ -200,7 +200,7 @@ describe("what the review asked of the system page's lines", () => {
   it("names a command by its words: an action's title, a job's name, a command's own", () => {
     expect(commandName("library-clean")).toBe("Nettoyer les disques"); // french-ok: the rendered words
     expect(commandName("follow-detect")).toBe("Détection des suivis"); // french-ok: the rendered words
-    expect(commandName("prime")).toBe("amorce d'un suivi"); // french-ok: the rendered words
+    expect(commandName("prime")).toBe("Amorce d'un suivi"); // french-ok: the rendered words
     expect(commandName("no-such-command")).toBe("no-such-command");
   });
 
@@ -213,13 +213,13 @@ describe("what the review asked of the system page's lines", () => {
     const rows = errorRows({ total: 2, outOf: 3, latest: { at: SINCE, runUid: "a", command: "library-clean", step: null, code: null } });
     expect(rows[0].secondaryLine).toContain("commande « Nettoyer les disques »"); // french-ok: the rendered words
     expect(whatRan({ subject: null, kind: "maintenance", command: "prime", trigger: "web" }, say as never))
-      .toBe("commande « amorce d'un suivi »"); // french-ok: the rendered words
+      .toBe("commande « Amorce d'un suivi »"); // french-ok: the rendered words
   });
 
   it("keeps a command's closing mark on its word in the history's row name", () => {
     const label = runLabel({ startedAt: "2026-08-14T05:08:22+00:00", subject: null, kind: "maintenance", command: "prime", trigger: "web" }, say as never);
     expect(label).toContain("suivi\u00a0»");
-    expect(label).toContain("«\u00a0amorce");
+    expect(label).toContain("«\u00a0Amorce");
   });
 
   it("names no step for a failed command whose step is its own argument line", () => {
@@ -289,5 +289,14 @@ describe("what a failed command's errors row names", () => {
   it("says what a hidden temporary entry is left of", () => {
     expect(orphanKind(".tmp_replace_old_"))
       .toBe("ancienne version mise de côté par un remplacement interrompu"); // french-ok: the rendered words
+  });
+});
+
+describe("one case for command names", () => {
+  it("starts every recorded command's word with a capital, as the jobs' names do", () => {
+    for (const id of ["prime", "acquisition-rescrape", "acquisition-requeue", "pipeline-queue", "scrape-resolve", "dispatch"]) {
+      const name = commandName(id);
+      expect(name.charAt(0)).toBe(name.charAt(0).toUpperCase());
+    }
   });
 });

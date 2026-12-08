@@ -18,7 +18,6 @@ import { accountQuery, heldRights } from "../../lib/account";
 import { maintenanceActionsQuery } from "./queries";
 import { riskLabel, riskPip } from "./risks";
 import { actionWords } from "./compose";
-import { refusalKey } from "../../lib/refusal";
 import type { MaintenanceAction } from "./types";
 import { store } from "../../lib/store-access";
 
@@ -62,7 +61,9 @@ function maintenancePanel(
   // store, which is where invariant 4 puts it.
   const dry = deletes ? true : Boolean(store.read().state.maintBlanc);
   // WHY IT CANNOT RUN NOW, said where the button is (NE-DOIT-PAS-7).
-  const refused = action.unavailable === null ? undefined : translate(refusalKey(action.unavailable.code));
+  const refused = action.unavailable === null
+    ? undefined
+    : translate(`screens.maintenance.unavailable.${action.unavailable.code}`);
   const words = actionWords(action.id);
   return {
     address: "action:" + identifier,

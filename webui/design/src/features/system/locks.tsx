@@ -61,7 +61,7 @@ export function LocksBlock(): ReactElement {
       // THE PAUSE, ENGAGED, IS SAID « en pause » — the state it puts the
       // pipeline in, not the pair's « actif » — and since when stands under it.
       label: t("screens.system.pauseSentinel"),
-      value: sentinels.pause ? t("states.paused") : t("states.inactive"),
+      value: sentinels.pause ? t("states.paused") : t("states.inactive_feminine"),
       tone: sentinels.pause ? "warning" : "success",
       secondaryLine: sentinels.pause ? ageInWords(sentinels.pauseAgeS, t) : undefined,
     },

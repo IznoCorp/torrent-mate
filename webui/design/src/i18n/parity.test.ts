@@ -50,6 +50,8 @@ const EN_LEAVES = new Map(leaves(EN, ""));
 // to its French is a French value copied into the English catalogue — an English reader would meet
 // it as French. A leaf that has since been translated must leave the list.
 const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
+  // The French feminine of « inactif » is spelled as the English word.
+  "states.inactive_feminine",
   // A count of phases and a pull request's number read the same in both languages.
   "screens.devLots.phases_one", "screens.devLots.phases_other", "screens.devLots.pr",
   // The date range's arrows and the estimate's mark are symbols, not words.

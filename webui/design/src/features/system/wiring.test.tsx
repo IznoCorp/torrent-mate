@@ -57,6 +57,11 @@ describe("the words, where each surface draws them", () => {
       .toContain("reste d'une arrivée interrompue"); // french-ok: the rendered words
   });
 
+  it("agrees the pause that is off with its feminine name", async () => {
+    const { LocksBlock } = await import("./locks");
+    expect(await textOf(createElement(LocksBlock))).toContain(" inactive"); // french-ok: the rendered word
+  });
+
   it("marks a long command on its row", async () => {
     const { MaintenancePage } = await import("../maintenance/page");
     expect(await textOf(createElement(MaintenancePage) as ReactElement))

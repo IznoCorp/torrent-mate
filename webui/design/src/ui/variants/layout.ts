@@ -185,6 +185,9 @@ export const dialogScrim = cva(
  */
 export const bottomSheet = cva(
   "sheet absolute left-0 right-0 bottom-0 z-[52] bg-popover border-t border-border " +
+    // NO RING OF ITS OWN: a panel with no control to focus is focused whole, and its ring is
+    // cut by the screen's edges. Its controls keep theirs.
+    "outline-none " +
     "rounded-t-4 rounded-b-none max-h-[78%] flex flex-col " +
     // The transition lives in the base because the state that CANCELS it is
     // not a prop: the drag handler writes `dragging` straight to the DOM

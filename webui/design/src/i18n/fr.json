@@ -943,19 +943,19 @@
       "errorsDetail_one": "{{total}} exécution sur {{over}} · la dernière {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} exécutions sur {{over}} · la dernière {{last}} — {{what}}",
       "command": {
-        "prime": "amorce d'un suivi",
-        "dispatch": "rangement sur les disques",
-        "scrape-resolve": "reprise d'identification",
-        "library-search": "recherche dans la médiathèque",
-        "library-show": "fiche d'un titre",
-        "library-rescrape-item": "nouvelle identification d'un titre",
-        "library-refresh-path": "relecture de dossiers",
-        "acquisition-rescrape": "nouvelle identification",
-        "acquisition-requeue": "remise en file",
-        "acquisition-suggestions-refresh": "rafraîchissement des suggestions",
-        "pipeline-queue": "attente du pipeline",
-        "verify": "vérification",
-        "enforce": "mise en conformité"
+        "prime": "Amorce d'un suivi",
+        "dispatch": "Rangement sur les disques",
+        "scrape-resolve": "Reprise d'identification",
+        "library-search": "Recherche dans la médiathèque",
+        "library-show": "Fiche d'un titre",
+        "library-rescrape-item": "Nouvelle identification d'un titre",
+        "library-refresh-path": "Relecture de dossiers",
+        "acquisition-rescrape": "Nouvelle identification",
+        "acquisition-requeue": "Remise en file",
+        "acquisition-suggestions-refresh": "Rafraîchissement des suggestions",
+        "pipeline-queue": "Attente du pipeline",
+        "verify": "Vérification",
+        "enforce": "Mise en conformité"
       },
       "orphanPrefix": {
         ".tmp_dispatch_": "reste d'un rangement interrompu",
@@ -1564,7 +1564,7 @@
         },
         "library-reconcile": {
           "title": "Réconcilier index ↔ disques",
-          "description": "Détecte les divergences entre l'index et les fichiers sans rescan complet."
+          "description": "Détecte les divergences entre l'index et les fichiers sans reparcourir tous les disques."
         },
         "library-ghost-audit": {
           "title": "Audit des fichiers fantômes",
@@ -1655,7 +1655,15 @@
           "description": "Réécrit chaque suivi à partir de ses demandeurs."
         }
       },
-      "indexEntry": "Entrée d'index nº {{id}}"
+      "indexEntry": "Entrée d'index nº {{id}}",
+      "unavailable": {
+        "maintenance": {
+          "duplicate": "La même commande attend déjà ou tourne : elle se relance quand elle a fini."
+        },
+        "instance": {
+          "forbidden_write": "Cette instance interdit de la lancer, pour tous les comptes."
+        }
+      }
     },
     "settings": {
       "searchPlaceholder": "Chercher un réglage",
@@ -2092,7 +2100,8 @@
     "late": "en retard",
     "unknown": "inconnu",
     "failed": "échoué",
-    "none_masculine": "aucun"
+    "none_masculine": "aucun",
+    "inactive_feminine": "inactive"
   },
   "settingValue": {
     "undefined": "non défini",

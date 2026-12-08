@@ -20,8 +20,8 @@ type Block = { type: string; text?: unknown[]; actions?: ({ desactive?: boolean;
 
 /** The blocks of one command's panel. */
 function blocksOf(unavailable: { code: string } | null): Block[] {
-  const action = { id: "library-reconcile", group: "fix", risk: "write", long: true, dryRun: true, unavailable };
-  const panel = producerFor("action")!("library-reconcile", { held: () => [action] } as never);
+  const action = { id: "library-gc", group: "fix", risk: "write", long: true, dryRun: true, unavailable };
+  const panel = producerFor("action")!("library-gc", { held: () => [action] } as never);
   return (panel!.blocs as (Block | null)[]).filter((block): block is Block => block !== null);
 }
 
@@ -31,7 +31,9 @@ const runOf = (blocks: Block[]) => blocks.find((block) => block.type === "action
 describe("a command that cannot run now", () => {
   it.each(["maintenance.duplicate", "instance.forbidden_write"])("%s: says why and disables the run", (code) => {
     const blocks = blocksOf({ code });
-    expect(noteOf(blocks)).toContain(i18next.t(`refusals.${code}`));
+    expect(noteOf(blocks)).toContain(i18next.t(`screens.maintenance.unavailable.${code}`));
+    // IT SAYS WHY IT CANNOT RUN NOW, never what a press answered: nothing was pressed.
+    expect(noteOf(blocks)).not.toContain(i18next.t(`refusals.${code}`));
     expect(runOf(blocks).desactive).toBe(true);
     expect(runOf(blocks).target).toBeUndefined();
   });
