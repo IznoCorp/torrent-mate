@@ -400,6 +400,41 @@ def test_the_index_health_is_figures_with_a_state_where_one_is_an_anomaly(
     assert (facts[1].at, facts[1].mode) == (int(clock.now) - 100, "full")
 
 
+def test_what_waits_on_the_index_and_its_files_are_counted(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The pending repairs and writes alone, the live files apart from the tombstoned ones."""
+    disk = _sql(config, "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('u', 'd', '/vol/d', 1)")
+    folder = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, 'films/Film (2020)')", disk)
+    item = _item(config, "movie", nfo="valid", provider="tmdb")
+    release = _sql(config, "INSERT INTO media_release (item_id) VALUES (?)", item)
+    for index, deleted_at in enumerate((None, None, None, 100, 100)):
+        _file(config, release, folder, f"{index}.mkv", deleted_at=deleted_at)
+    for index, status in enumerate(("pending", "pending", "done", "failed", "running")):
+        _sql(
+            config,
+            "INSERT INTO repair_queue (scope, scope_id, reason, enqueued_at, status) VALUES ('item', ?, 'r', 1, ?)",
+            index,
+            status,
+        )
+    for status in ("pending", "done", "failed", "deferred"):
+        _sql(
+            config,
+            "INSERT INTO index_outbox (source, op, payload_json, created_at, status)"
+            " VALUES ('dispatch', 'move', '{}', 1, ?)",
+            status,
+        )
+
+    facts = {fact.id: fact for fact in _reads(config, store, clock).index_health()}
+
+    assert facts["items"].parts == {"files": 3, "movies": 1, "shows": 0}
+    assert [
+        (fact_id, facts[fact_id].count, facts[fact_id].state) for fact_id in ("repair_queue", "outbox", "soft_deleted")
+    ] == [
+        ("repair_queue", 2, "to_clean"),
+        ("outbox", 1, "to_clean"),
+        ("soft_deleted", 2, "to_clean"),
+    ]
+
+
 @pytest.mark.parametrize(
     ("status", "age", "state"),
     [("running", 60, None), ("running", 3601, "late"), ("failed", 60, "failed"), ("aborted", 60, "failed")],
@@ -570,6 +605,8 @@ def test_the_orphan_sweep_answers_pending_first_then_what_it_found(
 
     first = system.locks().sweep
     assert (first.status, first.orphans, first.age_s) == ("pending", (), None)
+    # A read while the walk runs starts no second one over the disks.
+    assert system.locks().sweep.status == "pending"
     walking.set()
     system.join_sweep()
     clock.now += 59
@@ -648,6 +685,42 @@ def test_a_journal_row_carries_the_title_the_index_holds_for_its_folder(
     assert [row.title for row in rows] == ["title-movie-valid-tmdb", None]
 
 
+def _file(config: Config, release: int, folder: int, name: str, *, deleted_at: int | None = None) -> None:
+    """Insert one ``media_file``.
+
+    Args:
+        config: The configuration.
+        release: Its release.
+        folder: Its ``path`` row.
+        name: Its file name.
+        deleted_at: When it was tombstoned; ``None`` for a live file.
+    """
+    _sql(
+        config,
+        "INSERT INTO media_file (release_id, path_id, filename, size_bytes, mtime_ns, scan_generation,"
+        " last_verified_at, deleted_at) VALUES (?, ?, ?, 1, 1, 1, 1, ?)",
+        release,
+        folder,
+        name,
+        deleted_at,
+    )
+
+
+def test_a_folder_two_items_hold_names_no_medium(config: Config, store: AppStore, clock: _Clock) -> None:
+    """No title rather than one of the two."""
+    disk = _sql(config, "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('u', 'd', '/vol/d', 1)")
+    folder = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, 'films/Shared (2020)')", disk)
+    for provider in ("tmdb", "tvdb"):
+        item = _item(config, "movie", nfo="valid", provider=provider)
+        release = _sql(config, "INSERT INTO media_release (item_id) VALUES (?)", item)
+        _file(config, release, folder, f"{provider}.mkv")
+    _journal(config, 1000.0, "/vol/d/films/Shared (2020)")
+
+    (row,) = _reads(config, store, clock).deletion_journal().rows
+
+    assert row.title is None
+
+
 # --- the schedulers -----------------------------------------------------------
 
 
@@ -678,6 +751,16 @@ def test_a_job_sixteen_minutes_late_is_late(config: Config, store: AppStore, clo
     clock.now -= 120
     _supervisor_up(store, clock)
     assert _facts(_reads(config, store, clock))["follow-detect"].state == "on_time"
+
+
+def test_a_job_watched_that_never_ran_is_late(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The scheduler stands at yesterday's boundary and nothing was ever asked: today's passed unanswered."""
+    _supervisor_up(store, clock)
+    store.schedules.save(ScheduleState("follow-detect", datetime(2026, 3, 17, 3, 0).timestamp()))
+
+    fact = _facts(_reads(config, store, clock))["follow-detect"]
+
+    assert (fact.last_at, fact.state) == (None, "late")
 
 
 def test_a_pass_asked_since_the_boundary_is_on_time(config: Config, store: AppStore, clock: _Clock) -> None:
