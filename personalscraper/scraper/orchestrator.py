@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.provenance_port import StagingProvenanceWriter
 from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.artwork import ArtworkDownloader
 from personalscraper.scraper.classifier import ClassifierMixin
@@ -263,6 +264,7 @@ class Scraper(
                 media_type="movie",
                 action="error",
                 error="TMDB circuit breaker OPEN",
+                code=StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE,
             )
 
         try:
@@ -290,6 +292,7 @@ class Scraper(
                 media_type="movie",
                 action="error",
                 error=str(e),
+                code=StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE,
             )
         except Exception as e:
             log.error("movies_unexpected_error", directory=movie_dir.name, error=str(e), exc_info=True)
@@ -298,6 +301,8 @@ class Scraper(
                 media_type="movie",
                 action="error",
                 error=str(e),
+                code=StepReasonCode.SCRAPE_FAILED,
+                error_class=type(e).__name__,
             )
 
     def scrape_tvshow_folder(self, show_dir: Path) -> ScrapeResult:
@@ -331,6 +336,7 @@ class Scraper(
                 media_type="tvshow",
                 action="error",
                 error="Both TVDB and TMDB circuit breakers OPEN",
+                code=StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE,
             )
 
         try:
@@ -358,6 +364,7 @@ class Scraper(
                 media_type="tvshow",
                 action="error",
                 error=str(e),
+                code=StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE,
             )
         except Exception as e:
             log.error("tvshows_unexpected_error", directory=show_dir.name, error=str(e), exc_info=True)
@@ -366,6 +373,8 @@ class Scraper(
                 media_type="tvshow",
                 action="error",
                 error=str(e),
+                code=StepReasonCode.SCRAPE_FAILED,
+                error_class=type(e).__name__,
             )
 
     def process_movies(self, movies_dir: Path) -> list[ScrapeResult]:

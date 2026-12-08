@@ -1,5 +1,11 @@
 name: CI
 
+# A status label's run is named after its head: the lookup tells it from a run that
+# tests the head (scripts/ci-label-proof.py). Any other run keeps GitHub's own title.
+run-name: >-
+  ${{ (github.event.label.name == 'Ready' || github.event.label.name == 'Not Ready') &&
+  format('CI status label at {0}', github.event.pull_request.head.sha) || '' }}
+
 on:
   # `push` on develop: a PR merges without being up to date with develop (the
   # branch rule does not ask it), so develop itself is read after every merge —
@@ -29,11 +35,14 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  # A status label's run reads the earlier runs at its head.
+  actions: read
 
 # A label event (labeled/unlabeled) runs in a group of its own: it re-reads the label set
 # but never cancels the run of a push, and no push cancels it (a Ready/Not Ready label used
-# to cancel a green run). On a ready pull request its jobs run in full; on a draft they
-# follow the draft gate like any other event.
+# to cancel a green run). On a ready pull request its jobs run in full, except on a
+# Ready/Not Ready label whose head already passed them (scripts/ci-label-proof.py; any
+# doubt runs them); on a draft they follow the draft gate like any other event.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
@@ -93,15 +102,34 @@ jobs:
       docs_only: >-
         ${{ github.event_name == 'push' && 'false' ||
         steps.refine.outputs.not_docs == 'false' && 'true' || 'false' }}
+      # The attempt that decided to rely on an earlier run, empty when the CI must run:
+      # a job re-run alone keeps an old decision.
+      relied: ${{ steps.proof.outputs.proof && github.run_attempt || '' }}
     steps:
-      # No checkout: on pull_request events the filter reads the PR file list
-      # from the API.
+      # A Ready/Not Ready label on a head that already passed does not replay the CI:
+      # with a proof, nothing is filtered, so every job is out of scope and goes green.
+      # Neither step may fail the job: with no proof output, the CI runs.
+      - uses: actions/checkout@v7
+        if: (github.event.label.name == 'Ready' || github.event.label.name == 'Not Ready')
+        continue-on-error: true
+        with:
+          sparse-checkout: scripts
+      - id: proof
+        if: (github.event.label.name == 'Ready' || github.event.label.name == 'Not Ready')
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci-label-proof.py
+      # The filters need no checkout: on pull_request events they read the PR file
+      # list from the API.
       # `personalscraper/**` is not in the `python` and `frontend_app` filters
       # below: it is read by the `package` filter of the next step, and joined
       # to both in the job outputs.
       - uses: dorny/paths-filter@v4
         id: filtre
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.proof.outputs.proof == ''
         with:
           filters: |
             python:
@@ -152,7 +180,7 @@ jobs:
       # matches it: the maquette has its own steps, gated by the `maquette` output.
       - uses: dorny/paths-filter@v4
         id: refine
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.proof.outputs.proof == ''
         with:
           predicate-quantifier: 'every'
           filters: |
@@ -173,6 +201,11 @@ jobs:
       github.event_name == 'push' || github.event.pull_request.draft == false ||
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
     steps:
+      - name: A job re-run alone keeps an old decision
+        if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
+        run: |
+          echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.python == 'true'
       - uses: actions/setup-python@v7
@@ -197,29 +230,47 @@ jobs:
   guards:
     name: guards
     runs-on: ubuntu-latest
+    # Waits for `changes` only to know whether this head already passed; one that
+    # died does not skip it.
+    needs: [changes]
     if: >-
-      github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
+      (github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled()
     steps:
       - uses: actions/checkout@v7
+        if: needs.changes.outputs.relied != github.run_attempt
       - uses: actions/setup-python@v7
+        if: needs.changes.outputs.relied != github.run_attempt
         with:
           python-version: "3.12"
       - uses: ./.github/actions/apt-install
+        if: needs.changes.outputs.relied != github.run_attempt
         with:
           packages: aspell aspell-en aspell-fr
       - run: python3 scripts/check-no-french.py
+        if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-command-safety.py
+        if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-i18n-placeholders.py
+        if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-typed-api.py
+        if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-pragma-discipline.py
+        if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-css-tokens.py
+        if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-compositor-css.py
+        if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-component-once.py
+        if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-viewport-directives.py
+        if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-poster-box.py
+        if: needs.changes.outputs.relied != github.run_attempt
       - run: cd webui/design && npm ci && npm run build
+        if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-tailwind-confinement.py
+        if: needs.changes.outputs.relied != github.run_attempt
 
   typecheck:
     name: typecheck
@@ -229,6 +280,11 @@ jobs:
       github.event_name == 'push' || github.event.pull_request.draft == false ||
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
     steps:
+      - name: A job re-run alone keeps an old decision
+        if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
+        run: |
+          echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.python == 'true'
       - uses: actions/setup-python@v7
@@ -243,20 +299,25 @@ jobs:
   secrets:
     name: secrets
     runs-on: ubuntu-latest
+    # Waits for `changes` only to know whether this head already passed; one that
+    # died does not skip it.
+    needs: [changes]
     if: >-
-      github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
+      (github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled()
     steps:
       - uses: actions/checkout@v7
+        if: needs.changes.outputs.relied != github.run_attempt
         with:
           fetch-depth: 0
       - uses: actions/cache@v6
         id: cache-gitleaks
+        if: needs.changes.outputs.relied != github.run_attempt
         with:
           path: ~/.local/bin/gitleaks
           key: gitleaks-${{ hashFiles('.github/workflows/ci.yml') }}
       - name: Install gitleaks
-        if: steps.cache-gitleaks.outputs.cache-hit != 'true'
+        if: needs.changes.outputs.relied != github.run_attempt && steps.cache-gitleaks.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -267,6 +328,7 @@ jobs:
           curl --connect-timeout 10 --max-time 30 -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${LATEST}/gitleaks_${LATEST}_linux_x64.tar.gz" | tar xz
           mv gitleaks ~/.local/bin/
       - name: Scan PR commits for secrets
+        if: needs.changes.outputs.relied != github.run_attempt
         run: |
           export PATH="$HOME/.local/bin:$PATH"
           gitleaks detect --source . --log-opts="${{ github.event.pull_request.base.sha || github.event.before }}..${{ github.event.pull_request.head.sha || github.sha }}" --verbose
@@ -279,6 +341,11 @@ jobs:
       github.event_name == 'push' || github.event.pull_request.draft == false ||
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
     steps:
+      - name: A job re-run alone keeps an old decision
+        if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
+        run: |
+          echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.deps == 'true'
       - uses: actions/setup-python@v7
@@ -303,6 +370,11 @@ jobs:
     env:
       PERSONALSCRAPER_CONFIG: ${{ github.workspace }}/config.example
     steps:
+      - name: A job re-run alone keeps an old decision
+        if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
+        run: |
+          echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.python == 'true'
       - uses: actions/setup-python@v7
@@ -372,6 +444,11 @@ jobs:
       github.event_name == 'push' || github.event.pull_request.draft == false ||
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
     steps:
+      - name: A job re-run alone keeps an old decision
+        if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
+        run: |
+          echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.deps == 'true'
       - uses: actions/setup-python@v7
@@ -396,6 +473,11 @@ jobs:
       github.event_name == 'push' || github.event.pull_request.draft == false ||
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
     steps:
+      - name: A job re-run alone keeps an old decision
+        if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
+        run: |
+          echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.frontend_app == 'true' || needs.changes.outputs.maquette == 'true'
       - uses: actions/setup-node@v7
@@ -507,6 +589,11 @@ jobs:
       github.event_name == 'push' || github.event.pull_request.draft == false ||
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
     steps:
+      - name: A job re-run alone keeps an old decision
+        if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
+        run: |
+          echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.maquette == 'true' || needs.changes.outputs.python == 'true'
       - uses: actions/setup-node@v7
@@ -565,6 +652,11 @@ jobs:
     # show `lint` red, `test` skipped, and coverage-merge green-and-idle rather
     # than red-and-misleading.
     steps:
+      - name: A job re-run alone keeps an old decision
+        if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
+        run: |
+          echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.python == 'true' && needs.test.result == 'success'
         with:
@@ -627,6 +719,11 @@ jobs:
       github.event_name == 'push' || github.event.pull_request.draft == false ||
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')
     steps:
+      - name: A job re-run alone keeps an old decision
+        if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
+        run: |
+          echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
       - uses: actions/checkout@v7
         if: needs.changes.outputs.python == 'true' || needs.changes.outputs.docs == 'true'
       - uses: actions/setup-python@v7

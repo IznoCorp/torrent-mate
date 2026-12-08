@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from personalscraper.reports.reasons import StepReason
+
 #: One episode of a show, as its file names it: ``(season, episode)``.
 type EpisodeKey = tuple[int, int]
 
@@ -40,6 +42,7 @@ class DispatchResult:
             for every other result. A tunnel blocks ``library_full`` on it (K4b P9).
         needed_disk: The one disk that must have that room: the disk of the copy in place a
             supersede files over; ``None`` when any disk of the category may take the item.
+        step_reason: Why the item was not filed, for the step report; ``None`` when it was.
     """
 
     source: Path
@@ -55,6 +58,7 @@ class DispatchResult:
     winner: str | None = None
     episodes_filed: tuple[EpisodeKey, ...] = ()
     kept_newer: tuple[EpisodeKey, ...] = ()
+    step_reason: StepReason | None = None
 
 
 class FilingPrecedencePort(Protocol):

@@ -474,6 +474,11 @@ class Pipeline:
             run_outcome = "error"
             self._record_error(exc)
             raise
+        except BaseException:
+            # Ctrl-C in a dry run, which installs no SIGINT handler, or an exit raised
+            # by a step: the run was cut short and is not a success.
+            run_outcome = "killed"
+            raise
         finally:
             if report.finished_at is None:
                 report.finished_at = datetime.now()
@@ -547,8 +552,8 @@ class Pipeline:
         :class:`~personalscraper.trailers.state.TrailerStepFailed` so a broken
         trailer acquisition never lets corrupted or missing state reach the
         library (the CLI maps it to exit code 2, distinct from a generic
-        pipeline error at exit 1). Otherwise logs and returns so dispatch
-        proceeds.
+        pipeline error at exit 1). Otherwise keeps the failure for the history
+        row, which finalizes ``error``, and returns so dispatch proceeds.
 
         Args:
             report: The run's report; the trailers ``StepReport`` is read back
@@ -568,6 +573,14 @@ class Pipeline:
                 "trailers step failed; use --continue-on-trailer-error to proceed to dispatch anyway"
             )
         # continue_on_trailer_error=True: log the error and fall through to dispatch.
+        # The step swallowed its exception: the class it names in its reason is all that
+        # is left of it. A locked state names none.
+        if self._first_error is None:
+            error_class = next(
+                (r.params["errorClass"] for r in trailers_step.reasons if "errorClass" in r.params),
+                "TrailerStepFailed",
+            )
+            self._first_error = f"{error_class}: trailers step failed"
         self._log.warning(
             "trailers_step_error_suppressed",
             status=trailers_step.status,
@@ -587,7 +600,22 @@ class Pipeline:
         Returns:
             True when the run is about to be aborted on this report.
         """
-        return name == "trailers" and step_report.status == "error" and not self.continue_on_trailer_error
+        return self._reports_failure(name, step_report) and not self.continue_on_trailer_error
+
+    def _reports_failure(self, name: str, step_report: StepReport) -> bool:
+        """Tell whether a step that returned its report failed all the same.
+
+        Only the trailers step does: it swallows its own crash and reports
+        ``status == "error"``, whether or not the run then carries on.
+
+        Args:
+            name: Step name.
+            step_report: The report the step returned.
+
+        Returns:
+            True when the step's history record is ``error``.
+        """
+        return name == "trailers" and step_report.status == "error"
 
     def _record_error(self, exc: Exception) -> None:
         """Keep the run's first crash for the history row.
@@ -866,7 +894,7 @@ class Pipeline:
                     name,
                     step_started_at,
                     step_started_at + elapsed,
-                    "error" if self._aborts_the_run(name, step_report) else "success",
+                    "error" if self._reports_failure(name, step_report) else "success",
                     success_count=step_report.success_count,
                     skip_count=step_report.skip_count,
                     error_count=step_report.error_count,

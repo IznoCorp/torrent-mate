@@ -48,6 +48,7 @@ def _run(
     conclusion: str | None = "success",
     jobs: dict[str, str] | None = None,
     ended: int | None = None,
+    job_hours: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """One workflow run as the API lists it, with its jobs kept aside.
 
@@ -57,6 +58,8 @@ def _run(
         conclusion: Its conclusion, or None while it is still running.
         jobs: Its jobs' conclusions by name; the four shards passed by default.
         ended: The hour it was last updated; the starting hour by default.
+        job_hours: The hour a job's kept result started, when a re-run carried it over;
+            the run's starting hour by default.
 
     Returns:
         The run.
@@ -70,6 +73,8 @@ def _run(
         "updated_at": f"2026-01-01T{hour if ended is None else ended:02d}:30:00Z",
         "html_url": f"https://example.test/runs/{run_id}",
         "jobs": SHARDS_PASSED if jobs is None else jobs,
+        "job_hours": job_hours or {},
+        "hour": hour,
     }
 
 
@@ -89,11 +94,16 @@ def _api(runs: list[dict[str, Any]]) -> Callable[[str], Any]:
             assert f"head_sha={HEAD}" in path
             return {"total_count": len(listed), "workflow_runs": listed}
         run_id = int(path.split("/actions/runs/")[1].split("/")[0])
-        jobs = next(run["jobs"] for run in listed if run["id"] == run_id)
-        return {
-            "total_count": len(jobs),
-            "jobs": [{"name": name, "conclusion": conclusion} for name, conclusion in jobs.items()],
-        }
+        run = next(run for run in listed if run["id"] == run_id)
+        jobs = [
+            {
+                "name": name,
+                "conclusion": conclusion,
+                "started_at": f"2026-01-01T{run['job_hours'].get(name, run['hour']):02d}:00:00Z",
+            }
+            for name, conclusion in run["jobs"].items()
+        ]
+        return {"total_count": len(jobs), "jobs": jobs}
 
     return get
 
@@ -158,6 +168,14 @@ def test_a_standing_success_is_relied_on(
         pytest.param([_run(1, 10), _run(2, 11, "cancelled")], id="green-then-cancelled"),
         pytest.param([_run(1, 10), _run(2, 11, "skipped")], id="green-then-skipped"),
         pytest.param([_run(2, 9, "failure", ended=11), _run(1, 10)], id="red-ending-after-the-green-started"),
+        # One job of the green run re-run after the red: the shards' results predate it.
+        pytest.param(
+            [
+                _run(2, 11, "failure"),
+                _run(1, 12, job_hours={f"harness-full (shard {n}/4)": 10 for n in range(2, 5)}),
+            ],
+            id="red-buried-by-a-partial-re-run-of-an-older-green",
+        ),
         pytest.param([_run(1, 10, jobs=SHARDS_SKIPPED)], id="draft-run-with-skipped-jobs"),
         pytest.param(
             [_run(1, 10, jobs={**SHARDS_PASSED, "harness-full (shard 3/4)": "skipped"})],

@@ -27,9 +27,17 @@ from personalscraper.models import StepReport
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.pipeline_protocol import record
 from personalscraper.reports.dispatch import DispatchDetails
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.verify.verifier import VerifyResult
 
 log = get_logger("dispatch_run")
+
+#: The code of each action that filed a medium.
+_FILED_CODES = {
+    "moved": StepReasonCode.DISPATCH_MOVED,
+    "merged": StepReasonCode.DISPATCH_MERGED,
+    "replaced": StepReasonCode.DISPATCH_REPLACED,
+}
 
 
 def _sweep_dispatch_orphans(
@@ -193,8 +201,10 @@ def run_dispatch(
         # so the preview says "à nettoyer", not "nettoyé(s)".
         if dry_run:
             report.details.insert(0, f"{cleaned} orphelin(s) de dispatch à nettoyer (aperçu — disques de stockage)")
+            report.reasons.insert(0, StepReason(StepReasonCode.DISPATCH_WOULD_CLEAN_ORPHANS, {"count": cleaned}))
         else:
             report.details.insert(0, f"{cleaned} orphelin(s) de dispatch nettoyé(s) (staging + disques)")
+            report.reasons.insert(0, StepReason(StepReasonCode.DISPATCH_ORPHANS_CLEANED, {"count": cleaned}))
     return report, results
 
 
@@ -247,7 +257,12 @@ def dispatch_one(
         )
         event_bus.emit(ItemProgressed(step="dispatch", item=verified.media_path.name, status="started"))
         if not verified.category:
-            result = DispatchResult(source=verified.media_path, action="skipped", reason="No category assigned")
+            result = DispatchResult(
+                source=verified.media_path,
+                action="skipped",
+                reason="No category assigned",
+                step_reason=StepReason(StepReasonCode.DISPATCH_NO_CATEGORY, {"name": verified.media_path.name}),
+            )
         elif verified.media_type == "movie":
             result = dispatcher.dispatch_movie(
                 verified.media_path, verified.category, disk_lock=disk_lock, precedence=precedence
@@ -331,6 +346,7 @@ def _record_dispatch_terminal(report: StepReport, bus: EventBus, r: DispatchResu
             item=name,
             status=r.action,
             detail=f"action={r.action:<8} {name} → {r.disk}",
+            reason=StepReason(_FILED_CODES[r.action], {"name": name, "disk": r.disk or ""}),
             event_details={"dest": str(r.destination) if r.destination else "", "disk": r.disk or ""},
         )
     elif r.action in ("skipped", "superseded"):
@@ -343,6 +359,7 @@ def _record_dispatch_terminal(report: StepReport, bus: EventBus, r: DispatchResu
             status="skipped",
             detail=f"action=skipped  {name}: {r.reason}",
             warning=f"{name}: {r.reason}" if r.reason else None,
+            reason=r.step_reason,
             event_details={"reason": r.reason or ""},
         )
     elif r.action == "error":
@@ -354,6 +371,7 @@ def _record_dispatch_terminal(report: StepReport, bus: EventBus, r: DispatchResu
             status="error",
             detail=f"action=error    {name}: {r.reason}",
             warning=f"{name}: {r.reason or 'unknown error'}",
+            reason=r.step_reason or StepReason(StepReasonCode.DISPATCH_FAILED, {"name": name}),
             event_details={"action": r.action, "reason": r.reason or ""},
         )
     else:
