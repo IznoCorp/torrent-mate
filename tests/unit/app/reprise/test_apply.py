@@ -18,6 +18,7 @@ from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.app.reprise import write as write_module
 from personalscraper.app.reprise.payloads import Destinations
 from personalscraper.app.reprise.plan import End, Line, Plan, Reason, Table, plan_reprise
+from personalscraper.app.reprise.refusals import Refusal, RepriseRefused
 from personalscraper.app.reprise.report import build_report, render
 from personalscraper.app.reprise.write import apply_reprise, rehearse_reprise
 from personalscraper.cli import app as cli_app
@@ -456,6 +457,25 @@ def test_a_store_left_empty_or_half_made_is_made_whole(ready: World, tmp_path: P
 
     for plan in (_dry(ready), _apply(ready)):
         assert _of(plan, Table.FOLLOWS) == {"Show": (End.CARRIED, None, False)}
+
+
+@pytest.mark.parametrize("upto", [None, 24])
+def test_a_refused_apply_writes_no_store(ready: World, tmp_path: Path, upto: int | None) -> None:
+    """A folder the run refuses keeps what it had: no store made, an older one left at its schema."""
+    store = ready.config.acquire.db_path
+    assert store is not None
+    if upto is not None:
+        _migrate_to(store, ACQUIRE_MIGRATIONS, upto, tmp_path / "older")
+    (ready.config.paths.data_dir / ".tm-environment").unlink()
+
+    with pytest.raises(RepriseRefused) as caught:
+        _apply(ready)
+
+    assert caught.value.code is Refusal.WRONG_ENVIRONMENT
+    if upto is None:
+        assert not store.exists()
+    else:
+        assert _query(store, "PRAGMA user_version") == [(upto,)]
 
 
 #: The columns of a v0 table the reprise does not copy as they are: v1's own keys, and what no
