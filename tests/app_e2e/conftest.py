@@ -1,7 +1,8 @@
 """The app e2e lane: the BUILT client against a seeded v1 server, driven by a real browser.
 
 The app build (``npm run build:app`` in ``webui/design``: no mock layer, no harness, no
-phone frame) is served by the standalone v1 server itself, beside ``/api/v1``, so every
+phone frame) is published as a deploy publishes it (``scripts/publish-interface.py``) and
+served by the standalone v1 server itself, behind its session, beside ``/api/v1``, so every
 request the client makes is answered by v1 — nothing simulates the server. Each test
 gets a fresh ``tmp`` data directory, its own server on a free port above 9000, and the
 owner seeded the way the design host's dev seed does it (``accounts create-owner``).
@@ -17,9 +18,12 @@ builds both in its own job.
 from __future__ import annotations
 
 import socket
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -27,7 +31,6 @@ from typing import TYPE_CHECKING, Final
 import pytest
 import uvicorn
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
 
 from personalscraper.app.accounts.credentials import OwnerPlexIdentity
 from personalscraper.app.composition import build_app_services
@@ -41,8 +44,10 @@ from tests.unit.app.library.world import FixtureIndex
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, BrowserContext, Page
 
+_REPOSITORY: Final = Path(__file__).resolve().parents[2]
+
 #: The built client; ``npm run build:app`` writes it.
-DIST: Final = Path(__file__).resolve().parents[2] / "webui" / "design" / "dist"
+DIST: Final = _REPOSITORY / "webui" / "design" / "dist"
 
 #: The ports this lane may take: above 9000, never a port the machine's hosts own.
 _PORTS: Final = range(9100, 9400)
@@ -105,35 +110,6 @@ def _free_port() -> int:
     raise RuntimeError(f"no free port in {_PORTS.start}-{_PORTS.stop - 1}")
 
 
-def _serve_the_client(app: FastAPI, dist: Path) -> None:
-    """Serve the built client beside v1: a file when the build has it, the document otherwise.
-
-    The document for any other path is what a single-page host does, so a deep link
-    boots the client at that address. Registered after v1's mount, which keeps
-    ``/api/v1`` first.
-
-    Args:
-        app: The standalone v1 application.
-        dist: The built client.
-    """
-    root = dist.resolve()
-
-    @app.get("/{path:path}", include_in_schema=False)
-    def client_file(path: str) -> FileResponse:
-        """Answer one client path.
-
-        Args:
-            path: The requested path, without its leading slash.
-
-        Returns:
-            The built file, or ``index.html``.
-        """
-        candidate = (root / path).resolve()
-        if path and candidate.is_file() and candidate.is_relative_to(root):
-            return FileResponse(candidate)
-        return FileResponse(root / "index.html")
-
-
 def seed(config: Config, library: SeededLibrary) -> str:
     """Seed the owner and the library, and open the owner a session.
 
@@ -185,24 +161,36 @@ def built_client() -> Path:
     return DIST
 
 
-@pytest.fixture
-def app_server(test_config: Config, built_client: Path) -> Iterator[AppServer]:
-    """A seeded v1 server serving the built client, on a free port, stopped after the test.
+@pytest.fixture(scope="session")
+def published_client(built_client: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The build published into a served folder, as a deploy does it.
 
     Args:
-        test_config: The synthetic configuration on a fresh ``tmp`` data directory.
         built_client: The app build.
+        tmp_path_factory: The session's directories.
+
+    Returns:
+        The served folder.
+    """
+    served = tmp_path_factory.mktemp("interface") / "served"
+    subprocess.run(
+        [sys.executable, str(_REPOSITORY / "scripts" / "publish-interface.py"), str(built_client), str(served)],
+        check=True,
+        timeout=60,
+    )
+    return served
+
+
+@contextmanager
+def running(app: FastAPI) -> Iterator[str]:
+    """Serve an application on a free port of the lane until the block ends.
+
+    Args:
+        app: The application.
 
     Yields:
-        The running server.
+        Its origin, ``http://localhost:<port>``.
     """
-    # The session cookie travels over plain http on localhost: the lane has no proxy.
-    config = test_config.model_copy(update={"web": test_config.web.model_copy(update={"cookie_secure": False})})
-    library = SeededLibrary()
-    token = seed(config, library)
-    app = build_standalone_v1_app(config, Settings(_env_file=None), event_bus=EventBus())  # type: ignore[call-arg]
-    _serve_the_client(app, built_client)
-
     port = _free_port()
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, name="app-e2e-server", daemon=True)
@@ -213,10 +201,35 @@ def app_server(test_config: Config, built_client: Path) -> Iterator[AppServer]:
             raise RuntimeError(f"the lane's server did not start on port {port}")
         time.sleep(0.05)
     try:
-        yield AppServer(origin=f"http://localhost:{port}", owner_session=token, library=library)
+        yield f"http://localhost:{port}"
     finally:
         server.should_exit = True
         thread.join(timeout=_SERVER_TIMEOUT_S)
+
+
+@pytest.fixture
+def app_server(test_config: Config, published_client: Path) -> Iterator[AppServer]:
+    """A seeded v1 server serving the published client, on a free port, stopped after the test.
+
+    Args:
+        test_config: The synthetic configuration on a fresh ``tmp`` data directory.
+        published_client: The served folder.
+
+    Yields:
+        The running server.
+    """
+    # The session cookie travels over plain http on localhost: the lane has no proxy.
+    config = test_config.model_copy(update={"web": test_config.web.model_copy(update={"cookie_secure": False})})
+    library = SeededLibrary()
+    token = seed(config, library)
+    app = build_standalone_v1_app(
+        config,
+        Settings(_env_file=None),
+        event_bus=EventBus(),
+        interface=published_client,  # type: ignore[call-arg]
+    )
+    with running(app) as origin:
+        yield AppServer(origin=origin, owner_session=token, library=library)
 
 
 @pytest.fixture(scope="session")

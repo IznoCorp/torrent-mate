@@ -519,3 +519,29 @@ def test_the_publisher_is_closed_when_the_server_stops_or_fails(
     assert result.exit_code == (0 if failure is None else 1), result.output
     assert app.call_args.kwargs["event_bus"] is build.call_args.args[0]  # the served bus is the streamed one
     publisher.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize(("args", "served"), [([], None), (["--interface", "published"], Path("published"))])
+def test_the_interface_option_reaches_the_server(
+    cli_runner: CliRunner,
+    test_config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    args: list[str],
+    served: Path | None,
+) -> None:
+    """``--interface`` names the published build the server puts behind the session; none without it.
+
+    Args:
+        cli_runner: The runner.
+        test_config: The synthetic configuration.
+        monkeypatch: Pytest monkeypatch fixture.
+        args: The command's arguments.
+        served: What the builder is handed.
+    """
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
+
+    with patch("personalscraper.commands.web.build_standalone_v1_app", return_value=object()) as build:
+        result, _run = _invoke(cli_runner, test_config, args)
+
+    assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+    assert build.call_args.kwargs["interface"] == served

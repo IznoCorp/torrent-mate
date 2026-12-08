@@ -481,6 +481,16 @@ the page goes to the address that was asked, not `/`, and only a same-origin pat
 (`v1_door.safe_return_path`: `//host`, a backslash, a scheme or a control character is `/`). A stale
 `POST /login` is answered `303 /` with its body read and discarded — never echoed.
 
+**The page offers the gate's two doors**, Plex first and the password behind its link
+(`sign_in_doors.py`, driven by `design/boot/doors.js`): a visitor with no session receives nothing
+of the application, and a Plex-linked account has no other way in.
+
+**v1's own web process serves the same page** (`personalscraper web serve-v1 --interface <folder>`).
+`npm run build:app` writes it, in both languages and for each reason, beside the application's build
+(`gate_pages.py`, under `dist/gate/`), and `scripts/publish-interface.py <dist> <folder>` copies the
+build into the folder served — links followed, the mocks' artwork left out. Everything but the
+sign-in page and what it needs is behind the session (`personalscraper/http_v1/interface.py`).
+
 ## The cut is by the nature of the trouble
 
 Five surfaces, and what decides which one a panel belongs to is not the page it came from:
