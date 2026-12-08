@@ -18,7 +18,7 @@ import pytest
 
 from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire.catalogue import CatalogueStore
-from personalscraper.acquire.events import SeasonAbsorbedEpisodes, WantedAbandoned, WantedEnqueued
+from personalscraper.acquire.events import AcquisitionChanged, SeasonAbsorbedEpisodes, WantedAbandoned, WantedEnqueued
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.seasons import HeldShow, IndexedShows
 from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden, AppNotFound, RefusalCode
@@ -420,3 +420,17 @@ def test_the_library_index_knows_nothing_aired_of_a_show_never_catalogued(tmp_pa
     assert held is not None
     assert held.aired is None
     assert held.owned == frozenset({(1, 1)})
+
+
+def test_a_requester_joining_an_open_season_is_announced_once(world: FollowWorld) -> None:
+    """The row is reused, so nothing is enqueued: ``AcquisitionChanged`` says the card gained a requester."""
+    _hold_show(world)
+    world.seasons.ask(actor(ALICE), SHOW, 2)
+    changed: list[AcquisitionChanged] = []
+    world.bus.subscribe(AcquisitionChanged, changed.append)
+
+    first = world.seasons.ask(actor(BOB), SHOW, 2)
+    world.seasons.ask(actor(BOB), SHOW, 2)
+
+    assert first.reused
+    assert [one.media_ref for one in changed] == [SHOW.ref()]

@@ -17,7 +17,7 @@ done, so no media can be lost.
 
 Import direction: ``ingest/`` (triage layer). ``acquire/watcher.py`` stays
 pure — the deferred set reaches it as data via ``WatcherInput``; only the
-composition layers (``commands/watch.py``, web routes) call this module.
+composition layers (``app/supervisor/watching.py``, web routes) call this module.
 """
 
 from __future__ import annotations

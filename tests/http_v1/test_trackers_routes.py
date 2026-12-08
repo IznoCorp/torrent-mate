@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from personalscraper.acquire.domain import SeedObligation, TrackerObservation
+from personalscraper.acquire.events import BrokenObligationSeen
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app import torrent_session
 from personalscraper.app.accounts.ceiling import InstanceCeiling
@@ -401,6 +402,20 @@ class TestMarkBrokenObligationSeen:
         assert response.status_code == 200
         assert response.json()["seen"] is True
         assert store.seed.list_records()[0].breach_seen_at == first
+
+    def test_a_first_mark_is_announced_and_a_second_one_is_not(
+        self, v1_client: Callable[..., TestClient], store: ConcreteAcquireStore
+    ) -> None:
+        """``BrokenObligationSeen`` once, so another screen's tracker stops counting it new."""
+        _broken(store, HASH_A)
+        client = v1_client(rights=CONTROL)
+        said: list[BrokenObligationSeen] = []
+        client.app.state.services.event_bus.subscribe(BrokenObligationSeen, said.append)  # type: ignore[attr-defined]
+
+        assert client.post(SEEN).status_code == 200
+        assert client.post(SEEN).status_code == 200
+
+        assert [(one.source_tracker, one.info_hash) for one in said] == [("c411", HASH_A)]
 
     def test_the_hash_is_matched_whatever_its_letter_case(
         self, v1_client: Callable[..., TestClient], store: ConcreteAcquireStore

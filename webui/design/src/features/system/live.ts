@@ -83,11 +83,12 @@ export const systemLiveRules: readonly LiveRule[] = [
       + "saying « ne répond pas »",
   },
   {
-    types: ["DiskFullWarning", "ItemDispatched"],
+    types: ["DiskFullWarning", "ItemDispatched", "LibraryItemsDeleted"],
     keys: [DISKS_KEY],
     because:
-      "a warning is the disks read arriving as news, and a dispatched item is "
-      + "the one routine act that consumes the space it reports",
+      "a warning is the disks read arriving as news, a dispatched item is the "
+      + "one routine act that consumes the space it reports, and a library "
+      + "deletion gives space back",
   },
   {
     types: ["WatcherRunTriggered", "PipelineStarted", "PipelineEnded",

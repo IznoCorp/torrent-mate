@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from personalscraper.core.carried import CarriedAnswer
 from personalscraper.io_utils import atomic_write_json
 from personalscraper.logger import get_logger
 
@@ -61,6 +62,10 @@ def _default_tracker_file() -> Path:
 
     config = load_config(resolve_config_path())
     return tracker_file(config.paths.data_dir)
+
+
+class TrackerUnwritable(Exception):
+    """A carried write could not read or write the tracker's file."""
 
 
 class IngestTracker:
@@ -244,6 +249,37 @@ class IngestTracker:
             action=action,
             dest_path=dest_path,
         )
+
+    def carry(self, torrent_hash: str, entry: dict[str, str]) -> CarriedAnswer:
+        """Record a torrent as ingested with its own date, never over an entry, under the lock (a carried write).
+
+        Strict where the engine's writes degrade: a file that is there and cannot be read, or that
+        cannot be written, is an error, never replaced by this one entry.
+
+        Args:
+            torrent_hash: The torrent hash identifier.
+            entry: Its ``name``, ``action``, ``date`` and, when known, ``dest_path``.
+
+        Returns:
+            ``carried``; ``already there`` when the hash holds the same entry; ``differs`` when it
+            holds another, which is left.
+
+        Raises:
+            TrackerUnwritable: The file is there but unreadable, or the write failed.
+        """
+        with self._locked():
+            if self.tracker_path.exists() and self._read_disk() is None:
+                raise TrackerUnwritable(f"the ingest tracker cannot be read: {self.tracker_path.name}")
+            held = self._data.get(torrent_hash)
+            if held is not None:
+                return CarriedAnswer.ALREADY_THERE if held == entry else CarriedAnswer.DIFFERS
+            self._data[torrent_hash] = dict(entry)
+            try:
+                atomic_write_json(self.tracker_path, self._data)
+            except OSError as exc:
+                del self._data[torrent_hash]
+                raise TrackerUnwritable(f"the ingest tracker cannot be written: {self.tracker_path.name}") from exc
+        return CarriedAnswer.CARRIED
 
     def cleanup(self, active_hashes: set[str]) -> int:
         """Remove entries for torrents no longer in qBittorrent, under the lock.

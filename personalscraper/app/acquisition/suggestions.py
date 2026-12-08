@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
+from personalscraper.acquire.events import SuggestionsChanged
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.model import FollowId
@@ -56,6 +57,7 @@ if TYPE_CHECKING:
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.acquisition.completeness import OwnershipReader
+    from personalscraper.core.event_bus import EventBus
     from personalscraper.indexer.library_view import IndexItem
 
 log = get_logger("app.acquisition.suggestions")
@@ -138,12 +140,15 @@ class RejectionFilter(Protocol):
 class RejectionStore(RejectionFilter, Protocol):
     """The rejections, read and written for the actor's own account."""
 
-    def reject(self, actor: Actor, key: SuggestionKey) -> None:
+    def reject(self, actor: Actor, key: SuggestionKey) -> bool:
         """Record that the actor's account rejected a title; one already rejected stays so.
 
         Args:
             actor: Whose rejection it is.
             key: The title.
+
+        Returns:
+            Whether the account had not rejected it before.
         """
         ...
 
@@ -348,6 +353,7 @@ class Suggestions:
         cursor_key: Callable[[], bytes],
         rejections: RejectionStore,
         owner: Callable[[], AccountId],
+        bus: EventBus,
     ) -> None:
         """Hold the seams; nothing is opened yet.
 
@@ -359,6 +365,7 @@ class Suggestions:
             cursor_key: Reads the key the cursors are sealed under, the same across restarts.
             rejections: The titles each account rejected.
             owner: The account a follow with no requester is the ask of (ruling 9).
+            bus: The process's bus, where an account's own deck moving is published.
         """
         self._open_store = open_store
         self._open_ownership = open_ownership
@@ -366,6 +373,7 @@ class Suggestions:
         self._cursor_key = cursor_key
         self._rejections = rejections
         self._owner = owner
+        self._bus = bus
 
     @requires("readSuggestions")
     def read(self, actor: Actor, after: str | None, *, limit: int = DEFAULT_LIMIT) -> SuggestionPage:
@@ -426,7 +434,8 @@ class Suggestions:
         with closing(self._open_store()) as store:
             if not store.suggestions.holds(*title):
                 raise AppNotFound("No card of the deck bears this id.", code=RefusalCode.SUGGESTION_NOT_FOUND)
-        self._rejections.reject(actor, title)
+        if self._rejections.reject(actor, title):
+            self._bus.emit(SuggestionsChanged(account_ids=(actor.account_id,)))
 
     @requires("undoSuggestionRejection")
     def undo_rejection(self, actor: Actor, suggestion_id: str) -> None:
@@ -444,6 +453,7 @@ class Suggestions:
         """
         if not self._rejections.undo(actor, _keyed_by(suggestion_id)):
             raise AppNotFound("This account rejected no suggestion of this id.", code=RefusalCode.SUGGESTION_NOT_FOUND)
+        self._bus.emit(SuggestionsChanged(account_ids=(actor.account_id,)))
 
     def _seed_titles(self, actor: Actor, store: AcquireStore, rows: Sequence[SuggestionRow]) -> dict[_Seed, str]:
         """Name the seeds of a page's cards by their titles, each seed read once.

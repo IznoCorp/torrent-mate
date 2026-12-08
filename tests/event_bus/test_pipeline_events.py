@@ -160,6 +160,8 @@ def test_event_registry_has_all_v1_events() -> None:
     ``k5-ratio-alert`` feature adds ``RatioAlertRaised`` — a tracker's ratio crossed under its threshold (→ 69).
     The ``k8-components`` feature adds ``ServiceStateChanged`` — a service or a dependency changed state, E3 (→ 70).
     The ``k8-configuration-writes`` feature adds ``ConfigurationChanged`` — a configuration file was saved (→ 71).
+    The ``v1-events-b`` fix adds ``AcquisitionChanged``, ``SuggestionsChanged``, ``BrokenObligationSeen``,
+    ``DecisionsChanged``, ``StagingChanged`` and ``LibraryItemsDeleted`` — the writes no event named (→ 78).
     The literal count guards against silent
     additions that bypass the documented event catalog in
     ``docs/production/event-bus.md``.
@@ -171,10 +173,10 @@ def test_event_registry_has_all_v1_events() -> None:
     import personalscraper.app.tunnels.events  # registers the tunnel events and PipelineStateChanged
     import personalscraper.events  # noqa: F401 — eager-import side effect
 
-    assert len(_EVENT_CLASS_REGISTRY) == 72, (
-        f"Expected 72 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
+    assert len(_EVENT_CLASS_REGISTRY) == 78, (
+        f"Expected 78 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
         f"+ DownloadRates + TorrentRemoved + RatioAlertRaised + ServiceStateChanged + ConfigurationChanged "
-        f"+ CrossSeedSearched), "
+        f"+ CrossSeedSearched + the six writes made by hand), "
         f"found {len(_EVENT_CLASS_REGISTRY)}: {sorted(_EVENT_CLASS_REGISTRY)}"
     )
 

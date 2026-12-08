@@ -1,7 +1,7 @@
 """The ``system`` tag's routes: what the running process is, and the system screen's reads (K8 DESIGN § 2.5, § 2.6).
 
-Each read makes ONE call to :class:`~personalscraper.app.system.service.SystemService`; none looks at a
-service or a dependency itself.
+Each system screen's read makes ONE call to :class:`~personalscraper.app.system.service.SystemService`;
+none looks at a service or a dependency itself.
 """
 
 from __future__ import annotations
@@ -14,9 +14,28 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
-from personalscraper.http_v1.models.system import CodeErrors, DependencyFact, ServiceFact, Version
+from personalscraper.http_v1.models.system import CodeErrors, DependencyFact, Health, ServiceFact, Version
 
 router = APIRouter()
+
+
+@router.get(
+    "/health",
+    operation_id="readHealth",
+    response_model=Health,
+    status_code=200,
+    responses=PROBLEM_RESPONSES,
+)
+def read_health(app_services: Annotated[AppServices, Depends(services)]) -> Health:
+    """That the process answers, and the commit it serves; public, and it opens no store.
+
+    Args:
+        app_services: The application services.
+
+    Returns:
+        The commit read once at boot, so a deploy catches a process that did not restart.
+    """
+    return Health(status="ok", build_commit=app_services.build_info.commit)
 
 
 @router.get(

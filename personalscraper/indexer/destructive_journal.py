@@ -27,6 +27,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from personalscraper.core.carried import CarriedAnswer
 from personalscraper.core.sqlite import connect_read_only, refuse_newer_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
@@ -82,6 +83,61 @@ def record_destruction(
     except Exception:
         # A journal failure must never break the destruction it records.
         log.warning("destructive_journal.record_failed", op=op, path=str(path), actor=actor, exc_info=True)
+
+
+def carry_destruction_row(
+    db_path: Path,
+    *,
+    ts: float,
+    op: str,
+    path: str,
+    actor: str,
+    detail: str | None,
+    run_uid: str | None,
+) -> CarriedAnswer:
+    """Append a line that happened at *ts*, once (a carried write).
+
+    The date, the operation and the path are the line's key. Unlike :func:`record_destruction` this
+    is NOT best-effort: the reprise must know what it wrote, so every error is raised, an absent
+    index included (``mode=rw`` creates none).
+
+    Args:
+        db_path: Absolute path to ``library.db``.
+        ts: When it happened, epoch seconds.
+        op: The operation kind.
+        path: What it was done to.
+        actor: What did it.
+        detail: The stored sentence, when there is one.
+        run_uid: The run it belongs to, when known.
+
+    Returns:
+        ``carried``; ``already there`` when the same line is held; ``differs`` when another one is
+        held under the key, which is left.
+
+    Raises:
+        sqlite3.Error: The journal cannot be read or written.
+    """
+    conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=rw", uri=True, isolation_level=None)
+    try:
+        refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
+        apply_pragmas(conn)
+        # The writer lock first, so no other writer appends the line between the look and the insert.
+        conn.execute("BEGIN IMMEDIATE")
+        held = conn.execute(
+            "SELECT actor, detail, run_uid FROM destructive_op WHERE ts = ? AND op = ? AND path = ?",
+            (ts, op, path),
+        ).fetchall()
+        if held:
+            conn.execute("ROLLBACK")
+            return CarriedAnswer.ALREADY_THERE if (actor, detail, run_uid) in held else CarriedAnswer.DIFFERS
+        conn.execute(
+            "INSERT INTO destructive_op (ts, op, path, actor, detail, run_uid) VALUES (?, ?, ?, ?, ?, ?)",
+            (ts, op, path, actor, detail, run_uid),
+        )
+        conn.execute("COMMIT")
+    finally:
+        conn.close()
+    return CarriedAnswer.CARRIED
 
 
 def list_recent(db_path: Path, *, limit: int = 100) -> list[dict[str, object]]:
@@ -193,6 +249,7 @@ __all__ = [
     "OP_METADATA_REFRESH",
     "OP_MOVE",
     "JournalEntry",
+    "carry_destruction_row",
     "journal_reachable",
     "read_page",
     "record_destruction",

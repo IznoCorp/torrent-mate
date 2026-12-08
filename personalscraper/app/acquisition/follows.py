@@ -9,8 +9,8 @@ one transaction. The load and the save of one follow share ONE store transaction
 committed between them, by this process or another (a CLI's re-projection), would otherwise be lost.
 
 A follow an account made, joined or took back is published as ``SeriesFollowed``, one it left as
-``SeriesUnfollowed``, after the write commits: another screen reads its follows again. A write that
-changes nothing publishes nothing.
+``SeriesUnfollowed``, a pause, a floor or a requester moved as ``AcquisitionChanged``, after the write
+commits: another screen reads its follows again. A write that changes nothing publishes nothing.
 
 What is in force is read from the requesters whose ROLE holds the right (round 10 Q6); the roles are
 read from ``app.db``, never from the engine, which stores requesters as opaque account ids.
@@ -39,7 +39,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire.domain import FollowedSeries, FollowKind
-from personalscraper.acquire.events import SeriesFollowed, SeriesUnfollowed
+from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.events import AccountRightsChanged
 from personalscraper.app.accounts.ids import AccountId
@@ -355,6 +355,8 @@ class FollowService:
             else:
                 changed = follow.with_setting(actor.account_id, owner=owner, paused=paused)
             started = self._save(repository, changed)
+            moved = self._moved(repository, follow, changed, owner)
+        self._announce_changed(moved)
         return self._after_write(actor, key, follow.id, started)
 
     @requires("deleteFollow")
@@ -449,10 +451,14 @@ class FollowService:
             AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
+        owner = self._owner()
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             follow = self._standing(repository, key)
-            started = self._save(repository, follow.with_setting(actor.account_id, owner=self._owner(), floor=floor))
+            changed = follow.with_setting(actor.account_id, owner=owner, floor=floor)
+            started = self._save(repository, changed)
+            moved = self._moved(repository, follow, changed, owner)
+        self._announce_changed(moved)
         return self._after_write(actor, key, follow.id, started)
 
     @requires("setAcquisitionPause")
@@ -475,10 +481,14 @@ class FollowService:
             AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
+        owner = self._owner()
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             follow = self._standing(repository, key)
-            started = self._save(repository, follow.with_setting(actor.account_id, owner=self._owner(), paused=paused))
+            changed = follow.with_setting(actor.account_id, owner=owner, paused=paused)
+            started = self._save(repository, changed)
+            moved = self._moved(repository, follow, changed, owner)
+        self._announce_changed(moved)
         return self._after_write(actor, key, follow.id, started)
 
     @requires("reassignRequester")
@@ -517,11 +527,14 @@ class FollowService:
             follow = self._standing(repository, key)
             if kind == "follow" and follow.scope is not Scope.FOLLOW:
                 raise refuse_not_found(key)
+            owner = self._owner()
             try:
-                moved = follow.reassigned(source, target, now, owner=self._owner())
+                moved = follow.reassigned(source, target, now, owner=owner)
             except NotARequester as exc:
                 raise refuse_not_requester(key) from exc
             started = self._save(repository, moved)
+            changed = self._moved(repository, follow, moved, owner)
+        self._announce_changed(changed)
         log.info("app.follows.requester_reassigned", followed_id=follow.id, source=source, target=target)
         if started:
             # A consequence of the move, not the reassigning actor's act: the system asks it (as the rights'
@@ -648,6 +661,33 @@ class FollowService:
         if follow is None or follow.removed_at is not None:
             raise refuse_not_found(key)
         return follow
+
+    @staticmethod
+    def _moved(repository: FollowRepository, before: Follow, after: Follow, owner: AccountId) -> MediaRef | None:
+        """The medium of a follow whose requesters, or what they set, a write moved (inside the transaction).
+
+        Args:
+            repository: The repository.
+            before: The follow as it was loaded.
+            after: The follow as it was saved.
+            owner: The account a requester-less follow is the ask of.
+
+        Returns:
+            The medium, ``None`` when the write changed nothing.
+        """
+        if before.requesters_or_owner(owner) == after.requesters_or_owner(owner):
+            return None
+        row = repository.row(before.id)
+        return None if row is None else row.media_ref
+
+    def _announce_changed(self, media_ref: MediaRef | None) -> None:
+        """Publish a committed change of a follow's requesters or their settings.
+
+        Args:
+            media_ref: The medium moved; ``None`` publishes nothing.
+        """
+        if media_ref is not None:
+            self._bus.emit(AcquisitionChanged(media_ref=media_ref))
 
     def _save(self, repository: FollowRepository, follow: Follow) -> bool:
         """Save a follow with what its requesters put in force.

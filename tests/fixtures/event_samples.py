@@ -819,3 +819,44 @@ def make_torrent_removed() -> TorrentRemoved:
 
 
 __all__ = ["EVENT_SAMPLE_FACTORIES", "register_factory"]
+
+
+from personalscraper.acquire.events import AcquisitionChanged, BrokenObligationSeen, SuggestionsChanged  # noqa: E402
+from personalscraper.app.tunnels.events import DecisionsChanged, StagingChanged  # noqa: E402
+from personalscraper.indexer.events import LibraryItemsDeleted  # noqa: E402
+
+
+@register_factory(AcquisitionChanged)
+def make_acquisition_changed() -> AcquisitionChanged:
+    """Realistic :class:`AcquisitionChanged` factory."""
+    return AcquisitionChanged(media_ref=MediaRef(tvdb_id=81189))
+
+
+@register_factory(SuggestionsChanged)
+def make_suggestions_changed() -> SuggestionsChanged:
+    """Realistic :class:`SuggestionsChanged` factory."""
+    return SuggestionsChanged(account_ids=("account-one",))
+
+
+@register_factory(BrokenObligationSeen)
+def make_broken_obligation_seen() -> BrokenObligationSeen:
+    """Realistic :class:`BrokenObligationSeen` factory."""
+    return BrokenObligationSeen(info_hash="a" * 40, source_tracker="c411")
+
+
+@register_factory(DecisionsChanged)
+def make_decisions_changed() -> DecisionsChanged:
+    """Realistic :class:`DecisionsChanged` factory."""
+    return DecisionsChanged(decision_id="1")
+
+
+@register_factory(StagingChanged)
+def make_staging_changed() -> StagingChanged:
+    """Realistic :class:`StagingChanged` factory."""
+    return StagingChanged(media_id="6de7eb233718719a")
+
+
+@register_factory(LibraryItemsDeleted)
+def make_library_items_deleted() -> LibraryItemsDeleted:
+    """Realistic :class:`LibraryItemsDeleted` factory."""
+    return LibraryItemsDeleted(media_count=1)

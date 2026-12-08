@@ -95,6 +95,9 @@ rsync -a --delete \
 
 # ── Stamp: record exactly which commit is now live (GET /api/version reads it) ─
 printf '%s\n' "$local_sha" > personalscraper/web/static/BUILD_COMMIT
+# v1 reads its own folder (GET /api/v1/health, /api/v1/version).
+mkdir -p personalscraper/build_stamp
+printf '%s\n' "$local_sha" > personalscraper/build_stamp/BUILD_COMMIT
 
 # ── Reinstall the backend (from the lock) into the prod venv (per-clone isolation) ────────────
 # --locked: install exactly uv.lock (fails if it disagrees with pyproject.toml, never re-resolves);
