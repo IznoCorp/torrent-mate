@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import subprocess
-import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -174,14 +174,15 @@ def test_two_writes_at_once_keep_both_keys(
         write(*args, **kwargs)
 
     monkeypatch.setattr(envfile, "atomic_write_text", slow)
-    threads = [
-        threading.Thread(target=secrets.update, args=(writer, {key: value}))
-        for key, value in (("C411_API_KEY", "one"), ("TMDB_API_KEY", "two"))
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        writes = [
+            pool.submit(secrets.update, writer, {key: value})
+            for key, value in (("C411_API_KEY", "one"), ("TMDB_API_KEY", "two"))
+        ]
+        # Read each outcome: without the lock the two share a temporary file, and one write can
+        # fail while the other leaves both keys behind.
+        for write_done in writes:
+            write_done.result()
 
     held = dotenv_values(env_path)
     assert (held.get("C411_API_KEY"), held.get("TMDB_API_KEY")) == ("one", "two")
