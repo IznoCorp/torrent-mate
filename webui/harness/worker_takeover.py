@@ -261,14 +261,19 @@ COUNT_DOCUMENTS = """
 
 
 async def controlled(page) -> None:
-    """Waits for the registered worker, then loads the page under it.
+    """Waits for the worker to take the page, then loads the page under it.
+
+    ON THE CONTROLLER, which each worker served here takes by `clients.claim()`. A reload asked
+    for while the worker is still installing leaves with no worker, the worker claims while the
+    navigation is on its way, and the document it brings is never controlled.
+
+    EVERY PREDICATE HANDED TO `wait_for_function` IS SYNCHRONOUS: a promise is truthy before it
+    settles, and the wait would end at once (`tests/scripts/test_harness_waits.py`).
 
     Args:
         page: A page of the application.
     """
-    await page.wait_for_function(
-        "()=>navigator.serviceWorker.getRegistration().then((r) => Boolean(r && r.active))",
-        timeout=BOUND_MS)
+    await page.wait_for_function("()=>navigator.serviceWorker.controller !== null", timeout=BOUND_MS)
     await page.reload(wait_until="load")
     await page.wait_for_function("()=>navigator.serviceWorker.controller !== null", timeout=BOUND_MS)
 
@@ -367,18 +372,18 @@ async def an_update_waits(browser, journal, errors) -> None:
 
         host.newer = True
         await page.evaluate("()=>sessionStorage.setItem('takeover-loads', '0')")
-        await page.evaluate("()=>navigator.serviceWorker.getRegistration().then((r) => r.update())")
+        await page.evaluate("""async()=>{
+          window.__registration = await navigator.serviceWorker.getRegistration();
+          await window.__registration.update();
+        }""")
         installed = True
         try:
-            await page.wait_for_function(
-                "()=>navigator.serviceWorker.getRegistration().then((r) => Boolean(r.waiting))",
-                timeout=BOUND_MS)
+            await page.wait_for_function("()=>window.__registration.waiting !== null", timeout=BOUND_MS)
         except Exception:
             installed = False
         journal.check("R537 a newer v1 worker installs and waits", installed)
         await page.wait_for_timeout(SETTLE_MS)
-        waiting = await page.evaluate(
-            "()=>navigator.serviceWorker.getRegistration().then((r) => Boolean(r.waiting))")
+        waiting = await page.evaluate("()=>window.__registration.waiting !== null")
         documents = int(await page.evaluate("()=>sessionStorage.getItem('takeover-loads')"))
         journal.check("R537 it is still waiting for the reader, and no page reloaded",
                       waiting and documents == 0, f"waiting={waiting}, {documents} documents")
