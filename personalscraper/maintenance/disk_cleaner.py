@@ -314,7 +314,7 @@ def _looks_like_main_video(path: Path) -> bool:
         return False
 
 
-def _is_orphan_release_dir(media_dir: Path) -> bool:
+def _is_orphan_release_dir(media_dir: Path, unread: list[Unread]) -> bool:
     """Return True if *media_dir* looks like a stale release with no main video.
 
     A release directory is considered an orphan when it has no main video
@@ -329,11 +329,12 @@ def _is_orphan_release_dir(media_dir: Path) -> bool:
 
     Args:
         media_dir: Absolute path to the candidate release directory.
+        unread: Receives the folder when it cannot be listed, so a dry run names it.
 
     Returns:
         True if the directory is non-empty AND contains no main video.
     """
-    if _is_effectively_empty(media_dir):
+    if _is_effectively_empty(media_dir, unread):
         return False
     return not _has_main_video(media_dir)
 
@@ -438,7 +439,7 @@ def clean_library(
                 if clean_orphans:
                     if skip_orphans_for_category:
                         continue
-                    if _is_orphan_release_dir(media_dir):
+                    if _is_orphan_release_dir(media_dir, result.unread):
                         db_path = config.indexer.db_path
                         assert db_path is not None, "indexer.db_path must be resolved"
                         _delete_dir(
