@@ -709,3 +709,36 @@ def test_empty_scope_is_refused_before_any_client_call(
     with pytest.raises(SandboxGuardError, match="scope"):
         run(store, client, config)
     assert client.calls == []
+
+
+# -- kept: a running cross-seed shares the files (K6 P5) -------------------------------------------
+
+
+def test_the_origin_and_the_entry_of_an_active_pair_are_kept(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """Both have a met obligation; deleting either with its files would take the other's."""
+    config = _config(roots)
+    origin = _oblige(store, "aaaa", met=True)
+    entry = _oblige(store, "bbbb", met=True)
+    store.cross_seed_pairs.write_outcome("aaaa", "c411", state="active", at=_NOW - 20, entry_hash="bbbb")
+    client = FakeClient([_item(roots, "aaaa"), _item(roots, "bbbb")])
+    staging()
+    decisions = run(store, client, config)
+    assert _verdicts(decisions) == {"aaaa": PurgeVerdict.KEPT_CROSS_SEED, "bbbb": PurgeVerdict.KEPT_CROSS_SEED}
+    assert client.deleted == []
+    assert (_released_at(store, origin), _released_at(store, entry)) == (None, None)
+    assert run.journal == []
+
+
+def test_a_stopped_pair_keeps_nothing(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """Once the pair is stopped, its origin is purged as any met torrent."""
+    config = _config(roots)
+    _oblige(store, "aaaa", met=True)
+    store.cross_seed_pairs.write_outcome("aaaa", "c411", state="active", at=_NOW - 20, entry_hash="bbbb")
+    assert store.cross_seed_pairs.stop("aaaa", "c411", "removed", _NOW - 5)
+    client = FakeClient([_item(roots, "aaaa")])
+    staging()
+    assert _verdicts(run(store, client, config)) == {"aaaa": PurgeVerdict.PURGED}

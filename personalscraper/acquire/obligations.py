@@ -13,7 +13,9 @@ One pass asks the torrent client ONCE about every unreleased obligation
   the torrent is gone) — a client
   restarting and answering before its torrents are loaded must not release
   anything, because a FALSE release lets the disk cleaner delete files a
-  torrent still seeds (``DeleteAuthority`` stops vetoing a released row);
+  torrent still seeds (``DeleteAuthority`` stops vetoing a released row). A cross-seed
+  pair running that torrent is excluded and stopped (``gone``) with the release: what was
+  removed outside the application does not come back by itself;
 * a client error ends the pass with no write (fail-soft, logged).
 
 Pure of any clock: the caller passes ``now``. After each write that changed a row
@@ -137,6 +139,28 @@ class ObligationSweepReport:
     client_error: bool
 
 
+def _stop_gone_pairs(store: AcquireStore, entry_hash: str, now: int) -> None:
+    """Exclude and stop the running pairs whose cross-seed left the client outside the application.
+
+    Fail-soft: the obligation's release stands whatever the pair table answers.
+
+    Args:
+        store: The acquire store (``store.cross_seed_pairs`` is read and written).
+        entry_hash: The info-hash of the entry confirmed gone.
+        now: Unix epoch seconds of the pass.
+    """
+    try:
+        for pair in store.cross_seed_pairs.by_entry(entry_hash):
+            if pair.state != "active":
+                continue
+            # Excluded first: a stop that then fails leaves a pair the engine will not put back.
+            store.cross_seed_pairs.exclude_pair(pair.source_hash, pair.tracker)
+            store.cross_seed_pairs.stop(pair.source_hash, pair.tracker, "gone", now)
+            log.info("acquire.obligations.pair_gone", info_hash=pair.source_hash, tracker=pair.tracker)
+    except Exception:  # fail-soft: the release is written; the pass goes on
+        log.warning("acquire.obligations.pair_stop_failed", info_hash=entry_hash, exc_info=True)
+
+
 def sweep_obligations(
     store: AcquireStore,
     client: _SweepClient,
@@ -150,7 +174,8 @@ def sweep_obligations(
     """Run one sweep pass over the unreleased obligations.
 
     Args:
-        store: The acquire store (``store.seed`` is read and written).
+        store: The acquire store (``store.seed`` is read and written, and ``store.cross_seed_pairs``
+            on a release).
         client: A torrent client answering ``get_by_hashes``.
         now: Unix epoch seconds stamped on every write of this pass.
         rule: The reading of « met ».
@@ -205,6 +230,8 @@ def sweep_obligations(
         elif now - obligation.absent_since >= confirm_absent_after_s:
             if store.seed.release(obligation.id, now, "goneFromClient"):
                 released += 1
+                # Before the event: whoever reads on hearing it sees the pair stopped.
+                _stop_gone_pairs(store, obligation.info_hash, now)
                 event_bus.emit(
                     SeedObligationReleased(
                         info_hash=obligation.info_hash,

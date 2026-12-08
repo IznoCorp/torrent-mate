@@ -8,7 +8,8 @@ files stay, and the answer says why, when they sit under a configured library di
 entry that stays in the client (of this instance or another) holds any of them, or, in a sandbox, when
 they are outside its own marked roots. In a shared client only this instance's entries are removed.
 Each obligation of the entries that left is released ``removedHere`` at the gesture, never breached; the
-answer names the trackers whose obligation was still running.
+answer names the trackers whose obligation was still running. A cross-seed pair whose entry left is
+stopped ``removed``, without an exclusion.
 """
 
 from __future__ import annotations
@@ -172,7 +173,7 @@ class DownloadRemoval:
 
     Attributes:
         _client: The download client, listed and deleted from.
-        _store: The acquire store whose running obligations are released.
+        _store: The acquire store whose running obligations are released and cross-seed pairs stopped.
         _event_bus: The bus ``TorrentRemoved`` is emitted on.
         _library_db: The library index, whose destructive journal records the files that went.
         _clock: The wall clock, in epoch seconds.
@@ -229,9 +230,9 @@ class DownloadRemoval:
         ``content_path`` that the client lists with the same files; the files stay for each reason of
         :meth:`_kept_because`; the client deletes each sibling, the shared files once and with the asked
         entry, last; the files that went are journaled;
-        each obligation of an entry that left is released ``removedHere``; ``TorrentRemoved`` is emitted for
-        each entry. A client failure once a sibling has left ends the loop: the answer names what left, the
-        asked entry absent from ``removed``.
+        each obligation of an entry that left is released ``removedHere`` and each pair it was the cross-seed
+        of is stopped; ``TorrentRemoved`` is emitted for each entry. A client failure once a sibling has left
+        ends the loop: the answer names what left, the asked entry absent from ``removed``.
 
         Args:
             info_hash: The asked entry's hash, in any letter case.
@@ -305,6 +306,7 @@ class DownloadRemoval:
                     detail=f"Removed from the download client with its files: {item.name}",
                 )
             released_on.extend(self._release(item_hash))
+            self._stop_pairs(item_hash)
             # The mark is claimed so the reconcile pass that later sees this hash gone does not announce
             # it a second time, as « goneFromClient », for a removal the application made.
             self._claim_gone(item_hash)
@@ -486,6 +488,20 @@ class DownloadRemoval:
         if not locations:
             return True
         return any(_overlaps(location, root) for location in locations for root in self._library_roots)
+
+    def _stop_pairs(self, info_hash: str) -> None:
+        """Stop the running pairs whose cross-seed was the removed entry, fail-soft.
+
+        Nothing is excluded: removing a torrent is no refusal of a tracker.
+
+        Args:
+            info_hash: The removed entry's lower-case hash.
+        """
+        try:
+            for pair in self._store.cross_seed_pairs.by_entry(info_hash):
+                self._store.cross_seed_pairs.stop(pair.source_hash, pair.tracker, "removed", self._clock())
+        except Exception as exc:  # noqa: BLE001 — fail-soft: the removal is done
+            log.error("app.trackers.removal.pair_stop_failed", info_hash=info_hash, error=str(exc))
 
     def _claim_gone(self, info_hash: str) -> None:
         """Mark a removed hash as announced gone, fail-soft: the removal itself is done.
