@@ -122,23 +122,24 @@ def _follow_up(config: Config, services: AppServices, *, now: float) -> int:
         How many follow-ups were asked.
     """
     runs = services.app_store.runs
-    jobs = [request.cross_seed_job for request in (*runs.running(Lane.CROSS_SEED), *runs.queued(Lane.CROSS_SEED))]
-    following = {job.tracker for job in jobs if job.act is CrossSeedAct.FOLLOW}
+    held = [request.cross_seed_job for request in (*runs.running(Lane.CROSS_SEED), *runs.queued(Lane.CROSS_SEED))]
+    following = {job.tracker for job in held if job.act is CrossSeedAct.FOLLOW}
     store = build_acquire_store(config.acquire)
     try:
-        wanted = _wanted_follows(config, store, {(job.info_hash, job.tracker) for job in jobs}, now=now)
+        wanted = _wanted_follows(config, store, {(job.info_hash, job.tracker) for job in held}, now=now)
     finally:
         store.close()
 
-    actor = services.credentials.system_actor()
-    asked = 0
-    for tracker, info_hash in wanted.items():
-        if tracker in following:
-            continue
-        job = CrossSeedJob(info_hash, tracker, False, CrossSeedAct.FOLLOW)
-        services.runs.ask_cross_seed(actor, job, trigger=RunTrigger.SCHEDULE)
-        asked += 1
-    return asked
+    jobs = [
+        CrossSeedJob(info_hash, tracker, False, CrossSeedAct.FOLLOW)
+        for tracker, info_hash in wanted.items()
+        if tracker not in following
+    ]
+    if jobs:
+        actor = services.credentials.system_actor()
+        for job in jobs:
+            services.runs.ask_cross_seed(actor, job, trigger=RunTrigger.SCHEDULE)
+    return len(jobs)
 
 
 def _wanted_follows(
