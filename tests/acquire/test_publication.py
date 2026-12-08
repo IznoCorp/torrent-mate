@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from personalscraper.acquire import publication as publication_module
+from personalscraper.acquire._cross_seed_injection import CrossSeedInjection
 from personalscraper.acquire._piece_hash import hash_pieces
 from personalscraper.acquire.cross_seed import CrossSeedService
 from personalscraper.acquire.delete_authority import DeleteAuthority
@@ -1559,7 +1560,7 @@ def test_a_sites_torrent_that_does_not_hold_and_would_not_go_is_removed_later(wo
     world.client.on_delete = _refusing_removal
 
     assert world.publish() == "unfinished"
-    assert world.pair().attempt_hash == theirs
+    assert world.pair().attempt_hash == theirs and world.pair().reason is None
 
     world.client.on_delete = None
     world.service().settle_publications()
@@ -1754,7 +1755,7 @@ def test_a_site_torrent_accepted_by_a_client_that_still_raises_is_not_left(
         assert world.entries() == {built} and world.pair().reason == "inject_failed"
         world.publish()
     else:
-        assert world.pair().attempt_hash == theirs
+        assert world.pair().attempt_hash == theirs and world.pair().reason is None
         world.client.on_delete = None
         world.service().settle_publications()
 
@@ -1831,12 +1832,7 @@ def test_a_failure_on_a_running_pair_keeps_the_claim_of_a_present_site_torrent(
     store._ensure_open().execute(
         "UPDATE cross_seed_pair SET state = 'active', entry_hash = ? WHERE source_hash = ?", ("b" * 40, _SOURCE)
     )
-
-    def refuse(obligation: Any) -> Any:
-        raise RuntimeError("disk full")
-
-    monkeypatch.setattr(world.store.seed, "add", refuse)
-    monkeypatch.setattr(world.store.seed, "find_active_by_hash", lambda info_hash: None)
+    monkeypatch.setattr(CrossSeedInjection, "owe", lambda *args: False)
     world.service().settle_publications()
 
     pair = world.pair()
