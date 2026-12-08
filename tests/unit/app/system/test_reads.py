@@ -990,3 +990,15 @@ def test_the_schedules_are_read_at_each_call(config: Config, store: AppStore, cl
     saved[0] = SchedulesConfig(jobs={JobId.FOLLOW_DETECT: JobScheduleConfig(cron="5 4 * * *")})
 
     assert _facts(system)["follow-detect"].cron == "5 4 * * *"
+
+
+def test_a_journal_actor_no_writer_of_the_application_names_is_a_command_line_one(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """A row written by hand on the machine (the real journal holds some) is served with a code the contract names."""
+    _journal(config, 10.0, "/a/hand", actor="operator-duplicates")
+    _journal(config, 9.0, "/a/web", actor="web:account-1")
+
+    rows = _reads(config, store, clock).deletion_journal().rows
+
+    assert [row.actor for row in rows] == ["cli", "web"]

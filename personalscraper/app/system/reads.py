@@ -88,6 +88,9 @@ _SQLITE_MAX: Final = 2**63 - 1
 
 _GIB: Final = 1024**3
 
+#: The journal's actors, as the contract names them.
+_JOURNAL_ACTORS: Final = frozenset({"cli", "dispatch", "disk-clean", "maintenance", "preprod-purge", "web"})
+
 #: How long the walk's result is served before another is started.
 _SWEEP_MEMORY_S: Final = 60.0
 _MAX_ORPHANS: Final = 100
@@ -391,6 +394,22 @@ class SchedulerFact:
     last_run_uid: str | None
     next_at: float | None
     state: SchedulerState
+
+
+def _journal_actor(stored: str) -> str:
+    """The code of a journal row's actor, without the account the engine stores after it.
+
+    Every writer of the application is one of the codes; any other value was written by hand on the
+    machine, and is a command-line act.
+
+    Args:
+        stored: The column's value (``dispatch``, ``web:<account>``…).
+
+    Returns:
+        The code.
+    """
+    code = stored.split(":", 1)[0]
+    return code if code in _JOURNAL_ACTORS else "cli"
 
 
 def _walk(root: Path, now: float, found: list[TmpOrphan], depth: int) -> None:
@@ -902,7 +921,7 @@ class SystemReads:
                 op=entry.op,
                 path=entry.path,
                 title=titles.get(entry.path),
-                actor=entry.actor.split(":", 1)[0],
+                actor=_journal_actor(entry.actor),
                 run_uid=entry.run_uid,
             )
             for entry in entries
