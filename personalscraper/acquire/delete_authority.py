@@ -105,7 +105,8 @@ class DeleteAuthority:
         """Return ``True`` when *info_hash*'s files are owed to a seed.
 
         Owed: the hash has an unreleased seed obligation, it is the origin of a running cross-seed,
-        whose entry seeds the very same files, or a publication of its files has not ended.
+        whose entry seeds the very same files, or a publication of them is out, or may be, with no
+        running pair.
 
         Implements :class:`~personalscraper.core.delete_permit.SeedObligationChecker`
         for ingest's fail-safe copy-vs-move decision. Fail-SAFE: on any lookup

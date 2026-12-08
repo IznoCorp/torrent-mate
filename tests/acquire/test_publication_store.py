@@ -346,21 +346,32 @@ def test_what_ended_with_its_entry_still_claimed_is_unfinished(store: ConcreteAc
 
 
 @pytest.mark.parametrize(
-    ("state", "kept"),
+    ("state", "pair", "kept"),
     [
-        ("prepared", True),
-        ("sending", True),
-        ("unanswered", True),
-        ("refused", False),
-        ("sent", False),
-        ("listed", False),
+        ("prepared", None, True),
+        ("sending", None, True),
+        ("unanswered", "error", True),
+        ("refused", None, False),
+        ("sent", None, True),
+        ("sent", "noMatch", True),
+        ("sent", "error", True),
+        ("sent", "active", False),
+        ("sent", "stopped", False),
+        ("listed", "error", True),
+        ("listed", "active", False),
     ],
 )
-def test_the_files_of_an_open_publication_are_kept(
-    store: ConcreteAcquireStore, state: CrossSeedPublicationState, kept: bool
+def test_the_files_of_a_publication_that_is_out_or_may_be_are_kept(
+    store: ConcreteAcquireStore, state: CrossSeedPublicationState, pair: str | None, kept: bool
 ) -> None:
-    """By the origin's hash or the entry's."""
+    """By the origin's hash or the entry's: every open one, and a sent one whose pair is not running."""
     _to_state(store, state)
+    pairs = store.cross_seed_pairs
+    if pair == "stopped":
+        pairs.write_outcome("aa", "c411", state="active", at=1.0, entry_hash="built-aa")
+        assert pairs.stop("aa", "c411", "removed", 2.0)
+    elif pair is not None:
+        pairs.write_outcome("aa", "c411", state=pair, at=1.0)  # type: ignore[arg-type]
 
     assert store.publications.keeps_files("AA") is kept
     if state != "prepared":

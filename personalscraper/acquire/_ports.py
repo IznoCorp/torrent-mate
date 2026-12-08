@@ -679,7 +679,7 @@ class PublicationSubStore(Protocol):
         ...
 
     def keeps_files(self, info_hash: str) -> bool:
-        """Say whether the torrent is the origin or the entry of a publication that has not ended."""
+        """Say whether the torrent is the origin or the entry of a publication that is out, or may be."""
         ...
 
     def waiting(self, followed_before: float) -> list[CrossSeedPublication]:

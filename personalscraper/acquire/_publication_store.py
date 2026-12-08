@@ -164,7 +164,10 @@ class _PublicationSubStore:
         )
 
     def keeps_files(self, info_hash: str) -> bool:
-        """Say whether a torrent is the origin or the entry of a publication that has not ended.
+        """Say whether a torrent is the origin or the entry of a publication that is out, or may be.
+
+        Those ``prepared``, ``sending`` or ``unanswered``, and those ``sent`` or ``listed`` whose pair is
+        neither running nor stopped: in error, or not written yet.
 
         Args:
             info_hash: The torrent's info-hash.
@@ -174,8 +177,10 @@ class _PublicationSubStore:
         """
         wanted = info_hash.lower()
         row = self._conn.execute(
-            "SELECT 1 FROM cross_seed_publication WHERE state IN ('prepared', 'sending', 'unanswered') "
-            "AND (source_hash = ? OR info_hash = ? OR site_hash = ?) LIMIT 1",
+            "SELECT 1 FROM cross_seed_publication p WHERE (p.source_hash = ? OR p.info_hash = ? OR p.site_hash = ?) "
+            "AND (p.state IN ('prepared', 'sending', 'unanswered') OR (p.state IN ('sent', 'listed') "
+            "AND NOT EXISTS (SELECT 1 FROM cross_seed_pair c WHERE c.source_hash = p.source_hash "
+            "AND c.tracker = p.tracker AND c.state IN ('active', 'stopped')))) LIMIT 1",
             (wanted, wanted, wanted),
         ).fetchone()
         return row is not None
@@ -295,7 +300,7 @@ class _PublicationSubStore:
             tracker: The tracker.
             at: When that was known.
             site_id: The tracker's identifier of the torrent.
-            site_hash: The tracker's own info-hash, when it differs from the one built.
+            site_hash: The info-hash the tracker's answer gave, when it gave one.
 
         Returns:
             ``True`` when the publication was ``sending`` or ``unanswered``.

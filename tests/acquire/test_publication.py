@@ -36,7 +36,13 @@ from personalscraper.api.tracker._publish import (
 )
 from personalscraper.conf import ids
 from personalscraper.conf.models.acquire import AcquireConfig
-from personalscraper.conf.models.api_config import TrackerEconomyConfig, TrackerProviderConfig
+from personalscraper.conf.models.api_config import (
+    TorrentClientEntry,
+    TorrentConfig,
+    TorrentScope,
+    TrackerEconomyConfig,
+    TrackerProviderConfig,
+)
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
@@ -72,6 +78,7 @@ class Client(FakeTorrentClient):
         self.announces: list[str] = []
         self.on_announce: Callable[[], None] | None = None
         self.on_delete: Callable[[str], None] | None = None
+        self.fails_check: set[str] = set()
 
     def item(self, info_hash: str) -> TorrentItem | None:
         """Return the entry of that hash."""
@@ -88,7 +95,17 @@ class Client(FakeTorrentClient):
         single = layout.files == ((layout.name, layout.total_size),)
         self._files[info_hash] = [(p if single else f"{layout.name}/{p}", s) for p, s in layout.files]
         self._props[info_hash] = {"piece_size": layout.piece_length}
+        if info_hash in self.fails_check:
+            self.change(info_hash, progress=0.5, state="pausedDL")
         return info_hash
+
+    def change(self, info_hash: str, **values: Any) -> None:
+        """Replace fields of an entry."""
+        self._completed = [replace(one, **values) if one.hash == info_hash else one for one in self._completed]
+
+    def drop(self, info_hash: str) -> None:
+        """Take an entry out, as somebody else would."""
+        self._completed = [one for one in self._completed if one.hash != info_hash]
 
     def resume(self, hash: str) -> None:
         """Start the entry."""
@@ -978,3 +995,656 @@ def test_an_obligation_that_cannot_be_written_leaves_the_seeder(world: World, mo
 
     assert world.publish() == "published"
     assert len(world.publisher.sent) == 1 and world.pair().state == "active"
+
+
+# ---------------------------------------------------------------------------
+# A hash that is not ours is never touched
+# ---------------------------------------------------------------------------
+
+
+def _held_by_somebody(world: World, **values: Any) -> str:
+    """Put the tracker's torrent in the client before the publication, and make the answer name it."""
+    theirs = world.torrent(source="SITE")
+    held = _bencode_info_hash(theirs)
+    world.client.seed_item(replace(world.origin, hash=held, state="pausedUP", tags=["somebody"], **values))
+    world.publisher.answer = Published(site_id="7", info_hash=held)
+    world.publisher.site_torrent = theirs
+    return held
+
+
+def _while_sending(world: World, change: Callable[[], None]) -> None:
+    """Run *change* while the request is out."""
+    send = world.publisher.send
+
+    def sending(publication: Publication) -> Published:
+        change()
+        return send(publication)
+
+    world.publisher.send = sending  # type: ignore[method-assign]
+
+
+def _untouched(world: World, info_hash: str) -> bool:
+    """Whether somebody's entry was neither removed, resumed nor tagged."""
+    entry = world.client.item(info_hash)
+    return (
+        entry is not None
+        and entry.tags == ["somebody"]
+        and info_hash not in world.client.resumed
+        and info_hash not in world.client.tags_added
+    )
+
+
+@pytest.mark.parametrize("excluded", [True, False])
+def test_an_entry_the_site_names_that_was_already_there_is_never_touched(world: World, excluded: bool) -> None:
+    """The answer names a hash: that does not make the entry ours, and no claim is ever put on it."""
+    held = _held_by_somebody(world)
+    claimed: list[str] = []
+    claim = world.store.cross_seed_pairs.begin_attempt
+
+    def claiming(source: str, tracker: str, info_hash: str, at: float) -> bool:
+        claimed.append(info_hash)
+        return claim(source, tracker, info_hash, at)
+
+    world.store.cross_seed_pairs.begin_attempt = claiming  # type: ignore[method-assign]
+    if excluded:
+        _while_sending(world, lambda: world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET))
+
+    result = world.publish()
+    world.service().settle_publications()
+
+    assert result == ("nothing" if excluded else "unfinished")
+    assert held not in claimed
+    assert _untouched(world, held)
+    assert world.row().state == "sent"
+    if not excluded:
+        assert world.pair().reason == "inject_failed" and world.built_hash() in world.entries()
+
+
+def _scoped(world: World, download_root: Path | None = None) -> None:
+    """Make the client a shared one, this instance owning one category."""
+    scope = TorrentScope(category="tm-preprod", download_root=download_root or world.save_path)
+    torrent = TorrentConfig(active="qbittorrent", clients={"qbittorrent": TorrentClientEntry(scope=scope)})
+    world.config = world.config.model_copy(update={"torrent": torrent})
+    world.origin = replace(world.origin, category="tm-preprod", tags=[_ORIGIN_TRACKER, "tm-preprod"])
+    world.client._completed = [world.origin]
+
+
+def test_a_scoped_instance_leaves_another_categorys_torrent_alone(world: World) -> None:
+    """The tracker's torrent held in another instance's category is not adopted."""
+    _scoped(world)
+    held = _held_by_somebody(world, category="prod")
+
+    assert world.publish() == "unfinished"
+
+    assert _untouched(world, held) and world.pair().reason == "inject_failed"
+
+
+# ---------------------------------------------------------------------------
+# The answer that confirms our hash, our replaced entry, the follow that dies
+# ---------------------------------------------------------------------------
+
+
+def test_an_answer_that_confirms_our_hash_asks_for_no_torrent(world: World) -> None:
+    """Step 12 is for another hash than ours only."""
+    asked: list[Published] = []
+
+    def download(published: Published) -> bytes:
+        asked.append(published)
+        raise RuntimeError("a waiting torrent cannot be downloaded")
+
+    world.publisher.fetch = download  # type: ignore[method-assign]
+    world.publisher.answer = Published(site_id="7", info_hash=world.built_hash().upper())
+
+    assert world.publish() == "published"
+
+    assert asked == [] and world.pair().state == "active"
+
+
+def test_an_answer_that_confirms_our_hash_asks_for_none_while_ours_is_checked(world: World) -> None:
+    """Our own entry, checked again by the client, is still the torrent the tracker took."""
+    asked: list[Published] = []
+    world.publisher.fetch = lambda published: asked.append(published)  # type: ignore[assignment,method-assign,return-value]
+    built = world.built_hash()
+    world.publisher.answer = Published(site_id="7", info_hash=built)
+    _while_sending(world, lambda: world.client.change(built, progress=0.5, state="checkingUP"))
+
+    assert world.publish() == "unfinished"
+
+    assert asked == [] and world.pair().reason == "inject_failed"
+
+
+def test_our_replaced_entry_the_client_would_not_remove_goes_later(world: World) -> None:
+    """The pair is not finished while ours is still there: nothing would name it afterwards."""
+    theirs = world.torrent(source="SITE")
+    world.publisher.site_torrent = theirs
+    world.publisher.answer = Published(site_id="7", info_hash=_bencode_info_hash(theirs))
+
+    def refuse(info_hash: str) -> None:
+        raise RuntimeError("client away")
+
+    world.client.on_delete = refuse
+    assert world.publish() == "unfinished"
+    assert world.pair().state != "active" and world.store.seed.find_active_by_hash(_bencode_info_hash(theirs))
+
+    world.client.on_delete = None
+    world.service().settle_publications()
+
+    assert world.entries() == {_bencode_info_hash(theirs)}
+    assert (world.pair().state, world.pair().entry_hash) == ("active", _bencode_info_hash(theirs))
+    assert len(world.publisher.sent) == 1
+
+
+@pytest.mark.parametrize("death", [Killed(), RuntimeError("client away")])
+def test_a_follow_that_dies_is_finished_by_the_next_pass(
+    world: World, monkeypatch: pytest.MonkeyPatch, death: BaseException
+) -> None:
+    """``sent`` without a running pair is never left to nobody."""
+    world.publisher.answer = Unanswered("timeout")
+    world.publish()
+    _listed(world, world.built_hash())
+
+    def die(hashes: set[str]) -> list[TorrentItem]:
+        raise death
+
+    service = world.service()
+    with monkeypatch.context() as patched:
+        patched.setattr(world.client, "get_by_hashes", die)
+        with pytest.raises(type(death)):
+            service.follow(_SOURCE, _TARGET)
+    assert world.row().state == "sent"
+
+    world.service().settle_publications()
+
+    assert (world.pair().state, world.pair().via) == ("active", "upload")
+    assert world.store.seed.find_active_by_hash(world.built_hash()) is not None
+
+
+def test_a_follow_killed_as_it_writes_the_answer_is_finished(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The claim is taken before the state leaves ``unanswered``."""
+    world.publisher.answer = Unanswered("timeout")
+    world.publish()
+    _listed(world, world.built_hash())
+    answered = world.store.publications.answered_sent
+
+    def writing_then_dying(*args: Any, **kwargs: Any) -> bool:
+        answered(*args, **kwargs)
+        raise Killed
+
+    service = world.service()
+    with monkeypatch.context() as patched:
+        patched.setattr(world.store.publications, "answered_sent", writing_then_dying)
+        with pytest.raises(Killed):
+            service.follow(_SOURCE, _TARGET)
+
+    world.service().settle_publications()
+
+    assert (world.row().state, world.pair().state) == ("sent", "active")
+
+
+# ---------------------------------------------------------------------------
+# A pair found while the publication was prepared
+# ---------------------------------------------------------------------------
+
+
+def _found_meanwhile(world: World) -> None:
+    """K6's pass, outside this service, finds the release and makes the pair active."""
+    world.listed_on_tracker(world.torrent(source="OTHER"))
+    world.cross_seed().check(_SOURCE, trackers=[_TARGET], by_hand=True)
+    assert world.pair().state == "active"
+
+
+def test_a_pair_found_during_the_hashing_stops_the_publication(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Publishing what is already there is never done; the running pair is left as it is."""
+    digest = world.digest()
+    built = world.built_hash()
+    _during_hashing(monkeypatch, lambda: _found_meanwhile(world))
+
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+
+    assert world.publisher.sent == [] and len(world.entries()) == 1 and built not in world.client.injected_hashes
+    assert (world.pair().state, world.pair().via) == ("active", "search")
+    assert world.row().state == "refused"
+
+
+def test_a_pair_made_active_at_the_claim_stops_the_publication(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A claim does not refuse a running pair: the last reading does, and the pair keeps its own entry."""
+    digest = world.digest()
+    pairs = world.store.cross_seed_pairs
+    claim = pairs.begin_attempt
+
+    def claiming(*args: Any) -> bool:
+        pairs.write_outcome(_SOURCE, _TARGET, state="active", at=1.0, via="search", entry_hash="b" * 40)
+        return claim(*args)
+
+    monkeypatch.setattr(pairs, "begin_attempt", claiming)
+
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+
+    pair = world.pair()
+    assert world.publisher.sent == [] and world.entries() == set()
+    assert (pair.state, pair.entry_hash, pair.attempt_hash) == ("active", "b" * 40, None)
+
+
+# ---------------------------------------------------------------------------
+# The files kept, and the name searched
+# ---------------------------------------------------------------------------
+
+
+def test_the_files_of_a_published_torrent_without_a_running_pair_are_owed(world: World) -> None:
+    """It is out: a paused origin's files are still copied, never moved."""
+    world.publisher.site_torrent = RuntimeError("download failed")
+    theirs = _bencode_info_hash(world.torrent(source="SITE"))
+    world.publisher.answer = Published(site_id="7", info_hash=theirs)
+    assert world.publish() == "unfinished"
+    authority = DeleteAuthority(world.store, event_bus=world.bus)
+
+    assert world.row().state == "sent"
+    assert authority.has_active_obligation(_SOURCE) is True
+
+
+def test_the_search_is_of_the_releases_own_name(world: World) -> None:
+    """The client's display name may be anything: « not there » under it proves nothing."""
+    asked: list[str] = []
+    search = world.registry.search_candidates
+
+    def recording(query: str, *args: Any, **kwargs: Any) -> Any:
+        asked.append(query)
+        return search(query, *args, **kwargs)
+
+    world.registry.search_candidates = recording  # type: ignore[method-assign]
+
+    assert world.publish() == "published"
+
+    assert world.origin.name != _RELEASE and asked == [_RELEASE]
+
+
+# ---------------------------------------------------------------------------
+# Every gate, at the last reading (step 8, after the entry shares)
+# ---------------------------------------------------------------------------
+
+
+def _engine_off(world: World) -> None:
+    """Turn the engine off."""
+    world.config = world.config.model_copy(
+        update={"cross_seed": world.config.cross_seed.model_copy(update={"enabled": False})}
+    )
+
+
+_CLOSING: dict[str, Callable[[World], object]] = {
+    "engine": _engine_off,
+    "accepts_uploads": lambda w: w.switch(accepts_uploads=False),
+    "tracker_off": lambda w: w.switch(enabled=False),
+    "cross_seed_off": lambda w: w.switch(cross_seed=False),
+    "title_excluded": lambda w: w.store.cross_seed_pairs.exclude_title([f"hash:{_SOURCE}"]),
+    "not_answering": lambda w: w.registry._trackers.pop(_TARGET),
+    "incomplete": lambda w: w.client.change(_SOURCE, progress=0.5),
+    "left_alone": lambda w: w.client.change(_SOURCE, tags=[_ORIGIN_TRACKER, SEED_PURE]),
+    "our_entry_gone": lambda w: [w.client.drop(one) for one in w.entries()],
+}
+
+
+@pytest.mark.parametrize("closed", list(_CLOSING))
+def test_a_gate_closed_during_the_announce_sends_nothing(
+    world: World, monkeypatch: pytest.MonkeyPatch, closed: str
+) -> None:
+    """The last reading comes after the entry shares, and the sending is not even claimed."""
+    claimed: list[str] = []
+    monkeypatch.setattr(world.store.publications, "claim_sending", lambda *args: claimed.append("claimed"))
+    world.client.on_announce = lambda: _CLOSING[closed](world)  # type: ignore[assignment,return-value]
+
+    assert world.publish() == "refused"
+
+    assert world.publisher.sent == [] and claimed == []
+    assert world.pair().upload_issue == "conditions_changed" and world.entries() == set()
+
+
+def test_a_scoped_origin_moved_to_another_category_sends_nothing(world: World) -> None:
+    """It is another instance's now."""
+    _scoped(world)
+    world.client.on_announce = lambda: world.client.change(_SOURCE, category="prod")
+
+    assert world.publish() == "refused"
+
+    assert world.publisher.sent == [] and world.pair().upload_issue == "conditions_changed"
+
+
+def test_a_scoped_removal_leaves_another_categorys_entry(world: World) -> None:
+    """Our hash moved to another instance's category is not removed."""
+    _scoped(world)
+    built = world.built_hash()
+    world.publisher.answer = Refused("duplicate")
+    _while_sending(world, lambda: world.client.change(built, category="prod"))
+
+    assert world.publish() == "refused"
+
+    assert world.client.deleted == [] and built in world.entries()
+
+
+def test_a_scoped_instance_adds_nothing_outside_its_root(world: World, tmp_path: Path) -> None:
+    """The save path decides where the data lands."""
+    _scoped(world, download_root=tmp_path / "elsewhere")
+
+    assert world.publish() == "refused"
+
+    assert world.client.injected == [] and world.pair().reason == "inject_failed"
+
+
+def test_an_entry_whose_check_fails_is_never_sent(world: World) -> None:
+    """The check is what says the files are the torrent's."""
+    world.client.fails_check = {world.built_hash()}
+
+    assert world.publish() == "refused"
+
+    assert world.publisher.sent == [] and world.entries() == set()
+    assert world.pair().reason == "recheck_failed"
+
+
+def test_an_entry_that_cannot_start_is_never_sent(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A tracker that asks for seeds gets none from it."""
+
+    def refuse(info_hash: str) -> None:
+        raise RuntimeError("client away")
+
+    digest = world.digest()
+    monkeypatch.setattr(world.client, "resume", refuse)
+
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+
+    assert world.publisher.sent == [] and world.pair().reason == "inject_failed"
+
+
+def test_a_sheet_with_an_issue_is_never_sent(world: World) -> None:
+    """What the tracker's rules refuse is said, not sent."""
+    world.publisher.check = lambda publication, read_rules=True: ("banned_team",)  # type: ignore[method-assign]
+
+    assert world.publish() == "refused"
+
+    assert world.publisher.sent == [] and world.client.injected == []
+    assert world.pair().upload_issue == "banned_team"
+
+
+def test_a_torrent_too_large_for_the_tracker_is_never_sent(world: World) -> None:
+    """The tracker's own limit."""
+    world.publisher.rules = replace(world.publisher.rules, max_torrent_bytes=10)
+
+    assert world.publish() == "refused"
+
+    assert world.publisher.sent == [] and world.pair().upload_issue == "file_too_large"
+
+
+def test_a_sending_another_process_claimed_is_left_to_it(world: World) -> None:
+    """Step 9 false: nothing is sent."""
+    world.client.on_announce = lambda: world.store.publications.claim_sending(_SOURCE, _TARGET, 1.0)  # type: ignore[assignment,return-value]
+
+    assert world.publish() == "nothing"
+
+    assert world.publisher.sent == []
+
+
+def test_a_hash_added_by_another_at_the_claim_is_never_touched(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Looked up again once the claim is taken."""
+    built = world.built_hash()
+    digest = world.digest()
+    pairs = world.store.cross_seed_pairs
+    claim = pairs.begin_attempt
+
+    def claiming(*args: Any) -> bool:
+        world.client.seed_item(replace(world.origin, hash=built))
+        return claim(*args)
+
+    monkeypatch.setattr(pairs, "begin_attempt", claiming)
+
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+
+    assert world.client.injected == [] and world.client.deleted == [] and world.publisher.sent == []
+
+
+def test_another_processs_attempt_is_not_overwritten(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pair it claims is left to it."""
+    digest = world.digest()
+    _during_hashing(monkeypatch, lambda: world.store.cross_seed_pairs.begin_attempt(_SOURCE, _TARGET, "c" * 40, 1.0))
+
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+
+    assert world.publisher.sent == [] and world.pair().attempt_hash == "c" * 40
+    assert world.pair().reason is None
+
+
+# ---------------------------------------------------------------------------
+# After the sending
+# ---------------------------------------------------------------------------
+
+
+def test_an_exclusion_made_while_sending_asks_for_no_torrent(world: World) -> None:
+    """Read before anything more is done."""
+    asked: list[Published] = []
+    world.publisher.fetch = lambda published: asked.append(published)  # type: ignore[assignment,method-assign,return-value]
+    _while_sending(world, lambda: world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET))
+
+    assert world.publish() == "nothing"
+
+    assert asked == [] and world.pair().state == "stopped"
+    assert world.store.seed.find_active_by_hash(world.built_hash()) is None
+
+
+def test_an_exclusion_made_while_the_entry_is_finished_cuts_it(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Read again before the pair may be active."""
+    digest = world.digest()
+    add = world.store.seed.add
+
+    def excluding(obligation: Any) -> Any:
+        world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET)
+        return add(obligation)
+
+    monkeypatch.setattr(world.store.seed, "add", excluding)
+
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "nothing"
+
+    assert world.pair().state == "stopped" and world.entries() == set()
+
+
+@pytest.mark.parametrize("closed", ["engine", "excluded"])
+def test_a_gesture_that_may_not_go_on_finishes_nothing(world: World, closed: str) -> None:
+    """The publication is online; the pair says why nothing was done."""
+    theirs = world.torrent(source="SITE")
+    world.publisher.answer = Published(site_id="7", info_hash=_bencode_info_hash(theirs))
+    world.publisher.site_torrent = RuntimeError("download failed")
+    world.publish()
+    world.publisher.site_torrent = theirs
+    if closed == "engine":
+        _engine_off(world)
+    else:
+        world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET)
+
+    assert world.publish() == "unfinished"
+
+    assert world.pair().upload_issue == "conditions_changed" and world.entries() == {world.built_hash()}
+
+
+@pytest.mark.parametrize("wrong", ["other_files", "another_hash", "check_fails"])
+def test_a_site_torrent_that_does_not_hold_is_not_kept(world: World, wrong: str) -> None:
+    """Its files, its hash and the client's check must each hold."""
+    theirs = world.torrent(source="SITE")
+    if wrong == "other_files":
+        theirs = build_torrent(_RELEASE, [("other.mkv", 1)], _PIECE, b"\0" * 20, _PASSKEY_URL, "SITE")
+    elif wrong == "another_hash":
+        world.publisher.answer = Published(site_id="7", info_hash="d" * 40)
+    else:
+        world.client.fails_check = {_bencode_info_hash(theirs)}
+    world.publisher.site_torrent = theirs
+
+    assert world.publish() == "unfinished"
+
+    assert world.pair().reason == "inject_failed" and world.entries() == {world.built_hash()}
+
+
+def test_a_follow_with_the_quota_spent_asks_nothing(world: World) -> None:
+    """One unit per question."""
+    world.publish()
+    _listed(world, world.built_hash())
+    world.config = world.config.model_copy(
+        update={"cross_seed": world.config.cross_seed.model_copy(update={"max_searches_per_day": 1})}
+    )
+
+    world.service().follow(_SOURCE, _TARGET)
+
+    assert world.row().state == "sent" and world.row().followed_at is None
+
+
+def test_a_publication_nothing_ever_locked_is_not_settled(world: World, store: ConcreteAcquireStore) -> None:
+    """A settlement takes only what it can prove abandoned."""
+    store.publications.prepare(_SOURCE, _TARGET, title=_RELEASE, sheet_digest="d", asked_by="a", at=1.0)
+
+    world.service().settle_publications()
+
+    assert world.row().state == "prepared" and world.pair() is None
+
+
+# ---------------------------------------------------------------------------
+# What a correction keeps true on its less travelled paths
+# ---------------------------------------------------------------------------
+
+
+def _rewritten(world: World) -> str:
+    """Make the tracker rewrite the torrent, and return its hash."""
+    theirs = world.torrent(source="SITE")
+    world.publisher.site_torrent = theirs
+    world.publisher.answer = Published(site_id="7", info_hash=_bencode_info_hash(theirs))
+    return _bencode_info_hash(theirs)
+
+
+def _refusing_removal(info_hash: str) -> None:
+    """A client that removes nothing."""
+    raise RuntimeError("client away")
+
+
+def test_a_release_with_no_name_is_never_searched(world: World) -> None:
+    """The client's display name is not it."""
+    asked: list[str] = []
+    world.registry.search_candidates = lambda query, *args, **kwargs: asked.append(query)  # type: ignore[assignment,method-assign,return-value]
+    world.client.seed_files(_SOURCE, [("one.mkv", 10), ("two.mkv", 10)])
+
+    assert world.publish() == "refused"
+
+    assert asked == [] and world.pair().upload_issue == "kind_unsupported"
+
+
+def test_an_obligation_not_written_for_the_sites_torrent_is_finished_later(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The torrent added here stays claimed, so the next pass knows it is ours."""
+    theirs = _rewritten(world)
+    digest = world.digest()
+
+    def refuse(obligation: Any) -> Any:
+        raise RuntimeError("disk full")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(world.store.seed, "add", refuse)
+        assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "unfinished"
+    assert world.pair().reason == "obligation_write_failed"
+
+    world.service().settle_publications()
+
+    assert world.entries() == {theirs}
+    assert (world.pair().state, world.pair().entry_hash) == ("active", theirs)
+
+
+def test_a_sites_torrent_that_does_not_hold_and_would_not_go_is_removed_later(world: World) -> None:
+    """It is claimed until it is gone."""
+    theirs = _rewritten(world)
+    built = world.built_hash()
+    world.client.fails_check = {theirs}
+    world.client.on_delete = _refusing_removal
+
+    assert world.publish() == "unfinished"
+    assert world.pair().attempt_hash == theirs
+
+    world.client.on_delete = None
+    world.service().settle_publications()
+
+    assert world.entries() == {built} and world.pair().reason == "inject_failed"
+
+
+def test_an_exclusion_takes_back_both_entries_a_pass_left(world: World) -> None:
+    """Ours is still beside the tracker's torrent: nothing of either stays."""
+    _rewritten(world)
+    world.client.on_delete = _refusing_removal
+    assert world.publish() == "unfinished"
+
+    world.client.on_delete = None
+    world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET)
+    world.service().settle_publications()
+
+    assert world.entries() == set() and world.pair().state == "stopped"
+
+
+def test_another_attempt_on_the_pair_keeps_the_sites_torrent_out(world: World) -> None:
+    """Its claim is not replaced."""
+    theirs = _rewritten(world)
+    site = world.publisher.site_torrent
+    world.publisher.site_torrent = RuntimeError("download failed")
+    assert world.publish() == "unfinished"
+    assert world.store.cross_seed_pairs.begin_attempt(_SOURCE, _TARGET, "c" * 40, 1.0)
+    world.publisher.site_torrent = site
+
+    assert world.publish() == "unfinished"
+
+    assert theirs not in world.client.injected_hashes and world.pair().attempt_hash == "c" * 40
+
+
+def test_a_site_hash_added_by_another_at_the_claim_is_never_touched(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Looked up again once the claim has moved."""
+    theirs = _rewritten(world)
+    digest = world.digest()
+    pairs = world.store.cross_seed_pairs
+    claim = pairs.begin_attempt
+
+    def claiming(source: str, tracker: str, info_hash: str, at: float) -> bool:
+        if info_hash == theirs:
+            world.client.seed_item(replace(world.origin, hash=theirs, state="pausedUP", tags=["somebody"]))
+        return claim(source, tracker, info_hash, at)
+
+    monkeypatch.setattr(pairs, "begin_attempt", claiming)
+
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "unfinished"
+
+    assert _untouched(world, theirs) and world.pair().attempt_hash is None
+
+
+def test_a_claimed_site_torrent_moved_to_another_category_is_not_taken(world: World) -> None:
+    """It is another instance's now."""
+    _scoped(world)
+    theirs = _rewritten(world)
+    world.client.on_delete = _refusing_removal
+    assert world.publish() == "unfinished"
+
+    world.client.on_delete = None
+    world.client.change(theirs, category="prod")
+    world.publisher.site_torrent = RuntimeError("download failed")
+    world.service().settle_publications()
+
+    assert world.pair().state != "active" and world.pair().reason == "inject_failed"
+
+
+@pytest.mark.parametrize("closed", ["running", "excluded"])
+def test_a_follow_claims_nothing_on_a_pair_that_is_not_to_be_finished(world: World, closed: str) -> None:
+    """A running pair keeps its entry alone, and an exclusion met late withdraws nothing."""
+    world.publisher.answer = Unanswered("timeout")
+    world.publish()
+    _listed(world, world.built_hash())
+    if closed == "running":
+        world.store.cross_seed_pairs.write_outcome(
+            _SOURCE, _TARGET, state="active", at=1.0, via="search", entry_hash="b" * 40
+        )
+    else:
+        world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET)
+
+    world.service().follow(_SOURCE, _TARGET)
+
+    assert world.pair().attempt_hash is None
+    if closed == "running":
+        assert (world.pair().via, world.pair().entry_hash) == ("search", "b" * 40)
+    assert world.built_hash() in world.entries() and world.client.deleted == []

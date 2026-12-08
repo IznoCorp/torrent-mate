@@ -161,6 +161,7 @@ class CrossSeedService:
         *,
         trackers: Collection[str] | None = None,
         by_hand: bool = False,
+        release_name: str | None = None,
     ) -> CrossSeedResult:
         """Cross-seed one torrent on every tracker still due (X1 — D3, K6 DESIGN § 2.2).
 
@@ -191,6 +192,7 @@ class CrossSeedService:
             info_hash: V1 info-hash of the completed source torrent.
             trackers: The only trackers this pass may search, among the due ones; ``None`` for all.
             by_hand: A person asked: the re-search window is ignored, nothing else is.
+            release_name: The name to search under; ``None`` reads the client's display name.
 
         Returns:
             A :class:`CrossSeedResult` describing injected/rejected/skipped.
@@ -251,7 +253,8 @@ class CrossSeedService:
             return result
 
         # 5. The trackers still due.
-        media_type = _media_type_for(item.name)
+        name = release_name or item.name
+        media_type = _media_type_for(name)
         due, skip_reason = self._due(item, media_type, trackers=trackers, by_hand=by_hand)
         if skip_reason is not None:
             logger.info("acquire.cross_seed.skip", info_hash=info_hash, reason=skip_reason)
@@ -269,7 +272,7 @@ class CrossSeedService:
             return result
 
         # 7. One search by release name (D7 — strongest signal), on the due trackers alone.
-        search: SearchOutcome = self._registry.search_candidates(item.name, media_type, only=due)
+        search: SearchOutcome = self._registry.search_candidates(name, media_type, only=due)
         candidates_by_provider: dict[str, list[TrackerResult]] = {}
         for r in search.results:
             candidates_by_provider.setdefault(r.provider, []).append(r)
