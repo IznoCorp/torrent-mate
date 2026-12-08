@@ -160,13 +160,14 @@ class _CrossSeedPairSubStore:
             at: When the attempt begins.
 
         Returns:
-            ``False``, writing nothing, when an attempt is already open on this pair or on this hash.
+            ``False``, writing nothing, when the pair is ``active`` (a second release of the tracker would
+            leave its entry running unnamed), or an attempt is already open on this pair or on this hash.
         """
         source, attempt = source_hash.lower(), attempt_hash.lower()
         with self._write_tx(self._conn):
             held = self._conn.execute(
                 "SELECT 1 FROM cross_seed_pair WHERE attempt_hash = ? "
-                "OR (source_hash = ? AND tracker = ? AND attempt_hash IS NOT NULL) LIMIT 1",
+                "OR (source_hash = ? AND tracker = ? AND (attempt_hash IS NOT NULL OR state = 'active')) LIMIT 1",
                 (attempt, source, tracker),
             ).fetchone()
             if held is not None:
