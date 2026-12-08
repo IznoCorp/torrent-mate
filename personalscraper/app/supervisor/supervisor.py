@@ -213,10 +213,9 @@ class _LeaseKeeper:
 class WatcherHalf(Protocol):
     """What the supervisor asks of today's watcher: its poll, its cross-seed and its persisted state.
 
-    Implemented by the CLI, the poll and the state over ``personalscraper watch``'s own helpers,
-    untouched (they stay the rollback path), so the supervisor never imports the command layer.
-    ``cross_seed`` is the seam where the cross-seed leaves the watcher for its own queue: it asks and
-    returns.
+    Implemented by the CLI, the poll and the state over :mod:`~personalscraper.app.supervisor.watching`,
+    so the supervisor never imports the command layer. ``cross_seed`` is the seam where the cross-seed
+    leaves the watcher for its own queue: it asks and returns.
     """
 
     def restore(self, state: WatcherState) -> None:

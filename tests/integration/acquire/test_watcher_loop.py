@@ -236,10 +236,11 @@ class _WatchPatches:
         """Activate all patches.  Returns self for use as a context manager."""
         self._patches = [
             patch("personalscraper.commands.watch.time", self.mock_time),
+            patch("personalscraper.app.supervisor.watching.time", self.mock_time),
             patch("personalscraper.commands.watch.subprocess", self.mock_subprocess),
             patch("personalscraper.commands.watch.build_app_context", self.mock_build),
-            patch("personalscraper.commands.watch.IngestTracker", self.mock_tracker_cls),
-            patch("personalscraper.commands.watch.is_lock_held", self.mock_is_lock_held),
+            patch("personalscraper.app.supervisor.watching.IngestTracker", self.mock_tracker_cls),
+            patch("personalscraper.app.supervisor.watching.is_lock_held", self.mock_is_lock_held),
             patch("personalscraper.commands.watch.cli_helpers.get_settings", self.mock_get_settings),
             patch("personalscraper.commands.watch.signal.signal", self.mock_signal),
         ]
@@ -1210,7 +1211,7 @@ def _poll_once(tmp_path: Path, torrent_config: Any, client: Any) -> Any:
     Returns:
         The cycle's ``WatcherInput``.
     """
-    from personalscraper.commands.watch import _poll  # noqa: PLC0415
+    from personalscraper.app.supervisor.watching import _poll  # noqa: PLC0415
 
     config = MagicMock()
     config.torrent = torrent_config
