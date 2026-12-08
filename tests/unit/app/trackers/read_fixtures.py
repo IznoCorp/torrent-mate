@@ -75,6 +75,18 @@ class UnreachableClient(FakeClient):
         raise TorrentUnreachableError(provider="qbittorrent", http_status=0, message="down")
 
 
+class NoTunnels:
+    """A tunnel repository that knows no torrent."""
+
+    def by_hash(self, info_hash: str) -> None:
+        """Return no tunnel.
+
+        Args:
+            info_hash: The torrent's hash.
+        """
+        return None
+
+
 class Session:
     """The borrowing of a client, as ``shared_torrent_client`` is borrowed."""
 

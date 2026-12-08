@@ -119,6 +119,17 @@
     "library_catalogue_refresh_help": "Rafraîchit le catalogue des épisodes diffusés des séries qui en ont besoin, au\nplus ``--max``.\n\nAffiche un résumé JSON (refreshed, failed, skipped, remaining). L'échec d'un\nfournisseur sur une série conserve les lignes précédentes de cette série et\nl'exécution continue.\n\nExemples :\n    personalscraper library-catalogue-refresh --max 20",
     "library_catalogue_refresh_max_shows_help": "Nombre maximal de séries traitées lors de cette exécution."
   },
+  "clean_entry": {
+    "file": "[DRY-RUN] Supprimerait ({{kind}}) : {{entry}}",
+    "folder": "[DRY-RUN] Supprimerait ({{kind}}) : {{entry}} ({{size}} o)",
+    "kind": {
+      "actors": "dossier .actors",
+      "empty_dir": "dossier vide",
+      "junk_file": "fichier parasite",
+      "orphan_release": "release orpheline",
+      "release_artifact": "reste de release"
+    }
+  },
   "dedup_titles": {
     "apply_help": "Appliquer les corrections (par défaut : essai à blanc).",
     "command_help": "Dédoublonne les lignes ``media_item`` qui ne diffèrent que par la\nnormalisation NFD/NFC.\n\nRegroupe les lignes par ``(NFC(canonical_title).lower(), kind, year)``. Pour\nchaque groupe de plus d'une ligne partageant le même ``dispatch_path``,\nconserve la ligne qui porte des fichiers actifs (sinon la plus récente\n``date_metadata_refreshed``, à égalité : l'``id`` le plus élevé) et supprime\nles autres via ``ON DELETE CASCADE``, en journalisant chaque suppression. Un\ngroupe où deux lignes portent des fichiers est signalé et ignoré. Normalise\naussi en NFC le ``title`` de toute ligne non doublon stockée en NFD. Essai à\nblanc par défaut.",

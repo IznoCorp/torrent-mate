@@ -1174,6 +1174,7 @@ def _staged_media(config: Config, store: AppStore, *, at: float = 4500.0) -> Sta
         client=None,
         tracker_path=config.paths.data_dir / "ingested_torrents.json",
         grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
+        bus=EventBus(),
         clock=lambda: at,
     )
 

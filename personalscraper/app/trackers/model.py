@@ -132,9 +132,9 @@ class CrossSeedSummary:
         enabled: The tracker's own ``cross_seed`` switch.
         accepts_uploads: The tracker's own ``accepts_uploads`` switch.
         engine_enabled: The engine's ``cross_seed.enabled``.
-        active: The client's cross-seed entries on this tracker now.
-        failed: Pairs in error. ``0`` until K6 keeps the per-pair state (O-15 A).
-        last_injected_at: The last injection. ``None`` until K6 keeps it (O-15 A).
+        active: The pairs of the client's origins running on this tracker.
+        failed: Those in error for a failure; a mismatch is not counted.
+        last_injected_at: The last injection, stopped pairs included, Unix epoch seconds.
     """
 
     enabled: bool
@@ -142,7 +142,7 @@ class CrossSeedSummary:
     engine_enabled: bool
     active: int
     failed: int = 0
-    last_injected_at: int | None = None
+    last_injected_at: float | None = None
 
 
 @dataclass(frozen=True)

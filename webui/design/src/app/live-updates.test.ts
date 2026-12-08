@@ -12,6 +12,7 @@ const DEPENDENCIES = "/api/v1/system/dependencies";
 const TRACKERS = "/api/v1/trackers";
 const ACCOUNT = "/api/v1/auth/me";
 const PIPELINE = "/api/v1/pipeline/status";
+const LOCKS = "/api/v1/maintenance/locks";
 
 const asked: string[] = [];
 installLiveUpdates({
@@ -56,8 +57,8 @@ describe("the signed-in account", () => {
 });
 
 describe("the pipeline's levers", () => {
-  it("PipelineStateChanged moves the pipeline's status alone", () => {
-    expect(refreshedBy("PipelineStateChanged")).toEqual([PIPELINE]);
+  it("PipelineStateChanged moves the pipeline's status and the pause the lock read says", () => {
+    expect(refreshedBy("PipelineStateChanged")).toEqual([LOCKS, PIPELINE]);
   });
 });
 

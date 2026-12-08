@@ -234,13 +234,17 @@ class PipelineLevers:
             Whether it is now on.
         """
         sentinel = self._data_dir / WATCHER_PAUSED_SENTINEL
+        was_enabled = not sentinel.exists()
         if enabled:
             sentinel.unlink(missing_ok=True)
         else:
             self._data_dir.mkdir(parents=True, exist_ok=True)
             sentinel.touch()
         log.info("app.levers.watcher_set", account_id=actor.account_id, enabled=enabled)
-        return not sentinel.exists()
+        now_enabled = not sentinel.exists()
+        if now_enabled != was_enabled:
+            self._announce(self._state())
+        return now_enabled
 
     def _announce(self, state: PipelineState) -> PipelineState:
         """Publish the state a lever leaves the pipeline in.

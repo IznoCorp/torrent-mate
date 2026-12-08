@@ -3,7 +3,8 @@
 Each long-running process records at its start (:func:`record_boot`) the digests
 :func:`boot_digests` gives; a file that differs since is one it has not loaded. The web and the
 supervisor read every file at boot, ``schedules.json5`` excepted: the scheduler reads it again
-when it changes.
+when it changes. The cross-seed switches are read again too
+(:mod:`personalscraper.app.configuration.switches`): a change of them alone is not one to load.
 
 A restart asked takes the web and the supervisor of this environment, by the two PM2 names the
 process's own environment gives, and no other.
@@ -11,6 +12,8 @@ process's own environment gives, and no other.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import shlex
 import subprocess
@@ -23,10 +26,13 @@ from enum import StrEnum
 from pathlib import Path
 from typing import IO, Final, Protocol
 
+import json5
+
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.config_service import _sha256
 from personalscraper.app.configuration.files import declared_files
+from personalscraper.app.configuration.switches import without_switches
 from personalscraper.app.errors import AppConflict, RefusalCode
 from personalscraper.app.store.boot_repository import BootRepository, ConfigurationBoot
 from personalscraper.logger import get_logger
@@ -64,17 +70,38 @@ def boot_digests(config_dir: Path, env_path: Path) -> dict[str, str]:
         env_path: The environment's env file.
 
     Returns:
-        The SHA-256 of each configuration file, by name, and of the env file when there is one.
+        The digest of what is held of each configuration file, by name, and of the env file when there
+        is one: its SHA-256, less the switches for a file holding some.
 
     Raises:
         ConfigLoadError: The master file is missing.
         ConfigValidationError: The master file is not valid JSON5.
     """
     # A declared file that is gone has no digest: it differs from the one loaded, a restart is owed.
-    digests = {name: _sha256(path) for name, path in declared_files(config_dir).items() if path.is_file()}
+    digests = {name: _held_digest(name, path) for name, path in declared_files(config_dir).items() if path.is_file()}
     if env_path.is_file():
         digests[ENV_FILE_NAME] = _sha256(env_path)
     return digests
+
+
+def _held_digest(name: str, path: Path) -> str:
+    """Digest what a process keeps of a configuration file.
+
+    Args:
+        name: The file's name.
+        path: The file.
+
+    Returns:
+        The SHA-256 of its bytes; for a file holding switches, of its content without them, so its
+        comments and layout count for nothing there.
+    """
+    try:
+        held = without_switches(name, json5.loads(path.read_text(encoding="utf-8")))
+    except (ValueError, TypeError, AttributeError):  # not a JSON5 object: its bytes stand for it
+        held = None
+    if held is None:
+        return _sha256(path)
+    return hashlib.sha256(json.dumps(held).encode()).hexdigest()
 
 
 def record_boot(

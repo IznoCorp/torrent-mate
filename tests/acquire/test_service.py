@@ -35,7 +35,7 @@ import pytest
 
 from personalscraper.acquire.desired import QualityProfile, Resolution, quality_profile_to_json
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
-from personalscraper.acquire.events import GrabSucceeded, WantedAbandoned
+from personalscraper.acquire.events import GrabSucceeded, SeedObligationRecorded, WantedAbandoned
 from personalscraper.acquire.orchestrator import GrabOutcome
 from personalscraper.acquire.service import (
     AcquisitionService,
@@ -1061,3 +1061,26 @@ def test_grab_obligation_not_duplicated(store: ConcreteAcquireStore) -> None:
 
     n = store._conn.execute("SELECT COUNT(*) FROM seed_obligation").fetchone()[0]
     assert n == 1, "the same info-hash must not accumulate duplicate active obligations"
+
+
+def test_grab_obligation_is_announced_once(store: ConcreteAcquireStore) -> None:
+    """The row written at grab is announced; the second grab of the same hash writes and says nothing."""
+    store.wanted.add(_available_item())
+    store.wanted.add(_available_item(tvdb_id=100))
+    orch = MagicMock()
+    orch.grab.return_value = GrabOutcome(
+        disposition="success",
+        info_hash="duphash1",
+        chosen=_make_tracker_result(provider="c411"),
+        category="tv",
+        tags=(),
+    )
+    bus = MagicMock()
+    service = AcquisitionService(store=store, orchestrator=orch, event_bus=bus, config=_config_with_economy())
+
+    service.run(limit=10)
+
+    said = [call.args[0] for call in bus.emit.call_args_list if isinstance(call.args[0], SeedObligationRecorded)]
+    assert [(one.info_hash, one.source_tracker, one.min_seed_time_s, one.dispatched_path) for one in said] == [
+        ("duphash1", "c411", 259200, None)
+    ]
