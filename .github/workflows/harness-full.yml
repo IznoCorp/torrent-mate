@@ -112,6 +112,7 @@ jobs:
       # playwright comes from the lock too, through the `e2e` extra every lane shares.
       - uses: ./.github/actions/locked-install
       - run: uv sync --locked --python 3.12 --extra dev --extra e2e
+      - uses: ./.github/actions/apt-mirror
       # A package mirror that stalls would hold the shard for the job's six hours.
       - run: python -m playwright install --with-deps chromium webkit
         timeout-minutes: 10
