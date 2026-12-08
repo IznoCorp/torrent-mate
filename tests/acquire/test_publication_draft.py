@@ -277,7 +277,8 @@ def test_nothing_is_sent_over_a_draft(world: World, state: str) -> None:
     assert _draft(world) == "nothing"
     assert world.publish() == "nothing"
 
-    assert len(_keeper(world).saved) == 1 and world.row().state == state
+    assert len(_keeper(world).saved) == 1
+    _assert_shared_draft(world, state)
 
 
 @pytest.mark.parametrize("state", ["sent", "unanswered"])
