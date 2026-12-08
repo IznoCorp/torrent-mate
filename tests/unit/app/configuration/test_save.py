@@ -191,9 +191,7 @@ def test_an_old_digest_is_a_conflict_that_writes_nothing(rig: Rig, writer: Actor
     assert rig.events == []
 
 
-def test_two_saves_at_once_write_one_and_refuse_one(
-    rig: Rig, writer: Actor, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_two_saves_at_once_write_one_and_refuse_one(rig: Rig, writer: Actor, monkeypatch: pytest.MonkeyPatch) -> None:
     """The digest is compared and the file written under one lock: the second save meets the first's bytes."""
     validate = save_module.validate_candidate
 
@@ -370,9 +368,7 @@ def test_an_undeclared_overlay_is_created_then_declared(rig: Rig, writer: Actor)
     assert rig.values("config")["overlays"][-1] == "schedules.json5"
 
 
-def test_a_failed_declaration_removes_the_new_overlay(
-    rig: Rig, writer: Actor, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_failed_declaration_removes_the_new_overlay(rig: Rig, writer: Actor, monkeypatch: pytest.MonkeyPatch) -> None:
     """If the second write fails, the first is removed: neither stays."""
     master = rig.values("config")
     master["overlays"].remove("schedules.json5")
@@ -466,7 +462,9 @@ def test_a_save_that_changes_nothing_writes_nothing(rig: Rig, writer: Actor) -> 
     held = rig.values("thresholds")["thresholds"]["min_free_space_disk_gb"]
     before = rig.snapshot()
 
-    outcome = rig.save.update(writer, "thresholds", {"thresholds.min_free_space_disk_gb": held}, rig.digest("thresholds"))
+    outcome = rig.save.update(
+        writer, "thresholds", {"thresholds.min_free_space_disk_gb": held}, rig.digest("thresholds")
+    )
 
     assert outcome.conflict is False
     assert rig.snapshot() == before

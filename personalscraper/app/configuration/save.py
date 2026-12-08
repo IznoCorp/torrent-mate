@@ -363,7 +363,9 @@ class ConfigurationSave:
             segments = _segments(key, candidate)
             if root in local:
                 problems.append((key, "overridden_locally"))
-            elif segments is None or (root not in values and (HOME_FILES.get(root) != target.stem or root in elsewhere)):
+            elif segments is None or (
+                root not in values and (HOME_FILES.get(root) != target.stem or root in elsewhere)
+            ):
                 problems.append((key, "unknown_key"))
             else:
                 node = candidate
