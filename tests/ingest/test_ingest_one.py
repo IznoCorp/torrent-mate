@@ -5,15 +5,39 @@ release. The outcome names what happened: transferred (with its destination),
 deferred (with its :class:`DeferralReason`) or skipped.
 """
 
+from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from personalscraper.acquire.delete_authority import DeleteAuthority
+from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.ingest import deferral
 from personalscraper.ingest.ingest import IngestContext, ingest_one, run_ingest
 from personalscraper.ingest.outcome import DeferralReason, OutcomeKind
 from personalscraper.ingest.tracker import IngestTracker
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
+
+
+@pytest.fixture
+def acquire_store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
+    """Yield a real acquire store on a temp ``acquire.db``, closed afterwards.
+
+    Args:
+        tmp_path: Root of the test tree.
+
+    Yields:
+        The store.
+    """
+    store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        yield store
+    finally:
+        store.close()
 
 
 def _config(tmp_path: Path, *, min_ratio: float = 0.0) -> MagicMock:
@@ -253,3 +277,25 @@ def test_a_destination_already_present_is_skipped_with_its_place(tmp_path: Path)
     assert outcome.reason == "already_exists"
     assert outcome.dest == present
     assert ctx.tracker.is_ingested("hash_twice")
+
+
+@pytest.mark.parametrize(("running", "kept"), [(True, True), (False, False)])
+def test_a_paused_origin_of_a_running_cross_seed_is_copied(
+    tmp_path: Path, acquire_store: ConcreteAcquireStore, running: bool, kept: bool
+) -> None:
+    """No obligation and not seeding: an active pair makes it a copy, else it is moved as before (K6 P5)."""
+    if running:
+        acquire_store.cross_seed_pairs.write_outcome(
+            "hash_origin", "v3x", state="active", at=1_800_000_000, entry_hash="hash_entry"
+        )
+    source = _source(tmp_path, "Movie (2024)")
+    client = _client({"Movie (2024)": source})
+    client.is_seeding.return_value = False
+    authority = DeleteAuthority(store=acquire_store, event_bus=EventBus())
+    ctx = replace(_context(tmp_path, _config(tmp_path), client), seed_checker=authority)
+
+    outcome = ingest_one(_torrent("Movie (2024)", "HASH_ORIGIN"), ctx)
+
+    assert outcome.kind is OutcomeKind.TRANSFERRED
+    assert (tmp_path / "097-TEMP" / "Movie (2024)" / "movie.mkv").exists()
+    assert (source / "movie.mkv").exists() is kept

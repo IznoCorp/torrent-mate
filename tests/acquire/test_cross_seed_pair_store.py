@@ -364,3 +364,31 @@ def test_a_pair_and_a_title_are_undone_apart(store: ConcreteAcquireStore) -> Non
 
     assert pairs.is_excluded("aa", "v3x", keys) is True
     assert pairs.is_excluded("aa", "draupnirr", keys) is False
+
+
+def test_an_absence_is_marked_once_on_a_running_pair_and_cleared(store: ConcreteAcquireStore) -> None:
+    """The first sighting of an absence stands; a return forgets it."""
+    pairs = store.cross_seed_pairs
+    _activate(store, "aa", "v3x", "ee")
+
+    assert pairs.mark_absent("AA", "v3x", 200.0)
+    assert not pairs.mark_absent("aa", "v3x", 300.0)
+    marked = pairs.get("aa", "v3x")
+    assert marked is not None and marked.absent_since == 200.0
+
+    pairs.clear_absent("AA", "v3x")
+    cleared = pairs.get("aa", "v3x")
+    assert cleared is not None and cleared.absent_since is None
+
+
+def test_a_stopped_pair_keeps_no_absence_and_takes_none(store: ConcreteAcquireStore) -> None:
+    """Stopping drops the mark, and nothing marks a pair that no longer runs."""
+    pairs = store.cross_seed_pairs
+    _activate(store, "aa", "v3x", "ee")
+    pairs.mark_absent("aa", "v3x", 200.0)
+
+    assert pairs.stop("aa", "v3x", "removed", 300.0)
+
+    stopped = pairs.get("aa", "v3x")
+    assert stopped is not None and stopped.absent_since is None
+    assert not pairs.mark_absent("aa", "v3x", 400.0)

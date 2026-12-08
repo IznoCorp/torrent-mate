@@ -709,3 +709,62 @@ def test_empty_scope_is_refused_before_any_client_call(
     with pytest.raises(SandboxGuardError, match="scope"):
         run(store, client, config)
     assert client.calls == []
+
+
+# -- kept: a running cross-seed shares the files (K6 P5) -------------------------------------------
+
+
+def test_the_origin_and_the_entry_of_an_active_pair_are_kept(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """Both have a met obligation; deleting either with its files would take the other's."""
+    config = _config(roots)
+    origin = _oblige(store, "aaaa", met=True)
+    entry = _oblige(store, "bbbb", met=True)
+    store.cross_seed_pairs.write_outcome("aaaa", "c411", state="active", at=_NOW - 20, entry_hash="bbbb")
+    client = FakeClient([_item(roots, "aaaa"), _item(roots, "bbbb")])
+    staging()
+    decisions = run(store, client, config)
+    assert _verdicts(decisions) == {"aaaa": PurgeVerdict.KEPT_CROSS_SEED, "bbbb": PurgeVerdict.KEPT_CROSS_SEED}
+    assert client.deleted == []
+    assert (_released_at(store, origin), _released_at(store, entry)) == (None, None)
+    assert run.journal == []
+
+
+@pytest.mark.parametrize("read", ["of_source", "by_entry"])
+def test_unreadable_pairs_keep_the_torrent(
+    roots: Roots,
+    mounted: None,
+    staging: Callable[[], None],
+    store: ConcreteAcquireStore,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    read: str,
+) -> None:
+    """A pair table that cannot answer keeps a met torrent: it may share its files with a running cross-seed."""
+
+    def _locked(info_hash: str) -> list[object]:
+        raise sqlite3.OperationalError("database is locked")
+
+    config = _config(roots)
+    oid = _oblige(store, "aaaa", met=True)
+    monkeypatch.setattr(store.cross_seed_pairs, read, _locked)
+    client = FakeClient([_item(roots, "aaaa")])
+    staging()
+    decisions = run(store, client, config)
+    assert _verdicts(decisions) == {"aaaa": PurgeVerdict.KEPT_UNKNOWN}
+    assert client.deleted == []
+    assert _released_at(store, oid) is None
+
+
+def test_a_stopped_pair_keeps_nothing(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """Once the pair is stopped, its origin is purged as any met torrent."""
+    config = _config(roots)
+    _oblige(store, "aaaa", met=True)
+    store.cross_seed_pairs.write_outcome("aaaa", "c411", state="active", at=_NOW - 20, entry_hash="bbbb")
+    assert store.cross_seed_pairs.stop("aaaa", "c411", "removed", _NOW - 5)
+    client = FakeClient([_item(roots, "aaaa")])
+    staging()
+    assert _verdicts(run(store, client, config)) == {"aaaa": PurgeVerdict.PURGED}

@@ -568,7 +568,7 @@ class CrossSeedSubStore(Protocol):
 
 @runtime_checkable
 class CrossSeedPairSubStore(Protocol):
-    """Writer + reader for the cross-seed pair and exclusion tables (migration 031)."""
+    """Writer + reader for the cross-seed pair and exclusion tables (migrations 031 and 032)."""
 
     def get(self, source_hash: str, tracker: str) -> CrossSeedPair | None:
         """Return one pair, ``None`` when nothing was ever written of it."""
@@ -619,6 +619,14 @@ class CrossSeedPairSubStore(Protocol):
 
     def stop(self, source_hash: str, tracker: str, cause: CrossSeedStopCause, at: float) -> bool:
         """Mark a running pair stopped; ``True`` when this call did it."""
+        ...
+
+    def mark_absent(self, source_hash: str, tracker: str, seen_at: float) -> bool:
+        """Record a running pair's entry first seen missing; ``True`` when this call did it."""
+        ...
+
+    def clear_absent(self, source_hash: str, tracker: str) -> None:
+        """Forget a pair's absence."""
         ...
 
     def exclude_pair(self, source_hash: str, tracker: str) -> None:

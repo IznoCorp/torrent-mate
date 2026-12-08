@@ -724,6 +724,8 @@ class CrossSeedPair:
         entry_hash: The cross-seed's own client entry, while active.
         attempt_hash: The info-hash of an injection in progress.
         attempt_at: Unix epoch seconds that injection began.
+        absent_since: Unix epoch seconds the sweep first did not find the entry of a running pair that
+            has no obligation of its own (migration 032).
     """
 
     source_hash: str
@@ -738,6 +740,7 @@ class CrossSeedPair:
     entry_hash: str | None = None
     attempt_hash: str | None = None
     attempt_at: float | None = None
+    absent_since: float | None = None
 
 
 __all__ = [
