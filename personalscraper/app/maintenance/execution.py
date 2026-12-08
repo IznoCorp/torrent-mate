@@ -1,12 +1,12 @@
 """A maintenance action run inside the worker: the runner's engine, under the request's uid (K8, T-2).
 
-The worker builds the command's argv from v1's typed catalogue, runs it as its child, keeps the tail of
-its output and finalizes the ``pipeline_run`` row. ``pipeline.lock`` is the worker's to hold: for a
-live write it already holds it, and the child is told so (:data:`~personalscraper.lock.PARENT_LOCK_ENV`).
-A SIGTERM of the worker stops the child first, closes the row ``killed``, then leaves as
-:class:`ActionKilled`. What must not run (an action outside the catalogue, a dry run the command has no
-flag for, a live write with no lock, a destructive real run whose ask had no fresh successful dry run)
-is refused on its row, no child started.
+The worker builds the command's argv from v1's typed catalogue, runs it as its child, keeps its output
+(a dry run's whole, a real run's tail) and finalizes the ``pipeline_run`` row. ``pipeline.lock`` is the
+worker's to hold: for a live write it already holds it, and the child is told so
+(:data:`~personalscraper.lock.PARENT_LOCK_ENV`). A SIGTERM of the worker stops the child first, closes
+the row ``killed``, then leaves as :class:`ActionKilled`. What must not run (an action outside the
+catalogue, a dry run the command has no flag for, a live write with no lock, a destructive real run whose
+ask had no fresh successful dry run) is refused on its row, no child started.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Final
 from personalscraper.app._runner_engine import (
     OUTCOME_ERROR,
     OUTCOME_KILLED,
+    RING_BUFFER_BYTES,
     RingBuffer,
     RunnerSpec,
     get_redis,
@@ -240,7 +241,8 @@ def run_action(
     if holds_lock:
         env[PARENT_LOCK_ENV] = str(os.getpid())
     child: dict[str, subprocess.Popen[str]] = {}
-    ring = RingBuffer()
+    # A dry run's output is the list a real deletion is confirmed on: a tail of it would pass for the whole.
+    ring = RingBuffer(None if dry_run else RING_BUFFER_BYTES)
     with _KillSwitch(child) as switch:
         try:
             run_spawn_stream(

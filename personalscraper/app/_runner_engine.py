@@ -98,15 +98,15 @@ class RingBuffer:
     buffer is back under the limit.
 
     Args:
-        max_bytes: Maximum total characters to retain.
+        max_bytes: Maximum total characters to retain; ``None`` evicts nothing.
     """
 
-    def __init__(self, max_bytes: int = RING_BUFFER_BYTES) -> None:
+    def __init__(self, max_bytes: int | None = RING_BUFFER_BYTES) -> None:
         """Initialize an empty ring buffer.
 
         Args:
-            max_bytes: Maximum total characters to retain (including newlines).
-                Defaults to :data:`RING_BUFFER_BYTES`.
+            max_bytes: Maximum total characters to retain (including newlines);
+                ``None`` evicts nothing. Defaults to :data:`RING_BUFFER_BYTES`.
         """
         self._max = max_bytes
         self._lines: deque[str] = deque()
@@ -121,7 +121,7 @@ class RingBuffer:
         """
         self._lines.append(line)
         self._size += len(line)
-        while self._size > self._max and self._lines:
+        while self._max is not None and self._size > self._max and self._lines:
             removed = self._lines.popleft()
             self._size -= len(removed)
 
