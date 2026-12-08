@@ -112,7 +112,7 @@ describe("what the contract says (K6-G5, G6, G7, G10, G11)", () => {
     const line = (SCHEMAS.NotificationType.description as string).split("\n")
       .find((one) => one.startsWith("- `crossseed.failed`"))!;
     expect(line).toContain("raised by `CrossSeedSearched`");
-    expect(line).not.toContain("CrossSeedRejected");
+    expect(line).toContain("CrossSeedRejected");
   });
 });
 

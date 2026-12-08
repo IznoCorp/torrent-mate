@@ -149,8 +149,12 @@ PUBLISHED_CARD = """(tracker) => [...document.querySelectorAll('#view [data-part
                  word: row.querySelector('[data-part="torrents/origin"]')?.getAttribute('aria-label') }))
   .filter(card => card.tracker === tracker)"""
 # Asks the layer for an upload the way the interface would, bypassing the act.
-FORCE = """async ([hash, tracker]) => (await fetch(
-  `/api/v1/torrents/${hash}/cross-seed/${encodeURIComponent(tracker)}/upload`, { method: 'POST' })).status"""
+# It names the sheet that was read (K7-G3), so a refusal is the pair's, never the missing digest's.
+FORCE = """async ([hash, tracker]) => {
+  const path = `/api/v1/torrents/${hash}/cross-seed/${encodeURIComponent(tracker)}/upload`;
+  const sheet = await (await fetch(path)).json();
+  return (await fetch(path, { method: 'POST', body: JSON.stringify({ sheet: sheet.digest }) })).status;
+}"""
 # Asks the layer for a search on one pair the way the interface would, bypassing the act.
 FORCE_SEARCH = """async ([hash, tracker]) => (await fetch(`/api/v1/torrents/${hash}/cross-seed/search`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tracker }) })).status"""

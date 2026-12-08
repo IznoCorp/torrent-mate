@@ -245,6 +245,10 @@ async def main():
         await page.evaluate("() => window.__mocks.reset()")
         for operation_id, (method, path, *body) in sorted(ASKED_FOR.items()):
             wanted = declared.get(operation_id)
+            # An upload names the sheet that was read (K7-G3): its digest is asked first.
+            if operation_id == "uploadCrossSeed":
+                body = [{"sheet": await page.evaluate(
+                    "(path) => fetch(path).then(answer => answer.json()).then(sheet => sheet.digest)", path)}]
             carried = await ask(page, method, path, *body)
             recorded = await answered_status(page, operation_id)
             journal.check(
