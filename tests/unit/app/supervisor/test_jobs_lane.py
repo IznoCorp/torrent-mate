@@ -371,6 +371,7 @@ class TestMaintenance:
             ("pipeline.pause", "", WaitReason.PAUSED),
             ("pipeline.lock", str(os.getpid()), WaitReason.PIPELINE_LOCK_HELD),
         ],
+        ids=["paused", "locked"],  # a pid in an id differs between xdist workers
     )
     def test_the_pause_and_the_lock_stop_a_maintenance_request(
         self, lanes: _Lanes, sentinel: str, content: str, reason: WaitReason
