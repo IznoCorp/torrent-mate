@@ -8,7 +8,7 @@ from typing import Annotated, Any
 import pytest
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.dependencies.models import Dependant
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.testclient import TestClient
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
@@ -231,7 +231,8 @@ def _api_dependants(routes: list[Any]) -> Iterator[tuple[str, Dependant]]:
             yield route.path, route.dependant
         elif hasattr(route, "effective_candidates"):
             yield from _api_dependants(route.effective_candidates())
-        elif hasattr(route, "dependant"):
+        elif getattr(route, "dependant", None) is not None:
+            # An included WebSocket has none: it is held by ``_websocket_paths``.
             yield route.path, route.dependant
 
 
@@ -276,3 +277,42 @@ def test_a_route_added_outside_include_v1_router_is_caught(make_v1_app: Callable
         app.add_api_route("/bare", _bare, methods=["GET"], operation_id="bare")
 
     assert _routes_without_perimeter(app) == ["/bare"]
+
+
+def _websocket_paths(routes: list[Any]) -> Iterator[str]:
+    """Yield the path of every WebSocket route, through FastAPI's included-router wrappers.
+
+    Args:
+        routes: A router's routes, or an included router's candidates.
+
+    Yields:
+        The paths.
+    """
+    for route in routes:
+        candidate = getattr(route, "original_route", route)
+        if isinstance(candidate, APIWebSocketRoute):
+            yield candidate.path
+        elif hasattr(route, "effective_candidates"):
+            yield from _websocket_paths(route.effective_candidates())
+
+
+def test_the_event_stream_is_the_only_route_outside_the_perimeter(make_v1_app: Callable[..., FastAPI]) -> None:
+    """``/events`` authorises each delivery itself; no other route is left without ``v1_perimeter``."""
+    app = make_v1_app()
+
+    assert _routes_without_perimeter(app) == []
+    assert list(_websocket_paths(app.router.routes)) == ["/events"]
+
+
+def test_a_second_websocket_is_caught(make_v1_app: Callable[..., FastAPI]) -> None:
+    """Positive control: another WebSocket added the same way is named."""
+    app = make_v1_app()
+    router = APIRouter()
+
+    async def _bare() -> None:
+        """A socket nobody guards."""
+
+    router.websocket("/bare")(_bare)
+    app.include_router(router)
+
+    assert sorted(_websocket_paths(app.router.routes)) == ["/bare", "/events"]

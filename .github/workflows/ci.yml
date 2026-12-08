@@ -626,8 +626,9 @@ jobs:
         if: needs.changes.outputs.frontend_app == 'true' || needs.changes.outputs.maquette == 'true'
       # The comparer sees names and statuses only; the conformance test judges every served
       # operation's shapes, enums, types and rights against the contract. A contract-only PR
-      # skips the `test` job (no python change), so it runs here under the comparer's condition.
-      - run: python -m pytest tests/http_v1/test_contract_conformance.py tests/http_v1/test_rights_table.py -q --no-header
+      # skips the `test` job (no python change), so it runs here under the comparer's condition;
+      # so does the relay's table, held against the maquette's live rules.
+      - run: python -m pytest tests/http_v1/test_contract_conformance.py tests/http_v1/test_rights_table.py tests/http_v1/test_event_rights.py -q --no-header
         if: needs.changes.outputs.frontend_app == 'true' || needs.changes.outputs.maquette == 'true'
         env:
           PERSONALSCRAPER_CONFIG: ${{ github.workspace }}/config.example

@@ -12,6 +12,7 @@ from typing import Final, Protocol
 from urllib.parse import urlsplit
 
 from fastapi import Request
+from starlette.requests import HTTPConnection
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import authorise
@@ -40,11 +41,11 @@ class ActorResolver(Protocol):
         ...
 
 
-def _is_cross_origin(request: Request) -> bool:
+def is_cross_origin(request: HTTPConnection) -> bool:
     """Whether a request's ``Origin`` header names another origin than the request's own.
 
     Args:
-        request: The incoming request.
+        request: The incoming request, or a WebSocket's handshake.
 
     Returns:
         True when an ``Origin`` is present and differs from this request's scheme and
@@ -55,7 +56,9 @@ def _is_cross_origin(request: Request) -> bool:
         return False
     parts = urlsplit(origin)
     own_host = request.headers.get("host", "")
-    return (parts.scheme.lower(), parts.netloc.lower()) != (request.url.scheme.lower(), own_host.lower())
+    # A WebSocket's ``ws`` / ``wss`` is the ``http`` / ``https`` origin of the page that opened it.
+    own_scheme = request.url.scheme.lower().replace("ws", "http", 1)
+    return (parts.scheme.lower(), parts.netloc.lower()) != (own_scheme, own_host.lower())
 
 
 def v1_perimeter(request: Request) -> None:
@@ -76,7 +79,7 @@ def v1_perimeter(request: Request) -> None:
         AppUnauthenticated: ``auth.required`` (from ``authorise``).
         AppInternalError: ``internal`` — the route's operation is not in the table.
     """
-    if request.method in _UNSAFE_METHODS and _is_cross_origin(request):
+    if request.method in _UNSAFE_METHODS and is_cross_origin(request):
         raise AppForbidden("The request comes from another origin.", code=RefusalCode.REQUEST_CROSS_ORIGIN)
     route = request.scope.get("route")
     operation_id = getattr(route, "operation_id", None)

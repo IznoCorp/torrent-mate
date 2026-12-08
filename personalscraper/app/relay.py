@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 import redis.asyncio as aioredis
 
@@ -95,6 +95,18 @@ class ConnectionRegistry:
         return len(self._connections)
 
 
+class Broadcaster(Protocol):
+    """What the live loop hands each entry to: v0's registry, or v1's, which filters it per socket."""
+
+    async def broadcast(self, msg: dict[str, Any]) -> None:
+        """Fan one message out.
+
+        Args:
+            msg: The entry in the WS message shape.
+        """
+        ...
+
+
 async def init_redis_pool(web_config: WebConfig) -> aioredis.Redis:
     """Create a ``redis.asyncio`` connection pool from the web config.
 
@@ -145,7 +157,7 @@ def _entry_to_message(entry_id: str, fields: dict[str, str]) -> dict[str, Any]:
 
 
 async def _relay_entry(
-    registry: ConnectionRegistry,
+    registry: Broadcaster,
     projection: Any,
     entry_id: str,
     fields: dict[str, str],
@@ -181,7 +193,7 @@ async def _relay_entry(
 
 async def read_stream_loop(
     redis_pool: aioredis.Redis,
-    registry: ConnectionRegistry,
+    registry: Broadcaster,
     stream_key: str,
     *,
     projection: Any = None,
