@@ -115,7 +115,7 @@ async function runAction(client: QueryClient, identifier: string, dry: boolean):
     await sendRun(client, identifier, dry);
   } catch (failure) {
     // THE SERVER'S REASON WHEN IT GIVES ONE — a duplicate, a trial owed — in the
-    // interface's words; the command's own sentence otherwise.
+    // interface's words; the command's own sentence when it gives none.
     toast?.show({ message: runFailureWords(failure) });
   } finally {
     inFlight.delete(identifier);
