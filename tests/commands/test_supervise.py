@@ -7,6 +7,7 @@ application context is a stub (no torrent client, no provider), and no worker is
 from __future__ import annotations
 
 import dataclasses
+import json
 import sqlite3
 import threading
 import time
@@ -27,6 +28,8 @@ from personalscraper.app.notifications.push_memory import component_entry, push_
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import Lease
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
+from personalscraper.app.system import components
+from personalscraper.app.system.events import ServiceStateChanged
 from personalscraper.cli import app as cli_app
 from personalscraper.commands import supervise as supervise_command
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER
@@ -619,6 +622,55 @@ class TestDisabledActiveClient:
         assert result.exit_code == 0, result.output
         assert watchers == [None]
         assert leases and leases[0] is not None
+
+
+class TestComponentLooks:
+    """The booted supervisor looks at its site's services and dependencies, and announces on its bus."""
+
+    def test_the_booted_supervisor_watches_this_site(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One tick of the booted command: preprod's other services and the five dependencies are judged."""
+        config = _staging(test_config, monkeypatch, "staging")
+        context = MagicMock(event_bus=EventBus(), acquire=None, torrent_client=None)
+        announced: list[ServiceStateChanged] = []
+        context.event_bus.subscribe(ServiceStateChanged, announced.append)
+        running = [
+            {"name": name, "pid": 12, "pm2_env": {"status": "online"}}
+            for name in ("torrentmate-web-staging", "torrentmate-autodeploy")
+        ]
+        monkeypatch.setattr(components.subprocess, "run", lambda *args, **kwargs: MagicMock(stdout=json.dumps(running)))
+        real_probes = supervise_command.dependency_probes
+        monkeypatch.setattr(
+            supervise_command,
+            "dependency_probes",
+            lambda *args, **kwargs: dict.fromkeys(real_probes(*args, **kwargs), lambda: True),
+        )
+        judged: list[tuple[str, str]] = []
+
+        def one_tick(self: Supervisor, should_stop: object, sleep: object = None) -> None:
+            self.tick_admission()
+            self.tick_components()
+            if self._components is not None:
+                self._components.close()
+            judged.extend((row.kind.value, row.id) for row in self._store.components.all())
+            self.stop()
+
+        with (
+            patch(_PATCH_RESOLVE_PATH, return_value=config.paths.data_dir / "fake.json5"),
+            patch(_PATCH_LOAD_CONFIG, return_value=config),
+            patch("personalscraper.cli.configure_logging"),
+            patch("personalscraper.commands.supervise.build_app_context", return_value=context),
+            patch("personalscraper.commands.supervise.build_redis_publisher", return_value=None),
+            patch("personalscraper.commands.supervise.signal.signal"),
+            patch.object(Supervisor, "run", one_tick),
+        ):
+            result = cli_runner.invoke(cli_app, ["supervise"])
+
+        assert result.exit_code == 0, result.output
+        expected = [("dependency", name) for name in ("plex", "qbittorrent", "redis", "tmdb", "tvdb")]
+        assert judged == [*expected, ("service", "autodeploy"), ("service", "web")]
+        assert sorted(event.component for event in announced) == sorted(name for _, name in judged)
 
 
 class TestLiftWatch:
