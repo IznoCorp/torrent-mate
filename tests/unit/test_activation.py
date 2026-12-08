@@ -129,15 +129,21 @@ class TestResolveOptionalSecret:
 
     def test_present_returns_value(self) -> None:
         """When the env var is set its value is returned."""
-        assert resolve_optional_secret("c411", env={"C411_PASSKEY": "abc"}) == {"C411_PASSKEY": "abc"}
+        assert resolve_optional_secret("c411", env={"C411_PASSKEY": "abc"}) == {
+            "C411_PASSKEY": "abc",
+            "C411_UPLOAD_API_KEY": None,
+        }
 
     def test_absent_returns_none(self) -> None:
         """When the env var is absent None is returned (non-gating)."""
-        assert resolve_optional_secret("c411", env={}) == {"C411_PASSKEY": None}
+        assert resolve_optional_secret("c411", env={}) == {"C411_PASSKEY": None, "C411_UPLOAD_API_KEY": None}
 
     def test_empty_string_passkey_returns_none(self) -> None:
         """A blank/empty-string value is normalized to None (env.get(k) or None)."""
-        assert resolve_optional_secret("c411", env={"C411_PASSKEY": ""}) == {"C411_PASSKEY": None}
+        assert resolve_optional_secret("c411", env={"C411_PASSKEY": ""}) == {
+            "C411_PASSKEY": None,
+            "C411_UPLOAD_API_KEY": None,
+        }
 
     def test_unknown_provider_returns_empty_dict(self) -> None:
         """Provider not in PROVIDER_OPTIONAL_SECRETS → empty dict."""
@@ -156,4 +162,4 @@ class TestResolveOptionalSecret:
         env = {"C411_API_KEY": "key_value"}  # passkey intentionally absent
         active = resolve_active({"c411": _FakeProvider(enabled=True)}, "tracker", env=env)
         assert "c411" in active, "c411 must be active without C411_PASSKEY"
-        assert resolve_optional_secret("c411", env=env) == {"C411_PASSKEY": None}
+        assert resolve_optional_secret("c411", env=env) == {"C411_PASSKEY": None, "C411_UPLOAD_API_KEY": None}

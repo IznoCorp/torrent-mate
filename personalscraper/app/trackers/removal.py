@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
-from personalscraper.app.errors import AppNotFound, RefusalCode
+from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.trackers.entries import own_entries
 from personalscraper.app.trackers.entry_tracker import EntryTracker
 from personalscraper.conf.environment import EnvironmentSettingError, current_environment, is_sandboxed
@@ -168,6 +168,129 @@ def _is_rootless(item: TorrentItem) -> bool:
     )
 
 
+def client_unavailable() -> AppUnavailable:
+    """Build the refusal of what no download client can carry out.
+
+    Returns:
+        ``download.client_unavailable``.
+    """
+    return AppUnavailable("The download client did not answer.", code=RefusalCode.DOWNLOAD_CLIENT_UNAVAILABLE)
+
+
+def release_entry(
+    info_hash: str, tracker: str | None, *, store: AcquireStore, event_bus: EventBus, clock: Callable[[], float]
+) -> list[str]:
+    """Settle what follows an entry the application has just removed from the client, fail-soft.
+
+    Its obligations are released ``removedHere``, the pairs it was the cross-seed of are stopped ``removed``,
+    its hash is marked gone and ``TorrentRemoved`` is emitted.
+
+    Args:
+        info_hash: The removed entry's lower-case hash.
+        tracker: The tracker the entry ran on, ``None`` when unknown.
+        store: The acquire store.
+        event_bus: The bus the events are emitted on.
+        clock: The wall clock, in epoch seconds.
+
+    Returns:
+        The tracker of each running obligation released (:func:`release_obligations`).
+    """
+    released = release_obligations(info_hash, store=store, event_bus=event_bus, clock=clock)
+    _stop_pairs(info_hash, store=store, clock=clock)
+    # The mark is claimed so the reconcile pass that later sees this hash gone does not announce
+    # it a second time, as « goneFromClient », for a removal the application made.
+    _claim_gone(info_hash, store=store)
+    event_bus.emit(TorrentRemoved(info_hash=info_hash, tracker=tracker, by=_REMOVED_HERE))
+    return released
+
+
+def _stop_pairs(info_hash: str, *, store: AcquireStore, clock: Callable[[], float]) -> None:
+    """Stop the running pairs whose cross-seed was the removed entry, fail-soft.
+
+    Nothing is excluded here: removing a torrent is no refusal of a tracker.
+
+    Args:
+        info_hash: The removed entry's lower-case hash.
+        store: The acquire store.
+        clock: The wall clock, in epoch seconds.
+    """
+    try:
+        for pair in store.cross_seed_pairs.by_entry(info_hash):
+            store.cross_seed_pairs.stop(pair.source_hash, pair.tracker, "removed", clock())
+    except Exception as exc:  # noqa: BLE001 — fail-soft: the removal is done
+        log.error("app.trackers.removal.pair_stop_failed", info_hash=info_hash, error=str(exc))
+
+
+def _claim_gone(info_hash: str, *, store: AcquireStore) -> None:
+    """Mark a removed hash as announced gone, fail-soft: the removal itself is done.
+
+    Args:
+        info_hash: The removed entry's lower-case hash.
+        store: The acquire store.
+    """
+    try:
+        store.download_marks.try_mark_gone(info_hash)
+    except Exception as exc:  # noqa: BLE001 — fail-soft: an advisory mark never undoes a removal
+        log.warning("app.trackers.removal.gone_mark_failed", info_hash=info_hash, error=str(exc))
+
+
+def release_obligations(
+    info_hash: str, *, store: AcquireStore, event_bus: EventBus, clock: Callable[[], float]
+) -> list[str]:
+    """Release the obligations of one removed entry, fail-soft.
+
+    The entry has left: a store fault is logged, and the sweep releases ``goneFromClient`` what this
+    could not.
+
+    Args:
+        info_hash: The removed entry's lower-case hash.
+        store: The acquire store.
+        event_bus: The bus ``SeedObligationReleased`` is emitted on.
+        clock: The wall clock, in epoch seconds.
+
+    Returns:
+        The tracker of each obligation this call released while it was still running (neither met nor
+        broken). Each one released is announced by ``SeedObligationReleased`` once stored; an
+        obligation already released stays so and is not announced.
+    """
+    try:
+        return _release_unsafe(info_hash, store=store, event_bus=event_bus, clock=clock)
+    except Exception as exc:  # noqa: BLE001 — fail-soft: the removal is done; the sweep is the fallback
+        log.error("app.trackers.removal.release_failed", info_hash=info_hash, error=str(exc))
+        return []
+
+
+def _release_unsafe(
+    info_hash: str, *, store: AcquireStore, event_bus: EventBus, clock: Callable[[], float]
+) -> list[str]:
+    """Release the obligations of one removed entry, letting a store fault through.
+
+    Args:
+        info_hash: The removed entry's lower-case hash.
+        store: The acquire store.
+        event_bus: The bus ``SeedObligationReleased`` is emitted on.
+        clock: The wall clock, in epoch seconds.
+
+    Returns:
+        The trackers of the running obligations released.
+    """
+    now = int(clock())
+    released: list[str] = []
+    for obligation in store.seed.list_unreleased():
+        if obligation.info_hash.lower() != info_hash or obligation.id is None:
+            continue
+        if store.seed.release(obligation.id, now, _REMOVED_HERE):
+            if obligation.satisfied_at is None and obligation.breached_at is None:
+                released.append(obligation.source_tracker)
+            # After the write: the push says « released » only of an obligation that is.
+            event_bus.emit(
+                SeedObligationReleased(
+                    info_hash=info_hash, source_tracker=obligation.source_tracker, released_by=_REMOVED_HERE
+                )
+            )
+    return released
+
+
 class DownloadRemoval:
     """Removes a client entry and its siblings, keeping every file under a library disk.
 
@@ -305,13 +428,14 @@ class DownloadRemoval:
                     actor=actor,
                     detail=f"Removed from the download client with its files: {item.name}",
                 )
-            released_on.extend(self._release(item_hash))
-            self._stop_pairs(item_hash)
-            # The mark is claimed so the reconcile pass that later sees this hash gone does not announce
-            # it a second time, as « goneFromClient », for a removal the application made.
-            self._claim_gone(item_hash)
-            self._event_bus.emit(
-                TorrentRemoved(info_hash=item_hash, tracker=self._entry_tracker.of(item), by=_REMOVED_HERE)
+            released_on.extend(
+                release_entry(
+                    item_hash,
+                    self._entry_tracker.of(item),
+                    store=self._store,
+                    event_bus=self._event_bus,
+                    clock=self._clock,
+                )
             )
 
         kept = [hash_ for hash_ in files_kept if hash_ in removed]
@@ -488,73 +612,3 @@ class DownloadRemoval:
         if not locations:
             return True
         return any(_overlaps(location, root) for location in locations for root in self._library_roots)
-
-    def _stop_pairs(self, info_hash: str) -> None:
-        """Stop the running pairs whose cross-seed was the removed entry, fail-soft.
-
-        Nothing is excluded: removing a torrent is no refusal of a tracker.
-
-        Args:
-            info_hash: The removed entry's lower-case hash.
-        """
-        try:
-            for pair in self._store.cross_seed_pairs.by_entry(info_hash):
-                self._store.cross_seed_pairs.stop(pair.source_hash, pair.tracker, "removed", self._clock())
-        except Exception as exc:  # noqa: BLE001 — fail-soft: the removal is done
-            log.error("app.trackers.removal.pair_stop_failed", info_hash=info_hash, error=str(exc))
-
-    def _claim_gone(self, info_hash: str) -> None:
-        """Mark a removed hash as announced gone, fail-soft: the removal itself is done.
-
-        Args:
-            info_hash: The removed entry's lower-case hash.
-        """
-        try:
-            self._store.download_marks.try_mark_gone(info_hash)
-        except Exception as exc:  # noqa: BLE001 — fail-soft: an advisory mark never undoes a removal
-            log.warning("app.trackers.removal.gone_mark_failed", info_hash=info_hash, error=str(exc))
-
-    def _release(self, info_hash: str) -> list[str]:
-        """Release the obligations of one removed entry, fail-soft.
-
-        The entry has left: a store fault is logged, and the sweep releases ``goneFromClient`` what this
-        could not.
-
-        Args:
-            info_hash: The removed entry's lower-case hash.
-
-        Returns:
-            The tracker of each obligation this call released while it was still running (neither met nor
-            broken). Each one released is announced by ``SeedObligationReleased`` once stored; an
-            obligation already released stays so and is not announced.
-        """
-        try:
-            return self._release_unsafe(info_hash)
-        except Exception as exc:  # noqa: BLE001 — fail-soft: the removal is done; the sweep is the fallback
-            log.error("app.trackers.removal.release_failed", info_hash=info_hash, error=str(exc))
-            return []
-
-    def _release_unsafe(self, info_hash: str) -> list[str]:
-        """Release the obligations of one removed entry, letting a store fault through.
-
-        Args:
-            info_hash: The removed entry's lower-case hash.
-
-        Returns:
-            The trackers of the running obligations released.
-        """
-        now = int(self._clock())
-        released: list[str] = []
-        for obligation in self._store.seed.list_unreleased():
-            if obligation.info_hash.lower() != info_hash or obligation.id is None:
-                continue
-            if self._store.seed.release(obligation.id, now, _REMOVED_HERE):
-                if obligation.satisfied_at is None and obligation.breached_at is None:
-                    released.append(obligation.source_tracker)
-                # After the write: the push says « released » only of an obligation that is.
-                self._event_bus.emit(
-                    SeedObligationReleased(
-                        info_hash=info_hash, source_tracker=obligation.source_tracker, released_by=_REMOVED_HERE
-                    )
-                )
-        return released

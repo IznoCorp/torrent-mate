@@ -3,6 +3,8 @@
 Drive the :class:`~personalscraper.acquire.cross_seed.CrossSeedService`
 from the CLI.  This command touches only qBittorrent + acquire.db (via the
 service), not staging or library — it does **not** acquire ``pipeline.lock``.
+While a supervisor's lease is live, ``--hash`` asks the check of its queue and
+follows it instead of running it here.
 
 Registered against the shared Typer ``app`` via ``@command_with_telemetry``
 (imported side-effect in ``cli.py``).
@@ -14,14 +16,24 @@ Options:
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import typer
 
 from personalscraper import cli_helpers
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
 from personalscraper.cli_state import state
+from personalscraper.commands import run_follow
+from personalscraper.commands.acquisition_queue import supervised
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from rich.console import Console
+
+    from personalscraper.conf.models.config import Config
+    from personalscraper.config import Settings
 
 log = get_logger("cli.cross_seed")
 
@@ -51,6 +63,9 @@ def cross_seed(
     The ``--hash`` flag cross-seeds a single torrent identified by its V1
     info-hash.  Idempotent — re-running the same hash is a no-op (recently-searched
     guard).  This is the form the Watcher daemon spawns per completion (W5).
+    While a supervisor's lease is live it is asked of the supervisor's queue and
+    followed to its end; a request waiting for tomorrow's searches is left queued
+    (exit 0).
 
     ``--sweep`` and ``--hash`` are mutually exclusive.
 
@@ -86,6 +101,10 @@ def cross_seed(
     if not sweep and info_hash is None:
         typer.echo(t("cli_acquisition.cross_seed.need_flag"), err=True)
         raise typer.Exit(code=2)
+
+    if info_hash is not None and supervised(config, console):
+        _check_through_the_queue(config, settings, console, info_hash)
+        return
 
     with per_step_boundary(config, settings, build_torrent_client=True) as app_context:
         acquire = app_context.acquire
@@ -181,3 +200,26 @@ def cross_seed(
                 skipped=check_result.skipped,
                 skip_reason=check_result.skip_reason,
             )
+
+
+def _check_through_the_queue(config: Config, settings: Settings, console: Console, info_hash: str) -> None:
+    """Ask the check of one torrent of the supervisor's queue and follow it.
+
+    Args:
+        config: The loaded configuration.
+        settings: The loaded settings.
+        console: Where it prints.
+        info_hash: The torrent.
+
+    Raises:
+        typer.Exit: The request's code when not 0.
+    """
+    if not config.cross_seed.enabled:
+        console.print("[yellow]" + t("cli_acquisition.cross_seed.disabled") + "[/yellow]")
+    services = run_follow.open_services(config, settings)
+    try:
+        code = run_follow.enqueue_and_follow_cross_seed(services, config, console, info_hash)
+    finally:
+        services.close()
+    if code:
+        raise typer.Exit(code)

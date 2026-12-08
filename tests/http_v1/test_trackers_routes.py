@@ -24,11 +24,11 @@ from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
-from personalscraper.core.tags import SEED_PURE
 from tests.unit.app.trackers.read_fixtures import (
     HASH_A,
     HASH_B,
     HASH_C,
+    HASH_D,
     NOW,
     FakeClient,
     Session,
@@ -280,11 +280,11 @@ class TestEveryServedField:
             )
         store.tracker_health.record_failure("digitalcore", NOW - 30, "timeout", answered=False)
         _broken(store, HASH_A)
-        _client_holds(
-            monkeypatch,
-            entry(HASH_B, tags=[SEED_PURE, "c411"]),
-            entry(HASH_C, tags=[SEED_PURE, "c411"]),
-        )
+        pairs = store.cross_seed_pairs
+        pairs.write_outcome(HASH_B, "c411", state="active", at=NOW - 40, entry_hash="e" * 40)
+        pairs.write_outcome(HASH_C, "c411", state="active", at=NOW - 60, entry_hash="f" * 40)
+        pairs.write_outcome(HASH_D, "c411", state="error", at=NOW - 5, reason="fetch_failed")
+        _client_holds(monkeypatch, entry(HASH_B), entry(HASH_C), entry(HASH_D))
 
         response = v1_client(rights=VIEW).get("/trackers")
 
@@ -309,8 +309,8 @@ class TestEveryServedField:
                 "acceptsUploads": False,
                 "engineEnabled": True,
                 "active": 2,
-                "failed": 0,
-                "lastInjectedAt": None,
+                "failed": 1,
+                "lastInjectedAt": NOW - 40,
             },
             "reachable": True,
             "unreachableSince": None,

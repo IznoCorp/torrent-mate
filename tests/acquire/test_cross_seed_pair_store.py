@@ -109,6 +109,18 @@ def test_a_second_attempt_is_refused_while_one_is_open(store: ConcreteAcquireSto
     assert pairs.open_attempts() == [CrossSeedPair(source_hash="aa", tracker="v3x", attempt_hash="c1", attempt_at=10.0)]
 
 
+def test_an_attempt_over_an_active_pair_is_refused(store: ConcreteAcquireStore) -> None:
+    """A second release of one tracker never takes the place of the entry the pair already names."""
+    pairs = store.cross_seed_pairs
+    _activate(store, "aa", "v3x", "e1")
+
+    assert pairs.begin_attempt("AA", "v3x", "c2", 11.0) is False
+
+    assert pairs.open_attempts() == []
+    pair = pairs.get("aa", "v3x")
+    assert pair is not None and (pair.state, pair.entry_hash) == ("active", "e1")
+
+
 def test_one_candidate_is_attempted_by_one_pair_at_a_time(store: ConcreteAcquireStore) -> None:
     """Two origins of the same files never inject the same entry at once."""
     pairs = store.cross_seed_pairs

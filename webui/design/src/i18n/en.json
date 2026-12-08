@@ -2334,7 +2334,8 @@
   "settingValue": {
     "undefined": "not set",
     "none": "none",
-    "entries": "{{count}} entries",
+    "entries_one": "{{count}} entry",
+    "entries_other": "{{count}} entries",
     "andMore": "{{named}} +{{rest}}",
     "everyHourAtMinute": "every hour, at minute {{minute}}",
     "everyDayAt": "every day at {{time}}",

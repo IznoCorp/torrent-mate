@@ -54,7 +54,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         ),
         "PipelinePaused": ("readPipeline",),
         "PipelineResumed": ("readPipeline",),
-        "PipelineStateChanged": ("readPipeline",),
+        "PipelineStateChanged": ("readPipeline", "readLocks"),
         "StepStarted": ("readPipeline",),
         "StepCompleted": ("readPipeline",),
         "StepErrored": ("readPipeline", "readErrors"),

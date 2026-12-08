@@ -5,7 +5,8 @@ mark is given to exactly the rows the roster lists.
 
 A configured tracker with no client (no base URL in the engine) cannot be switched on and is not
 listed (O-17 A). Every figure is the tracker's own latest reading, or UNKNOWN (NE-DOIT-PAS-1): the
-read makes no tracker call, one client listing, and reads ``acquire.db``.
+read makes no tracker call, one client listing, and reads ``acquire.db``. The cross-seed's counts are
+over the pairs the downloads read answers (:class:`~personalscraper.app.trackers.pairs.PairsRead`).
 """
 
 from __future__ import annotations
@@ -15,8 +16,8 @@ from contextlib import closing
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from personalscraper.app.trackers.entries import ClientEntries, ClientSession, is_cross_seed, read_client
-from personalscraper.app.trackers.entry_tracker import TRACKER_BASE_URLS, EntryTracker
+from personalscraper.app.trackers.entries import ClientEntries, ClientSession, read_client
+from personalscraper.app.trackers.entry_tracker import TRACKER_BASE_URLS
 from personalscraper.app.trackers.media import composed_title, wanted_by_hash
 from personalscraper.app.trackers.model import (
     TREND_SPAN_SECONDS,
@@ -27,11 +28,13 @@ from personalscraper.app.trackers.model import (
     Tracker,
     Trend,
 )
+from personalscraper.app.trackers.pairs import CROSS_SEED_FAILURES
 from personalscraper.conf.models.api_config import alert_threshold_of
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import ObligationRecord
+    from personalscraper.app.trackers.pairs import CrossSeedPairView, PairsRead
     from personalscraper.conf.models.api_config import TrackerProviderConfig
     from personalscraper.conf.models.config import Config
 
@@ -41,34 +44,55 @@ __all__ = ["TrackerRoster"]
 class TrackerRoster:
     """The configured trackers with a client, each with what the engine knows of it."""
 
-    def __init__(self, config: Config, open_store: Callable[[], AcquireStore], session: ClientSession) -> None:
+    def __init__(
+        self,
+        config: Config,
+        open_store: Callable[[], AcquireStore],
+        session: ClientSession,
+        *,
+        pairs: PairsRead,
+        switches: Callable[[], Config],
+    ) -> None:
         """Wire the read.
 
         Args:
-            config: The loaded configuration: trackers, torrent scope and the cross-seed switch.
+            config: The loaded configuration: trackers and torrent scope.
             open_store: Opens ``acquire.db`` for one read; the store is closed after it.
             session: Borrows the download client for one listing.
+            pairs: Reads the origins' cross-seed.
+            switches: The configuration with its cross-seed switches as they are now.
         """
         self._config = config
         self._open_store = open_store
         self._session = session
-        self._entry_tracker = EntryTracker(config)
+        self._pairs = pairs
+        self._switches = switches
 
     def read(self) -> tuple[Tracker, ...]:
         """Read every configured tracker with a client, in the configuration's order.
 
-        With the client down, no entry is counted as a cross-seed, and a broken obligation is
-        listed only when the sweep had already seen its torrent gone: nothing is guessed.
+        With the client down, no pair is counted, and a broken obligation is listed only when the
+        sweep had already seen its torrent gone: nothing is guessed.
 
         Returns:
             The trackers.
         """
         client = read_client(self._config.torrent, self._session)
+        switches = self._switches()
         providers = self._config.tracker.providers
         with closing(self._open_store()) as store:
             broken = _broken_records(store, client)
+            origins = {} if client is None else self._pairs.read(switches, store, client.entries)
+            pairs = [pair for origin in origins.values() for pair in origin.pairs]
             return tuple(
-                self._tracker(store, name, provider, client, broken.get(name, []))
+                self._tracker(
+                    store,
+                    name,
+                    provider,
+                    broken.get(name, []),
+                    switches,
+                    [pair for pair in pairs if pair.tracker == name],
+                )
                 for name, provider in providers.items()
                 if name in TRACKER_BASE_URLS
             )
@@ -110,8 +134,9 @@ class TrackerRoster:
         store: AcquireStore,
         name: str,
         provider: TrackerProviderConfig,
-        client: ClientEntries | None,
         broken: Sequence[ObligationRecord],
+        switches: Config,
+        pairs: Sequence[CrossSeedPairView],
     ) -> Tracker:
         """Build one tracker.
 
@@ -119,8 +144,9 @@ class TrackerRoster:
             store: The open store.
             name: Its configured name.
             provider: Its configuration block.
-            client: The client's listing, ``None`` when it did not answer.
             broken: Its broken obligations.
+            switches: The configuration with its cross-seed switches as they are now.
+            pairs: The pairs of the client's origins towards it.
 
         Returns:
             The tracker.
@@ -160,29 +186,39 @@ class TrackerRoster:
             enabled=provider.enabled,
             disabled=disabled,
             cross_seed=CrossSeedSummary(
-                enabled=provider.cross_seed,
+                enabled=switches.tracker.providers[name].cross_seed,
                 accepts_uploads=provider.accepts_uploads,
-                engine_enabled=self._config.cross_seed.enabled,
-                active=self._active_cross_seeds(name, client),
+                engine_enabled=switches.cross_seed.enabled,
+                active=sum(1 for pair in pairs if pair.state == "active"),
+                failed=sum(1 for pair in pairs if pair.state == "error" and pair.reason in CROSS_SEED_FAILURES),
+                last_injected_at=_last_injection(store, name),
             ),
             reachable=health is None or health.reachable,
             unreachable_since=None if health is None else health.unreachable_since,
         )
 
-    def _active_cross_seeds(self, name: str, client: ClientEntries | None) -> int:
-        """Count the cross-seed entries running on a tracker.
 
-        Args:
-            name: The tracker.
-            client: The client's listing.
+def _last_injection(store: AcquireStore, tracker: str) -> float | None:
+    """Read when something was last injected onto a tracker.
 
-        Returns:
-            Their number; ``0`` with no listing.
-        """
-        if client is None:
-            return 0
-        scope = self._config.torrent.active_scope()
-        return sum(1 for item in client.entries if is_cross_seed(item, scope) and self._entry_tracker.of(item) == name)
+    Every stored pair counts, whether its origin is still in the client or not: it is history.
+
+    Args:
+        store: The open store.
+        tracker: The tracker.
+
+    Returns:
+        Unix epoch seconds of the latest injection among its running and stopped pairs, ``None`` when
+        none ever happened.
+    """
+    dates = [
+        pair.at
+        for pair in store.cross_seed_pairs.of_tracker(tracker)
+        # A pair stopped while it was only being attempted holds no candidate, or the reason it failed for.
+        if pair.at is not None
+        and (pair.state == "active" or (pair.state == "stopped" and pair.candidate is not None and pair.reason is None))
+    ]
+    return max(dates, default=None)
 
 
 def _broken_records(store: AcquireStore, client: ClientEntries | None) -> dict[str, list[ObligationRecord]]:

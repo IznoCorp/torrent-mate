@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING
 from personalscraper.acquire.events import BrokenObligationSeen
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
-from personalscraper.app.trackers.removal import DownloadRemoval
+from personalscraper.app.errors import AppNotFound, RefusalCode
+from personalscraper.app.trackers.removal import DownloadRemoval, client_unavailable
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -24,12 +24,14 @@ if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.trackers.downloads import Downloads, DownloadsRead
+    from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedOrigin, MediaCrossSeedRead
     from personalscraper.app.trackers.model import BrokenObligation, Tracker
     from personalscraper.app.trackers.obligations import Obligation, ObligationsRead
     from personalscraper.app.trackers.removal import Removal, _RemovableTorrentClient
     from personalscraper.app.trackers.roster import TrackerRoster
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.core.identity import MediaRef
 
     #: Borrows the download client for a removal; yields ``None`` when none is configured.
     type RemovalSession = Callable[[], AbstractContextManager[_RemovableTorrentClient | None]]
@@ -94,12 +96,13 @@ class TrackerService:
 
 
 class DownloadService:
-    """``readDownloads``, ``readObligations`` and ``removeDownload``."""
+    """``readDownloads``, ``readObligations``, ``readMediaCrossSeed`` and ``removeDownload``."""
 
     def __init__(
         self,
         downloads: DownloadsRead,
         obligations: ObligationsRead,
+        media_cross_seed: MediaCrossSeedRead,
         *,
         config: Config,
         session: RemovalSession,
@@ -112,6 +115,7 @@ class DownloadService:
         Args:
             downloads: Reads the client's entries.
             obligations: Reads the seed obligations.
+            media_cross_seed: Reads the cross-seed of a medium's torrents.
             config: The loaded configuration, which the removal guards the library by.
             session: Borrows the download client for one removal.
             open_store: Opens ``acquire.db`` for one removal; the store is closed after it.
@@ -120,6 +124,7 @@ class DownloadService:
         """
         self._downloads = downloads
         self._obligations = obligations
+        self._media_cross_seed = media_cross_seed
         self._config = config
         self._session = session
         self._open_store = open_store
@@ -150,6 +155,25 @@ class DownloadService:
         """
         return self._obligations.read()
 
+    @requires("readMediaCrossSeed")
+    def read_media_cross_seed(self, actor: Actor, ref: MediaRef) -> tuple[MediaCrossSeedOrigin, ...]:
+        """Read the cross-seed of a medium's torrents.
+
+        Args:
+            actor: Who asks; needs ``trackers.view``.
+            ref: The medium, by the id it is asked with.
+
+        Returns:
+            Its origin torrents in the client with their pairs; empty when it has none.
+
+        Raises:
+            AppUnavailable: ``download.client_unavailable``, no client is configured or it does not answer.
+        """
+        origins = self._media_cross_seed.read(ref)
+        if origins is None:
+            raise client_unavailable()
+        return origins
+
     @requires("removeDownload")
     def remove(self, actor: Actor, info_hash: str, delete_files: bool) -> Removal:
         """Remove an entry and its siblings from the download client.
@@ -169,20 +193,11 @@ class DownloadService:
         try:
             with self._session() as client:
                 if client is None:
-                    raise _client_unavailable()
+                    raise client_unavailable()
                 with closing(self._open_store()) as store:
                     removal = DownloadRemoval(self._config, client, store, self._event_bus, library_db=self._library_db)
                     return removal.remove(info_hash, delete_files, f"web:{actor.account_id}")
         except TORRENT_LISTING_ERRORS as exc:
             # The type only: a connection error's text carries the client's URL.
             log.warning("app.trackers.service.client_unavailable", error=type(exc).__name__)
-            raise _client_unavailable() from None
-
-
-def _client_unavailable() -> AppUnavailable:
-    """Build the refusal of a removal no download client can carry out.
-
-    Returns:
-        ``download.client_unavailable``.
-    """
-    return AppUnavailable("The download client did not answer.", code=RefusalCode.DOWNLOAD_CLIENT_UNAVAILABLE)
+            raise client_unavailable() from None

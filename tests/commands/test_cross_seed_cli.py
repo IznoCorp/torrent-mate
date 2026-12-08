@@ -6,6 +6,10 @@ gating, the ``--help`` output (ACC-5), and the "no compatible torrent
 client" path.
 """
 
+import os
+import time
+from collections.abc import Iterator
+from dataclasses import fields
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -16,8 +20,19 @@ from typer.testing import CliRunner
 from personalscraper.acquire.cross_seed import CrossSeedResult, SweepResult
 from personalscraper.acquire.events import CrossSeedRejected
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import (
+    CrossSeedJob,
+    RequestState,
+    RunKind,
+    RunRequest,
+    RunTrigger,
+    Settlement,
+    WaitReason,
+)
 from personalscraper.cli_state import AppCtx
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from tests.integration.acquire.test_cross_seed_service import (
     _SOURCE_HASH,
@@ -281,3 +296,118 @@ def test_cross_seed_hash_never_names_a_candidate_by_its_url(
     for shown in (output, rejections[0].info_hash):
         assert "SENTINEL" not in shown
         assert "://" not in shown
+
+
+# ── 10.  --hash under a supervisor's lease ─────────────────────────────────
+
+
+def _run_hash(config: Config, service: Any) -> Any:
+    """Invoke ``cross-seed --hash`` over *config*, its engine boundary patched.
+
+    Args:
+        config: The configuration the command loads.
+        service: The engine the boundary hands.
+
+    Returns:
+        The result and the patched boundary.
+    """
+    app = _make_app()
+    context = MagicMock()
+    context.acquire.cross_seed = service
+    with (
+        patch("personalscraper.conf.loader.load_config", return_value=config),
+        patch("personalscraper.commands.cross_seed.per_step_boundary") as boundary,
+        patch("personalscraper.commands.cross_seed.cli_helpers.get_settings") as settings,
+    ):
+        settings.return_value = MagicMock(fcm_service_account_file=None)
+        boundary.return_value.__enter__ = MagicMock(return_value=context)
+        boundary.return_value.__exit__ = MagicMock(return_value=False)
+        return runner.invoke(app, ["cross-seed", "--hash", "ABC123"]), boundary
+
+
+@pytest.fixture
+def app_store(test_config: Config) -> Iterator[AppStore]:
+    """The ``app.db`` of the environment the command runs in.
+
+    Args:
+        test_config: The synthetic configuration.
+
+    Yields:
+        The store.
+    """
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    store = AppStore(test_config.paths.data_dir / "app.db")
+    try:
+        yield store
+    finally:
+        store.close()
+
+
+def test_without_a_lease_the_hash_is_checked_here(test_config: Config, app_store: AppStore) -> None:
+    """A lapsed lease is none: nothing is queued."""
+    app_store.lease.claim(os.getpid(), "host", time.time() - 3600, 60.0, lambda _pid: True)
+    service = MagicMock()
+    service.check.return_value = CrossSeedResult()
+
+    result, _ = _run_hash(test_config, service)
+
+    assert result.exit_code == 0, result.output
+    service.check.assert_called_once_with("ABC123")
+    assert app_store.runs.queued() == ()
+
+
+@pytest.mark.parametrize(
+    ("settlement", "exit_code"), [(Settlement.SUCCESS, 0), (Settlement.ERROR, 1)], ids=["success", "error"]
+)
+def test_under_a_lease_the_hash_is_asked_of_the_queue_and_followed(
+    test_config: Config,
+    app_store: AppStore,
+    monkeypatch: pytest.MonkeyPatch,
+    settlement: Settlement,
+    exit_code: int,
+) -> None:
+    """The worker checks it: no engine and no torrent client here; the request's end is the command's."""
+    app_store.lease.claim(os.getpid(), "host", time.time(), 600.0, lambda _pid: True)
+    asked: list[RunRequest] = []
+
+    def _supervisor(seconds: float) -> None:
+        """Run the queued request to its end, as a supervisor and its worker would."""
+        (request,) = app_store.runs.queued()
+        asked.append(RunRequest(**{f.name: getattr(request, f.name) for f in fields(request) if f.init}))
+        request.admit(None, time.time())
+        request.settle(settlement, time.time())
+        app_store.runs.save(request)
+
+    monkeypatch.setattr("personalscraper.commands.run_follow.time.sleep", _supervisor)
+    service = MagicMock()
+
+    result, boundary = _run_hash(test_config, service)
+
+    assert result.exit_code == exit_code, result.output
+    service.check.assert_not_called()
+    boundary.assert_not_called()
+    (request,) = asked
+    assert (request.kind, request.trigger) == (RunKind.CROSS_SEED, RunTrigger.CLI)
+    assert request.cross_seed_job == CrossSeedJob("abc123", None, False)
+    assert request.uid in result.output
+
+
+def test_under_a_lease_a_spent_quota_is_not_waited_for(
+    test_config: Config, app_store: AppStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The request waits for tomorrow; the command says so and leaves it queued."""
+    app_store.lease.claim(os.getpid(), "host", time.time(), 600.0, lambda _pid: True)
+
+    def _supervisor(seconds: float) -> None:
+        """Record why the request waits, as the admission does with the quota spent."""
+        (request,) = app_store.runs.queued()
+        request.wait(WaitReason.QUOTA_SPENT)
+        app_store.runs.save(request)
+
+    monkeypatch.setattr("personalscraper.commands.run_follow.time.sleep", _supervisor)
+
+    result, _ = _run_hash(test_config, MagicMock())
+
+    assert result.exit_code == 0, result.output
+    assert "quota" in result.output.lower()
+    assert [request.state for request in app_store.runs.queued()] == [RequestState.QUEUED]

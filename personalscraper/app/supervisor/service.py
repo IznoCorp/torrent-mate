@@ -1,8 +1,8 @@
 """``RunService``: the one in-process enqueue every starter of a run converges on.
 
 The web, the CLI and the watcher ask a run (or an item rescrape, an acquisition pass, a maintenance
-action or a scheduled job) here; the supervisor's lease is the only authority that starts it. An ask
-never fails for lack of room: an equal ask waiting in the queue answers it (it is joined, the same uid
+action, a scheduled job or a cross-seed check) here; the supervisor's lease is the only authority that
+starts it. An ask never fails for lack of room: an equal ask waiting in the queue answers it (it is joined, the same uid
 comes back), else it is queued; a caller that brings its own uid follows that uid's run and joins no
 other request. What joins what is the model's rule
 (:meth:`~personalscraper.app.supervisor.model.RunRequest.joins`); this service looks for the candidate
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Final, Literal, Protocol
@@ -31,6 +31,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
     AcquisitionJob,
+    CrossSeedJob,
     JobKind,
     Lane,
     MaintenanceJob,
@@ -328,6 +329,30 @@ class RunService:
         job = MaintenanceJob(action.id, dry_run)
         asked = RunRequest.ask(kind, trigger, job, actor.account_id, self._clock())
         return self._ask(asked, guard=None if guard is None else partial(self._refuse_strict, asked, guard))
+
+    @requires("searchCrossSeed")
+    def ask_cross_seed(self, actor: Actor, job: CrossSeedJob, *, trigger: RunTrigger) -> RunAsked:
+        """Ask one cross-seed check: join the one of that torrent and tracker waiting, else queue it.
+
+        A check already running does not absorb a new ask (what it works on was read when it started);
+        the one that follows finds the torrent searched and asks no tracker again.
+
+        Args:
+            actor: Who asks; needs the right to pilot the trackers (the system actor for a completion).
+            job: The torrent, the one tracker if any, and whether a person asks.
+            trigger: What the ask comes from.
+
+        Returns:
+            The request answering the ask.
+
+        Raises:
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``,
+                before anything is written.
+        """
+        # Two asks join on equal text: every asker's hash is stored in one case.
+        job = replace(job, info_hash=job.info_hash.lower())
+        asked = RunRequest.ask(RunKind.CROSS_SEED, trigger, job, actor.account_id, self._clock())
+        return self._ask(asked)
 
     def _refuse_strict(self, asked: RunRequest, guard: Callable[[float], None]) -> None:
         """Refuse a strict ask: an identical request waits or runs, or its guard refuses it.

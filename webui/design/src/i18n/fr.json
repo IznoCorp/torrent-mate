@@ -2334,7 +2334,8 @@
   "settingValue": {
     "undefined": "non défini",
     "none": "aucun",
-    "entries": "{{count}} entrées",
+    "entries_one": "{{count}} entrée",
+    "entries_other": "{{count}} entrées",
     "andMore": "{{named}} +{{rest}}",
     "everyHourAtMinute": "toutes les heures, à la {{minute}}ᵉ minute",
     "everyDayAt": "chaque jour à {{time}}",

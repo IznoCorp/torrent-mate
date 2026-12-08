@@ -26,7 +26,8 @@ always did, its tunnel left on its way and its request queued again (one landing
 leaves the staging waits until the filed folder is saved). A SIGTERM that lands while the
 worker starts is held until its request's kind says what it means. The tunnel's moves go out on a
 bus of their own, streamed to Redis (E4), opened before the kernels so a failure to open them still
-announces the block it leaves. A heartbeat thread
+announces the block it leaves. A cross-seed request takes no lock and writes no row either: it runs the
+engine's check of one torrent (:mod:`.cross_seed_execution`). A heartbeat thread
 writes the request's ``heartbeat_at`` meanwhile; the body knows nothing of it. The worker only
 exits: settling the request from its exit code is the supervisor's job.
 
@@ -66,6 +67,7 @@ from personalscraper.app.supervisor.acquisition_execution import (
     EngineOpener,
     run_acquisition_job,
 )
+from personalscraper.app.supervisor.cross_seed_execution import CrossSeedBody, cross_seed_body, open_cross_seed
 from personalscraper.app.supervisor.execution import execute_run, rescrape_item
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
@@ -385,6 +387,27 @@ def _run_rescrape(config: Config, settings: Settings, request: RunRequest) -> in
 
 
 @contextmanager
+def _streaming(bus: EventBus, config: Config) -> Iterator[None]:
+    """Stream *bus*'s events to Redis while the block runs, as the web's live feed reads them (fail-soft).
+
+    Args:
+        bus: The bus of an acquisition pass or of a cross-seed check.
+        config: Loaded configuration (its ``web`` section names the stream).
+
+    Yields:
+        Nothing; the publisher is closed after.
+    """
+    from personalscraper.subscribers import redis_stream  # noqa: PLC0415 — only a worker that runs a body streams
+
+    publisher = redis_stream.build_redis_publisher(bus, config.web, origin="worker")
+    try:
+        yield
+    finally:
+        if publisher is not None:
+            publisher.close()
+
+
+@contextmanager
 def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iterator[AcquisitionEngine]:
     """Open the engine services *job* needs over the CLI's per-invocation boundary, and close them after.
 
@@ -410,7 +433,6 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
     from personalscraper.app.tunnels.closures import VanishedTunnels  # noqa: PLC0415 — the tunnels, for the reconcile
     from personalscraper.cli_helpers import per_step_boundary  # noqa: PLC0415 — the command layer, likewise
     from personalscraper.commands import acquisition_surroundings as surroundings  # noqa: PLC0415
-    from personalscraper.subscribers.redis_stream import build_redis_publisher  # noqa: PLC0415
 
     with (
         per_step_boundary(config, settings, build_torrent_client=job.kind in NEEDS_TORRENT_CLIENT) as context,
@@ -472,8 +494,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
             surroundings.reswitch_before_run(acquire, context.event_bus, console, scope=scope)
             return reconciled
 
-        redis_publisher = build_redis_publisher(context.event_bus, config.web, origin="worker")
-        try:
+        with _streaming(context.event_bus, config):
             yield AcquisitionEngine(
                 detect=detect,
                 search=search if job.kind in (JobKind.SEARCH, JobKind.PRIME) else None,
@@ -481,9 +502,6 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 before_search=_before_search,
                 before_grab=_before_grab,
             )
-        finally:
-            if redis_publisher is not None:
-                redis_publisher.close()
 
 
 class _PassFailed(Exception):
@@ -816,6 +834,7 @@ class Bodies:
         tunnel: Runs a tunnel request through the rung runner.
         maintenance: Runs a maintenance write's command.
         job: Runs a scheduled job, or a dry or read-only maintenance action.
+        cross_seed: Runs a cross-seed request's check.
     """
 
     pipeline: Body = field(default=_run_pipeline)
@@ -824,6 +843,9 @@ class Bodies:
     tunnel: TunnelBody = field(default_factory=tunnel_body)
     maintenance: Body = field(default=_run_maintenance)
     job: Body = field(default=_run_job)
+    cross_seed: CrossSeedBody = field(
+        default_factory=lambda: cross_seed_body(partial(open_cross_seed, streaming=_streaming))
+    )
 
 
 class _RequestRunRecorder:
@@ -1020,7 +1042,8 @@ def run_request(
     """Run request *uid*, beating its heartbeat, and return the exit code.
 
     A pipeline-lane request (a run, a rescrape, a maintenance write) runs under ``pipeline.lock``; an
-    acquisition pass and a job run under none, a tunnel under its own lock, taken by the rung runner.
+    acquisition pass, a job and a cross-seed run under none, a tunnel under its own lock, taken by the
+    rung runner.
 
     Args:
         uid: The request.
@@ -1033,7 +1056,7 @@ def run_request(
 
     Returns:
         The body's exit code; :data:`LOST_LOCK_EXIT` when ``pipeline.lock`` is held (nothing ran; never for
-        an acquisition request or a job, which take none), or a tunnel's lock;
+        an acquisition request, a job or a cross-seed, which take none), or a tunnel's lock;
         :data:`FAILED_EXIT` when the request is unknown, not ``running`` (the supervisor saves
         the admission before it starts the worker, so any other state means it did not admit
         this run), or the body raised.
@@ -1080,7 +1103,7 @@ def _run_body(bodies: Bodies, config: Config, settings: Settings, request: RunRe
         config: Loaded configuration.
         settings: Loaded settings.
         request: The running request.
-        store: The environment's ``app.db`` (a tunnel's state is there).
+        store: The environment's ``app.db`` (a tunnel's state is there, and a cross-seed's title ids).
 
     Returns:
         The body's exit code.
@@ -1090,6 +1113,8 @@ def _run_body(bodies: Bodies, config: Config, settings: Settings, request: RunRe
     """
     if request.kind is RunKind.TUNNEL:
         return bodies.tunnel(config, settings, request, store)
+    if request.kind is RunKind.CROSS_SEED:
+        return bodies.cross_seed(config, settings, request, store)
     by_kind = {
         RunKind.PIPELINE: bodies.pipeline,
         RunKind.RESCRAPE: bodies.rescrape,

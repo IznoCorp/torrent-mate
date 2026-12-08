@@ -24,7 +24,9 @@ One loop, two cadences (:meth:`Supervisor.run`):
   would lose ``pipeline.lock`` to the tunnel's lock). The jobs lane (K8) takes no lock and does not
   pause: two requests at once, at most one heavy job, never two identical ones. The cross-seed lane
   (K6) takes no lock and does not pause either: one at a time, a hand search first, then a
-  completion's, then the schedule's. A maintenance write is
+  completion's, then the schedule's, and none while the day's searches are spent (every request still
+  queued then waits ``quota_spent``; a worker that finds them spent after its admission goes back to the
+  queue). A maintenance write is
   a pipeline-lane request and follows its rules. The admission is saved BEFORE the worker is
   started, so a crash in between leaves a running request that goes stale, never a worker on a queued one.
   A worker that died without finishing (killed by a signal, or found gone) finalized nothing: its
@@ -37,11 +39,12 @@ One loop, two cadences (:meth:`Supervisor.run`):
   decision engine, unchanged, behind the :class:`WatcherHalf` port; a ``FIRE_RUN`` becomes an ask of
   the run service instead of a spawned ``run``, and the input's « pipeline lock held » becomes « a
   request is queued or running », so a requeue keeps its meaning. An ask that is not taken (refused,
-  or raising) restores the state the decision started from, so the trigger fires again. The lease is
-  renewed from a thread while the tick runs (a poll or a cross-seed child can outlast its TTL). With
+  or raising) restores the state the decision started from, so the trigger fires again. A
+  ``FIRE_CROSS_SEED`` asks each completion of the cross-seed lane through the same port: the loop never
+  waits for a check. The lease is renewed from a thread while the tick runs (a poll can outlast its TTL). With
   ``pipeline.tunnels.enabled`` the arrival watch (:class:`Arrivals`, K4b DESIGN § 2.4) replaces only
   the batch trigger: a tunnel per release on its own completion, under the same ``watch.enabled`` and
-  ``watcher.paused``, while the watcher's cycle still runs its cross-seed and publishes what it waits
+  ``watcher.paused``, while the watcher's cycle still asks its cross-seed and publishes what it waits
   for, its completion and safety-net runs never asked (a manual poke still is, and is swept); and a
   pipeline run asked (``runPipeline``, CLI ``run``) is answered at the next admission tick by one
   arrival sweep, settled at once, never a batch run (O-7 A) — a dry run stays the batch's preview,
@@ -83,6 +86,7 @@ from personalscraper.app.supervisor.launcher import (
     LOST_LOCK_EXIT,
     NOT_RUN_EXIT,
     PAUSED_EXIT,
+    QUOTA_SPENT_EXIT,
     WorkerLauncher,
 )
 from personalscraper.app.supervisor.model import (
@@ -209,9 +213,10 @@ class _LeaseKeeper:
 class WatcherHalf(Protocol):
     """What the supervisor asks of today's watcher: its poll, its cross-seed and its persisted state.
 
-    Implemented by the CLI over ``personalscraper watch``'s own helpers, untouched (they stay the
-    rollback path), so the supervisor never imports the command layer. ``cross_seed`` is the seam
-    where the cross-seed leaves the watcher for its own queue.
+    Implemented by the CLI, the poll and the state over ``personalscraper watch``'s own helpers,
+    untouched (they stay the rollback path), so the supervisor never imports the command layer.
+    ``cross_seed`` is the seam where the cross-seed leaves the watcher for its own queue: it asks and
+    returns.
     """
 
     def restore(self, state: WatcherState) -> None:
@@ -231,14 +236,14 @@ class WatcherHalf(Protocol):
         ...
 
     def cross_seed(self, out: WatcherOutput, state: WatcherState) -> WatcherState:
-        """Run the cross-seed of each hash of a ``FIRE_CROSS_SEED`` decision.
+        """Ask the cross-seed of each hash of a ``FIRE_CROSS_SEED`` decision, without waiting for it.
 
         Args:
             out: The decision.
             state: The current state.
 
         Returns:
-            The state after the cross-seeds.
+            The state, a hash whose ask was not taken left to the next cycle.
         """
         ...
 
@@ -436,6 +441,7 @@ class Supervisor:
         self._lifts = lifts
         self._lift_probes = lift_probes
         self._scheduler = scheduler
+        self._cross_seed_quota_spent: Callable[[], bool] | None = None
         self._components: Looks | None = None
         self._holding = False
         self._held_logged = False
@@ -517,6 +523,14 @@ class Supervisor:
         """
         self._components = looks
 
+    def attach_cross_seed_quota(self, spent: Callable[[], bool]) -> None:
+        """Give the supervisor the read of the day's cross-seed searches; without it the lane is never held.
+
+        Args:
+            spent: Whether today's searches are spent.
+        """
+        self._cross_seed_quota_spent = spent
+
     def run(self, should_stop: Callable[[], bool], sleep: Callable[[float], None] = time.sleep) -> None:
         """Tick until *should_stop* answers ``True``, then release the lease.
 
@@ -590,8 +604,8 @@ class Supervisor:
         if (self._config.paths.data_dir / "watcher.paused").exists():
             log.debug("supervisor.watcher_paused")
             return
-        # A poll or a cross-seed child (up to its 1800 s timeout) can outlast the lease's TTL: renewing
-        # between steps would not hold through one long child, so a thread renews for the whole tick.
+        # A poll of a slow client can outlast the lease's TTL: renewing between steps would not hold
+        # through one long call, so a thread renews for the whole tick.
         keeper = _LeaseKeeper(
             lambda: self._store.lease.renew(self._pid, self._host, self._clock(), LEASE_TTL_S), LEASE_KEEP_INTERVAL_S
         )
@@ -600,7 +614,7 @@ class Supervisor:
                 # A tunnel per release on its own completion: the batch's quiescence gate is not read.
                 arrivals.tick(self._torrent_client, self._clock())
             if self._watcher is not None:
-                # Tunnels on, the cycle still cross-seeds and publishes; only its batch trigger is gone.
+                # Tunnels on, the cycle still asks its cross-seeds and publishes; only its batch trigger is gone.
                 self._watch_cycle(self._watcher, batch=arrivals is None)
 
     def tick_components(self) -> None:
@@ -791,9 +805,9 @@ class Supervisor:
         for request in self._store.runs.running():
             pid = request.worker_pid
             code = None if pid is None else self._launcher.exit_code(pid)
-            if code == LOST_LOCK_EXIT:
-                self._requeue_lost_lock(request)
-            elif code == NOT_RUN_EXIT and request.kind is RunKind.TUNNEL:
+            if self._requeue_nothing_ran(request, code):
+                continue
+            if code == NOT_RUN_EXIT and request.kind is RunKind.TUNNEL:
                 # A rescrape whose tunnel ended before it ran: nothing ran, so never ``success``.
                 self._settle(request, Settlement.ABANDONED, now, exit_code=code)
             elif code == PAUSED_EXIT and request.kind is RunKind.TUNNEL:
@@ -818,6 +832,27 @@ class Supervisor:
         self._launcher.reap(
             keep={request.worker_pid for request in self._store.runs.running() if request.worker_pid is not None}
         )
+
+    def _requeue_nothing_ran(self, request: RunRequest, code: int | None) -> bool:
+        """Put back in the queue a request whose worker's exit code says it ran nothing.
+
+        Args:
+            request: The running request.
+            code: Its worker's exit code, if one was read.
+
+        Returns:
+            ``True`` for a worker that lost the race for ``pipeline.lock``, or a cross-seed worker that
+            found the day's searches spent.
+        """
+        if code == LOST_LOCK_EXIT:
+            self._requeue_lost_lock(request)
+            return True
+        if code == QUOTA_SPENT_EXIT and request.kind is RunKind.CROSS_SEED:
+            request.back_to_queue(WaitReason.QUOTA_SPENT)
+            if self._store.runs.save(request):
+                log.info("supervisor.cross_seed_quota_spent", uid=request.uid)
+            return True
+        return False
 
     def _requeue_lost_lock(self, request: RunRequest) -> None:
         """Put back in the queue a request whose worker lost the race for ``pipeline.lock``.
@@ -1072,7 +1107,8 @@ class Supervisor:
 
         The pipeline and acquisition lanes record the reason on their head; the tunnel lane on every
         tunnel still queued, so each card reads its wait (DESIGN § 2.3, « the others wait visibly »);
-        the jobs lane on every request still queued, since one passed over is not its head.
+        the jobs and cross-seed lanes on every request still queued, since the one that starts next
+        is not always the oldest.
 
         Args:
             lane: The lane.
@@ -1090,7 +1126,7 @@ class Supervisor:
             if not self._start(head, now):
                 return
             head = self._head(lane, held)
-        if lane in (Lane.TUNNEL, Lane.JOBS):
+        if lane in (Lane.TUNNEL, Lane.JOBS, Lane.CROSS_SEED):
             for waiting in runs.queued(lane):
                 # One waiting on a held folder waits behind the run that holds it, whatever stops the lane.
                 self._wait(waiting, WaitReason.BEHIND_RUN if waiting.uid in held else reason)
@@ -1182,10 +1218,14 @@ class Supervisor:
             ``behind_run`` when the other of the two lanes holds a request that excludes this one
             (a running tunnel for the pipeline lane; a pipeline-lane request queued or running for
             the tunnel lane, O-13 A); ``pipeline_lock_held`` when ``pipeline.lock`` or a scrape-resolve
-            lock is held (the worker would lose the race); ``None`` otherwise, and always for the
-            acquisition, jobs and cross-seed lanes, which neither pause nor lock.
+            lock is held (the worker would lose the race); ``None`` otherwise. The acquisition, jobs and
+            cross-seed lanes neither pause nor lock: ``None`` for them, save ``quota_spent`` for the
+            cross-seed lane while today's searches are spent.
         """
-        if lane in (Lane.ACQUISITION, Lane.JOBS, Lane.CROSS_SEED):
+        if lane is Lane.CROSS_SEED:
+            spent = self._cross_seed_quota_spent is not None and self._cross_seed_quota_spent()
+            return WaitReason.QUOTA_SPENT if spent else None
+        if lane in (Lane.ACQUISITION, Lane.JOBS):
             return None
         if self._excluded(lane):
             return WaitReason.BEHIND_RUN

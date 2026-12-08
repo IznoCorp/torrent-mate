@@ -13,7 +13,7 @@ from personalscraper.cli_state import state
 from personalscraper.commands.library._trial import echo_trial, echo_unread, would_delete
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.unread import Unread
-from personalscraper.i18n import t
+from personalscraper.i18n import format_decimal, t
 
 
 @app.command("library-verify", help=t("cli_library.maintenance.verify_help"))
@@ -235,7 +235,7 @@ def library_clean(
                     "cli_library.maintenance.would_delete",
                     label="[yellow]" + t("cli_library.maintenance.dry_run_label") + "[/yellow]",
                     items=result.deleted_count,
-                    size=f"{result.freed_bytes / 1024 / 1024:.1f}",
+                    size=format_decimal(result.freed_bytes / 1024 / 1024),
                 )
             )
             if result.skipped_by_obligation:
@@ -276,7 +276,7 @@ def library_clean(
                     "cli_library.maintenance.deleted",
                     label="[green]" + t("cli_library.maintenance.deleted_label") + "[/green]",
                     items=result.deleted_count,
-                    size=f"{result.freed_bytes / 1024 / 1024:.1f}",
+                    size=format_decimal(result.freed_bytes / 1024 / 1024),
                 )
             )
             if result.skipped_by_obligation:
