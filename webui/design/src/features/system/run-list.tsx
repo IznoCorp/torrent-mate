@@ -19,6 +19,8 @@ import { FactRows } from "../../ui/fact-rows";
 import { guidance } from "../../ui/variants/layout";
 import { OUTCOME_TONE, outcomeWord } from "./outcome";
 import { usePipelineHistory } from "./queries";
+import { commandName } from "./compose";
+import { unbroken } from "../../lib/unbroken";
 import "./run-verbs";
 import type { ReactElement } from "react";
 import type { components } from "../../contract/types";
@@ -32,8 +34,6 @@ const HOUR = 60 * MINUTE;
 
 /** The step whose success count is what a passage RANGED. */
 const DISPATCH = "dispatch";
-/** The step that blocks what it cannot pass. */
-const VERIFY = "verify";
 /** What a maintenance run is, as the contract's own token spells it. */
 const MAINTENANCE = "maintenance";
 /** The command a veille runs, as the history records it. */
@@ -43,15 +43,12 @@ const DETECTION_COMMAND = "follow-detect";
  * When a passage ran, as the row says it.
  *
  * COMPOSED FROM THE INSTANT, never printed raw. An ISO timestamp is a machine's
- * way of writing a date, and this interface's reader is not a machine; the six
- * runs whose fixture line carries a rendered date keep theirs, because that is
- * what the engine drew and the oracle measures.
+ * way of writing a date, and this interface's reader is not a machine.
  *
  * @param run The run.
  * @returns The day and the hour, in the shape the page already uses.
  */
-export function whenItRan(run: Pick<RunSummary, "startedAt" | "when">): string {
-  if (run.when !== undefined) return run.when;
+export function whenItRan(run: Pick<RunSummary, "startedAt">): string {
   const instant = new Date(run.startedAt);
   const day = String(instant.getDate()).padStart(2, "0");
   const month = String(instant.getMonth() + 1).padStart(2, "0");
@@ -115,12 +112,16 @@ function runningSince(startedAt: string, say: (key: string, options?: { count: n
  * @returns The composite line.
  */
 export function whatItDid(run: RunSummary,
-                   say: (key: string, options?: { count: number }) => string,
+                   say: (key: string, options?: { count?: number; step?: string; defaultValue?: string }) => string,
                    now: number = Date.now()): string {
   const steps = run.steps ?? [];
   const duration = run.outcome === "running"
     ? runningSince(run.startedAt, say, now)
     : durationInWords(run.durationS, say);
+  // A FAILED RUN SAYS WHERE IT STOPPED, before anything it counted.
+  // A COMMAND'S STEP IS ITS OWN ARGUMENT LINE: with no word for it, no step is named.
+  const step = run.failedStep ? say(`screens.run.step.${run.failedStep}`, { defaultValue: "" }) : "";
+  const stopped = step === "" ? null : say("screens.system.runStopped", { step });
   // PER KIND. A detection counts what it detected, and « rien de nouveau »
   // over a count is the report contradicting itself; a run still going and a
   // command whose steps count nothing have nothing to report yet but their time.
@@ -135,20 +136,47 @@ export function whatItDid(run: RunSummary,
         : say("screens.system.detectedCount", { count: found }));
     }
     if (duration !== "") parts.push(duration);
-    return parts.join(" · ");
+    return [stopped, ...parts].filter(Boolean).join(" · ");
   }
   const dispatched = steps.find((step) => step.name === DISPATCH)?.successCount ?? 0;
-  const verified = steps.find((step) => step.name === VERIFY);
-  const blocked = (verified?.errorCount ?? 0) + (verified?.unmatchedCount ?? 0);
-  const parts = [];
+  const blocked = run.blockedCount ?? 0;
+  const parts = [stopped];
   // NOTHING IS A SENTENCE OF ITS OWN. « 0 rangé » reads as a report that counted
-  // something; « rien de nouveau » is what the run actually found.
-  parts.push(dispatched === 0
-    ? say("screens.system.runNothing", { count: 0 })
-    : say("screens.system.runSorted", { count: dispatched }));
+  // something; « rien de nouveau » is what the run actually found — never said
+  // of a run that stopped before filing anything.
+  if (dispatched > 0) parts.push(say("screens.system.runSorted", { count: dispatched }));
+  else if (stopped === null) parts.push(say("screens.system.runNothing", { count: 0 }));
   if (blocked > 0) parts.push(say("screens.system.runBlocked", { count: blocked }));
   if (duration !== "") parts.push(duration);
-  return parts.join(" · ");
+  return parts.filter(Boolean).join(" · ");
+}
+
+/**
+ * What one passage was: a medium's title, a command, or what started it.
+ *
+ * @param run The run.
+ * @param say The translator.
+ * @returns The phrase.
+ */
+export function whatRan(run: Pick<RunSummary, "subject" | "kind" | "command" | "trigger">,
+                        say: (key: string, options?: Record<string, string>) => string): string {
+  if (run.subject) return run.subject;
+  if (run.kind === MAINTENANCE && run.command) {
+    return say("screens.system.runCommand", { command: commandName(run.command) });
+  }
+  return say(`screens.system.trigger.${run.trigger}`, { defaultValue: run.trigger });
+}
+
+/**
+ * A passage's row name: when it ran, and what it was.
+ *
+ * @param run The run.
+ * @param say The translator.
+ * @returns The name, its quotation marks bound to their words.
+ */
+export function runLabel(run: Pick<RunSummary, "startedAt" | "subject" | "kind" | "command" | "trigger">,
+                         say: (key: string, options?: Record<string, string>) => string): string {
+  return unbroken(`${whenItRan(run)} · ${whatRan(run, say)}`);
 }
 
 /**
@@ -182,9 +210,7 @@ export function RunList(): ReactElement {
       <ol className={factList()} data-part="flux">
         <FactRows
           rows={runs.map((run) => ({
-            label: `${whenItRan(run)} · ${run.kind === MAINTENANCE && run.command
-              ? t("screens.system.runCommand", { command: run.command })
-              : t(`screens.system.trigger.${run.trigger}`, { defaultValue: run.trigger })}`,
+            label: runLabel(run, t),
             value: run.outcome ? t(outcomeWord(run.outcome)) : "",
             tone: run.outcome ? OUTCOME_TONE[run.outcome] : undefined,
             secondaryLine: whatItDid(run, t),

@@ -16,11 +16,14 @@ What this holds to:
    seven red rows on a machine in perfect health. A service is judged on
    whether it is UP, a scheduler on whether it RAN, and the two lists never
    share a vocabulary.
-3. **Every service and scheduler shown really exists**, checked against the
-   PM2 processes the repository's ecosystem files declare.
+3. **Every service and scheduler shown really exists**. RE-AIMED (K8 § 2.2,
+   O-7 A): v1's Système draws ONE site's services — its website, its engine and
+   the shared deployment, each a PM2 process the ecosystem files declare — and
+   the engine's job catalogue, which holds every job PM2 schedules today.
 4. **Maintenance is navigated by what one wants to DO**, and every command it
-   draws is one the engine really registers — checked against the registry,
-   count included, so a command cannot silently disappear from the drawing.
+   draws is one of v1's catalogue — RE-AIMED (K8 § 2.4): the engine's registry
+   less the four with a mandatory option, plus row 40's two — count included,
+   so a command cannot silently disappear from the drawing.
 5. **A command that DELETES cannot be run for real before it has been run
    blank.** The second control is inert and says why. This is the one decision
    of the page: a dialog asks « are you sure », which is answered without
@@ -34,6 +37,7 @@ import json
 import pathlib
 import subprocess
 import sys
+from types import SimpleNamespace
 
 from common import Journal, open_page, browser_channel, chrome_launch_args
 from playwright.async_api import async_playwright
@@ -223,7 +227,7 @@ READ = """() => {
           // interface no longer draws.
           const badge = x.querySelector('[data-part="flux/value"] [data-part="chip"]');
           const TONS = { success: 'success', danger: 'alert',
-                         warning: 'warning', info: 'info' };
+                         warning: 'warning', info: 'info', neutral: 'neutral' };
           return {
             l: x.querySelector('[data-part="flux/name"]').textContent.trim(),
             v: x.querySelector('[data-part="flux/value"]').textContent.trim(),
@@ -282,9 +286,8 @@ async def declared_tones(page, source):
     of the schedulers. A source that never answers is a FAILED hold, with the
     expression named; it is not an exception.
 
-    RE-AIMED: the cached list is the answer as served, in the contract's names,
-    so a row's tone is `tone`; it read the engine's `ton` while the query still
-    projected the answer into the engine's names.
+    RE-AIMED (K8-G1): the answer carries no tone. A row's declared tone is its
+    state code's; a quantity (no state) is « info », a job switched off neutral.
 
     Args:
         page: The page.
@@ -303,8 +306,9 @@ async def declared_tones(page, source):
     except Exception:  # noqa: BLE001 — a source that never arrives is a verdict
         return None, "never answered"
     try:
-        return await page.evaluate(f"(codes)=>{source}.map((x) => x.state ? codes[x.state] : x.tone)",
-                                   CODE_TONE), None
+        return await page.evaluate(
+            f"(codes)=>{source}.map((x) => x.enabled === false ? 'neutral' : x.state ? codes[x.state] : 'info')",
+            CODE_TONE), None
     except Exception:  # noqa: BLE001 — it answered, and with the wrong thing
         return None, "answered with something that is not a list of facts"
 
@@ -316,7 +320,7 @@ async def declared_tones(page, source):
 # quantity and declares its own.
 CODE_TONE = {"reachable": "success", "on_time": "success", "room": "success", "succeeded": "success",
              "none": "success", "nearly_full": "warning", "to_clean": "warning", "offline": "alert",
-             "late": "alert"}
+             "late": "alert", "failed": "alert", "unknown": "neutral"}
 
 
 # WHAT « Système » DRAWS FOR EACH PROCESS THE MACHINE RUNS — the join, and the
@@ -413,14 +417,43 @@ def real_processes():
     return {p["name"]: p.get("pm2_env", {}) for p in items}
 
 
+# v1's catalogue (K8 DESIGN § 2.4), until `app/maintenance/actions.py` states it.
+LEFT_OUT = {"library-search", "library-show", "library-rescrape-item", "library-refresh-path"}
+ADDED = {"acquisition-follow-duplicates": "query", "acquisition-follows-reproject": "fix"}
+
+
 def real_commands():
-    """The `library-*` commands the engine really registers, or None."""
+    """The commands v1's catalogue holds, from the engine's registry, or None."""
     try:
         sys.path.insert(0, str(ROOT))
         from personalscraper.app.maintenance.registry import REGISTRY
     except Exception:  # noqa: BLE001 — the engine not importable is a skip
         return None
-    return {a.id: a for a in REGISTRY}
+    kept = {a.id: a for a in REGISTRY if a.id not in LEFT_OUT}
+    for identifier, category in ADDED.items():
+        kept[identifier] = SimpleNamespace(id=identifier, category=category, risk="ro", title=identifier)
+    return kept
+
+
+def job_names():
+    """The names « Système » gives every job of the engine's catalogue, or None."""
+    try:
+        sys.path.insert(0, str(ROOT))
+        from personalscraper.conf.models.schedules import JobId
+        words = FRENCH["screens"]["system"]["job"]
+        return {words[job.value] for job in JobId}
+    except Exception:  # noqa: BLE001 — unreadable is reported by the caller
+        return None
+
+
+FRENCH = json.loads((ROOT / "webui/design/src/i18n/fr.json").read_text(encoding="utf-8"))
+
+# ONE SITE'S SERVICES (O-7 A): the word drawn, and the PM2 process that is it on the preprod.
+SITE_SERVICES = {
+    "web": "torrentmate-web-staging",
+    "supervisor": "personalscraper-preprod-watch",
+    "autodeploy": "torrentmate-autodeploy",
+}
 
 
 async def on_page(pg, page, settle=None, **patch):
@@ -520,8 +553,9 @@ async def main():
         # in the sub-line. A badge reading « ce matin à 03 h 20 » would be a
         # date wearing a colour, which says nothing about whether that date is
         # late.
-        journal.check("a scheduler is judged on « à l'heure » or « en retard »",
-                         all(x["v"] in ("à l'heure", "en retard")
+        # RE-AIMED (K8 § 2.2): a job the catalogue keeps switched off says so.
+        journal.check("a scheduler is judged on « à l'heure » or « en retard », or says it is off",
+                         all(x["v"] in ("à l'heure", "en retard", "inactif")
                              for x in (sys_view["schedulers"] or [])),
                          str([x["v"] for x in (sys_view["schedulers"] or [])]))
         journal.check("and SAYS when it ran, under the badge",
@@ -557,10 +591,13 @@ async def main():
             real_schedulers = [n for n, e in pm2.items()
                              if n.startswith(("torrentmate", "personalscraper"))
                              and e.get("cron") and e.get("environment") in (None, "prod")]
-            journal.check("as many services drawn as PM2 really runs",
-                             services == len(real_services),
-                             f"{services} drawn vs {len(real_services)} real: "
-                             + ", ".join(sorted(real_services)))
+            drawn_services = [x["l"] for x in (sys_view["services"] or [])]
+            wanted_services = [FRENCH["screens"]["system"]["service"][one] for one in SITE_SERVICES]
+            undeclared = [name for name in SITE_SERVICES.values() if name not in real_services]
+            journal.check("the services drawn are one site's three, each a process PM2 runs",
+                             services == len(SITE_SERVICES) and drawn_services == wanted_services
+                             and not undeclared,
+                             f"drawn {drawn_services} vs {wanted_services} · not declared: {undeclared}")
             # IT COMPARES COUNTS, AND SAYS BOTH SIDES WHEN IT FALLS. A
             # drawn label and a PM2 process name are two vocabularies, and the
             # rows this hold reads carry no key — so it can say that one row is
@@ -603,17 +640,21 @@ async def main():
             scheduled_labels = {SCHEDULERS_AS_SYSTEM_DRAWS[name]
                                 for name in real_schedulers
                                 if name in SCHEDULERS_AS_SYSTEM_DRAWS}
-            unpaired_drawn = sorted(drawn_labels - scheduled_labels)
+            # RE-AIMED (K8 § 2.2): what is drawn is the engine's catalogue, which
+            # holds more than PM2 schedules — and every PM2 job is among it.
+            catalogue = job_names() or set()
+            unpaired_drawn = sorted((drawn_labels - catalogue) | (catalogue - drawn_labels))
             # AND IT HOLDS THE JOIN IT COMPUTED, not a count beside it. Equal
             # counts with an unmatched name on each side is a green hold naming
             # an unmatched job in its own sentence — which is what a scheduler
             # renamed in `pm2 jlist` produced. Two empty sets is the same claim
             # when nothing is wrong and a different one when something is.
-            journal.check("every scheduler the machine schedules is drawn, and every row drawn is scheduled",
-                             not unpaired_real and not unpaired_drawn,
+            journal.check("every scheduler the machine schedules is drawn, and the rows are the catalogue's jobs",
+                             bool(catalogue) and not unpaired_real and not unpaired_drawn
+                             and scheduled_labels <= catalogue,
                              f"{schedulers_drawn} drawn vs {len(real_schedulers)} real · "
                              f"paired {len(paired)}: {paired} · scheduled and not drawn: "
-                             f"{unpaired_real} · drawn and not scheduled: {unpaired_drawn}")
+                             f"{unpaired_real} · drawn vs catalogue differ by: {unpaired_drawn}")
 
         # 3bis. Every service and scheduler carries a pastille, and the
         # pastille AGREES with the sentence beside it. Deriving the colour from
@@ -737,7 +778,8 @@ async def main():
                                      for _, key, _, _ in ALL_BLOCKS))
 
         alerting = [x["l"] for x in (sys_view["services"] or [])
-                    + (sys_view["schedulers"] or []) if x["tone"] != "success"]
+                    + (sys_view["schedulers"] or [])
+                    if x["tone"] != "success" and not (x["tone"] == "neutral" and x["v"] == "inactif")]
         journal.check("at rest, no service and no scheduler alerts",
                       not alerting,
                       str(alerting) if alerting else

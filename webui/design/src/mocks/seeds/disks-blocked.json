@@ -1,12 +1,14 @@
 {
   "insufficient_space": {
-    "label": "Staging",
+    "id": "staging",
     "state": "nearly_full",
-    "secondaryLine": "3 Go libres · 1 To · rempli à 99 %"
+    "freeBytes": 3000000000,
+    "totalBytes": 1000000000000
   },
   "content_missing": {
-    "label": "Téléchargements de qBittorrent",
+    "id": "downloads",
     "state": "offline",
-    "secondaryLine": "le volume n'est pas monté"
+    "freeBytes": null,
+    "totalBytes": null
   }
 }

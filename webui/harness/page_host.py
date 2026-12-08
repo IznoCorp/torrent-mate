@@ -18,6 +18,7 @@ equality on its class: the grid's class is a utility string, and no anchor.
 """
 import ast
 import asyncio
+import json
 import pathlib
 import re
 import sys
@@ -27,6 +28,11 @@ from common import PROTOTYPE, Journal, open_page, browser_channel, chrome_launch
 
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from playwright.async_api import async_playwright
+
+# THE TITLES THE INTERFACE GIVES THE ACTIONS, from its own resources.
+ACTION_TITLES = json.loads(
+    (pathlib.Path(__file__).resolve().parents[1] / "design/src/i18n/fr.json")
+    .read_text(encoding="utf-8"))["screens"]["maintenance"]["actions"]
 
 # The pages the shell owns today. A page absent here is one the fragment still
 # draws, and the rule holds that too — it is the other half of the law.
@@ -272,12 +278,13 @@ async def main():
         # THAT command's. « a panel opened » is satisfied by
         # every row opening the same one, which is the defect a page whose rows
         # all carry one id would have.
-        wanted = await page.evaluate("""()=>{
+        wanted = await page.evaluate("""(titles)=>{
           const row = document.querySelector('#view [data-part="flux"] [data-part="flux/row"] [data-part="flux/row-body"][data-maintact]');
           if (!row) return null;
           const id = row.dataset.maintact;
           const action = window.__queries.getQueryData(['/api/v1/maintenance/actions']).find((x) => x.id === id);
-          return {id, title: action ? action.label : null};}""")
+          // RE-AIMED (K8-G4): an action carries no word; its title is the interface's.
+          return {id, title: action ? titles[id].title : null};}""", ACTION_TITLES)
         refused = (await tap('#view [data-part="flux"] [data-part="flux/row"] [data-part="flux/row-body"][data-maintact]')
                    if wanted else "absent")
         panel = await page.evaluate("""()=>({

@@ -1,47 +1,112 @@
 [
   {
-    "label": "Contrôle de santé",
-    "state": "on_time",
-    "secondaryLine": "toutes les heures à la 15ᵉ minute · dernier passage il y a moins d'une heure · 261 passages"
+    "id": "health-check",
+    "enabled": true,
+    "cron": "15 * * * *",
+    "lastAt": 1786346100,
+    "lastOutcome": "success",
+    "lastRunUid": "a-health-check",
+    "nextAt": 1786349700,
+    "state": "on_time"
   },
   {
-    "label": "Récupération des releases",
-    "state": "on_time",
-    "secondaryLine": "à 03 h 20 et 15 h 20 · dernier passage ce matin à 03 h 20 · 24 passages"
+    "id": "grab",
+    "enabled": true,
+    "cron": "20 3,15 * * *",
+    "lastAt": 1786324800,
+    "lastOutcome": "success",
+    "lastRunUid": "a-grab",
+    "nextAt": 1786368000,
+    "state": "on_time"
   },
   {
-    "label": "Recherche de releases",
-    "state": "on_time",
-    "secondaryLine": "à 03 h 10 et 15 h 10 · dernier passage ce matin à 03 h 10 · 15 passages"
+    "id": "search",
+    "enabled": true,
+    "cron": "10 3,15 * * *",
+    "lastAt": 1786324200,
+    "lastOutcome": "success",
+    "lastRunUid": "a-search",
+    "nextAt": 1786367400,
+    "state": "on_time"
   },
   {
-    "label": "Détection des suivis",
-    "state": "on_time",
-    "secondaryLine": "chaque jour à 03 h 00 · dernier passage ce matin à 03 h 00 · 11 passages"
+    "id": "follow-detect",
+    "enabled": true,
+    "cron": "0 3 * * *",
+    "lastAt": 1786323600,
+    "lastOutcome": "success",
+    "lastRunUid": "a-follow-detect",
+    "nextAt": 1786410000,
+    "state": "on_time"
   },
   {
-    "label": "Enrichissement de l'index",
-    "state": "on_time",
-    "secondaryLine": "le dimanche à 04 h 30 · dernier passage le 9 août · 2 passages"
+    "id": "index-enrich",
+    "enabled": true,
+    "cron": "30 4 * * 0",
+    "lastAt": 1786242600,
+    "lastOutcome": "success",
+    "lastRunUid": "a-index-enrich",
+    "nextAt": 1786847400,
+    "state": "on_time"
   },
   {
-    "label": "Complétion des identifiants",
-    "state": "on_time",
-    "secondaryLine": "le dimanche à 05 h 00 · dernier passage le 9 août · 2 passages"
+    "id": "backfill-ids",
+    "enabled": true,
+    "cron": "0 5 * * 0",
+    "lastAt": 1786244400,
+    "lastOutcome": "success",
+    "lastRunUid": "a-backfill-ids",
+    "nextAt": 1786849200,
+    "state": "on_time"
   },
   {
-    "label": "Rafraîchissement des suggestions",
-    "state": "on_time",
-    "secondaryLine": "le dimanche à 05 h 30 · dernier passage : aucun, le premier est à venir · 0 passage"
+    "id": "suggestions-refresh",
+    "enabled": true,
+    "cron": "30 5 * * 0",
+    "lastAt": null,
+    "lastOutcome": null,
+    "lastRunUid": null,
+    "nextAt": 1786851000,
+    "state": "on_time"
   },
   {
-    "label": "Analyse complète de l'index",
-    "state": "on_time",
-    "secondaryLine": "le lundi à 01 h 00 · dernier passage : aucun, le premier est à venir · 0 passage"
+    "id": "index-full",
+    "enabled": true,
+    "cron": "0 1 * * 1",
+    "lastAt": null,
+    "lastOutcome": null,
+    "lastRunUid": null,
+    "nextAt": 1786921200,
+    "state": "on_time"
   },
   {
-    "label": "Suivi des obligations de seed",
-    "state": "on_time",
-    "secondaryLine": "toutes les heures à la 45ᵉ minute · dernier passage il y a moins d'une heure · 12 passages"
+    "id": "seed-sweep",
+    "enabled": true,
+    "cron": "45 * * * *",
+    "lastAt": 1786344300,
+    "lastOutcome": "success",
+    "lastRunUid": "a-seed-sweep",
+    "nextAt": 1786347900,
+    "state": "on_time"
+  },
+  {
+    "id": "library-catalogue-refresh",
+    "enabled": true,
+    "cron": "0 6 * * *",
+    "lastAt": 1786334400,
+    "lastOutcome": "success",
+    "lastRunUid": "a-library-catalogue-refresh",
+    "nextAt": 1786420800,
+    "state": "on_time"
+  },
+  {
+    "id": "seed-purge",
+    "enabled": false,
+    "cron": "0 2 * * *",
+    "lastAt": null,
+    "lastOutcome": null,
+    "lastRunUid": null,
+    "nextAt": null,
+    "state": "on_time"
   }
 ]

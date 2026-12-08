@@ -18,36 +18,8 @@ import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { Skeletons } from "../../ui/state-surfaces";
 import { crossReference, crossReferenceLink, factList } from "../../ui/variants";
 import { useLocks } from "./locks-queries";
+import { ageInWords, lockHolderLine, orphanKind } from "./compose";
 import type { ReactElement } from "react";
-
-/** Seconds in the units an age is said in. */
-const MINUTE = 60;
-const HOUR = 3600;
-const DAY = 86400;
-
-/** What an age is said with: the interface's own words, by count. */
-type SayAge = (key: string, options?: { count: number }) => string;
-
-/**
- * One age, in the words the interface says it in.
- *
- * ROUNDED DOWN TO THE UNIT THAT MATTERS, never printed in seconds: the reader
- * decides « is this normal » on the order of magnitude, and « il y a 295 834 s »
- * makes that arithmetic theirs instead of the interface's.
- *
- * @param seconds How long ago, or null when the fact has no age.
- * @param say The translator.
- * @returns The age in words, or an empty string when there is none.
- */
-export function ageInWords(seconds: number | null | undefined, say: SayAge): string {
-  if (seconds === null || seconds === undefined) return "";
-  if (seconds < MINUTE) return say("screens.system.ageNow");
-  if (seconds < HOUR) {
-    return say("screens.system.ageMinutes", { count: Math.floor(seconds / MINUTE) });
-  }
-  if (seconds < DAY) return say("screens.system.ageHours", { count: Math.floor(seconds / HOUR) });
-  return say("screens.system.ageDays", { count: Math.floor(seconds / DAY) });
-}
 
 /**
  * The locks block: what holds the pipeline, and what a crash left behind.
@@ -83,7 +55,7 @@ export function LocksBlock(): ReactElement {
       label: t("screens.system.pipelineLock"),
       value: lockValue,
       tone: lock.stale ? "alert" : lock.held ? "info" : "success",
-      secondaryLine: lock.stale ? t("screens.system.lockStaleLine") : undefined,
+      secondaryLine: lock.stale ? t("screens.system.lockStaleLine") : lockHolderLine(lock),
     },
     {
       // THE PAUSE, ENGAGED, IS SAID « en pause » — the state it puts the
@@ -127,7 +99,7 @@ export function LocksBlock(): ReactElement {
               rows={locks.sweep.orphans.map((orphan) => ({
                 label: orphan.path,
                 value: ageInWords(orphan.ageS, t),
-                secondaryLine: orphan.prefix,
+                secondaryLine: orphanKind(orphan.prefix),
                 part: "locks/orphan",
               }))}
             />

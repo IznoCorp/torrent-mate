@@ -38,9 +38,9 @@ export const BLOCK_RUNG: Record<string, Rung["rung"]> = {
 // name in Système (maquette-blocked § 1.3: the door lands on a page saying the
 // same cause). An unreachable tracker is read on the tracker's own entry.
 const SERVICE_OF: Record<string, string> = {
-  provider_unreachable: "TMDB / TVDB",
-  plex_unreachable: "Plex",
-  client_unreachable: "qBittorrent",
+  provider_unreachable: "tmdb",
+  plex_unreachable: "plex",
+  client_unreachable: "qbittorrent",
 };
 const TRACKER_CAUSE = "tracker_unreachable";
 
@@ -50,7 +50,7 @@ const down = new WeakMap<object, Map<string, number>>();
 /**
  * Since when one dependency does not answer, when it was posed down.
  *
- * @param service The dependency's row name.
+ * @param service The dependency's id.
  * @returns The epoch seconds it stopped answering, or undefined while it answers.
  */
 export function serviceDownSince(service: string): number | undefined {
@@ -61,7 +61,7 @@ export function serviceDownSince(service: string): number | undefined {
  * Poses one dependency down, until the layer is next reset — a derivation: the
  * backend serves its reachability (BK6).
  *
- * @param service The dependency's row name (« Plex », « qBittorrent »…).
+ * @param service The dependency's id (`plex`, `qbittorrent`…).
  * @param minutesAgo How long ago it stopped answering.
  */
 export function poseServiceDown(service: string, minutesAgo = 0): void {

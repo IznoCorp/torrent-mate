@@ -28,6 +28,22 @@ const PIPELINE_KEY = ["/api/v1/pipeline/status"];
 /** What a server event refreshes on the system page. */
 export const systemLiveRules: readonly LiveRule[] = [
   {
+    types: ["ServiceStateChanged"],
+    keys: [SERVICES_KEY, DEPENDENCIES_KEY, SCHEDULERS_KEY],
+    because:
+      "a service or a dependency changed state (E3, K8-G12): one event per "
+      + "transition, never per look. The engine down also turns every job "
+      + "`offline`, so the schedulers are read again with them",
+  },
+  {
+    types: ["RunQueued", "RunAdmitted", "RunSettled"],
+    keys: [LOCKS_KEY, SCHEDULERS_KEY, HISTORY_KEY],
+    because:
+      "a maintenance run and a scheduled job go through the engine's queue "
+      + "(K8 § 2.9): admitted, it takes the lock; settled, it frees it, is the "
+      + "job's last pass and a new row of the history",
+  },
+  {
     types: [
       "PipelineStarted",
       "PipelineEnded",
@@ -69,6 +85,13 @@ export const systemLiveRules: readonly LiveRule[] = [
       + "the history — the two reads that are about runs rather than about "
       + "state — AND takes or frees the pipeline's lock, which is the one fact "
       + "a screen showing « libre » over a running pipeline would get wrong",
+  },
+  {
+    types: ["RunSettled"],
+    keys: [ERRORS_KEY],
+    because:
+      "a maintenance run or a scheduled job that settles failed is one more "
+      + "failed run in the tally, and no step of the pipeline errored to say so",
   },
   {
     types: ["StepErrored", "TrackerAuthFailed", "LockedCapabilityUnresolved"],
@@ -125,17 +148,8 @@ export const systemLiveExemptions: LiveExemptions = {
     "RegistryBootValidated",
   ],
   keys: [],
-  /* WHAT IS LEFT UNREFRESHED IS NOTHING, and the two sentences that used to
-     sit here were both wrong. The first claimed no event says a DEPENDENCY
-     stopped answering; the breakers do, and `ProviderCallCompleted` samples it
-     between transitions. The second kept `/api/v1/system/services` unrefreshable;
-     `RegistryBootValidated` says the services have just been established, and
-     it is mapped above. `CircuitBreakerOpened/Closed/
-     HalfOpened` exist, fire on transition, and are a rule above. What remains
-     unclaimed is process liveness: nothing is emitted when a service itself
-     stops answering. Filed as a demand rather than papered over with a clock —
-     a poll here would satisfy the letter of the page and break this lot's third
-     clause. */
+  /* WHAT IS LEFT UNREFRESHED IS NOTHING: process liveness, which nothing
+     emitted, is `ServiceStateChanged` now, and the breakers are a rule above. */
   because:
     "every one of them is per-item or per-step progress, and this page reads "
     + "state rather than progress. `BackfillItemCompleted` in particular fires "

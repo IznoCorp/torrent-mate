@@ -17,6 +17,8 @@ import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { useRun } from "./queries";
+import { reasonInWords } from "./reasons";
+import { commandName } from "./compose";
 import { durationInWords, whenItRan } from "./run-list";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import {
@@ -84,6 +86,9 @@ const COUNT_KEYS = [
   ["unmatchedCount", "screens.run.unmatched"],
 ] as const;
 
+/** The named count that is a count of media, said like the others. */
+const BLOCKED = "blocked";
+
 /**
  * What one step counted, in words.
  *
@@ -100,7 +105,10 @@ function countsInWords(step: StepTiming, say: Translate): string {
     return count > 0 ? [say(key, { count })] : [];
   });
   for (const [name, count] of Object.entries(step.counts ?? {})) {
-    if (count > 0) {
+    if (count > 0 && name === BLOCKED) {
+      // SAID AS THE COUNTS BESIDE IT, and as the run list says it: « 1 bloqué ».
+      parts.push(say("screens.run.count.blocked", { count }));
+    } else if (count > 0) {
       parts.push(
         say("screens.run.counted", {
           name: say(`screens.run.count.${name}`, { defaultValue: name }),
@@ -112,6 +120,16 @@ function countsInWords(step: StepTiming, say: Translate): string {
   return parts.length > 0
     ? parts.join(" · ")
     : say("screens.run.nothingCounted");
+}
+
+/**
+ * Whether a step counted items whose reasons were not kept.
+ *
+ * @param step The step as recorded.
+ * @returns True when it counted something and holds no list of reasons.
+ */
+function reasonsLost(step: StepTiming): boolean {
+  return step.reasons === null && COUNT_KEYS.some(([field]) => (step[field] ?? 0) > 0);
 }
 
 /** The tone each step status wears: a step that failed is loud, one running is news. */
@@ -128,7 +146,7 @@ const STEP_TONE: Record<string, ChipTone> = {
  * @param props.step The step as recorded, or only its name when not yet got to.
  * @returns The row.
  */
-function StepRow({
+export function StepRow({
   step,
 }: {
   step: StepTiming | { name: string; status?: undefined };
@@ -160,9 +178,16 @@ function StepRow({
       ) : null}
       {((step as StepTiming).reasons ?? []).map((reason, index) => (
         <span className={runReason()} data-part="run/reason" key={index}>
-          {reason}
+          {reasonInWords(reason)}
         </span>
       ))}
+      {/* A RUN RECORDED BEFORE REASONS WERE CODES KEPT ITS COUNTS ONLY, and the
+          row says so rather than showing items with no reason (§ 8). */}
+      {known && !live && reasonsLost(step as StepTiming) ? (
+        <span className={runReason()} data-part="run/reason-lost">
+          {t("screens.run.reasonsLost")}
+        </span>
+      ) : null}
     </li>
   );
 }
@@ -192,7 +217,7 @@ function RunBody({ run }: { run: RunDetail }): ReactElement {
         </span>
         <span data-part="run/trigger">
           {run.kind === "maintenance" && run.command
-            ? t("screens.system.runCommand", { command: run.command })
+            ? t("screens.system.runCommand", { command: commandName(run.command) })
             : t("screens.run.triggeredBy", {
                 trigger: t(`screens.system.trigger.${run.trigger}`, {
                   defaultValue: run.trigger,

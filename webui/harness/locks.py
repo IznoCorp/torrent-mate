@@ -139,7 +139,8 @@ PRESENT = """(part)=>Boolean(document.querySelector(`[data-part="${part}"]`))"""
 
 # THE SENTENCE A ZERO WEARS. The interface's own word for « the sweep found
 # nothing », which is a real answer and not an absence.
-NONE_SAID = "Aucune"
+# RE-AIMED (torrent-mate#1086 review): a pill's word is lowercase beside the others.
+NONE_SAID = "aucune"
 
 # THE LAYER'S OWN ANSWERS, asked directly so the drawing is compared against
 # what the server says and not against what the walk hoped for.
@@ -187,7 +188,7 @@ REACHABLE = """(selector)=>{
   return Boolean(hit) && (hit === control || control.contains(hit));}"""
 
 # THE WORD A HELD LOCK AND AN ACTIVE PAUSE WEAR, the interface's own.
-HELD_SAID = "Pris"
+HELD_SAID = "pris"
 # ONE PAIR FOR EVERY MECHANISM ON OR OFF — read whole, since « actif » is inside « inactif ».
 STATES = json.loads((pathlib.Path(__file__).resolve().parent.parent / "design" / "src" / "i18n" / "fr.json")
                     .read_text(encoding="utf-8"))["states"]
@@ -366,8 +367,8 @@ async def main():
         await drive(journal, page, HELD)
         held = await page.evaluate(ROW_FACT, "locks/pipeline")
         journal.check("a held lock says so AND says since when",
-                      bool(held) and "Pris" in held["value"]
-                      and len(held["value"].split("Pris")[-1].strip(" —")) > 2,
+                      bool(held) and HELD_SAID in held["value"]
+                      and len(held["value"].split(HELD_SAID)[-1].strip(" —")) > 2,
                       f"{held!r}")
 
         await drive(journal, page, STALE)

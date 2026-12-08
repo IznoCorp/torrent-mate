@@ -38,6 +38,7 @@ const MAINTENANCE_TOPICS = ["query", "scan", "repair", "clean", "fix", "analyze"
 // page and the panel read one derivation of « what does this command risk »
 // rather than a copy each (§13).
 import { riskLabel } from "./risks";
+import { actionLine, actionWords, journalRow } from "./compose";
 import { bridge } from "../../lib/shell-doors";
 
 export function MaintenancePage(): ReactElement | null {
@@ -93,12 +94,10 @@ export function MaintenancePage(): ReactElement | null {
         <div className={guidance()} data-part="guidance">{t(`screens.maintenance.topics.${topic}.explanation`)}</div>
         {facts(
           actions.map((action) => ({
-            label: action.label,
+            label: actionWords(action.id).title,
             k: action.id,
             value: riskLabel(action.risk),
-            secondaryLine:
-              action.description +
-              (action.long ? t("screens.maintenance.mayBeLong") : ""),
+            secondaryLine: actionLine(action),
             state: action.risk === "destructive" ? "danger" : "",
             // The row IS the control — see the note at the top of this file.
             target: { maintact: action.id },
@@ -152,7 +151,7 @@ export function MaintenancePage(): ReactElement | null {
           <div className="note" data-part="note">
             {t("screens.maintenance.journalNote", { total: JOURNAL.total })}
           </div>
-          {facts(JOURNAL.rows)}
+          {facts(JOURNAL.rows.map(journalRow))}
         </>
       )}
     </>

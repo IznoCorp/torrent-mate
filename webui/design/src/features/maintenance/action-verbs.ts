@@ -24,6 +24,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { HELD, send } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { panel, toast } from "../../lib/shell-doors";
+import { refusalWords } from "../../lib/refusal";
 
 /** What the operation answers, as the contract declares it. */
 type MaintenanceRun = {
@@ -91,8 +92,10 @@ async function runAction(
     await client.refetchQueries({ queryKey: ["/api/v1/pipeline/status"] });
     await client.refetchQueries({ queryKey: ["/api/v1/maintenance/locks"] });
     panel?.redraw();
-  } catch {
-    toast?.show({ message: say("refused") });
+  } catch (failure) {
+    // THE SERVER'S REASON WHEN IT GIVES ONE — a duplicate, a trial owed — in the
+    // interface's words; the command's own sentence otherwise.
+    toast?.show({ message: refusalWords(failure, "verbs.maintenance.refused") });
   } finally {
     inFlight.delete(identifier);
   }

@@ -31,7 +31,7 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
-| fields carried pre-formatted | 11 |
+| fields carried pre-formatted | 1 |
 | v1 serves and the interface does not declare | 0 |
 | served, a value v1 cannot give yet | 5 |
 
@@ -87,16 +87,6 @@ interface format it.
 
 | where | field |
 | --- | --- |
-| `CodeErrors` | `latest` |
-| `CodeErrors` | `what` |
-| `CodeErrors` | `where` |
-| `Fact` | `secondaryLine` |
-| `Fact` | `value` |
-| `JournalRow` | `secondaryLine` |
-| `JournalRow` | `value` |
-| `PipelineExecution` | `cause` |
-| `PipelineExecution` | `result` |
-| `PipelineExecution` | `when` |
 | `QueueCard` | `secondaryLine` |
 
 ## 4. Operations v1 serves and the interface does not declare

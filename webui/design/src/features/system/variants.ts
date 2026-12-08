@@ -17,7 +17,8 @@ export const runStepHead = cva("flex items-baseline justify-between gap-3 text-3
 export const runStepCounts = cva("text-2 text-foreground");
 
 /** One recorded reason — data shown as it was written, and allowed to break. */
-export const runReason = cva("text-1 font-mono text-muted-foreground break-all");
+// A LINE BREAKS BETWEEN WORDS; only a word longer than the line — a file name, a path — breaks inside.
+export const runReason = cva("text-1 font-mono text-muted-foreground wrap-anywhere");
 
 /** The error a failed passage recorded, drawn whole. */
 export const runError = cva("text-2 font-mono text-danger-text break-all");

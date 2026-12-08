@@ -1,32 +1,20 @@
 [
   {
-    "label": "TorrentMate",
+    "id": "web",
     "state": "reachable",
-    "secondaryLine": "depuis ce matin 09 h 36"
+    "since": 1786347360,
+    "checkedAt": 1786347600
   },
   {
-    "label": "TorrentMate (staging)",
+    "id": "supervisor",
     "state": "reachable",
-    "secondaryLine": "depuis ce matin 08 h 25"
+    "since": 1786343100,
+    "checkedAt": 1786347600
   },
   {
-    "label": "Veille des téléchargements",
+    "id": "autodeploy",
     "state": "reachable",
-    "secondaryLine": "depuis le 10 août"
-  },
-  {
-    "label": "Veille de la préproduction",
-    "state": "reachable",
-    "secondaryLine": "depuis le 10 août"
-  },
-  {
-    "label": "Déploiement automatique",
-    "state": "reachable",
-    "secondaryLine": "depuis le 10 août"
-  },
-  {
-    "label": "Hôte de la maquette",
-    "state": "reachable",
-    "secondaryLine": "depuis ce matin 08 h 28 · redémarré à la main après chaque édition"
+    "since": 1786343280,
+    "checkedAt": 1786347600
   }
 ]

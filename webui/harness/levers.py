@@ -422,44 +422,56 @@ async def hold_one_pair(browser, journal):
     await context.close()
 
 
-SEEDS = ("services", "schedulers", "disks", "index-health", "dependencies")
-QUANTITY_TONE = "info"
+# Each seed Système draws its facts from, and where the interface names a row's id.
+SEEDS = {"services": "service", "schedulers": "job", "disks": "disk", "index-health": "indexFact",
+         "dependencies": "dependency"}
 VALUES = """()=>Object.fromEntries([...document.querySelectorAll('#view [data-part="flux/row"], #view li')]
   .map((row) => [row.querySelector('[data-part="flux/name"]')?.textContent.trim(),
                  row.querySelector('[data-part="flux/value"]')?.textContent.replace(/\\s+/g, ' ').trim()])
   .filter(([name]) => name))"""
+# The index figures counted in the masculine.
+MASCULINE_FIGURES = ("soft_deleted", "unidentified")
+# The fields a seed carried words in, none of which a fact has.
+WORD_FIELDS = ("label", "value", "secondaryLine", "tone")
+SYSTEM_WORDS = json.loads((DESIGN / "i18n" / "fr.json").read_text(encoding="utf-8"))["screens"]["system"]
 
 
 async def hold_state_words(browser, journal):
     """R-conformity-f — a state is a code in the data and ONE word in the interface.
 
-    Système's seeds carried their state words themselves, where no guard over
-    the interface's resources could see them. The five seeds Système draws its
-    facts from carry no state WORD — a row is a `state` code, or a quantity in
-    the `info` tone — and on `system` every coded row says `states.<code>`, one
-    word per code.
+    RE-AIMED (K8-G1): the five seeds Système draws its facts from carry ids,
+    codes and figures and no word at all, and on `system` every coded row says
+    `states.<code>`, one word per code — a job switched off says it is off.
 
     Args:
         browser: The launched browser; the holds read a context of their own.
         journal: The rule's journal.
     """
-    rows = []
-    for name in SEEDS:
+    coded = []
+    for name, namespace in SEEDS.items():
         for row in json.loads((DESIGN / "mocks" / "seeds" / f"{name}.json").read_text(encoding="utf-8")):
-            rows.append(row)
-            if "state" not in row:
-                journal.check(f"{name} · {row['label']}: a row with no code is a quantity",
-                              row.get("tone") == QUANTITY_TONE, f"{row}")
-    coded = [row for row in rows if "state" in row]
+            carried = [field for field in WORD_FIELDS if field in row]
+            journal.check(f"{name} · {row['id']}: the seed carries no word", not carried, f"{carried}")
+            label = SYSTEM_WORDS[namespace].get(row["id"], row["id"])
+            if row["state"] is None:
+                journal.check(f"{name} · {row['id']}: a row with no code is a quantity",
+                              row.get("count") is not None, f"{row}")
+                continue
+            # RE-AIMED (torrent-mate#1086 review): « aucun fichier », « aucun titre » — the two
+            # masculine figures say « none » with its masculine word.
+            state = row["state"]
+            if name == "index-health" and row["id"] in MASCULINE_FIGURES and state == "none":
+                state = "none_masculine"
+            coded.append((label, "inactive" if row.get("enabled") is False else state))
     journal.check("the seeds carry codes at all", len(coded) >= 20, f"{len(coded)} coded row(s)")
     context, page = await open_page(browser)
     drawn = await read_at(page, "system", VALUES)
     words: dict[str, set[str]] = {}
-    for row in coded:
-        said = drawn.get(row["label"])
-        words.setdefault(row["state"], set()).add(said or "")
-        journal.check(f"« {row['label']} » says its state in the interface's word",
-                      said == STATES.get(row["state"]), f"said {said!r}, code {row['state']!r}")
+    for label, state in coded:
+        said = drawn.get(label)
+        words.setdefault(state, set()).add(said or "")
+        journal.check(f"« {label} » says its state in the interface's word",
+                      said == STATES.get(state), f"said {said!r}, code {state!r}")
     for code, said in sorted(words.items()):
         journal.check(f"every row in state {code} says ONE word", len(said) == 1, f"{sorted(said)}")
     await context.close()

@@ -20,7 +20,7 @@ import { Skeletons } from "../../ui/state-surfaces";
 import { actionButton } from "../../ui/variants/controls";
 import { factList, guidance, topicRow } from "../../ui/variants";
 import { FactRows } from "../../ui/fact-rows";
-import { ageInWords } from "./locks";
+import { ageInWords } from "./compose";
 import { WatchBlock } from "./watch";
 import { useLocks } from "./locks-queries";
 import { useBoundSetting, usePipelineState } from "./queries";

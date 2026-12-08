@@ -21,14 +21,14 @@ than a blank page.
 
 ## Why some of its fields are ugly
 
-A field like `secondaryLine: "1,8 To libres · 15 To · rempli à 88 %"` is not what a server should
+A field like a card's `secondaryLine`, a line already composed, is not what a server should
 send. It is what the maquette's fixture holds today, and the contract carries it **verbatim** for
 one reason, which is the whole of L08's value:
 
 > A mock that returns exactly what the current fixture returns makes L09 provable. Wiring a
 > surface to it renders the same thing, so the oracle proves the wiring at **zero divergence**.
 
-Decomposing that string into free bytes and total bytes would be a better contract and would
+Decomposing that string into the facts it was made of would be a better contract and would
 forfeit that proof, because rendering it back would depend on formatters nobody has written yet.
 So the value is carried, the ugliness is **recorded as a demand**, and the demand is what the
 backend eventually builds. See D-L08-5.

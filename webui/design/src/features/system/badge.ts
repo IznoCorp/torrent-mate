@@ -17,18 +17,16 @@
 // only for an account the right opens its page to — the machine's faults under
 // Système's, the maintenance facts under Maintenance's — and a row the account
 // cannot open adds nothing and asks for nothing.
-import i18next from "i18next";
-
 import type { components } from "../../contract/types";
 import type { Schemas } from "../../lib/contract-schemas";
 import { sharedQueryClient } from "../../lib/query-client";
 import { store } from "../../lib/store-access";
-import { serviceDownWords, withOneRowDown } from "./fault";
+import { servicesDown } from "./fault";
 import { useLocks } from "./locks-queries";
 import { useDependencies, useDisks, useIndexHealth, useServices } from "./queries";
 import { factTone } from "./state-words";
 
-type Fact = Schemas["Fact"];
+type Fact = Schemas["ServiceFact"] | Schemas["DependencyFact"] | Schemas["DiskFact"] | Schemas["IndexFact"];
 type Locks = components["schemas"]["Locks"];
 
 // The three answers, by the addresses their reads are keyed on.
@@ -73,11 +71,8 @@ export function systemBadge(): number {
   const unreadable = (key: string[]) => sharedQueryClient?.getQueryState(key)?.status === "error";
   const counted = (key: string[], tone: string) =>
     unreadable(key) ? 1 : listAt(key).filter((fact) => factTone(fact) === tone).length;
-  const services = listAt(SERVICES_KEY);
-  const dependencies = listAt(DEPENDENCIES_KEY);
-  const drawn = store.read().state.fault === true
-    ? withOneRowDown(services, serviceDownWords((key) => i18next.t(key)))
-    : services;
+  const services = listAt(SERVICES_KEY) as Schemas["ServiceFact"][];
+  const drawn = store.read().state.fault === true ? servicesDown(services) : services;
   const maintenance = locks
     ? [
         locks.pipelineLock.stale,

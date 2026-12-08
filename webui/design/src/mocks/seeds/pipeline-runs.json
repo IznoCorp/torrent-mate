@@ -21,9 +21,24 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Stuart.Fails.To.Save.The.Universe.S01E03.Spoiler.Bert.Is.Magic.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv → copied",
-          "Stuart.Fails.To.Save.The.Universe.S01E01.Spoiler.Gary.Dies.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv → copied",
-          "Stuart.Fails.To.Save.The.Universe.S01E02.Spoiler.Zacks.in.this.One.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv → copied"
+          {
+            "code": "step.ingest.copied",
+            "params": {
+              "name": "Stuart.Fails.To.Save.The.Universe.S01E03.Spoiler.Bert.Is.Magic.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv"
+            }
+          },
+          {
+            "code": "step.ingest.copied",
+            "params": {
+              "name": "Stuart.Fails.To.Save.The.Universe.S01E01.Spoiler.Gary.Dies.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv"
+            }
+          },
+          {
+            "code": "step.ingest.copied",
+            "params": {
+              "name": "Stuart.Fails.To.Save.The.Universe.S01E02.Spoiler.Zacks.in.this.One.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv"
+            }
+          }
         ]
       },
       {
@@ -37,9 +52,27 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Stuart.Fails.To.Save.The.Universe.S01E01.Spoiler.Gary.Dies.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv -> /Volumes/IznoServer SSD/A TRIER/002-TVSHOWS/Stuart Fails To Save The Universe/Stuart.Fails.To.Save.The.Universe.S01E01.Spoiler.Gary.Dies.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv",
-          "Stuart.Fails.To.Save.The.Universe.S01E02.Spoiler.Zacks.in.this.One.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv -> /Volumes/IznoServer SSD/A TRIER/002-TVSHOWS/Stuart Fails To Save The Universe/Stuart.Fails.To.Save.The.Universe.S01E02.Spoiler.Zacks.in.this.One.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv",
-          "Stuart.Fails.To.Save.The.Universe.S01E03.Spoiler.Bert.Is.Magic.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv -> /Volumes/IznoServer SSD/A TRIER/002-TVSHOWS/Stuart Fails To Save The Universe/Stuart.Fails.To.Save.The.Universe.S01E03.Spoiler.Bert.Is.Magic.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv"
+          {
+            "code": "step.sort.moved",
+            "params": {
+              "name": "Stuart.Fails.To.Save.The.Universe.S01E01.Spoiler.Gary.Dies.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv",
+              "destination": "002-TVSHOWS/Stuart Fails To Save The Universe/Stuart.Fails.To.Save.The.Universe.S01E01.Spoiler.Gary.Dies.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv"
+            }
+          },
+          {
+            "code": "step.sort.moved",
+            "params": {
+              "name": "Stuart.Fails.To.Save.The.Universe.S01E02.Spoiler.Zacks.in.this.One.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv",
+              "destination": "002-TVSHOWS/Stuart Fails To Save The Universe/Stuart.Fails.To.Save.The.Universe.S01E02.Spoiler.Zacks.in.this.One.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv"
+            }
+          },
+          {
+            "code": "step.sort.moved",
+            "params": {
+              "name": "Stuart.Fails.To.Save.The.Universe.S01E03.Spoiler.Bert.Is.Magic.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv",
+              "destination": "002-TVSHOWS/Stuart Fails To Save The Universe/Stuart.Fails.To.Save.The.Universe.S01E03.Spoiler.Bert.Is.Magic.MULTi.1080p.HMAX.WEB.SDR.H265-BYOR.mkv"
+            }
+          }
         ]
       },
       {
@@ -64,8 +97,24 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "[scraped] Stuart Fails to Save the Universe (2026) | NFO | 3 artwork | 3 episodes",
-          "[scraped] Top Chef Le Concours Parallèle (2026) | NFO"
+          {
+            "code": "step.scrape.scraped",
+            "params": {
+              "name": "Stuart Fails to Save the Universe (2026)",
+              "nfo": 1,
+              "artwork": 3,
+              "episodes": 3
+            }
+          },
+          {
+            "code": "step.scrape.scraped",
+            "params": {
+              "name": "Top Chef Le Concours Parallèle (2026)",
+              "nfo": 1,
+              "artwork": 0,
+              "episodes": 0
+            }
+          }
         ]
       },
       {
@@ -101,10 +150,27 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Top Chef Le Concours Parallèle (2026): No Saison XX/ with properly named episodes; Unrenamed episodes: Top.Chef.Le.Concours.Parallele.S17E10.FRENCH.1080p.WEB.H264-laRoulade.mkv",
-          "[valid] Stuart Fails to Save the Universe (2026) [tv_shows]",
-          "[blocked] Top Chef Le Concours Parallèle (2026) — No Saison XX/ with properly named episodes; Unrenamed episodes: Top.Chef.Le.Concours.Parallele.S17E10.FRENCH.1080p.WEB.H264-laRoulade.mkv"
-        ]
+          {
+            "code": "step.verify.valid",
+            "params": {
+              "name": "Stuart Fails to Save the Universe (2026)",
+              "category": "tv_shows"
+            }
+          },
+          {
+            "code": "step.verify.blocked",
+            "params": {
+              "name": "Top Chef Le Concours Parallèle (2026)",
+              "checks": [
+                "season_structure",
+                "episode_renamed"
+              ]
+            }
+          }
+        ],
+        "counts": {
+          "blocked": 1
+        }
       },
       {
         "name": "trailers",
@@ -141,7 +207,13 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "action=moved    Stuart Fails to Save the Universe (2026) → disk_1"
+          {
+            "code": "step.dispatch.moved",
+            "params": {
+              "name": "Stuart Fails to Save the Universe (2026)",
+              "disk": "Disk1"
+            }
+          }
         ]
       }
     ],
@@ -171,7 +243,12 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Star.Trek.Strange.New.Worlds.S04E04.MULTi.VFF.1080p.WEB.EAC3.5.1.H264-FRQC.mkv → copied"
+          {
+            "code": "step.ingest.copied",
+            "params": {
+              "name": "Star.Trek.Strange.New.Worlds.S04E04.MULTi.VFF.1080p.WEB.EAC3.5.1.H264-FRQC.mkv"
+            }
+          }
         ]
       },
       {
@@ -185,7 +262,13 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Star.Trek.Strange.New.Worlds.S04E04.MULTi.VFF.1080p.WEB.EAC3.5.1.H264-FRQC.mkv -> /Volumes/IznoServer SSD/A TRIER/002-TVSHOWS/Star Trek Strange New Worlds/Star.Trek.Strange.New.Worlds.S04E04.MULTi.VFF.1080p.WEB.EAC3.5.1.H264-FRQC.mkv"
+          {
+            "code": "step.sort.moved",
+            "params": {
+              "name": "Star.Trek.Strange.New.Worlds.S04E04.MULTi.VFF.1080p.WEB.EAC3.5.1.H264-FRQC.mkv",
+              "destination": "002-TVSHOWS/Star Trek Strange New Worlds/Star.Trek.Strange.New.Worlds.S04E04.MULTi.VFF.1080p.WEB.EAC3.5.1.H264-FRQC.mkv"
+            }
+          }
         ]
       },
       {
@@ -210,8 +293,24 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "[scraped] Star Trek Strange New Worlds (2022) | NFO | 3 artwork | 1 episodes",
-          "[scraped] Top Chef Le Concours Parallèle (2026) | NFO"
+          {
+            "code": "step.scrape.scraped",
+            "params": {
+              "name": "Star Trek Strange New Worlds (2022)",
+              "nfo": 1,
+              "artwork": 3,
+              "episodes": 1
+            }
+          },
+          {
+            "code": "step.scrape.scraped",
+            "params": {
+              "name": "Top Chef Le Concours Parallèle (2026)",
+              "nfo": 1,
+              "artwork": 0,
+              "episodes": 0
+            }
+          }
         ]
       },
       {
@@ -247,10 +346,27 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Top Chef Le Concours Parallèle (2026): No Saison XX/ with properly named episodes; Unrenamed episodes: Top.Chef.Le.Concours.Parallele.S17E10.FRENCH.1080p.WEB.H264-laRoulade.mkv",
-          "[valid] Star Trek Strange New Worlds (2022) [tv_shows]",
-          "[blocked] Top Chef Le Concours Parallèle (2026) — No Saison XX/ with properly named episodes; Unrenamed episodes: Top.Chef.Le.Concours.Parallele.S17E10.FRENCH.1080p.WEB.H264-laRoulade.mkv"
-        ]
+          {
+            "code": "step.verify.valid",
+            "params": {
+              "name": "Star Trek Strange New Worlds (2022)",
+              "category": "tv_shows"
+            }
+          },
+          {
+            "code": "step.verify.blocked",
+            "params": {
+              "name": "Top Chef Le Concours Parallèle (2026)",
+              "checks": [
+                "season_structure",
+                "episode_renamed"
+              ]
+            }
+          }
+        ],
+        "counts": {
+          "blocked": 1
+        }
       },
       {
         "name": "trailers",
@@ -287,7 +403,13 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "action=merged   Star Trek Strange New Worlds (2022) → disk_3"
+          {
+            "code": "step.dispatch.merged",
+            "params": {
+              "name": "Star Trek Strange New Worlds (2022)",
+              "disk": "Disk3"
+            }
+          }
         ]
       }
     ],
@@ -317,8 +439,18 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Ted.Lasso.S04E02.MULTi.AD.1080p.WEBRiP.x265-KAF.mkv → copied",
-          "Ricky.Gervais.Alley.Cats.S01.MULTi.AD.1080p.NF.WEB.x264-BYOR → copied"
+          {
+            "code": "step.ingest.copied",
+            "params": {
+              "name": "Ted.Lasso.S04E02.MULTi.AD.1080p.WEBRiP.x265-KAF.mkv"
+            }
+          },
+          {
+            "code": "step.ingest.copied",
+            "params": {
+              "name": "Ricky.Gervais.Alley.Cats.S01.MULTi.AD.1080p.NF.WEB.x264-BYOR"
+            }
+          }
         ]
       },
       {
@@ -332,8 +464,20 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Ricky.Gervais.Alley.Cats.S01.MULTi.AD.1080p.NF.WEB.x264-BYOR -> /Volumes/IznoServer SSD/A TRIER/002-TVSHOWS/Ricky Gervais Alley Cats/Ricky.Gervais.Alley.Cats.S01.MULTi.AD.1080p.NF.WEB.x264-BYOR",
-          "Ted.Lasso.S04E02.MULTi.AD.1080p.WEBRiP.x265-KAF.mkv -> /Volumes/IznoServer SSD/A TRIER/002-TVSHOWS/Ted Lasso/Ted.Lasso.S04E02.MULTi.AD.1080p.WEBRiP.x265-KAF.mkv"
+          {
+            "code": "step.sort.moved",
+            "params": {
+              "name": "Ricky.Gervais.Alley.Cats.S01.MULTi.AD.1080p.NF.WEB.x264-BYOR",
+              "destination": "002-TVSHOWS/Ricky Gervais Alley Cats/Ricky.Gervais.Alley.Cats.S01.MULTi.AD.1080p.NF.WEB.x264-BYOR"
+            }
+          },
+          {
+            "code": "step.sort.moved",
+            "params": {
+              "name": "Ted.Lasso.S04E02.MULTi.AD.1080p.WEBRiP.x265-KAF.mkv",
+              "destination": "002-TVSHOWS/Ted Lasso/Ted.Lasso.S04E02.MULTi.AD.1080p.WEBRiP.x265-KAF.mkv"
+            }
+          }
         ]
       },
       {
@@ -358,9 +502,33 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "[scraped] Ricky Gervais Alley Cats (2026) | NFO | 3 artwork | 6 episodes",
-          "[scraped] Ted Lasso (2020) | NFO | 3 artwork | 1 episodes",
-          "[scraped] Top Chef Le Concours Parallèle (2026) | NFO"
+          {
+            "code": "step.scrape.scraped",
+            "params": {
+              "name": "Ricky Gervais Alley Cats (2026)",
+              "nfo": 1,
+              "artwork": 3,
+              "episodes": 6
+            }
+          },
+          {
+            "code": "step.scrape.scraped",
+            "params": {
+              "name": "Ted Lasso (2020)",
+              "nfo": 1,
+              "artwork": 3,
+              "episodes": 1
+            }
+          },
+          {
+            "code": "step.scrape.scraped",
+            "params": {
+              "name": "Top Chef Le Concours Parallèle (2026)",
+              "nfo": 1,
+              "artwork": 0,
+              "episodes": 0
+            }
+          }
         ]
       },
       {
@@ -396,11 +564,34 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Top Chef Le Concours Parallèle (2026): No Saison XX/ with properly named episodes; Unrenamed episodes: Top.Chef.Le.Concours.Parallele.S17E10.FRENCH.1080p.WEB.H264-laRoulade.mkv",
-          "[valid] Ricky Gervais Alley Cats (2026) [tv_shows]",
-          "[valid] Ted Lasso (2020) [tv_shows]",
-          "[blocked] Top Chef Le Concours Parallèle (2026) — No Saison XX/ with properly named episodes; Unrenamed episodes: Top.Chef.Le.Concours.Parallele.S17E10.FRENCH.1080p.WEB.H264-laRoulade.mkv"
-        ]
+          {
+            "code": "step.verify.valid",
+            "params": {
+              "name": "Ricky Gervais Alley Cats (2026)",
+              "category": "tv_shows"
+            }
+          },
+          {
+            "code": "step.verify.valid",
+            "params": {
+              "name": "Ted Lasso (2020)",
+              "category": "tv_shows"
+            }
+          },
+          {
+            "code": "step.verify.blocked",
+            "params": {
+              "name": "Top Chef Le Concours Parallèle (2026)",
+              "checks": [
+                "season_structure",
+                "episode_renamed"
+              ]
+            }
+          }
+        ],
+        "counts": {
+          "blocked": 1
+        }
       },
       {
         "name": "trailers",
@@ -437,8 +628,20 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "action=moved    Ricky Gervais Alley Cats (2026) → disk_1",
-          "action=merged   Ted Lasso (2020) → disk_1"
+          {
+            "code": "step.dispatch.moved",
+            "params": {
+              "name": "Ricky Gervais Alley Cats (2026)",
+              "disk": "Disk1"
+            }
+          },
+          {
+            "code": "step.dispatch.merged",
+            "params": {
+              "name": "Ted Lasso (2020)",
+              "disk": "Disk1"
+            }
+          }
         ]
       }
     ],
@@ -468,7 +671,12 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Futurama.S08E10.FiNAL.DiRFiX.MULTi.1080p.WEB.H264-FW → copied"
+          {
+            "code": "step.ingest.copied",
+            "params": {
+              "name": "Futurama.S08E10.FiNAL.DiRFiX.MULTi.1080p.WEB.H264-FW"
+            }
+          }
         ]
       },
       {
@@ -482,7 +690,13 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Futurama.S08E10.FiNAL.DiRFiX.MULTi.1080p.WEB.H264-FW -> /Volumes/IznoServer SSD/A TRIER/002-TVSHOWS/Futurama/Futurama.S08E10.FiNAL.DiRFiX.MULTi.1080p.WEB.H264-FW"
+          {
+            "code": "step.sort.moved",
+            "params": {
+              "name": "Futurama.S08E10.FiNAL.DiRFiX.MULTi.1080p.WEB.H264-FW",
+              "destination": "002-TVSHOWS/Futurama/Futurama.S08E10.FiNAL.DiRFiX.MULTi.1080p.WEB.H264-FW"
+            }
+          }
         ]
       },
       {
@@ -507,8 +721,24 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "[scraped] Futurama (1999) | NFO | 3 artwork | 1 episodes",
-          "[scraped] Top Chef Le Concours Parallèle (2026) | NFO"
+          {
+            "code": "step.scrape.scraped",
+            "params": {
+              "name": "Futurama (1999)",
+              "nfo": 1,
+              "artwork": 3,
+              "episodes": 1
+            }
+          },
+          {
+            "code": "step.scrape.scraped",
+            "params": {
+              "name": "Top Chef Le Concours Parallèle (2026)",
+              "nfo": 1,
+              "artwork": 0,
+              "episodes": 0
+            }
+          }
         ]
       },
       {
@@ -544,10 +774,27 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Top Chef Le Concours Parallèle (2026): No Saison XX/ with properly named episodes; Unrenamed episodes: Top.Chef.Le.Concours.Parallele.S17E10.FRENCH.1080p.WEB.H264-laRoulade.mkv",
-          "[valid] Futurama (1999) [tv_shows]",
-          "[blocked] Top Chef Le Concours Parallèle (2026) — No Saison XX/ with properly named episodes; Unrenamed episodes: Top.Chef.Le.Concours.Parallele.S17E10.FRENCH.1080p.WEB.H264-laRoulade.mkv"
-        ]
+          {
+            "code": "step.verify.valid",
+            "params": {
+              "name": "Futurama (1999)",
+              "category": "tv_shows"
+            }
+          },
+          {
+            "code": "step.verify.blocked",
+            "params": {
+              "name": "Top Chef Le Concours Parallèle (2026)",
+              "checks": [
+                "season_structure",
+                "episode_renamed"
+              ]
+            }
+          }
+        ],
+        "counts": {
+          "blocked": 1
+        }
       },
       {
         "name": "trailers",
@@ -584,7 +831,13 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "action=merged   Futurama (1999) → disk_2"
+          {
+            "code": "step.dispatch.merged",
+            "params": {
+              "name": "Futurama (1999)",
+              "disk": "Disk2"
+            }
+          }
         ]
       }
     ],
@@ -647,7 +900,15 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "[scraped] Top Chef Le Concours Parallèle (2026) | NFO"
+          {
+            "code": "step.scrape.scraped",
+            "params": {
+              "name": "Top Chef Le Concours Parallèle (2026)",
+              "nfo": 1,
+              "artwork": 0,
+              "episodes": 0
+            }
+          }
         ]
       },
       {
@@ -683,9 +944,20 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Top Chef Le Concours Parallèle (2026): No Saison XX/ with properly named episodes; Unrenamed episodes: Top.Chef.Le.Concours.Parallele.S17E10.FRENCH.1080p.WEB.H264-laRoulade.mkv",
-          "[blocked] Top Chef Le Concours Parallèle (2026) — No Saison XX/ with properly named episodes; Unrenamed episodes: Top.Chef.Le.Concours.Parallele.S17E10.FRENCH.1080p.WEB.H264-laRoulade.mkv"
-        ]
+          {
+            "code": "step.verify.blocked",
+            "params": {
+              "name": "Top Chef Le Concours Parallèle (2026)",
+              "checks": [
+                "season_structure",
+                "episode_renamed"
+              ]
+            }
+          }
+        ],
+        "counts": {
+          "blocked": 1
+        }
       },
       {
         "name": "trailers",
@@ -749,8 +1021,18 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Furious.S01E05.MULTi.1080p.WEB.H265-GL0P.mkv → copied",
-          "President.Curtis.S01E03.MULTi.1080p.WEB.H265-GL0P.mkv → copied"
+          {
+            "code": "step.ingest.copied",
+            "params": {
+              "name": "Furious.S01E05.MULTi.1080p.WEB.H265-GL0P.mkv"
+            }
+          },
+          {
+            "code": "step.ingest.copied",
+            "params": {
+              "name": "President.Curtis.S01E03.MULTi.1080p.WEB.H265-GL0P.mkv"
+            }
+          }
         ]
       },
       {
@@ -764,8 +1046,20 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Furious.S01E05.MULTi.1080p.WEB.H265-GL0P.mkv -> /Volumes/IznoServer SSD/A TRIER/002-TVSHOWS/Furious/Furious.S01E05.MULTi.1080p.WEB.H265-GL0P.mkv",
-          "President.Curtis.S01E03.MULTi.1080p.WEB.H265-GL0P.mkv -> /Volumes/IznoServer SSD/A TRIER/002-TVSHOWS/President Curtis/President.Curtis.S01E03.MULTi.1080p.WEB.H265-GL0P.mkv"
+          {
+            "code": "step.sort.moved",
+            "params": {
+              "name": "Furious.S01E05.MULTi.1080p.WEB.H265-GL0P.mkv",
+              "destination": "002-TVSHOWS/Furious/Furious.S01E05.MULTi.1080p.WEB.H265-GL0P.mkv"
+            }
+          },
+          {
+            "code": "step.sort.moved",
+            "params": {
+              "name": "President.Curtis.S01E03.MULTi.1080p.WEB.H265-GL0P.mkv",
+              "destination": "002-TVSHOWS/President Curtis/President.Curtis.S01E03.MULTi.1080p.WEB.H265-GL0P.mkv"
+            }
+          }
         ]
       },
       {
@@ -790,9 +1084,33 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "[scraped] Furious (2026) | NFO | 3 artwork | 1 episodes",
-          "[scraped] President Curtis (2026) | NFO | 3 artwork | 1 episodes",
-          "[scraped] Top Chef Le Concours Parallèle (2026) | NFO"
+          {
+            "code": "step.scrape.scraped",
+            "params": {
+              "name": "Furious (2026)",
+              "nfo": 1,
+              "artwork": 3,
+              "episodes": 1
+            }
+          },
+          {
+            "code": "step.scrape.scraped",
+            "params": {
+              "name": "President Curtis (2026)",
+              "nfo": 1,
+              "artwork": 3,
+              "episodes": 1
+            }
+          },
+          {
+            "code": "step.scrape.scraped",
+            "params": {
+              "name": "Top Chef Le Concours Parallèle (2026)",
+              "nfo": 1,
+              "artwork": 0,
+              "episodes": 0
+            }
+          }
         ]
       },
       {
@@ -817,7 +1135,12 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "[sanitize:deleted_ds_store] .DS_Store"
+          {
+            "code": "step.enforce.ds_store_removed",
+            "params": {
+              "name": ".DS_Store"
+            }
+          }
         ]
       },
       {
@@ -831,11 +1154,34 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "Top Chef Le Concours Parallèle (2026): No Saison XX/ with properly named episodes; Unrenamed episodes: Top.Chef.Le.Concours.Parallele.S17E10.FRENCH.1080p.WEB.H264-laRoulade.mkv",
-          "[valid] Furious (2026) [tv_shows]",
-          "[valid] President Curtis (2026) [tv_shows]",
-          "[blocked] Top Chef Le Concours Parallèle (2026) — No Saison XX/ with properly named episodes; Unrenamed episodes: Top.Chef.Le.Concours.Parallele.S17E10.FRENCH.1080p.WEB.H264-laRoulade.mkv"
-        ]
+          {
+            "code": "step.verify.valid",
+            "params": {
+              "name": "Furious (2026)",
+              "category": "tv_shows"
+            }
+          },
+          {
+            "code": "step.verify.valid",
+            "params": {
+              "name": "President Curtis (2026)",
+              "category": "tv_shows"
+            }
+          },
+          {
+            "code": "step.verify.blocked",
+            "params": {
+              "name": "Top Chef Le Concours Parallèle (2026)",
+              "checks": [
+                "season_structure",
+                "episode_renamed"
+              ]
+            }
+          }
+        ],
+        "counts": {
+          "blocked": 1
+        }
       },
       {
         "name": "trailers",
@@ -872,8 +1218,20 @@
         "errorCount": 0,
         "unmatchedCount": 0,
         "reasons": [
-          "action=merged   Furious (2026) → disk_1",
-          "action=merged   President Curtis (2026) → disk_1"
+          {
+            "code": "step.dispatch.merged",
+            "params": {
+              "name": "Furious (2026)",
+              "disk": "Disk1"
+            }
+          },
+          {
+            "code": "step.dispatch.merged",
+            "params": {
+              "name": "President Curtis (2026)",
+              "disk": "Disk1"
+            }
+          }
         ]
       }
     ],
@@ -891,7 +1249,27 @@
     "durationS": 0.7397720813751221,
     "kind": "pipeline",
     "command": "dispatch",
-    "steps": [],
+    "steps": [
+      {
+        "name": "dispatch",
+        "status": "error",
+        "startedAt": "2026-07-14T10:01:34.350544+00:00",
+        "endedAt": "2026-07-14T10:01:35.090316+00:00",
+        "elapsedS": 0.7397720813751221,
+        "successCount": 0,
+        "skipCount": 0,
+        "errorCount": 1,
+        "unmatchedCount": 0,
+        "reasons": [
+          {
+            "code": "step.crashed",
+            "params": {
+              "errorClass": "OperationalError"
+            }
+          }
+        ]
+      }
+    ],
     "error": "Database at /Users/izno/dev/PersonalScraper/.data/library.db has 6 foreign-key orphan(s) (PRAGMA foreign_key_check returned 6 row(s)). Sample: [('item_attribute', 9826, 'media_item', 0), ('item_attribute', 9827, 'media_item', 0), ('item_attribute', 9828, 'media_item', 0), ('item_attribute', 9829, 'media_item', 0), ('item_attribute', 9830, 'media_item', 0)] Run `sqlite3 /Users/izno/dev/PersonalScraper/.data/library.db 'PRAGMA foreign_key_check;'` to inspect, then clean up the orphan rows before retrying.",
     "optionsJson": null,
     "outputTail": "\u001b[2m2026-07-14T12:01:34.416182\u001b[0m [\u001b[32m\u001b[1minfo     \u001b[0m] \u001b[1mregistry_boot_loaded          \u001b[0m \u001b[36mcapabilities_count\u001b[0m=\u001b[35m11\u001b[0m \u001b[36mproviders_count\u001b[0m=\u001b[35m2\u001b[0m\n\u001b[2m2026-07-14T12:01:34.425559\u001b[0m [\u001b[32m\u001b[1minfo     \u001b[0m] \u001b[1mtracker_registry_built        \u001b[0m \u001b[36mactive_trackers\u001b[0m=\u001b[35m['c411', 'torr9']\u001b[0m \u001b[36mtotal\u001b[0m=\u001b[35m2\u001b[0m\n\u001b[2m2026-07-14T12:01:35.089097\u001b[0m [\u001b[31m\u001b[1merror    \u001b[0m] \u001b[1mcore.sqlite.open.foreign_key_orphans\u001b[0m \u001b[36mcount\u001b[0m=\u001b[35m6\u001b[0m \u001b[36mdb_path\u001b[0m=\u001b[35m/Users/izno/dev/PersonalScraper/.data/library.db\u001b[0m \u001b[36msample\u001b[0m=\u001b[35m[('item_attribute', 9826, 'media_item', 0), ('item_attribute', 9827, 'media_item', 0), ('item_attribute', 9828, 'media_item', 0), ('item_attribute', 9829, 'media_item', 0), ('item_attribute', 9830, 'media_item', 0)]\u001b[0m"
