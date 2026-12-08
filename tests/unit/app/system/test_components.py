@@ -588,3 +588,21 @@ def test_a_failed_look_from_before_a_stop_does_not_count(
     watch.saw(ComponentKind.DEPENDENCY, "plex", False, every_s=300)
 
     assert [(event.state, event.since) for event in seen] == [(ServiceState.OFFLINE, second)]
+
+
+def test_the_supervisors_looks_judge_offline_at_their_own_cadence(
+    watch: ComponentWatch, store: AppStore, clock: _Clock
+) -> None:
+    """Looked at every minute and every five, a service and a dependency that stay down are offline."""
+    looks = SupervisorLooks(
+        watch, services=service_apps(Environment.PROD), dependencies={"plex": lambda: False}, pm2=lambda: {}
+    )
+
+    for _ in range(6):
+        looks.tick(clock.now)
+        looks.join()
+        clock.now += 60
+
+    states = {(row.kind, row.id): row.state for row in store.components.all()}
+    assert states[(ComponentKind.SERVICE, "web")] is ComponentState.OFFLINE
+    assert states[(ComponentKind.DEPENDENCY, "plex")] is ComponentState.OFFLINE
