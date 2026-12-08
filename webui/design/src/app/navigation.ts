@@ -29,7 +29,7 @@
 // the label off the engine's own table because copying it « would create a
 // second source that drifts silently » — reads the key now. That was the one
 // step D5 asked for, and this is it.
-import type { ReactElement } from "react";
+import type { FunctionComponent } from "react";
 
 import { AccountPage } from "../features/account/page";
 import { AccountsPage } from "../features/account/accounts-page";
@@ -58,7 +58,7 @@ export type NavigationRow = {
   /** Its address, declared by `lib/addresses.ts`. The 404 page has none. */
   path?: string;
   /** What draws it. The frame names the feature; it never draws for it. */
-  Body: () => ReactElement | null;
+  Body: FunctionComponent;
   /** The single root the page emits, where it emits one. */
   root?: string;
   /** The recorded oracle's anchor for this page's body (`regions.json`). */

@@ -18,7 +18,7 @@ import { crossReference, crossReferenceLink, emptyNote, factList, sectionHeading
 import { FactRows } from "../../ui/fact-rows";
 import { guidance } from "../../ui/variants/layout";
 import { OUTCOME_TONE, outcomeWord } from "./outcome";
-import { usePipelineHistory } from "./queries";
+import { usePipelineHistory, usePipelineState } from "./queries";
 import { commandName } from "./compose";
 import { unbroken } from "../../lib/unbroken";
 import "./run-verbs";
@@ -187,6 +187,9 @@ export function runLabel(run: Pick<RunSummary, "startedAt" | "subject" | "kind" 
 export function RunList(): ReactElement {
   const { t } = useTranslation();
   const { data: history } = usePipelineHistory();
+  // A RUN UNDER WAY SAYS ITS TIME ANEW at each answer of the status, which its steps bring: the history
+  // does not move until it ends, and the page does not draw for another's read. Read, so it is followed.
+  void usePipelineState().dataUpdatedAt;
   const runs = history?.runs ?? [];
 
   return (
