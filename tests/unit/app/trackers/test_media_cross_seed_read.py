@@ -166,6 +166,28 @@ def test_a_medium_without_a_torrent_is_an_empty_list(config: Config, stores: Sto
     assert _read(config, stores, tunnels, FakeClient([entry(HASH_B)])).read(MediaRef(tvdb_id=81189)) == ()
 
 
+def test_a_tracker_switched_on_since_the_boot_is_listed(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """The pairs follow the switches asked at the read, not the configuration the process booted with."""
+    off = {name: held.model_copy(update={"cross_seed": False}) for name, held in config.tracker.providers.items()}
+    boot = config.model_copy(update={"tracker": config.tracker.model_copy(update={"providers": off})})
+    stores.grabbed(HASH_A, None, ref=MediaRef(tvdb_id=81189))
+    read = MediaCrossSeedRead(
+        boot,
+        stores.open,
+        tunnels,
+        Session(FakeClient([entry(HASH_A, tags=["c411"])])),
+        pairs=PairsRead(tunnels, lambda: ()),
+        switches=lambda: config,
+    )
+
+    found = read.read(MediaRef(tvdb_id=81189))
+
+    assert found is not None
+    assert [pair.tracker for pair in found[0].pairs] == ["v3x"]
+
+
 def test_a_client_that_does_not_answer_is_said(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
     """``None``: the service refuses 503."""
     assert _read(config, stores, tunnels, UnreachableClient([])).read(MediaRef(tvdb_id=81189)) is None

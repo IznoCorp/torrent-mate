@@ -180,6 +180,28 @@ def test_every_origin_carries_its_pairs_and_a_cross_seeds_entry_none(
     assert copy.cross_seed is None
 
 
+def test_a_tracker_switched_on_since_the_boot_is_listed(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """The pairs follow the switches asked at the read, not the configuration the process booted with."""
+    off = {name: held.model_copy(update={"cross_seed": False}) for name, held in config.tracker.providers.items()}
+    boot = config.model_copy(update={"tracker": config.tracker.model_copy(update={"providers": off})})
+    read = DownloadsRead(
+        boot,
+        stores.open,
+        tunnels,
+        Session(FakeClient([entry(HASH_A, tags=["c411"])])),
+        pairs=PairsRead(tunnels, lambda: ()),
+        switches=lambda: config,
+        clock=lambda: float(NOW),
+    )
+
+    (row,) = read.read().downloads
+
+    assert row.cross_seed is not None
+    assert [pair.tracker for pair in row.cross_seed.pairs] == ["v3x"]
+
+
 def test_a_client_error_reason_reads_errored(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
     """A broken torrent reads errored whatever its raw state, with the client's reason."""
     read = _read(config, stores, tunnels, FakeClient([entry(HASH_A, error_reason="missing files")]))

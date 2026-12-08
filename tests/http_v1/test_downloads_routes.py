@@ -377,6 +377,32 @@ class TestReadDownloads:
             )
         ]
 
+    def test_a_hand_search_being_run_still_reads_searching(
+        self,
+        v1_client: Callable[..., TestClient],
+        make_v1_services: Callable[[], AppServices],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A request admitted by the supervisor is open as a queued one is."""
+        app_store = make_v1_services().app_store
+        request = RunRequest.ask(
+            RunKind.CROSS_SEED,
+            RunTrigger.WEB,
+            CrossSeedJob(HASH_A, "v3x", by_hand=True),
+            AccountId("account-someone"),
+            float(NOW),
+        )
+        app_store.runs.insert(request)
+        request.admit(None, float(NOW))
+        assert app_store.runs.save(request)
+        _lend(monkeypatch, DeletingClient([entry(HASH_A, tags=["c411"])]))
+
+        response = v1_client(rights=VIEW).get("/acquisition/downloads")
+
+        assert response.status_code == 200, response.text
+        [download] = response.json()["downloads"]
+        assert [(pair["tracker"], pair["searching"]) for pair in download["crossSeed"]["pairs"]] == [("v3x", True)]
+
     def test_an_entry_on_no_configured_tracker_is_served_with_a_null_tracker(
         self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
     ) -> None:

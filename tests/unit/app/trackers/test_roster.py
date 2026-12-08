@@ -275,6 +275,21 @@ def test_the_last_injection_counts_a_stopped_pair(test_config: Config, stores: S
     assert trackers["c411"].cross_seed.last_injected_at is None
 
 
+def test_a_pair_stopped_while_only_attempted_dates_no_injection(test_config: Config, stores: Stores) -> None:
+    """A stop keeps the last attempt's date: after a failure or a mismatch, nothing was injected then."""
+    pairs = stores.seeding.cross_seed_pairs
+    pairs.write_outcome(HASH_A, "v3x", state="active", at=NOW - 50, candidate="C", entry_hash="e" * 40)
+    pairs.write_outcome(HASH_B, "v3x", state="error", at=NOW - 20, reason="inject_failed", candidate="C")
+    pairs.write_outcome(HASH_C, "v3x", state="noMatch", at=NOW - 10)
+    for origin, attempt in ((HASH_B, "f" * 40), (HASH_C, "9" * 40)):
+        assert pairs.begin_attempt(origin, "v3x", attempt, NOW - 5)
+        assert pairs.stop(origin, "v3x", "removed", NOW)
+
+    trackers = _read(config_with(test_config), stores, FakeClient([]))
+
+    assert trackers["v3x"].cross_seed.last_injected_at == NOW - 50
+
+
 def test_the_counts_are_the_rows_of_the_downloads_read(test_config: Config, stores: Stores) -> None:
     """A tracker switched off keeps counting its running pair, as its row still shows it."""
     pairs = stores.seeding.cross_seed_pairs
