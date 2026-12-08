@@ -36,6 +36,11 @@ batch never takes: it runs alone under ``pipeline.lock``.
 
 Lock order (a holder of several takes them in this order, never the reverse):
 ``pipeline.lock > tunnel lock > disk lock > indexer_lock > acquire.db.lock > app.db.lock``.
+
+A maintenance worker (K8) holds ``pipeline.lock`` for the command it runs as its child, and names
+itself in :data:`PARENT_LOCK_ENV`: a command that takes the lock itself then neither refuses its own
+parent nor removes the parent's lock. Only the direct child of the named holder is believed. A process
+told of such a parent removes no lock but its own: orphaned, it must not remove the next holder's.
 """
 
 import hashlib
@@ -44,6 +49,7 @@ import os
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from typing import Final
 
 from personalscraper.core.sqlite import SqliteLockError, db_lock
 from personalscraper.logger import get_logger
@@ -59,6 +65,9 @@ _TUNNEL_WAITS_SUBDIR = "waits"
 #: The dispatch disk locks' directory under ``<data_dir>/locks/``.
 _DISK_LOCKS_SUBDIR = "disk"
 
+#: The pid of the process that holds ``pipeline.lock`` for the command it runs as its child.
+PARENT_LOCK_ENV: Final = "PERSONALSCRAPER_PIPELINE_LOCK_PARENT"
+
 
 def _default_lock_file() -> Path:
     """Return the default lock file path from config.
@@ -70,6 +79,41 @@ def _default_lock_file() -> Path:
 
     config = load_config(resolve_config_path())
     return config.paths.data_dir / "pipeline.lock"
+
+
+def _held_by_parent(lock_file: Path) -> bool:
+    """Whether *lock_file* is held for this process by its parent (:data:`PARENT_LOCK_ENV`).
+
+    Args:
+        lock_file: The lock file.
+
+    Returns:
+        ``True`` only when the variable names this process's parent AND the lock holds that pid.
+    """
+    declared = os.environ.get(PARENT_LOCK_ENV)
+    if declared is None or declared != str(os.getppid()):
+        return False
+    try:
+        return lock_file.read_text().strip() == declared
+    except OSError:
+        return False
+
+
+def _left_to_another(lock_file: Path) -> bool:
+    """Whether a process run under a parent's lock (:data:`PARENT_LOCK_ENV`) must not remove *lock_file*.
+
+    Args:
+        lock_file: The lock file.
+
+    Returns:
+        ``True`` when the variable is set and the lock holds another process's pid.
+    """
+    if PARENT_LOCK_ENV not in os.environ:
+        return False
+    try:
+        return lock_file.read_text().strip() != str(os.getpid())
+    except OSError:
+        return False
 
 
 def acquire_lock(lock_file: Path | None = None) -> bool:
@@ -176,13 +220,16 @@ def is_lock_held(lock_file: Path | None = None) -> bool:
 
 
 def release_lock(lock_file: Path | None = None) -> None:
-    """Remove the lock file.
+    """Remove the lock file; a process run under its parent's lock removes none but its own.
 
     Args:
         lock_file: Path to the lock file. Defaults to settings.data_dir/pipeline.lock.
     """
     if lock_file is None:
         lock_file = _default_lock_file()
+    if _left_to_another(lock_file):
+        log.debug("lock_left_to_its_holder", lock_file=str(lock_file))
+        return
     lock_file.unlink(missing_ok=True)
     log.debug("lock_released", lock_file=str(lock_file))
 
@@ -264,8 +311,12 @@ def acquire_pipeline_lock(lock_file: Path, scrape_locks_dir: Path) -> bool:
         ``True`` when the global lock was acquired AND no scrape-resolve nor tunnel
         is active; ``False`` when another global holder owns the lock, or when an
         item holder is active (in which case the just-acquired global lock is
-        released before returning so it is never leaked).
+        released before returning so it is never leaked). ``True`` too, with nothing claimed,
+        when this process's parent holds the lock for it (:data:`PARENT_LOCK_ENV`): the parent
+        passed these checks when it claimed it.
     """
+    if _held_by_parent(lock_file):
+        return True
     if not acquire_lock(lock_file):
         return False
     # Claim-first-then-verify: the global lock now exists on disk, so a resolve

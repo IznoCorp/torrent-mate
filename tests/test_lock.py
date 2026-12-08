@@ -2,7 +2,15 @@
 
 import os
 
-from personalscraper.lock import acquire_lock, is_lock_held, release_lock
+import pytest
+
+from personalscraper.lock import (
+    PARENT_LOCK_ENV,
+    acquire_lock,
+    acquire_pipeline_lock,
+    is_lock_held,
+    release_lock,
+)
 
 
 def test_acquire_creates_lock(tmp_path):
@@ -203,3 +211,49 @@ def test_is_lock_held_oserror_read_failure_returns_false(tmp_path, monkeypatch):
     monkeypatch.setattr(_Path, "read_text", _fake_read_text)
 
     assert is_lock_held(lock_file) is False
+
+
+@pytest.mark.parametrize("claim", ["acquire", "release"])
+def test_a_child_leaves_the_lock_its_parent_holds_for_it(tmp_path, monkeypatch, claim):
+    """A command run by the worker holding pipeline.lock neither refuses it nor removes it."""
+    lock_file = tmp_path / "pipeline.lock"
+    lock_file.write_text(str(os.getppid()))
+    monkeypatch.setenv(PARENT_LOCK_ENV, str(os.getppid()))
+
+    if claim == "acquire":
+        assert acquire_pipeline_lock(lock_file, tmp_path / "locks" / "scrape") is True
+    else:
+        release_lock(lock_file)
+
+    assert lock_file.read_text() == str(os.getppid())
+
+
+@pytest.mark.parametrize(
+    ("declared", "holder"),
+    [
+        ("grandparent", "parent"),  # a grandchild inherits the variable: its parent is not the holder
+        ("parent", "other"),  # the lock changed hands
+        (None, "parent"),  # nothing declared: today's refusal
+    ],
+)
+def test_only_the_declared_parent_holding_the_lock_is_honoured(tmp_path, monkeypatch, declared, holder):
+    """Anything else is a foreign holder."""
+    pids = {"parent": os.getppid(), "grandparent": 1, "other": os.getpid()}
+    lock_file = tmp_path / "pipeline.lock"
+    lock_file.write_text(str(pids[holder]))
+    if declared is not None:
+        monkeypatch.setenv(PARENT_LOCK_ENV, str(pids[declared]))
+
+    assert acquire_pipeline_lock(lock_file, tmp_path / "locks" / "scrape") is False
+    assert lock_file.read_text() == str(pids[holder])
+
+
+def test_a_child_whose_parent_died_never_removes_the_next_holders_lock(tmp_path, monkeypatch):
+    """An orphaned command ends after the supervisor removed the lock and another claimed it."""
+    lock_file = tmp_path / "pipeline.lock"
+    lock_file.write_text(str(os.getppid()))  # the next holder: not this process, not the declared parent
+    monkeypatch.setenv(PARENT_LOCK_ENV, "999999")
+
+    release_lock(lock_file)
+
+    assert lock_file.read_text() == str(os.getppid())
