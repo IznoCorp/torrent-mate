@@ -173,7 +173,7 @@
       "silverleech": "Points ajoutés à une release en partie gratuite",
       "min_seeders": "Sources minimales pour retenir une release",
       "sandbox_categories": "Catégories réservées aux environnements d'essai",
-      "max_searches_per_day": "Recherches maximales par jour",
+      "max_searches_per_day": "Recherches maximales par jour, hors celles lancées à la fin d'un téléchargement",
       "min_delay_between_searches_s": "Pause minimale entre deux recherches",
       "exclude_recent_search_days": "Délai avant de rechercher à nouveau un torrent",
       "verify_timeout_s": "Attente maximale d'une vérification",
@@ -208,7 +208,7 @@
       "v1_enabled": "Nouvelle interface activée",
       "plex_forward_url": "Adresse publique de retour après connexion Plex",
       "max_parallel": "En parallèle au maximum",
-      "settle_s": "Attente après un téléchargement terminé"
+      "settle_s": "Attente après un téléchargement terminé (secondes)"
     },
     "subjects": {
       "c411": "C411",
