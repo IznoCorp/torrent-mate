@@ -487,3 +487,16 @@ export const connectionNotice = cva(
 /** The notice's one action: a word in the notice's own ink, no button chrome — no bevel. */
 export const connectionNoticeAction = cva("[border:0] bg-transparent p-0 [color:inherit] [font-size:inherit] underline underline-offset-2 font-semibold");
 
+/**
+ * A run's raw output, monospaced, its lines WRAPPED and broken anywhere: nothing on
+ * a phone scrolls sideways, a log included (§ 12, the operator's ruling). `inPanel`
+ * keeps it short enough for what follows it in a panel to stay in reach.
+ */
+export const runLog = cva(
+  "mt-3 overflow-x-hidden overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-1 " +
+    "text-foreground bg-muted rounded-2 p-4",
+  {
+    variants: { inPanel: { true: "max-h-[30dvh]", false: "max-h-[60dvh]" } },
+    defaultVariants: { inPanel: false },
+  },
+);

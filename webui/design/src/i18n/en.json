@@ -2414,8 +2414,22 @@
       "runDry": "Run dry",
       "run": "Run",
       "runForReal": "Run for real",
-      "runForRealHint": "First read what the dry run names.",
-      "runForRealMention": "after the dry run"
+      "runForRealMention": "after the dry run",
+      "real": {
+        "instance": "This instance forbids deleting from the library, for every account: the command only runs dry here.",
+        "right": "Your role does not hold the right to delete from the library: you only run it dry.",
+        "reading": "Looking for the last dry run…",
+        "unreadable": "The history cannot be read: there is no telling whether a dry run succeeded.",
+        "noTrial": "No dry run of this command has succeeded: run it dry first.",
+        "expired": "The last successful dry run ({{moment}}) is more than 30 minutes old: run the command dry again.",
+        "open": "Dry run succeeded at {{from}}, the button closes at {{until}}. Here is what the dry run named.",
+        "namedNothing": "The dry run wrote nothing.",
+        "confirmHeading": "Run “{{title}}” for real?",
+        "confirmText": "The {{from}} dry run named what the command touches.",
+        "confirmWarning": "What is deleted or rewritten does not come back.",
+        "confirmWarningRest": " The command acts on the library as it is now.",
+        "cancel": "Cancel"
+      }
     },
     "risks": {
       "ro": "changes nothing",
@@ -2739,9 +2753,9 @@
     "maintenance": {
       "queued": "Command queued — follow it in “System”.",
       "dryQueued": "Dry run queued — it will modify nothing. Follow it in “System”.",
-      "held": "Command requested — waiting for the network, it will go out when it is back.",
       "dryHeld": "Dry run requested — waiting for the network.",
-      "refused": "The command did not go through."
+      "refused": "The command did not go through.",
+      "unsent": "The network did not answer: nothing says the command started, and nothing will be sent later."
     },
     "trackers": {
       "remove": {

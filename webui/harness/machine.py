@@ -30,6 +30,7 @@ What this holds to:
    reading; a blank run produces a list, which has to be looked at. A real
    deletion cannot be rehearsed on this machine — staging writes to the real
    disks — so what the interface owes is the look BEFORE, not a net after.
+   What the button does AFTER the trial is `run_for_real.py`'s.
 6. Nothing overflows a 390px frame on either surface.
 """
 import asyncio

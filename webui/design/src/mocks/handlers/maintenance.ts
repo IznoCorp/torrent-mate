@@ -2,6 +2,7 @@
 import DELETION_JOURNAL from "../seeds/deletion-journal.json";
 import MAINTENANCE_ACTIONS from "../seeds/maintenance-actions.json";
 import { GET, POST, field, route } from "./shared";
+import { recordTrial } from "./maintenance-trial";
 import { mockState } from "../state";
 import { scenario } from "../scenario";
 import { refused, type MockRoute } from "../router";
@@ -52,6 +53,8 @@ export function maintenanceRoutes(): MockRoute[] {
         // never started in the request. A DRY run changes nothing, including the
         // machine's state: that is the whole of what a blank run means.
         if (field(request.body, "dryRun") === true) {
+          // WHAT A DELETING COMMAND'S TRIAL NAMED is recorded: it opens the real run.
+          if (known.risk === "destructive") recordTrial(known.id);
           return { state: QUEUED, uid: null };
         }
         // THE LOCK IS THE COMMAND'S when it starts at once; queued behind a run, it is not yet.
