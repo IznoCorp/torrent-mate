@@ -22,6 +22,7 @@ import contextlib
 import copy
 import datetime
 import hashlib
+import json
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,7 +51,7 @@ from personalscraper.app.trackers.activation import TrackerActivation
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.conf.config_git import commit_config_dir, ensure_config_repo
 from personalscraper.conf.isolation import EnvironmentIsolationError
-from personalscraper.conf.json5_edit import Json5EditRefused, edit_json5
+from personalscraper.conf.json5_edit import Json5EditRefused, edit_json5, holds
 from personalscraper.conf.loader import (
     LOCAL_FILENAME,
     MASTER_FILENAME,
@@ -310,6 +311,9 @@ def _content(path: Path, values: Mapping[str, Any], now: datetime.datetime) -> s
 
     Returns:
         The text to write.
+
+    Raises:
+        Json5EditRefused: Neither form of the rewrite holds the values.
     """
     if path.is_file():
         try:
@@ -322,7 +326,15 @@ def _content(path: Path, values: Mapping[str, Any], now: datetime.datetime) -> s
                 log.warning("configuration_comments_dropped", file=path.name, keys=list(edited.dropped))
             return edited.text
     header = f"// Written by TorrentMate {now.isoformat()} — hand-written comments are not preserved.\n"
-    return f"{header}{json5.dumps(values, indent=2, ensure_ascii=False)}\n"
+    # Plain JSON is JSON5 and escapes every control character; the two line separators it leaves
+    # raw are refused by the loader's parser.
+    plain = json.dumps(values, indent=2, ensure_ascii=False).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    for dumped in (json5.dumps(values, indent=2, ensure_ascii=False), plain):
+        text = f"{header}{dumped}\n"
+        with contextlib.suppress(ValueError):
+            if holds(text, values):
+                return text
+    raise Json5EditRefused("unreadable")
 
 
 class ConfigurationSave:
