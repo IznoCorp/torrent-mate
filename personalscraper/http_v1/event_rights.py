@@ -88,7 +88,13 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "TunnelDone": ("readAcquisitionQueue", "readStaging", "readJourney"),
         # The engine's queue, its jobs and the system.
         "RunQueued": ("readMaintenanceActions", "readLocks", "readSchedulers", "readPipelineHistory"),
-        "RunAdmitted": ("readMaintenanceActions", "readLocks", "readSchedulers", "readPipelineHistory"),
+        "RunAdmitted": (
+            "readMaintenanceActions",
+            "readLocks",
+            "readSchedulers",
+            "readPipelineHistory",
+            "readPipeline",
+        ),
         "RunSettled": (
             "readMaintenanceActions",
             "readLocks",
@@ -96,6 +102,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPipelineHistory",
             "readErrors",
             "readDeletionJournal",
+            "readPipeline",
         ),
         "WatcherRunTriggered": ("readSchedulers", "readPipelineHistory", "readLocks"),
         "BackfillStarted": ("readSchedulers", "readPipelineHistory", "readLocks"),

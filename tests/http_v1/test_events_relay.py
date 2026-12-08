@@ -157,9 +157,12 @@ def relay(test_config: Config, make_v1_services: Any) -> Iterator[_Relay]:
         yield _Relay(client, services, test_config)
 
 
-def _hello(socket: WebSocketTestSession) -> None:
-    """Read the hello the server greets with."""
-    assert socket.receive_json() == {"type": "ws.hello", "data": {"build_commit": BUILD_INFO.commit}}
+def _hello(socket: WebSocketTestSession) -> str:
+    """Read the hello the server greets with, and answer the stream position it names."""
+    message = socket.receive_json()
+    position = str(message["data"].pop("last_id"))
+    assert message == {"type": "ws.hello", "data": {"build_commit": BUILD_INFO.commit}}
+    return position
 
 
 def _close_code(socket: WebSocketTestSession) -> int:
@@ -343,6 +346,50 @@ def test_what_arrives_during_a_replay_follows_it_exactly_once(relay: _Relay, mon
         received.append(socket.receive_json()["id"])
 
     assert received == [missed, *during, after]
+
+
+def test_the_hello_names_where_the_stream_stands(relay: _Relay) -> None:
+    """A client with no cursor adopts it, and reconnecting reads what happened while it was gone."""
+    _, token = relay.sign_in()
+    with relay.socket(token) as socket:
+        assert _hello(socket) == "0-0"
+    head = relay.publish(_grab())
+    with relay.socket(token) as socket:
+        assert _hello(socket) == head
+    missed = relay.publish(_grab())
+
+    with relay.socket(token, query=f"?last_id={head}") as socket:
+        _hello(socket)
+        assert socket.receive_json()["id"] == missed
+
+
+def test_what_lands_before_the_socket_is_registered_still_reaches_it(
+    relay: _Relay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An entry added after the hello's position was read, and broadcast to no socket yet, is replayed."""
+    _, token = relay.sign_in()
+    real_head, real_broadcast = events_route.last_entry_id, AddressedRegistry.broadcast
+    between: list[str] = []
+    broadcasted = asyncio.Event()
+
+    async def broadcast(registry: AddressedRegistry, message: dict[str, Any]) -> None:
+        """Deliver, and tell once an entry went through."""
+        await real_broadcast(registry, message)
+        broadcasted.set()
+
+    async def head(*args: Any) -> str | None:
+        """Read the position, then let one entry land and go through the relay."""
+        position = await real_head(*args)
+        between.append(relay.publish(_grab()))
+        await asyncio.wait_for(broadcasted.wait(), timeout=5)
+        return position
+
+    monkeypatch.setattr(AddressedRegistry, "broadcast", broadcast)
+    monkeypatch.setattr(events_route, "last_entry_id", head)
+
+    with relay.socket(token) as socket:
+        _hello(socket)
+        assert socket.receive_json()["id"] == between[0]
 
 
 @pytest.fixture

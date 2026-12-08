@@ -50,6 +50,8 @@ export const systemLiveRules: readonly LiveRule[] = [
       "PipelinePaused",
       "PipelineResumed",
       "PipelineStateChanged",
+      "RunAdmitted",
+      "RunSettled",
       "StepStarted",
       "StepCompleted",
       "StepErrored",
@@ -60,7 +62,9 @@ export const systemLiveRules: readonly LiveRule[] = [
       + "the levers draw it: a pause offered over a run that has ended, or a "
       + "resume offered over one already going, is a lever offering the wrong "
       + "act. The rule sat in the arrivals page's table, and the levers moved "
-      + "only because that page carried it for them",
+      + "only because that page carried it for them. A worker admitted or settled "
+      + "moves it too: after a kill the status reads « running » until the worker "
+      + "has exited, which only the settlement says",
   },
   {
     types: ["TunnelResumed"],

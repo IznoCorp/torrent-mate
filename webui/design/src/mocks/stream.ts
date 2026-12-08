@@ -144,7 +144,8 @@ class MockSocket extends EventTarget {
       this.shut(4401, "the session is not valid");
       return;
     }
-    this.push({ type: HELLO_TYPE, data: { build_commit: BUILD_COMMIT } });
+    const head = log.entries.at(-1)?.id ?? "0-0";
+    this.push({ type: HELLO_TYPE, data: { build_commit: BUILD_COMMIT, last_id: head } });
     this.replay();
   }
 

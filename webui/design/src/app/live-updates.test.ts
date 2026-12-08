@@ -60,3 +60,9 @@ describe("the pipeline's levers", () => {
     expect(refreshedBy("PipelineStateChanged")).toEqual([PIPELINE]);
   });
 });
+
+describe("the engine's queue", () => {
+  it.each(["RunAdmitted", "RunSettled"])("%s moves the pipeline's status: a worker started, or one exited", (type) => {
+    expect(refreshedBy(type)).toContain(PIPELINE);
+  });
+});
