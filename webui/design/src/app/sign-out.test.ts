@@ -103,6 +103,18 @@ describe("signOut", () => {
     expect(i18next.language).toBe("fr");
   });
 
+  it("keeps which account's notifications this browser held, to register it again at its next sign-in", async () => {
+    const held = new Map([["tm-push-registered", "account-1"]]);
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => held.get(key) ?? null,
+      setItem: (key: string, value: string) => void held.set(key, value),
+      removeItem: (key: string) => void held.delete(key),
+    });
+    const { signOut } = await import("./entry");
+    await signOut();
+    expect(held.get("tm-push-signed-out")).toBe("account-1");
+  });
+
   it("goes on to the sign-in screen when v1 does not answer", async () => {
     vi.stubGlobal("fetch", async () => {
       throw new TypeError("network down");
