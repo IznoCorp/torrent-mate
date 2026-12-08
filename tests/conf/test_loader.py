@@ -442,8 +442,9 @@ class TestIndexerDbPathValidator:
 
     def test_internal_path_accepted(self) -> None:
         """A db_path on the home directory or project root must be accepted."""
-        cfg = IndexerConfig.model_validate({"db_path": "/Users/izno/.data/library.db"})
-        assert cfg.db_path == Path("/Users/izno/.data/library.db")
+        db_path = Path.home() / ".data" / "library.db"
+        cfg = IndexerConfig.model_validate({"db_path": str(db_path)})
+        assert cfg.db_path == db_path
 
     def test_tmp_path_accepted(self) -> None:
         """A path under /tmp must be accepted (internal macOS volume)."""

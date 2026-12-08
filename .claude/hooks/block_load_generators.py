@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Block deliberate CPU load on IznoServer, and a second harness host on 8899 (B-704).
+"""Block deliberate CPU load on this machine, and a second harness host on 8899 (B-704).
 
 On 2026-10-05 a run « reproducing a flake under load » started eight
 `( yes > /dev/null & )` burners beside eight parallel browsers and a harness
@@ -78,7 +78,7 @@ _INTERPRETER = re.compile(r"(?:^|[\s;&|(/])(?:(?:ba|z|da)?sh|python[\d.]*|node|p
 _SERVE = re.compile(r"(?:server\.py\s+--serve|http\.server|--serve)\s+(\d+)\b")
 
 _ALTERNATIVE = (
-    "The operator's rule: never deliberate real load on IznoServer — no parallel runs to "
+    "The operator's rule: never deliberate real load on this machine — no parallel runs to "
     "« reproduce under load », no CPU burners. Reproduce a slowness with Playwright's emulated "
     "CPU throttling (CDP `Emulation.setCPUThrottlingRate`) in ONE run, or in CI. "
     "scripts/heavy.sh's watcher and scripts/machine_guard.py kill a run that saturates the "

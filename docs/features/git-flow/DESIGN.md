@@ -92,7 +92,7 @@ the next one's), broken only between a hotfix and its merge-back.
 | `personalscraper-watch` + six crons (stopped between runs) | `~/deploy/torrentmate`, prod venv | `main` | — |
 | `torrentmate-web-staging` | `~/staging/torrentmate`, staging venv, `web --port 8711`, `PERSONALSCRAPER_WEB_ROLE=staging` (403 on writes) | `staging` | 8711 (`tm-staging.`) |
 | `torrentmate-design` | `~/dev/PersonalScraper/frontend/maquette/serve.py 8712` | the DEV checkout's branch (`main`) for `serve.py`; the built `design/dist` for the page | 8712 (`tm-design`) |
-| `tm-design-follow` | `/Users/izno/dev/review-archive/tm-design-follow.sh`, every 120 s | line 1 of `review-archive/tm-design-lot.txt` (`main`) + line 2 (the lot in flight, `feat/maquette-desktop`) | — |
+| `tm-design-follow` | `~/dev/review-archive/tm-design-follow.sh`, every 120 s | line 1 of `review-archive/tm-design-lot.txt` (`main`) + line 2 (the lot in flight, `feat/maquette-desktop`) | — |
 
 The poller's three arms (`one_pass`, lines 179–183):
 
