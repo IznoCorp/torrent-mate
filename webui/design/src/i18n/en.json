@@ -955,6 +955,10 @@
         "library-refresh-path": "folder re-read"
       },
       "orphanPrefix": {
+        ".tmp_dispatch_": "left by an interrupted filing",
+        ".tmp_replace_new_": "new copy of an interrupted replacement",
+        ".tmp_replace_old_": "old version set aside by an interrupted replacement",
+        ".ingest_tmp_": "left by an interrupted arrival",
         "_tmp_dispatch_": "left by an interrupted filing",
         "_tmp_ingest_": "left by an interrupted arrival",
         "_tmp_cleanup_": "left by an interrupted cleanup",

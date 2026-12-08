@@ -19,6 +19,7 @@ from _repo_paths import DESIGN_SRC
 import personalscraper.verify.checks  # noqa: F401 — registers the checks
 from personalscraper.app.maintenance.registry import REGISTRY
 from personalscraper.app.supervisor.model import RunTrigger
+from personalscraper.app.system.reads import _ORPHAN_PREFIXES
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.indexer import destructive_journal
 from personalscraper.reports import reasons
@@ -154,6 +155,15 @@ def test_every_journal_operation_has_a_word(language: str) -> None:
 def test_every_run_trigger_has_a_word(language: str, trigger: RunTrigger) -> None:
     """A passage says in words who asked for it."""
     assert _said(language, f"screens.system.trigger.{trigger.value}"), f"{trigger.value} has no word in {language}"
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+def test_every_temporary_entry_prefix_has_a_word(language: str) -> None:
+    """What a crash left behind is said in words, whichever prefix the engine names it by."""
+    # Read as keys, not as a dotted path: a hidden entry's prefix begins with a dot.
+    said = _words(language)["screens"]["system"]["orphanPrefix"]
+    missing = [prefix for prefix in _ORPHAN_PREFIXES if prefix not in said]
+    assert not missing, f"screens.system.orphanPrefix has no word in {language} for {missing}"
 
 
 @pytest.mark.parametrize("language", _LANGUAGES)

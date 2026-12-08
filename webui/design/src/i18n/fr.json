@@ -955,6 +955,10 @@
         "library-refresh-path": "relecture de dossiers"
       },
       "orphanPrefix": {
+        ".tmp_dispatch_": "reste d'un rangement interrompu",
+        ".tmp_replace_new_": "nouvelle copie d'un remplacement interrompu",
+        ".tmp_replace_old_": "ancienne version mise de côté par un remplacement interrompu",
+        ".ingest_tmp_": "reste d'une arrivée interrompue",
         "_tmp_dispatch_": "reste d'un rangement interrompu",
         "_tmp_ingest_": "reste d'une arrivée interrompue",
         "_tmp_cleanup_": "reste d'un nettoyage interrompu",
