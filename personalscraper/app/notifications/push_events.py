@@ -8,7 +8,7 @@
 - ``SeedObligationBreached`` → ``obligation.breached``;
 - ``RatioAlertRaised`` → ``tracker.ratio_low``;
 - ``TrackerDisabled`` → ``tracker.disabled``;
-- ``CrossSeedSearched`` of a pair entering a failure → ``crossseed.failed``;
+- ``CrossSeedSearched`` of a pair entering a failure → ``crossseed.failed``, its code naming the failure;
 - ``StepErrored`` → ``system.run_failed``;
 - ``DiskFullWarning`` → ``system.disk_full``, the disk's crossing remembered once a device took it;
 - ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``, and at
@@ -334,7 +334,7 @@ class PushRelay:
         self._relay(_DISABLED, _DISABLED, lambda: {"tracker": event.tracker}, _TRACKERS_LINK)
 
     def on_cross_seed_searched(self, event: CrossSeedSearched) -> None:
-        """Push ``crossseed.failed`` when a pair enters a failure, the tap on the origin entry's panel.
+        """Push ``crossseed.failed``, worded by the failure the pair enters, the tap on the origin entry's panel.
 
         Args:
             event: The searched pair; one that did not enter a failure is not pushed.
@@ -344,7 +344,7 @@ class PushRelay:
         lower = event.info_hash.lower()
         self._relay(
             _CROSSSEED_FAILED,
-            _CROSSSEED_FAILED,
+            f"{_CROSSSEED_FAILED}.{event.entered_failure}",
             lambda: {"title": self._title_of(lower, None), "tracker": event.tracker},
             f"/trackers?panel=torrent:{lower}:{event.origin_tracker or ''}",
         )

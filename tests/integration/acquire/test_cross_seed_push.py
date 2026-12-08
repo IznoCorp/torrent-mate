@@ -6,11 +6,13 @@ relay listening on its bus.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+from personalscraper.acquire.cross_seed import _FAILURES
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.actor import RoleKind
@@ -36,6 +38,7 @@ _VIEWER = "account-viewer"
 _BLIND = "account-blind"
 _TITLE = "Movie (2024)"
 _UNREADABLE = b"not a torrent"
+_CONTRACT = Path(__file__).parents[3] / "contract" / "openapi.json"
 
 
 class _Push:
@@ -133,7 +136,7 @@ def _listen(scene: _Scene, app_store: AppStore) -> _Push:
 
 
 def test_three_refused_candidates_push_once(tmp_path: Path, store: ConcreteAcquireStore, app_store: AppStore) -> None:
-    """One push for the pair, naming the title and the tracker, its tap on the origin's panel."""
+    """One push for the pair, its code naming the failure, its tap on the origin's panel."""
     scene = _scene(tmp_path, store, {"draupnirr": [_UNREADABLE] * 3})
     push = _listen(scene, app_store)
 
@@ -143,7 +146,7 @@ def test_three_refused_candidates_push_once(tmp_path: Path, store: ConcreteAcqui
     assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [
         (
             _VIEWER,
-            "crossseed.failed",
+            "crossseed.failed.fetch_failed",
             {"title": _TITLE, "tracker": "draupnirr"},
             f"/trackers?panel=torrent:{_SOURCE_HASH.lower()}:{_ORIGIN}",
         )
@@ -192,7 +195,7 @@ def test_a_pair_that_was_not_in_failure_pushes_when_it_fails(
 
     scene.service.check(_SOURCE_HASH)
 
-    assert [m.code for _, m in push.sent] == ["crossseed.failed"]
+    assert [m.code for _, m in push.sent] == ["crossseed.failed.fetch_failed"]
 
 
 def test_a_pair_stopped_since_its_failure_pushes_again(
@@ -209,3 +212,12 @@ def test_a_pair_stopped_since_its_failure_pushes_again(
     scene.service.check(_SOURCE_HASH)
 
     assert len(push.sent) == 2
+
+
+def test_the_contract_names_a_code_per_failure() -> None:
+    """Every failure the engine stores has its code, and the bare one words a reason a device does not know."""
+    codes = json.loads(_CONTRACT.read_text())["components"]["schemas"]["PushCode"]["enum"]
+
+    assert sorted(code for code in codes if code.startswith("crossseed.")) == sorted(
+        ["crossseed.failed", *(f"crossseed.failed.{reason}" for reason in _FAILURES)]
+    )

@@ -3220,7 +3220,35 @@
     "crossseed": {
       "failed": {
         "title": "Cross-seed en échec",
-        "body": "{{title}} sur {{tracker}} : le cross-seed a échoué."
+        "body": "{{title}} sur {{tracker}} : le cross-seed a échoué.",
+        "fetch_failed": {
+          "title": "Cross-seed en échec",
+          "body": "{{title}} sur {{tracker}} : le fichier .torrent du candidat n'a pas pu être téléchargé depuis le tracker."
+        },
+        "magnet_not_supported": {
+          "title": "Cross-seed en échec",
+          "body": "{{title}} sur {{tracker}} : le tracker n'a proposé qu'un lien magnet, que le cross-seed ne prend pas."
+        },
+        "parse_failed": {
+          "title": "Cross-seed en échec",
+          "body": "{{title}} sur {{tracker}} : le fichier .torrent reçu est illisible."
+        },
+        "inject_failed": {
+          "title": "Cross-seed en échec",
+          "body": "{{title}} sur {{tracker}} : qBittorrent a refusé l'ajout du torrent."
+        },
+        "obligation_write_failed": {
+          "title": "Cross-seed en échec",
+          "body": "{{title}} sur {{tracker}} : le torrent a été ajouté, mais son obligation de partage n'a pas pu être enregistrée."
+        },
+        "verify_timeout": {
+          "title": "Cross-seed en échec",
+          "body": "{{title}} sur {{tracker}} : la vérification des fichiers n'a pas abouti à temps."
+        },
+        "recheck_failed": {
+          "title": "Cross-seed en échec",
+          "body": "{{title}} sur {{tracker}} : la vérification des fichiers a échoué."
+        }
       }
     },
     "acquisition": {
