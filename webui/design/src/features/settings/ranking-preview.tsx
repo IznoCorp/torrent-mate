@@ -65,8 +65,9 @@ export function RankingPreview({ block }: { block: RankingFileBlock }): ReactEle
       <h2 className={sectionTitle()}>{t("screens.ranking.previewTitle")}</h2>
       <p className={ruleNote()}>{t("screens.ranking.previewLead")}</p>
       {isError ? <SurfaceError subject={t("screens.ranking.previewErrorSubject")} failure={error ?? undefined} /> : null}
-      <ol className={factList()}>
-        {(data?.ranked ?? []).map((release) => (
+      {/* NO ROW, NO LIST: an empty one still draws its frame, a stray line under the refusal. */}
+      {data?.ranked.length ? <ol className={factList()}>
+        {data.ranked.map((release) => (
           <li key={release.title} className={factRow()} data-part="ranking/preview-row" data-title={release.title}
             data-excluded={String(release.excluded)}>
             <span className={factRowBody()}>
@@ -88,7 +89,7 @@ export function RankingPreview({ block }: { block: RankingFileBlock }): ReactEle
             </span>
           </li>
         ))}
-      </ol>
+      </ol> : null}
     </section>
   );
 }

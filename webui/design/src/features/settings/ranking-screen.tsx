@@ -116,6 +116,8 @@ export function RankingScreen(): ReactElement {
     : { ...file.values, ranking: { ...ranking, criteria: held } };
   const criteria = held ?? ranking?.criteria ?? [];
   const saveOpen = Object.keys(typed).length > 0 && Object.values(typed).every(isWeight) && !saving;
+  // A CRITERION IS NAMED IN WORDS; one nobody worded keeps its key.
+  const criterionName = (field: string) => t(`screens.ranking.criteria.${field}`, { defaultValue: field });
   // THE PREVIEW SCORES WHAT IS TYPED, as far as it reads as a weight: a field
   // half-typed keeps the file's own until it does.
   const previewBlock = values === undefined ? undefined : withTyped(values,
@@ -194,16 +196,22 @@ export function RankingScreen(): ReactElement {
               </button>
             </div>
           ) : null}
+          {/* A SAVE STILL HELD IS SAID for as long as it waits, the screen entered again included. */}
+          {held !== undefined && file !== undefined ? (
+            <div data-part="ranking/held"><SurfaceError tone="info" part="notice">
+              {t("panels.setting.heldToast", { files: file.name })}
+            </SurfaceError></div>
+          ) : null}
           <ol className={factList()} data-part="ranking/criteria">
             {criteria.map((criterion) => (
               <li key={criterion.field} className={`${factRow()} ${rankingCriterion()}`} data-part="ranking/criterion" data-field={criterion.field}>
                 <span className={factRowBody()}>
-                  <span className={factName()}>{criterion.field}</span>
+                  <span className={factName()}>{criterionName(criterion.field)}</span>
                   <span className={factDetail()} data-part="ranking/scoring">{scoring(criterion, t)}</span>
                 </span>
                 <input className={weightInput()} data-part="ranking/weight" type="number" inputMode="decimal"
                   value={typed[criterion.field] ?? String(criterion.weight)}
-                  aria-label={t("screens.ranking.weightLabel", { field: criterion.field })}
+                  aria-label={t("screens.ranking.weightLabel", { field: criterionName(criterion.field) })}
                   onChange={(event) => {
                     const value = event.currentTarget.value;
                     if (Object.keys(typed).length === 0 && file !== undefined) {

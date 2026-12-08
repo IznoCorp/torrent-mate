@@ -39,7 +39,8 @@ very seed the layer answers from, so a list drawn from anywhere else falls.
 17. offline, a weight saved, the screen left and entered again, then another
    saved: the screen still shows the held weight, and once sent both are in the
    file — the second save does not undo the first;
-18. at a phone's width each weight field starts where its criterion's text does.
+18. at a phone's width each weight field starts where its criterion's text does;
+19. the screen entered again while a save is held SAYS it waits for the network.
 
 The layer's CONFLICT is the maquette contract's `200 {conflict: true}`; the
 backend answers a conflict with HTTP 412 instead — a divergence recorded in the
@@ -416,6 +417,10 @@ async def main():
         await until(page, """([selector, value])=>document.querySelector(selector)?.value === value""",
                     [weight, str(typed)])
         shown = await page.evaluate(f"""()=>document.querySelector('{weight}')?.value ?? null""")
+        said = await page.evaluate("""()=>document.querySelector('[data-key="ranking"] [data-part="ranking/held"]')
+          ?.textContent.trim() ?? null""")
+        journal.check("entered again, the screen says the save it stands on waits for the network",
+                      said == WAITS, f"said {said!r}")
         await type_into(other, retyped)
         await tap_save()
         await save_over()

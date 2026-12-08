@@ -28,7 +28,7 @@
     "buildFailure": {
       "title": "Build en échec",
       "heading": "Le build de la maquette a échoué",
-      "body": "Le serveur reconstruit le document à chaque source modifiée ; cette reconstruction vient d'échouer, et servir l'ancienne version serait mentir sur la date de ce que vous jugez."
+      "body": "Le serveur reconstruit le document à chaque source modifiée ; cette reconstruction vient d'échouer, et servir l'ancienne version serait mentir sur la date de ce que vous jugez."
     },
     "v1Unreachable": {
       "title": "Serveur injoignable",
@@ -395,7 +395,7 @@
       "library.video.max_size_movie_gb": "Au-delà de cette taille, un film est signalé.",
       "library.video.max_size_episode_gb": "Au-delà de cette taille, un épisode est signalé.",
       "library.audio.profile_priority": "L'ordre de préférence des pistes audio : multi, vf, vostfr, vo.",
-      "library.subtitles.required_languages": "Les sous-titres exigés, en code ISO ; leur absence est une erreur.",
+      "library.subtitles.required_languages": "Les sous-titres exigés, en code ISO ; leur absence est une erreur.",
       "library.encoding_rules": "Des règles d'encodage propres à certains médias, par exemple l'animation.",
       "acquire.db_path": "La base des acquisitions. Vide : elle est placée dans le dossier des données.",
       "acquire.cadence.tiers": "Les paliers de relance d'une recherche, du plus fréquent au plus espacé.",
@@ -451,6 +451,18 @@
       "back": "Réglages",
       "threshold": "≥ {{at}} → {{score}}",
       "errorSubject": "le classement des releases",
+      "criteria": {
+        "resolution": "Résolution",
+        "codec": "Codec vidéo",
+        "format": "Format de fichier",
+        "audio": "Piste audio",
+        "language": "Langue",
+        "source": "Source",
+        "seeders": "Seeders",
+        "size": "Taille",
+        "provider": "Tracker",
+        "tracker_ratio_state": "État du ratio du tracker"
+      },
       "weightLabel": "Poids du critère {{field}}",
       "save": "Enregistrer",
       "saving": "Enregistrement…",
@@ -477,7 +489,7 @@
       },
       "volumes": "Téléchargé {{downloaded}} · Envoyé {{uploaded}}",
       "empty": "Aucun tracker configuré.",
-      "emptyBody": "Les trackers se déclarent dans la configuration ; chacun apparaîtra ici avec son ratio.",
+      "emptyBody": "Les trackers se déclarent dans la configuration ; chacun apparaîtra ici avec son ratio.",
       "minRatio": "Ratio plancher",
       "minSeedTime": "Temps de seed minimal",
       "alertBelowThreshold": "Sous le seuil d'alerte de {{threshold}}",
@@ -540,7 +552,7 @@
       "emptyFiltered": "Rien en cours sur ce tracker.",
       "emptyFilteredBody": "D'autres trackers peuvent en avoir : « Tous les trackers » lève le filtre.",
       "clientUnavailable": "qBittorrent ne répond pas.",
-      "clientUnavailableBody": "Ses torrents ne peuvent pas être lus pour l'instant ; ils reviennent dès qu'il répond.",
+      "clientUnavailableBody": "Ses torrents ne peuvent pas être lus pour l'instant ; ils reviennent dès qu'il répond.",
       "remove": "Retirer de qBittorrent",
       "states": {
         "downloading": "En téléchargement",
@@ -613,7 +625,7 @@
           "unknown": "Le torrent a quitté qBittorrent"
         },
         "releasedEarly": "{{departure}}, avant la fin de l'obligation.",
-        "releasedAfterMet": "{{departure}} ; l'obligation était déjà terminée le {{date}}."
+        "releasedAfterMet": "{{departure}} ; l'obligation était déjà terminée le {{date}}."
       },
       "selectorAll": "Tous les trackers",
       "selectorTitle": "Afficher les torrents de",
@@ -890,7 +902,7 @@
       "noteUnder": "sous",
       "noteRest": "la liste qu'on lisait : au téléphone, on ne la voyait jamais.",
       "noMediaIdentified": "Aucun média identifié. Voici ce que les providers proposent pour ce nom.",
-      "plexHeld": "Plex l'a reconnu comme « {{title}} ». Si c'est bien lui, choisissez-le ; sinon, cherchez la bonne identité.",
+      "plexHeld": "Plex l'a reconnu comme « {{title}} ». Si c'est bien lui, choisissez-le ; sinon, cherchez la bonne identité.",
       "plexNotFound": "Plex ne montre aucun élément pour ce dossier : il n'y a rien à confirmer.",
       "plexSearched": "Titre cherché",
       "noCandidates": "Les providers n'ont renvoyé aucun candidat pour ce nom. Il n'y a rien à choisir : la recherche manuelle est la seule voie.",
@@ -941,7 +953,7 @@
       "schedulerLead": "Un planificateur entre deux passages n'est pas arrêté.",
       "schedulerRest": " Un service se juge sur « tourne-t-il », un planificateur sur « a-t-il tourné ».",
       "runs": "Exécutions du pipeline",
-      "toAcquisition": "Le pipeline se pilote ici, depuis ses leviers ; ce qu'il fait à un média se lit sur sa carte, dans Acquisition. ",
+      "toAcquisition": "Le pipeline se pilote ici, depuis ses leviers ; ce qu'il fait à un média se lit sur sa carte, dans Acquisition. ",
       "toAcquisitionLink": "Acquisition →",
       "disks": "Disques",
       "index": "Index de la médiathèque",
@@ -1317,7 +1329,7 @@
     },
     "acquisition": {
       "nowNoteLead": "Vue « En cours » — ce qui bouge, seul.",
-      "nowNoteRest": " Une section, « En vol ». Ce qui attend d'être pris se prend sur la fiche du suivi ; ce qui est arrivé se lit dans les « Récents » de la Médiathèque ; ce qui n'a rien trouvé se lit sur le suivi ; ce qui est bloqué est « À traiter ».",
+      "nowNoteRest": " Une section, « En vol ». Ce qui attend d'être pris se prend sur la fiche du suivi ; ce qui est arrivé se lit dans les « Récents » de la Médiathèque ; ce qui n'a rien trouvé se lit sur le suivi ; ce qui est bloqué est « À traiter ».",
       "followsNoteLead": "Vue livrée, reprise à la lettre.",
       "followsNoteRest": " Trois modes (liste · groupé · grille), pastille à point sur fond teinté à 20 %, ligne méta = fraction puis statut puis légende chiffrée, aucun sous-titre : l'année vit dans la fiche. Les 12 suivis affichés sont les vôtres, avec leur état réel.",
       "cadenceNoteLead": "Un défaut que cette reprise fait apparaître.",
@@ -1498,7 +1510,7 @@
         "za": "Z → A"
       },
       "nowSortTitle": "Trier « En cours »",
-      "nowSortMeta": "L'ordre de la file d'abord, tel que le moteur le sert ; « Avancement » met en tête ce qui est le plus près d'arriver.",
+      "nowSortMeta": "L'ordre de la file d'abord, tel que le moteur le sert ; « Avancement » met en tête ce qui est le plus près d'arriver.",
       "nowSearchLabel": "Filtrer les acquisitions en cours",
       "todoSearchLabel": "Filtrer les cartes à traiter"
     },
@@ -1574,10 +1586,10 @@
       "transportSub": "le cookie n'est envoyé que sur une connexion sûre",
       "where": "Où elle vit",
       "whereValue": "sur le serveur",
-      "whereSub": "la session EST le cookie ; se déconnecter demande au serveur de le lâcher, et l'écran ne fait que refléter ce qui a déjà eu lieu",
+      "whereSub": "la session EST le cookie ; se déconnecter demande au serveur de le lâcher, et l'écran ne fait que refléter ce qui a déjà eu lieu",
       "signOut": "Se déconnecter",
       "role": "Rôle",
-      "roleSub": "un seul par compte ; ses droits sont les vôtres",
+      "roleSub": "un seul par compte ; ses droits sont les vôtres",
       "can": "Ce que ce compte peut faire",
       "cannot": "Ce qu'il ne peut pas faire",
       "forbiddenHere": "interdit sur cette instance, pour tous les comptes",
@@ -1586,7 +1598,7 @@
       "language": {
         "heading": "Langue",
         "label": "Langue de l'interface",
-        "line": "La même sur tous vos appareils ; vos notifications sont écrites dans cette langue.",
+        "line": "La même sur tous vos appareils ; vos notifications sont écrites dans cette langue.",
         "saving": "Enregistrement de la langue…",
         "refused": "La langue n'a pas pu être changée.",
         "names": {
@@ -1675,7 +1687,7 @@
       "errorSubject": "les commandes de maintenance",
       "allCommands": "Toutes les commandes",
       "introLead": "Ce qu'on FAIT à la médiathèque.",
-      "introRest": " Système dit si la machine va bien ; ici on agit sur ce qu'elle contient. Les commandes sont rangées par ce qu'on veut faire, jamais par le fichier où elles vivent.",
+      "introRest": " Système dit si la machine va bien ; ici on agit sur ce qu'elle contient. Les commandes sont rangées par ce qu'on veut faire, jamais par le fichier où elles vivent.",
       "mayBeLong": " · peut être long",
       "deletesOne": " · {{count}} qui supprime",
       "deletesMany": " · {{count}} qui suppriment",
@@ -1889,7 +1901,7 @@
       "arrow": "→",
       "unknownTopic": "Rubrique inconnue",
       "mapNoteLead": "On navigue par ce qu'on veut changer, jamais par fichier.",
-      "mapNoteRest": " Le moteur en garde dix-neuf ; savoir lequel contient l'espace disque minimal avant une ingestion est une connaissance du code, pas de la médiathèque. Chaque réglage dit d'où il vient — c'est ce qu'il faut pour lire un journal — mais ce n'est pas la carte.",
+      "mapNoteRest": " Le moteur en garde dix-neuf ; savoir lequel contient l'espace disque minimal avant une ingestion est une connaissance du code, pas de la médiathèque. Chaque réglage dit d'où il vient — c'est ce qu'il faut pour lire un journal — mais ce n'est pas la carte.",
       "pendingOne": "{{count}} modification en attente",
       "pendingMany": "{{count}} modifications en attente",
       "willWrite": "Écrira {{files}}.",
@@ -1943,7 +1955,7 @@
       "bypass": "contourne tous les droits",
       "roleCount_one": "{{count}} droit",
       "roleCount_other": "{{count}} droits",
-      "oneRole": "Un compte a un seul rôle ; ses droits sont ceux du rôle.",
+      "oneRole": "Un compte a un seul rôle ; ses droits sont ceux du rôle.",
       "notOwnRole": "Votre propre rôle ne se change pas d'ici : un autre gestionnaire le fait.",
       "current": "rôle actuel",
       "adminRole": "Le rôle Admin ne tient pas de liste : il contourne tous les droits, présents et à venir. Il ne se restreint ni ne se modifie.",
@@ -2109,14 +2121,14 @@
         "off": "Cross-seed coupé sur ce tracker",
         "onDetail": "Le moteur y cherche et y injecte les cross-seeds.",
         "onEngineOffDetail": "Activé sur ce tracker, mais le moteur est coupé : il n'y cherche ni n'y injecte rien.",
-        "offDetail": "Plus aucun nouveau cross-seed ici ; ceux en cours continuent tant qu'on ne les coupe pas.",
+        "offDetail": "Plus aucun nouveau cross-seed ici ; ceux en cours continuent tant qu'on ne les coupe pas.",
         "offStoppedDetail": "Plus aucun nouveau cross-seed ici, et ceux qui tournaient ont été coupés.",
         "label": "Cross-seed sur {{tracker}}",
         "nextPass": "Pris en compte à la prochaine passe du moteur.",
         "uploadsOn": "Accepte les uploads",
         "uploadsOff": "N'accepte pas les uploads",
         "uploadsOnDetail": "Un torrent peut y être créé et publié depuis un torrent en partage, là où aucun cross-seed n'a été trouvé.",
-        "uploadsOffDetail": "Aucun torrent n'y sera publié ; ceux déjà publiés continuent.",
+        "uploadsOffDetail": "Aucun torrent n'y sera publié ; ceux déjà publiés continuent.",
         "uploadsLabel": "Uploads sur {{tracker}}"
       },
       "media": {
@@ -2544,7 +2556,7 @@
       "pauseOwn": "Mettre en pause pour moi",
       "resumeOwn": "Reprendre pour moi",
       "pausedForAll": "En pause : chaque demandeur qui peut la mettre en pause l'a demandé.",
-      "pauseWaitsForOthers": "Votre pause est notée ; l'acquisition continue tant que les autres demandeurs ne l'ont pas mise en pause."
+      "pauseWaitsForOthers": "Votre pause est notée ; l'acquisition continue tant que les autres demandeurs ne l'ont pas mise en pause."
     },
     "reassign": {
       "act": "Réaffecter…",
@@ -2792,7 +2804,7 @@
       "cancel": "Annuler",
       "cutHeading": "Couper le cross-seed sur {{tracker}} ?",
       "cutBody": "L'entrée de « {{title}} » sur {{tracker}} quitte qBittorrent, sans ses fichiers : l'original garde sa copie et continue de partager sur {{origin}}.",
-      "cutMemory": "{{tracker}} est exclu des prochains passages du moteur pour ce titre ; l'annuler permet de le chercher de nouveau.",
+      "cutMemory": "{{tracker}} est exclu des prochains passages du moteur pour ce titre ; l'annuler permet de le chercher de nouveau.",
       "cutConfirm": "Couper",
       "cutDone": "Cross-seed coupé sur {{tracker}}.",
       "titleHeading": "Ne plus partager « {{title}} » ?",

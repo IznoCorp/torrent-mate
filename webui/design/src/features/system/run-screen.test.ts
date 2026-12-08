@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import i18next from "../../i18n";
 import type { Schemas } from "../../lib/contract-schemas";
-import { StepRow } from "./run-screen";
+import { RunBody, StepRow } from "./run-screen";
 
 await i18next.changeLanguage("fr");
 
@@ -34,5 +34,17 @@ describe("a step's blocked media", () => {
   it("are counted in the form of the counts beside them", () => {
     expect(drawn({ counts: { blocked: 1 } })).toContain("1 réussi · 1 bloqué<"); // french-ok: the rendered line
     expect(drawn({ counts: { blocked: 2 } })).toContain("1 réussi · 2 bloqués<"); // french-ok: the rendered line
+  });
+});
+
+describe("a passage's facts", () => {
+  it("are separated as the journal's rows are", () => {
+    const run: Schemas["RunDetail"] = {
+      runUid: "a", trigger: "cli", dryRun: true, startedAt: "2026-07-14T10:01:00+00:00", endedAt: null,
+      outcome: "error", durationS: 1, kind: "pipeline", command: null, steps: [], error: null,
+      optionsJson: null, outputTail: null,
+    };
+    const text = renderToStaticMarkup(createElement(RunBody, { run })).replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    expect(text).toMatch(/en ligne de commande · 14\/07 .* · 1 s · à blanc/); // french-ok: the rendered line
   });
 });

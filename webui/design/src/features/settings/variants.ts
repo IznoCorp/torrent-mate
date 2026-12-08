@@ -32,6 +32,8 @@ export const settingsRow = cva(
     // minute that tells two schedules apart — « Rien d'essentiel n'est tronqué » (§ 12), as the
     // label beside it wraps. `anywhere` also breaks a path or a key no space would cut.
     "[&_.rv]:flex-none [&_.rv]:max-w-[45%] [&_.rv]:text-right [&_.rv]:[overflow-wrap:anywhere] " +
+    // A DESKTOP ROW HAS ROOM the phone's has not: a long value takes it before it wraps.
+    "desk:[&_.rv]:max-w-[60%] " +
     "[&_.rv]:text-3 [&_.rv]:font-semibold [&_.rv]:[font-variant-numeric:tabular-nums]",
   {
     variants: {

@@ -451,6 +451,18 @@
       "back": "Settings",
       "threshold": "≥ {{at}} → {{score}}",
       "errorSubject": "the release ranking",
+      "criteria": {
+        "resolution": "Resolution",
+        "codec": "Video codec",
+        "format": "File format",
+        "audio": "Audio track",
+        "language": "Language",
+        "source": "Source",
+        "seeders": "Seeders",
+        "size": "Size",
+        "provider": "Tracker",
+        "tracker_ratio_state": "Tracker ratio state"
+      },
       "weightLabel": "Weight of the {{field}} criterion",
       "save": "Save",
       "saving": "Saving…",

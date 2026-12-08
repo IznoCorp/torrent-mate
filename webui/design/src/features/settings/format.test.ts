@@ -73,6 +73,10 @@ describe("settingInWords", () => {
     ]);
   });
 
+  it("says an empty text as one not set, never as nothing", () => {
+    expect(settingInWords("text", "")).toBe("non défini"); // french-ok: rendered output
+  });
+
   it("names the first members of a long list and counts the rest", () => {
     const list = FIELDS.find((field) => field.key === "library.audio.profile_priority")!;
     expect(list.raw).toEqual(["multi", "vf", "vostfr", "vo"]);

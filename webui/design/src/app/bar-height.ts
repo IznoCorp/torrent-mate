@@ -47,15 +47,15 @@ export function publishBarHeight(changed: () => void): void {
   const bar = document.querySelector<HTMLElement>(".bottombar");
   if (!bar) return;
   const publish = () => {
-    // Rounded UP, never down: half a pixel of bar left uncovered is half a
-    // pixel of content the operator cannot reach.
-    const ceil = Math.ceil(bar.getBoundingClientRect().height);
+    // AS MEASURED, fraction included: rounded down, the bar covers content;
+    // rounded up, the page shows between the bar and what stands on it.
+    const height = bar.getBoundingClientRect().height;
     const cur =
       document.documentElement.style.getPropertyValue("--tm-bottom-bar-h");
-    if (cur !== ceil + "px") {
+    if (cur !== height + "px") {
       document.documentElement.style.setProperty(
         "--tm-bottom-bar-h",
-        ceil + "px",
+        height + "px",
       );
       changed();
     }

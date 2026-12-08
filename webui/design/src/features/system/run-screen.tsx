@@ -15,7 +15,7 @@ import { chipTone } from "../../ui/fact-rows";
 import { OUTCOME_TONE, outcomeWord } from "./outcome";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import type { ReactElement } from "react";
+import { Fragment, type ReactElement } from "react";
 import { useRun } from "./queries";
 import { reasonInWords } from "./reasons";
 import { commandName } from "./compose";
@@ -24,6 +24,8 @@ import { useEngineDrawing } from "../../lib/engine-drawing";
 import {
   headedGroup,
   runError,
+  runFact,
+  runFacts,
   runLog,
   runReason,
   runStep,
@@ -86,6 +88,9 @@ const COUNT_KEYS = [
   ["errorCount", "screens.run.failed"],
   ["unmatchedCount", "screens.run.unmatched"],
 ] as const;
+
+/** Between two facts of a passage's head, its dot kept at the end of the line it closes. */
+const BETWEEN_FACTS = "\u00a0· ";
 
 /** The named count that is a count of media, said like the others. */
 const BLOCKED = "blocked";
@@ -216,22 +221,27 @@ export function RunBody({ run }: { run: RunDetail }): ReactElement {
         <span data-part="run/outcome">
           <Chip tone={chipTone(OUTCOME_TONE[run.outcome ?? RUNNING])} label={t(outcomeWord(run.outcome))} />
         </span>
-        <span data-part="run/trigger">
-          {run.kind === "maintenance" && run.command
-            ? t("screens.system.runCommand", { command: commandName(run.command) })
-            : t("screens.run.triggeredBy", {
-                trigger: t(`screens.system.trigger.${run.trigger}`, {
-                  defaultValue: run.trigger,
-                }),
-              })}
+        <span className={runFacts()}>
+          {[
+            <span data-part="run/trigger">
+              {run.kind === "maintenance" && run.command
+                ? t("screens.system.runCommand", { command: commandName(run.command) })
+                : t("screens.run.triggeredBy", {
+                    trigger: t(`screens.system.trigger.${run.trigger}`, {
+                      defaultValue: run.trigger,
+                    }),
+                  })}
+            </span>,
+            <span className={runFact()}>{whenItRan(run)}</span>,
+            duration !== "" ? <span className={runFact()} data-part="run/duration">{duration}</span> : null,
+            run.dryRun ? <span className={runFact()} data-part="run/dry-run">{t("screens.run.dryRun")}</span> : null,
+          ].filter((fact) => fact !== null).map((fact, index) => (
+            <Fragment key={index}>
+              {index > 0 ? BETWEEN_FACTS : null}
+              {fact}
+            </Fragment>
+          ))}
         </span>
-        <span>{whenItRan(run)}</span>
-        {duration !== "" ? (
-          <span data-part="run/duration">{duration}</span>
-        ) : null}
-        {run.dryRun ? (
-          <span data-part="run/dry-run">{t("screens.run.dryRun")}</span>
-        ) : null}
       </div>
 
       {run.error ? (

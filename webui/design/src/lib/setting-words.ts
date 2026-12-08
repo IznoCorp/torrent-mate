@@ -104,7 +104,8 @@ export function settingInWords(
   value: unknown,
   precision?: number,
 ): string {
-  if (value === null || value === undefined) return say("undefined");
+  // AN EMPTY TEXT IS NOT SET: said as one, never drawn as nothing.
+  if (value === null || value === undefined || value === "") return say("undefined");
   // A SWITCH'S VALUE IS SAID IN THE SWITCH'S WORD: the field says « actif »,
   // and a saved value saying « oui » for it gave one value two words.
   if (typeof value === "boolean") return i18next.t(value ? "states.active" : "states.inactive");
