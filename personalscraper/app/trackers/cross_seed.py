@@ -5,6 +5,9 @@ touched. What follows the removal is « Retirer de qBittorrent »'s own code
 (:mod:`personalscraper.app.trackers.removal`). Every cut excludes its pair, a title's too: an undo of the
 title lifts the title, and the pair exclusions of the torrent it is asked from only.
 
+Each write of an exclusion is published as ``CrossSeedExclusionChanged``, so another open screen reads it
+again.
+
 A hand search only queues the engine's check in the cross-seed lane: no tracker is called here.
 """
 
@@ -18,6 +21,7 @@ from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire.cross_seed_reach import trackers_for_release
+from personalscraper.acquire.events import CrossSeedExclusionChanged
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppBadRequest, AppConflict, RefusalCode
@@ -132,7 +136,7 @@ class CrossSeedService:
             config: The loaded configuration: its trackers, and which entries of a shared client are ours.
             session: Borrows the download client for one gesture.
             open_store: Opens ``acquire.db`` for one gesture; the store is closed after it.
-            event_bus: The bus a cut's events are emitted on.
+            event_bus: The bus the gestures' events are emitted on.
             title_ids: What names a torrent's title, over the gesture's open store.
             pairs: The one reading of the pairs, which a hand search is judged on.
             switches: The configuration with its cross-seed switches as the files say them now.
@@ -176,6 +180,7 @@ class CrossSeedService:
             if pair is None or pair.state != "active":
                 raise AppConflict("That cross-seed does not run.", code=RefusalCode.CROSS_SEED_NOT_RUNNING)
             cut = self._cut_pair(origin, pair)
+        self._publish_exclusion(origin.info_hash, tracker)
         log.info("app.trackers.cross_seed.cut", info_hash=origin.info_hash, tracker=tracker, actor=actor.account_id)
         return cut
 
@@ -208,6 +213,7 @@ class CrossSeedService:
                 if tracker not in self._config.tracker.providers and pairs.get(origin.info_hash, tracker) is None:
                     raise AppBadRequest("No tracker carries that name.", code=RefusalCode.REQUEST_INVALID)
                 pairs.exclude_pair(origin.info_hash, tracker)
+        self._publish_exclusion(origin.info_hash, tracker)
         log.info(
             "app.trackers.cross_seed.excluded", info_hash=origin.info_hash, tracker=tracker, actor=actor.account_id
         )
@@ -243,6 +249,7 @@ class CrossSeedService:
             else:
                 pairs.undo_pair(origin.info_hash, tracker)
                 excluded = pairs.is_excluded(origin.info_hash, tracker, keys)
+        self._publish_exclusion(origin.info_hash, tracker)
         log.info("app.trackers.cross_seed.undone", info_hash=origin.info_hash, tracker=tracker, actor=actor.account_id)
         return Exclusion(info_hash=origin.info_hash, tracker=tracker, excluded=excluded)
 
@@ -387,8 +394,19 @@ class CrossSeedService:
                 # Once a cross-seed has left, lifting the title would let the engine put it back.
                 if not (cut_one or excluded_before):
                     pairs.undo_title(keys)
+                if cut_one:
+                    self._publish_exclusion(origin.info_hash, None)
                 raise
             cut_one = True
+
+    def _publish_exclusion(self, info_hash: str, tracker: str | None) -> None:
+        """Publish that what the engine must leave alone changed.
+
+        Args:
+            info_hash: The origin's lower-case hash.
+            tracker: The pair's tracker, ``None`` for the whole title.
+        """
+        self._event_bus.emit(CrossSeedExclusionChanged(info_hash=info_hash, tracker=tracker))
 
     def _cut_pair(self, origin: _Origin, pair: CrossSeedPair) -> Cut:
         """Exclude a running pair, remove its entry without its files and stop the pair.

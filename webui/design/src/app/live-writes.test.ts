@@ -24,6 +24,7 @@ describe("what each of these events refreshes", () => {
     ["LibraryItemsDeleted",
       [...LIBRARY, "/api/v1/media", "/api/v1/maintenance/disks", JOURNAL, "/api/v1/acquisition/followed"]],
     ["BrokenObligationSeen", ["/api/v1/trackers"]],
+    ["CrossSeedExclusionChanged", ["/api/v1/trackers", "/api/v1/acquisition/downloads", "/api/v1/media/cross-seed"]],
   ])("%s", (type, addresses) => {
     asked.length = 0;
     announce({ id: `1-${type}`, type, data: {} });

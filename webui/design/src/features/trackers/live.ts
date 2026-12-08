@@ -81,6 +81,14 @@ export const trackersLiveRules: readonly LiveRule[] = [
     because: "a tracker the engine switched off, or back on, says so on its own entry",
   },
   {
+    types: ["CrossSeedExclusionChanged"],
+    keys: [TRACKERS_KEY, DOWNLOADS_KEY, MEDIA_CROSS_SEED_KEY],
+    because:
+      "a cut, an exclusion or its undo made on another screen: the pair says "
+      + "so on its origin's row and on its medium's sheet, and a cut of an "
+      + "entry already gone moves its tracker's count with no removal to say it",
+  },
+  {
     types: ["CrossSeedInjected"],
     keys: [TRACKERS_KEY, DOWNLOADS_KEY, OBLIGATIONS_KEY, MEDIA_CROSS_SEED_KEY],
     because:
