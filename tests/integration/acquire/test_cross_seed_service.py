@@ -9,6 +9,7 @@ and ``structural_match`` without any parsing mocks.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import logging
 import time
 from collections.abc import Collection, Iterator, Sequence
@@ -1046,6 +1047,53 @@ class TestProductionScope:
 
         assert [reason for _, _, reason in result.rejected] == ["shared_hash"]
         assert (client.injected, client.resumed, client.deleted) == ([], [], [])
+
+    def test_an_underivable_hash_is_refused_with_no_write(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Without a hash nobody can see that a sandbox holds the torrent: nothing is sent."""
+        svc, client, _ = _production_scenario(tmp_path, store)
+
+        with patch("personalscraper.acquire.cross_seed._bencode_info_hash", side_effect=ValueError("no info")):
+            result = svc.check(_SOURCE_HASH)
+
+        assert [reason for _, _, reason in result.rejected] == ["hash_underivable"]
+        assert (client.injected, client.resumed, client.deleted) == ([], [], [])
+
+
+class TestADeletionReadsWhoseTheTorrentIs:
+    """A hash another instance adds between the lookup and the send is never removed."""
+
+    @pytest.mark.parametrize(
+        ("torrent_config", "holder_category"),
+        [(PRODUCTION_TORRENT_CONFIG, "tm-preprod"), (SCOPED_TORRENT_CONFIG, None)],
+        ids=["production-leaves-the-preprods", "the-preprod-leaves-productions"],
+    )
+    def test_a_duplicate_held_by_another_instance_is_left(
+        self,
+        tmp_path: Path,
+        store: ConcreteAcquireStore,
+        torrent_config: Any,
+        holder_category: str | None,
+    ) -> None:
+        """The client answers the send as a duplicate: the check times out, nothing is deleted."""
+        if torrent_config is PRODUCTION_TORRENT_CONFIG:
+            svc, client, candidate_hash = _production_scenario(tmp_path, store)
+        else:
+            svc, client, candidate_hash = _scoped_check_scenario(tmp_path, store, torrent_config)
+
+        def duplicate(torrent_bytes: bytes, **_: object) -> str:
+            client.seed_item(torrent(candidate_hash, holder_category))
+            return candidate_hash
+
+        client.inject = duplicate  # type: ignore[method-assign]
+        ticks = itertools.count(step=100)
+        svc._clock = lambda: next(ticks)
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert [reason for _, _, reason in result.rejected] == ["verify_timeout"]
+        assert (client.deleted, client.resumed, client.tags_added) == ([], [], {})
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TRACKER_DRAUPNIRR)
+        assert pair is not None and pair.attempt_hash is None
 
 
 class _CategoryAwareClient(FakeTorrentClient):

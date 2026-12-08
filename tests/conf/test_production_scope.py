@@ -162,6 +162,12 @@ class TestWhereTheShapeIsAllowed:
         with pytest.raises(EnvironmentIsolationError, match="production_scope"):
             assert_prod_scoped(_config(test_config, TorrentClientEntry()), Environment.PROD)
 
+    def test_prod_on_a_sandbox_scope_is_refused(self, test_config: Config, tmp_path: Path) -> None:
+        """A block copied from the preprod: prod would own the preprod's torrents and none of its own."""
+        entry = TorrentClientEntry(scope=TorrentScope(category="tm-preprod", download_root=tmp_path))
+        with pytest.raises(EnvironmentIsolationError, match="production_scope"):
+            assert_prod_scoped(_config(test_config, entry), Environment.PROD)
+
     def test_prod_without_a_client_to_use_is_not_refused(self, test_config: Config) -> None:
         """A switched-off client, or none, is taken by nobody."""
         assert_prod_scoped(_config(test_config, TorrentClientEntry(enabled=False)), Environment.PROD)

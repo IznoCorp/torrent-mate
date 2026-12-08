@@ -434,15 +434,21 @@ class CrossSeedInjection:
     def _delete(self, injected_hash: str, failure_event: str) -> bool:
         """Remove an entry the engine added, without its files.
 
+        Whose the hash is is read first: another instance may have added it between the lookup and the
+        send, the client then answering ours as done. Another instance's entry is left as it is.
+
         Args:
             injected_hash: The entry.
             failure_event: The log event of a delete that fails.
 
         Returns:
-            ``False`` when the client did not delete it.
+            ``False`` when the client did not answer or did not delete it; ``True`` also when the hash is
+            another instance's, left to it.
         """
         try:
-            self._controller.delete(injected_hash, delete_files=False)
+            _, foreign = lookup_scoped(self._lister, {injected_hash}, self._config.torrent.active_scope())
+            if not foreign:
+                self._controller.delete(injected_hash, delete_files=False)
         except Exception as exc:  # best-effort cleanup
             logger.error(failure_event, info_hash=injected_hash, error=str(exc), exc_info=True)
             return False
@@ -583,10 +589,10 @@ class CrossSeedInjection:
             )
         scope = self._config.torrent.active_scope()
         try:
-            # Unscoped, an untagged cross-seed is reprocessed as new work until it is tagged. Under a
-            # scope it has no instance tag, so the triage predicate answers ``not_own`` and skips it: it
-            # fails closed. The scoped tags came with the injection; tagging again covers a client that
-            # dropped them.
+            # Unscoped or under production's scope, an untagged cross-seed is reprocessed as new work
+            # until it is tagged. Under a sandbox's scope it has no instance tag, so the triage predicate
+            # answers ``not_own`` and skips it. The scoped tags came with the injection; tagging again
+            # covers a client that dropped them.
             self._tagger.add_tags(injected_hash, [SEED_PURE] if scope is None else list(scope.cross_seed_tags))
         except Exception as exc:  # noqa: BLE001 — best-effort tagging
             logger.warning(
