@@ -75,7 +75,7 @@ Three secrets exist and they are **not** interchangeable.
 | -------------------- | -------------- | ------------------------------------------------------------------------------------------------- |
 | **API key**          | `C411_API_KEY` | Authenticates the API. **Gates activation** of the client.                                        |
 | **Announce passkey** | `C411_PASSKEY` | Identifies the account in announce URLs and `.torrent` files. Optional: the client never sends it. |
-| **Upload key**       | `C411_UPLOAD_API_KEY` | A key of its own, made with the scope « Upload de torrents »; sent by the publisher only. Optional. |
+| **Upload key**       | `C411_UPLOAD_API_KEY` | A key of its own, made with the scopes « Torznab/RSS (lecture) », « Upload de torrents » and « Brouillons d'upload (lecture/écriture) »; sent by the publisher and the drafts probe only. Optional. |
 
 | Surface                                  | How the key travels                        |
 | ---------------------------------------- | ------------------------------------------ |
@@ -522,6 +522,13 @@ captured): a 2xx is accepted, `data.id` kept when present; a 4xx is a refusal, `
 Scope « Brouillons d'upload ». **15 drafts at most** per user. A draft stores every upload field;
 the `.torrent` and NFO files travel base64-encoded in the JSON body. The body's key names and the
 responses are not documented. (guide)
+
+No answer was captured, so C411 keeps no draft in TorrentMate yet. `scripts/probe-c411-drafts.py`
+reads them: the operator runs it with the upload key. `--read` asks the list, one draft and one
+sub-category's options; `--round-trip` creates two copies of a draft under other titles, reads each
+back and deletes it by the id its creation gave. It records field names, types, lengths and
+allow-listed values in `_samples/c411/`, and never calls the upload. A refusal's words are kept as
+the site wrote them, URLs and known secrets removed: read them before committing the file.
 
 ---
 
