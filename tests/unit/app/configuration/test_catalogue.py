@@ -173,7 +173,7 @@ def test_the_types_and_precisions_follow_the_model(config_dir: Path, actor_with:
 def test_the_passes_are_every_job_with_the_environment_cadence(
     config_dir: Path, actor_with: Callable[..., Actor]
 ) -> None:
-    """The switch, then eleven cadences and their switches; an unset key follows the environment."""
+    """The switch, then twelve cadences and their switches; an unset key follows the environment."""
     (config_dir / "schedules.json5").write_text(
         '{ schedules: { enabled: false, jobs: { grab: { cron: "5 1 * * *" } } } }', encoding="utf-8"
     )
@@ -182,7 +182,7 @@ def test_the_passes_are_every_job_with_the_environment_cadence(
     passes = next(topic for topic in topics if topic.id is TopicId.SCHEDULES)
     values = {setting.key: setting.raw for setting in passes.settings}
     assert passes.file_names == ("schedules",)
-    assert len(passes.settings) == 23
+    assert len(passes.settings) == 25
     assert values["schedules.jobs.grab.cron"] == "5 1 * * *"
     assert values["schedules.jobs.grab.enabled"] is True
     assert values["schedules.jobs.search.cron"] == "10 3,15 * * *"

@@ -90,6 +90,16 @@
     "state": "on_time"
   },
   {
+    "id": "cross-seed-sweep",
+    "enabled": true,
+    "cron": "25 * * * *",
+    "lastAt": 1786343100,
+    "lastOutcome": "success",
+    "lastRunUid": "a-cross-seed-sweep",
+    "nextAt": 1786346700,
+    "state": "on_time"
+  },
+  {
     "id": "library-catalogue-refresh",
     "enabled": true,
     "cron": "0 6 * * *",

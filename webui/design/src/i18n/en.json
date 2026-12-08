@@ -437,7 +437,8 @@
       "schedules.jobs.health-check.cron": "The system's health is checked and reported.",
       "schedules.jobs.seed-sweep.cron": "The seeding obligations met are recorded.",
       "schedules.jobs.seed-purge.cron": "The preproduction's torrents are removed.",
-      "schedules.jobs.library-catalogue-refresh.cron": "The air dates of followed series are read again."
+      "schedules.jobs.library-catalogue-refresh.cron": "The air dates of followed series are read again.",
+      "schedules.jobs.cross-seed-sweep.cron": "Torrents already complete are queued for a cross-seed search."
     },
     "invalidReasons": {
       "isolation": "Nothing was saved: a value points at something that belongs to another environment.",
@@ -1146,7 +1147,8 @@
         "health-check": "Health check",
         "seed-sweep": "Seed obligations follow-up",
         "seed-purge": "Preprod torrent purge",
-        "library-catalogue-refresh": "Aired catalogue refresh"
+        "library-catalogue-refresh": "Aired catalogue refresh",
+        "cross-seed-sweep": "Cross-seed catch-up"
       },
       "errorsDetail_one": "{{total}} run out of {{over}} · last: {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} runs out of {{over}} · last: {{last}} — {{what}}",
@@ -1231,6 +1233,7 @@
         "waiting": "waiting",
         "grabbed": "grabbed",
         "rc": "exit code",
+        "asked": "asked",
         "blocked_one": "{{count}} blocked",
         "blocked_other": "{{count}} blocked"
       },
