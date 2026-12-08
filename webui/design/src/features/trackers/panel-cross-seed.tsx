@@ -213,7 +213,7 @@ function PairAnswers({ pair, origin }: PairContext): ReactElement | null {
   const publish = useRights().holds("trackers.upload");
   if (!publish || !isUnanswered(pair)) return null;
   return (
-    <span className={factDetail()}><span className={factActions()}>
+    <span className={factDetail({ holds: "answers" })}><span className={factActions()}>
       <button className={actionButton({ kind: "panelAction", tone: "plain" })} data-part="torrents/cross-seed-there"
         data-cross-seed-there={subject}>
         {say("settleYes")}
