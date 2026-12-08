@@ -1,7 +1,8 @@
 """K3-G7's rejection store in ``app.db`` (O-9 A), and the titles a card's reason names.
 
 The store is the environment's real ``app`` store on ``tmp_path`` (its migrations run); the deck is a
-real acquire store; the library's index is a fake reader (no ``library.db`` is opened).
+real acquire store; the library's index is a fake reader, save where the reader's own choice between
+a film and a show is what is tested.
 """
 
 from __future__ import annotations
@@ -26,7 +27,8 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
-from personalscraper.indexer.library_view import IndexUnavailable
+from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
+from tests.unit.app.library.world import FixtureIndex
 
 _KEY = ("tmdb", "1", "show")
 _OTHER_KEY = ("tmdb", "1", "movie")
@@ -115,15 +117,15 @@ class _Index:
         self.asked: list[tuple[str, str]] = []
         self._held: dict[int, str] = {}
 
-    def holders(self, provider: str, provider_id: str) -> list[_Item]:
-        """The rows bearing one provider id, live or not."""
+    def holders(self, provider: str, provider_id: str, kind: str | None = None) -> list[_Item]:
+        """The rows of one kind bearing one provider id, live or not."""
         self.asked.append((provider, provider_id))
         items = []
         for title in self.rows.get((provider, provider_id), []):
             item_id = len(self._held) + 1
             self._held[item_id] = title
             items.append(_Item(item_id, title, "movie"))
-        return items
+        return [item for item in items if kind in (None, item.kind)]
 
     def live_folders(self, item_ids: Sequence[int]) -> dict[int, set[str]]:
         """The folders of the rows' live files: none for a title that is gone."""
@@ -320,6 +322,29 @@ class TestTheReasonsTitles:
         (card,) = _service(tmp_path, app_store, _Index({("tmdb", "603"): "The Matrix"})).read(_actor(), None).items
 
         assert card.reason_titles == ()
+
+    def test_a_show_seed_is_named_beside_a_film_that_bears_its_number(
+        self, app_store: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """Over a real index, whose films come first for a TMDB number when no kind is asked."""
+        library = FixtureIndex(tmp_path / "library.db")
+        library.episodes(library.item("The Show", kind="show", tmdb="603"), 1, [1])
+        library.movie_file(library.item("The Film", tmdb="603"))
+        library.conn.close()
+        acquire.suggestions.replace_deck([_row("1", "similar_to_owned", "tmdb:603", "show")])
+        service = Suggestions(
+            open_store=lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")),
+            open_ownership=_Library,  # type: ignore[arg-type]
+            open_index=LibraryIndex(library.path).reader,
+            cursor_key=lambda: b"k" * 32,
+            owner=lambda: _OWNER,
+            rejections=AccountRejections(app_store),
+            bus=EventBus(),
+        )
+
+        (card,) = service.read(_actor(), None).items
+
+        assert card.reason_titles == ("The Show",)
 
     def test_a_seed_nobody_holds_any_more_names_no_title(
         self, app_store: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path
