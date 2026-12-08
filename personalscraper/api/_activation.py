@@ -103,7 +103,9 @@ PROVIDER_OPTIONAL_SECRETS: dict[str, list[str]] = {
     # Announce passkeys — never consulted by resolve_active(); a missing
     # passkey never deactivates a tracker. Consumers (Vague 5 Ratio C1,
     # Seed-Safety O2) decide what to do with a missing value.
-    "c411": ["C411_PASSKEY"],
+    # C411's upload key is made apart from the search key: a key's scopes are fixed when it is
+    # made, and a search key that leaks then publishes nothing. Without it nothing is published.
+    "c411": ["C411_PASSKEY", "C411_UPLOAD_API_KEY"],
     # digitalcore's passkey is its announce credential (announce / RSS): it authenticates no API
     # call, and its absence never deactivates the tracker.
     "digitalcore": ["DIGITALCORE_PASSKEY"],
