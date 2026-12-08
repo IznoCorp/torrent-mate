@@ -588,6 +588,29 @@ class TestRenameNeverOverwrites:
         assert count == 0
         assert "episode_rename_collision" in caplog.text
 
+    def test_existing_subtitle_destination_is_kept(
+        self,
+        tmp_path: Path,
+        patterns: NamingPatterns,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A subtitle already under the new name is never replaced: both stay and the collision is logged."""
+        season_dir = tmp_path / "Saison 01"
+        season_dir.mkdir()
+        existing = season_dir / "S01E01 - Pilot.fra.srt"
+        existing.write_text("already there")
+        incoming = tmp_path / "Show.S01E01.mkv"
+        incoming.write_text("video")
+        subtitle = tmp_path / "Show.S01E01.fra.srt"
+        subtitle.write_text("incoming subtitle")
+
+        with caplog.at_level("WARNING"):
+            rename_episodes({incoming: {"season": 1, "episode": 1, "api_title": "Pilot"}}, tmp_path, patterns)
+
+        assert existing.read_text() == "already there"
+        assert subtitle.read_text() == "incoming subtitle"
+        assert "subtitle_rename_collision" in caplog.text
+
 
 class TestPhantomRemapNeedsAbsentProviderSeason:
     """Pass 2 remaps a label only when the provider itself has no such season."""

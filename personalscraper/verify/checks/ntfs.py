@@ -65,6 +65,9 @@ class NtfsSafeNames:
     def fix(self, ctx: CheckContext) -> list[FixAction]:
         """Rename files with NTFS-illegal characters.
 
+        A file whose safe name is another existing file stays as it is, and the
+        collision is logged.
+
         Args:
             ctx: CheckContext (ctx.dry_run controls whether rename is applied).
 
@@ -72,6 +75,7 @@ class NtfsSafeNames:
             One FixAction per renamed file.
         """
         from personalscraper.logger import get_logger
+        from personalscraper.scraper.episode_manager import _destination_taken
         from personalscraper.text_utils import sanitize_filename
         from personalscraper.verify.checks.base import FixAction
 
@@ -84,6 +88,10 @@ class NtfsSafeNames:
                 if item.is_file():
                     safe = sanitize_filename(item.name)
                     if safe != item.name:
+                        # Never replace a file already under the safe name (``rename`` would).
+                        if _destination_taken(item, item.parent / safe):
+                            log.warning("ntfs_fix_rename_collision", item=str(item), dest=str(item.parent / safe))
+                            continue
                         prefix = "[DRY-RUN] Would rename" if ctx.dry_run else "Renamed"
                         desc = f"{prefix}: {item.name} → {safe}"
                         if not ctx.dry_run:
