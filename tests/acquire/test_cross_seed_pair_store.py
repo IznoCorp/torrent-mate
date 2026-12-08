@@ -381,6 +381,18 @@ def test_an_absence_is_marked_once_on_a_running_pair_and_cleared(store: Concrete
     assert cleared is not None and cleared.absent_since is None
 
 
+def test_a_new_outcome_forgets_the_absence(store: ConcreteAcquireStore) -> None:
+    """The absence was the replaced entry's: the new one is not already half-way to gone."""
+    pairs = store.cross_seed_pairs
+    _activate(store, "aa", "v3x", "ee")
+    pairs.mark_absent("aa", "v3x", 200.0)
+
+    _activate(store, "aa", "v3x", "ff", at=300.0)
+
+    replaced = pairs.get("aa", "v3x")
+    assert replaced is not None and (replaced.entry_hash, replaced.absent_since) == ("ff", None)
+
+
 def test_a_stopped_pair_keeps_no_absence_and_takes_none(store: ConcreteAcquireStore) -> None:
     """Stopping drops the mark, and nothing marks a pair that no longer runs."""
     pairs = store.cross_seed_pairs
