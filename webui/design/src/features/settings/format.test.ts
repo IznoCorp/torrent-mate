@@ -73,6 +73,10 @@ describe("settingInWords", () => {
     ]);
   });
 
+  it("counts one entry in the singular", () => {
+    expect(settingInWords("list", [{}])).toBe("1 entrée"); // french-ok: rendered output
+  });
+
   it("says an empty text as one not set, never as nothing", () => {
     expect(settingInWords("text", "")).toBe("non défini"); // french-ok: rendered output
   });
