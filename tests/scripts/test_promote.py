@@ -633,15 +633,10 @@ def _runs(name: str, *conclusions: str) -> list[dict[str, object]]:
         (("failure", "success"), True),
         (("success", "failure"), False),
         (("success", "neutral"), True),
-        (("success", "cancelled"), True),
-        (("failure", "cancelled"), False),
-        (("success", "failure", "cancelled"), False),
-        (("skipped", "cancelled"), False),
-        (("cancelled",), False),
     ],
 )
 def test_rule_3_reads_the_latest_run_of_each_check(flow: Flow, lint_runs: tuple[str, ...], passes: bool) -> None:
-    """GitHub counts a name's latest run: a cancelled run is no verdict, a later failure refuses."""
+    """GitHub counts a name's latest run: an earlier cancelled or failed run passes, a later failure refuses."""
     sha = flow.merged_pr("0.1.1")
     _check_runs(flow, sha, [*_runs("lint", *lint_runs), *_runs("test", "success")])
     done = flow.promote("main")
@@ -649,24 +644,62 @@ def test_rule_3_reads_the_latest_run_of_each_check(flow: Flow, lint_runs: tuple[
     assert (flow.tip("main") == sha) is passes
 
 
-def test_rule_3_a_job_skipped_by_a_cancelled_run_hides_no_failure(flow: Flow) -> None:
-    """A run cancelled before `test` started reports it skipped: the earlier failure of `test` stands."""
+def _suite(suite_id: int, **conclusions: str) -> list[dict[str, object]]:
+    """The check runs of one suite attempt, completed `suite_id` minutes past the hour.
+
+    Args:
+        suite_id: The suite's id, which also orders it among the others.
+        **conclusions: Each check's conclusion, `_` standing for `-` in its name.
+
+    Returns:
+        One run per check.
+    """
+    return [
+        {
+            "name": name.replace("_", "-"),
+            "conclusion": conclusion,
+            "completed_at": f"2026-10-01T00:0{suite_id}:00Z",
+            "id": 100 * suite_id + i,
+            "check_suite": {"id": suite_id},
+        }
+        for i, (name, conclusion) in enumerate(conclusions.items())
+    ]
+
+
+_GREEN = {"changes": "success", "lint": "success", "test": "success"}
+_CUT = {"changes": "success", "lint": "cancelled", "test": "skipped"}
+
+
+@pytest.mark.parametrize(
+    ("suites", "passes"),
+    [
+        pytest.param([_GREEN, _CUT], True, id="cancelled after the green one"),
+        pytest.param([_GREEN, _CUT, _CUT], True, id="two cancelled after the green one"),
+        pytest.param([{**_GREEN, "test": "failure"}, _CUT], False, id="a job it skipped had failed"),
+        pytest.param([_GREEN, {**_GREEN, "test": "failure"}, _CUT], False, id="failed between"),
+        pytest.param([_GREEN, {**_CUT, "lint": "failure", "test": "cancelled"}], False, id="failed while cancelled"),
+        pytest.param([{**_GREEN, "changes": "skipped"}, _CUT], False, id="the green one is a draft's empty run"),
+        pytest.param([dict.fromkeys(_GREEN, "skipped"), _CUT], False, id="a draft's skipped run"),
+        pytest.param([_CUT], False, id="cancelled alone"),
+    ],
+)
+def test_rule_3_leaves_out_a_cancelled_suite(flow: Flow, suites: list[dict[str, str]], passes: bool) -> None:
+    """A suite cancelled after a green one refuses nothing, and hides no failure nor an empty run."""
     sha = flow.merged_pr("0.1.1")
-    _check_runs(flow, sha, [*_runs("lint", "success", "cancelled"), *_runs("test", "failure", "skipped")])
+    _check_runs(flow, sha, [run for i, s in enumerate(suites) for run in _suite(i, **s)])
     done = flow.promote("main")
-    assert done.returncode == 1, _out(done)
-    assert "not green at its head: test" in done.stderr
+    assert (done.returncode == 0) is passes, _out(done)
 
 
 def test_rule_3_a_rerun_cancelled_hides_no_failure(flow: Flow) -> None:
-    """A failure re-run then cancelled in its own suite still stands over an older suite's success."""
+    """A suite that failed, then was re-run and cancelled, still stands over an older green one."""
     sha = flow.merged_pr("0.1.1")
-    runs = _runs("lint", "success", "failure", "cancelled")
-    runs[0]["check_suite"] = runs[1]["check_suite"]
-    _check_runs(flow, sha, [*runs, *_runs("test", "success")])
+    first = _suite(1, changes="success", lint="failure", test="success")
+    rerun = [{**run, "check_suite": {"id": 1}} for run in _suite(2, lint="success", test="cancelled")]
+    _check_runs(flow, sha, [*_suite(0, **_GREEN), *first, *rerun])
     done = flow.promote("main")
     assert done.returncode == 1, _out(done)
-    assert "not green at its head: lint" in done.stderr
+    assert "not green at its head: test" in done.stderr
     assert any("filter=all" in arg for call in flow.gh_calls() for arg in call)
 
 

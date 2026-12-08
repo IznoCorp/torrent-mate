@@ -34,8 +34,8 @@
 #   3. main only: every first-parent commit it brings is the merge of a PR into
 #      `develop` whose required checks (read from develop's branch rules)
 #      passed at its head — the latest run of each name, a cancelled
-#      suite's unfinished ones left out (a `success` is then needed), concluded
-#      `success`, `skipped` or `neutral`; a commit with no PR is named.
+#      suite where nothing failed left out (a `success` of a suite that did its
+#      work is then needed), concluded `success`, `skipped` or `neutral`; a commit with no PR is named.
 #      Exemption: a PR listed in scripts/promote-exemptions.txt (`<number> | <reason>`,
 #      added by a PR) skips the required-checks test; each one used is printed as
 #      `promote: #<n> exempt — <reason>`, and an entry with no reason stops the script;
@@ -178,25 +178,32 @@ import json, sys
 required = sys.argv[1].split()
 runs = [run for page in json.load(sys.stdin) for run in page.get("check_runs", [])]
 # GitHub counts only the latest run of a name (a failure re-run green precedes
-# it at the same head). The label written at a merge also starts runs that end
-# cancelled after the green ones: in a suite holding a cancelled run, neither
-# the cancelled runs nor the skipped ones (jobs never started) are a verdict.
-# They are left out, and the name then needs a success, never a skip.
+# it at the same head). The label written at a merge also starts suites that end
+# cancelled after the green ones: a cancelled suite in which nothing failed is no
+# verdict and is left out whole. A name it held then needs a success from a suite
+# that did its work, its `changes` job passed: a draft run skips that job, and
+# `harness-full` reports success there with nothing run.
 # filter=all: a failure re-run then cancelled is still listed.
-suite = lambda run: (run.get("check_suite") or {}).get("id")
-cut = {suite(run) for run in runs if run.get("conclusion") == "cancelled"}
-# The most recent completion wins, a tie broken by the run id; a run not
-# completed yet is the newest of all, and not passed. What GitHub counts as passed:
 passing = {"success", "skipped", "neutral"}
+suite = lambda run: (run.get("check_suite") or {}).get("id")
+failed = {suite(run) for run in runs if run.get("conclusion") not in passing | {"cancelled"}}
+cut = {suite(run) for run in runs if run.get("conclusion") == "cancelled"} - failed
+worked = {suite(run) for run in runs if run["name"] == "changes" and run.get("conclusion") == "success"}
+# The most recent completion wins, a tie broken by the run id; a run not
+# completed yet is the newest of all, and not passed.
 latest, undecided = {}, set()
 for run in runs:
-    if suite(run) in cut and run.get("conclusion") in ("cancelled", "skipped"):
+    if suite(run) in cut:
         undecided.add(run["name"])
         continue
     key = (run.get("completed_at") or "9999", run.get("id") or 0)
     if run["name"] not in latest or key > latest[run["name"]][0]:
-        latest[run["name"]] = (key, run.get("conclusion"))
-passed = lambda n: n in latest and latest[n][1] in ({"success"} if n in undecided else passing)
+        latest[run["name"]] = (key, run.get("conclusion"), suite(run))
+def passed(name):
+    _, conclusion, of = latest.get(name, (None, None, None))
+    if name in undecided:
+        return conclusion == "success" and of in worked
+    return conclusion in passing
 print(" ".join(n for n in required if not passed(n)))
 ' "$required")" || refuse "cannot read the checks of PR #${pr%% *} through $GH"
     [ -z "$missing" ] || refuse "PR #${pr%% *} ($(short "$commit")): required checks not green at its head: $missing"
