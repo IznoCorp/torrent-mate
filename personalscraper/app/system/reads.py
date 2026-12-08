@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.history.reads import RunOutcome, command_of, failed_step, outcome_of
 from personalscraper.app.library.listing import library_unavailable, open_reader
-from personalscraper.app.schedulers.jobs import JOBS, PASS_JOBS, cadence
+from personalscraper.app.schedulers.jobs import JOBS, PASS_JOBS, PM2_JOBS, cadence
 from personalscraper.app.store.component_repository import ComponentKind
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
@@ -945,16 +945,16 @@ class SystemReads:
         with self._reading() as reader:
             for job in JOBS:
                 timing = cadence(job, self._environment, schedules)
+                # With the scheduler off, only PM2's own app fires a job.
+                fired = timing.enabled and (schedules.enabled or job in PM2_JOBS[self._environment])
                 state = states.get(job.value)
                 last_at, outcome, run_uid = _last_pass(reader, job, state)
-                next_at = next_fire(timing.cron, datetime.fromtimestamp(now)).timestamp() if timing.enabled else None
+                next_at = next_fire(timing.cron, datetime.fromtimestamp(now)).timestamp() if fired else None
                 if not up:
                     standing = SchedulerState.OFFLINE
-                elif timing.enabled and _late(timing.cron, last_at, state, now):
+                elif fired and _late(timing.cron, last_at, state, now):
                     standing = SchedulerState.LATE
                 else:
                     standing = SchedulerState.ON_TIME
-                facts.append(
-                    SchedulerFact(job.value, timing.enabled, timing.cron, last_at, outcome, run_uid, next_at, standing)
-                )
+                facts.append(SchedulerFact(job.value, fired, timing.cron, last_at, outcome, run_uid, next_at, standing))
         return tuple(facts)

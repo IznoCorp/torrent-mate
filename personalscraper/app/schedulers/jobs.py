@@ -83,6 +83,38 @@ _SPECS: Final = (
 JOBS: Final[Mapping[JobId, JobSpec]] = MappingProxyType({spec.id: spec for spec in _SPECS})
 
 
+#: The jobs ``ecosystem.config.js`` still runs under PM2, by environment (pinned by a test): they are
+#: fired whatever ``schedules.enabled``. Dev has no schedule app.
+PM2_JOBS: Final[Mapping[Environment, frozenset[JobId]]] = MappingProxyType(
+    {
+        Environment.PROD: frozenset(
+            {
+                JobId.INDEX_FULL,
+                JobId.INDEX_ENRICH,
+                JobId.BACKFILL_IDS,
+                JobId.SUGGESTIONS_REFRESH,
+                JobId.FOLLOW_DETECT,
+                JobId.SEARCH,
+                JobId.GRAB,
+                JobId.HEALTH_CHECK,
+                JobId.SEED_SWEEP,
+            }
+        ),
+        Environment.STAGING: frozenset(
+            {
+                JobId.INDEX_FULL,
+                JobId.FOLLOW_DETECT,
+                JobId.SEARCH,
+                JobId.GRAB,
+                JobId.HEALTH_CHECK,
+                JobId.SEED_SWEEP,
+                JobId.SEED_PURGE,
+            }
+        ),
+        Environment.DEV: frozenset(),
+    }
+)
+
 #: The jobs asked as acquisition passes: they have no job body.
 PASS_JOBS: Final = frozenset({JobId.FOLLOW_DETECT, JobId.SEARCH, JobId.GRAB})
 
