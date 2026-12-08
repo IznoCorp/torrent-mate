@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -115,6 +116,54 @@ def test_one_candidate_is_attempted_by_one_pair_at_a_time(store: ConcreteAcquire
     assert pairs.begin_attempt("aa", "v3x", "c1", 10.0) is True
     assert pairs.begin_attempt("bb", "v3x", "C1", 11.0) is False
     assert pairs.get("bb", "v3x") is None
+
+
+def test_a_rival_claim_waits_for_the_first_and_is_refused(tmp_path: Path) -> None:
+    """The claim reads and writes under one writer lock: a second store cannot read between the two.
+
+    The first claim is held uncommitted until the rival asks for the writer lock, so whatever the rival
+    read before asking, it read without that claim. The timeouts only bound a failure.
+
+    Args:
+        tmp_path: Pytest's temporary directory.
+    """
+    first = ConcreteAcquireStore(tmp_path / "acquire.db")
+    second = ConcreteAcquireStore(tmp_path / "acquire.db")
+    first_pairs, second_pairs = first.cross_seed_pairs, second.cross_seed_pairs
+    asked_for_the_lock = threading.Event()
+    answers: list[bool] = []
+
+    def _watch(statement: str) -> None:
+        """Signal the rival's ``BEGIN IMMEDIATE``, traced before it waits for the lock.
+
+        Args:
+            statement: The SQL the rival's connection starts running.
+        """
+        if statement == "BEGIN IMMEDIATE":
+            asked_for_the_lock.set()
+
+    def _claim() -> None:
+        """Claim the same pair with another candidate, from the second store."""
+        answers.append(second_pairs.begin_attempt("aa", "v3x", "c2", 11.0))
+
+    second._ensure_open().set_trace_callback(_watch)  # noqa: SLF001 — the statement is the observable
+    rival = threading.Thread(target=_claim, daemon=True)
+    try:
+        with first.transaction():
+            assert first_pairs.begin_attempt("aa", "v3x", "c1", 10.0) is True
+            rival.start()
+            assert asked_for_the_lock.wait(timeout=10)
+        rival.join(timeout=10)
+
+        assert answers == [False]
+        assert first_pairs.open_attempts() == [
+            CrossSeedPair(source_hash="aa", tracker="v3x", attempt_hash="c1", attempt_at=10.0)
+        ]
+    finally:
+        if rival.is_alive():
+            rival.join(timeout=10)
+        first.close()
+        second.close()
 
 
 def test_clearing_an_attempt_leaves_no_row_where_there_was_none(store: ConcreteAcquireStore) -> None:
@@ -257,6 +306,23 @@ def test_a_title_excluded_twice_is_undone_whole(store: ConcreteAcquireStore) -> 
 
     assert pairs.is_excluded("aa", "v3x", first) is False
     assert pairs.is_excluded("bb", "v3x", second) is False
+
+
+def test_a_release_bridging_two_exclusions_makes_them_one(store: ConcreteAcquireStore) -> None:
+    """Two exclusions that shared nothing are undone together once a third release holds both ids."""
+    pairs = store.cross_seed_pairs
+    by_tvdb = title_keys("aa", "show", MediaRef(tvdb_id=1))
+    by_tmdb = title_keys("bb", "show", MediaRef(tmdb_id=2))
+    by_both = title_keys("cc", "show", MediaRef(tvdb_id=1, tmdb_id=2))
+    pairs.exclude_title(by_tvdb)
+    pairs.exclude_title(by_tmdb)
+    pairs.exclude_title(by_both)
+
+    pairs.undo_title(by_tvdb)
+
+    assert pairs.is_excluded("aa", "v3x", by_tvdb) is False
+    assert pairs.is_excluded("bb", "v3x", by_tmdb) is False
+    assert pairs.is_excluded("cc", "v3x", by_both) is False
 
 
 def test_undoing_one_title_leaves_the_others_excluded(store: ConcreteAcquireStore) -> None:
