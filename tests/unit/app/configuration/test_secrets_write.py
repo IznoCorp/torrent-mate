@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from dotenv import dotenv_values
@@ -16,6 +19,7 @@ from personalscraper.app.configuration.secrets import ConfigurationSecrets
 from personalscraper.app.errors import AppForbidden, AppValidationError, RefusalCode
 from personalscraper.app.idempotency.service import Claimed, IdempotencyService
 from personalscraper.app.store.store import AppStore
+from personalscraper.conf import envfile
 from personalscraper.conf.config_git import commit_config_dir, ensure_config_repo
 
 #: A value that must appear nowhere but in the env file.
@@ -156,6 +160,31 @@ def test_a_value_with_punctuation_is_read_back_as_typed(
     secrets.update(writer, {"C411_API_KEY": value})
 
     assert dotenv_values(env_path)["C411_API_KEY"] == value
+
+
+def test_two_writes_at_once_keep_both_keys(
+    secrets: ConfigurationSecrets, env_path: Path, writer: Actor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each write rewrites the whole file: one at a time, or one drops the other's key."""
+    write = envfile.atomic_write_text
+
+    def slow(*args: Any, **kwargs: Any) -> None:
+        # Held between the read of the file and its replacement.
+        time.sleep(0.2)
+        write(*args, **kwargs)
+
+    monkeypatch.setattr(envfile, "atomic_write_text", slow)
+    threads = [
+        threading.Thread(target=secrets.update, args=(writer, {key: value}))
+        for key, value in (("C411_API_KEY", "one"), ("TMDB_API_KEY", "two"))
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    held = dotenv_values(env_path)
+    assert (held.get("C411_API_KEY"), held.get("TMDB_API_KEY")) == ("one", "two")
 
 
 def test_the_value_is_nowhere_but_in_the_env_file(
