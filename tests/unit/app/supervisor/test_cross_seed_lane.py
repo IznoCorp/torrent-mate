@@ -2,8 +2,9 @@
 
 The lane runs one request at a time, a hand search first, then a completion, then the sweep's, the
 oldest first within each; it takes no lock and does not pause, and it delays no other lane. Two asks
-of one hash and one tracker are one request, which keeps the higher of their ranks. Nothing asks that
-kind yet: the tests ask through the service's one enqueue. One tick at a time over a ``tmp_path``
+of one hash and one tracker are one request, which keeps the higher of their ranks. While the day's
+searches are spent nothing starts, and the requests wait ``quota_spent`` (K6 P10). The lane's tests ask
+through the service's one enqueue; ``ask_cross_seed`` has its own. One tick at a time over a ``tmp_path``
 ``app.db``, a fake launcher and the test's clock.
 """
 
@@ -15,10 +16,12 @@ from pathlib import Path
 import pytest
 
 from personalscraper.app.accounts.actor import Actor
-from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ceiling import WRITE_RIGHTS, InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.errors import AppForbidden
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.launcher import QUOTA_SPENT_EXIT
 from personalscraper.app.supervisor.model import (
     AcquisitionJob,
     CrossSeedJob,
@@ -31,6 +34,7 @@ from personalscraper.app.supervisor.model import (
     RunRequestStateError,
     RunTrigger,
     ScheduledJob,
+    Settlement,
     TunnelAction,
     TunnelJob,
     WaitReason,
@@ -79,6 +83,8 @@ class _Lanes:
         launcher: The fake launcher.
         service: The run service.
         supervisor: The supervisor under test.
+        quota_spent: What the supervisor reads of the day's searches.
+        gone: The process ids that no longer run.
     """
 
     def __init__(self, store: AppStore, config: Config) -> None:
@@ -96,6 +102,8 @@ class _Lanes:
         self.clock = _Clock()
         self.launcher = FakeWorkerLauncher()
         self.service = RunService(store=store, data_dir=self.config.paths.data_dir, clock=self.clock)
+        self.quota_spent = False
+        self.gone: set[int] = set()
         self.supervisor = Supervisor(
             store=store,
             runs=self.service,
@@ -106,8 +114,9 @@ class _Lanes:
             clock=self.clock,
             pid=100,
             host="host-a",
-            pid_alive=lambda _pid: True,
+            pid_alive=lambda pid: pid not in self.gone,
         )
+        self.supervisor.attach_cross_seed_quota(lambda: self.quota_spent)
 
     def cross_seed(
         self,
@@ -401,3 +410,93 @@ class TestBesideTheOtherLanes:
         view = lanes.service.queue_view()
 
         assert (view.running, view.queued, view.acquisition_running, view.acquisition_queued) == (None, (), None, ())
+
+
+class TestTheQuota:
+    """With the day's searches spent the lane starts nothing, and its requests say why."""
+
+    def test_every_request_waits_quota_spent_and_starts_once_it_reopens(self, lanes: _Lanes) -> None:
+        """The next day the head starts; the one behind it then waits behind it."""
+        lanes.quota_spent = True
+        first = lanes.cross_seed("aaaa", trigger=RunTrigger.COMPLETION).uid
+        second = lanes.cross_seed("bbbb", trigger=RunTrigger.COMPLETION).uid
+
+        lanes.tick()
+
+        assert lanes.launcher.started == []
+        spent = (RequestState.QUEUED, WaitReason.QUOTA_SPENT)
+        assert (lanes.state(first), lanes.state(second)) == (spent, spent)
+
+        lanes.quota_spent = False
+        lanes.tick()
+
+        assert lanes.launcher.started == [first]
+        assert lanes.state(second) == _WAITING
+
+    def test_no_other_lane_waits_on_it(self, lanes: _Lanes) -> None:
+        """The quota is the cross-seed's alone."""
+        lanes.quota_spent = True
+        lanes.cross_seed("aaaa")
+        pipeline = lanes.service.ask_run(_ADMIN, trigger=RunTrigger.WEB, options=RunOptions()).uid
+
+        lanes.tick()
+
+        assert lanes.launcher.started == [pipeline]
+
+    def test_a_worker_that_found_it_spent_goes_back_to_the_queue(self, lanes: _Lanes) -> None:
+        """Another process took the last search between the admission and the worker's claim."""
+        uid = lanes.cross_seed("aaaa", trigger=RunTrigger.COMPLETION).uid
+        lanes.tick()
+        lanes.launcher.exit(uid, QUOTA_SPENT_EXIT)
+        lanes.quota_spent = True
+
+        lanes.tick()
+
+        assert lanes.state(uid) == (RequestState.QUEUED, WaitReason.QUOTA_SPENT)
+
+        lanes.quota_spent = False
+        lanes.tick()
+
+        assert lanes.launcher.started == [uid, uid]
+
+
+class TestADeadWorker:
+    """A worker gone without an exit code ran what it ran: settled, never run again by itself."""
+
+    def test_its_request_is_settled_and_the_next_one_starts(self, lanes: _Lanes) -> None:
+        """No ``pipeline_run`` row tells how it ended: ``interrupted``."""
+        first = lanes.cross_seed("aaaa").uid
+        second = lanes.cross_seed("bbbb").uid
+        lanes.tick()
+        lanes.gone.add(lanes.launcher.pid_of(first))
+
+        lanes.tick()
+
+        assert lanes.request(first).settlement is Settlement.INTERRUPTED
+        assert lanes.launcher.started == [first, second]
+
+
+class TestAskCrossSeed:
+    """The public way in."""
+
+    def test_it_queues_the_hash_in_lower_case(self, lanes: _Lanes) -> None:
+        """The join compares hashes as given: one case for every asker."""
+        job = CrossSeedJob("AAaa", None, False)
+        asked = lanes.service.ask_cross_seed(_ADMIN, job, trigger=RunTrigger.COMPLETION)
+        again = lanes.service.ask_cross_seed(_ADMIN, CrossSeedJob("aaaa", None, False), trigger=RunTrigger.CLI)
+
+        request = lanes.request(asked.uid)
+        assert (request.kind, request.trigger) == (RunKind.CROSS_SEED, RunTrigger.COMPLETION)
+        assert request.cross_seed_job == CrossSeedJob("aaaa", None, False)
+        assert (again.uid, again.joined) == (asked.uid, True)
+
+    def test_a_read_only_instance_queues_nothing(self, lanes: _Lanes) -> None:
+        """``searchCrossSeed`` is a write."""
+        actor = Actor.system(
+            InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True), account_id=AccountId("account-admin"), name="a"
+        )
+
+        with pytest.raises(AppForbidden):
+            lanes.service.ask_cross_seed(actor, CrossSeedJob("aaaa", None, False), trigger=RunTrigger.COMPLETION)
+
+        assert lanes.store.runs.queued() == ()

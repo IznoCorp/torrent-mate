@@ -61,6 +61,8 @@ class CrossSeedPairView:
         candidate: On ``active`` and ``error``, the candidate's release name.
         via: On ``active`` and ``error``, how the pair got its candidate.
         tracker_reason: The tracker's own words on a refused publication; ``None`` until uploads.
+        upload_issue: Why TorrentMate sent nothing; ``None`` until uploads.
+        publication: The publication that may be online; ``None`` until uploads.
         wait_reason: On ``notSearched``, what it waits on.
         at: When an ``active``, ``error`` or ``noMatch`` state was taken, Unix epoch seconds.
         stopped_at: On ``stopped``, when it stopped.
@@ -77,6 +79,8 @@ class CrossSeedPairView:
     candidate: str | None = None
     via: CrossSeedVia | None = None
     tracker_reason: str | None = None
+    upload_issue: None = None
+    publication: None = None
     wait_reason: Literal["downloading", "quota"] | None = None
     at: float | None = None
     stopped_at: float | None = None

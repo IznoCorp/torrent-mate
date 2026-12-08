@@ -30,24 +30,34 @@ export type CrossSeedHeld = {
    * dial's choice; a pair the dial never named is published (L23 § 2.3).
    */
   uploadOutcomes: Record<string, UploadOutcome>;
+  /** What keeps a pair's sheet from being sent, keyed the same; none unless a dial said so (K7). */
+  sheetIssues: Record<string, Schemas["UploadIssue"][]>;
 };
 
 /** The two codes an upload is refused by (L23 § 2.2). */
 export type UploadRefusal = "creation_failed" | "publish_failed";
 
-/** How an upload ends: published, or refused with one of its two codes and the tracker's own words. */
-export type UploadOutcome = { reason: null } | { reason: UploadRefusal; trackerReason: string | null };
+/**
+ * How an upload ends: published, refused with one of its two codes (the tracker's
+ * own words, or why nothing was sent), or sent and never answered.
+ */
+export type UploadOutcome =
+  | { reason: null }
+  | { reason: "unanswered" }
+  | { reason: UploadRefusal; trackerReason: string | null; uploadIssue: Schemas["UploadIssue"] | null };
 
 /**
  * An upload's refusal as the engine would answer it: a publication refused
- * carries the tracker's own words (round 11 OPEN 3 = A), a creation never
- * reached the tracker and carries none.
+ * carries the tracker's own words (round 11 OPEN 3 = A); a creation never
+ * reached the tracker, carries none, and says why nothing was sent.
  *
  * @param reason The code.
  * @returns The outcome.
  */
-function refusalOf(reason: UploadRefusal): UploadOutcome {
-  return { reason, trackerReason: reason === "publish_failed" ? CROSS_SEED.publishRefusal : null };
+function refusalOf(reason: UploadRefusal): Extract<UploadOutcome, { reason: UploadRefusal }> {
+  return reason === "publish_failed"
+    ? { reason, trackerReason: CROSS_SEED.publishRefusal, uploadIssue: null }
+    : { reason, trackerReason: null, uploadIssue: "category_unknown" };
 }
 
 // WHERE THE SWITCHES ARE SET: the tracker's own, and the engine's.
@@ -157,6 +167,7 @@ export function crossSeedState(): CrossSeedHeld {
       searches: [],
       uploads: [],
       uploadOutcomes: {},
+      sheetIssues: {},
     };
     held.set(owner, subject);
   }
@@ -269,7 +280,8 @@ export type CrossSeedDials = {
   crossSeedSearches: () => CrossSeedHeld["searches"];
   poseCrossSeedQuotaSpent: () => void;
   poseUploadsOff: (tracker: string) => void;
-  poseUploadOutcome: (infoHash: string, tracker: string, reason: UploadRefusal | null) => void;
+  poseUploadOutcome: (infoHash: string, tracker: string, reason: UploadRefusal | "unanswered" | null) => void;
+  poseSheetIssues: (infoHash: string, tracker: string, issues: Schemas["UploadIssue"][]) => void;
   posePairRefusedByUpload: (infoHash: string, tracker: string, reason: UploadRefusal) => void;
   crossSeedUploads: () => CrossSeedHeld["uploads"];
 };
@@ -295,15 +307,22 @@ export const crossSeedDials: CrossSeedDials = {
   // ONE TRACKER'S « ACCEPTE LES UPLOADS » OFF, its cross-seed switch untouched (round 11 OPEN 2 = B).
   poseUploadsOff: (tracker: string) => setSwitch(uploadsKey(tracker), false),
   // HOW AN UPLOAD ON ONE PAIR WILL END: the engine's refusal is a scenario, never the default.
-  poseUploadOutcome: (infoHash: string, tracker: string, reason: UploadRefusal | null) => {
-    crossSeedState().uploadOutcomes[`${infoHash}:${tracker}`] = reason === null ? { reason: null } : refusalOf(reason);
+  poseUploadOutcome: (infoHash: string, tracker: string, reason: UploadRefusal | "unanswered" | null) => {
+    crossSeedState().uploadOutcomes[`${infoHash}:${tracker}`] = reason === null || reason === "unanswered"
+      ? { reason } : refusalOf(reason);
+  },
+  // WHAT TORRENTMATE WOULD REFUSE TO SEND, read on the sheet before any gesture (K7 DESIGN § 2.3).
+  poseSheetIssues: (infoHash: string, tracker: string, issues: Schemas["UploadIssue"][]) => {
+    crossSeedState().sheetIssues[`${infoHash}:${tracker}`] = issues;
   },
   // A DERIVATION, SHOWN AS ONE: a pair an upload was refused on, as its outcome leaves it.
   posePairRefusedByUpload: (infoHash: string, tracker: string, reason: UploadRefusal) => {
     const pair = crossSeedState().torrents[infoHash]?.pairs.find((one) => one.tracker === tracker);
     if (pair === undefined) return;
+    // A creation may fail with no issue to name — a file that moved while it was read (K7 DESIGN § 2.2).
     Object.assign(pair, refusalOf(reason), {
       state: "error", via: "upload", candidate: null, waitReason: null, at: nowSeconds(), excluded: false,
+      uploadIssue: null, publication: null,
     });
   },
   // NOT A DIAL — a reading: the uploads the layer was asked for.

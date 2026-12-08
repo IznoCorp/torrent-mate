@@ -234,7 +234,7 @@ def library_clean(
                 t(
                     "cli_library.maintenance.would_delete",
                     label="[yellow]" + t("cli_library.maintenance.dry_run_label") + "[/yellow]",
-                    items=result.deleted_count,
+                    count=result.deleted_count,
                     size=format_decimal(result.freed_bytes / 1024 / 1024),
                 )
             )
@@ -275,7 +275,7 @@ def library_clean(
                 t(
                     "cli_library.maintenance.deleted",
                     label="[green]" + t("cli_library.maintenance.deleted_label") + "[/green]",
-                    items=result.deleted_count,
+                    count=result.deleted_count,
                     size=format_decimal(result.freed_bytes / 1024 / 1024),
                 )
             )

@@ -11,6 +11,11 @@ export type DialogBlock =
   | { type: "paragraph"; runs: DialogRun[] }
   /* EXACTLY WHAT WOULD BE TOUCHED, line by line, with its figure. */
   | { type: "manifest"; entries: { text: string; value: string }[] }
+  /* NAMED VALUES ONE UNDER THE OTHER, for values too long to sit beside their name. */
+  | { type: "facts"; label: string; entries: { label: string; value: string }[] }
+  /* A TEXT SHOWN AS IT IS WRITTEN, its line breaks kept: what would be sent, word for word.
+     `columns` for one aligned by spaces, drawn in the fixed-width face. */
+  | { type: "excerpt"; label: string; text: string; columns?: boolean }
   | { type: "warning"; strong: string; text: string }
   /* ONE CHOICE THE CONFIRMATION CARRIES, with its default: a box the operator
      may uncheck before confirming. The producer keeps the value — `toggle` tells
@@ -33,6 +38,14 @@ export type DialogDescriptor = {
   heading: string;
   body: DialogBlock[];
   actions: DialogAction[];
+  /**
+   * `full` for a confirmation that shows a content to read: the whole screen on
+   * a phone, nearly the whole height on a desktop, its body scrolling between
+   * the heading and the buttons.
+   */
+  size?: "full";
+  /** What stays beside the buttons, never scrolled away: why there is no act, say. */
+  footer?: DialogBlock[];
 };
 
 /**
