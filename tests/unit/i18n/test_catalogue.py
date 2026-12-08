@@ -12,6 +12,9 @@ from _repo_paths import DESIGN_SRC
 
 from personalscraper.app.errors import RefusalCode
 from personalscraper.app.library.copies import CopyVerdict, KeptWhole
+from personalscraper.app.reprise.plan import End, Reason, Table
+from personalscraper.app.reprise.refusals import Refusal
+from personalscraper.app.reprise.source import LeftBehind
 from personalscraper.core.unread import UnreadReason
 from personalscraper.i18n import Language, _catalogue
 from personalscraper.insights.reporter import AudioProfile, RecommendationPriority, ScanIssue, ValidationFinding
@@ -33,6 +36,11 @@ CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_library.keep_best_copy.reason": KeptWhole,
     "cli_library.keep_best_copy.verdict": CopyVerdict,
     "cli_library.trial.reason": UnreadReason,
+    "cli_reprise.table": Table,
+    "cli_reprise.end": End,
+    "cli_reprise.reason": Reason,
+    "cli_reprise.left_behind": LeftBehind,
+    "cli_reprise.refusal": Refusal,
 }
 
 _MARKUP = ("**", "<", "[/", "[bold", "[cyan", "[red", "[green", "[yellow", "[dim")
