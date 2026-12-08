@@ -16,7 +16,9 @@
 // IT REDRAWS ON A LANDING, never on every notification. A cache notifies for
 // fetches starting, for observers attaching, for garbage collection; redrawing
 // on all of that would put the deck's markup through a loop for every one of
-// them. What matters here is a query that HAS data.
+// them. What matters here is a request that has ENDED, answered or refused, on
+// a query that HAS data: a refused re-read keeps its data, and the frame's
+// badges then count what they can no longer read.
 //
 // AND IT DOES NOT DEDUPLICATE ON THE TIMESTAMP, which a first version did and
 // which is invisible until it is fatal. `dataUpdatedAt` comes from `Date.now()`,
@@ -29,13 +31,14 @@ import type { QueryClient } from "@tanstack/react-query";
 import { redraw } from "../lib/shell-doors";
 
 /**
- * Redraws the page whenever a query lands with new data.
+ * Redraws the page whenever a request ends on a query holding data.
  *
  * @param queryClient The cache the seams read.
  */
 export function installLandingRedraw(queryClient: QueryClient): void {
   queryClient.getQueryCache().subscribe((event) => {
     if (event.type !== "updated") return;
+    if (event.action.type !== "success" && event.action.type !== "error") return;
     if (event.query.state.data === undefined) return;
     // THE PAGE'S REDRAW, through its door (`app/redraw.ts`).
     redraw();

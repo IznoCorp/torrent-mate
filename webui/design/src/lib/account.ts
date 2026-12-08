@@ -1,10 +1,11 @@
 // WHO IS SIGNED IN, and what the account may do — read by every surface that
 // draws by rights (§ 17). In `lib/` because every feature and the frame read it,
 // and invariant 7 forbids a feature importing another.
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
 import { browserLanguage, speak } from "../i18n";
-import { read, sharedQueryClient, useServerStateVersion } from "./query-client";
+import { read, sharedQueryClient } from "./query-client";
 import type { Schemas } from "./contract-schemas";
 import { bypassesRights, rightsOf, type Rights } from "./rights";
 
@@ -93,11 +94,21 @@ export function useAccount() {
  * @returns The rights, or none while the account has not been read.
  */
 export function useRights(): Rights {
-  // SUBSCRIBED TO THE CACHE AS A WHOLE, as the frame's badges are: an observer
-  // keeps the query it was given, so after the cache is emptied it would go on
-  // reading an entry the cache no longer holds. Redrawing on every move hands
-  // the hook the cache's current entry.
-  useServerStateVersion();
+  // WHICH ENTRY THE CACHE HOLDS FOR THE ACCOUNT is followed, and no other
+  // entry's moves: an observer keeps the query it was given, so after the cache
+  // is emptied it would go on reading an entry the cache no longer holds.
+  // Redrawing when the entry is another hands the hook the cache's current one;
+  // what that entry answers is the observer's to say.
+  const cache = useQueryClient().getQueryCache();
+  const entry = () => cache.find({ queryKey: accountQuery.queryKey, exact: true });
+  useSyncExternalStore(
+    (onChange) =>
+      cache.subscribe((event) => {
+        if (event.query.queryKey[0] === accountQuery.queryKey[0]) onChange();
+      }),
+    entry,
+    entry,
+  );
   return rightsOf(useAccount().data);
 }
 
