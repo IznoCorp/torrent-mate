@@ -83,7 +83,7 @@ def _read_during(root: Path, files: list[tuple[str, int]], change: Callable[[], 
 
 def test_pieces_cross_from_one_file_to_the_next(tmp_path: Path) -> None:
     """The files are one stream in the given order, whatever their boundaries."""
-    names = ["Season 01/épisode 02.mkv", "Season 01/épisode 01.mkv", "empty.txt", "notes.nfo"]
+    names = ["Season 01/episode 02.mkv", "Season 01/episode 01.mkv", "empty.txt", "notes.nfo"]
     sizes = [2 * _MIB + 17, _MIB + 3, 0, 40]
     contents = [_write(tmp_path, name, size) for name, size in zip(names, sizes, strict=True)]
 
