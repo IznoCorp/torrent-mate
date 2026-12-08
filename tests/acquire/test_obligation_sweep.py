@@ -654,3 +654,91 @@ def test_a_pair_store_fault_does_not_keep_the_obligation_open(
     assert _row(store, oid)["released_at"] == _NOW + _CONFIRM_S
     assert report.released == 1
     assert [type(e) for e in seen] == [SeedObligationReleased]
+
+
+# -- K6 P5: a running pair whose entry has no open obligation keeps its own absence clock ---------
+
+
+def _absent_since(store: ConcreteAcquireStore, tracker: str = "v3x") -> float | None:
+    """Read one pair's own absence mark."""
+    pair = store.cross_seed_pairs.get(_ORIGIN, tracker)
+    assert pair is not None
+    return pair.absent_since
+
+
+def test_a_pair_without_an_obligation_waits_the_same_30_minutes(store: ConcreteAcquireStore) -> None:
+    """No open obligation: the pair is still looked up, running at 29 minutes, ``gone`` and excluded at 31."""
+    _active_pair(store)
+    empty = FakeClient([])
+    _sweep(store, empty, now=_NOW)
+    _sweep(store, empty, now=_NOW + 29 * 60)
+    assert (_pair(store), _absent_since(store)) == (("active", None, None, False), _NOW)
+
+    _sweep(store, empty, now=_NOW + 31 * 60)
+
+    assert (_pair(store), _absent_since(store)) == (("stopped", "gone", _NOW + 31 * 60, True), None)
+    assert empty.calls == [{"aaaa"}] * 3
+
+
+def test_a_pair_entry_seen_again_restarts_the_clock(store: ConcreteAcquireStore) -> None:
+    """A return clears the mark; a later absence waits 30 minutes from its own first pass."""
+    _active_pair(store)
+    _sweep(store, FakeClient([]), now=_NOW)
+    _sweep(store, FakeClient([_item("aaaa", seeding_time_s=5)]), now=_NOW + 10 * 60)
+    assert _absent_since(store) is None
+
+    _sweep(store, FakeClient([]), now=_NOW + 31 * 60)
+
+    assert (_pair(store), _absent_since(store)) == (("active", None, None, False), _NOW + 31 * 60)
+
+
+def test_an_entry_with_an_open_obligation_has_one_clock(store: ConcreteAcquireStore) -> None:
+    """The obligation's clock confirms the absence: the pair marks none, and drops one it had."""
+    _active_pair(store)
+    _sweep(store, FakeClient([]), now=_NOW)
+    oid = _add(store)
+
+    _sweep(store, FakeClient([]), now=_NOW + 31 * 60)
+
+    assert _row(store, oid)["absent_since"] == _NOW + 31 * 60
+    assert (_pair(store), _absent_since(store)) == (("active", None, None, False), None)
+
+
+def test_a_client_error_leaves_a_pair_without_an_obligation_alone(store: ConcreteAcquireStore) -> None:
+    """A failed pass neither marks nor stops."""
+    _active_pair(store)
+    report = _sweep(store, FakeClient(error=RuntimeError("down")))
+    assert report.client_error is True
+    assert _absent_since(store) is None
+
+    _sweep(store, FakeClient([]), now=_NOW)
+    _sweep(store, FakeClient(error=RuntimeError("down")), now=_NOW + 31 * 60)
+
+    assert (_pair(store), _absent_since(store)) == (("active", None, None, False), _NOW)
+
+
+def test_a_scoped_sweep_neither_marks_nor_stops_a_foreign_pair_entry(store: ConcreteAcquireStore) -> None:
+    """An entry held in another category is not absent."""
+    _active_pair(store)
+    client = FakeClient([_filed_item("aaaa", "prod", seeding_time_s=5)])
+
+    _scoped_sweep(store, client, now=_NOW)
+    _scoped_sweep(store, client, now=_NOW + _CONFIRM_S + 1)
+
+    assert (_pair(store), _absent_since(store)) == (("active", None, None, False), None)
+
+
+def test_unreadable_pairs_do_not_stop_the_obligations_pass(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pair table failing is logged: the obligations are settled all the same."""
+
+    def _locked() -> list[object]:
+        raise sqlite3.OperationalError("database is locked")
+
+    oid = _add(store)
+    monkeypatch.setattr(store.cross_seed_pairs, "all", _locked)
+
+    report = _sweep(store, FakeClient([_item("aaaa", seeding_time_s=_FLOOR_S)]))
+
+    assert (report.satisfied, _row(store, oid)["satisfied_at"]) == (1, _NOW)
