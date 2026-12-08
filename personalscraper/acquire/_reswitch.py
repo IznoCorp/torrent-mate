@@ -41,7 +41,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.api.torrent._base import TorrentItem
-    from personalscraper.conf.models.api_config import TorrentScope
+    from personalscraper.conf.models.api_config import ClientScope
     from personalscraper.core.event_bus import EventBus
 
 log = get_logger("acquire.reswitch")
@@ -114,7 +114,7 @@ def reswitch_stalled(
     now: float,
     *,
     event_bus: EventBus,
-    scope: TorrentScope | None,
+    scope: ClientScope | None,
     dead_after_s: float = DEFAULT_DEAD_AFTER_S,
 ) -> ReswitchSummary:
     """Switch every dead-stalled grabbed release for a fresh one (reswitch #342).

@@ -13,11 +13,16 @@ from unittest.mock import MagicMock
 
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.api.torrent.qbittorrent import QBitClient
-from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig, TorrentScope
+from personalscraper.conf.models.api_config import ProductionScope, TorrentClientEntry, TorrentConfig, TorrentScope
 
 SCOPE = TorrentScope(category="tm-preprod", download_root=Path("/srv/preprod"))
 SCOPED_TORRENT_CONFIG = TorrentConfig(active="qbit", clients={"qbit": TorrentClientEntry(scope=SCOPE)})
 UNSCOPED_TORRENT_CONFIG = TorrentConfig(active="qbit", clients={"qbit": TorrentClientEntry()})
+
+PRODUCTION = ProductionScope(sandbox_categories=("tm-preprod", "tm-dev"))
+PRODUCTION_TORRENT_CONFIG = TorrentConfig(
+    active="qbit", clients={"qbit": TorrentClientEntry(production_scope=PRODUCTION)}
+)
 
 PROD_HASH = "a" * 40
 PREPROD_HASH = "b" * 40

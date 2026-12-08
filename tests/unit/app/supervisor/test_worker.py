@@ -22,6 +22,7 @@ from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import RUN_UID_ENV
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger
+from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import ItemId
 from personalscraper.lock import is_lock_held
@@ -311,6 +312,25 @@ class TestMain:
             worker.main()
 
         assert order == ["closed", "died"]
+
+    def test_an_unscoped_prod_runs_nothing(
+        self, store: AppStore, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The files are read again at each start: a prod that lost its ``production_scope`` is refused."""
+        monkeypatch.setenv(RUN_UID_ENV, _running(store).uid)
+        monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
+        torrent = TorrentConfig(active="qbittorrent", clients={"qbittorrent": TorrentClientEntry()})
+        config = test_config.model_copy(update={"torrent": torrent})
+        with (
+            patch("personalscraper.app.supervisor.worker.load_config", return_value=config),
+            patch("personalscraper.app.supervisor.worker.get_settings"),
+            patch("personalscraper.app.supervisor.worker.configure_logging"),
+            patch("personalscraper.app.supervisor.worker.build_app_store", return_value=store),
+            patch("personalscraper.app.supervisor.worker.run_request", return_value=0) as run_request,
+        ):
+            assert worker.main() == worker.FAILED_EXIT
+
+        run_request.assert_not_called()
 
     def test_no_uid_in_the_environment_exits_1(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A worker started without its uid runs nothing."""

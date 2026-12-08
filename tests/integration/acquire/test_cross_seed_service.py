@@ -9,6 +9,7 @@ and ``structural_match`` without any parsing mocks.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import logging
 import time
 from collections.abc import Collection, Iterator, Sequence
@@ -47,6 +48,7 @@ from tests.fixtures.torrent_scope import (
     OTHER_CATEGORY_HASH,
     PREPROD_HASH,
     PROD_HASH,
+    PRODUCTION_TORRENT_CONFIG,
     SCOPE,
     SCOPED_TORRENT_CONFIG,
     UNSCOPED_TORRENT_CONFIG,
@@ -980,6 +982,118 @@ class TestScopedInjectionNeverTakesAnotherInstancesHash:
         assert client.injected == []
         assert client.resumed == []
         assert client.deleted == []
+
+
+def _production_scenario(
+    tmp_path: Path,
+    store: ConcreteAcquireStore,
+    source_category: str | None = None,
+    source_tags: list[str] | None = None,
+) -> tuple[CrossSeedService, FakeTorrentClient, str]:
+    """Build :func:`_scoped_check_scenario` under production's scope, the source filed in *source_category*.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+        store: Real acquire store.
+        source_category: The source's category; ``None`` = uncategorised, as a hand add.
+        source_tags: The source's tags (default: a grab of production).
+
+    Returns:
+        The service, the fake client, and the info hash the candidate injects as.
+    """
+    svc, client, injected_hash = _scoped_check_scenario(
+        tmp_path, store, PRODUCTION_TORRENT_CONFIG, source_tags=source_tags
+    )
+    client._completed = [dataclasses.replace(client._completed[0], category=source_category)]
+    return svc, client, injected_hash
+
+
+class TestProductionScope:
+    """Production cross-seeds what is outside the sandboxes, and tags its entries ``tm-prod`` and ``seed-only``."""
+
+    def test_a_hand_added_source_is_cross_seeded_with_production_tags(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """No category, ``tm-prod`` and ``seed-only``, never ``seed-pure``."""
+        svc, client, injected_hash = _production_scenario(tmp_path, store, source_tags=[_TRACKER_C411])
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert result.injected == [injected_hash]
+        assert client.injected_scope == [(None, ["tm-prod", SEED_ONLY])]
+        assert client.tags_added[injected_hash] == {"tm-prod", SEED_ONLY}
+
+    @pytest.mark.parametrize("category", ["tm-preprod", "tm-dev"])
+    def test_a_sandbox_source_is_never_searched(
+        self, tmp_path: Path, store: ConcreteAcquireStore, category: str
+    ) -> None:
+        """Neither asked for by hash nor met by the sweep."""
+        svc, client, _ = _production_scenario(tmp_path, store, source_category=category)
+
+        result = svc.check(_SOURCE_HASH)
+        with patch.object(svc, "check") as check:
+            svc.sweep()
+
+        assert result.skip_reason == "not_found"
+        assert check.call_args_list == []
+        assert client.injected == []
+
+    def test_a_hash_a_sandbox_holds_is_refused_with_no_write(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """The preprod's torrent stays as it is."""
+        svc, client, candidate_hash = _production_scenario(tmp_path, store)
+        client.seed_item(torrent(candidate_hash, "tm-preprod"))
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert [reason for _, _, reason in result.rejected] == ["shared_hash"]
+        assert (client.injected, client.resumed, client.deleted) == ([], [], [])
+
+    def test_an_underivable_hash_is_refused_with_no_write(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Without a hash nobody can see that a sandbox holds the torrent: nothing is sent."""
+        svc, client, _ = _production_scenario(tmp_path, store)
+
+        with patch("personalscraper.acquire.cross_seed._bencode_info_hash", side_effect=ValueError("no info")):
+            result = svc.check(_SOURCE_HASH)
+
+        assert [reason for _, _, reason in result.rejected] == ["hash_underivable"]
+        assert (client.injected, client.resumed, client.deleted) == ([], [], [])
+
+
+class TestADeletionReadsWhoseTheTorrentIs:
+    """A hash another instance adds between the lookup and the send is never removed."""
+
+    @pytest.mark.parametrize(
+        ("torrent_config", "holder_category"),
+        [(PRODUCTION_TORRENT_CONFIG, "tm-preprod"), (SCOPED_TORRENT_CONFIG, None)],
+        ids=["production-leaves-the-preprods", "the-preprod-leaves-productions"],
+    )
+    def test_a_duplicate_held_by_another_instance_is_left(
+        self,
+        tmp_path: Path,
+        store: ConcreteAcquireStore,
+        torrent_config: Any,
+        holder_category: str | None,
+    ) -> None:
+        """The client answers the send as a duplicate: the check times out, nothing is deleted."""
+        if torrent_config is PRODUCTION_TORRENT_CONFIG:
+            svc, client, candidate_hash = _production_scenario(tmp_path, store)
+        else:
+            svc, client, candidate_hash = _scoped_check_scenario(tmp_path, store, torrent_config)
+
+        def duplicate(torrent_bytes: bytes, **_: object) -> str:
+            client.seed_item(torrent(candidate_hash, holder_category))
+            return candidate_hash
+
+        client.inject = duplicate  # type: ignore[method-assign]
+        ticks = itertools.count(step=100)
+        svc._clock = lambda: next(ticks)
+
+        result = svc.check(_SOURCE_HASH)
+
+        assert [reason for _, _, reason in result.rejected] == ["verify_timeout"]
+        assert (client.deleted, client.resumed, client.tags_added) == ([], [], {})
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TRACKER_DRAUPNIRR)
+        assert pair is not None and pair.attempt_hash is None
 
 
 class _CategoryAwareClient(FakeTorrentClient):

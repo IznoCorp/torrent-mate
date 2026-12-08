@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Protocol
 from personalscraper.acquire.events import PreprodPurgeCompleted
 from personalscraper.api.torrent._base import scoped
 from personalscraper.conf.environment import Environment, current_environment
+from personalscraper.conf.models.api_config import ProductionScope
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox, sandbox_roots
 from personalscraper.logger import get_logger
 
@@ -136,11 +137,13 @@ def _require_scope(config: Config) -> TorrentScope:
         The active client's scope.
 
     Raises:
-        SandboxGuardError: No scope, a blank category, no instance tag, or a blank one.
+        SandboxGuardError: No scope, production's, a blank category, no instance tag, or a blank one.
     """
     scope = config.torrent.active_scope()
     if scope is None:
         raise SandboxGuardError("the preprod purge needs a client scope; the active client has none")
+    if isinstance(scope, ProductionScope):
+        raise SandboxGuardError("the preprod purge never runs over production's scope")
     if not scope.category.strip():
         raise SandboxGuardError("the client scope's category is empty")
     if not scope.instance_tags or any(not tag.strip() for tag in scope.instance_tags):
