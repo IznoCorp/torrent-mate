@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from personalscraper.core.sqlite import connect_read_only, refuse_newer_schema
@@ -106,6 +107,55 @@ def list_recent(db_path: Path, *, limit: int = 100) -> list[dict[str, object]]:
         return []
 
 
+@dataclass(frozen=True)
+class JournalEntry:
+    """One ``destructive_op`` row, without its stored sentence.
+
+    Attributes:
+        ts: When, epoch seconds.
+        op: The operation kind.
+        path: What it was done to.
+        actor: What did it, as stored (``web:<account>`` included).
+        run_uid: The run it belongs to, when known.
+    """
+
+    ts: float
+    op: str
+    path: str
+    actor: str
+    run_uid: str | None
+
+
+def read_page(db_path: Path, *, limit: int, offset: int) -> tuple[int, tuple[JournalEntry, ...]]:
+    """Read one page of the whole journal, newest first, and its total, read-only.
+
+    Not fail-soft: a reader must tell an unreadable journal from an empty one.
+
+    Args:
+        db_path: Absolute path to ``library.db``.
+        limit: The most rows.
+        offset: How many to skip.
+
+    Returns:
+        ``(rows in the journal, the page)``.
+
+    Raises:
+        sqlite3.Error: The journal cannot be read.
+    """
+    conn = connect_read_only(db_path, isolation_level=None)
+    try:
+        # One read transaction: the total and the page see the same journal.
+        conn.execute("BEGIN")
+        total = int(conn.execute("SELECT COUNT(*) FROM destructive_op").fetchone()[0])
+        rows = conn.execute(
+            "SELECT ts, op, path, actor, run_uid FROM destructive_op ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?",
+            (limit, offset),
+        ).fetchall()
+    finally:
+        conn.close()
+    return total, tuple(JournalEntry(float(ts), op, path, actor, run_uid) for ts, op, path, actor, run_uid in rows)
+
+
 def journal_reachable(db_path: Path) -> bool:
     """Say whether the journal answers, read-only: probed before a destruction, which it refuses otherwise.
 
@@ -136,7 +186,9 @@ __all__ = [
     "OP_OVERWRITE",
     "OP_DELETE",
     "OP_METADATA_REFRESH",
+    "JournalEntry",
     "journal_reachable",
+    "read_page",
     "record_destruction",
     "list_recent",
 ]

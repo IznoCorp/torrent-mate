@@ -1,0 +1,249 @@
+"""The history's reads (K8 DESIGN § 2.3): one query for a page, the quiet passes left out, the reason codes."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from personalscraper.app.errors import AppUnavailable
+from personalscraper.app.history.reads import RunHistory
+from personalscraper.indexer import library_view
+from personalscraper.indexer.db import ensure_library_schema
+from personalscraper.pipeline_history import PipelineRunWriter
+from personalscraper.reports.reasons import StepReason, StepReasonCode
+
+
+@pytest.fixture
+def db_path(tmp_path: Path) -> Path:
+    """A migrated ``library.db``.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Returns:
+        Its path.
+    """
+    path = tmp_path / "library.db"
+    ensure_library_schema(path)
+    return path
+
+
+def _row(
+    db_path: Path,
+    uid: str,
+    *,
+    started_at: float,
+    outcome: str = "success",
+    kind: str = "pipeline",
+    command: str | None = None,
+    steps: list[dict[str, Any]] | None = None,
+    ended_at: float | None = None,
+    options_json: str | None = None,
+    error: str | None = None,
+    output_tail: str | None = None,
+) -> None:
+    """Insert one ``pipeline_run`` row.
+
+    Args:
+        db_path: ``library.db``.
+        uid: The run's uid.
+        started_at: When it started, epoch seconds.
+        outcome: How it ended, or ``running``.
+        kind: ``pipeline`` or ``maintenance``.
+        command: A maintenance run's command.
+        steps: Its ``steps_json`` entries.
+        ended_at: When it ended; 10 s after its start when not given and it ended.
+        options_json: Its options.
+        error: Its recorded error.
+        output_tail: Its output's tail.
+    """
+    if ended_at is None and outcome != "running":
+        ended_at = started_at + 10
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO pipeline_run (run_uid, trigger, dry_run, started_at, ended_at, outcome, steps_json, error,"
+            " kind, command, options_json, output_tail) VALUES (?, 'web', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                uid,
+                started_at,
+                ended_at,
+                outcome,
+                json.dumps(steps or []),
+                error,
+                kind,
+                command,
+                options_json,
+                output_tail,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_twenty_rows_are_read_in_one_query(db_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A page of twenty runs, their counts and their total, costs one statement on the history."""
+    for index in range(25):
+        _row(db_path, f"run-{index:02d}", started_at=1000.0 + index, steps=[{"name": "sort", "status": "success"}])
+    statements: list[str] = []
+    opened = library_view.connect_read_only
+
+    def traced(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        """Open the connection and record every statement it runs.
+
+        Returns:
+            The connection.
+        """
+        conn = opened(*args, **kwargs)
+        conn.set_trace_callback(statements.append)
+        return conn
+
+    monkeypatch.setattr(library_view, "connect_read_only", traced)
+
+    page = RunHistory(db_path).page(limit=20)
+
+    assert (len(page.runs), page.total, page.degraded) == (20, 25, False)
+    assert len([statement for statement in statements if "pipeline_run" in statement]) == 1
+
+
+def test_a_quiet_success_is_left_out_a_quiet_failure_listed_and_the_total_counts_what_is_listed(
+    db_path: Path,
+) -> None:
+    """The hourly passes that succeeded stay out of the list and of its total; every other run is in it."""
+    _row(db_path, "run", started_at=1000.0)
+    _row(db_path, "sweep-ok", started_at=1001.0, kind="maintenance", command="seed-sweep")
+    _row(db_path, "check-ok", started_at=1002.0, kind="maintenance", command="health-check")
+    _row(db_path, "sweep-bad", started_at=1003.0, kind="maintenance", command="seed-sweep", outcome="error")
+    _row(db_path, "check-cut", started_at=1004.0, kind="maintenance", command="health-check", outcome="killed")
+    _row(db_path, "grab", started_at=1005.0, kind="maintenance", command="grab")
+
+    history = RunHistory(db_path)
+    page = history.page()
+
+    assert [run.run_uid for run in page.runs] == ["grab", "check-cut", "sweep-bad", "run"]
+    assert page.total == 4
+    past = history.page(limit=2, offset=10)
+    assert (past.runs, past.total) == ((), 4)
+
+
+def test_the_list_pages_sorts_and_filters_by_kind(db_path: Path) -> None:
+    """Oldest or newest first, a page of each, and one kind alone."""
+    _row(db_path, "a", started_at=1000.0)
+    _row(db_path, "b", started_at=1001.0, kind="maintenance", command="grab")
+    _row(db_path, "c", started_at=1002.0)
+    history = RunHistory(db_path)
+
+    assert [run.run_uid for run in history.page(ascending=True, limit=2).runs] == ["a", "b"]
+    assert [run.run_uid for run in history.page(limit=2, offset=1).runs] == ["b", "a"]
+    pipeline = history.page(kind="pipeline")
+    assert ([run.run_uid for run in pipeline.runs], pipeline.total) == (["c", "a"], 2)
+    maintenance = history.page(kind="maintenance")
+    assert ([run.run_uid for run in maintenance.runs], maintenance.total) == (["b"], 1)
+
+
+def test_a_row_says_its_counts_its_failed_step_its_blocked_media_and_its_subject(db_path: Path) -> None:
+    """The first step in error, the blocked media of every step, and a tunnel's title."""
+    _row(
+        db_path,
+        "tunnel",
+        started_at=1000.0,
+        ended_at=1090.0,
+        outcome="error",
+        command="tunnel",
+        options_json=json.dumps({"subject": "Some Film"}),
+        steps=[
+            {"name": "sort", "status": "success", "success_count": 2, "skip_count": 1, "counts": {"detected": 3}},
+            {"name": "scrape", "status": "error", "error_count": 1, "unmatched_count": 4},
+            {"name": "verify", "status": "error", "counts": {"blocked": 2}},
+            {"name": "dispatch", "status": "success", "counts": {"blocked": 1}},
+        ],
+    )
+
+    (run,) = RunHistory(db_path).page().runs
+
+    assert (run.failed_step, run.blocked_count, run.subject) == ("scrape", 3, "Some Film")
+    assert (run.kind, run.command, run.outcome, run.duration_s) == ("pipeline", None, "error", 90.0)
+    sort, scrape = run.steps[0], run.steps[1]
+    assert (sort.success_count, sort.skip_count, sort.counts) == (2, 1, {"detected": 3})
+    assert (scrape.error_count, scrape.unmatched_count) == (1, 4)
+
+
+def test_a_run_with_nothing_special_has_no_failed_step_and_no_subject(db_path: Path) -> None:
+    """A running maintenance run: no end, no duration, its command, nothing blocked."""
+    _row(db_path, "live", started_at=1000.0, outcome="running", kind="maintenance", command="library-gc")
+
+    (run,) = RunHistory(db_path).page().runs
+
+    assert (run.failed_step, run.blocked_count, run.subject) == (None, 0, None)
+    assert (run.outcome, run.ended_at, run.duration_s, run.command) == ("running", None, None, "library-gc")
+
+
+def test_one_run_answers_its_steps_with_their_reason_codes(db_path: Path) -> None:
+    """The reasons the run stored as codes, with each step's times; the error and the output as recorded."""
+    writer = PipelineRunWriter(db_path)
+    writer.insert("run", trigger="web", dry_run=True, pid=1)
+    writer.update_step(
+        "run",
+        "sort",
+        1000.0,
+        1004.0,
+        "success",
+        success_count=1,
+        reason_codes=[StepReason(StepReasonCode.SORT_MOVED, {"name": "Some Film", "destination": "movies"})],
+    )
+    writer.finalize("run", "error", error="RuntimeError: boom", output_tail="the tail")
+
+    detail = RunHistory(db_path).run("run")
+
+    assert detail is not None
+    assert (detail.dry_run, detail.error, detail.output_tail) == (True, "RuntimeError: boom", "the tail")
+    (step,) = detail.steps
+    assert (step.started_at, step.ended_at) == (1000.0, 1004.0)
+    assert step.reasons == (StepReason(StepReasonCode.SORT_MOVED, {"name": "Some Film", "destination": "movies"}),)
+
+
+def test_a_row_without_reason_codes_answers_none(db_path: Path) -> None:
+    """A run recorded before reasons were codes: the sentences are not served as reasons."""
+    _row(db_path, "old", started_at=1000.0, steps=[{"name": "sort", "status": "success", "reasons": ["a sentence"]}])
+
+    detail = RunHistory(db_path).run("old")
+
+    assert detail is not None
+    assert detail.steps[0].reasons is None
+
+
+def test_a_code_or_a_parameter_no_reader_knows_is_left_out(db_path: Path) -> None:
+    """A stored entry that is no reason of today's code does not fail the read."""
+    codes = [
+        {"code": "step.sort.gone", "params": {}},
+        {"code": "step.sort.moved", "params": {"name": {"nested": 1}}},
+        "text",
+        {"code": "step.skipped", "params": {}},
+    ]
+    _row(db_path, "run", started_at=1000.0, steps=[{"name": "sort", "status": "success", "reason_codes": codes}])
+
+    detail = RunHistory(db_path).run("run")
+
+    assert detail is not None
+    assert detail.steps[0].reasons == (StepReason(StepReasonCode.SKIPPED),)
+
+
+def test_an_unknown_run_is_none(db_path: Path) -> None:
+    """No row, no run."""
+    assert RunHistory(db_path).run("nothing") is None
+
+
+def test_an_unreadable_history_is_degraded_in_the_list_and_refused_for_one_run(tmp_path: Path) -> None:
+    """A list that could not be read says so; one run is refused, never « not found »."""
+    history = RunHistory(tmp_path / "absent.db")
+
+    page = history.page()
+
+    assert (page.runs, page.total, page.degraded) == ((), 0, True)
+    with pytest.raises(AppUnavailable):
+        history.run("run")

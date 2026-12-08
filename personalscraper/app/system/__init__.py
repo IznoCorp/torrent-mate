@@ -1,1 +1,1 @@
-"""The system: the services and the dependencies of this site, watched (K8 DESIGN § 2.5)."""
+"""The system: this site's services and dependencies, watched, and the machine's facts (K8 DESIGN § 2.5, § 2.6)."""
