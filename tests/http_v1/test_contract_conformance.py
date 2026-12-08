@@ -668,7 +668,7 @@ def _planted(router: APIRouter) -> dict[str, Any]:
         The application's OpenAPI document, as JSON would carry it.
     """
     app = FastAPI(title="planted")
-    # As create_v1_app does: v1 declares no 422, which it never answers.
+    # As create_v1_app does: FastAPI's 422 is dropped, one a route declares itself stays.
     app.openapi = _without_validation_answers(app.openapi)  # type: ignore[method-assign]
     include_v1_router(app, router)
     document: dict[str, Any] = json.loads(json.dumps(app.openapi()))

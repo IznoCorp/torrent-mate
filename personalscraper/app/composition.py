@@ -7,9 +7,11 @@ borrow it too. Every client of the application layer (CLI, web) enters here.
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, nullcontext
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 
 from personalscraper.api.plex import PlexClient
@@ -32,6 +34,7 @@ from personalscraper.app.notifications.wiring import build_push_relay, push_chan
 from personalscraper.app.services import (
     AcquisitionServices,
     AppServices,
+    ConfigurationServices,
     NotificationServices,
     SystemServices,
     TrackerServices,
@@ -55,10 +58,11 @@ log = get_logger("app.composition")
 #: cannot hold the request through a backed-off retry loop (D1).
 ONE_ATTEMPT: Final[RetryPolicy] = RetryPolicy(max_attempts=1)
 
-if TYPE_CHECKING:
-    from pathlib import Path
+#: The checkout's ``.env.example``, which names the secrets Réglages offers.
+_ENV_EXAMPLE: Final = Path(__file__).resolve().parents[2] / ".env.example"
 
-    from personalscraper.acquire._ports import AcquireStore
+if TYPE_CHECKING:
+    from personalscraper.acquire._ports import AcquireStore, TrackerHealthSubStore
     from personalscraper.acquire.catalogue import ProviderLookup, TvCatalogueClient
     from personalscraper.acquire.domain import FollowedSeries, FollowKind
     from personalscraper.acquire.store import ConcreteAcquireStore
@@ -71,6 +75,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.sheets import MediaSheets
+    from personalscraper.app.store.boot_repository import BootRepository, ConfigurationBoot
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.trackers.health import TrackerHealth
     from personalscraper.app.tunnels.levers import PipelineLevers
@@ -593,6 +598,7 @@ def build_app_services(
         trackers=_build_tracker_services(config, app_store, event_bus),
         notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web)),
         system=_build_system_services(config, app_store, runs),
+        configuration=_build_configuration_services(config, app_store, event_bus),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
         push_relay=push_relay,
@@ -636,6 +642,111 @@ def _build_system_services(config: Config, app_store: AppStore, runs: RunService
         maintenance=MaintenanceRuns(runs=runs, store=app_store, db_path=index_db),
         history=RunHistory(index_db),
     )
+
+
+def _build_configuration_services(config: Config, app_store: AppStore, event_bus: EventBus) -> ConfigurationServices:
+    """Build Réglages' services (K8), inert: the files, ``app.db`` and ``acquire.db`` are opened at each call.
+
+    The directory is the one the process names (``PERSONALSCRAPER_CONFIG``), the env file the
+    environment's own: no request names either, so no write crosses environments.
+
+    Args:
+        config: The typed configuration; ``acquire.db_path`` is resolved.
+        app_store: The environment's ``app.db``, where each process recorded its start.
+        event_bus: The process's bus, where a save and a tracker's lift are announced.
+
+    Returns:
+        The bundle, with its one :class:`~personalscraper.app.configuration.restart.ConfigurationRestart`.
+    """
+    from personalscraper.app.configuration.catalogue import SettingsCatalogue  # noqa: PLC0415 — loads on first use
+    from personalscraper.app.configuration.files import ConfigurationFiles  # noqa: PLC0415 — idem
+    from personalscraper.app.configuration.restart import ConfigurationRestart  # noqa: PLC0415 — idem
+    from personalscraper.app.configuration.save import ConfigurationSave  # noqa: PLC0415 — idem
+    from personalscraper.app.configuration.secrets import ConfigurationSecrets  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.health import TrackerHealth  # noqa: PLC0415 — idem
+    from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — patched at source by tests
+    from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — idem
+
+    config_dir = resolve_config_path()
+    env_path = env_file_path()
+    # The boots repository opens ``app.db``: reached call by call, so building stays inert.
+    restart = ConfigurationRestart(config_dir, env_path=env_path, boots=cast("BootRepository", _LazyBoots(app_store)))
+    return ConfigurationServices(
+        settings=SettingsCatalogue(config_dir, current_environment()),
+        files=ConfigurationFiles(config_dir, changed=restart.stale_files),
+        save=ConfigurationSave(
+            config_dir,
+            env_path=env_path,
+            health=TrackerHealth(
+                cast("TrackerHealthSubStore", _PerCallTrackerHealth(config)),
+                time.time,
+                event_bus=event_bus,
+                trackers=config.tracker.providers,
+            ),
+            event_bus=event_bus,
+            restart_owed=restart.owed,
+        ),
+        secrets=ConfigurationSecrets(example_path=_ENV_EXAMPLE, env_path=env_path, restart_owed=restart.owed),
+        restart=restart,
+    )
+
+
+class _LazyBoots:
+    """The boots of ``app.db`` as the restart status reads them, opening the store on first use."""
+
+    def __init__(self, app_store: AppStore) -> None:
+        """Hold the store without touching it.
+
+        Args:
+            app_store: The environment's ``app.db``.
+        """
+        self._app_store = app_store
+
+    def all(self) -> tuple[ConfigurationBoot, ...]:
+        """Read every process's recorded start.
+
+        Returns:
+            One per process.
+        """
+        return self._app_store.boots.all()
+
+
+class _PerCallTrackerHealth:
+    """The ``tracker_health`` sub-store over an acquire store opened and closed for each call."""
+
+    def __init__(self, config: Config) -> None:
+        """Hold the configuration; nothing is opened yet.
+
+        Args:
+            config: The typed configuration, which names ``acquire.db``.
+        """
+        self._config = config
+
+    def __getattr__(self, name: str) -> Callable[..., object]:
+        """Forward one sub-store method to a store of its own call.
+
+        Args:
+            name: The method asked for (``get``, ``record_ok``, ``disable``…).
+
+        Returns:
+            A callable that opens ``acquire.db``, calls the method and closes it.
+        """
+        from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+
+        def call(*args: object, **kwargs: object) -> object:
+            """Make the call.
+
+            Args:
+                *args: The method's positional arguments.
+                **kwargs: Its keyword arguments.
+
+            Returns:
+                What the method answers.
+            """
+            with closing(build_acquire_store(self._config.acquire)) as store:
+                return getattr(store.tracker_health, name)(*args, **kwargs)
+
+        return call
 
 
 def _build_levers(config: Config, app_store: AppStore) -> PipelineLevers:
