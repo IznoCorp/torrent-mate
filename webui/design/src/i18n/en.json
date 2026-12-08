@@ -554,6 +554,7 @@
       "origin": "Downloaded here first",
       "crossSeed": "Cross-seed of a torrent already present",
       "published": "Published by you",
+      "draft": "Draft",
       "deadline": "Deadline on {{date}}",
       "noDeadline": "No deadline",
       "obligationOpen": "Obligation in progress",
@@ -2078,7 +2079,7 @@
         "inject_failed": "qBittorrent refused to add the torrent.",
         "obligation_write_failed": "The torrent was added, but its sharing obligation could not be recorded.",
         "creation_failed": "The torrent could not be created from the original's files.",
-        "publish_failed": "The tracker did not accept the publication of the torrent."
+        "publish_failed": "The tracker did not accept the torrent that was sent."
       },
       "families": {
         "files": "Not the same files",
@@ -2111,7 +2112,7 @@
         "lead": "Cross-seed, tracker by tracker",
         "injected": "injected on {{date}}",
         "published": "published by you on {{date}}",
-        "publishTried": "publication attempted on {{date}}",
+        "publishTried": "sending attempted on {{date}}",
         "trackerReason": "Answer from {{tracker}}: {{reason}}",
         "uploadOff": "Publish here: {{tracker}} does not accept uploads",
         "stoppedBySwitch": "stopped on {{date}} — the tracker's switch cut the cross-seeds in progress",
@@ -2132,7 +2133,7 @@
         "search": "Search for a cross-seed",
         "queued": "Queued — the search is waiting its turn in the engine",
         "upload": "Create and publish a torrent",
-        "uploadQueued": "Queued — the publication is waiting its turn in the engine",
+        "uploadQueued": "Queued — the request is waiting its turn in the engine",
         "quota": "Searches today: {{used}} of {{perDay}} · at most one every {{delay}}",
         "delaySeconds": "{{seconds}} sec",
         "delayMinutes": "{{minutes}} minutes",
@@ -2142,6 +2143,14 @@
         "unanswered": "The publication left, but {{tracker}} did not answer: it may be there. The files stay shared. Look on the tracker's site, then say it here.",
         "settleYes": "It is there",
         "settleNo": "It is not there",
+        "draftSince": "draft on {{tracker}} since {{date}}",
+        "draftDetail": "Nothing is public. The files are already shared: you can publish it from the site.",
+        "draftSee": "See on {{tracker}}",
+        "draftPublished": "I published it",
+        "draftDiscard": "Delete the draft",
+        "draftMissing": "draft of {{date}} · not found on {{tracker}}",
+        "draftQuestion": "Did you publish it or delete it on the site? The files stay shared.",
+        "draftGone": "I deleted it",
         "nothingPublished": "Nothing was published. {{issue}}",
         "uploadEngineOff": "No torrent is created or published while the engine is off."
       },
@@ -2182,8 +2191,10 @@
         "sheet_changed": "The sheet changed after you read it.",
         "rules_unread": "The tracker's publishing rules could not be read.",
         "already_there": "The tracker already offers the same files.",
-        "conditions_changed": "A condition no longer held at the time of publishing: a switch off, the title excluded or the original stopped.",
-        "interrupted": "The preparation was interrupted before sending."
+        "conditions_changed": "A condition no longer held at the time of sending: a switch off, the title excluded or the original stopped.",
+        "interrupted": "The preparation was interrupted before sending.",
+        "drafts_full": "The tracker already holds the maximum number of your drafts: delete one on the site.",
+        "draft_there": "A draft of the same name is already on the tracker."
       }
     },
     "devLots": {
@@ -2937,7 +2948,24 @@
       "settleNoWarning": "Check the site carefully.",
       "settleNoRisk": "If it is on {{tracker}}, a second publication would be a duplicate, which the tracker may penalise.",
       "settleNoConfirm": "It is not there",
-      "settleNoDone": "Recorded: the publication is not on {{tracker}}. You can publish again."
+      "settleNoDone": "Recorded: the publication is not on {{tracker}}. You can publish again.",
+      "draftConfirm": "Save as a draft",
+      "draftSentence": "As a draft, nothing is public and no approval is asked: you read it again, then publish it on {{tracker}}'s site.",
+      "draftOnlyBlocked": "Cannot be published as it is.",
+      "draftOnly": "{{issues}} You can save it as a draft and complete it on the site.",
+      "draftQueued": "Draft queued for {{tracker}}.",
+      "discardHeading": "Delete the draft on {{tracker}}?",
+      "discardBody": "The draft is deleted from {{tracker}} and its torrent leaves qBittorrent, without its files: the original keeps its copy.",
+      "discardDone": "Draft deleted from {{tracker}}.",
+      "draftGoneHeading": "You deleted the draft on {{tracker}}?",
+      "draftGoneBody": "Its torrent leaves qBittorrent, without its files: the original keeps its copy. You can then start again.",
+      "draftGoneRisk": "If you published it on {{tracker}}, perhaps nobody will share it any more.",
+      "draftGoneDone": "Recorded: the draft is deleted. You can start again.",
+      "refusedDiscard": {
+        "cross_seed": {
+          "duplicate": "This cross-seed is being worked on: nothing was deleted."
+        }
+      }
     }
   },
   "discover": {
@@ -3249,7 +3277,11 @@
       "not_uploadable": "Nothing was published: publishing is not possible here right now. Check that the tracker accepts uploads and that the original is being shared.",
       "already_published": "Nothing was sent: this torrent is already published on this tracker.",
       "unanswered": "Nothing was sent: the last publication got no answer. Check on the tracker, then say on the torrent's line whether it is there.",
-      "sheet_changed": "Nothing was sent: the sheet changed after you read it. Open it again."
+      "sheet_changed": "Nothing was sent: the sheet changed after you read it. Open it again.",
+      "draft_exists": "Nothing was sent: this torrent already has a draft on this tracker. See the torrent's line.",
+      "no_draft": "Nothing was deleted: there is no draft of this torrent on this tracker any more.",
+      "draft_missing": "Nothing was deleted: the tracker no longer has this draft. The torrent's line asks what became of it.",
+      "tracker_unavailable": "The tracker refused or did not answer: nothing changed."
     },
     "maintenance": {
       "action_unknown": "This command no longer exists: nothing was started.",

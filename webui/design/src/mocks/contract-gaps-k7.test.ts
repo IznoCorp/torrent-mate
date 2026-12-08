@@ -1,6 +1,7 @@
 // The contract and the layer answer the publication: the sheet, its eight
 // refusals, the engine off, and a publication pending, listed or left without an
-// answer (K7-G1 to G6, G11, G12).
+// answer (K7-G1 to G6, G11, G12). And the DRAFT beside it: kept, no longer
+// found, published on the site or deleted (K7-G13 to G18).
 //
 // Each is held two ways: the CONTRACT says it, and the LAYER answers it the way
 // the interface will read it from the server.
@@ -8,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import contract from "../../../../contract/openapi.json";
 import fr from "../i18n/fr.json";
 import en from "../i18n/en.json";
-import { crossSeedDials, crossSeedState } from "./cross-seed-state";
+import { crossSeedDials, crossSeedState, trackerCrossSeed } from "./cross-seed-state";
 import { SEARCH_MILLISECONDS } from "./handlers/cross-seed";
 import { publicationDials } from "./publication-state";
 import { routes } from "./handlers";
@@ -65,8 +66,10 @@ function call(method: string, path: string, body?: unknown): Answer {
 
 const UPLOAD = `/torrents/${UPLOADABLE}/cross-seed/${TRACKER}/upload`;
 const readSheet = () => call("GET", UPLOAD);
-const upload = (sheet: string = readSheet().payload.digest) => call("POST", UPLOAD, { sheet });
+const upload = (sheet: string = readSheet().payload.digest) => call("POST", UPLOAD, { sheet, act: "publication" });
 const search = () => call("POST", `/torrents/${UPLOADABLE}/cross-seed/search`, { tracker: TRACKER });
+const saveDraft = () => call("POST", UPLOAD, { sheet: readSheet().payload.digest, act: "draft" });
+const discard = () => call("DELETE", `${UPLOAD}/draft`);
 const settle = (published: boolean) => call("PUT", `${UPLOAD}/outcome`, { published });
 const pair = () => crossSeedState().torrents[UPLOADABLE].pairs.find((one) => one.tracker === TRACKER)!;
 const refusal = (answer: Answer) => [answer.status, answer.payload.code];
@@ -94,7 +97,7 @@ describe("uploadCrossSeed names its refusals (K7-G1)", () => {
 describe("what the contract says of a publication (K7-G2 to G6, G11, G12)", () => {
   it("answers the sheet under trackers.upload, and takes its digest back", () => {
     expect(operation("readCrossSeedUpload")["x-rights"]).toBe("trackers.upload");
-    expect(operation("uploadCrossSeed").requestBody.content["application/json"].schema.required).toEqual(["sheet"]);
+    expect(operation("uploadCrossSeed").requestBody.content["application/json"].schema.required).toEqual(["sheet", "act"]);
     expect(operation("settleCrossSeedUpload")["x-rights"]).toBe("trackers.upload");
   });
 
@@ -106,7 +109,7 @@ describe("what the contract says of a publication (K7-G2 to G6, G11, G12)", () =
 
   it("gives every upload issue a sentence in both languages", () => {
     const issues = SCHEMAS.UploadIssue.enum as string[];
-    expect(issues).toHaveLength(17);
+    expect(issues).toHaveLength(19);
     for (const words of [fr.screens.crossSeed, en.screens.crossSeed] as unknown as { issues: Record<string, string> }[]) {
       expect(Object.keys(words.issues).sort()).toEqual([...issues].sort());
     }
@@ -153,7 +156,7 @@ describe("the layer answers the sheet", () => {
 describe("the layer refuses an upload by its code", () => {
   it("sheet_changed on another digest, nothing queued", () => {
     expect(refusal(upload("another"))).toEqual([409, "cross_seed.sheet_changed"]);
-    expect(refusal(call("POST", UPLOAD))).toEqual([409, "cross_seed.sheet_changed"]);
+    expect(refusal(call("POST", UPLOAD, { act: "publication" }))).toEqual([409, "cross_seed.sheet_changed"]);
     expect(crossSeedState().uploads).toEqual([]);
   });
 
@@ -181,9 +184,10 @@ describe("the layer refuses an upload by its code", () => {
 
   it("download.not_found and download.client_unavailable", () => {
     trackersState().downloads = trackersState().downloads.filter((one) => one.infoHash !== UPLOADABLE);
-    expect(refusal(call("POST", UPLOAD, { sheet: "x" }))).toEqual([404, "download.not_found"]);
+    expect(refusal(call("POST", UPLOAD, { sheet: "x", act: "publication" }))).toEqual([404, "download.not_found"]);
     trackersState().clientAvailable = false;
-    expect(refusal(call("POST", UPLOAD, { sheet: "x" }))).toEqual([503, "download.client_unavailable"]);
+    expect(refusal(call("POST", UPLOAD, { sheet: "x", act: "publication" })))
+      .toEqual([503, "download.client_unavailable"]);
   });
 });
 
@@ -260,5 +264,180 @@ describe("how a publication ends in the layer", () => {
     expect(pair()).toMatchObject({ state: "error", reason: "publish_failed", publication: null, entryHash: null });
     expect(entriesOnTracker()).toHaveLength(0);
     expect(upload().status).toBe(200);
+  });
+});
+
+/** Every refusal a draft's gestures add, the operation that names it, and its status. */
+const DRAFT_CODES: [string, string, string][] = [
+  ["uploadCrossSeed", "cross_seed.draft_exists", "409"],
+  ["discardCrossSeedDraft", "download.not_found", "404"],
+  ["discardCrossSeedDraft", "cross_seed.no_draft", "409"],
+  ["discardCrossSeedDraft", "cross_seed.draft_missing", "409"],
+  ["discardCrossSeedDraft", "cross_seed.duplicate", "409"],
+  ["discardCrossSeedDraft", "cross_seed.tracker_unavailable", "503"],
+  ["discardCrossSeedDraft", "download.client_unavailable", "503"],
+];
+
+const NO_DRAFTS = "draupnirr.xyz";
+const draftEntries = () => trackersState().downloads.filter((one) => one.provenance === "draft");
+
+/** Saves a draft and lets the engine keep it. */
+function kept(): void {
+  expect(saveDraft().status).toBe(200);
+  vi.advanceTimersByTime(SEARCH_MILLISECONDS);
+}
+
+describe("what the contract says of a draft (K7-G13 to G18)", () => {
+  it.each(DRAFT_CODES)("%s names %s, declared and worded in both languages", (operationId, code, status) => {
+    const { description, responses } = operation(operationId);
+    expect(description).toContain(`\`${code}\``);
+    expect(SCHEMAS.RefusalCode.enum).toContain(code);
+    expect(Object.keys(responses)).toContain(status);
+    const [subject, reason] = code.split(".");
+    for (const words of [fr.refusals, en.refusals] as unknown as Record<string, Record<string, string>>[]) {
+      expect(typeof words[subject]?.[reason], code).toBe("string");
+    }
+  });
+
+  it("asks the act with no default, says whether drafts are kept, and deletes one under trackers.upload", () => {
+    const body = operation("uploadCrossSeed").requestBody.content["application/json"].schema;
+    expect(body.properties.act.enum).toEqual(["publication", "draft"]);
+    expect(body.properties.act.default).toBeUndefined();
+    expect(SCHEMAS.PublicationSheet.required).toEqual(expect.arrayContaining(["drafts", "draftIssues"]));
+    expect(operation("discardCrossSeedDraft")["x-rights"]).toBe("trackers.upload");
+  });
+
+  it("describes a draft on the pair and on its entry", () => {
+    const publication = SCHEMAS.CrossSeedPublication;
+    expect(publication.properties.status.enum).toEqual(["pending", "listed", "unanswered", "draft", "draft_missing"]);
+    expect(publication.required).toEqual(["status", "sentAt", "draftAt", "draftUrl"]);
+    expect(publication.properties.sentAt.type).toContain("null");
+    expect(SCHEMAS.Download.properties.provenance.enum).toContain("draft");
+    expect(SCHEMAS.UploadIssue.enum).toEqual(expect.arrayContaining(["drafts_full", "draft_there"]));
+  });
+});
+
+describe("the layer says which tracker keeps drafts (K7-G14)", () => {
+  it("one keeps them, another does not", () => {
+    expect(readSheet().payload).toMatchObject({ drafts: true, draftIssues: [] });
+    expect(call("GET", `/torrents/${UPLOADABLE}/cross-seed/${NO_DRAFTS}/upload`).payload.drafts).toBe(false);
+  });
+
+  it("a missing language stops a publication and no draft; an archive stops both", () => {
+    crossSeedDials.poseSheetIssues(UPLOADABLE, TRACKER, ["category_unknown", "language_unknown", "quality_unknown"]);
+    expect(readSheet().payload.draftIssues).toEqual([]);
+
+    crossSeedDials.poseSheetIssues(UPLOADABLE, TRACKER, ["language_unknown", "archive_files"]);
+    expect(readSheet().payload.draftIssues).toEqual(["archive_files"]);
+  });
+});
+
+describe("how a draft ends in the layer", () => {
+  it("refuses a request that does not say its act, and queues nothing", () => {
+    expect(refusal(call("POST", UPLOAD, { sheet: readSheet().payload.digest }))).toEqual([400, "request.invalid"]);
+    expect(crossSeedState().uploads).toEqual([]);
+  });
+
+  it("refuses a draft on a tracker that keeps none", () => {
+    const path = `/torrents/${UPLOADABLE}/cross-seed/${NO_DRAFTS}/upload`;
+    Object.assign(crossSeedState().torrents[UPLOADABLE].pairs.find((one) => one.tracker === NO_DRAFTS)!,
+      { state: "noMatch", stoppedAt: null, stopCause: null });
+
+    expect(refusal(call("POST", path, { sheet: call("GET", path).payload.digest, act: "draft" })))
+      .toEqual([409, "cross_seed.not_uploadable"]);
+  });
+
+  it("kept: no match, a draft dated and linked, its torrent shared and marked, nothing counted", () => {
+    const counted = () => trackerCrossSeed(TRACKER, trackersState().downloads);
+    // The seed's pair is in error: once a draft is kept, it counts neither as a failure nor as running.
+    const before = counted();
+    kept();
+
+    expect(pair()).toMatchObject({ state: "noMatch", reason: null, uploading: false, entryHash: null });
+    expect(pair().publication).toMatchObject({ status: "draft", sentAt: null });
+    expect(pair().publication!.draftAt).toEqual(expect.any(Number));
+    expect(pair().publication!.draftUrl).toMatch(/^https:/);
+    expect(draftEntries()).toHaveLength(1);
+    expect(counted().active).toBe(before.active);
+    expect(counted().failed).toBeLessThanOrEqual(before.failed);
+  });
+
+  it("silent with the list unread: not found, never refused", () => {
+    crossSeedDials.poseUploadOutcome(UPLOADABLE, TRACKER, "unanswered");
+    kept();
+
+    expect(pair()).toMatchObject({ state: "noMatch", publication: { status: "draft_missing" } });
+  });
+
+  it("refused by the tracker: its words, no draft and no entry", () => {
+    crossSeedDials.poseUploadOutcome(UPLOADABLE, TRACKER, "publish_failed");
+    kept();
+
+    expect(pair()).toMatchObject({ state: "error", reason: "publish_failed", publication: null });
+    expect(draftEntries()).toHaveLength(0);
+  });
+
+  it.each(["draft", "draft_missing"] as const)("over a %s, neither act is queued, nor a search", (status) => {
+    publicationDials.posePublication(UPLOADABLE, TRACKER, status);
+
+    expect(refusal(upload())).toEqual([409, "cross_seed.draft_exists"]);
+    expect(refusal(saveDraft())).toEqual([409, "cross_seed.draft_exists"]);
+    expect(refusal(search())).toEqual([409, "cross_seed.not_searchable"]);
+  });
+
+  it.each(["draft", "draft_missing"] as const)("« published » from a %s: active, its entry yours", (status) => {
+    publicationDials.posePublication(UPLOADABLE, TRACKER, status);
+
+    expect(settle(true).status).toBe(200);
+
+    expect(pair()).toMatchObject({ state: "active", via: "upload", publication: { status: "pending" } });
+    expect(draftEntries()).toHaveLength(0);
+    expect(entriesOnTracker()).toHaveLength(1);
+  });
+
+  it("« deleted » from a draft not found: its torrent gone, both acts possible again", () => {
+    publicationDials.posePublication(UPLOADABLE, TRACKER, "draft_missing");
+
+    expect(settle(false).status).toBe(200);
+
+    expect(pair()).toMatchObject({ state: "noMatch", publication: null });
+    expect(draftEntries()).toHaveLength(0);
+    expect(saveDraft().status).toBe(200);
+  });
+
+  it("« deleted » from a draft still there is refused", () => {
+    publicationDials.posePublication(UPLOADABLE, TRACKER, "draft");
+
+    expect(refusal(settle(false))).toEqual([409, "cross_seed.not_uploadable"]);
+    expect(draftEntries()).toHaveLength(1);
+  });
+
+  it("deleted from here: its torrent gone, both acts possible again, the engine off or not", () => {
+    kept();
+    crossSeedDials.poseCrossSeedEngineOff();
+
+    expect(discard()).toMatchObject({ status: 200, payload: { tracker: TRACKER } });
+
+    expect(pair()).toMatchObject({ state: "noMatch", publication: null });
+    expect(draftEntries()).toHaveLength(0);
+  });
+
+  it("refuses to delete what is no draft, what is not found, and while the client is away", () => {
+    expect(refusal(discard())).toEqual([409, "cross_seed.no_draft"]);
+
+    publicationDials.posePublication(UPLOADABLE, TRACKER, "draft_missing");
+    expect(refusal(discard())).toEqual([409, "cross_seed.draft_missing"]);
+    expect(draftEntries()).toHaveLength(1);
+
+    trackersState().clientAvailable = false;
+    expect(refusal(discard())).toEqual([503, "download.client_unavailable"]);
+  });
+
+  it("deletes nothing while the tracker does not answer", () => {
+    publicationDials.posePublication(UPLOADABLE, TRACKER, "draft");
+    trackersState().trackers.find((one) => one.name === TRACKER)!.disabled = { by: "failure" } as never;
+
+    expect(refusal(discard())).toEqual([503, "cross_seed.tracker_unavailable"]);
+    expect(draftEntries()).toHaveLength(1);
   });
 });

@@ -950,7 +950,9 @@
                   "rules_unread",
                   "already_there",
                   "conditions_changed",
-                  "interrupted"
+                  "interrupted",
+                  "drafts_full",
+                  "draft_there"
                 ],
                 "type": "string"
               },
@@ -1018,17 +1020,48 @@
       },
       "CrossSeedPublicationModel": {
         "additionalProperties": false,
-        "description": "The contract's ``CrossSeedPublication``: a publication that may be online.\n\nAttributes:\n    status: Waiting for the tracker, in its list, or left without an answer.\n    sent_at: When the request left.",
+        "description": "The contract's ``CrossSeedPublication``: a publication that may be online, or its draft.\n\nAttributes:\n    status: Waiting for the tracker, in its list, left without an answer, kept as a draft, or a\n        draft the tracker no longer lists.\n    sent_at: When the request left; ``None`` while a draft.\n    draft_at: When the draft was sent; ``None`` for a publication never drafted.\n    draft_url: The draft's page on the tracker; ``None`` for a publication never drafted.",
         "properties": {
+          "draftAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draftat"
+          },
+          "draftUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drafturl"
+          },
           "sentAt": {
-            "title": "Sentat",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sentat"
           },
           "status": {
             "enum": [
               "pending",
               "listed",
-              "unanswered"
+              "unanswered",
+              "draft",
+              "draft_missing"
             ],
             "title": "Status",
             "type": "string"
@@ -1036,7 +1069,9 @@
         },
         "required": [
           "status",
-          "sentAt"
+          "sentAt",
+          "draftAt",
+          "draftUrl"
         ],
         "title": "CrossSeedPublicationModel",
         "type": "object"
@@ -1742,7 +1777,8 @@
             "enum": [
               "downloaded",
               "crossSeed",
-              "published"
+              "published",
+              "draft"
             ],
             "title": "Provenance",
             "type": "string"
@@ -17203,7 +17239,7 @@
     },
     "/notifications/devices": {
       "post": {
-        "description": "Keep this device's push token for the signed-in account.\n\nArgs:\n    body: The token and the device's family.\n    request: The incoming request, whose user agent is kept with the device.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.",
+        "description": "Keep this device's push token for the signed-in account, until its session ends.\n\nArgs:\n    body: The token and the device's family.\n    request: The incoming request, whose user agent is kept with the device.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    token: The caller's session value, whose session the device is registered for.\n\nReturns:\n    The acknowledgement.",
         "operationId": "registerPushDevice",
         "parameters": [
           {

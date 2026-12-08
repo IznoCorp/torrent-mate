@@ -81,6 +81,11 @@ def lockout_path(env: Environment | None = None) -> Path:
 # actionable failures are mapped (D8). A real 401 on ``torrents_add`` is
 # ``Unauthorized401Error`` (HTTP401Error MRO), a DISTINCT class from
 # ``LoginFailed`` (neither subclasses the other), so both are listed.
+# ``torrents/trackers``: the status of a tracker that answered, and how the entries that are no
+# tracker (DHT, PeX, LSD) begin.
+_TRACKER_WORKING = 2
+_PSEUDO_TRACKER = "** ["
+
 _QBIT_ADD_ERRORS: tuple[type[qbittorrentapi.APIError], ...] = (
     qbittorrentapi.Forbidden403Error,
     qbittorrentapi.Unauthorized401Error,
@@ -346,6 +351,27 @@ class QBitClient(
         except qbittorrentapi.APIError as exc:
             raise _map_qbit_api_error("properties", exc, not_found_id=info_hash) from exc
         return dict(props)
+
+    def announced(self, info_hash: str) -> bool:
+        """Say whether one of the torrent's trackers has answered an announce.
+
+        Wraps ``torrents/trackers``. DHT, PeX and LSD are listed there too and are no tracker. A
+        tracker's URL carries the passkey: nothing of the answer is logged.
+
+        Args:
+            info_hash: V1 info-hash of a torrent of the client.
+
+        Returns:
+            ``True`` when a tracker's status is « working ».
+
+        Raises:
+            ApiError: Torrent hash not found in qBittorrent (404) or auth/connection failure.
+        """
+        try:
+            trackers = self._client.torrents_trackers(torrent_hash=info_hash)
+        except qbittorrentapi.APIError as exc:
+            raise _map_qbit_api_error("announced", exc, not_found_id=info_hash) from exc
+        return any(entry.status == _TRACKER_WORKING and not entry.url.startswith(_PSEUDO_TRACKER) for entry in trackers)
 
     # -- Protocol: mutations -------------------------------------------------
 

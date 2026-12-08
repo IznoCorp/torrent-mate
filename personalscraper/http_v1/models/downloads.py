@@ -72,6 +72,8 @@ _UPLOAD_ISSUES: Final = (
     "already_there",
     "conditions_changed",
     "interrupted",
+    "drafts_full",
+    "draft_there",
 )
 
 
@@ -88,15 +90,20 @@ def _nullable_enum(*members: str) -> WithJsonSchema:
 
 
 class CrossSeedPublicationModel(ContractModel):
-    """The contract's ``CrossSeedPublication``: a publication that may be online.
+    """The contract's ``CrossSeedPublication``: a publication that may be online, or its draft.
 
     Attributes:
-        status: Waiting for the tracker, in its list, or left without an answer.
-        sent_at: When the request left.
+        status: Waiting for the tracker, in its list, left without an answer, kept as a draft, or a
+            draft the tracker no longer lists.
+        sent_at: When the request left; ``None`` while a draft.
+        draft_at: When the draft was sent; ``None`` for a publication never drafted.
+        draft_url: The draft's page on the tracker; ``None`` for a publication never drafted.
     """
 
-    status: Literal["pending", "listed", "unanswered"]
-    sent_at: float
+    status: Literal["pending", "listed", "unanswered", "draft", "draft_missing"]
+    sent_at: float | None
+    draft_at: float | None
+    draft_url: str | None
 
 
 class CrossSeedPairModel(ContractModel):
@@ -225,7 +232,7 @@ class DownloadModel(ContractModel):
     error_reason: str | None
     ids: ProviderIdsOrNull
     tracker: str | None
-    provenance: Literal["downloaded", "crossSeed", "published"]
+    provenance: Literal["downloaded", "crossSeed", "published", "draft"]
     ratio: float
     deadline: float | None
     deferral: DownloadDeferralModel | None

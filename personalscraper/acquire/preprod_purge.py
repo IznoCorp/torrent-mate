@@ -7,7 +7,8 @@ one, saying why. A torrent is purged only when all of these hold:
 
 * it is in scope: the scope's category (other categories are never read, as for every
   scoped reader), every instance tag, and a save path under the scope's download root;
-* it is neither the origin nor the entry of a running cross-seed, which share their files;
+* it is neither the origin nor the entry of a running cross-seed, which share their files, nor of a
+  publication that is out, or may be, with no running pair;
 * its hash has an unreleased obligation in the preprod's acquire store whose
   ``satisfied_at`` is set — no obligation row keeps it (a tracker with no economy
   block keeps its downloads until its block is written, operator ruling O-3 B);
@@ -327,7 +328,7 @@ def _decide(
         return _kept(PurgeVerdict.KEPT_OUT_OF_SCOPE)
 
     try:
-        if _in_running_cross_seed(store, item.hash):
+        if _in_running_cross_seed(store, item.hash) or store.publications.keeps_files(item.hash):
             return _kept(PurgeVerdict.KEPT_CROSS_SEED)
         obligation = store.seed.find_active_by_hash(item.hash.lower())
     except Exception as exc:  # noqa: BLE001 — fail-closed: a store that cannot answer keeps the torrent

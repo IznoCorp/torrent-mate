@@ -44,12 +44,16 @@ class CrossSeedResult:
         skipped: ``True`` when the entire check was skipped (kill-switch,
             not-found, seed-pure, daily quota spent, etc.).
         skip_reason: Machine-readable reason for the skip, or ``None``.
+        searched: The trackers that answered the search and whose candidates led to an outcome.
+        same_files: The trackers where a candidate holds the origin's files, names and sizes.
     """
 
     injected: list[str] = field(default_factory=list)
     rejected: list[tuple[str, str, str]] = field(default_factory=list)
     skipped: bool = False
     skip_reason: str | None = None
+    searched: set[str] = field(default_factory=set)
+    same_files: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -244,6 +248,22 @@ def _build_local_layout(injector: TorrentInjector, item: TorrentItem) -> Torrent
             file_count=len(normalized_files),
         )
         return None
+
+
+def same_files(local: TorrentLayout, candidate: TorrentLayout) -> bool:
+    """Say whether two torrents hold the same files: names and sizes, whatever the piece size.
+
+    :func:`~personalscraper.api.torrent._layout.structural_match` cannot answer it: it stops at the
+    piece size.
+
+    Args:
+        local: The origin's layout.
+        candidate: The candidate's layout.
+
+    Returns:
+        ``True`` when both list the same files under their root.
+    """
+    return sorted(local.files) == sorted(candidate.files)
 
 
 def _candidate_id(candidate: object) -> str:

@@ -46,6 +46,7 @@ import { landSignedIn } from "./frame-verbs";
 import type { Schemas } from "../lib/contract-schemas";
 import { refusalWords } from "../lib/refusal";
 import { followTheSignedIn } from "../lib/account";
+import { installPushRefresh } from "../features/account/push-device";
 import {
   actionButton,
   crossReferenceLink,
@@ -405,6 +406,8 @@ async function land(): Promise<void> {
     if (failure instanceof CancelledError) return;
     throw failure;
   }
+  // THE DEVICE GOES WITH THE SESSION just opened: nothing starts again after the gate to send its token.
+  installPushRefresh(client);
   const rights = rightsOf(account);
   const place = takePlace(rights);
   if (place) landSignedIn(place.page, place.dials);

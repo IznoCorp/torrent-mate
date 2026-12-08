@@ -629,7 +629,7 @@ def build_app_services(
         acquisition=acquisition,
         tunnels=_build_tunnel_services(config, settings, app_store, credentials, event_bus, plex),
         trackers=trackers,
-        notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web)),
+        notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web, sessions)),
         system=_build_system_services(config, app_store, runs),
         configuration=_build_configuration_services(config, app_store, event_bus, trackers.cross_seed),
         owned_providers=owned,

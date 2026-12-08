@@ -44,6 +44,7 @@ __all__ = [
     "SheetMediumReader",
     "StreamTrack",
     "build_sheet",
+    "release_layout",
 ]
 
 log = get_logger("acquire.publication_sheet")
@@ -230,7 +231,7 @@ class PublicationSheet:
         return hashlib.sha256(encoded).hexdigest()
 
 
-def _release_layout(files: Sequence[tuple[str, int]]) -> tuple[str, tuple[tuple[str, int], ...]]:
+def release_layout(files: Sequence[tuple[str, int]]) -> tuple[str, tuple[tuple[str, int], ...]]:
     """Name the release and list its files relative to it.
 
     The client's list holds the torrent's root folder on every entry of a multi-file torrent, and
@@ -602,7 +603,7 @@ def build_sheet(
         call its tracker, and only when the sheet has no issue of its own.
     """
     issues: set[CrossSeedUploadIssue] = set()
-    title, release_files = _release_layout(files)
+    title, release_files = release_layout(files)
     entries = [(entry, name) for (entry, _), (name, _) in zip(files, release_files, strict=True)]
     videos = _videos(files)
     found = medium.medium_of(origin.hash)
