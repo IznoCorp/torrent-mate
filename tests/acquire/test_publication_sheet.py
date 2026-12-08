@@ -1,0 +1,490 @@
+"""The publication sheet (``acquire.publication_sheet``): what a publication would send.
+
+Real files of a few bytes under ``tmp_path``; fake media port, fake stream reader and fake
+publisher. One test reads a real file through ``MediaInfoWrapper``, for the paths libmediainfo
+writes.
+"""
+
+from __future__ import annotations
+
+import wave
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+from personalscraper.acquire.publication_sheet import (
+    UPLOAD_ISSUES,
+    PublicationSheet,
+    SheetMedium,
+    build_sheet,
+)
+from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.api.tracker._publish import Publication, PublicationRules, Published
+from personalscraper.conf import ids as CID
+from personalscraper.core.identity import MediaRef
+
+_HASH = "a" * 40
+_FILM = "Great.Film.2024.MULTi.1080p.BluRay.x264-GRP"
+_EPISODES = "Some.Show.S02.FRENCH.720p.WEB-DL.x264-GRP"
+
+
+@dataclass(frozen=True)
+class FakeTrack:
+    """One stream of a file."""
+
+    kind: str
+    lang: str | None = None
+    codec: str | None = None
+    channels: int | None = None
+    width: int | None = None
+    height: int | None = None
+
+
+_VIDEO = FakeTrack("video", codec="AVC", width=1920, height=1080)
+_FRENCH = FakeTrack("audio", lang="fre", channels=6)
+_ENGLISH = FakeTrack("audio", lang="en", channels=2)
+
+
+class FakeStreams:
+    """Fixed tracks for every file, and a report naming the file and its folder as MediaInfo does."""
+
+    def __init__(self, tracks: Sequence[FakeTrack] = (_VIDEO, _FRENCH, _ENGLISH), *, error: bool = False) -> None:
+        """Keep the tracks, or make every read fail."""
+        self.tracks = list(tracks)
+        self.error = error
+
+    def extract_streams(self, path: Path) -> list[FakeTrack]:
+        """Return the tracks."""
+        if self.error:
+            raise OSError("unreadable")
+        return self.tracks
+
+    def text_report(self, path: Path) -> str:
+        """Return a report holding the file's full path, its folder and the folder above."""
+        if self.error:
+            raise OSError("unreadable")
+        return (
+            "General\n"
+            f"Complete name                            : {path}\n"
+            f"Folder name                              : {path.parent}\n"
+            f"Movie name                               : muxed from {path.parent.parent}/source.mkv\n"
+            "Format                                   : Matroska\n"
+        )
+
+
+class FakeMedia:
+    """The media port: one medium, or none."""
+
+    def __init__(self, medium: SheetMedium | None) -> None:
+        """Keep the medium."""
+        self.medium = medium
+
+    def medium_of(self, info_hash: str) -> SheetMedium | None:
+        """Return the medium."""
+        return self.medium
+
+
+class FakePublisher:
+    """A publisher whose sending, fetching and announce URL are never to be reached."""
+
+    def __init__(self, *, issues: tuple[str, ...] = (), max_nfo_bytes: int = 3_000_000, language: str = "fr") -> None:
+        """Keep what the tracker's rules and check answer."""
+        self.issues = issues
+        self.checked: list[Publication] = []
+        self._rules = PublicationRules(
+            source_tag="TEST",
+            piece_sizes=((None, 1 << 20),),
+            max_torrent_bytes=10_000_000,
+            max_nfo_bytes=max_nfo_bytes,
+            seeds_first=False,
+            description_language=language,
+        )
+
+    @property
+    def rules(self) -> PublicationRules:
+        """Return the rules."""
+        return self._rules
+
+    def announce_url(self) -> str:
+        """Fail: a sheet needs no announce URL."""
+        raise AssertionError("announce_url")
+
+    def check(self, publication: Publication) -> tuple[str, ...]:
+        """Record the publication and return the canned issues."""
+        self.checked.append(publication)
+        return self.issues
+
+    def send(self, publication: Publication) -> Published:
+        """Fail: a sheet sends nothing."""
+        raise AssertionError("send")
+
+    def fetch(self, published: Published) -> bytes:
+        """Fail: a sheet fetches nothing."""
+        raise AssertionError("fetch")
+
+
+def _medium(category: str | None = CID.MOVIES, title: str = "Great Film") -> SheetMedium:
+    return SheetMedium(
+        media_ref=MediaRef(tmdb_id=42),
+        title=title,
+        category=category,
+        year=2024,
+        synopsis="A film about a film.",
+    )
+
+
+def _seed(tmp_path: Path, entries: Sequence[tuple[str, bytes]]) -> tuple[TorrentItem, list[tuple[str, int]]]:
+    """Write the entries under a save folder; return the origin and what ``list_files`` would say."""
+    save = tmp_path / "torrents" / "complete"
+    for name, content in entries:
+        path = save / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    origin = TorrentItem(
+        hash=_HASH, name="renamed by hand", size_bytes=1, progress=1.0, state="uploading", save_path=str(save)
+    )
+    return origin, [(name, len(content)) for name, content in entries]
+
+
+def _sheet(
+    tmp_path: Path,
+    names: Sequence[str] = (f"{_FILM}.mkv",),
+    *,
+    medium: SheetMedium | None = None,
+    unidentified: bool = False,
+    streams: FakeStreams | None = None,
+    publisher: FakePublisher | None = None,
+) -> PublicationSheet:
+    """Seed one byte-sized file per name and build the sheet, with a publisher unless one is given."""
+    origin, files = _seed(tmp_path, [(name, b"x") for name in names])
+    return build_sheet(
+        origin,
+        FakeMedia(None if unidentified else medium or _medium()),
+        files,
+        streams or FakeStreams(),
+        publisher or FakePublisher(),
+    )
+
+
+def _lines(sheet: PublicationSheet) -> list[str]:
+    publication = sheet.publication
+    return publication.nfo.decode().splitlines() + publication.description.splitlines()
+
+
+def test_a_film_with_nothing_wrong_has_no_issue(tmp_path: Path) -> None:
+    """The whole sheet of a well-named film."""
+    sheet = _sheet(tmp_path)
+
+    publication = sheet.publication
+    assert sheet.issues == ()
+    assert publication.title == _FILM
+    assert (publication.language, publication.source, publication.resolution) == ("MULTI", "BluRay", "1080p")
+    assert publication.category == CID.MOVIES
+    assert publication.files == ((f"{_FILM}.mkv", 1),)
+    assert (publication.season, publication.episode, publication.torrent) == (None, None, None)
+    assert sheet.total_size == 1
+    assert sheet.media_ref == MediaRef(tmdb_id=42)
+
+
+def test_no_line_of_a_generated_nfo_or_description_holds_a_folder_of_the_machine(tmp_path: Path) -> None:
+    """MediaInfo's text gives full paths (F9): the sheet keeps the file's name."""
+    sheet = _sheet(tmp_path, [f"{_FILM}/{_FILM}.mkv", f"{_FILM}/poster.jpg"])
+
+    assert all(str(tmp_path) not in line and "torrents/complete" not in line for line in _lines(sheet))
+    assert f"Complete name                            : {_FILM}.mkv" in _lines(sheet)
+
+
+def test_the_real_report_of_a_file_holds_no_folder_either(tmp_path: Path) -> None:
+    """The same, through libmediainfo itself."""
+    from personalscraper.indexer.mediainfo import MediaInfoWrapper
+
+    origin, _ = _seed(tmp_path, [(f"{_FILM}/{_FILM}.avi", b"")])
+    path = Path(origin.save_path) / _FILM / f"{_FILM}.avi"
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(8000)
+        handle.writeframes(b"\0" * 16000)
+    reader = MediaInfoWrapper(min_size_mb=0)
+    assert str(path) in reader.text_report(path)
+
+    sheet = build_sheet(origin, FakeMedia(_medium()), [(f"{_FILM}/{_FILM}.avi", 16044)], reader, FakePublisher())
+
+    assert any(line.startswith("Complete name") and line.endswith(f": {_FILM}.avi") for line in _lines(sheet))
+    assert all(str(tmp_path) not in line for line in _lines(sheet))
+
+
+def test_the_release_own_nfo_is_taken_as_it_is(tmp_path: Path) -> None:
+    """A release that ships an NFO keeps it, bytes and all; no MediaInfo text is made."""
+    nfo = "Ripped by GRP – enjoy\r\n".encode("cp1252")
+    origin, files = _seed(tmp_path, [(f"{_FILM}/{_FILM}.mkv", b"x"), (f"{_FILM}/{_FILM}.nfo", nfo)])
+
+    sheet = build_sheet(origin, FakeMedia(_medium()), files, FakeStreams(), FakePublisher())
+
+    assert sheet.publication.nfo == nfo
+    assert sheet.publication.files == ((f"{_FILM}.mkv", 1), (f"{_FILM}.nfo", len(nfo)))
+
+
+def test_a_folder_of_the_machine_in_the_release_own_nfo_is_reduced_too(tmp_path: Path) -> None:
+    """An NFO made here from these files names the folder: it goes."""
+    origin, files = _seed(tmp_path, [(f"{_FILM}/{_FILM}.mkv", b"x"), (f"{_FILM}/{_FILM}.nfo", b"")])
+    nfo = Path(origin.save_path) / _FILM / f"{_FILM}.nfo"
+    nfo.write_bytes(f"File: {nfo.parent}/{_FILM}.mkv\n".encode())
+
+    sheet = build_sheet(origin, FakeMedia(_medium()), files, FakeStreams(), FakePublisher())
+
+    assert sheet.publication.nfo == f"File: {_FILM}.mkv\n".encode()
+
+
+def test_an_nfo_that_is_a_link_is_not_read(tmp_path: Path) -> None:
+    """A link out of the origin's files is never published: MediaInfo's text stands in."""
+    secret = tmp_path / "secret"
+    secret.write_text("PLANTED")
+    origin, files = _seed(tmp_path, [(f"{_FILM}/{_FILM}.mkv", b"x")])
+    (Path(origin.save_path) / _FILM / f"{_FILM}.nfo").symlink_to(secret)
+
+    sheet = build_sheet(
+        origin, FakeMedia(_medium()), [*files, (f"{_FILM}/{_FILM}.nfo", 7)], FakeStreams(), FakePublisher()
+    )
+
+    assert b"PLANTED" not in sheet.publication.nfo
+    assert sheet.publication.nfo.startswith(b"General")
+
+
+@pytest.mark.parametrize(
+    ("tag", "tracks", "issues"),
+    [
+        ("MULTi", (_VIDEO, _ENGLISH, FakeTrack("audio", lang="de")), ("language_unknown",)),
+        ("MULTi", (_VIDEO, _FRENCH), ("language_unknown",)),
+        ("FRENCH", (_VIDEO, _ENGLISH), ("language_unknown",)),
+        ("TRUEFRENCH", (_VIDEO, _FRENCH), ()),
+        ("VOSTFR", (_VIDEO, _ENGLISH, FakeTrack("subtitle", lang="fra")), ()),
+        ("VOSTFR", (_VIDEO, _ENGLISH), ("language_unknown",)),
+        ("VOSTFR", (_VIDEO, _FRENCH, FakeTrack("subtitle", lang="fra")), ("language_unknown",)),
+        ("VO", (_VIDEO, _ENGLISH), ()),
+        ("MULTi", (_VIDEO, FakeTrack("audio"), FakeTrack("audio")), ("language_unknown",)),
+        ("", (_VIDEO, _FRENCH), ("language_unknown",)),
+    ],
+)
+def test_the_language_tag_is_checked_against_the_tracks(
+    tmp_path: Path, tag: str, tracks: tuple[FakeTrack, ...], issues: tuple[str, ...]
+) -> None:
+    """A tag the tracks do not bear out is an issue, never a guess (T-11)."""
+    name = ".".join(filter(None, ["Great.Film.2024", tag, "1080p.BluRay.x264-GRP.mkv"]))
+
+    sheet = _sheet(tmp_path, [name], streams=FakeStreams(tracks))
+
+    assert sheet.issues == issues
+
+
+def test_a_sample_is_not_the_release(tmp_path: Path) -> None:
+    """A sample beside the film is neither read nor the NFO's; a film named so is still a video."""
+    with_sample = _sheet(tmp_path / "a", [f"{_FILM}/{_FILM}.mkv", f"{_FILM}/Sample/{_FILM}-sample.mkv"])
+    named_so = _sheet(tmp_path / "b", ["The.Sample.2024.MULTi.1080p.BluRay.x264-GRP.mkv"])
+
+    assert f"Complete name                            : {_FILM}.mkv" in _lines(with_sample)
+    assert named_so.issues == ()
+
+
+def test_a_french_subtitle_file_of_the_torrent_counts(tmp_path: Path) -> None:
+    """VOSTFR with its subtitles beside the video."""
+    name = "Great.Film.2024.VOSTFR.1080p.BluRay.x264-GRP"
+
+    sheet = _sheet(tmp_path, [f"{name}/{name}.mkv", f"{name}/{name}.fr.srt"], streams=FakeStreams((_VIDEO, _ENGLISH)))
+
+    assert sheet.issues == ()
+
+
+def test_a_file_that_cannot_be_read_leaves_the_language_unknown(tmp_path: Path) -> None:
+    """No track is read, so none bears the tag out."""
+    sheet = _sheet(tmp_path, streams=FakeStreams(error=True))
+
+    assert sheet.issues == ("language_unknown",)
+
+
+@pytest.mark.parametrize(
+    ("name", "issues"),
+    [
+        ("Great.Film.2024.FRENCH.1080p.x264-GRP.mkv", ("quality_unknown",)),
+        ("Great.Film.2024.FRENCH.1080p.WEB.H264-GRP.mkv", ()),
+        ("Great.Film.2024.FRENCH.CAM.x264-GRP.mkv", ("quality_unknown", "forbidden_source")),
+        ("Great.Film.2024.FRENCH.HD-TS.x264-GRP.mkv", ("quality_unknown", "forbidden_source")),
+        ("Great.Film.2024.FRENCH.DVDSCR.x264-GRP.mkv", ("quality_unknown", "forbidden_source")),
+        ("Great.Film.2024.FRENCH.1080p.BluRay.DTS.x264-GRP.ts", ()),
+        ("Cam.2018.FRENCH.1080p.BluRay.x264-GRP.mkv", ()),
+    ],
+)
+def test_the_source_is_the_name_s(tmp_path: Path, name: str, issues: tuple[str, ...]) -> None:
+    """No source tag is a doubt; a camera, telesync or screener copy is not sent."""
+    sheet = _sheet(tmp_path, [name])
+
+    assert sheet.issues == issues
+
+
+def test_an_unidentified_medium(tmp_path: Path) -> None:
+    """No medium, no category."""
+    sheet = _sheet(tmp_path, unidentified=True)
+
+    assert sheet.issues == ("medium_unidentified", "category_unknown")
+    assert sheet.media_ref is None
+    assert sheet.publication.title == _FILM
+
+
+def test_a_medium_the_library_has_no_category_for(tmp_path: Path) -> None:
+    """The medium is known, its category is not."""
+    sheet = _sheet(tmp_path, medium=_medium(category=None))
+
+    assert sheet.issues == ("category_unknown",)
+
+
+@pytest.mark.parametrize("archive", ["film.rar", "film.r00", "film.zip", "film.7z", "film.7z.001"])
+def test_an_archive(tmp_path: Path, archive: str) -> None:
+    """Archived content is not sent."""
+    sheet = _sheet(tmp_path, [f"{_FILM}/{archive}"])
+
+    assert "archive_files" in sheet.issues
+    assert "kind_unsupported" not in sheet.issues
+
+
+def test_a_book(tmp_path: Path) -> None:
+    """Only video is published."""
+    sheet = _sheet(tmp_path, ["A.Book.2024.FRENCH/book.m4b"], medium=_medium(category=CID.AUDIOBOOKS))
+
+    assert "kind_unsupported" in sheet.issues
+
+
+def test_two_seasons(tmp_path: Path) -> None:
+    """A pack of two seasons is not sent."""
+    root = "Some.Show.S01-S02.FRENCH.720p.WEB-DL.x264-GRP"
+
+    sheet = _sheet(
+        tmp_path,
+        [f"{root}/Some.Show.S01E01.mkv", f"{root}/Some.Show.S02E01.mkv"],
+        medium=_medium(category=CID.TV_SHOWS),
+    )
+
+    assert sheet.issues == ("several_seasons",)
+
+
+def test_a_complete_series(tmp_path: Path) -> None:
+    """An integral edition holds several seasons."""
+    sheet = _sheet(
+        tmp_path,
+        ["Some.Show.INTEGRALE.FRENCH.720p.WEB-DL.x264-GRP/episode.mkv"],
+        medium=_medium(category=CID.TV_SHOWS),
+    )
+
+    assert sheet.issues == ("several_seasons",)
+
+
+@pytest.mark.parametrize(
+    ("names", "season", "episode"),
+    [
+        ([f"{_EPISODES}/Some.Show.S02E01.mkv", f"{_EPISODES}/Some.Show.S02E02.mkv"], 2, None),
+        (["Some.Show.S02E03.FRENCH.720p.WEB-DL.x264-GRP.mkv"], 2, 3),
+    ],
+)
+def test_a_season_and_an_episode(tmp_path: Path, names: list[str], season: int, episode: int | None) -> None:
+    """A series says its season, and its episode when it is one."""
+    sheet = _sheet(tmp_path, names, medium=_medium(category=CID.TV_SHOWS))
+
+    assert sheet.issues == ()
+    assert (sheet.publication.season, sheet.publication.episode) == (season, episode)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Some.Show.S02E01E02.FRENCH.720p.WEB-DL.x264-GRP.mkv",
+        "Some Show - 12 FRENCH 720p WEB-DL.mkv",
+    ],
+)
+def test_episodes_that_cannot_be_said_are_not_sent(tmp_path: Path, name: str) -> None:
+    """Two episodes in one, or a number with no season, would be published as something else."""
+    sheet = _sheet(tmp_path, [name], medium=_medium(category=CID.TV_SHOWS))
+
+    assert sheet.issues == ("kind_unsupported",)
+
+
+def test_files_with_no_common_folder_have_no_name(tmp_path: Path) -> None:
+    """The torrent's own name is not in the file list, and the client's display name is not it."""
+    sheet = _sheet(tmp_path, ["one.mkv", "two.mkv"])
+
+    assert sheet.publication.title == ""
+    assert "kind_unsupported" in sheet.issues
+
+
+def test_without_a_publisher_the_tracker_is_unsupported(tmp_path: Path) -> None:
+    """The sheet is still built, for the person to read."""
+    origin, files = _seed(tmp_path, [(f"{_FILM}.mkv", b"x")])
+
+    sheet = build_sheet(origin, FakeMedia(_medium()), files, FakeStreams(), None)
+
+    assert sheet.issues == ("tracker_unsupported",)
+    assert sheet.publication.description
+
+
+def test_the_tracker_s_own_issues_are_added_in_the_list_s_order(tmp_path: Path) -> None:
+    """The publisher judges its rules on the same publication; one code is said once."""
+    publisher = FakePublisher(issues=("upload_key_missing", "banned_team", "language_unknown"))
+
+    sheet = _sheet(tmp_path, streams=FakeStreams(error=True), publisher=publisher)
+
+    assert sheet.issues == ("language_unknown", "banned_team", "upload_key_missing")
+    assert publisher.checked == [sheet.publication]
+    assert list(sheet.issues) == sorted(sheet.issues, key=UPLOAD_ISSUES.index)
+
+
+def test_an_nfo_larger_than_the_tracker_takes(tmp_path: Path) -> None:
+    """The tracker's own limit."""
+    sheet = _sheet(tmp_path, publisher=FakePublisher(max_nfo_bytes=10))
+
+    assert sheet.issues == ("file_too_large",)
+
+
+def test_the_description_says_the_film_in_the_tracker_s_language(tmp_path: Path) -> None:
+    """Title, year, synopsis and the technical table, from the language's template."""
+    french = _sheet(tmp_path).publication.description
+    english = _sheet(tmp_path, publisher=FakePublisher(language="en")).publication.description
+
+    for text in ("Great Film (2024)", "A film about a film.", "1920×1080", "FR 6ch, EN 2ch", "x264", "[table]"):
+        assert text in french
+        assert text in english
+    assert "Sous-titres" in french
+    assert "Subtitles" in english
+    assert "$" not in french + english
+    assert len(french) >= 20
+
+
+def test_the_same_torrent_twice_has_the_same_digest(tmp_path: Path) -> None:
+    """What is sent is what was read."""
+    first = _sheet(tmp_path)
+    second = _sheet(tmp_path)
+
+    assert first.digest == second.digest
+    assert len(first.digest) == 64
+
+
+def test_one_file_more_or_another_category_changes_the_digest(tmp_path: Path) -> None:
+    """Every part of the sheet is in its digest."""
+    root = _FILM
+    base = _sheet(tmp_path / "a", [f"{root}/{root}.mkv"])
+
+    one_more = _sheet(tmp_path / "b", [f"{root}/{root}.mkv", f"{root}/poster.jpg"])
+    category = _sheet(tmp_path / "c", [f"{root}/{root}.mkv"], medium=_medium(category=CID.MOVIES_ANIMATION))
+
+    assert len({base.digest, one_more.digest, category.digest}) == 3
+
+
+def test_the_title_is_the_release_s_not_the_client_s_display_name(tmp_path: Path) -> None:
+    """The display name qBittorrent shows, changed by hand, changes nothing."""
+    origin, files = _seed(tmp_path, [(f"{_FILM}/{_FILM}.mkv", b"x")])
+    first = build_sheet(origin, FakeMedia(_medium()), files, FakeStreams(), FakePublisher())
+    origin.name = "Something else entirely"
+
+    second = build_sheet(origin, FakeMedia(_medium()), files, FakeStreams(), FakePublisher())
+
+    assert first.publication.title == second.publication.title == _FILM
+    assert first.digest == second.digest
