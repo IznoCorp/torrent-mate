@@ -118,8 +118,8 @@ class TrackerCrossSeedModel(ContractModel):
         enabled: The tracker's own cross-seed switch.
         accepts_uploads: The tracker's own « accepte les uploads » switch.
         engine_enabled: The engine's cross-seed switch.
-        active: The client's cross-seed entries on this tracker now.
-        failed: Pairs in error.
+        active: Pairs running on this tracker now.
+        failed: Pairs in error for a failure.
         last_injected_at: The last injection (epoch seconds); ``None`` when none.
     """
 

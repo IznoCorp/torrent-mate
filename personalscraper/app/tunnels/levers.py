@@ -21,6 +21,9 @@ With tunnels the pipeline is N workers, not one run, and the levers act on all o
   off, no arrival and no completion run is asked on its own; ``watcherDown`` tells a trigger ON whose
   supervisor holds no live lease (a technical fault) from a person turning it off.
 
+The pause, the resume and the kill each publish ``PipelineStateChanged`` with the state they leave,
+so another screen's pipeline status moves with them.
+
 The last run is the newest settled pipeline run of ``library.db`` (:meth:`LibraryReader.last_pipeline_run`).
 """
 
@@ -41,7 +44,10 @@ from personalscraper.app.library.listing import library_unavailable
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.launcher import mark_killed
 from personalscraper.app.supervisor.model import Lane, RunKind, RunRequest
+from personalscraper.app.tunnels.events import PipelineState as AnnouncedState
+from personalscraper.app.tunnels.events import PipelineStateChanged
 from personalscraper.app.tunnels.model import Rung
+from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryReader, PipelineRunRecord
 from personalscraper.logger import get_logger
 
@@ -107,6 +113,7 @@ class PipelineLevers:
         data_dir: Path,
         open_index: Callable[[], AbstractContextManager[LibraryReader]],
         index_path: Path | None,
+        bus: EventBus,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Build the levers; nothing is opened until the first call.
@@ -116,12 +123,14 @@ class PipelineLevers:
             data_dir: The pipeline data directory, where the sentinels live.
             open_index: Opens a reader over ``library.db``.
             index_path: ``library.db``'s path; absent, no run has ever been recorded.
+            bus: The process's bus, where a lever's new state is published.
             clock: The epoch clock.
         """
         self._store = store
         self._data_dir = data_dir
         self._open_index = open_index
         self._index_path = index_path
+        self._bus = bus
         self._clock = clock
 
     @requires("readPipeline")
@@ -162,7 +171,7 @@ class PipelineLevers:
         self._data_dir.mkdir(parents=True, exist_ok=True)
         (self._data_dir / PAUSE_SENTINEL).touch()
         log.info("app.levers.paused", account_id=actor.account_id)
-        return self._state()
+        return self._announce(self._state())
 
     @requires("resumePipeline")
     def resume(self, actor: Actor) -> PipelineState:
@@ -176,7 +185,7 @@ class PipelineLevers:
         """
         (self._data_dir / PAUSE_SENTINEL).unlink(missing_ok=True)
         log.info("app.levers.resumed", account_id=actor.account_id)
-        return self._state()
+        return self._announce(self._state())
 
     @requires("killPipeline")
     def kill(self, actor: Actor) -> PipelineState:
@@ -211,7 +220,7 @@ class PipelineLevers:
             signalled += 1
             log.info("app.levers.worker_signalled", uid=request.uid, kind=request.kind, worker_pid=pid)
         log.info("app.levers.killed", account_id=actor.account_id, signalled=signalled)
-        return "stopping" if signalled else self._state()
+        return self._announce("stopping" if signalled else self._state())
 
     @requires("setWatcher")
     def set_watcher(self, actor: Actor, *, enabled: bool) -> bool:
@@ -225,13 +234,29 @@ class PipelineLevers:
             Whether it is now on.
         """
         sentinel = self._data_dir / WATCHER_PAUSED_SENTINEL
+        was_enabled = not sentinel.exists()
         if enabled:
             sentinel.unlink(missing_ok=True)
         else:
             self._data_dir.mkdir(parents=True, exist_ok=True)
             sentinel.touch()
         log.info("app.levers.watcher_set", account_id=actor.account_id, enabled=enabled)
-        return not sentinel.exists()
+        now_enabled = not sentinel.exists()
+        if now_enabled != was_enabled:
+            self._announce(self._state())
+        return now_enabled
+
+    def _announce(self, state: PipelineState) -> PipelineState:
+        """Publish the state a lever leaves the pipeline in.
+
+        Args:
+            state: That state.
+
+        Returns:
+            It.
+        """
+        self._bus.emit(PipelineStateChanged(state=AnnouncedState(state)))
+        return state
 
     @staticmethod
     def _take_back(mark: Path | None) -> None:

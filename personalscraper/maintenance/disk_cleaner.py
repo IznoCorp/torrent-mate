@@ -35,6 +35,7 @@ from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_
 from personalscraper.core.delete_permit import ALLOW, AllowAllPermit, DeletePermit, PermitDecision
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.core.unread import Unread, UnreadReason
+from personalscraper.i18n import t
 from personalscraper.indexer.deletion import DeleteOutcome, _publish_deleted, delete_media_folder
 from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
 from personalscraper.logger import get_logger
@@ -102,6 +103,24 @@ class CleanResult:
     unread: list[Unread] = field(default_factory=list)
 
 
+def _kind_in_words(label: str) -> str:
+    """The words a trial's line says an entry's kind with.
+
+    Args:
+        label: The kind as the logs and the destruction journal name it.
+
+    Returns:
+        Its words in the current language; the label itself for an unknown one.
+    """
+    return {
+        ".actors": t("cli_library.clean_entry.kind.actors"),
+        "empty dir": t("cli_library.clean_entry.kind.empty_dir"),
+        "junk file": t("cli_library.clean_entry.kind.junk_file"),
+        "orphan release": t("cli_library.clean_entry.kind.orphan_release"),
+        "release artifact": t("cli_library.clean_entry.kind.release_artifact"),
+    }.get(label, label)
+
+
 def _delete_dir(
     path: Path,
     result: CleanResult,
@@ -148,8 +167,12 @@ def _delete_dir(
     if outcome.outcome is DeleteOutcome.DELETED:
         result.deleted_count += outcome.deleted_count
         result.freed_bytes += outcome.size_bytes
-        prefix = "[DRY-RUN] Would delete" if dry_run else "Deleted"
-        result.details.append(f"{prefix} {label}: {path} ({outcome.size_bytes} bytes)")
+        if dry_run:
+            kind = _kind_in_words(label)
+            line = t("cli_library.clean_entry.folder", kind=kind, entry=str(path), size=outcome.size_bytes)
+        else:
+            line = f"Deleted {label}: {path} ({outcome.size_bytes} bytes)"
+        result.details.append(line)
         return
     result.error_count += 1
     if outcome.ghosts:
@@ -231,7 +254,7 @@ def _delete_file(
     if dry_run:
         result.deleted_count += 1
         result.freed_bytes += size
-        result.details.append(f"[DRY-RUN] Would delete {label}: {path}")
+        result.details.append(t("cli_library.clean_entry.file", kind=_kind_in_words(label), entry=str(path)))
         return
 
     try:
@@ -314,7 +337,7 @@ def _looks_like_main_video(path: Path) -> bool:
         return False
 
 
-def _is_orphan_release_dir(media_dir: Path) -> bool:
+def _is_orphan_release_dir(media_dir: Path, unread: list[Unread]) -> bool:
     """Return True if *media_dir* looks like a stale release with no main video.
 
     A release directory is considered an orphan when it has no main video
@@ -329,11 +352,12 @@ def _is_orphan_release_dir(media_dir: Path) -> bool:
 
     Args:
         media_dir: Absolute path to the candidate release directory.
+        unread: Receives the folder when it cannot be listed, so a dry run names it.
 
     Returns:
         True if the directory is non-empty AND contains no main video.
     """
-    if _is_effectively_empty(media_dir):
+    if _is_effectively_empty(media_dir, unread):
         return False
     return not _has_main_video(media_dir)
 
@@ -438,7 +462,7 @@ def clean_library(
                 if clean_orphans:
                     if skip_orphans_for_category:
                         continue
-                    if _is_orphan_release_dir(media_dir):
+                    if _is_orphan_release_dir(media_dir, result.unread):
                         db_path = config.indexer.db_path
                         assert db_path is not None, "indexer.db_path must be resolved"
                         _delete_dir(

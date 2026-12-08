@@ -42,7 +42,7 @@ class CrossSeedResult:
         rejected: ``(candidate_hash_or_id, tracker, reason)`` triples for
             each candidate that was considered but rejected.
         skipped: ``True`` when the entire check was skipped (kill-switch,
-            not-found, seed-pure, etc.).
+            not-found, seed-pure, daily quota spent, etc.).
         skip_reason: Machine-readable reason for the skip, or ``None``.
     """
 

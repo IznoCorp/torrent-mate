@@ -237,17 +237,22 @@ self.addEventListener("fetch", (event) => {
 // sentence typed into this file.
 
 // `tracker.ratio_low` → `PUSH_TEXTS.<language>.tracker.ratio_low`, when it
-// holds a title and a body; anything else is that language's generic line.
+// holds a title and a body. A variant with no words of its own (a third part,
+// `crossseed.failed.<reason>`) takes its type's line, where the type has one;
+// anything else is that language's generic line.
 const pushWords = (code, language) => {
   const texts = Object.prototype.hasOwnProperty.call(PUSH_TEXTS, language)
     ? PUSH_TEXTS[language]
     : PUSH_TEXTS[PUSH_DEFAULT_LANGUAGE];
-  let node = texts;
-  for (const part of String(code || "").split(".")) {
-    node = node && typeof node === "object" ? node[part] : undefined;
-  }
-  const entry = node && typeof node.title === "string" && typeof node.body === "string" ? node : null;
-  return entry || texts.generic;
+  const entryAt = (parts) => {
+    let node = texts;
+    for (const part of parts) {
+      node = node && typeof node === "object" ? node[part] : undefined;
+    }
+    return node && typeof node.title === "string" && typeof node.body === "string" ? node : null;
+  };
+  const parts = String(code || "").split(".");
+  return entryAt(parts) || (parts.length === 3 && entryAt(parts.slice(0, 2))) || texts.generic;
 };
 
 // `{{name}}` filled from the parameters; a placeholder with no parameter stays

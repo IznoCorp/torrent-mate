@@ -1,0 +1,142 @@
+"""The cross-seed switches read again from the files, so one saved shows without a restart (K6 DESIGN § 2.7).
+
+Two settings are switches: the engine's ``cross_seed.enabled`` and each tracker's
+``tracker.providers.<name>.cross_seed``. :class:`LiveSwitches` gives a process its configuration with those
+two as the files say them now, and :func:`without_switches` says what is left of a file without them: what a
+process still holds from its start, which the restart owed is read on.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import threading
+from collections.abc import Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
+
+from personalscraper.app.configuration.catalogue import HOME_FILES
+from personalscraper.app.configuration.files import load_files
+from personalscraper.conf.models.api_config import TrackerConfig
+from personalscraper.conf.models.watch_seed import CrossSeedConfig
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.conf.models.config import Config
+
+log = get_logger("app.configuration.switches")
+
+#: The top-level keys holding a switch.
+_ENGINE_KEY: Final = "cross_seed"
+_TRACKER_KEY: Final = "tracker"
+
+#: The files a save writes those keys in: one of them may gain its first switch.
+_SWITCH_FILES: Final = frozenset({HOME_FILES[_ENGINE_KEY], HOME_FILES[_TRACKER_KEY]})
+
+
+def without_switches(stem: str, values: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Return a file's content without its switches.
+
+    Args:
+        stem: The file's name, without extension.
+        values: What it holds.
+
+    Returns:
+        The content less the switches; ``None`` for a file no switch lives in.
+    """
+    if stem not in _SWITCH_FILES and _ENGINE_KEY not in values and _TRACKER_KEY not in values:
+        return None
+    held = dict(values)
+    engine = held.pop(_ENGINE_KEY, None)
+    if isinstance(engine, dict):
+        engine = {key: value for key, value in engine.items() if key != "enabled"}
+    # A section holding the switch alone is the same as no section.
+    if engine not in (None, {}):
+        held[_ENGINE_KEY] = engine
+    tracker = held.get(_TRACKER_KEY)
+    if isinstance(tracker, dict) and isinstance(tracker.get("providers"), dict):
+        providers = {
+            name: {key: value for key, value in provider.items() if key != _ENGINE_KEY}
+            if isinstance(provider, dict)
+            else provider
+            for name, provider in tracker["providers"].items()
+        }
+        held[_TRACKER_KEY] = {**tracker, "providers": providers}
+    return held
+
+
+class LiveSwitches:
+    """The configuration a process booted with, its cross-seed switches as the files say them now."""
+
+    def __init__(self, config_dir: Path, loaded: Config) -> None:
+        """Start from what the process loaded: the files are parsed only once they differ from now.
+
+        Args:
+            config_dir: The configuration directory.
+            loaded: The configuration the process booted with.
+        """
+        self._config_dir = config_dir
+        self._loaded = loaded
+        self._current = loaded
+        self._digest = self._digest_of()
+        # The web's threadpool reads it from several threads.
+        self._lock = threading.Lock()
+
+    def read(self) -> Config:
+        """Answer the configuration, reading the switches again when a file changed.
+
+        Returns:
+            The boot configuration under the files' switches; the last one answered when the files
+            cannot be read or are refused.
+        """
+        with self._lock:
+            digest = self._digest_of()
+            if digest != self._digest:
+                # Kept before the parse: a refused file is logged once, not at every read.
+                self._digest = digest
+                try:
+                    self._current = self._parse()
+                except Exception as exc:  # noqa: BLE001 — whatever is wrong with a file, the last switches stand
+                    log.warning("configuration_switches_unreadable", error=type(exc).__name__)
+            return self._current
+
+    def _digest_of(self) -> str:
+        """Digest every configuration file: reading their bytes is cheap, parsing them is not.
+
+        Returns:
+            The SHA-256 over their names and bytes; a file that cannot be read counts by its name.
+        """
+        digest = hashlib.sha256()
+        for path in sorted(self._config_dir.glob("*.json5")):
+            try:
+                content = hashlib.sha256(path.read_bytes()).digest()
+            except OSError:
+                content = b""
+            digest.update(path.name.encode() + b"\0" + content)
+        return digest.hexdigest()
+
+    def _parse(self) -> Config:
+        """Put the files' switches on the boot configuration.
+
+        Returns:
+            The configuration. A tracker the process did not boot with is not added.
+
+        Raises:
+            Exception: A file is missing or refused, or a section holds what its model refuses.
+        """
+        merged: dict[str, Any] = {}
+        # In the loader's order, so ``local.json5``, read last, wins.
+        for loaded in load_files(self._config_dir).values():
+            merged.update(loaded.values)
+        engine = CrossSeedConfig.model_validate(merged.get(_ENGINE_KEY, {}))
+        written = TrackerConfig.model_validate(merged.get(_TRACKER_KEY, {})).providers
+        boot = self._loaded
+        providers = {
+            name: provider.model_copy(update={"cross_seed": written[name].cross_seed}) if name in written else provider
+            for name, provider in boot.tracker.providers.items()
+        }
+        return boot.model_copy(
+            update={
+                "cross_seed": boot.cross_seed.model_copy(update={"enabled": engine.enabled}),
+                "tracker": boot.tracker.model_copy(update={"providers": providers}),
+            }
+        )

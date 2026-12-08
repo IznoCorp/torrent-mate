@@ -250,6 +250,25 @@ async def read_stream_loop(
             await asyncio.sleep(2)
 
 
+async def last_entry_id(redis_pool: aioredis.Redis, stream_key: str) -> str | None:
+    """Read where the stream stands: the id of its newest entry.
+
+    Args:
+        redis_pool: An async Redis client.
+        stream_key: The Redis Stream key.
+
+    Returns:
+        The newest entry's id; ``0-0`` for an empty stream, which a replay after it reads whole;
+        ``None`` when Redis cannot be read.
+    """
+    try:
+        newest = cast("list[tuple[str, dict[str, str]]]", await redis_pool.xrevrange(stream_key, count=1))
+    except Exception:  # noqa: BLE001 — best-effort, as the replay is
+        logger.warning("redis_head_read_failed", stream_key=stream_key)
+        return None
+    return newest[0][0] if newest else "0-0"
+
+
 async def replay_events(
     redis_pool: aioredis.Redis,
     stream_key: str,

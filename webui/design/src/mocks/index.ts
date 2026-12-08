@@ -20,8 +20,9 @@
 // throws hides the reason.
 //
 // PASS-THROUGHS ON THE DESIGN HOST ALONE (Q1 = A): there, an operation the real
-// v1 serves goes to it (`passthrough.ts`), and a foreign origin's request goes to
-// that origin. In every other build the sentence above holds whole.
+// v1 serves goes to it (`passthrough.ts`), the event stream is v1's own
+// (`stream.ts` leaves the browser's `WebSocket` in place), and a foreign origin's
+// request goes to that origin. In every other build the sentence above holds whole.
 import { resolve, settled, type MockRoute } from "./router";
 import { outcomeFor, resetScenario, scenario, setDefaultLatency, setOperationOutcome } from "./scenario";
 import { mockSeeds, type MockSeeds } from "./mock-seeds";

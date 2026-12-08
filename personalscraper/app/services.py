@@ -126,7 +126,8 @@ class TrackerServices:
 
     Attributes:
         roster: The configured trackers, and a broken obligation marked seen.
-        downloads: The download client's entries, the seed obligations, and « Retirer de qBittorrent ».
+        downloads: The download client's entries, the seed obligations, a medium's cross-seed, and
+            « Retirer de qBittorrent ».
         cross_seed: The cross-seed's gestures: cut, exclude, undo.
     """
 

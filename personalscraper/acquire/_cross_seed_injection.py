@@ -1,0 +1,666 @@
+"""Cross-seed injection that can be interrupted (K6 DESIGN § 2.3 and the last point of § 2.8).
+
+What the engine does to the torrent client once a candidate matches: leave a hash the client already
+holds alone, claim the attempt before sending, check it, finish it, and settle the attempts a dead
+process left.
+
+Every delete here is without files, and of an entry this pass, or a recorded attempt, added.
+
+A claim is the pair's ``attempt_hash`` row plus an OS lock on a file beside ``acquire.db``, held while
+the claiming process works on it. The kernel drops the lock of a process that dies, so an attempt is
+settled only when its file is there and nobody holds it.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import os
+import time as _time_module
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+
+from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.events import CrossSeedRejected
+from personalscraper.api._contracts import ApiError
+from personalscraper.api.torrent._base import category_refusal, is_under_download_root, lookup_scoped, scoped
+from personalscraper.core.tags import SEED_PURE
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.acquire.domain import CrossSeedPair, CrossSeedPairState, CrossSeedReason
+    from personalscraper.acquire.entry_tracker import EntryTracker
+    from personalscraper.acquire.store import ConcreteAcquireStore
+    from personalscraper.acquire.title_ids import TitleIds
+    from personalscraper.api.torrent._base import TorrentItem
+    from personalscraper.api.torrent._contracts import (
+        TorrentController,
+        TorrentInjector,
+        TorrentLister,
+        TorrentTagger,
+    )
+    from personalscraper.conf.models.config import Config
+    from personalscraper.core.event_bus import EventBus
+
+logger = get_logger("personalscraper.acquire.cross_seed")
+
+# Recheck verification poll interval (seconds).
+_VERIFY_POLL_INTERVAL_S: Final = 2
+
+# The client states of an incomplete torrent whose check is over: stopped again after it, already
+# downloading what is missing, or broken. A queued or checking torrent is not in the list, and an unknown
+# state is not either, so a doubt waits for the deadline.
+_CHECK_OVER: Final[frozenset[str]] = frozenset(
+    {"pausedDL", "stoppedDL", "stalledDL", "downloading", "forcedDL", "missingFiles", "error"}
+)
+
+# How many readings in a row must show the check over before it is believed: one may fall between the
+# add and the start of the check.
+_FINISHED_READINGS: Final = 2
+
+
+@dataclass(frozen=True)
+class PairOutcome:
+    """What a pass or a settlement leaves on a pair.
+
+    Attributes:
+        state: ``active``, ``error``, ``noMatch`` or ``stopped``.
+        reason: The code of a failure or a mismatch.
+        candidate: The release name of the candidate the state is about.
+        entry_hash: The cross-seed's own client entry, on ``active``.
+        added: The entry was injected, not found already in the client.
+    """
+
+    state: CrossSeedPairState
+    reason: CrossSeedReason | None = None
+    candidate: str | None = None
+    entry_hash: str | None = None
+    added: bool = False
+
+
+@dataclass(frozen=True)
+class Placement:
+    """What became of one matching candidate.
+
+    All fields empty: the pair is left to what holds it (another process's claim, or an exclusion).
+
+    Attributes:
+        entry_hash: The verified client entry now serving the pair.
+        added: The entry was injected, not found already in the client.
+        reason: The rejection code of a candidate that did not make it.
+        injected_hash: The hash a rejected injection had, when something was sent.
+        stopped: The pair was excluded during the check and is now ``stopped``.
+    """
+
+    entry_hash: str | None = None
+    added: bool = False
+    reason: str | None = None
+    injected_hash: str | None = None
+    stopped: bool = False
+
+
+class AttemptLocks:
+    """The OS locks a process holds on the attempts it works on, one file per attempted hash.
+
+    Used as a context manager: every lock taken is released at the exit, once the outcome is written.
+    """
+
+    def __init__(self, db_path: Path) -> None:
+        """Name the lock folder beside the database the claims live in.
+
+        Args:
+            db_path: ``acquire.db``.
+        """
+        self._folder = db_path.with_name(f"{db_path.name}.attempts")
+        self._held: dict[str, int] = {}
+
+    def __enter__(self) -> AttemptLocks:
+        """Return itself."""
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        """Release every lock."""
+        for descriptor in self._held.values():
+            os.close(descriptor)
+        self._held.clear()
+
+    def take(self, attempt_hash: str, *, left_only: bool = False) -> bool:
+        """Lock an attempt.
+
+        Args:
+            attempt_hash: The attempted info-hash.
+            left_only: Only an attempt a process locked before: a settlement never takes what it cannot
+                prove abandoned.
+
+        Returns:
+            ``False`` when another holder is alive, or *left_only* found no lock file.
+        """
+        name = attempt_hash.lower()
+        if name in self._held:
+            return True
+        flags = os.O_RDWR if left_only else os.O_RDWR | os.O_CREAT
+        if not left_only:
+            self._folder.mkdir(parents=True, exist_ok=True)
+        try:
+            descriptor = os.open(self._folder / name, flags, 0o600)
+        except FileNotFoundError:
+            return False
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(descriptor)
+            return False
+        self._held[name] = descriptor
+        return True
+
+
+class CrossSeedInjection:
+    """The client and store writes of one injection, from the claim to the finished entry."""
+
+    def __init__(
+        self,
+        *,
+        lister: TorrentLister,
+        injector: TorrentInjector,
+        controller: TorrentController,
+        tagger: TorrentTagger,
+        store: ConcreteAcquireStore,
+        config: Config,
+        event_bus: EventBus,
+        title_ids: TitleIds,
+        entry_tracker: EntryTracker,
+        clock: Callable[[], float],
+        sleep: Callable[[float], None],
+    ) -> None:
+        """Keep the engine's dependencies.
+
+        Args:
+            lister: Torrent listing capability.
+            injector: Torrent injection capability.
+            controller: Torrent lifecycle control (resume, delete).
+            tagger: Torrent tagging capability.
+            store: The acquire store.
+            config: The loaded application configuration.
+            event_bus: In-process event bus.
+            title_ids: The title keys the title exclusions are read by.
+            entry_tracker: Resolves the tracker a client entry runs on.
+            clock: Monotonic clock callable.
+            sleep: Sleep callable.
+        """
+        self._lister = lister
+        self._injector = injector
+        self._controller = controller
+        self._tagger = tagger
+        self._store = store
+        self._config = config
+        self._event_bus = event_bus
+        self._title_ids = title_ids
+        self._entry_tracker = entry_tracker
+        self._clock = clock
+        self._sleep = sleep
+        self.locks = AttemptLocks(store.db_path)
+
+    # ------------------------------------------------------------------
+    # One matching candidate
+    # ------------------------------------------------------------------
+
+    def place(self, item: TorrentItem, tracker: str, torrent_bytes: bytes, candidate_hash: str | None) -> Placement:
+        """Give a matching candidate its entry in the client (K6 DESIGN § 2.3).
+
+        A hash the client already holds is adopted or refused, never touched. Else the attempt is
+        claimed, the torrent injected and checked, and the verified entry finished. The exclusions are
+        read before the injection and again before the pair may become ``active``.
+
+        Args:
+            item: The origin torrent.
+            tracker: The tracker the candidate comes from.
+            torrent_bytes: The candidate's ``.torrent`` bytes.
+            candidate_hash: Its info-hash, ``None`` when it cannot be derived. Such a candidate cannot be
+                looked up nor claimed, and what it injects is never deleted.
+
+        Returns:
+            What became of it.
+        """
+        source = item.hash
+        if self._excluded(source, tracker):
+            logger.info("acquire.cross_seed.excluded_before_injection", info_hash=source, tracker=tracker)
+            return Placement()
+        claimed = False
+        try:
+            refusal = self._scope_refusal(item.save_path or "", candidate_hash)
+            if refusal is not None:
+                # Nothing was sent: the client is left exactly as it was.
+                return Placement(reason=refusal)
+            if candidate_hash is not None:
+                candidate_hash = candidate_hash.lower()
+                held = self._lister.get_by_hashes({candidate_hash})
+                if held:
+                    return self._held(item, tracker, held)
+                if not self.locks.take(candidate_hash) or not self._store.cross_seed_pairs.begin_attempt(
+                    source, tracker, candidate_hash, _time_module.time()
+                ):
+                    logger.info("acquire.cross_seed.pair_claimed", info_hash=source, tracker=tracker)
+                    return Placement()
+                claimed = True
+                # Another process may have added it between the lookup and the claim.
+                held = self._lister.get_by_hashes({candidate_hash})
+                if held:
+                    self._store.cross_seed_pairs.clear_attempt(source, tracker)
+                    return self._held(item, tracker, held)
+            assert item.save_path  # a torrent with no save path never reaches the search
+            injected_hash = self._send(torrent_bytes, item.save_path)
+        except (ValueError, ApiError) as exc:
+            logger.warning(
+                "acquire.cross_seed.rejected",
+                info_hash=source,
+                tracker=tracker,
+                reason="inject_failed",
+                error=str(exc),
+                exc_info=True,
+            )
+            if claimed:
+                self._store.cross_seed_pairs.clear_attempt(source, tracker)
+            return Placement(reason="inject_failed")
+
+        ours = candidate_hash is not None and injected_hash.lower() == candidate_hash
+        failure = self._verify(injected_hash)
+        if self._excluded(source, tracker):
+            return self._withdraw(source, tracker, injected_hash, ours)
+        if failure is not None:
+            logger.warning(
+                "acquire.cross_seed.rejected",
+                info_hash=source,
+                injected_hash=injected_hash,
+                tracker=tracker,
+                reason=failure,
+            )
+            self._give_up(source, tracker, injected_hash, ours, "acquire.cross_seed.recheck_failed_delete_error")
+            return Placement(reason=failure, injected_hash=injected_hash)
+
+        dispatched_path = str(item.content_path) if item.content_path else item.save_path
+        if not self._owe(injected_hash, tracker, source, dispatched_path):
+            self._give_up(source, tracker, injected_hash, ours, "acquire.cross_seed.obligation_delete_failed")
+            return Placement(reason="obligation_write_failed", injected_hash=injected_hash)
+        self._resume_and_tag(injected_hash, item.save_path)
+        if self._excluded(source, tracker):
+            return self._withdraw(source, tracker, injected_hash, ours)
+        logger.info("acquire.cross_seed.injected", info_hash=source, injected_hash=injected_hash, tracker=tracker)
+        return Placement(entry_hash=injected_hash, added=True)
+
+    def _held(self, item: TorrentItem, tracker: str, held: list[TorrentItem]) -> Placement:
+        """Adopt or refuse a hash the client already holds: never injected, rechecked nor deleted.
+
+        Adopted when it runs on this very tracker, complete, with the origin's files. Under a scope the
+        client is shared: a hash held outside the scope's category is another instance's.
+
+        Args:
+            item: The origin torrent.
+            tracker: The tracker the candidate comes from.
+            held: The torrents the client answered for that hash.
+
+        Returns:
+            The adopted entry, or the rejection.
+        """
+        entry = held[0]
+        scope = self._config.torrent.active_scope()
+        if scope is not None and any(h.category != scope.category for h in held):
+            logger.info("acquire.cross_seed.shared_hash", info_hash=entry.hash, category=scope.category)
+            return Placement(reason="shared_hash")
+        if self._entry_tracker.of(entry) != tracker or entry.progress < 1.0 or not self._same_files(item, entry):
+            logger.info("acquire.cross_seed.rejected", info_hash=item.hash, tracker=tracker, reason="self_candidate")
+            return Placement(reason="self_candidate")
+        if self._store.seed.find_active_by_hash(entry.hash) is None:
+            dispatched_path = str(item.content_path) if item.content_path else item.save_path
+            if not self._owe(entry.hash, tracker, item.hash, dispatched_path):
+                return Placement(reason="obligation_write_failed", injected_hash=entry.hash)
+        logger.info("acquire.cross_seed.adopted", info_hash=item.hash, entry_hash=entry.hash, tracker=tracker)
+        return Placement(entry_hash=entry.hash)
+
+    def _send(self, torrent_bytes: bytes, save_path: str) -> str:
+        """Add the candidate paused and rechecked, filed under the scope's category and tags if any.
+
+        Same convention as a scoped grab: the scope's ``category``, with its ``cross_seed_tags`` (the
+        instance tags, ``seed-only`` so its own triage skips it, ``seed-pure`` per the v0 flag).
+
+        Args:
+            torrent_bytes: Raw ``.torrent`` bytes of the candidate.
+            save_path: The origin torrent's save directory.
+
+        Returns:
+            The info-hash of the injected torrent.
+        """
+        scope = self._config.torrent.active_scope()
+        if scope is None:
+            return self._injector.inject(torrent_bytes, save_path=save_path, recheck=True, paused=True)
+        return self._injector.inject(
+            torrent_bytes,
+            save_path=save_path,
+            recheck=True,
+            paused=True,
+            category=scope.category,
+            tags=scope.cross_seed_tags,
+        )
+
+    def _same_files(self, item: TorrentItem, entry: TorrentItem) -> bool:
+        """Whether *entry* serves the very files of *item*: same directory, same names and sizes.
+
+        Args:
+            item: The origin torrent.
+            entry: Another torrent of the client.
+
+        Returns:
+            ``True`` when both point at the same files.
+        """
+        if os.path.normpath(entry.save_path) != os.path.normpath(item.save_path):
+            return False
+        return sorted(self._injector.list_files(entry.hash)) == sorted(self._injector.list_files(item.hash))
+
+    def _scope_refusal(self, save_path: str, candidate_hash: str | None) -> str | None:
+        """Say why a scoped instance must not send this injection, if it must not.
+
+        A scoped injection needs the scope's category to exist (``category_refusal``; a client without
+        categories keeps today's path). The category's own save path is not checked: the injection sends
+        an explicit *save_path*, which is what decides where the data lands, so that one must lie under
+        the scope's ``download_root``. The shared client also needs the hash, to see who holds it.
+
+        Args:
+            save_path: The origin torrent's save directory.
+            candidate_hash: The candidate's info-hash, ``None`` when it cannot be derived.
+
+        Returns:
+            ``category_missing``, ``save_path_outside_root``, ``hash_underivable``, or ``None``.
+        """
+        scope = self._config.torrent.active_scope()
+        if scope is None:
+            return None
+        category_reason = category_refusal(self._injector, scope, check_save_path=False)
+        if category_reason is not None:
+            return category_reason
+        if not is_under_download_root(save_path, scope):
+            logger.warning(
+                "acquire.cross_seed.save_path_outside_root",
+                save_path=save_path,
+                download_root=str(scope.download_root),
+            )
+            return "save_path_outside_root"
+        if candidate_hash is None:
+            logger.warning("acquire.cross_seed.hash_underivable", category=scope.category)
+            return "hash_underivable"
+        return None
+
+    def _verify(self, injected_hash: str) -> str | None:
+        """Ask the client about that one hash until it is verified, its check is over, or the deadline.
+
+        Args:
+            injected_hash: The info-hash of the injected torrent.
+
+        Returns:
+            ``None`` when verified (progress >= 1.0); ``"recheck_failed"`` when two readings in a row
+            show the check over below 100 %; ``"verify_timeout"`` when ``verify_timeout_s`` passes first.
+        """
+        timeout_s = self._config.cross_seed.verify_timeout_s
+        deadline = self._clock() + timeout_s
+        finished = 0
+        while self._clock() < deadline:
+            try:
+                found = scoped(self._lister.get_by_hashes({injected_hash}), self._config.torrent.active_scope())
+            except Exception as exc:  # noqa: BLE001 — fail-soft poll error
+                logger.warning("acquire.cross_seed.verify_poll_error", injected_hash=injected_hash, error=str(exc))
+                finished = 0
+                self._sleep(_VERIFY_POLL_INTERVAL_S)
+                continue
+            if any(t.progress >= 1.0 for t in found):
+                return None
+            finished = finished + 1 if any(t.state in _CHECK_OVER for t in found) else 0
+            if finished >= _FINISHED_READINGS:
+                return "recheck_failed"
+            self._sleep(_VERIFY_POLL_INTERVAL_S)
+        logger.warning("acquire.cross_seed.verify_timeout", injected_hash=injected_hash, timeout_s=timeout_s)
+        return "verify_timeout"
+
+    def _delete(self, injected_hash: str, failure_event: str) -> bool:
+        """Remove an entry the engine added, without its files.
+
+        Args:
+            injected_hash: The entry.
+            failure_event: The log event of a delete that fails.
+
+        Returns:
+            ``False`` when the client did not delete it.
+        """
+        try:
+            self._controller.delete(injected_hash, delete_files=False)
+        except Exception as exc:  # best-effort cleanup
+            logger.error(failure_event, info_hash=injected_hash, error=str(exc), exc_info=True)
+            return False
+        return True
+
+    def _give_up(self, source: str, tracker: str, injected_hash: str, ours: bool, failure_event: str) -> None:
+        """Remove an injection that is not kept and close its claim.
+
+        An entry whose hash was not checked before the send is left: it may be one the client held. A
+        delete that fails keeps the claim, so the next pass settles it.
+
+        Args:
+            source: The origin's info-hash.
+            tracker: The other tracker.
+            injected_hash: The hash the injection answered.
+            ours: The client did not hold that hash before this pass sent it.
+            failure_event: The log event of a delete that fails.
+        """
+        if not ours:
+            logger.error("acquire.cross_seed.self_delete_averted", injected_hash=injected_hash, tracker=tracker)
+            return
+        if self._delete(injected_hash, failure_event):
+            self._store.cross_seed_pairs.clear_attempt(source, tracker)
+
+    def _withdraw(self, source: str, tracker: str, injected_hash: str, ours: bool) -> Placement:
+        """Take back an injection the operator excluded while it was checked: the pair ends ``stopped``.
+
+        Args:
+            source: The origin's info-hash.
+            tracker: The other tracker.
+            injected_hash: The entry this pass added.
+            ours: The client did not hold that hash before this pass sent it.
+
+        Returns:
+            A stopped placement; an empty one when the entry could not be removed, the claim kept for the
+            next pass.
+        """
+        logger.info("acquire.cross_seed.excluded_during_check", info_hash=source, tracker=tracker)
+        if not ours or not self._delete(injected_hash, "acquire.cross_seed.excluded_delete_error"):
+            return Placement()
+        now = _time_module.time()
+        for obligation in self._open_obligations(injected_hash, tracker):
+            assert obligation.id is not None  # a stored row has its id
+            self._store.seed.release(obligation.id, int(now), "removedHere")
+        self._store.cross_seed_pairs.stop(source, tracker, "removed", now)
+        return Placement(stopped=True)
+
+    def _excluded(self, source: str, tracker: str) -> bool:
+        """Read now whether the pair, or its title, is excluded.
+
+        Args:
+            source: The origin's info-hash.
+            tracker: The other tracker.
+
+        Returns:
+            ``True`` when the engine must leave it alone.
+        """
+        return self._store.cross_seed_pairs.is_excluded(source, tracker, self._title_ids.keys_of(source))
+
+    def _open_obligations(self, info_hash: str, tracker: str) -> list[SeedObligation]:
+        """Return the obligations of (*info_hash*, *tracker*) not yet released.
+
+        Args:
+            info_hash: The entry.
+            tracker: The tracker it seeds for.
+
+        Returns:
+            The unreleased rows.
+        """
+        wanted = info_hash.lower()
+        return [
+            o
+            for o in self._store.seed.list_unreleased()
+            if o.info_hash.lower() == wanted and o.source_tracker == tracker
+        ]
+
+    def _owe(self, injected_hash: str, tracker: str, source: str, dispatched_path: str) -> bool:
+        """Write the seed obligation of a cross-seed, unless one is already open for (hash, tracker).
+
+        ``source_tracker`` is the *target* tracker, ``min_seed_time_s`` / ``min_ratio`` are read from its
+        :class:`TrackerEconomyConfig` (0 when absent, the delete authority's convention) and
+        ``cross_seed_of`` is the origin's hash.
+
+        Args:
+            injected_hash: The cross-seed's entry.
+            tracker: The target tracker.
+            source: The origin's info-hash.
+            dispatched_path: Where the shared files are.
+
+        Returns:
+            ``False`` when the row could not be written: the entry must then not seed (hit-and-run risk).
+        """
+        provider_cfg = self._config.tracker.providers.get(tracker)
+        economy = provider_cfg.economy if provider_cfg else None
+        try:
+            if self._open_obligations(injected_hash, tracker):
+                return True
+            self._store.seed.add(
+                SeedObligation(
+                    info_hash=injected_hash,
+                    source_tracker=tracker,
+                    min_seed_time_s=economy.min_seed_time if economy else 0,
+                    min_ratio=economy.min_ratio if economy else 0.0,
+                    added_at=int(_time_module.time()),
+                    dispatched_path=dispatched_path,
+                    cross_seed_of=source,
+                )
+            )
+        except Exception as exc:  # caller handles
+            logger.error(
+                "acquire.cross_seed.obligation_write_failed",
+                info_hash=injected_hash,
+                tracker=tracker,
+                error=str(exc),
+                consequence="hit_and_run_risk — deleting injection",
+                exc_info=True,
+            )
+            return False
+        return True
+
+    def _resume_and_tag(self, injected_hash: str, save_path: str) -> None:
+        """Start a verified entry and tag it; both are best-effort once the obligation is written.
+
+        Args:
+            injected_hash: The entry.
+            save_path: Its data directory, for the log of a stranded entry.
+        """
+        try:
+            self._controller.resume(injected_hash)
+        except Exception as exc:  # state is recoverable
+            logger.error(
+                "acquire.cross_seed.stranded_paused_injection",
+                info_hash=injected_hash,
+                save_path=save_path,
+                error=str(exc),
+                hint="manual_resume_required",
+                exc_info=True,
+            )
+        scope = self._config.torrent.active_scope()
+        try:
+            # Unscoped, an untagged cross-seed is reprocessed as new work until it is tagged. Under a
+            # scope it has no instance tag, so the triage predicate answers ``not_own`` and skips it: it
+            # fails closed. The scoped tags came with the injection; tagging again covers a client that
+            # dropped them.
+            self._tagger.add_tags(injected_hash, [SEED_PURE] if scope is None else list(scope.cross_seed_tags))
+        except Exception as exc:  # noqa: BLE001 — best-effort tagging
+            logger.warning(
+                "acquire.cross_seed.tag_failed",
+                info_hash=injected_hash,
+                error=str(exc),
+                consequence="will_be_reprocessed_as_new_work_until_tagged",
+            )
+
+    # ------------------------------------------------------------------
+    # The attempts a dead process left
+    # ------------------------------------------------------------------
+
+    def settle_attempts(self, record: Callable[[str, str, str, PairOutcome, str | None], None]) -> None:
+        """Finish or undo every attempt no living process holds (K6 DESIGN § 2.3).
+
+        A verified entry is finished, an unverified one removed without its files, an absent one
+        forgotten. An attempt that cannot be settled now (client away, delete refused) keeps its claim.
+
+        Args:
+            record: Writes a settled pair and says it: ``(source hash, tracker, save path, outcome,
+                origin tracker)``.
+        """
+        for pair in self._store.cross_seed_pairs.open_attempts():
+            assert pair.attempt_hash is not None  # an open attempt names its hash
+            if not self.locks.take(pair.attempt_hash, left_only=True):
+                continue
+            try:
+                self._settle_attempt(pair, record)
+            except Exception as exc:  # noqa: BLE001 — one attempt never stops the pass
+                logger.warning(
+                    "acquire.cross_seed.settle_failed",
+                    info_hash=pair.source_hash,
+                    tracker=pair.tracker,
+                    error=str(exc),
+                    exc_info=True,
+                )
+
+    def _settle_attempt(
+        self, pair: CrossSeedPair, record: Callable[[str, str, str, PairOutcome, str | None], None]
+    ) -> None:
+        """Settle one abandoned attempt, its lock held.
+
+        Args:
+            pair: The pair as :meth:`settle_attempts` listed it.
+            record: See :meth:`settle_attempts`.
+        """
+        source, tracker, attempted = pair.source_hash, pair.tracker, pair.attempt_hash
+        assert attempted is not None
+        pairs = self._store.cross_seed_pairs
+        # Its owner may have closed it between the listing and the lock.
+        current = pairs.get(source, tracker)
+        if current is None or current.attempt_hash != attempted:
+            return
+        own, _ = lookup_scoped(self._lister, {attempted}, self._config.torrent.active_scope())
+        # Absent, another instance's, the origin itself or another pair's entry: nothing of ours to touch.
+        if not own or attempted == source or pairs.by_entry(attempted):
+            pairs.clear_attempt(source, tracker)
+            logger.info("acquire.cross_seed.attempt_cleared", info_hash=source, tracker=tracker)
+            return
+        entry = own[0]
+        verified = entry.progress >= 1.0
+        origin = next(iter(self._lister.get_by_hashes({source})), None)
+        origin_tracker = None if origin is None else self._entry_tracker.of(origin)
+        if self._excluded(source, tracker):
+            if self._withdraw(source, tracker, attempted, True).stopped:
+                record(source, tracker, entry.save_path, PairOutcome("stopped"), origin_tracker)
+            return
+        if not verified:
+            if not self._delete(attempted, "acquire.cross_seed.recheck_failed_delete_error"):
+                return
+            self._event_bus.emit(
+                CrossSeedRejected(info_hash=attempted, tracker=tracker, reason="verify_timeout", source_hash=source)
+            )
+            pairs.clear_attempt(source, tracker)
+            failed = PairOutcome("error", "verify_timeout", entry.name)
+            record(source, tracker, entry.save_path, failed, origin_tracker)
+            return
+        shared = origin or entry
+        dispatched_path = str(shared.content_path) if shared.content_path else shared.save_path
+        if not self._owe(attempted, tracker, source, dispatched_path):
+            return
+        self._resume_and_tag(attempted, entry.save_path)
+        finished = PairOutcome("active", None, entry.name, attempted, added=True)
+        record(source, tracker, entry.save_path, finished, origin_tracker)
+        logger.info("acquire.cross_seed.attempt_finished", info_hash=source, injected_hash=attempted, tracker=tracker)
+
+
+__all__ = ["AttemptLocks", "CrossSeedInjection", "PairOutcome", "Placement"]

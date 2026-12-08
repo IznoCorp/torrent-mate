@@ -2330,7 +2330,8 @@
   "settingValue": {
     "undefined": "not set",
     "none": "none",
-    "entries": "{{count}} entries",
+    "entries_one": "{{count}} entry",
+    "entries_other": "{{count}} entries",
     "andMore": "{{named}} +{{rest}}",
     "everyHourAtMinute": "every hour, at minute {{minute}}",
     "everyDayAt": "every day at {{time}}",
@@ -3220,7 +3221,35 @@
     "crossseed": {
       "failed": {
         "title": "Cross-seed failed",
-        "body": "{{title}} on {{tracker}}: the cross-seed failed."
+        "body": "{{title}} on {{tracker}}: the cross-seed failed.",
+        "fetch_failed": {
+          "title": "Cross-seed failed",
+          "body": "{{title}} on {{tracker}}: the candidate's .torrent file could not be downloaded from the tracker."
+        },
+        "magnet_not_supported": {
+          "title": "Cross-seed failed",
+          "body": "{{title}} on {{tracker}}: the tracker only offered a magnet link, which cross-seed does not support."
+        },
+        "parse_failed": {
+          "title": "Cross-seed failed",
+          "body": "{{title}} on {{tracker}}: the .torrent file received is unreadable."
+        },
+        "inject_failed": {
+          "title": "Cross-seed failed",
+          "body": "{{title}} on {{tracker}}: qBittorrent refused to add the torrent."
+        },
+        "obligation_write_failed": {
+          "title": "Cross-seed failed",
+          "body": "{{title}} on {{tracker}}: the torrent was added, but its sharing obligation could not be recorded."
+        },
+        "verify_timeout": {
+          "title": "Cross-seed failed",
+          "body": "{{title}} on {{tracker}}: the file verification did not finish in time."
+        },
+        "recheck_failed": {
+          "title": "Cross-seed failed",
+          "body": "{{title}} on {{tracker}}: the file verification failed."
+        }
       }
     },
     "acquisition": {

@@ -169,7 +169,7 @@ def _is_rootless(item: TorrentItem) -> bool:
 
 
 def client_unavailable() -> AppUnavailable:
-    """Build the refusal of a gesture no download client can carry out.
+    """Build the refusal of what no download client can carry out.
 
     Returns:
         ``download.client_unavailable``.

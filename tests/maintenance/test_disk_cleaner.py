@@ -446,6 +446,36 @@ class TestCleanOrphans:
         assert book.exists()
         assert result.deleted_count == 0
 
+    def test_orphan_dry_run_names_an_unreadable_folder(self, tmp_path: Path, monkeypatch) -> None:
+        """A dry run narrowed to orphans names a release folder it could not list, not silence.
+
+        The un-narrowed dry run names it; the narrowed one must too, or a person reads « 0 items »
+        for a folder nobody looked at.
+        """
+        from personalscraper.core.unread import Unread, UnreadReason
+        from personalscraper.maintenance import disk_cleaner as _dc
+
+        disk_path = tmp_path / "medias"
+        movie = disk_path / "films" / "Locked Movie (2024)"
+        movie.mkdir(parents=True)
+        (movie / "movie.nfo").write_text("<movie/>")
+
+        original_iterdir = Path.iterdir
+
+        def flaky_iterdir(self):
+            # Only the release folder itself cannot be listed.
+            if self == movie:
+                raise OSError("permission denied")
+            return original_iterdir(self)
+
+        monkeypatch.setattr(_dc.Path, "iterdir", flaky_iterdir)
+
+        config = _make_v15_config(disk_path, "disk1", "films", "movies", tmp_path)
+        result = clean_library(config, apply=False, only="orphans")
+
+        assert result.deleted_count == 0
+        assert Unread(str(movie), UnreadReason.FOLDER) in result.unread
+
 
 class TestInternalHelpers:
     """Direct tests of internal helpers — fault paths not reachable via clean_library."""

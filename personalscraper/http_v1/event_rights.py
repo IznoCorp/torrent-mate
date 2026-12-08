@@ -54,6 +54,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         ),
         "PipelinePaused": ("readPipeline",),
         "PipelineResumed": ("readPipeline",),
+        "PipelineStateChanged": ("readPipeline", "readLocks"),
         "StepStarted": ("readPipeline",),
         "StepCompleted": ("readPipeline",),
         "StepErrored": ("readPipeline", "readErrors"),
@@ -71,9 +72,29 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readDeletionJournal",
             "readDisks",
         ),
+        # The tunnels.
+        "TunnelQueued": ("readAcquisitionQueue", "readStaging", "readJourney"),
+        "TunnelAdmitted": ("readAcquisitionQueue", "readStaging", "readJourney"),
+        "TunnelProgressed": ("readAcquisitionQueue", "readStaging", "readJourney"),
+        "TunnelBlocked": ("readAcquisitionQueue", "readStaging", "readJourney"),
+        "TunnelResumed": (
+            "readAcquisitionQueue",
+            "readStaging",
+            "readJourney",
+            "readDependencies",
+            "readTrackers",
+        ),
+        "TunnelClosed": ("readAcquisitionQueue", "readStaging", "readJourney"),
+        "TunnelDone": ("readAcquisitionQueue", "readStaging", "readJourney"),
         # The engine's queue, its jobs and the system.
         "RunQueued": ("readMaintenanceActions", "readLocks", "readSchedulers", "readPipelineHistory"),
-        "RunAdmitted": ("readMaintenanceActions", "readLocks", "readSchedulers", "readPipelineHistory"),
+        "RunAdmitted": (
+            "readMaintenanceActions",
+            "readLocks",
+            "readSchedulers",
+            "readPipelineHistory",
+            "readPipeline",
+        ),
         "RunSettled": (
             "readMaintenanceActions",
             "readLocks",
@@ -81,6 +102,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPipelineHistory",
             "readErrors",
             "readDeletionJournal",
+            "readPipeline",
         ),
         "WatcherRunTriggered": ("readSchedulers", "readPipelineHistory", "readLocks"),
         "BackfillStarted": ("readSchedulers", "readPipelineHistory", "readLocks"),
@@ -144,11 +166,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
 
 #: The types a live rule names and the relay leaves unmapped, each with why. A reason that
 #: stops holding fails ``tests/http_v1/test_event_rights.py``.
-UNRELAYED_LIVE_TYPES: Final[Mapping[str, str]] = MappingProxyType(
-    {
-        "BlockLifted": "the engine emits no event of this name (demand BK2)",
-    }
-)
+UNRELAYED_LIVE_TYPES: Final[Mapping[str, str]] = MappingProxyType({})
 
 #: The payload fields relayed, per type: what a live rule's predicate reads. Every other
 #: field of every event stays on the server.

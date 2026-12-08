@@ -110,6 +110,20 @@ describe("the worker's push listener", () => {
     }
   });
 
+  it.each(["fr", "en"] as const)("words a reason it does not know with its type's own line, in %s", async (language) => {
+    const words = (language === "fr" ? french : catalogue) as unknown as {
+      push: { crossseed: { failed: { title: string; body: string } } };
+    };
+    const line = words.push.crossseed.failed;
+    const worker = bootWorker({ fr: pushTexts(french), en: pushTexts(catalogue) });
+    await worker.push({ data: {
+      code: "crossseed.failed.a_reason_added_later", language,
+      params: JSON.stringify({ title: "Ted Lasso S04E08", tracker: "c411" }),
+    } });
+    expect(worker.shown[0]!.title).toBe(line.title);
+    expect(worker.shown[0]!.options.body).toBe(line.body.replace("{{title}}", "Ted Lasso S04E08").replace("{{tracker}}", "c411"));
+  });
+
   it.each([
     ["https://evil.example/x"], ["//evil.example/x"], ["/\\evil.example"], ["trackers"], [42], [null],
   ])("opens the root for a hostile or malformed link %s", async (link) => {

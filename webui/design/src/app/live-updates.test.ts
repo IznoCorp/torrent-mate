@@ -1,0 +1,69 @@
+// The reads the server's own events refresh, across features: the tunnels' moves,
+// a cause lifted, and the reach of every rule that names one of them.
+import type { QueryClient } from "@tanstack/react-query";
+import { describe, expect, it } from "vitest";
+import { announce } from "../lib/relay-events";
+import { installLiveUpdates } from "./live-updates";
+
+const QUEUE = "/api/v1/acquisition/to-handle";
+const STAGING = "/api/v1/staging/media";
+const JOURNEYS = "/api/v1/acquisition/journeys";
+const DEPENDENCIES = "/api/v1/system/dependencies";
+const TRACKERS = "/api/v1/trackers";
+const ACCOUNT = "/api/v1/auth/me";
+const PIPELINE = "/api/v1/pipeline/status";
+const LOCKS = "/api/v1/maintenance/locks";
+
+const asked: string[] = [];
+installLiveUpdates({
+  invalidateQueries: ({ queryKey }: { queryKey: readonly unknown[] }) => {
+    asked.push(String(queryKey[0]));
+    return Promise.resolve();
+  },
+} as unknown as QueryClient);
+
+let sequence = 0;
+
+/**
+ * What one event of the stream refreshes.
+ *
+ * @param type The backend's event class name.
+ * @returns The addresses asked again, sorted, each once.
+ */
+function refreshedBy(type: string): string[] {
+  asked.length = 0;
+  sequence += 1;
+  announce({ id: `1-${sequence}`, type, data: {} });
+  return [...new Set(asked)].sort();
+}
+
+describe("the tunnels' events", () => {
+  it.each(["TunnelQueued", "TunnelAdmitted", "TunnelProgressed", "TunnelBlocked", "TunnelClosed", "TunnelDone"])(
+    "%s moves the queue, the staging area and the journeys",
+    (type) => {
+      expect(refreshedBy(type)).toEqual([JOURNEYS, QUEUE, STAGING].sort());
+    },
+  );
+
+  it("TunnelResumed moves them too, and where the lifted cause was said", () => {
+    expect(refreshedBy("TunnelResumed")).toEqual([DEPENDENCIES, JOURNEYS, QUEUE, STAGING, TRACKERS].sort());
+  });
+});
+
+describe("the signed-in account", () => {
+  it("AccountRightsChanged reads it again", () => {
+    expect(refreshedBy("AccountRightsChanged")).toEqual([ACCOUNT]);
+  });
+});
+
+describe("the pipeline's levers", () => {
+  it("PipelineStateChanged moves the pipeline's status and the pause the lock read says", () => {
+    expect(refreshedBy("PipelineStateChanged")).toEqual([LOCKS, PIPELINE]);
+  });
+});
+
+describe("the engine's queue", () => {
+  it.each(["RunAdmitted", "RunSettled"])("%s moves the pipeline's status: a worker started, or one exited", (type) => {
+    expect(refreshedBy(type)).toContain(PIPELINE);
+  });
+});
