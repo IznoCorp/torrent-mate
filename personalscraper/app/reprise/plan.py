@@ -706,7 +706,9 @@ def _entry_dates(source: V0Data, target: V1Stores) -> list[Line]:
         else:
             taken.add(found.item_id)
         # Which title it is, the write says: it reads a folder as the volumes do, whatever its case.
-        write = None if reason is Reason.NO_DATE else payloads.entry_date(row)
+        # With no id and no folder, nothing names it to the write.
+        named = bool(row["folder"]) or bool(provider_ids(row["external_ids_json"]))
+        write = payloads.entry_date(row) if named and reason is not Reason.NO_DATE else None
         lines.append(Line(Table.ENTRY_DATES, str(row["title"]), end, reason, differs, write=write))
     return lines
 

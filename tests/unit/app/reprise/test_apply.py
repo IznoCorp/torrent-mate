@@ -387,6 +387,14 @@ def test_a_title_the_write_alone_can_name(ready: World, twins: int) -> None:
     assert _query(ready.index.db, "SELECT date_created FROM media_item WHERE title = 'Cased'") == [(V0_TIME,)]
 
 
+def test_a_title_with_no_id_and_no_folder_is_left(ready: World) -> None:
+    """Nothing names it, so there is nothing for the write to judge."""
+    ready.v0.title("Nameless", external_ids())
+
+    for plan in (_dry(ready), _apply(ready)):
+        assert _of(plan, Table.ENTRY_DATES) == {"Nameless": (End.LEFT, Reason.NOT_IN_NEW_INDEX, False)}
+
+
 @pytest.mark.parametrize("version", [1, 4, 5, 22, 26, 33])
 def test_a_first_run_cut_while_it_makes_acquire_db_is_run_again(
     rich: World, monkeypatch: pytest.MonkeyPatch, version: int
