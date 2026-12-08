@@ -21,7 +21,7 @@ from personalscraper.acquire.domain import WantedCandidate
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.releases import release_handle
 from personalscraper.app.acquisition.seasons import HeldShow
-from personalscraper.app.acquisition.triggers import PASS_CRONS, AcquisitionRuns
+from personalscraper.app.acquisition.triggers import PASS_CRONS, AcquisitionRuns, PassCrons
 from personalscraper.app.errors import AppBadRequest, AppForbidden, AppNotFound, RefusalCode
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, Lane, RunKind
 from personalscraper.conf.environment import Environment
@@ -405,12 +405,8 @@ def test_with_the_scheduler_on_the_status_reads_the_catalogue(
     assert (schedule.next_search or "")[:19] == (next_search or "")
 
 
-@pytest.mark.parametrize(
-    ("environment", "prefix"),
-    [(Environment.PROD, "personalscraper-"), (Environment.STAGING, "personalscraper-preprod-")],
-)
-def test_the_crons_are_the_ones_pm2_runs(environment: Environment, prefix: str) -> None:
-    """The table mirrors ``ecosystem.config.js``: a cron moved there and not here fails."""
+def test_the_crons_are_the_ones_pm2_runs() -> None:
+    """Prod's row mirrors ``ecosystem.config.js``: a cron moved there and not here fails."""
     text = (ROOT / "ecosystem.config.js").read_text(encoding="utf-8")
 
     def cron_of(job: str) -> str:
@@ -422,12 +418,18 @@ def test_the_crons_are_the_ones_pm2_runs(environment: Environment, prefix: str) 
         Returns:
             Its expression.
         """
-        found = re.search(rf'name: "{prefix}{job}",.*?args: "schedule --cron \'([^\']+)\' -- {job}"', text, re.DOTALL)
+        pattern = rf'name: "personalscraper-{job}",.*?args: "schedule --cron \'([^\']+)\' -- {job}"'
+        found = re.search(pattern, text, re.DOTALL)
         assert found is not None, job
         return found.group(1)
 
-    crons = PASS_CRONS[environment]
+    crons = PASS_CRONS[Environment.PROD]
     assert (crons.grab, crons.search) == (cron_of("grab"), cron_of("search"))
+
+
+def test_the_preprods_crons_are_pinned_by_their_own_values() -> None:
+    """The preprod has no PM2 app: its row keeps the times its retired apps ran at."""
+    assert PASS_CRONS[Environment.STAGING] == PassCrons(search="40 3,15 * * *", grab="50 3,15 * * *")
 
 
 def _ask(service: AcquisitionRuns, act: str, account: str, key: AcquisitionKey) -> str:

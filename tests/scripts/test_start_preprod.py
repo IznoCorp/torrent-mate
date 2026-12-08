@@ -124,7 +124,7 @@ def _started(calls: list[str]) -> set[str]:
 
 
 def test_every_preprod_app_starts_when_the_preprod_is_set_up(tmp_path: Path) -> None:
-    """Every precondition holds: the web and every preprod job start, nothing of prod's."""
+    """Every precondition holds: the web and the supervisor start, nothing of prod's."""
     done, calls = _run(tmp_path)
     assert done.returncode == 0, done.stderr
     assert _started(calls) == _PREPROD_APP_NAMES

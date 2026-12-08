@@ -2,6 +2,7 @@
   // The scheduled jobs the application fires itself (K8).
   // Off by default: nothing is fired, and the PM2 `schedule` apps of ecosystem.config.js stay the
   // only scheduler. Never switch it on where those apps still run: each job would run twice.
+  // The preprod has no such app: its jobs run only with this on.
   schedules: {
     enabled: false,
     // One entry per job that differs from the environment's default
