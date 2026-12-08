@@ -12,7 +12,7 @@
 // said, with a way back, never drawn as an empty passage.
 import { Chip } from "../../ui/chip";
 import { chipTone } from "../../ui/fact-rows";
-import { OUTCOME_TONE, outcomeWord } from "./outcome";
+import { OUTCOME_TONE, outcomeWord, passageOutcome } from "./outcome";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
@@ -29,6 +29,7 @@ import {
   runStep,
   runStepCounts,
   runStepHead,
+  runSubject,
   runSummary,
 } from "./variants";
 import {
@@ -139,6 +140,8 @@ const STEP_TONE: Record<string, ChipTone> = {
   error: "danger",
   running: "info",
   skipped: "neutral",
+  blocked: "warning",
+  unfinished: "neutral",
 };
 
 /**
@@ -210,11 +213,15 @@ export function RunBody({ run }: { run: RunDetail }): ReactElement {
         }))
       : [];
   const duration = durationInWords(run.durationS, t);
+  const ended = passageOutcome(run) ?? { word: outcomeWord(run.outcome), tone: OUTCOME_TONE[RUNNING] };
   return (
     <>
+      {run.subject ? (
+        <h2 className={runSubject()} data-part="run/subject">{run.subject}</h2>
+      ) : null}
       <div className={runSummary()}>
         <span data-part="run/outcome">
-          <Chip tone={chipTone(OUTCOME_TONE[run.outcome ?? RUNNING])} label={t(outcomeWord(run.outcome))} />
+          <Chip tone={chipTone(ended.tone)} label={t(ended.word)} />
         </span>
         <span data-part="run/trigger">
           {run.kind === "maintenance" && run.command
@@ -247,7 +254,8 @@ export function RunBody({ run }: { run: RunDetail }): ReactElement {
         </div>
       ) : null}
 
-      {run.optionsJson ? (
+      {/* A PASSAGE'S OPTIONS ONLY NAME ITS MEDIUM, said above in words. */}
+      {run.optionsJson && !run.subject ? (
         <p className={runSummary()} data-part="run/options">
           {t("screens.run.options")} <code>{run.optionsJson}</code>
         </p>

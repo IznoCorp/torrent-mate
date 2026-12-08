@@ -72,6 +72,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from personalscraper.acquire.events import DownloadRates
 from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherService, WatcherState
 from personalscraper.app.errors import AppForbidden
+from personalscraper.app.history.passages import record_left_passages, record_passage
 from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
 from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.app.supervisor.events import RunAdmitted, RunQueued, RunSettled
@@ -559,6 +560,8 @@ class Supervisor:
         if not self._hold_lease(now):
             return
         self._settle_ended(now)
+        # A request given up outside this process (an act on its tunnel) is recorded here.
+        record_left_passages(self._config, self._store)
         self._announce()
         self._sweep_asked(now)
         self._admit(now)
@@ -1005,6 +1008,9 @@ class Supervisor:
             return
         if dead_pid is not None:
             self._close_dead_run(request, dead_pid)
+        if request.kind is RunKind.TUNNEL:
+            # Before it is published: whoever reads the history on the settlement finds its line.
+            record_passage(self._config, self._store, request)
         log.info("supervisor.settled", uid=request.uid, kind=request.kind, settlement=settlement, exit_code=exit_code)
         self._bus.emit(RunSettled(uid=request.uid, kind=request.kind, settlement=settlement))
         if (

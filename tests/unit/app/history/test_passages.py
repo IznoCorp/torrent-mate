@@ -1,0 +1,469 @@
+"""A tunnel's passage in the history (K8 DESIGN § 2.3, O-4): one settled row per medium processed.
+
+The real supervisor admits and settles, the real tunnel body climbs fake kernels in between, over a
+``tmp_path`` ``app.db`` and ``library.db``; nothing starts a process.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from personalscraper.acquire.domain import FollowedSeries
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.history.reads import RunHistory, RunOutcome
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor import worker
+from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.launcher import PAUSED_EXIT, mark_killed
+from personalscraper.app.supervisor.model import (
+    RunKind,
+    RunRequest,
+    RunTrigger,
+    TunnelAction,
+    TunnelJob,
+)
+from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.supervisor.supervisor import Supervisor
+from personalscraper.app.tunnels.blocks import RungBlocked
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId
+from personalscraper.app.tunnels.steps import RungKernel, RungWaiting
+from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
+from personalscraper.config import Settings
+from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
+from personalscraper.indexer.db import ensure_library_schema
+from personalscraper.indexer.library_view import LibraryIndex
+from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
+
+_ADMIN = Actor.system(
+    InstanceCeiling(forbidden=frozenset(), read_only=False), account_id=AccountId("account-admin"), name="admin"
+)
+_TUNNEL = TunnelId("tunnel-1")
+
+
+class _Clock:
+    """A clock the test moves.
+
+    Attributes:
+        now: The epoch it reads.
+    """
+
+    def __init__(self) -> None:
+        """Start at epoch 1000."""
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        """Read it.
+
+        Returns:
+            The epoch.
+        """
+        return self.now
+
+
+class _World:
+    """One environment: its stores, a supervisor over a fake launcher, and the tunnel's runs.
+
+    Attributes:
+        config: The configuration, tunnels on.
+        store: The ``app.db``.
+        clock: The clock.
+        launcher: The fake launcher.
+        supervisor: The supervisor.
+    """
+
+    def __init__(self, config: Config, store: AppStore, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Build the supervisor; the tunnel's clock is the test's.
+
+        Args:
+            config: The configuration.
+            store: The ``app.db``.
+            monkeypatch: Pytest's patcher.
+        """
+        self.config = config
+        self.store = store
+        self.clock = _Clock()
+        self.launcher = FakeWorkerLauncher()
+        self.supervisor = Supervisor(
+            store=store,
+            runs=RunService(store=store, data_dir=config.paths.data_dir, clock=self.clock),
+            system_actor=lambda: _ADMIN,
+            event_bus=EventBus(),
+            config=config,
+            launcher=self.launcher,
+            clock=self.clock,
+            pid=100,
+            host="host-a",
+            pid_alive=lambda _pid: True,
+        )
+        # The tunnel dates its stays with ``time.time``, read through the context's default clock.
+        monkeypatch.setattr("personalscraper.app.tunnels.steps.TunnelRunContext.now", lambda _self: int(self.clock.now))
+
+    @property
+    def library_db(self) -> Path:
+        """The environment's ``library.db``."""
+        path = self.config.indexer.db_path
+        assert path is not None
+        return Path(path)
+
+    def tunnel(self, **fields: Any) -> None:
+        """Store the tunnel.
+
+        Args:
+            **fields: Its fields beside its id and its times.
+        """
+        self.store.tunnels.save(Tunnel(id=_TUNNEL, created_at=900, updated_at=900, **fields))
+
+    def ask(self, action: TunnelAction = TunnelAction.START) -> RunUid:
+        """Queue a request of the tunnel.
+
+        Args:
+            action: What it asks.
+
+        Returns:
+            Its uid.
+        """
+        self.clock.now += 10
+        request = RunRequest.ask(
+            RunKind.TUNNEL,
+            RunTrigger.SYSTEM,
+            TunnelJob(action, _TUNNEL),
+            AccountId("account-admin"),
+            self.clock.now,
+        )
+        self.store.runs.insert(request)
+        return request.uid
+
+    def execute(self, uid: RunUid, kernels: Mapping[Rung, RungKernel]) -> int:
+        """Admit the request, then run its worker's body over *kernels*.
+
+        Args:
+            uid: The request.
+            kernels: The fake kernels.
+
+        Returns:
+            The worker's exit code.
+        """
+        self.supervisor.tick_admission()
+        request = self.store.runs.get(uid)
+        assert request is not None
+
+        @contextmanager
+        def open_kernels(config: Config, settings: object) -> Iterator[Mapping[Rung, RungKernel]]:
+            yield kernels
+
+        @contextmanager
+        def events(config: Config) -> Iterator[EventBus]:
+            yield EventBus()
+
+        body = worker.tunnel_body(open_kernels, events)  # type: ignore[arg-type] — the fake ignores the settings
+        settings: Settings = None  # type: ignore[assignment] — the fake opener never reads it
+        return body(self.config, settings, request, self.store)
+
+    def settle(self, uid: RunUid, code: int) -> None:
+        """End the request's worker with *code* and let the supervisor settle it.
+
+        Args:
+            uid: The request.
+            code: The exit code.
+        """
+        self.launcher._exits[self.launcher.pid_of(uid)] = code
+        self.supervisor.tick_admission()
+
+    def run(self, kernels: Mapping[Rung, RungKernel], action: TunnelAction = TunnelAction.START) -> RunUid:
+        """Ask, execute and settle one request.
+
+        Args:
+            kernels: The fake kernels.
+            action: What it asks.
+
+        Returns:
+            The request's uid.
+        """
+        uid = self.ask(action)
+        code = self.execute(uid, kernels)
+        self.settle(uid, code)
+        return uid
+
+    def rows(self) -> list[Any]:
+        """The runs the history lists, newest first.
+
+        Returns:
+            Them.
+        """
+        return list(RunHistory(self.library_db).page().runs)
+
+
+def _passes(world: _World, *rungs: Rung) -> dict[Rung, RungKernel]:
+    """Kernels that pass their rung, each lasting ten seconds.
+
+    Args:
+        world: The environment, whose clock they move.
+        *rungs: The rungs.
+
+    Returns:
+        The kernels.
+    """
+
+    def run(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        world.clock.now += 10
+        return medium
+
+    return dict.fromkeys(rungs, run)
+
+
+@pytest.fixture
+def config(test_config: Config, tmp_path: Path) -> Config:
+    """The synthetic configuration with the tunnels on and its own ``library.db``.
+
+    Args:
+        test_config: The synthetic configuration.
+        tmp_path: The test's temporary directory.
+
+    Returns:
+        The copy.
+    """
+    db_path = tmp_path / "library.db"
+    ensure_library_schema(db_path)
+    return test_config.model_copy(
+        update={
+            "pipeline": PipelineConfig(tunnels=TunnelsConfig(enabled=True, max_parallel=2)),
+            "indexer": test_config.indexer.model_copy(update={"db_path": db_path}),
+        }
+    )
+
+
+@pytest.fixture
+def world(config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_World]:
+    """The environment.
+
+    Args:
+        config: The configuration.
+        tmp_path: The test's temporary directory.
+        monkeypatch: Pytest's patcher.
+
+    Yields:
+        It.
+    """
+    store = AppStore(tmp_path / "app.db")
+    try:
+        yield _World(config, store, monkeypatch)
+    finally:
+        store.close()
+
+
+def test_a_filed_medium_is_one_settled_line_with_its_title_and_its_duration(world: _World) -> None:
+    """Filed: one pipeline row under the request's uid, titled by its release, from its first rung to its last."""
+    world.tunnel(release_name="Some.Movie.2024.1080p")
+
+    uid = world.run(_passes(world, Rung.INGEST, Rung.SORT, Rung.DISPATCH))
+
+    (row,) = world.rows()
+    assert (row.run_uid, row.kind, row.trigger) == (uid, "pipeline", "system")
+    assert row.subject == "Some.Movie.2024.1080p"
+    assert row.outcome is RunOutcome.SUCCESS
+    assert row.duration_s == 30
+    assert [(step.name, step.status, step.success_count) for step in row.steps] == [
+        ("ingest", "success", 1),
+        ("sort", "success", 1),
+        ("dispatch", "success", 1),
+    ]
+    assert (row.failed_step, row.blocked_count) == (None, 0)
+    # An empty list of reasons, never « the reasons were not kept ».
+    detail = RunHistory(world.library_db).run(uid)
+    assert detail is not None
+    assert [step.reasons for step in detail.steps] == [(), (), ()]
+    assert detail.subject == "Some.Movie.2024.1080p"
+
+
+def test_a_followed_medium_is_titled_by_its_follow(world: _World) -> None:
+    """A tunnel of a follow is titled by it, not by its release's name."""
+    acquire = build_acquire_store(world.config.acquire)
+    try:
+        followed = acquire.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=1), title="A Show", added_at=10))
+    finally:
+        acquire.close()
+    world.tunnel(release_name="A.Show.S01E01", followed_id=followed)
+
+    world.run(_passes(world, Rung.INGEST))
+
+    assert [row.subject for row in world.rows()] == ["A Show"]
+
+
+def test_a_blocked_medium_says_the_step_it_stopped_at(world: _World) -> None:
+    """An external block: the rung is ``blocked`` and counted so; the passage itself did not fail."""
+    world.tunnel(release_name="Blocked")
+    kernels = _passes(world, Rung.INGEST)
+
+    def full(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        raise RungBlocked(BlockReason.LIBRARY_FULL, {}, "no disk has room")
+
+    kernels[Rung.DISPATCH] = full
+
+    world.run(kernels)
+
+    (row,) = world.rows()
+    assert row.outcome is RunOutcome.SUCCESS
+    assert [(step.name, step.status, step.counts) for step in row.steps][-1] == ("dispatch", "blocked", {"blocked": 1})
+    assert (row.failed_step, row.blocked_count) == (None, 1)
+
+
+def test_a_failed_step_is_a_failed_passage_with_its_error(world: _World) -> None:
+    """A step error: the row ends ``error`` on that step, its message kept."""
+    world.tunnel(release_name="Broken")
+    kernels = _passes(world, Rung.INGEST)
+
+    def broken(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        raise OSError("disk went away")
+
+    kernels[Rung.SORT] = broken
+
+    uid = world.run(kernels)
+
+    (row,) = world.rows()
+    assert row.outcome is RunOutcome.ERROR
+    assert (row.failed_step, row.blocked_count) == ("sort", 1)
+    detail = RunHistory(world.library_db).run(uid)
+    assert detail is not None
+    assert detail.error == "disk went away"
+
+
+def test_a_killed_passage_ends_killed_on_its_step(world: _World) -> None:
+    """``killPipeline``: the row ends ``killed``, the rung it was on blocked, nothing said to have failed."""
+    world.tunnel(release_name="Killed")
+    uid = world.ask()
+    kernels = _passes(world, Rung.INGEST, Rung.SORT)
+
+    def kill_after(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        mark_killed(world.config.paths.data_dir, uid)
+        return medium
+
+    kernels[Rung.INGEST] = kill_after
+    code = world.execute(uid, kernels)
+    world.settle(uid, code)
+
+    (row,) = world.rows()
+    assert row.outcome is RunOutcome.KILLED
+    assert [(step.name, step.status) for step in row.steps] == [("ingest", "success"), ("sort", "blocked")]
+    assert (row.failed_step, row.blocked_count) == (None, 1)
+
+
+def test_a_plex_recheck_that_climbs_no_rung_writes_no_line(world: _World) -> None:
+    """The wait's stay is left open by the filing's passage; going back into it is no new passage."""
+    world.tunnel(release_name="Waiting")
+
+    def waiting(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        raise RungWaiting("not scanned yet")
+
+    kernels = _passes(world, Rung.DISPATCH)
+    kernels[Rung.PLEX] = waiting
+    first = world.run(kernels)
+    world.run({Rung.PLEX: waiting}, TunnelAction.RESUME)
+
+    (row,) = world.rows()
+    assert row.run_uid == first
+    assert [(step.name, step.status) for step in row.steps] == [("dispatch", "success"), ("plex", "unfinished")]
+
+
+def test_a_resume_is_a_second_line_holding_its_own_rungs_only(world: _World) -> None:
+    """Each request's line holds what that request climbed."""
+    world.tunnel(release_name="Twice")
+
+    def broken(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        raise OSError("no")
+
+    first = world.run({**_passes(world, Rung.INGEST), Rung.SORT: broken})
+    tunnel = world.store.tunnels.get(_TUNNEL)
+    assert tunnel is not None
+    tunnel.resume(int(world.clock.now))
+    world.store.tunnels.save(tunnel)
+
+    second = world.run(_passes(world, Rung.INGEST, Rung.SORT), TunnelAction.RESUME)
+
+    newest, oldest = world.rows()
+    assert (newest.run_uid, oldest.run_uid) == (second, first)
+    assert [step.name for step in newest.steps] == ["sort"]
+    assert [step.name for step in oldest.steps] == ["ingest", "sort"]
+
+
+def test_a_paused_request_is_one_line_for_all_its_executions_never_seen_running(world: _World) -> None:
+    """Queued again at a boundary, nothing is written; its one line is written settled, with every rung."""
+    world.tunnel(release_name="Paused")
+    uid = world.ask()
+    pause = world.config.paths.data_dir / "pipeline.pause"
+    kernels = _passes(world, Rung.INGEST, Rung.SORT)
+
+    def pause_after(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        pause.parent.mkdir(parents=True, exist_ok=True)
+        pause.touch()
+        return medium
+
+    code = world.execute(uid, {**kernels, Rung.INGEST: pause_after})
+    assert code == PAUSED_EXIT
+    world.settle(uid, code)
+    assert world.rows() == []
+
+    pause.unlink()
+    code = world.execute(uid, kernels)
+    assert world.rows() == []  # the worker writes no row: none is ever seen running
+    world.settle(uid, code)
+
+    (row,) = world.rows()
+    assert row.outcome is RunOutcome.SUCCESS
+    assert [step.name for step in row.steps] == ["ingest", "sort"]
+
+
+def test_a_request_abandoned_from_the_web_still_has_its_line(world: _World) -> None:
+    """A paused request given up by an act on its tunnel keeps the line of what it climbed."""
+    world.tunnel(release_name="Given up")
+    uid = world.ask()
+    pause = world.config.paths.data_dir / "pipeline.pause"
+
+    def pause_after(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        pause.parent.mkdir(parents=True, exist_ok=True)
+        pause.touch()
+        return medium
+
+    world.settle(uid, world.execute(uid, {**_passes(world, Rung.SORT), Rung.INGEST: pause_after}))
+    request = world.store.runs.get(uid)
+    assert request is not None
+    request.abandon(world.clock.now)
+    world.store.runs.save(request)
+
+    world.supervisor.tick_admission()
+
+    (row,) = world.rows()
+    assert (row.run_uid, row.outcome) == (uid, RunOutcome.KILLED)
+
+
+def test_the_last_run_of_the_pipeline_is_the_latest_passage(world: _World) -> None:
+    """``readPipeline``'s last run reads the passage."""
+    world.tunnel(release_name="Last")
+
+    uid = world.run(_passes(world, Rung.INGEST))
+
+    with LibraryIndex(world.library_db).reader() as reader:
+        last = reader.last_pipeline_run()
+    assert last is not None
+    assert last.run_uid == uid
+
+
+def test_with_the_tunnels_off_nothing_is_written(world: _World) -> None:
+    """A tunnel request settled while the tunnels are off writes no line."""
+    world.tunnel(release_name="Off")
+    uid = world.ask()
+    code = world.execute(uid, _passes(world, Rung.INGEST))
+    world.config.pipeline.tunnels.enabled = False
+
+    world.settle(uid, code)
+
+    assert world.rows() == []

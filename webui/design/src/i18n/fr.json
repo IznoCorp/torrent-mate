@@ -1169,7 +1169,8 @@
         "error": "échoué",
         "running": "en cours",
         "killed": "interrompu",
-        "paused": "en pause"
+        "paused": "en pause",
+        "blocked": "bloqué"
       },
       "triggeredBy": "déclenchement : {{trigger}}",
       "dryRun": "à blanc",
@@ -1186,14 +1187,17 @@
         "dispatch": "Rangement sur les disques",
         "follow-detect": "Détection des suivis",
         "search": "Recherche des sorties",
-        "grab": "Récupération"
+        "grab": "Récupération",
+        "plex": "Vérification Plex"
       },
       "stepStatus": {
         "success": "faite",
         "skipped": "sautée",
         "error": "en échec",
         "running": "Étape en cours",
-        "unknown": "—"
+        "unknown": "—",
+        "blocked": "bloquée",
+        "unfinished": "non terminée"
       },
       "succeeded_one": "{{count}} réussi",
       "succeeded_other": "{{count}} réussis",

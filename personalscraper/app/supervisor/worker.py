@@ -54,6 +54,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 from rich.console import Console
 
 from personalscraper.app.acquisition.runner import grab_options_json, prime_options_json
+from personalscraper.app.history.passages import mark_passage_start
 from personalscraper.app.maintenance.execution import ActionKilled, run_action
 from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.app.store.store import AppStore, build_app_store
@@ -633,6 +634,9 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
         data_dir = config.paths.data_dir
         open_kernels = opener or partial(_open_engine_kernels, filings=store.tunnels)
         mark = kill_mark(data_dir, request.uid)
+        before = store.tunnels.get(tunnel_id)
+        # What it climbs from here is the passage the history records once it settles.
+        mark_passage_start(data_dir, request.uid, 0 if before is None else len(before.rungs))
 
         def killed() -> bool:
             return mark.exists()

@@ -2589,6 +2589,7 @@ export interface components {
         /** @description One step of a run, as a LIST row needs it: its name, its status and its counts. */
         StepCounts: {
             name: string;
+            /** @description how it ended, as the run recorded it. One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it) */
             status: string;
             successCount?: number | null;
             skipCount?: number | null;
@@ -2606,6 +2607,7 @@ export interface components {
         /** @description One step of a run, in full: its counts, when it ran, and the reason for each item it did or did not do (§8 — « chaque rien a sa raison »). */
         StepTiming: {
             name: string;
+            /** @description how it ended, as the run recorded it. One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it) */
             status: string;
             startedAt?: string | null;
             endedAt?: string | null;
@@ -2674,6 +2676,8 @@ export interface components {
             optionsJson?: string | null;
             /** @description the tail of the run's raw output — data displayed verbatim and folded, not copy. Null for a run recorded before output capture existed */
             outputTail?: string | null;
+            /** @description for one medium's passage, its title; null otherwise */
+            subject?: string | null;
         };
         /** @description A page of the history. */
         RunHistory: {
