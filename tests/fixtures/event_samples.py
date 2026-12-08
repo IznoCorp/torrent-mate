@@ -275,6 +275,19 @@ def make_run_settled() -> RunSettled:
 
 
 # ---------------------------------------------------------------------------
+# k8-configuration-writes — a saved configuration file
+# ---------------------------------------------------------------------------
+
+from personalscraper.app.configuration.events import ConfigurationChanged  # noqa: E402
+
+
+@register_factory(ConfigurationChanged)
+def make_configuration_changed() -> ConfigurationChanged:
+    """Realistic :class:`ConfigurationChanged` factory."""
+    return ConfigurationChanged(file="thresholds")
+
+
+# ---------------------------------------------------------------------------
 # k4b-events — the tunnels' events (E4, E9)
 # ---------------------------------------------------------------------------
 

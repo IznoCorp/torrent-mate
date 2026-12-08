@@ -760,6 +760,16 @@ def test_web_apps_create_accounts_in_french_explicitly() -> None:
     assert offenders == dict.fromkeys(web_apps, "fr"), f'web apps without PERSONALSCRAPER_LANG: "fr": {offenders}'
 
 
+def test_the_preprod_web_names_its_own_two_apps_for_a_restart() -> None:
+    """The restart asked in the preprod's interface names the preprod's web and supervisor, no other (K8, O-9)."""
+    apps = {str(a["name"]): a for a in _parse_ecosystem_apps(_ECOSYSTEM_PATH)}
+    web = apps["torrentmate-web-staging"]
+    assert web.get("PERSONALSCRAPER_PM2_NAME") == "torrentmate-web-staging"
+    supervisor = apps[str(web.get("PERSONALSCRAPER_PM2_SUPERVISOR"))]
+    assert supervisor.get("args") == "supervise"
+    assert supervisor.get("PERSONALSCRAPER_ENV") == "staging"
+
+
 # ---------------------------------------------------------------------------
 # Tests — cross-cutting invariants (daemon vs cron segregation)
 # ---------------------------------------------------------------------------

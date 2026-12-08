@@ -23,7 +23,13 @@ import typer
 from personalscraper import cli_helpers
 from personalscraper.api.plex import PlexClient
 from personalscraper.app.accounts.system_notice import push_boot_refused, tell_admins_boot_refused
-from personalscraper.app.composition import attach_tracker_health, build_app_context, build_app_services
+from personalscraper.app.composition import (
+    attach_tracker_health,
+    build_app_context,
+    build_app_services,
+    record_configuration_boot,
+)
+from personalscraper.app.configuration.restart import BootProcess
 from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
@@ -43,6 +49,7 @@ from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.commands import watch as watch_command
 from personalscraper.conf.environment import current_environment
 from personalscraper.conf.isolation import assert_isolated
+from personalscraper.conf.loader import resolve_config_path
 from personalscraper.core.sqlite import SqliteCorruptError, SqliteInvalidPathError, SqliteMigrationError
 from personalscraper.i18n import t
 from personalscraper.indexer.db import ensure_library_schema
@@ -350,6 +357,7 @@ def supervise(ctx: typer.Context) -> None:
             dependencies=dependency_probes(config, registry=app_context.provider_registry, plex=plex),
         )
     )
+    record_configuration_boot(config, BootProcess.SUPERVISOR, config_dir=resolve_config_path(ctx.obj.config_override))
     typer.echo(t("cli_core.supervise.started", pid=os.getpid()))
     try:
         supervisor.run(lambda: _stop_requested)

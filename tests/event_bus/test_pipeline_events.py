@@ -159,19 +159,21 @@ def test_event_registry_has_all_v1_events() -> None:
     ``k5-download-removal`` feature adds ``TorrentRemoved`` — a torrent left the download client, E6 (→ 68). The
     ``k5-ratio-alert`` feature adds ``RatioAlertRaised`` — a tracker's ratio crossed under its threshold (→ 69).
     The ``k8-components`` feature adds ``ServiceStateChanged`` — a service or a dependency changed state, E3 (→ 70).
+    The ``k8-configuration-writes`` feature adds ``ConfigurationChanged`` — a configuration file was saved (→ 71).
     The literal count guards against silent
     additions that bypass the documented event catalog in
     ``docs/production/event-bus.md``.
     """
     import personalscraper.app.accounts.events  # registers E8 (the catalog does not import app)
+    import personalscraper.app.configuration.events  # registers ConfigurationChanged
     import personalscraper.app.supervisor.events  # registers RunQueued, RunAdmitted, RunSettled
     import personalscraper.app.system.events  # registers ServiceStateChanged
     import personalscraper.app.tunnels.events  # registers the tunnel events and PipelineStateChanged
     import personalscraper.events  # noqa: F401 — eager-import side effect
 
-    assert len(_EVENT_CLASS_REGISTRY) == 70, (
-        f"Expected 70 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
-        f"+ DownloadRates + TorrentRemoved + RatioAlertRaised + ServiceStateChanged), "
+    assert len(_EVENT_CLASS_REGISTRY) == 71, (
+        f"Expected 71 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
+        f"+ DownloadRates + TorrentRemoved + RatioAlertRaised + ServiceStateChanged + ConfigurationChanged), "
         f"found {len(_EVENT_CLASS_REGISTRY)}: {sorted(_EVENT_CLASS_REGISTRY)}"
     )
 
@@ -196,6 +198,7 @@ def test_the_catalogue_doc_states_the_registry_count_and_documents_the_run_event
     from pathlib import Path
 
     import personalscraper.app.accounts.events  # registers E8
+    import personalscraper.app.configuration.events  # registers ConfigurationChanged
     import personalscraper.app.supervisor.events  # registers the run events
     import personalscraper.app.system.events  # registers ServiceStateChanged
     import personalscraper.app.tunnels.events  # registers the tunnel events

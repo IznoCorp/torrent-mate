@@ -17,7 +17,8 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.api.tracker._base import TrackerAccountStats
 from personalscraper.api.tracker._errors import TrackerAuthError, TrackerConfigError, TrackerConfigIssue
-from personalscraper.app.trackers.activation import TrackerActivation
+from personalscraper.app.errors import RefusalCode
+from personalscraper.app.trackers.activation import ProbeRefusal, TrackerActivation
 from personalscraper.app.trackers.health import (
     PROBE_IDLE_SECONDS,
     REFUSAL_SPAN_SECONDS,
@@ -484,3 +485,47 @@ def test_statistics_refused_as_an_auth_error_get_no_fallback(rig: Rig) -> None:
 
     assert rig.activation.refusal("c411") == "c411 refused the account identifier."
     assert (client.stats_calls, client.calls) == (1, 0)
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (TrackerAuthError(provider="c411", http_status=401, message="bad key"), ProbeRefusal.KEY_REFUSED),
+        (CircuitOpenError("c411", 30), ProbeRefusal.CIRCUIT_OPEN),
+        (ApiError(provider="c411", http_status=404, message="boom"), ProbeRefusal.API_ERROR),
+        (requests.ConnectionError("https://example.invalid/?apikey=CANARY"), ProbeRefusal.NO_ANSWER),
+    ],
+)
+def test_the_coded_refusal_names_why_the_probe_failed(rig: Rig, error: Exception, reason: ProbeRefusal) -> None:
+    """The coded twin of the refusal: the code and the reason, never the exception's text."""
+    rig.clients["c411"] = _CapsClient(error)
+
+    assert rig.activation.refusal_code("c411") == (RefusalCode.TRACKER_STILL_FAILING, reason)
+
+
+@pytest.mark.parametrize(
+    ("issue_code", "reason"),
+    [("missing_credentials", ProbeRefusal.NO_CREDENTIAL), ("unknown_provider", ProbeRefusal.NO_CLIENT)],
+)
+def test_the_coded_refusal_of_a_client_that_cannot_be_built(rig: Rig, issue_code: str, reason: ProbeRefusal) -> None:
+    """A tracker with no key, or with no client, is refused with the reason that says which."""
+    rig.clients["c411"] = TrackerConfigError(
+        [TrackerConfigIssue(severity="error", code=issue_code, provider="c411", message="no")]
+    )
+
+    assert rig.activation.refusal_code("c411") == (RefusalCode.TRACKER_STILL_FAILING, reason)
+
+
+def test_the_coded_refusal_of_an_unprobeable_tracker(rig: Rig) -> None:
+    """A client with no probe is never taken for one that answers."""
+    rig.clients["c411"] = _Searchless()
+
+    assert rig.activation.refusal_code("c411") == (RefusalCode.TRACKER_STILL_FAILING, ProbeRefusal.UNPROBEABLE)
+
+
+def test_a_passing_coded_refusal_is_none_and_lifts_the_switch_off(rig: Rig) -> None:
+    """A probe that passes refuses nothing and lifts the switch-off, as ``refusal`` does."""
+    rig.store.tracker_health.disable("c411", "identifierRefused", "refused", T0)
+
+    assert rig.activation.refusal_code("c411") is None
+    assert rig.health.disabled("c411") is False

@@ -24,12 +24,19 @@ import typer
 import uvicorn
 
 from personalscraper.app.accounts.passwords import hash_password
-from personalscraper.app.composition import ONE_ATTEMPT, attach_tracker_health, build_app_context
+from personalscraper.app.composition import (
+    ONE_ATTEMPT,
+    attach_tracker_health,
+    build_app_context,
+    record_configuration_boot,
+)
+from personalscraper.app.configuration.restart import BootProcess
 from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.cli_telemetry import cli_telemetry
 from personalscraper.conf.envfile import write_env_keys
 from personalscraper.conf.environment import Environment, current_environment
+from personalscraper.conf.loader import resolve_config_path
 from personalscraper.config import env_file_path, get_settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.standalone import build_standalone_v1_app
@@ -149,6 +156,9 @@ def web(
 
     try:
         log.info("web_starting", host=bind_host, port=bind_port)
+        # Only v1 reads the restart status: without it, this process writes nothing in ``app.db``.
+        if config.web.v1_enabled:
+            record_configuration_boot(config, BootProcess.WEB, config_dir=resolve_config_path(ctx.obj.config_override))
         uvicorn.run(
             create_app(config, settings, app_context=app_context),
             host=bind_host,
@@ -206,6 +216,7 @@ def serve_v1(
     bus = EventBus()
     redis_publisher = build_redis_publisher(bus, config.web, origin="web")
     try:
+        record_configuration_boot(config, BootProcess.WEB, config_dir=resolve_config_path(ctx.obj.config_override))
         uvicorn.run(
             build_standalone_v1_app(config, get_settings(), event_bus=bus),
             host=host,

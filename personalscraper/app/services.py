@@ -23,6 +23,9 @@ from personalscraper.app.accounts.roster import RosterService
 from personalscraper.app.accounts.sessions import SessionService
 from personalscraper.app.accounts.sign_in_notice import SignInNotifier
 from personalscraper.app.build_info import BuildInfo
+from personalscraper.app.configuration import (
+    events as _configuration_events,  # noqa: F401 — registers ConfigurationChanged
+)
 from personalscraper.app.idempotency.service import IdempotencyService
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import (
