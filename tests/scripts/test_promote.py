@@ -28,10 +28,11 @@ with open(os.environ["TM_TEST_GH_LOG"], "a", encoding="utf-8") as log:
 answers = json.load(open(os.environ["TM_TEST_GH"], encoding="utf-8"))
 if args[:1] == ["api"]:
     path = args[1]
-    if path in answers:
+    if "--slurp" in args:
+        pages = answers.get(path, {"check_runs": []})
+        print(json.dumps(pages if isinstance(pages, list) else [pages]))
+    elif path in answers:
         print(json.dumps(answers[path]))
-    elif path.endswith("/check-runs?per_page=100"):
-        print(json.dumps({"check_runs": []}))
     else:
         print("[]")
 elif args[:2] == ["pr", "create"]:
@@ -185,7 +186,7 @@ class Flow:
                 "head": {"sha": head},
             }
         ]
-        self.answers[f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100"] = {
+        self.answers[f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100&filter=all"] = {
             "check_runs": [{"name": c, "conclusion": checks} for c in _REQUIRED]
         }
         return sha
@@ -582,7 +583,7 @@ def test_rule_3_refuses_a_required_check_that_never_ran(flow: Flow) -> None:
     """A required check absent from the head's runs proves nothing: refused."""
     sha = flow.merged_pr("0.1.1")
     head = flow.answers[f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls"][0]["head"]["sha"]  # type: ignore[index]
-    flow.answers[f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100"] = {
+    flow.answers[f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100&filter=all"] = {
         "check_runs": [{"name": "lint", "conclusion": "success"}]
     }
     done = flow.promote("main")
@@ -599,7 +600,7 @@ def _check_runs(flow: Flow, sha: str, runs: list[dict[str, object]]) -> None:
         runs: The check runs to report, each with `name`, `conclusion`, `completed_at`, `id`.
     """
     head = flow.answers[f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls"][0]["head"]["sha"]  # type: ignore[index]
-    flow.answers[f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100"] = {"check_runs": runs}
+    flow.answers[f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100&filter=all"] = {"check_runs": runs}
 
 
 def _runs(name: str, *conclusions: str) -> list[dict[str, object]]:
@@ -613,7 +614,13 @@ def _runs(name: str, *conclusions: str) -> list[dict[str, object]]:
         The runs, newest first, each completed a minute after the previous one.
     """
     runs: list[dict[str, object]] = [
-        {"name": name, "conclusion": c, "completed_at": f"2026-10-01T00:0{i}:00Z", "id": 1000 + i}
+        {
+            "name": name,
+            "conclusion": c,
+            "completed_at": f"2026-10-01T00:0{i}:00Z",
+            "id": 1000 + i,
+            "check_suite": {"id": i},
+        }
         for i, c in enumerate(conclusions)
     ]
     return list(reversed(runs))
@@ -628,6 +635,8 @@ def _runs(name: str, *conclusions: str) -> list[dict[str, object]]:
         (("success", "neutral"), True),
         (("success", "cancelled"), True),
         (("failure", "cancelled"), False),
+        (("success", "failure", "cancelled"), False),
+        (("skipped", "cancelled"), False),
         (("cancelled",), False),
     ],
 )
@@ -638,6 +647,39 @@ def test_rule_3_reads_the_latest_run_of_each_check(flow: Flow, lint_runs: tuple[
     done = flow.promote("main")
     assert (done.returncode == 0) is passes, _out(done)
     assert (flow.tip("main") == sha) is passes
+
+
+def test_rule_3_a_job_skipped_by_a_cancelled_run_hides_no_failure(flow: Flow) -> None:
+    """A run cancelled before `test` started reports it skipped: the earlier failure of `test` stands."""
+    sha = flow.merged_pr("0.1.1")
+    _check_runs(flow, sha, [*_runs("lint", "success", "cancelled"), *_runs("test", "failure", "skipped")])
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert "not green at its head: test" in done.stderr
+
+
+def test_rule_3_a_rerun_cancelled_hides_no_failure(flow: Flow) -> None:
+    """A failure re-run then cancelled in its own suite still stands over an older suite's success."""
+    sha = flow.merged_pr("0.1.1")
+    runs = _runs("lint", "success", "failure", "cancelled")
+    runs[0]["check_suite"] = runs[1]["check_suite"]
+    _check_runs(flow, sha, [*runs, *_runs("test", "success")])
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert "not green at its head: lint" in done.stderr
+    assert any("filter=all" in arg for call in flow.gh_calls() for arg in call)
+
+
+def test_rule_3_reads_every_page_of_the_runs(flow: Flow) -> None:
+    """A later failure on the second page of the head's runs refuses."""
+    sha = flow.merged_pr("0.1.1")
+    _check_runs(flow, sha, [*_runs("lint", "success"), *_runs("test", "success")])
+    head = flow.answers[f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls"][0]["head"]["sha"]  # type: ignore[index]
+    path = f"repos/{{owner}}/{{repo}}/commits/{head}/check-runs?per_page=100&filter=all"
+    flow.answers[path] = [flow.answers[path], {"check_runs": _runs("lint", "success", "failure")[:1]}]
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert "not green at its head: lint" in done.stderr
 
 
 def test_rule_3_breaks_a_completion_tie_by_run_id(flow: Flow) -> None:
