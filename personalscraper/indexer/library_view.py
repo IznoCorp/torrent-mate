@@ -1123,7 +1123,9 @@ class LibraryReader:
         return None if row is None else _run_row(row)
 
     def last_run_of(self, command: str) -> RunRow | None:
-        """The newest run of a command that wrote for real (a dry run is not one).
+        """The newest run of a command that wrote for real, over the whole of what it works on.
+
+        A dry run is not one, nor is a run whose options name a follow: it passed over that follow alone.
 
         Args:
             command: The command, exactly as recorded.
@@ -1133,6 +1135,8 @@ class LibraryReader:
         """
         row = self._conn.execute(
             f"SELECT {_RUN_COLUMNS} FROM pipeline_run WHERE command = ? AND dry_run = 0"
+            # ``json_extract`` raises on a malformed text, hence the ``CASE``.
+            " AND (CASE WHEN json_valid(options_json) THEN json_extract(options_json, '$.followed_id') END) IS NULL"
             " ORDER BY started_at DESC, id DESC LIMIT 1",
             (command,),
         ).fetchone()

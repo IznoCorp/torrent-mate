@@ -152,6 +152,8 @@ def _run_row(
     pid: int | None = None,
     trigger: str = "web",
     dry_run: bool = False,
+    ended_at: float | None = None,
+    options_json: str | None = None,
 ) -> None:
     """Insert one ``pipeline_run`` row.
 
@@ -166,11 +168,13 @@ def _run_row(
         pid: Its process.
         trigger: Its trigger.
         dry_run: Whether it only previewed.
+        ended_at: When it ended.
+        options_json: What it was asked.
     """
     _sql(
         config,
-        "INSERT INTO pipeline_run (run_uid, trigger, dry_run, started_at, outcome, steps_json, pid, kind, command)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO pipeline_run (run_uid, trigger, dry_run, started_at, outcome, steps_json, pid, kind, command,"
+        " ended_at, options_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         uid,
         trigger,
         int(dry_run),
@@ -180,6 +184,8 @@ def _run_row(
         pid,
         kind,
         command,
+        ended_at,
+        options_json,
     )
 
 
@@ -737,3 +743,18 @@ def test_the_two_index_jobs_are_told_apart(config: Config, store: AppStore, cloc
     full, enrich = facts["index-full"], facts["index-enrich"]
     assert (full.last_run_uid, full.last_outcome, full.last_at) == ("asked-full", "error", clock.now - 500)
     assert (enrich.last_run_uid, enrich.last_outcome, enrich.last_at) == (None, "success", int(clock.now) - 900)
+
+
+def test_a_pass_on_one_follow_is_no_pass_of_the_scheduled_job(config: Config, store: AppStore, clock: _Clock) -> None:
+    """Someone's « search » of one follow neither stands for the scheduled search nor hides that it is late."""
+    _supervisor_up(store, clock)
+    yesterday = datetime(2026, 3, 17, 15, 10).timestamp()
+    _run_row(config, "scheduled", yesterday, command="search")
+    _run_row(config, "one-follow", clock.now - 60, outcome="error", command="search", options_json='{"followed_id": 7}')
+    clock.now = datetime(2026, 3, 18, 16, 0).timestamp()
+    _supervisor_up(store, clock)
+
+    fact = _facts(_reads(config, store, clock))["search"]
+
+    assert (fact.last_run_uid, fact.last_at, fact.last_outcome) == ("scheduled", yesterday, "success")
+    assert fact.state == "late"

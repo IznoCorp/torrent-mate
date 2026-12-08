@@ -53,6 +53,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from rich.console import Console
 
+from personalscraper.app.acquisition.runner import grab_options_json, prime_options_json
 from personalscraper.app.maintenance.execution import ActionKilled, run_action
 from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.app.store.store import AppStore, build_app_store
@@ -512,7 +513,7 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
             The job's exit code (see :func:`run_acquisition_job`).
         """
         job = request.job
-        run_row = request_run_row(request.uid, trigger=request.trigger)
+        run_row = request_run_row(request.uid, trigger=request.trigger, options_json=_follow_options(job))
         code = FAILED_EXIT
         # ``suppress`` is outermost: the row sees the failure and closes ``error`` before it is swallowed.
         with suppress(_PassFailed), run_row(config, PASS_COMMANDS[job.kind]) as recorder:
@@ -864,7 +865,26 @@ class _RequestRowFactory(Protocol):
         ...
 
 
-def request_run_row(uid: RunUid, *, trigger: RunTrigger = RunTrigger.WEB) -> _RequestRowFactory:
+def _follow_options(job: AcquisitionJob) -> str | None:
+    """The ``options_json`` of a pass's row: the follow it was asked for, as v0's runner writes it.
+
+    A scheduled pass of the same command names none: that is how the two are told apart.
+
+    Args:
+        job: The pass.
+
+    Returns:
+        The follow's scope string; ``None`` for a pass over the whole queue.
+    """
+    if job.followed_id is None:
+        return None
+    scope = grab_options_json if job.kind is JobKind.GRAB else prime_options_json
+    return scope(job.followed_id)
+
+
+def request_run_row(
+    uid: RunUid, *, trigger: RunTrigger = RunTrigger.WEB, options_json: str | None = None
+) -> _RequestRowFactory:
     """The ``pipeline_run`` row factory of a rescrape or a pass run by the worker: its row, under the request's uid.
 
     The CLI's row factory cannot serve here: with ``PERSONALSCRAPER_RUN_UID`` set it believes a web
@@ -875,6 +895,7 @@ def request_run_row(uid: RunUid, *, trigger: RunTrigger = RunTrigger.WEB) -> _Re
     Args:
         uid: The request's uid, the row's.
         trigger: The request's trigger, the row's.
+        options_json: What the row says it was asked; ``None`` when it says nothing.
 
     Returns:
         A factory with the shape ``rescrape_item`` expects (:data:`RunRowFactory`).
@@ -906,6 +927,7 @@ def request_run_row(uid: RunUid, *, trigger: RunTrigger = RunTrigger.WEB) -> _Re
             pid=os.getpid(),
             kind="maintenance",
             command=command,
+            options_json=options_json,
             if_absent=True,
         )
         try:
