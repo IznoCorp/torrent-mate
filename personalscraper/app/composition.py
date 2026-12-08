@@ -50,6 +50,7 @@ from personalscraper.config import env_file_path
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.ownership import NullOwnershipChecker
+from personalscraper.core.sqlite import SqliteSchemaNewerError
 from personalscraper.logger import get_logger
 from personalscraper.verify.config_home import check_config_home
 
@@ -522,6 +523,34 @@ def record_configuration_boot(config: Config, process: BootProcess, *, config_di
         log.warning("configuration_boot_not_recorded", process=process.value, exc_info=True)
 
 
+def ensure_index_schema(config: Config) -> None:
+    """Bring the environment's index to this code's schema before a web process reads it.
+
+    A deploy ships code and restarts: it runs no migration. An absent index is left absent
+    (the indexer creates it on first use). A migration that fails is logged and the process
+    starts, only what needs it failing; an index newer than the code stops the start.
+
+    Args:
+        config: The typed configuration (``indexer.db_path``).
+
+    Raises:
+        SqliteSchemaNewerError: The index's schema is newer than the code's.
+    """
+    from personalscraper.indexer.db import (  # noqa: PLC0415 — the indexer loads only where an index is read
+        ensure_library_schema,
+    )
+
+    db_path = config.indexer.db_path
+    if db_path is None or not db_path.exists():
+        return
+    try:
+        ensure_library_schema(db_path)
+    except SqliteSchemaNewerError:
+        raise
+    except Exception:
+        log.error("app.index_schema.migrate_failed", db_path=str(db_path), exc_info=True)
+
+
 def build_app_services(
     config: Config,
     settings: Settings,
@@ -534,7 +563,7 @@ def build_app_services(
     Inert: it opens no store, no connection and no publisher — ``app.db`` opens on
     the first session or account call, so building it at web boot costs nothing.
     The process's bus is handed in, and a process that already holds a registry (the
-    v0 web process) hands it over too, so it holds one of each.
+    web processes) hands it over too, so it holds one of each.
 
     Args:
         config: The typed JSON5 configuration.
