@@ -626,10 +626,13 @@ def _runs(name: str, *conclusions: str) -> list[dict[str, object]]:
         (("failure", "success"), True),
         (("success", "failure"), False),
         (("success", "neutral"), True),
+        (("success", "cancelled"), True),
+        (("failure", "cancelled"), False),
+        (("cancelled",), False),
     ],
 )
 def test_rule_3_reads_the_latest_run_of_each_check(flow: Flow, lint_runs: tuple[str, ...], passes: bool) -> None:
-    """GitHub counts a name's latest run: an earlier cancelled or failed run passes, a later failure refuses."""
+    """GitHub counts a name's latest run: a cancelled run is no verdict, a later failure refuses."""
     sha = flow.merged_pr("0.1.1")
     _check_runs(flow, sha, [*_runs("lint", *lint_runs), *_runs("test", "success")])
     done = flow.promote("main")

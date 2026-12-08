@@ -33,7 +33,7 @@
 #      refuses a promotion while a hotfix is not yet merged back);
 #   3. main only: every first-parent commit it brings is the merge of a PR into
 #      `develop` whose required checks (read from develop's branch rules)
-#      passed at its head — the latest run of each name, as GitHub counts it,
+#      passed at its head — the latest run of each name, cancelled ones left out,
 #      concluded `success`, `skipped` or `neutral`; a commit with no PR is named.
 #      Exemption: a PR listed in scripts/promote-exemptions.txt (`<number> | <reason>`,
 #      added by a PR) skips the required-checks test; each one used is printed as
@@ -175,13 +175,17 @@ for pull in json.load(sys.stdin):
     missing="$("$GH" api "repos/{owner}/{repo}/commits/$head/check-runs?per_page=100" | python3 -c '
 import json, sys
 required = sys.argv[1].split()
-# GitHub counts only the latest run of a name (a run cancelled by a newer event,
-# or a failure re-run green, precedes it at the same head): the most recent
-# completion wins, a tie broken by the run id; a run not completed yet is the
-# newest of all, and not passed. What GitHub counts as passed:
+# GitHub counts only the latest run of a name (a failure re-run green precedes
+# it at the same head). A cancelled run is no verdict, whenever it ran: the
+# label written at the merge starts runs that the merge then cancels, after the
+# green ones. It is skipped, and a name with no other run has not passed. Of the
+# others the most recent completion wins, a tie broken by the run id; a run not
+# completed yet is the newest of all, and not passed. What GitHub counts as passed:
 passing = {"success", "skipped", "neutral"}
 latest = {}
 for run in json.load(sys.stdin).get("check_runs", []):
+    if run.get("conclusion") == "cancelled":
+        continue
     key = (run.get("completed_at") or "9999", run.get("id") or 0)
     if run["name"] not in latest or key > latest[run["name"]][0]:
         latest[run["name"]] = (key, run.get("conclusion"))
