@@ -13340,6 +13340,7 @@
           "step.clean.extract_no_video",
           "step.clean.sample_stripped",
           "step.clean.would_strip_sample",
+          "step.clean.sample_strip_failed",
           "step.clean.renamed",
           "step.clean.would_rename",
           "step.clean.rename_propagated",

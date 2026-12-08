@@ -128,6 +128,38 @@ def _archive(movies: Path) -> None:
     (movies / _CLEAN / "release.rar").write_bytes(b"\x00")
 
 
+@pytest.mark.parametrize("kernel", ["run_clean", "clean_item"])
+def test_a_sample_that_cannot_be_removed_is_counted_and_named(config: Config, movies: Path, kernel: str) -> None:
+    """A ``Sample/`` folder and a loose clip that stay are errors of the step, each with its code."""
+    folder = movies / _CLEAN
+    (folder / "Sample").mkdir(parents=True)
+    (folder / "movie-sample.mkv").write_bytes(b"\x00")
+
+    refusal = PermissionError("secret")
+    with patch("shutil.rmtree", side_effect=refusal), patch.object(Path, "unlink", side_effect=refusal):
+        if kernel == "run_clean":
+            report = run_clean(MagicMock(), config, event_bus=EventBus())
+        else:
+            report = clean_item(folder, config, event_bus=EventBus()).report
+
+    assert report.error_count == 2
+    assert report.warnings == [
+        f"Failed to remove sample {rel}: secret"
+        for rel in (
+            [f"{_CLEAN}/Sample", f"{_CLEAN}/movie-sample.mkv"]
+            if kernel == "run_clean"
+            else ["Sample", "movie-sample.mkv"]
+        )
+    ]
+    assert report.reasons == [
+        StepReason(
+            StepReasonCode.CLEAN_SAMPLE_STRIP_FAILED,
+            {"path": f"001-MOVIES/{_CLEAN}/{name}", "errorClass": "PermissionError"},
+        )
+        for name in ("Sample", "movie-sample.mkv")
+    ]
+
+
 @pytest.mark.parametrize(
     ("fake", "dry_run", "reason"),
     [

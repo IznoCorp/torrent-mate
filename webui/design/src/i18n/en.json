@@ -3160,6 +3160,7 @@
         "extract_no_video": "{{name}}: the archive holds no video",
         "sample_stripped": "Sample removed: {{path}}",
         "would_strip_sample": "Sample that would be removed: {{path}}",
+        "sample_strip_failed": "The sample {{path}} could not be removed ({{errorClass}})",
         "renamed": "{{name}} → renamed {{newName}}",
         "would_rename": "{{name}} → would be renamed {{newName}}",
         "rename_propagated": "Rename carried over to {{disksSaid}}",
