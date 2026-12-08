@@ -183,7 +183,8 @@ def _candidate_id(candidate: object) -> str:
         return str(info_hash)[:80]
     provider = getattr(candidate, "provider", None)
     tracker_id = getattr(candidate, "tracker_id", None)
-    # A Torznab ``<guid>`` may be a permalink, so an id can be a URL holding the key too.
-    if provider and tracker_id and "://" not in str(tracker_id):
+    # A Torznab ``<guid>`` may be a permalink, so an id can be a URL holding the key too,
+    # absolute or relative.  No tracker's own id holds a ``/`` or a ``?``.
+    if provider and tracker_id and not {"/", "?"} & set(str(tracker_id)):
         return f"{provider}:{tracker_id}"[:80]
     return "unknown"

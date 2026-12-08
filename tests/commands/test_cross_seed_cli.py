@@ -233,6 +233,7 @@ def test_sweep_all_items_errored_exit_one() -> None:
         pytest.param("456", "draupnirr:456", id="id"),
         pytest.param("", "unknown", id="no-id"),
         pytest.param("https://dl.example.com/get?apikey=SENTINEL", "unknown", id="url-as-id"),
+        pytest.param("/get/456?apikey=SENTINEL", "unknown", id="relative-url-as-id"),
     ],
 )
 def test_cross_seed_hash_never_names_a_candidate_by_its_url(
