@@ -210,6 +210,59 @@ class PipelineRunWriter:
             except Exception:
                 pass
 
+    def insert_settled(
+        self,
+        run_uid: str,
+        *,
+        trigger: str,
+        started_at: float,
+        ended_at: float,
+        outcome: str,
+        steps: list[dict[str, object]],
+        command: str,
+        options_json: str,
+        error: str | None = None,
+    ) -> bool:
+        """Insert a pipeline run already ended, in one statement: no reader ever sees it ``running``.
+
+        A row already there under *run_uid* stands. Fail-soft — never raises.
+
+        Args:
+            run_uid: Unique run identifier.
+            trigger: How the run was triggered.
+            started_at: When it started, epoch seconds.
+            ended_at: When it ended, epoch seconds.
+            outcome: Final outcome (``'success'``, ``'error'``, or ``'killed'``).
+            steps: Its ``steps_json`` entries, in order.
+            command: The command it is recorded under.
+            options_json: What it says it was asked.
+            error: The error message when ``outcome`` is ``'error'``.
+
+        Returns:
+            Whether the statement committed, a row already there included; ``False`` when it was refused.
+        """
+        try:
+            conn = self._connect()
+            conn.execute(
+                "INSERT OR IGNORE INTO pipeline_run "
+                "(run_uid, trigger, dry_run, started_at, ended_at, outcome, steps_json, error, "
+                "kind, command, options_json) "
+                "VALUES (?, ?, 0, ?, ?, ?, ?, ?, 'pipeline', ?, ?)",
+                (run_uid, trigger, started_at, ended_at, outcome, json.dumps(steps), error, command, options_json),
+            )
+            conn.commit()
+            return True
+        except _DbMissing:
+            return False  # already logged once by _connect as pipeline_history.library_db_unavailable
+        except Exception:
+            log.warning("pipeline_history.insert_settled_failed", run_uid=run_uid, outcome=outcome, exc_info=True)
+            return False
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
     def update_pid(self, run_uid: str, pid: int) -> None:
         """Set the ``pid`` column for an existing run row (idempotent).
 

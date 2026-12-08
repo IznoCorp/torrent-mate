@@ -17,7 +17,7 @@ import { useTranslation } from "react-i18next";
 import { crossReference, crossReferenceLink, emptyNote, factList, sectionHeading } from "../../ui/variants";
 import { FactRows } from "../../ui/fact-rows";
 import { guidance } from "../../ui/variants/layout";
-import { OUTCOME_TONE, outcomeWord } from "./outcome";
+import { blockedStep, passageOutcome } from "./outcome";
 import { usePipelineHistory, usePipelineState } from "./queries";
 import { commandName } from "./compose";
 import { unbroken } from "../../lib/unbroken";
@@ -119,9 +119,11 @@ export function whatItDid(run: RunSummary,
   const duration = run.outcome === "running"
     ? runningSince(run.startedAt, say, now)
     : durationInWords(run.durationS, say);
-  // A FAILED RUN SAYS WHERE IT STOPPED, before anything it counted.
+  // A FAILED RUN SAYS WHERE IT STOPPED, before anything it counted, and so does a
+  // medium that stayed blocked.
   // A COMMAND'S STEP IS ITS OWN ARGUMENT LINE: with no word for it, no step is named.
-  const step = run.failedStep ? say(`screens.run.step.${run.failedStep}`, { defaultValue: "" }) : "";
+  const halted = run.failedStep ?? blockedStep(run);
+  const step = halted ? say(`screens.run.step.${halted}`, { defaultValue: "" }) : "";
   const stopped = step === "" ? null : say("screens.system.runStopped", { step });
   // PER KIND. A detection counts what it detected, and « rien de nouveau »
   // over a count is the report contradicting itself; a run still going and a
@@ -145,9 +147,11 @@ export function whatItDid(run: RunSummary,
   // NOTHING IS A SENTENCE OF ITS OWN. « 0 rangé » reads as a report that counted
   // something; « rien de nouveau » is what the run actually found — never said
   // of a run that stopped before filing anything.
+  // ONE MEDIUM'S PASSAGE COUNTS NO MEDIA: its row's word says it is blocked, and a
+  // passage that filed nothing still processed the medium its row names.
   if (dispatched > 0) parts.push(say("screens.system.runSorted", { count: dispatched }));
-  else if (stopped === null) parts.push(say("screens.system.runNothing", { count: 0 }));
-  if (blocked > 0) parts.push(say("screens.system.runBlocked", { count: blocked }));
+  else if (stopped === null && !run.subject) parts.push(say("screens.system.runNothing", { count: 0 }));
+  if (blocked > 0 && !run.subject) parts.push(say("screens.system.runBlocked", { count: blocked }));
   if (duration !== "") parts.push(duration);
   return parts.filter(Boolean).join(" · ");
 }
@@ -213,13 +217,16 @@ export function RunList(): ReactElement {
 
       <ol className={factList()} data-part="flux">
         <FactRows
-          rows={runs.map((run) => ({
-            label: runLabel(run, t),
-            value: run.outcome ? t(outcomeWord(run.outcome)) : "",
-            tone: run.outcome ? OUTCOME_TONE[run.outcome] : undefined,
-            secondaryLine: whatItDid(run, t),
-            target: { run: run.runUid },
-          }))}
+          rows={runs.map((run) => {
+            const ended = passageOutcome(run);
+            return {
+              label: runLabel(run, t),
+              value: ended ? t(ended.word) : "",
+              tone: ended?.tone,
+              secondaryLine: whatItDid(run, t),
+              target: { run: run.runUid },
+            };
+          })}
         />
       </ol>
 

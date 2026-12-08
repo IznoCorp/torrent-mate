@@ -7,6 +7,9 @@ import { cva } from "../../ui/cva";
 /** A passage's head: how it ended, what started it, how long it took. */
 export const runSummary = cva("flex flex-wrap items-baseline gap-3 text-3 text-muted-foreground");
 
+/** The medium a passage is about: a release's name has no space to break at, so it breaks anywhere. */
+export const runSubject = cva("h2 text-3 font-bold m-0 text-foreground [overflow-wrap:anywhere]");
+
 /** One step of a passage: its name and status, then its counts and its reasons. */
 export const runStep = cva("flex flex-col gap-2 py-4 px-5 border-b border-border last:border-b-0 bg-card");
 

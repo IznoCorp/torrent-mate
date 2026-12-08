@@ -351,6 +351,7 @@ class RunDetail(ContractModel):
         error: The error as the run recorded it.
         options_json: What it was asked, as recorded.
         output_tail: The tail of its raw output.
+        subject: For one medium's passage, its title.
     """
 
     run_uid: str
@@ -366,6 +367,7 @@ class RunDetail(ContractModel):
     error: str | None = None
     options_json: str | None = None
     output_tail: str | None = None
+    subject: str | None = None
 
     @classmethod
     def of(cls, run: reads.RunDetail) -> RunDetail:
@@ -392,5 +394,6 @@ class RunDetail(ContractModel):
                 "error": run.error,
                 "options_json": run.options_json,
                 "output_tail": run.output_tail,
+                "subject": run.subject,
             }
         )
