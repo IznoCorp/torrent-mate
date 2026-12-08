@@ -24,9 +24,9 @@ from personalscraper.conf.models.config import Config
 from personalscraper.i18n import Language, t, use_language
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.indexer.merkle import DiskMountStatus
-from personalscraper.naming_patterns import NamingPatterns
-from personalscraper.scraper.episode_manager import rename_episodes
+from personalscraper.scraper.artwork import ArtworkDownloader
 from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, run_cli
+from tests.commands.test_library_rescrape_episode_nfo_e2e import _TVSHOW_NFO, _mock_providers
 from tests.indexer.test_ghost_items_cli import _Library
 from tests.integration.test_keep_best_copy_cli import _FRENCH_AC3, _HD, Shelf, shelf  # noqa: F401 — fixture
 from tests.unit.app.supervisor.test_maintenance_body import _real_config
@@ -327,24 +327,31 @@ def test_keep_best_copy_trial_names_what_the_real_run_deletes(shelf: Shelf) -> N
     assert parents == [str(root / "movies")]
 
 
-def test_rescrape_trial_names_the_sidecars_the_real_run_deletes(tmp_path: Path) -> None:
-    """Two files of one episode: the second stays, so its sidecar is not named as deleted."""
-    show = tmp_path / "Show (2020)"
-    show.mkdir()
-    matched = {}
-    for name in ("Show.S01E01.720p", "Show.S01E01.1080p"):
-        (show / f"{name}.mkv").write_bytes(b"x")
-        (show / f"{name}.nfo").write_text("<episodedetails/>", encoding="utf-8")
-        matched[show / f"{name}.mkv"] = {"season": 1, "episode": 1, "api_title": "Pilot"}
+def test_rescrape_trial_names_what_the_real_run_deletes(
+    tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sidecars of the episode renamed; those of a second file of that episode, which stays, are not."""
+    _mock_providers(monkeypatch, tmp_path)
+    monkeypatch.setattr(ArtworkDownloader, "download_tvshow_artwork", lambda *_args, **_kwargs: [])
+    show = tmp_path / "drive_a" / "cat_tv_shows" / "Show (2008)"
+    season = show / "Saison 01"
+    season.mkdir(parents=True)
+    (show / "tvshow.nfo").write_text(_TVSHOW_NFO, encoding="utf-8")
+    # Named without SxxEyy, which is what the command takes for an episode to rename.
+    for name in ("Show.1x01.720p", "Show.1x01.1080p"):
+        (season / f"{name}.mkv").write_bytes(b"x")
+        (season / f"{name}-thumb.jpg").write_bytes(b"t")
+        (season / f"{name}.nfo").write_text("<episodedetails/>", encoding="utf-8")
     before = _tree(show)
-    doomed: list[Path] = []
 
-    rename_episodes(matched, show, NamingPatterns(), dry_run=True, doomed=doomed)
+    trial = _run(test_config, "library-rescrape", dry_run=True)
     assert _tree(show) == before
-    rename_episodes(matched, show, NamingPatterns(), dry_run=False)
+    _run(test_config, "library-rescrape", dry_run=False)
 
-    assert [str(path) for path in doomed] == sorted(path for path in before - _tree(show) if path.endswith(".nfo"))
-    assert len(doomed) == 1
+    after = _tree(show)
+    sidecars = sorted(path for path in before - after if path.endswith((".nfo", "-thumb.jpg")))
+    assert _named(trial, "would_delete") == sidecars
+    assert len(sidecars) == 2
 
 
 def _trial_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action_id: str, *, phantom: bool = False) -> str:
