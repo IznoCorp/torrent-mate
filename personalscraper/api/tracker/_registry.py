@@ -9,7 +9,7 @@ trackers are logged and do not abort the search.
 from __future__ import annotations
 
 import xml.parsers.expat
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Final
 
 import requests
@@ -191,7 +191,7 @@ class TrackerRegistry:
 
         Intersects ``_priority_for(media_type)`` with the trackers actually
         present in ``self._trackers`` whose client is not ``None``.  This is
-        the same set :meth:`search_candidates` would iterate — every name
+        the same set :meth:`search_candidates` would iterate without ``only`` — every name
         in the returned set is guaranteed to produce a non-``None`` client
         and be counted in ``queried_names``.
 
@@ -263,8 +263,10 @@ class TrackerRegistry:
         query: str,
         media_type: MediaType = MediaType.MOVIE,
         year: int | None = None,
+        *,
+        only: Collection[str] | None = None,
     ) -> SearchOutcome:
-        """Search every tracker and return a raw, un-ranked :class:`SearchOutcome`.
+        """Search every tracker, or the named ones, and return a raw, un-ranked :class:`SearchOutcome`.
 
         Unlike :meth:`search_all`, this method:
 
@@ -285,6 +287,9 @@ class TrackerRegistry:
             media_type: ``MediaType.MOVIE`` or ``MediaType.TV``. Also the lookup
                 key for the optional ``priority_by_media_type`` override map.
             year: Optional release year to scope the search.
+            only: Names of the only trackers that may be queried: any other is not called, not counted as
+                queried and reports no outcome. It restricts the priority order without changing it, and adds
+                no tracker to it; an empty collection queries none. ``None`` (the default) queries them all.
 
         Returns:
             A :class:`~personalscraper.acquire._dedup.SearchOutcome` carrying the
@@ -316,6 +321,8 @@ class TrackerRegistry:
             errors[tracker] = taxon
 
         for name in self._priority_for(str(media_type)):
+            if only is not None and name not in only:
+                continue
             client = self._trackers.get(name)
             if client is None:
                 log.warning("tracker_unavailable", tracker=name)
