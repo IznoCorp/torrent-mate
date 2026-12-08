@@ -16,7 +16,7 @@ them on its connection: ``tm_fold(text)`` (:func:`fold`), ``tm_has_ids(json)`` (
 (:func:`french_key`). The « missing » order crosses ``acquire.db``: it stays in the
 application, over :meth:`LibraryReader.live_items`.
 
-The reader also answers what Système and Maintenance read of the same file: the history of
+The reader also answers what the system and maintenance pages read of the same file: the history of
 ``pipeline_run``, the index's health figures and the last scan.
 """
 

@@ -1,4 +1,4 @@
-"""Système and Maintenance's read model (K8 DESIGN § 2.6): errors, disks, index health, locks, journal, schedulers.
+"""The system and maintenance reads (K8 DESIGN § 2.6): errors, disks, index health, locks, journal, schedulers.
 
 Every answer is a code or a figure: the interface words it. The services and the dependencies are the
 component watch's (:mod:`personalscraper.app.system.components`).
@@ -597,7 +597,7 @@ def _late(cron: str, last_at: float | None, state: ScheduleState | None, now: fl
 
 
 class SystemReads:
-    """The reads of Système and Maintenance over one environment's stores and machine."""
+    """The reads of the system and maintenance pages over one environment's stores and machine."""
 
     def __init__(
         self,
