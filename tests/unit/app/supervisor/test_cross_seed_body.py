@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -19,6 +20,7 @@ import pytest
 from personalscraper.acquire._cross_seed_injection import AttemptLocks
 from personalscraper.acquire._title_keys import title_keys
 from personalscraper.acquire.cross_seed import CrossSeedService
+from personalscraper.acquire.publication_sheet import build_sheet
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import _bencode_info_hash
 from personalscraper.app.accounts.actor import Actor
@@ -28,13 +30,16 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.cross_seed_execution import cross_seed_body, open_cross_seed
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import QUOTA_SPENT_EXIT
-from personalscraper.app.supervisor.model import CrossSeedJob, RunTrigger
+from personalscraper.app.supervisor.model import CrossSeedAct, CrossSeedJob, RunTrigger
 from personalscraper.app.supervisor.service import RunService
-from personalscraper.app.supervisor.worker import FAILED_EXIT, Bodies, run_request
-from personalscraper.app.tunnels.model import TunnelKind
+from personalscraper.app.supervisor.worker import FAILED_EXIT, LOST_LOCK_EXIT, Bodies, run_request
+from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium
+from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
+from personalscraper.indexer.library_view import LibraryIndex
+from tests.acquire.test_publication import Publisher, Streams, World
 from tests.integration.acquire.test_cross_seed_service import (
     _SOURCE_HASH,
     _TRACKER_C411,
@@ -49,6 +54,7 @@ from tests.integration.acquire.test_cross_seed_service import (
     make_registry,
     make_torrent_bytes,
 )
+from tests.unit.app.library.world import FixtureIndex
 
 _ADMIN = Actor.system(
     InstanceCeiling(forbidden=frozenset(), read_only=False), account_id=AccountId("account-admin"), name="admin"
@@ -125,12 +131,13 @@ class _World:
         assert self.app.runs.save(request)
         return uid
 
-    def run(self, job: CrossSeedJob | None = None, *, engine: Any = None) -> int:
+    def run(self, job: CrossSeedJob | None = None, *, engine: Any = None, publications: Any = None) -> int:
         """Run one request through the worker.
 
         Args:
             job: What is asked; every due tracker of the origin when ``None``.
             engine: The engine the body is handed; the real one when ``None``.
+            publications: The publication service the body is handed; the engine's own when ``None``.
 
         Returns:
             The worker's exit code.
@@ -141,12 +148,17 @@ class _World:
             """Hand the test's engine."""
             yield self.engine if engine is None else engine
 
+        body = (
+            cross_seed_body(opener)
+            if publications is None
+            else cross_seed_body(opener, lambda config, store, engine: publications)
+        )
         return run_request(
             self.admitted(job or CrossSeedJob(_SOURCE_HASH, None, False)),
             config=self.config,
             settings=MagicMock(),
             store=self.app,
-            bodies=Bodies(cross_seed=cross_seed_body(opener)),
+            bodies=Bodies(cross_seed=body),
         )
 
     def close(self) -> None:
@@ -302,3 +314,268 @@ class TestTheEngineOfTheWorker:
         )
 
         assert code == FAILED_EXIT
+
+
+def _publishing(act: CrossSeedAct, tracker: str = _TRACKER_C411) -> CrossSeedJob:
+    """A confirmed upload or draft of the origin.
+
+    Args:
+        act: Upload or draft.
+        tracker: The tracker.
+
+    Returns:
+        The job.
+    """
+    return CrossSeedJob(_SOURCE_HASH, tracker, True, act, sheet_digest="digest-1", asked_by="account-1")
+
+
+def _services(result: str = "published") -> tuple[MagicMock, MagicMock, MagicMock]:
+    """An engine and a publication service whose calls are recorded in one order.
+
+    Args:
+        result: What a publication ends in.
+
+    Returns:
+        The record, the engine and the publication service.
+    """
+    record = MagicMock()
+    record.engine.check.return_value = SimpleNamespace(skip_reason=None)
+    record.publications.publish.return_value = result
+    return record, record.engine, record.publications
+
+
+class TestTheAct:
+    """The body does what the request's act asks, after settling what a dead worker left (K7 DESIGN § 2.9)."""
+
+    @pytest.mark.parametrize("act", list(CrossSeedAct))
+    def test_every_request_settles_the_publications_first(self, world: _World, act: CrossSeedAct) -> None:
+        """Before it searches, sends or follows."""
+        record, engine, publications = _services()
+        job = (
+            _publishing(act)
+            if act in (CrossSeedAct.UPLOAD, CrossSeedAct.DRAFT)
+            else CrossSeedJob(_SOURCE_HASH, _TRACKER_C411, False, act)
+        )
+
+        assert world.run(job, engine=engine, publications=publications) == 0
+
+        assert record.mock_calls[0][0] == "publications.settle_publications"
+
+    @pytest.mark.parametrize(("act", "asked"), [(CrossSeedAct.UPLOAD, "publication"), (CrossSeedAct.DRAFT, "draft")])
+    def test_an_upload_and_a_draft_publish_with_their_act(self, world: _World, act: CrossSeedAct, asked: str) -> None:
+        """The digest and the account are the request's; nothing is searched on its own."""
+        _record, engine, publications = _services()
+
+        assert world.run(_publishing(act), engine=engine, publications=publications) == 0
+
+        publications.publish.assert_called_once_with(_SOURCE_HASH, _TRACKER_C411, "digest-1", "account-1", act=asked)
+        engine.check.assert_not_called()
+        publications.follow.assert_not_called()
+        publications.follow_drafts.assert_not_called()
+
+    def test_a_follow_up_reads_the_drafts_and_the_publication(self, world: _World) -> None:
+        """Nothing is sent and nothing is searched on its own."""
+        _record, engine, publications = _services()
+        job = CrossSeedJob(_SOURCE_HASH, _TRACKER_C411, False, CrossSeedAct.FOLLOW)
+
+        assert world.run(job, engine=engine, publications=publications) == 0
+
+        publications.follow_drafts.assert_called_once_with(_TRACKER_C411)
+        publications.follow.assert_called_once_with(_SOURCE_HASH, _TRACKER_C411)
+        publications.publish.assert_not_called()
+        engine.check.assert_not_called()
+
+    def test_a_search_publishes_nothing(self, world: _World) -> None:
+        """It only settles beside its check."""
+        _record, engine, publications = _services()
+
+        assert world.run(engine=engine, publications=publications) == 0
+
+        engine.check.assert_called_once_with(_SOURCE_HASH, trackers=None, by_hand=False)
+        publications.publish.assert_not_called()
+        publications.follow.assert_not_called()
+        publications.follow_drafts.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "result",
+        ["published", "found", "refused", "unanswered", "unfinished", "nothing", "drafted", "draft_missing"],
+    )
+    def test_only_a_publication_that_waits_keeps_its_request(self, world: _World, result: str) -> None:
+        """Every other end is the end of the request."""
+        _record, engine, publications = _services(result)
+
+        assert world.run(_publishing(CrossSeedAct.UPLOAD), engine=engine, publications=publications) == 0
+
+    def test_a_publication_that_waits_for_the_quota_keeps_its_request(self, world: _World) -> None:
+        """Else it would be lost: nothing was sent."""
+        _record, engine, publications = _services("waiting")
+
+        code = world.run(_publishing(CrossSeedAct.UPLOAD), engine=engine, publications=publications)
+
+        assert code == QUOTA_SPENT_EXIT
+
+    def test_a_publication_that_raised_fails_its_request_and_does_not_ask_to_run_again(self, world: _World) -> None:
+        """The client went away after the sending: the next settlement finishes it."""
+        _record, engine, publications = _services()
+        publications.publish.side_effect = OSError("the client went away")
+        lock = world.config.paths.data_dir / "pipeline.lock"
+        lock.write_text(str(os.getpid()))
+
+        code = world.run(_publishing(CrossSeedAct.UPLOAD), engine=engine, publications=publications)
+
+        assert code == FAILED_EXIT
+        assert code not in (LOST_LOCK_EXIT, QUOTA_SPENT_EXIT)
+
+
+class _Worker:
+    """The worker's own composition over the publication fakes: engine, service, medium and exclusions.
+
+    Attributes:
+        world: The publication's world: client, tracker, publisher and ``acquire.db``.
+        app: The ``app.db``.
+        library: The ``library.db`` holding the origin's film.
+    """
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Make the origin an acquired film of the library, and fake only what leaves the machine.
+
+        Args:
+            tmp_path: The test's temporary directory.
+            monkeypatch: Pytest monkeypatch fixture.
+        """
+        acquire = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+        self.world = World(tmp_path, acquire)
+        self.app = AppStore(tmp_path / "app.db")
+        self.library = FixtureIndex(tmp_path / "library.db")
+        self.library.item("Movie", year=2024, tmdb="1")
+        self.world.config = self.world.config.model_copy(
+            update={"indexer": self.world.config.indexer.model_copy(update={"db_path": self.library.path})}
+        )
+        self.app.tunnels.save(
+            Tunnel(
+                id=TunnelId("tunnel-1"),
+                info_hash=self.world.origin.hash,
+                kind=TunnelKind.MOVIE,
+                media_key="tmdb:1",
+                created_at=1.0,
+                updated_at=1.0,
+            )
+        )
+        self.world.config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+        self.runs = RunService(store=self.app, data_dir=self.world.config.paths.data_dir)
+        module = "personalscraper.app.supervisor.cross_seed_execution"
+        publisher: Publisher = self.world.publisher
+        monkeypatch.setattr(f"{module}.C411Publisher.from_env", lambda env, *, event_bus: publisher)
+        monkeypatch.setattr(f"{module}.MediaInfoWrapper", lambda *, min_size_mb: Streams())
+        monkeypatch.setattr(f"{module}.load_config", lambda: self.world.config)
+        engine = self.world.cross_seed()
+        context = SimpleNamespace(acquire=SimpleNamespace(store=acquire, cross_seed=engine), event_bus=self.world.bus)
+
+        @contextmanager
+        def boundary(config: Config, settings: Any, **kwargs: Any) -> Iterator[Any]:
+            """Yield the context, as the real boundary does with the client built."""
+            yield context
+
+        monkeypatch.setattr("personalscraper.cli_helpers.per_step_boundary", boundary)
+
+    def digest(self) -> str:
+        """Return the digest of the sheet the person read, drawn through the same reader."""
+        medium = LibrarySheetMedium(self.world.store, self.app.tunnels, LibraryIndex(self.library.path))
+        files = self.world.client.list_files(self.world.origin.hash)
+        return build_sheet(self.world.origin, medium, files, Streams(), self.world.publisher).digest
+
+    def run(self, digest: str, *, started: Config | None = None) -> int:
+        """Run one confirmed upload through the worker as it is composed.
+
+        Args:
+            digest: The digest the person read.
+            started: The configuration the worker started on; the files' own when ``None``.
+
+        Returns:
+            The worker's exit code.
+        """
+        job = CrossSeedJob(
+            self.world.origin.hash, "c411", True, CrossSeedAct.UPLOAD, sheet_digest=digest, asked_by="account-1"
+        )
+        uid = self.runs.ask_cross_seed(_ADMIN, job, trigger=RunTrigger.WEB).uid
+        request = self.app.runs.get(uid)
+        assert request is not None
+        request.admit(os.getpid(), 1000.0)
+        assert self.app.runs.save(request)
+        return run_request(
+            uid,
+            config=started or self.world.config,
+            settings=MagicMock(),
+            store=self.app,
+            bodies=Bodies(cross_seed=cross_seed_body(partial(open_cross_seed, streaming=lambda b, c: nullcontext()))),
+        )
+
+    def close(self) -> None:
+        """Close the stores."""
+        self.library.conn.close()
+        self.app.close()
+        self.world.store.close()
+
+
+@pytest.fixture
+def worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Worker]:
+    """The composed worker.
+
+    Args:
+        tmp_path: The test's temporary directory.
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Yields:
+        The harness.
+    """
+    built = _Worker(tmp_path, monkeypatch)
+    try:
+        yield built
+    finally:
+        built.close()
+
+
+class TestTheWorkersPublication:
+    """What the worker composes: the sheet, the exclusions and the configuration it publishes under."""
+
+    def test_the_sheet_read_is_the_sheet_sent(self, worker: _Worker) -> None:
+        """One request, for the sheet drawn through the same reader."""
+        assert worker.run(worker.digest()) == 0
+
+        assert [sent.title for sent in worker.world.publisher.sent] == ["Movie.2024.MULTi.1080p.WEB-DL.x264-GRP"]
+        pair = worker.world.store.cross_seed_pairs.of_source(worker.world.origin.hash)[0]
+        assert (pair.tracker, pair.state, pair.via) == ("c411", "active", "upload")
+
+    def test_a_switch_turned_off_since_the_worker_started_is_read(self, worker: _Worker) -> None:
+        """The configuration is read afresh: the publication is withdrawn and nothing leaves."""
+        digest = worker.digest()
+        started = worker.world.config
+        worker.world.switch(accepts_uploads=False)
+
+        assert worker.run(digest, started=started) == 0
+
+        assert worker.world.publisher.sent == []
+
+    def test_a_title_excluded_by_an_id_only_its_tunnel_knows_is_not_published(self, worker: _Worker) -> None:
+        """The gates read the exclusions by the tunnel's ids too."""
+        digest = worker.digest()
+        worker.world.store.cross_seed_pairs.exclude_title(title_keys("e" * 40, "movie", MediaRef(tmdb_id=1)))
+
+        assert worker.run(digest) == 0
+
+        assert worker.world.publisher.sent == []
+
+    def test_a_spent_quota_keeps_the_request_and_the_next_day_publishes_once(self, worker: _Worker) -> None:
+        """The publication waits with the lane."""
+        digest = worker.digest()
+        limit = worker.world.config.cross_seed.max_searches_per_day
+        for _ in range(limit):
+            assert not worker.world.store.cross_seed.claim_search(limit, 0, worker.world.wall()).spent
+
+        assert worker.run(digest) == QUOTA_SPENT_EXIT
+        assert worker.world.publisher.sent == []
+
+        worker.world.wall.sleep(86_400)
+
+        assert worker.run(digest) == 0
+        assert len(worker.world.publisher.sent) == 1

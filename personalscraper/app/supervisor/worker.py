@@ -26,8 +26,9 @@ always did, its tunnel left on its way and its request queued again (one landing
 leaves the staging waits until the filed folder is saved). A SIGTERM that lands while the
 worker starts is held until its request's kind says what it means. The tunnel's moves go out on a
 bus of their own, streamed to Redis (E4), opened before the kernels so a failure to open them still
-announces the block it leaves. A cross-seed request takes no lock and writes no row either: it runs the
-engine's check of one torrent (:mod:`.cross_seed_execution`). A heartbeat thread
+announces the block it leaves. A cross-seed request takes no lock and writes no row either: it settles what
+a dead worker left of a publication, then searches, publishes, drafts or follows one torrent as its act says
+(:mod:`.cross_seed_execution`). A heartbeat thread
 writes the request's ``heartbeat_at`` meanwhile; the body knows nothing of it. The worker only
 exits: settling the request from its exit code is the supervisor's job.
 
@@ -834,7 +835,7 @@ class Bodies:
         tunnel: Runs a tunnel request through the rung runner.
         maintenance: Runs a maintenance write's command.
         job: Runs a scheduled job, or a dry or read-only maintenance action.
-        cross_seed: Runs a cross-seed request's check.
+        cross_seed: Runs what a cross-seed request's act asks.
     """
 
     pipeline: Body = field(default=_run_pipeline)
