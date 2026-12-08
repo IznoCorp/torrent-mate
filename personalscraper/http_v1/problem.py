@@ -118,6 +118,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.TRACKER_BROKEN_OBLIGATION_NOT_FOUND: "That tracker has no broken obligation on that torrent.",
     RefusalCode.DOWNLOAD_NOT_FOUND: "The download client holds no such entry.",
     RefusalCode.DOWNLOAD_CLIENT_UNAVAILABLE: "The download client did not answer.",
+    RefusalCode.CROSS_SEED_NOT_RUNNING: "This cross-seed does not run: there is nothing to cut.",
     RefusalCode.MAINTENANCE_ACTION_UNKNOWN: "No maintenance action carries that identifier.",
     RefusalCode.MAINTENANCE_DUPLICATE: "The same action already waits or runs.",
     RefusalCode.MAINTENANCE_DRY_RUN_FIRST: "A successful dry run of this action is required first.",

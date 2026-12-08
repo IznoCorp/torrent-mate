@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING
 
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
-from personalscraper.app.trackers.removal import DownloadRemoval
+from personalscraper.app.errors import AppNotFound, RefusalCode
+from personalscraper.app.trackers.removal import DownloadRemoval, client_unavailable
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -163,20 +163,12 @@ class DownloadService:
         try:
             with self._session() as client:
                 if client is None:
-                    raise _client_unavailable()
+                    raise client_unavailable()
                 with closing(self._open_store()) as store:
                     removal = DownloadRemoval(self._config, client, store, self._event_bus, library_db=self._library_db)
                     return removal.remove(info_hash, delete_files, f"web:{actor.account_id}")
         except TORRENT_LISTING_ERRORS as exc:
             # The type only: a connection error's text carries the client's URL.
             log.warning("app.trackers.service.client_unavailable", error=type(exc).__name__)
-            raise _client_unavailable() from None
+            raise client_unavailable() from None
 
-
-def _client_unavailable() -> AppUnavailable:
-    """Build the refusal of a removal no download client can carry out.
-
-    Returns:
-        ``download.client_unavailable``.
-    """
-    return AppUnavailable("The download client did not answer.", code=RefusalCode.DOWNLOAD_CLIENT_UNAVAILABLE)
