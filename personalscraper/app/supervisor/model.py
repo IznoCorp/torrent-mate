@@ -158,19 +158,54 @@ class ScheduledJob:
     job: str
 
 
+class CrossSeedAct(StrEnum):
+    """What a cross-seed request does with its origin torrent."""
+
+    #: Look for it on the other trackers.
+    SEARCH = "search"
+    #: Publish it on one tracker.
+    UPLOAD = "upload"
+    #: Have one tracker keep it as a draft.
+    DRAFT = "draft"
+    #: Ask one tracker what became of a publication or a draft.
+    FOLLOW = "follow"
+
+
+#: The acts a person confirms, each sending the torrent to a tracker once at most.
+_PUBLISHING: Final = frozenset({CrossSeedAct.UPLOAD, CrossSeedAct.DRAFT})
+
+
 @dataclass(frozen=True)
 class CrossSeedJob:
     """What a cross-seed request is asked to run: one origin torrent, offered elsewhere.
 
     Attributes:
         info_hash: The origin's hash.
-        tracker: The one tracker asked; ``None`` for every tracker still due.
+        tracker: The one tracker asked; ``None`` for every tracker still due (a search only).
         by_hand: Whether a person asks it.
+        act: Search, upload, draft or follow-up; a request stored without one is a search.
+        sheet_digest: The digest of the sheet the person read; an upload or a draft only.
+        asked_by: The account that confirmed it; an upload or a draft only.
     """
 
     info_hash: str
     tracker: str | None
     by_hand: bool
+    act: CrossSeedAct = CrossSeedAct.SEARCH
+    sheet_digest: str | None = None
+    asked_by: str | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse a job no worker could run.
+
+        Raises:
+            ValueError: An upload or a draft without its tracker, digest or account; a follow-up
+                without its tracker.
+        """
+        if self.act in _PUBLISHING and None in (self.tracker, self.sheet_digest, self.asked_by):
+            raise ValueError(f"a {self.act} needs a tracker, the sheet's digest and the account")
+        if self.act is CrossSeedAct.FOLLOW and self.tracker is None:
+            raise ValueError("a follow-up needs a tracker")
 
 
 class RunTrigger(StrEnum):
@@ -458,19 +493,23 @@ class RunRequest:
         """
         if self.kind is not RunKind.CROSS_SEED:
             raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries no cross-seed job")
-        return CrossSeedJob(**json.loads(self.options_json))
+        data = json.loads(self.options_json)
+        act = CrossSeedAct(data.pop("act", CrossSeedAct.SEARCH))
+        return CrossSeedJob(act=act, **data)
 
     @property
     def cross_seed_rank(self) -> int:
         """Where a cross-seed request stands in its lane, the lowest first (K6 DESIGN § 2.5).
 
         Returns:
-            0 for one asked by hand, 1 for a completion's, 2 for the schedule's and any other.
+            0 for one asked by hand, an upload and a draft included, 1 for a completion's, 2 for the
+            schedule's and any other.
 
         Raises:
             RunRequestStateError: If this is not a cross-seed request.
         """
-        if self.cross_seed_job.by_hand:
+        job = self.cross_seed_job
+        if job.by_hand or job.act in _PUBLISHING:
             return 0
         return 1 if self.trigger is RunTrigger.COMPLETION else 2
 
@@ -485,9 +524,10 @@ class RunRequest:
         queued or a running request of the same tunnel (the tunnel's state is in ``app.db``: the
         request that runs it reads it as the ask left it) — save a tunnel rescrape, which joins only
         a rescrape: a start or a resume may run past the scrape, so it is no duplicate of one. A
-        cross-seed ask joins a queued request of the same hash and tracker, whoever asked either
-        (:meth:`promote` keeps the higher rank); an ask for every tracker is not an ask for one. Never
-        a refusal: an ask that does not join is queued.
+        cross-seed search or follow-up joins a queued request of the same act, hash and tracker,
+        whoever asked either (:meth:`promote` keeps the higher rank); an ask for every tracker is not
+        an ask for one. An upload or a draft joins nothing: its asker's service refuses a second one.
+        Never a refusal: an ask that does not join is queued.
 
         Args:
             other: The request to join.
@@ -513,9 +553,10 @@ class RunRequest:
             )
         if self.kind is RunKind.CROSS_SEED:
             asked, queued = self.cross_seed_job, other.cross_seed_job
-            return other.state is RequestState.QUEUED and (queued.info_hash, queued.tracker) == (
-                asked.info_hash,
-                asked.tracker,
+            return (
+                asked.act not in _PUBLISHING
+                and other.state is RequestState.QUEUED
+                and (queued.act, queued.info_hash, queued.tracker) == (asked.act, asked.info_hash, asked.tracker)
             )
         return other.state is RequestState.QUEUED and other.options_json == self.options_json
 

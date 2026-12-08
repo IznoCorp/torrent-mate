@@ -211,8 +211,9 @@ class QueueRepository:
     def queued_like(self, kind: RunKind, options_json: str, item_id: ItemId | None) -> RunRequest | None:
         """The oldest queued request an ask of this kind and options could join.
 
-        A rescrape is matched on its item; a cross-seed on its hash and tracker; every other kind on its canonical
-        options. The model's :meth:`RunRequest.joins` stays the rule: this only narrows the rows it is asked about.
+        A rescrape is matched on its item; a cross-seed on its act, hash and tracker; every other kind on its
+        canonical options. The model's :meth:`RunRequest.joins` stays the rule: this only narrows the rows it is
+        asked about.
 
         Args:
             kind: The kind of the ask.
@@ -228,8 +229,12 @@ class QueueRepository:
         if kind is RunKind.CROSS_SEED:
             asked = json.loads(options_json)
             # ``IS``: an ask for every tracker has a null one, which ``=`` matches to nothing.
-            clause = "json_extract(options_json, '$.info_hash') = ? AND json_extract(options_json, '$.tracker') IS ?"
-            params = (asked["info_hash"], asked["tracker"])
+            # A row stored before the act existed has none: it is a search.
+            clause = (
+                "json_extract(options_json, '$.info_hash') = ? AND json_extract(options_json, '$.tracker') IS ?"
+                " AND coalesce(json_extract(options_json, '$.act'), 'search') = ?"
+            )
+            params = (asked["info_hash"], asked["tracker"], asked["act"])
         elif item_id is None:
             clause, params = "options_json = ?", (options_json,)
         else:
