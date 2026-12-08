@@ -1,4 +1,4 @@
-"""Réglages on v1 (K8 DESIGN § 2.7): the eight operations of the ``configuration`` tag.
+"""The settings on v1 (K8 DESIGN § 2.7): the eight operations of the ``configuration`` tag.
 
 Every test writes a copy of ``config.example`` and an env file of its own: the machine's
 configuration and secrets are never read nor written. A restart is never spawned and no
