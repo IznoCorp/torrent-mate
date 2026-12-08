@@ -10,6 +10,7 @@ const STAGING = "/api/v1/staging/media";
 const JOURNEYS = "/api/v1/acquisition/journeys";
 const DEPENDENCIES = "/api/v1/system/dependencies";
 const TRACKERS = "/api/v1/trackers";
+const ACCOUNT = "/api/v1/auth/me";
 
 const asked: string[] = [];
 installLiveUpdates({
@@ -44,5 +45,11 @@ describe("the tunnels' events", () => {
 
   it("TunnelResumed moves them too, and where the lifted cause was said", () => {
     expect(refreshedBy("TunnelResumed")).toEqual([DEPENDENCIES, JOURNEYS, QUEUE, STAGING, TRACKERS].sort());
+  });
+});
+
+describe("the signed-in account", () => {
+  it("AccountRightsChanged reads it again", () => {
+    expect(refreshedBy("AccountRightsChanged")).toEqual([ACCOUNT]);
   });
 });
