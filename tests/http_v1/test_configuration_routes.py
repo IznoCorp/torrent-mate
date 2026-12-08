@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
+from personalscraper.app.configuration.events import ConfigurationChanged
 from personalscraper.app.configuration.restart import BootProcess, record_boot
 from personalscraper.app.services import AppServices
 from personalscraper.app.store.store import StoreName, store_path
@@ -382,6 +383,20 @@ class TestSave:
         assert (response.status_code, response.json()) == (200, {"conflict": False, "restartRequired": False})
         assert _values(config_dir, "thresholds")["thresholds"]["min_free_space_disk_gb"] == 42
 
+    def test_a_save_after_a_start_owes_a_restart_and_is_announced(
+        self, client_for: Callable[..., TestClient], config_dir: Path, env_path: Path
+    ) -> None:
+        """The web started on the earlier file; one ``ConfigurationChanged`` goes out on the process's bus."""
+        client = client_for(_WRITE)
+        record_boot(_services(client).app_store.boots, BootProcess.WEB, config_dir=config_dir, env_path=env_path)
+        announced: list[ConfigurationChanged] = []
+        _services(client).event_bus.subscribe(ConfigurationChanged, announced.append)
+
+        response = _save(client, "thresholds", {_FREE_SPACE: 42}, _digest(config_dir, "thresholds"))
+
+        assert response.json() == {"conflict": False, "restartRequired": True}
+        assert [event.file for event in announced] == ["thresholds"]
+
     def test_a_file_that_moved_is_a_conflict(self, client_for: Callable[..., TestClient], config_dir: Path) -> None:
         """An old digest: ``conflict`` and the bytes unchanged."""
         before = _files(config_dir)
@@ -515,6 +530,17 @@ class TestSecrets:
         assert "secret-1" in stored
         assert CANARY not in stored
         assert CANARY not in first.text + replayed.text + caplog.text
+
+    def test_a_write_after_a_start_owes_a_restart(
+        self, client_for: Callable[..., TestClient], config_dir: Path, env_path: Path
+    ) -> None:
+        """The web started on the earlier env file."""
+        client = client_for(_WRITE)
+        record_boot(_services(client).app_store.boots, BootProcess.WEB, config_dir=config_dir, env_path=env_path)
+
+        response = client.put("/config/secrets", json={"C411_API_KEY": CANARY})
+
+        assert (response.status_code, response.json()) == (200, {"restartRequired": True})
 
     @pytest.mark.parametrize(
         ("body", "status", "code"),
