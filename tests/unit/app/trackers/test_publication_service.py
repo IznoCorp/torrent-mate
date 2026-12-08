@@ -370,10 +370,23 @@ def test_a_second_ask_of_the_pair_is_a_duplicate(gestures: Gestures, second: str
     assert len(gestures.asked()) == 1
 
 
-def test_a_queued_search_of_the_pair_refuses_no_upload(gestures: Gestures) -> None:
-    """The two are two requests of the lane."""
+@pytest.mark.parametrize("searched", [_TARGET, None], ids=["the pair", "every tracker"])
+@pytest.mark.parametrize("act", ["publication", "draft"])
+def test_a_pair_a_hand_search_holds_is_not_uploadable(gestures: Gestures, searched: str | None, act: str) -> None:
+    """409 ``cross_seed.not_uploadable``: the pair is already searching, as the interface offers nothing there."""
+    gestures.world.publisher = _Keeper(gestures.world)
     gestures.runs.ask_cross_seed(
-        _actor(Right.TRACKERS_CONTROL), CrossSeedJob(_SOURCE, _TARGET, True), trigger=RunTrigger.WEB
+        _actor(Right.TRACKERS_CONTROL), CrossSeedJob(_SOURCE, searched, True), trigger=RunTrigger.WEB
+    )
+
+    assert gestures.refusal(lambda: gestures.upload(act=act)) == (409, RefusalCode.CROSS_SEED_NOT_UPLOADABLE)
+    assert [job.act for job in gestures.asked()] == [CrossSeedAct.SEARCH]
+
+
+def test_a_search_nobody_asked_by_hand_refuses_no_upload(gestures: Gestures) -> None:
+    """The engine's own passes leave the pair open: the two are two requests of the lane."""
+    gestures.runs.ask_cross_seed(
+        _actor(Right.TRACKERS_CONTROL), CrossSeedJob(_SOURCE, _TARGET, False), trigger=RunTrigger.COMPLETION
     )
 
     gestures.upload()

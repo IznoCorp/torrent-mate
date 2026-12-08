@@ -457,7 +457,8 @@ class UploadService:
             tracker: The tracker asked.
 
         Returns:
-            ``True`` when the pair has no match, is in error or not yet searched and not excluded, the
+            ``True`` when the pair has no match, is in error or not yet searched, is neither excluded nor
+            held by a hand search, the
             origin is complete and this instance's to work on, and the tracker is on, takes the medium,
             answers and has both its switches on.
         """
@@ -468,6 +469,7 @@ class UploadService:
             pair is not None
             and pair.state in _UPLOADABLE
             and not pair.excluded
+            and not pair.searching
             and item.progress >= 1.0
             and bool(item.save_path)
             and triage_skip_reason(item, config.torrent.active_scope()) is None
