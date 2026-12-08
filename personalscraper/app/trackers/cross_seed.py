@@ -5,6 +5,9 @@ touched. What follows the removal is « Retirer de qBittorrent »'s own code
 (:mod:`personalscraper.app.trackers.removal`). Every cut excludes its pair, a title's too: an undo of the
 title lifts the title, and the pair exclusions of the torrent it is asked from only.
 
+An entry the engine adopted rather than injected may be the operator's own: stopping its pair, by a cut
+or by a switch, neither removes it nor releases its obligation.
+
 Each write of an exclusion is published as ``CrossSeedExclusionChanged``, so another open screen reads it
 again.
 
@@ -63,7 +66,8 @@ class Cut:
     """What a cut did.
 
     Attributes:
-        removed: The hashes of the client entries that left; none when the entry was already gone.
+        removed: The hashes of the client entries that left; none when the entry was already gone, or was
+            adopted and stays.
         released: The hashes whose running obligation was released.
     """
 
@@ -162,7 +166,7 @@ class CrossSeedService:
         """Cut one running cross-seed and exclude its pair.
 
         The entry is removed without its files, its obligation released and the pair stopped ``removed``.
-        An entry already gone is cut all the same.
+        An entry already gone is cut all the same; an adopted one stays, and only the pair stops.
 
         Args:
             actor: Who asks; needs ``trackers.control``.
@@ -209,6 +213,7 @@ class CrossSeedService:
             AppUnavailable: ``download.client_unavailable``.
         """
         with self._origin(info_hash) as origin:
+            self._refuse_copy(origin)
             if tracker is None:
                 self._exclude_title(origin)
             else:
@@ -241,6 +246,7 @@ class CrossSeedService:
             AppUnavailable: ``download.client_unavailable``.
         """
         with self._origin(info_hash) as origin:
+            self._refuse_copy(origin)
             pairs = origin.store.cross_seed_pairs
             keys = self._title_ids(origin.store).keys_of(origin.info_hash)
             if tracker is None:
@@ -334,8 +340,9 @@ class CrossSeedService:
         """Stop every running pair of the trackers whose switch was just turned off, fail-soft.
 
         Each entry is removed without its files, its obligation released and the pair stopped ``switch``,
-        with no exclusion. The switch is written by now, so nothing here refuses: a pair whose entry the
-        client does not remove stays ``active``, which is true, and is logged.
+        with no exclusion; an adopted entry stays, and only its pair stops. The switch is written by now,
+        so nothing here refuses: a pair whose entry the client does not remove stays ``active``, which is
+        true, and is logged.
 
         Args:
             actor: Who saves; needs ``configuration.write``.
@@ -432,6 +439,19 @@ class CrossSeedService:
             with closing(self._open_store()) as store:
                 yield _Origin(info_hash=wanted, client=client, entries=entries, store=store)
 
+    def _refuse_copy(self, origin: _Origin) -> None:
+        """Refuse a cross-seed's own entry, which is no origin: the pairs' read lists none for it.
+
+        Args:
+            origin: What the gesture was asked on.
+
+        Raises:
+            DownloadNotFound: ``download.not_found``, the entry is a cross-seed's.
+        """
+        item = origin.entries[origin.info_hash]
+        if origin.info_hash not in self._pairs.read(self._config, origin.store, [item]):
+            raise DownloadNotFound(origin.info_hash)
+
     def _exclude_title(self, origin: _Origin) -> None:
         """Exclude the origin's title, then cut every running pair of the origin.
 
@@ -505,6 +525,8 @@ class CrossSeedService:
     ) -> Cut:
         """Remove a running pair's entry without its files, release it and stop the pair.
 
+        An adopted entry is neither removed nor released.
+
         Args:
             client: The download client.
             entries: This instance's entries of the client, by lower-case hash.
@@ -519,7 +541,7 @@ class CrossSeedService:
             ApiError: Or another of ``TORRENT_LISTING_ERRORS``, when the client refuses the removal; nothing
                 is then released nor stopped.
         """
-        entry = pair.entry_hash
+        entry = None if pair.adopted else pair.entry_hash
         item = entries.get(entry) if entry is not None else None
         removed: tuple[str, ...] = ()
         released: list[str] = []

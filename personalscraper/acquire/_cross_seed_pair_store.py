@@ -30,7 +30,7 @@ from personalscraper.acquire.domain import (
 
 _PAIR_COLUMNS = (
     "source_hash, tracker, state, reason, candidate, via, at, stopped_at, stop_cause, entry_hash, "
-    "attempt_hash, attempt_at, absent_since, tracker_reason, upload_issue"
+    "attempt_hash, attempt_at, absent_since, tracker_reason, upload_issue, adopted"
 )
 
 
@@ -59,6 +59,7 @@ def _row_to_pair(row: sqlite3.Row | tuple[object, ...]) -> CrossSeedPair:
         absent_since=cast("float | None", row[12]),
         tracker_reason=cast("str | None", row[13]),
         upload_issue=cast("CrossSeedUploadIssue | None", row[14]),
+        adopted=bool(row[15]),
     )
 
 
@@ -227,6 +228,7 @@ class _CrossSeedPairSubStore:
         upload_issue: CrossSeedUploadIssue | None = None,
         keep_claim: bool = False,
         failures: Collection[str] = (),
+        adopted: bool = False,
     ) -> CrossSeedWrite:
         """Write what an attempt on a pair ended in, replacing the whole earlier row.
 
@@ -247,6 +249,7 @@ class _CrossSeedPairSubStore:
             upload_issue: Why TorrentMate sent nothing.
             keep_claim: Write nothing when the pair is active, or an attempt is open on it, whoever holds it.
             failures: The reason codes that are a failure.
+            adopted: The entry was already in the client, not injected by the engine.
 
         Returns:
             ``HELD`` when *keep_claim* left the pair as it was; ``ENTERED_FAILURE`` when *reason* is one of
@@ -274,8 +277,8 @@ class _CrossSeedPairSubStore:
                     written = CrossSeedWrite.ENTERED_FAILURE
             self._conn.execute(
                 f"INSERT OR REPLACE INTO cross_seed_pair ({_PAIR_COLUMNS}) "  # noqa: S608
-                "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, ?, ?)",
-                (source, tracker, state, reason, candidate, via, at, entry, tracker_reason, upload_issue),
+                "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, ?, ?, ?)",
+                (source, tracker, state, reason, candidate, via, at, entry, tracker_reason, upload_issue, adopted),
             )
         return written
 
