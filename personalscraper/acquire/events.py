@@ -542,6 +542,22 @@ class CrossSeedSearched(Event):
 
 
 @dataclass(frozen=True, kw_only=True)
+class CrossSeedExclusionChanged(Event):
+    """What the engine must leave alone was changed by hand: a cut, an exclusion or its undo.
+
+    Emitted by :class:`~personalscraper.app.trackers.cross_seed.CrossSeedService` once the write is
+    committed, never for a refused gesture that left the exclusions as they were.
+
+    Attributes:
+        info_hash: The info-hash of the ORIGIN torrent the gesture was asked on.
+        tracker: The pair's tracker, ``None`` for the whole title.
+    """
+
+    info_hash: str
+    tracker: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
 class CrossSeedRejected(Event):
     """Emitted when a cross-seed candidate is rejected before injection.
 
@@ -716,6 +732,7 @@ class DownloadRates(Event):
 
 
 __all__ = [
+    "CrossSeedExclusionChanged",
     "CrossSeedInjected",
     "CrossSeedRejected",
     "CrossSeedSearched",

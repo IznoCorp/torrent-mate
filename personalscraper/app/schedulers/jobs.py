@@ -3,7 +3,7 @@
 The supervisor's JOBS lane reads which jobs are heavy; its scheduler (``scheduler.py``) reads
 the cadences while ``schedules.enabled``. Prod's crons are the ones ``ecosystem.config.js`` runs.
 The preprod has no PM2 schedule app: the scheduler alone fires its jobs, seven at the times its
-retired apps ran them, the four others half an hour after prod's. Dev takes the preprod's times
+retired apps ran them, the five others half an hour after prod's. Dev takes the preprod's times
 and fires none by itself.
 """
 
@@ -78,6 +78,8 @@ _SPECS: Final = (
     JobSpec(JobId.SEED_PURGE, "0 2 * * *", "0 2 * * *", enabled_in=frozenset({Environment.STAGING})),
     # Daily: a run reads a bounded number of the shows due only, so a weekly one takes weeks to fill.
     JobSpec(JobId.CATALOGUE_REFRESH, "0 6 * * *", "30 6 * * *"),
+    # Hourly: each pass asks a 24th of the day's cross-seed searches (K6 DESIGN § 2.6).
+    JobSpec(JobId.CROSS_SEED_SWEEP, "25 * * * *", "55 * * * *", quiet=True),
 )
 
 #: Every scheduled job, by id.

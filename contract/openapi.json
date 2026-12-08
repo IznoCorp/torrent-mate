@@ -5251,7 +5251,7 @@
           }
         },
         "x-unseeded": "whether a restart is owed and whether the file moved under the edit. Derived from the request.",
-        "description": "Writes the keys `edits` names over the version `digest` names, which `readSettings` and `readConfigurationFile` answer. A file that moved since is answered `conflict: true` and nothing is written. A key is the dotted key `readSettings` serves; a whole object or list is one edit. Refusals: 404 `configuration.file_unknown` (no such file here, or the master or `local.json5`); 422 `configuration.invalid` (`keys`, `codes`), `configuration.cross_seed_stop`, `configuration.password_in_url`, `tracker.still_failing` (`tracker`, `reason`: one of `key_refused`, `circuit_open`, `api_error`, `no_answer`, `no_credential`, `no_client`, `unprobeable`)."
+        "description": "Writes the keys `edits` names over the version `digest` names, which `readSettings` and `readConfigurationFile` answer. A file that moved since is answered `conflict: true` and nothing is written. A key is the dotted key `readSettings` serves; a whole object or list is one edit. Refusals: 404 `configuration.file_unknown` (no such file here, or the master or `local.json5`); 422 `configuration.invalid` (`keys`, `codes`), `configuration.password_in_url`, `tracker.still_failing` (`tracker`, `reason`: one of `key_refused`, `circuit_open`, `api_error`, `no_answer`, `no_credential`, `no_client`, `unprobeable`); 503 `download.client_unavailable` (`stopRunningCrossSeeds` over a write turning a switch off, and no download client answering: nothing is written)."
       }
     },
     "/config/restart-web": {
@@ -13302,7 +13302,6 @@
           "maintenance.journal_unavailable",
           "configuration.file_unknown",
           "configuration.invalid",
-          "configuration.cross_seed_stop",
           "configuration.password_in_url",
           "tracker.still_failing",
           "secret.unknown",
@@ -13668,7 +13667,8 @@
               "health-check",
               "seed-sweep",
               "seed-purge",
-              "library-catalogue-refresh"
+              "library-catalogue-refresh",
+              "cross-seed-sweep"
             ],
             "description": "the job; the interface names it"
           },

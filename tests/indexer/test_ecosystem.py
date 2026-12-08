@@ -35,6 +35,9 @@ from personalscraper.scheduler import _parse as scheduler_parse
 
 _ECOSYSTEM_PATH = Path(__file__).parent.parent.parent / "ecosystem.config.js"
 
+#: The home folder the file's ``${HOME}`` stands for: node's ``os.homedir()`` and this read the same ``HOME``.
+_HOME = str(Path.home())
+
 _EXPECTED_APP_NAMES = frozenset(
     {
         "personalscraper-watch",
@@ -60,9 +63,9 @@ _NON_PYTHON_APP_NAMES = frozenset({"torrentmate-autodeploy"})
 
 #: ENV-SEP canonical paths — every daemon/cron runs from the PROD clone, decoupled
 #: from the dev checkout (so a cron never executes an in-flight feature branch).
-_PROD_CLONE = "/Users/izno/deploy/torrentmate"
-_PROD_BIN = "/Users/izno/deploy/torrentmate-venv/bin/personalscraper"
-_CANONICAL_CONFIG = "/Users/izno/.torrentmate/config"
+_PROD_CLONE = f"{_HOME}/deploy/torrentmate"
+_PROD_BIN = f"{_HOME}/deploy/torrentmate-venv/bin/personalscraper"
+_CANONICAL_CONFIG = f"{_HOME}/.torrentmate/config"
 
 #: Python daemon/cron apps — all run the prod-clone venv binary from the prod-clone
 #: cwd with the canonical config dir passed explicitly (ENV-SEP). The web apps run
@@ -91,10 +94,10 @@ _PREPROD_APP_NAMES = frozenset({"torrentmate-web-staging", _PREPROD_WATCH})
 
 #: What the preprod runs from and on: the staging clone and its venv, its own overlay and its
 #: own secrets file (never prod's canonical ``.env``, k2-prep DESIGN § 2.2).
-_STAGING_CLONE = "/Users/izno/staging/torrentmate"
-_STAGING_BIN = "/Users/izno/staging/torrentmate-venv/bin/personalscraper"
-_PREPROD_CONFIG = "/Users/izno/.torrentmate/config-staging"
-_PREPROD_ENV_FILE = "/Users/izno/.torrentmate/.env-staging"
+_STAGING_CLONE = f"{_HOME}/staging/torrentmate"
+_STAGING_BIN = f"{_HOME}/staging/torrentmate-venv/bin/personalscraper"
+_PREPROD_CONFIG = f"{_HOME}/.torrentmate/config-staging"
+_PREPROD_ENV_FILE = f"{_HOME}/.torrentmate/.env-staging"
 
 _REPO_ROOT = Path(__file__).parent.parent.parent
 
@@ -138,8 +141,9 @@ def _parse_ecosystem_apps(path: Path) -> list[dict[str, object]]:
 
     Uses regex to extract the ``module.exports = { apps: [...] }`` CommonJS
     structure.  Each app dict contains the keys found in the object literal
-    (strings unquoted, booleans as Python ``bool``, ``__dirname`` as the
-    string ``"__dirname"``, integers as ``int``).
+    (strings unquoted, a template's ``${HOME}`` replaced by the home folder,
+    booleans as Python ``bool``, ``__dirname`` as the string ``"__dirname"``,
+    integers as ``int``).
 
     Args:
         path: Path to ``ecosystem.config.js``.
@@ -182,15 +186,18 @@ def _parse_ecosystem_apps(path: Path) -> list[dict[str, object]]:
     for block in app_blocks:
         app: dict[str, object] = {}
         for m_kv in re.finditer(
-            r"(\w+)\s*:\s*(?:\"([^\"]*)\"|(true|false|\d+|__dirname))\s*,?",
+            r"(\w+)\s*:\s*(?:\"([^\"]*)\"|`([^`]*)`|(true|false|\d+|__dirname))\s*,?",
             block,
         ):
             key = m_kv.group(1)
             str_val = m_kv.group(2)
-            lit_val = m_kv.group(3)
+            template = m_kv.group(3)
+            lit_val = m_kv.group(4)
 
             if str_val is not None:
                 app[key] = str_val
+            elif template is not None:
+                app[key] = template.replace("${HOME}", _HOME)
             elif lit_val == "true":
                 app[key] = True
             elif lit_val == "false":
@@ -663,23 +670,19 @@ def test_web_apps_run_from_their_deploy_clones() -> None:
     apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
 
     prod = _get_app_by_name(apps, "torrentmate-web")
-    assert prod.get("script") == "/Users/izno/deploy/torrentmate-venv/bin/personalscraper", (
+    assert prod.get("script") == _PROD_BIN, (
         f"prod script must be the deploy-clone venv binary, got {prod.get('script')!r}"
     )
-    assert prod.get("cwd") == "/Users/izno/deploy/torrentmate", (
-        f"prod cwd must be the deploy clone, got {prod.get('cwd')!r}"
-    )
+    assert prod.get("cwd") == _PROD_CLONE, f"prod cwd must be the deploy clone, got {prod.get('cwd')!r}"
     assert prod.get("args") == "web", f"prod args must be 'web', got {prod.get('args')!r}"
     assert prod.get("autorestart") is True, "prod web app must autorestart"
     assert prod.get("kill_timeout") == 30000, f"prod kill_timeout must be 30000, got {prod.get('kill_timeout')!r}"
 
     staging = _get_app_by_name(apps, "torrentmate-web-staging")
-    assert staging.get("script") == "/Users/izno/staging/torrentmate-venv/bin/personalscraper", (
+    assert staging.get("script") == _STAGING_BIN, (
         f"staging script must be the staging-clone venv binary, got {staging.get('script')!r}"
     )
-    assert staging.get("cwd") == "/Users/izno/staging/torrentmate", (
-        f"staging cwd must be the staging clone, got {staging.get('cwd')!r}"
-    )
+    assert staging.get("cwd") == _STAGING_CLONE, f"staging cwd must be the staging clone, got {staging.get('cwd')!r}"
     assert staging.get("args") == "web --port 8711", (
         f"staging args must override the port ('web --port 8711'), got {staging.get('args')!r}"
     )

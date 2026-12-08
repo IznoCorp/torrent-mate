@@ -33,7 +33,8 @@ class WebConfig(_StrictModel):
         plex_forward_url: Where plex.tv sends the Plex sign-in window once the person
             confirms it — the interface's public address; ``None`` leaves the window on
             Plex. Configuration only, never derived from a request: a ``Host`` header is the
-            caller's to forge.
+            caller's to forge. ``web serve-v1`` refuses to start without it under ``prod``
+            and ``staging``.
     """
 
     enabled: bool = True

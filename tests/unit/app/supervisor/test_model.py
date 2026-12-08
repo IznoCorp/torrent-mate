@@ -388,7 +388,7 @@ class TestLease:
     @staticmethod
     def _lease(expires_at: float = NOW + 60, holder_pid: int = 4242) -> Lease:
         return Lease(
-            holder_pid=holder_pid, holder_host="iznoserver", taken_at=NOW, renewed_at=NOW, expires_at=expires_at
+            holder_pid=holder_pid, holder_host="testserver", taken_at=NOW, renewed_at=NOW, expires_at=expires_at
         )
 
     def test_live_until_its_expiry(self) -> None:
@@ -400,15 +400,15 @@ class TestLease:
 
     def test_not_claimable_while_live_and_its_holder_is_alive(self) -> None:
         """Not claimable while live and its holder is alive."""
-        assert not self._lease().claimable(NOW + 10, lambda pid: True, "iznoserver")
+        assert not self._lease().claimable(NOW + 10, lambda pid: True, "testserver")
 
     def test_claimable_once_expired(self) -> None:
         """Claimable once expired."""
-        assert self._lease().claimable(NOW + 60, lambda pid: True, "iznoserver")
+        assert self._lease().claimable(NOW + 60, lambda pid: True, "testserver")
 
     def test_claimable_while_live_when_its_holder_is_gone_on_this_host(self) -> None:
         """Claimable while live when its holder is gone and the lease is this host's."""
-        assert self._lease().claimable(NOW + 10, lambda pid: False, "iznoserver")
+        assert self._lease().claimable(NOW + 10, lambda pid: False, "testserver")
 
     def test_another_hosts_live_lease_is_not_claimable_whatever_the_probe_says(self) -> None:
         """A pid probe only speaks for this machine: another host's live lease holds until it expires."""
@@ -421,7 +421,7 @@ class TestLease:
     def test_the_holder_pid_is_the_one_asked_about(self) -> None:
         """The holder pid is the one asked about."""
         asked: list[int] = []
-        self._lease(holder_pid=77).claimable(NOW + 10, lambda pid: asked.append(pid) is None, "iznoserver")
+        self._lease(holder_pid=77).claimable(NOW + 10, lambda pid: asked.append(pid) is None, "testserver")
         assert asked == [77]
 
     def test_the_probe_is_not_asked_about_another_hosts_pid(self) -> None:

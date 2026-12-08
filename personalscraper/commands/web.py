@@ -38,7 +38,6 @@ from personalscraper.conf.envfile import write_env_keys
 from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.conf.loader import resolve_config_path
 from personalscraper.config import env_file_path, get_settings
-from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.standalone import build_standalone_v1_app
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
@@ -58,6 +57,9 @@ log = get_logger(__name__)
 # package levels deep (personalscraper/commands/web.py), so the repo root is
 # three parents up.
 _ENV_PATH = Path(__file__).resolve().parent.parent.parent / ".env"
+
+#: The setting ``serve-v1`` refuses to start without under ``prod`` and ``staging``.
+_FORWARD_URL_KEY = "web.plex_forward_url"
 
 web_app = typer.Typer(
     name="web",
@@ -187,11 +189,11 @@ def serve_v1(
     host: str = typer.Option("127.0.0.1", "--host", help=t("cli_web.serve_v1.host_help")),
     port: int = typer.Option(8713, "--port", help=t("cli_web.serve_v1.port_help")),
 ) -> None:
-    """Serve the v1 application alone, at ``/api/v1``, for a reverse proxy on this machine.
+    """Serve v1 at ``/api/v1``, for a reverse proxy on this machine, in any environment.
 
-    Refused under production: a development server never opens production stores, so the
-    process must run under a named environment (``PERSONALSCRAPER_ENV``) whose marked
-    ``data_dir`` holds its own ``app`` store.
+    The process holds one application context: its bus, streamed and pushed from, its
+    providers and its tracker health. It builds no torrent client, and each provider call
+    made for a request makes one attempt.
 
     Args:
         ctx: Typer context carrying the loaded ``Config`` on ``ctx.obj``.
@@ -199,26 +201,36 @@ def serve_v1(
         port: The bind port.
 
     Raises:
-        typer.Exit: Code 1 under production.
+        typer.Exit: Code 1 under ``prod`` or ``staging`` without ``web.plex_forward_url``.
+        SqliteSchemaNewerError: The index's schema is newer than the code's.
     """
     config: Config = ctx.obj.config
     assert config is not None
 
     environment = current_environment()
-    if environment is Environment.PROD:
-        typer.echo(t("cli_web.serve_v1.refused_prod"), err=True)
-        log.error("web_serve_v1_refused", reason="prod_environment")
+    # Without it plex.tv leaves the sign-in window on Plex, never back on the public interface.
+    if environment is not Environment.DEV and config.web.plex_forward_url is None:
+        refusal = t("cli_web.serve_v1.setting_missing", key=_FORWARD_URL_KEY, environment=environment.value)
+        typer.echo(refusal, err=True)
+        log.error("web_serve_v1_refused", reason="setting_missing", setting=_FORWARD_URL_KEY)
         raise typer.Exit(code=1)
 
     log.info("web_serve_v1_starting", host=host, port=port, environment=environment.value)
-    # What a person does by hand (a resume, a requeue, an abandon) is announced on the stream like the
-    # supervisor's and the workers' moves are (fail-soft: Redis down never blocks the boot).
-    bus = EventBus()
-    redis_publisher = build_redis_publisher(bus, config.web, origin="web")
+    settings = get_settings()
+    app_context = build_app_context(config, settings, build_torrent_client=False, provider_retry=ONE_ATTEMPT)
+    redis_publisher = None
     try:
+        # A search made from a request, and the breakers of the trackers it queries, are heard by the
+        # process's tracker health (K5). What the bus carries is pushed by the services' own relay.
+        attach_tracker_health(app_context.tracker_health, app_context.event_bus)
+        # What a person does by hand (a resume, a requeue, an abandon) is announced on the stream like the
+        # supervisor's and the workers' moves are (fail-soft: Redis down never blocks the boot).
+        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="web")
         record_configuration_boot(config, BootProcess.WEB, config_dir=resolve_config_path(ctx.obj.config_override))
         uvicorn.run(
-            build_standalone_v1_app(config, get_settings(), event_bus=bus),
+            build_standalone_v1_app(
+                config, settings, event_bus=app_context.event_bus, providers=app_context.provider_registry
+            ),
             host=host,
             port=port,
             # Same reason as the daemon's: uvicorn's own logging config would route its
@@ -231,6 +243,10 @@ def serve_v1(
     finally:
         if redis_publisher is not None:
             redis_publisher.close()
+        app_context.provider_registry.close()
+        acquire = app_context.acquire
+        if acquire is not None:
+            acquire.close()
 
 
 @web_app.command("set-password", help=t("cli_web.set_password.help"))

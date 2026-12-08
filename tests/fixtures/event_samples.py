@@ -860,3 +860,12 @@ def make_staging_changed() -> StagingChanged:
 def make_library_items_deleted() -> LibraryItemsDeleted:
     """Realistic :class:`LibraryItemsDeleted` factory."""
     return LibraryItemsDeleted(media_count=1)
+
+
+from personalscraper.acquire.events import CrossSeedExclusionChanged  # noqa: E402
+
+
+@register_factory(CrossSeedExclusionChanged)
+def make_cross_seed_exclusion_changed() -> CrossSeedExclusionChanged:
+    """Realistic :class:`CrossSeedExclusionChanged` factory."""
+    return CrossSeedExclusionChanged(info_hash="a" * 40, tracker=None)

@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire.domain import CrossSeedPair, SeedObligation, WantedItem
-from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved
+from personalscraper.acquire.events import CrossSeedExclusionChanged, SeedObligationReleased, TorrentRemoved
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.acquire.title_ids import AcquireTitleIds
 from personalscraper.api.torrent._base import TorrentItem
@@ -132,6 +132,7 @@ def _service(
     bus: EventBus,
     *,
     config: Config | None = None,
+    switches: Config | None = None,
     app_store: AppStore | None = None,
     now: float = _NOW,
 ) -> CrossSeedService:
@@ -142,6 +143,7 @@ def _service(
         tmp_path: Where ``acquire.db`` and ``app.db`` sit.
         bus: The event bus.
         config: The configuration; by default the trackers ``c411``, ``draupnirr`` and ``v3x``.
+        switches: The configuration the files say now; by default the one the service booted with.
         app_store: The ``app.db`` the searches are queued in.
         now: The clock's instant.
 
@@ -166,7 +168,7 @@ def _service(
         event_bus=bus,
         title_ids=AcquireTitleIds,
         pairs=PairsRead(NoTunnels(), asked),
-        switches=lambda: held,
+        switches=lambda: switches or held,
         runs=RunService(store=queue, data_dir=tmp_path),
         clock=lambda: now,
     )
@@ -817,3 +819,94 @@ def test_a_search_with_no_client_answering_queues_nothing(app_store: AppStore, t
 
     assert refused.value.code is RefusalCode.DOWNLOAD_CLIENT_UNAVAILABLE
     assert _queued(app_store) == []
+
+
+@pytest.mark.parametrize(
+    ("live", "code"),
+    [
+        (_search_config(engine=False), RefusalCode.CROSS_SEED_ENGINE_OFF),
+        (_search_config(switched_off=("v3x",)), RefusalCode.CROSS_SEED_NOT_SEARCHABLE),
+    ],
+    ids=["engine-switched-off-since-boot", "tracker-switched-off-since-boot"],
+)
+def test_a_search_is_judged_on_the_switches_as_they_are_now(
+    live: Config, code: RefusalCode, app_store: AppStore, tmp_path: Path
+) -> None:
+    """A switch turned off since the web booted refuses the search, and nothing is queued."""
+    service = _service(
+        _film_client(), tmp_path, EventBus(), config=_search_config(), switches=live, app_store=app_store
+    )
+
+    with pytest.raises(AppConflict) as refused:
+        service.search(_CONTROL, _ORIGIN, "v3x")
+
+    assert refused.value.code is code
+    assert _queued(app_store) == []
+
+
+# -- what the gestures publish ---------------------------------------------------------------------
+
+
+def _published() -> tuple[EventBus, list[tuple[str, str | None]]]:
+    """Return a bus and the (origin, tracker) of every exclusion change it carries."""
+    bus = EventBus()
+    seen: list[tuple[str, str | None]] = []
+    bus.subscribe(CrossSeedExclusionChanged, lambda event: seen.append((event.info_hash, event.tracker)))
+    return bus, seen
+
+
+def test_every_accepted_write_of_an_exclusion_is_published(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """An exclusion, a title's, both undos: another open screen reads them again."""
+    bus, seen = _published()
+    service = _service(FakeClient(_ORIGIN), tmp_path, bus)
+
+    service.exclude(_CONTROL, _ORIGIN.upper(), "v3x")
+    service.undo(_CONTROL, _ORIGIN, "v3x")
+    service.exclude(_CONTROL, _ORIGIN, None)
+    service.undo(_CONTROL, _ORIGIN, None)
+
+    assert seen == [(_ORIGIN, "v3x"), (_ORIGIN, "v3x"), (_ORIGIN, None), (_ORIGIN, None)]
+
+
+def test_a_cut_of_an_entry_already_gone_is_published(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """No ``TorrentRemoved`` says it, yet the pair is stopped and excluded."""
+    _running(store, _ORIGIN, "v3x", _ENTRY)
+    bus, seen = _published()
+
+    _service(FakeClient(_ORIGIN), tmp_path, bus).cut(_CONTROL, _ORIGIN, "v3x")
+
+    assert seen == [(_ORIGIN, "v3x")]
+
+
+def test_a_refused_gesture_publishes_nothing(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A cut the client refuses, and a title put back as it was, changed nothing."""
+    _running(store, _ORIGIN, "v3x", _ENTRY)
+    client = FakeClient(_ORIGIN, _ENTRY)
+    client.refuses.add(_ENTRY)
+    bus, seen = _published()
+    service = _service(client, tmp_path, bus)
+
+    for refused in (
+        lambda: service.cut(_CONTROL, _ORIGIN, "v3x"),
+        lambda: service.exclude(_CONTROL, _ORIGIN, None),
+    ):
+        with pytest.raises(AppUnavailable):
+            refused()
+    with pytest.raises(AppBadRequest):
+        service.exclude(_CONTROL, _ORIGIN, "nowhere")
+
+    assert seen == []
+
+
+def test_a_title_kept_after_a_failed_cut_is_published(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """One cross-seed left before the client failed: the title stays excluded, and it is said."""
+    _running(store, _ORIGIN, "draupnirr", _ENTRY)
+    _running(store, _ORIGIN, "v3x", _OTHER_ENTRY)
+    client = FakeClient(_ORIGIN, _ENTRY, _OTHER_ENTRY)
+    client.refuses.add(_OTHER_ENTRY)
+    bus, seen = _published()
+
+    with pytest.raises(AppUnavailable):
+        _service(client, tmp_path, bus).exclude(_CONTROL, _ORIGIN, None)
+
+    assert seen == [(_ORIGIN, None)]

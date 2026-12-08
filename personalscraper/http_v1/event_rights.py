@@ -141,8 +141,8 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         ),
         # Acquisition.
         "AcquisitionChanged": ("readFollows", "readAcquisitionQueue"),
-        "SeriesFollowed": ("readFollows", "readSuggestions"),
-        "SeriesUnfollowed": ("readFollows", "readSuggestions"),
+        "SeriesFollowed": ("readFollows", "readSuggestions", "readAcquisitionQueue"),
+        "SeriesUnfollowed": ("readFollows", "readSuggestions", "readAcquisitionQueue"),
         "FilmAcquired": (
             "readFollows",
             "readAcquisitionQueue",
@@ -177,6 +177,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "CrossSeedInjected": ("readTrackers", "readDownloads", "readObligations", "readMediaCrossSeed"),
         "CrossSeedRejected": ("readTrackers", "readDownloads", "readMediaCrossSeed"),
         "CrossSeedSearched": ("readTrackers", "readDownloads", "readMediaCrossSeed"),
+        "CrossSeedExclusionChanged": ("readTrackers", "readDownloads", "readMediaCrossSeed"),
     }
 )
 

@@ -25,15 +25,18 @@
 // daemons/crons run from the prod clone binary + cwd, with the config dir passed
 // explicitly (the prod clone has no full config/ of its own).
 //
-// NOTE: paths are written as inline literals (not JS consts) so the regex drift-guard in
-// tests/indexer/test_ecosystem.py can parse them. Keep the three canonical strings in sync:
-//   prod clone : /Users/izno/deploy/torrentmate
-//   prod binary: /Users/izno/deploy/torrentmate-venv/bin/personalscraper
-//   config dir : /Users/izno/.torrentmate/config
+// NOTE: paths are written inline, each a `${HOME}/…` template (HOME: the home folder of whoever
+// runs pm2; no other const), so the regex drift-guard in tests/indexer/test_ecosystem.py can
+// parse them. Keep the three canonical strings in sync:
+//   prod clone : ~/deploy/torrentmate
+//   prod binary: ~/deploy/torrentmate-venv/bin/personalscraper
+//   config dir : ~/.torrentmate/config
 // and the preprod's three:
-//   staging clone : /Users/izno/staging/torrentmate
-//   staging binary: /Users/izno/staging/torrentmate-venv/bin/personalscraper
-//   preprod config: /Users/izno/.torrentmate/config-staging (secrets: /Users/izno/.torrentmate/.env-staging)
+//   staging clone : ~/staging/torrentmate
+//   staging binary: ~/staging/torrentmate-venv/bin/personalscraper
+//   preprod config: ~/.torrentmate/config-staging (secrets: ~/.torrentmate/.env-staging)
+
+const HOME = require("os").homedir();
 
 module.exports = {
   apps: [
@@ -42,10 +45,10 @@ module.exports = {
     // The watcher daemon — PROD. Runs from the prod clone (prod), NOT the dev checkout.
     {
       name: "personalscraper-watch",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
+      script: `${HOME}/deploy/torrentmate-venv/bin/personalscraper`,
       args: "watch",
       interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
+      cwd: `${HOME}/deploy/torrentmate`,
       autorestart: true,
       restart_delay: 5000,
       max_restarts: 10,
@@ -54,7 +57,7 @@ module.exports = {
       kill_timeout: 30000,
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config`,
         PERSONALSCRAPER_ENV: "prod",
         // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
@@ -70,10 +73,10 @@ module.exports = {
     // config dir. The DEV checkout stays runnable ad hoc via `personalscraper web`.
     {
       name: "torrentmate-web",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
+      script: `${HOME}/deploy/torrentmate-venv/bin/personalscraper`,
       args: "web",
       interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
+      cwd: `${HOME}/deploy/torrentmate`,
       autorestart: true,
       // 30 s grace before SIGKILL — covers uvicorn graceful shutdown
       // (active WS connections closed, event loop drained) + context
@@ -84,7 +87,7 @@ module.exports = {
       // target this app; unset it to disable the endpoint (404 + hidden button).
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config`,
         PERSONALSCRAPER_ENV: "prod",
         PERSONALSCRAPER_PM2_NAME: "torrentmate-web",
         // A new account starts in the project's configured language (the
@@ -100,17 +103,17 @@ module.exports = {
     // of the old staging clone is retired: the preprod writes inside its own roots.
     {
       name: "torrentmate-web-staging",
-      script: "/Users/izno/staging/torrentmate-venv/bin/personalscraper",
+      script: `${HOME}/staging/torrentmate-venv/bin/personalscraper`,
       args: "web --port 8711",
       interpreter: "none",
-      cwd: "/Users/izno/staging/torrentmate",
+      cwd: `${HOME}/staging/torrentmate`,
       autorestart: true,
       kill_timeout: 30000,
       env: {
         PYTHONUNBUFFERED: "1",
         PERSONALSCRAPER_ENV: "staging",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config-staging",
-        PERSONALSCRAPER_ENV_FILE: "/Users/izno/.torrentmate/.env-staging",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config-staging`,
+        PERSONALSCRAPER_ENV_FILE: `${HOME}/.torrentmate/.env-staging`,
         // The two apps a restart asked in the preprod's interface takes: its web and its
         // supervisor, never another environment's (POST /api/v1/config/restart-web).
         PERSONALSCRAPER_PM2_NAME: "torrentmate-web-staging",
@@ -132,7 +135,7 @@ module.exports = {
       name: "torrentmate-autodeploy",
       script: "./scripts/autodeploy-poll.sh",
       interpreter: "/bin/bash",
-      cwd: "/Users/izno/deploy/torrentmate",
+      cwd: `${HOME}/deploy/torrentmate`,
       autorestart: true,
       restart_delay: 60000,
     },
@@ -179,16 +182,16 @@ module.exports = {
     // at :15, which merely stats `pipeline.lock`.
     {
       name: "personalscraper-index-full",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
+      script: `${HOME}/deploy/torrentmate-venv/bin/personalscraper`,
       args: "schedule --cron '0 1 * * 1' -- library-index --mode full --no-budget --wait-for-lock 600",
       interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
+      cwd: `${HOME}/deploy/torrentmate`,
       autorestart: true,
       restart_delay: 60000,
       kill_timeout: 30000,
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config`,
         PERSONALSCRAPER_ENV: "prod",
         // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
@@ -198,16 +201,16 @@ module.exports = {
 
     {
       name: "personalscraper-index-enrich",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
+      script: `${HOME}/deploy/torrentmate-venv/bin/personalscraper`,
       args: "schedule --cron '30 4 * * 0' -- library-index --mode enrich --budget 1800 --wait-for-lock 0",
       interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
+      cwd: `${HOME}/deploy/torrentmate`,
       autorestart: true,
       restart_delay: 60000,
       kill_timeout: 30000,
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config`,
         PERSONALSCRAPER_ENV: "prod",
         // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
@@ -217,16 +220,16 @@ module.exports = {
 
     {
       name: "personalscraper-backfill-ids",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
+      script: `${HOME}/deploy/torrentmate-venv/bin/personalscraper`,
       args: "schedule --cron '0 5 * * 0' -- library-backfill-ids",
       interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
+      cwd: `${HOME}/deploy/torrentmate`,
       autorestart: true,
       restart_delay: 60000,
       kill_timeout: 30000,
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config`,
         PERSONALSCRAPER_ENV: "prod",
         // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
@@ -242,16 +245,16 @@ module.exports = {
     // configured under `providers.RecommendationProvider`.
     {
       name: "personalscraper-suggestions-refresh",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
+      script: `${HOME}/deploy/torrentmate-venv/bin/personalscraper`,
       args: "schedule --cron '30 5 * * 0' -- acquisition-suggestions-refresh",
       interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
+      cwd: `${HOME}/deploy/torrentmate`,
       autorestart: true,
       restart_delay: 60000,
       kill_timeout: 30000,
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config`,
         PERSONALSCRAPER_ENV: "prod",
         // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
@@ -265,16 +268,16 @@ module.exports = {
     // selects the top-ranked candidate and adds it to qBit.
     {
       name: "personalscraper-follow-detect",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
+      script: `${HOME}/deploy/torrentmate-venv/bin/personalscraper`,
       args: "schedule --cron '0 3 * * *' -- follow detect",
       interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
+      cwd: `${HOME}/deploy/torrentmate`,
       autorestart: true,
       restart_delay: 60000,
       kill_timeout: 30000,
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config`,
         PERSONALSCRAPER_ENV: "prod",
         // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
@@ -286,16 +289,16 @@ module.exports = {
     // — grab then only walks known-available items.
     {
       name: "personalscraper-search",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
+      script: `${HOME}/deploy/torrentmate-venv/bin/personalscraper`,
       args: "schedule --cron '10 3,15 * * *' -- search",
       interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
+      cwd: `${HOME}/deploy/torrentmate`,
       autorestart: true,
       restart_delay: 60000,
       kill_timeout: 30000,
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config`,
         PERSONALSCRAPER_ENV: "prod",
         // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
@@ -305,17 +308,17 @@ module.exports = {
 
     {
       name: "personalscraper-grab",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
+      script: `${HOME}/deploy/torrentmate-venv/bin/personalscraper`,
       args: "schedule --cron '20 3,15 * * *' -- grab",
       interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
+      cwd: `${HOME}/deploy/torrentmate`,
       autorestart: true,
       restart_delay: 60000,
       kill_timeout: 30000,
       // 03:20 daily (after detect) + 15:20 to retry backed-off items sooner.
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config`,
         PERSONALSCRAPER_ENV: "prod",
         // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
@@ -328,16 +331,16 @@ module.exports = {
     // event alerting does not cover (dead watcher, stuck lock).
     {
       name: "personalscraper-health-check",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
+      script: `${HOME}/deploy/torrentmate-venv/bin/personalscraper`,
       args: "schedule --cron '15 * * * *' -- health-check",
       interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
+      cwd: `${HOME}/deploy/torrentmate`,
       autorestart: true,
       restart_delay: 60000,
       kill_timeout: 30000,
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config`,
         PERSONALSCRAPER_ENV: "prod",
         // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
@@ -353,16 +356,16 @@ module.exports = {
     // :10, :20 of 03h/15h) and the health check (:15). Reads qBittorrent once per pass.
     {
       name: "personalscraper-seed-sweep",
-      script: "/Users/izno/deploy/torrentmate-venv/bin/personalscraper",
+      script: `${HOME}/deploy/torrentmate-venv/bin/personalscraper`,
       args: "schedule --cron '45 * * * *' -- seed sweep",
       interpreter: "none",
-      cwd: "/Users/izno/deploy/torrentmate",
+      cwd: `${HOME}/deploy/torrentmate`,
       autorestart: true,
       restart_delay: 60000,
       kill_timeout: 30000,
       env: {
         PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config`,
         PERSONALSCRAPER_ENV: "prod",
         // The operator reads French and the engine defaults to English
         // (i18n DEFAULT_LANGUAGE): pinned here rather than inherited from the PM2 daemon's LANG.
@@ -383,10 +386,10 @@ module.exports = {
     // back to `watch`, it fires none.
     {
       name: "personalscraper-preprod-watch",
-      script: "/Users/izno/staging/torrentmate-venv/bin/personalscraper",
+      script: `${HOME}/staging/torrentmate-venv/bin/personalscraper`,
       args: "supervise",
       interpreter: "none",
-      cwd: "/Users/izno/staging/torrentmate",
+      cwd: `${HOME}/staging/torrentmate`,
       autorestart: true,
       restart_delay: 5000,
       max_restarts: 10,
@@ -400,8 +403,8 @@ module.exports = {
       env: {
         PYTHONUNBUFFERED: "1",
         PERSONALSCRAPER_ENV: "staging",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config-staging",
-        PERSONALSCRAPER_ENV_FILE: "/Users/izno/.torrentmate/.env-staging",
+        PERSONALSCRAPER_CONFIG: `${HOME}/.torrentmate/config-staging`,
+        PERSONALSCRAPER_ENV_FILE: `${HOME}/.torrentmate/.env-staging`,
         PERSONALSCRAPER_LANG: "fr",
       },
     },

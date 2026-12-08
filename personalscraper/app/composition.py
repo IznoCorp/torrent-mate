@@ -50,6 +50,7 @@ from personalscraper.config import env_file_path
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.ownership import NullOwnershipChecker
+from personalscraper.core.sqlite import SqliteSchemaNewerError
 from personalscraper.logger import get_logger
 from personalscraper.verify.config_home import check_config_home
 
@@ -79,6 +80,7 @@ if TYPE_CHECKING:
     from personalscraper.app.store.boot_repository import BootRepository, ConfigurationBoot
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.model import CrossSeedJob
+    from personalscraper.app.trackers.cross_seed import CrossSeedService
     from personalscraper.app.trackers.health import TrackerHealth
     from personalscraper.app.tunnels.levers import PipelineLevers
     from personalscraper.app.tunnels.model import Tunnel
@@ -522,6 +524,34 @@ def record_configuration_boot(config: Config, process: BootProcess, *, config_di
         log.warning("configuration_boot_not_recorded", process=process.value, exc_info=True)
 
 
+def ensure_index_schema(config: Config) -> None:
+    """Bring the environment's index to this code's schema before a web process reads it.
+
+    A deploy ships code and restarts: it runs no migration. An absent index is left absent
+    (the indexer creates it on first use). A migration that fails is logged and the process
+    starts, only what needs it failing; an index newer than the code stops the start.
+
+    Args:
+        config: The typed configuration (``indexer.db_path``).
+
+    Raises:
+        SqliteSchemaNewerError: The index's schema is newer than the code's.
+    """
+    from personalscraper.indexer.db import (  # noqa: PLC0415 — the indexer loads only where an index is read
+        ensure_library_schema,
+    )
+
+    db_path = config.indexer.db_path
+    if db_path is None or not db_path.exists():
+        return
+    try:
+        ensure_library_schema(db_path)
+    except SqliteSchemaNewerError:
+        raise
+    except Exception:
+        log.error("app.index_schema.migrate_failed", db_path=str(db_path), exc_info=True)
+
+
 def build_app_services(
     config: Config,
     settings: Settings,
@@ -534,7 +564,7 @@ def build_app_services(
     Inert: it opens no store, no connection and no publisher — ``app.db`` opens on
     the first session or account call, so building it at web boot costs nothing.
     The process's bus is handed in, and a process that already holds a registry (the
-    v0 web process) hands it over too, so it holds one of each.
+    web processes) hands it over too, so it holds one of each.
 
     Args:
         config: The typed JSON5 configuration.
@@ -575,6 +605,7 @@ def build_app_services(
     push_relay = build_push_relay(config, app_store, push_channel)
     push_relay.subscribe(event_bus)
     acquisition = _build_acquisition_services(config, settings, app_store, runs, credentials, view, event_bus)
+    trackers = _build_tracker_services(config, app_store, runs, event_bus)
     return AppServices(
         event_bus=event_bus,
         build_info=BUILD_INFO,
@@ -597,10 +628,10 @@ def build_app_services(
         ),
         acquisition=acquisition,
         tunnels=_build_tunnel_services(config, settings, app_store, credentials, event_bus, plex),
-        trackers=_build_tracker_services(config, app_store, runs, event_bus),
+        trackers=trackers,
         notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web, sessions)),
         system=_build_system_services(config, app_store, runs),
-        configuration=_build_configuration_services(config, app_store, event_bus),
+        configuration=_build_configuration_services(config, app_store, event_bus, trackers.cross_seed),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
         push_relay=push_relay,
@@ -646,7 +677,9 @@ def _build_system_services(config: Config, app_store: AppStore, runs: RunService
     )
 
 
-def _build_configuration_services(config: Config, app_store: AppStore, event_bus: EventBus) -> ConfigurationServices:
+def _build_configuration_services(
+    config: Config, app_store: AppStore, event_bus: EventBus, cross_seeds: CrossSeedService
+) -> ConfigurationServices:
     """Build Réglages' services (K8), inert: the files, ``app.db`` and ``acquire.db`` are opened at each call.
 
     The directory is the one the process names (``PERSONALSCRAPER_CONFIG``), the env file the
@@ -656,6 +689,7 @@ def _build_configuration_services(config: Config, app_store: AppStore, event_bus
         config: The typed configuration; ``acquire.db_path`` is resolved.
         app_store: The environment's ``app.db``, where each process recorded its start.
         event_bus: The process's bus, where a save and a tracker's lift are announced.
+        cross_seeds: Stops the running cross-seeds of a switch a save turns off.
 
     Returns:
         The bundle, with its one :class:`~personalscraper.app.configuration.restart.ConfigurationRestart`.
@@ -687,6 +721,7 @@ def _build_configuration_services(config: Config, app_store: AppStore, event_bus
             ),
             event_bus=event_bus,
             restart_owed=restart.owed,
+            cross_seeds=cross_seeds,
         ),
         secrets=ConfigurationSecrets(example_path=_ENV_EXAMPLE, env_path=env_path, restart_owed=restart.owed),
         restart=restart,

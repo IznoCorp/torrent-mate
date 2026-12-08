@@ -34,6 +34,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.domain import CrossSeedStopCause
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent._contracts import TorrentController, TorrentLister
     from personalscraper.conf.models.config import Config
@@ -178,11 +179,17 @@ def client_unavailable() -> AppUnavailable:
 
 
 def release_entry(
-    info_hash: str, tracker: str | None, *, store: AcquireStore, event_bus: EventBus, clock: Callable[[], float]
+    info_hash: str,
+    tracker: str | None,
+    *,
+    store: AcquireStore,
+    event_bus: EventBus,
+    clock: Callable[[], float],
+    cause: CrossSeedStopCause = "removed",
 ) -> list[str]:
     """Settle what follows an entry the application has just removed from the client, fail-soft.
 
-    Its obligations are released ``removedHere``, the pairs it was the cross-seed of are stopped ``removed``,
+    Its obligations are released ``removedHere``, the pairs it was the cross-seed of are stopped *cause*,
     its hash is marked gone and ``TorrentRemoved`` is emitted.
 
     Args:
@@ -191,12 +198,13 @@ def release_entry(
         store: The acquire store.
         event_bus: The bus the events are emitted on.
         clock: The wall clock, in epoch seconds.
+        cause: Why the pairs stop.
 
     Returns:
         The tracker of each running obligation released (:func:`release_obligations`).
     """
     released = release_obligations(info_hash, store=store, event_bus=event_bus, clock=clock)
-    _stop_pairs(info_hash, store=store, clock=clock)
+    _stop_pairs(info_hash, cause, store=store, clock=clock)
     # The mark is claimed so the reconcile pass that later sees this hash gone does not announce
     # it a second time, as « goneFromClient », for a removal the application made.
     _claim_gone(info_hash, store=store)
@@ -204,19 +212,20 @@ def release_entry(
     return released
 
 
-def _stop_pairs(info_hash: str, *, store: AcquireStore, clock: Callable[[], float]) -> None:
+def _stop_pairs(info_hash: str, cause: CrossSeedStopCause, *, store: AcquireStore, clock: Callable[[], float]) -> None:
     """Stop the running pairs whose cross-seed was the removed entry, fail-soft.
 
     Nothing is excluded here: removing a torrent is no refusal of a tracker.
 
     Args:
         info_hash: The removed entry's lower-case hash.
+        cause: Why they stop.
         store: The acquire store.
         clock: The wall clock, in epoch seconds.
     """
     try:
         for pair in store.cross_seed_pairs.by_entry(info_hash):
-            store.cross_seed_pairs.stop(pair.source_hash, pair.tracker, "removed", clock())
+            store.cross_seed_pairs.stop(pair.source_hash, pair.tracker, cause, clock())
     except Exception as exc:  # noqa: BLE001 — fail-soft: the removal is done
         log.error("app.trackers.removal.pair_stop_failed", info_hash=info_hash, error=str(exc))
 

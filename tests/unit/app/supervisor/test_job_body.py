@@ -17,7 +17,16 @@ from typing import Any
 import pytest
 
 from personalscraper.app.accounts.ids import AccountId
-from personalscraper.app.jobs import backfill_ids, catalogue, health_check, index, seed_purge, seed_sweep, suggestions
+from personalscraper.app.jobs import (
+    backfill_ids,
+    catalogue,
+    cross_seed_sweep,
+    health_check,
+    index,
+    seed_purge,
+    seed_sweep,
+    suggestions,
+)
 from personalscraper.app.jobs.base import JobResult
 from personalscraper.app.schedulers.jobs import PASS_JOBS
 from personalscraper.app.store.store import AppStore
@@ -147,6 +156,7 @@ def test_every_job_but_the_passes_has_a_body() -> None:
         ("seed-sweep", seed_sweep, "seed-sweep", {}),
         ("seed-purge", seed_purge, "seed-purge", {}),
         ("library-catalogue-refresh", catalogue, "library-catalogue-refresh", {}),
+        ("cross-seed-sweep", cross_seed_sweep, "cross-seed-sweep", {}),
     ],
 )
 def test_each_job_runs_its_body_and_records_its_pass(

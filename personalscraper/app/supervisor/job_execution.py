@@ -154,6 +154,21 @@ def _catalogue(config: Config, settings: Settings) -> JobResult:
     return catalogue.run(config, settings, event_bus=EventBus(), row=None)
 
 
+def _cross_seed_sweep(config: Config, settings: Settings) -> JobResult:
+    """Ask the back-catalogue's next torrents of the cross-seed lane.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+
+    Returns:
+        The pass's result.
+    """
+    from personalscraper.app.jobs import cross_seed_sweep  # noqa: PLC0415
+
+    return cross_seed_sweep.run(config, settings, event_bus=EventBus(), row=None)
+
+
 #: Every job the worker runs, by id: all but the acquisition passes.
 SCHEDULED_JOBS: Final[Mapping[JobId, ScheduledBody]] = MappingProxyType(
     {
@@ -165,5 +180,6 @@ SCHEDULED_JOBS: Final[Mapping[JobId, ScheduledBody]] = MappingProxyType(
         JobId.SEED_SWEEP: ScheduledBody("seed-sweep", _seed_sweep),
         JobId.SEED_PURGE: ScheduledBody("seed-purge", _seed_purge),
         JobId.CATALOGUE_REFRESH: ScheduledBody("library-catalogue-refresh", _catalogue),
+        JobId.CROSS_SEED_SWEEP: ScheduledBody("cross-seed-sweep", _cross_seed_sweep),
     }
 )
