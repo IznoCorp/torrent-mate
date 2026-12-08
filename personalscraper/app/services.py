@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.sheets import MediaSheets
+    from personalscraper.app.maintenance.runs import MaintenanceRuns
     from personalscraper.app.notifications.devices import PushDevices
     from personalscraper.app.notifications.push_events import PushRelay
     from personalscraper.app.trackers.service import DownloadService, TrackerService
@@ -136,6 +137,17 @@ class NotificationServices:
 
 
 @dataclass(frozen=True)
+class SystemServices:
+    """Système and Maintenance's services (K8 DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
+
+    Attributes:
+        maintenance: The maintenance actions, listed and asked of the supervisor.
+    """
+
+    maintenance: MaintenanceRuns
+
+
+@dataclass(frozen=True)
 class AppServices:
     """The application services of one process.
 
@@ -165,6 +177,7 @@ class AppServices:
         tunnels: The tunnels' services (K4b).
         trackers: The trackers' services (K5).
         notifications: The push notifications' services (K5).
+        system: Système and Maintenance's services (K8).
         owned_providers: The provider registry these services built for themselves, closed
             with them; ``None`` when the process handed its own over, which its owner closes.
     """
@@ -190,6 +203,7 @@ class AppServices:
     tunnels: TunnelServices
     trackers: TrackerServices
     notifications: NotificationServices
+    system: SystemServices
     owned_providers: LazyProviders | None = None
     sign_in_notifier: SignInNotifier | None = None
     push_relay: PushRelay | None = None

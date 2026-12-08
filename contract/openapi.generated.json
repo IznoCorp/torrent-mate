@@ -242,6 +242,48 @@
         "title": "AcquisitionStatusModel",
         "type": "object"
       },
+      "ActionGroup": {
+        "description": "The topic an action belongs to.",
+        "enum": [
+          "query",
+          "scan",
+          "repair",
+          "clean",
+          "fix",
+          "analyze"
+        ],
+        "title": "ActionGroup",
+        "type": "string"
+      },
+      "ActionRisk": {
+        "description": "What an action may change.",
+        "enum": [
+          "ro",
+          "write",
+          "destructive"
+        ],
+        "title": "ActionRisk",
+        "type": "string"
+      },
+      "ActionUnavailable": {
+        "additionalProperties": false,
+        "description": "Why an action cannot run now.\n\nAttributes:\n    code: An identical one waits or runs, or this instance refuses it.",
+        "properties": {
+          "code": {
+            "enum": [
+              "maintenance.duplicate",
+              "instance.forbidden_write"
+            ],
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "ActionUnavailable",
+        "type": "object"
+      },
       "BrokenObligationModel": {
         "additionalProperties": false,
         "description": "The contract's ``BrokenObligation``: an obligation broken whose torrent left the client.\n\nAttributes:\n    info_hash: The torrent it was owed on.\n    title: The title the engine composes for it.\n    broken_at: When it was broken (epoch seconds).\n    seen: Whether the operator marked it seen; seen is not gone.",
@@ -2636,6 +2678,50 @@
           "resumedAt"
         ],
         "title": "LiftedBlockModel",
+        "type": "object"
+      },
+      "MaintenanceActionModel": {
+        "additionalProperties": false,
+        "description": "One maintenance command (the contract's ``MaintenanceAction``).\n\nAttributes:\n    id: The action; the interface words its title and its description.\n    group: The topic it belongs to.\n    risk: What it may change.\n    long: Whether it runs long enough to need progress.\n    dry_run: Whether it offers a blank run.\n    unavailable: Why it cannot run now; ``None`` when it can.",
+        "properties": {
+          "dryRun": {
+            "title": "Dryrun",
+            "type": "boolean"
+          },
+          "group": {
+            "$ref": "#/components/schemas/ActionGroup"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "long": {
+            "title": "Long",
+            "type": "boolean"
+          },
+          "risk": {
+            "$ref": "#/components/schemas/ActionRisk"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionUnavailable"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "group",
+          "risk",
+          "long",
+          "dryRun",
+          "unavailable"
+        ],
+        "title": "MaintenanceActionModel",
         "type": "object"
       },
       "MarkNoticesReadBody": {
@@ -5151,9 +5237,22 @@
         "title": "RosterModel",
         "type": "object"
       },
+      "RunActionBody": {
+        "additionalProperties": false,
+        "description": "``runMaintenanceAction``'s body.\n\nAttributes:\n    dry_run: Preview the action without modifying anything; absent, the run is real.",
+        "properties": {
+          "dryRun": {
+            "default": false,
+            "title": "Dryrun",
+            "type": "boolean"
+          }
+        },
+        "title": "RunActionBody",
+        "type": "object"
+      },
       "RunAnswer": {
         "additionalProperties": false,
-        "description": "``runPipeline``'s answer (the contract's ``POST /pipeline/run`` 200).\n\nAttributes:\n    state: The contract's ``PipelineState``: what the request answering the ask stands at.\n    uid: The request's uid, which becomes the run's ``pipeline_run.run_uid`` once admitted.",
+        "description": "The answer to an asked run: ``runPipeline``'s, and ``runMaintenanceAction``'s.\n\nAttributes:\n    state: The contract's ``PipelineState``: what the request answering the ask stands at.\n    uid: The request's uid, which becomes the run's ``pipeline_run.run_uid`` once admitted.",
         "properties": {
           "state": {
             "enum": [
@@ -12842,6 +12941,222 @@
           }
         },
         "summary": "Read Library Recent"
+      }
+    },
+    "/maintenance/actions": {
+      "get": {
+        "description": "The maintenance actions, how risky each is, and why one cannot run now.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Every action of v1's catalogue, in its order.\n\nRaises:\n    AppForbidden: ``right.missing`` (``system.view``).",
+        "operationId": "readMaintenanceActions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceActionModel"
+                  },
+                  "title": "Response Readmaintenanceactions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Maintenance Actions"
+      }
+    },
+    "/maintenance/actions/{actionId}/run": {
+      "post": {
+        "description": "Ask one run of an action: queued, never started here.\n\nArgs:\n    action_id: The action.\n    body: Whether it only previews.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The queued request's state and uid.\n\nRaises:\n    AppForbidden: ``right.missing`` or ``instance.forbidden_write``, before anything is queued.\n    AppNotFound: ``maintenance.action_unknown``.\n    AppBadRequest: ``request.invalid``, a dry run of an action that has none.\n    AppConflict: ``maintenance.duplicate`` or ``maintenance.dry_run_first``.\n    AppUnavailable: ``maintenance.journal_unavailable`` or ``library.unavailable``.",
+        "operationId": "runMaintenanceAction",
+        "parameters": [
+          {
+            "description": "the action",
+            "in": "path",
+            "name": "actionId",
+            "required": true,
+            "schema": {
+              "description": "the action",
+              "title": "Actionid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunActionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Run Maintenance Action"
       }
     },
     "/media/{provider}/{providerId}": {

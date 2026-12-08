@@ -26,8 +26,8 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | | |
 | --- | ---: |
 | operations the interface requires | 115 |
-| operations v1 serves | 89 |
-| required and not served | 26 |
+| operations v1 serves | 91 |
+| required and not served | 24 |
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
@@ -47,7 +47,6 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `GET /api/v1/config/schema` | `readSettings` | Every setting, by topic |
 | `GET /api/v1/config/secrets` | `readSecrets` | Which secrets are defined — never their values |
 | `GET /api/v1/config/status` | `readConfigurationStatus` | Whether a restart is owed |
-| `GET /api/v1/maintenance/actions` | `readMaintenanceActions` | The maintenance actions, and how risky each is |
 | `GET /api/v1/maintenance/destructive-log` | `readDeletionJournal` | What has been deleted, and when |
 | `GET /api/v1/maintenance/disks` | `readDisks` | The disks, and how full each is |
 | `GET /api/v1/maintenance/index-health` | `readIndexHealth` | The indexer's own figures |
@@ -60,7 +59,6 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `GET /api/v1/system/errors` | `readErrors` | How many errors, out of how many runs, and the latest |
 | `GET /api/v1/system/services` | `readServices` | The services, and whether each answers |
 | `POST /api/v1/config/restart-web` | `restartWeb` | Restart the web process so a change takes |
-| `POST /api/v1/maintenance/actions/{actionId}/run` | `runMaintenanceAction` | Run one maintenance action |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/search` | `searchCrossSeed` | Search a cross-seed for one torrent, on one tracker or on every eligible one |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/cut` | `cutCrossSeed` | Cut one torrent's cross-seed on one tracker |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload` | `uploadCrossSeed` | Create a torrent from one origin's files and publish it on one tracker |
