@@ -146,6 +146,13 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
       + "docstrings, so that reason can be right",
   },
   {
+    types: ["LibraryItemsDeleted"],
+    keys: [FOLLOWED_KEY],
+    because:
+      "a follow's « n sur m » and its status are read from what the library "
+      + "owns, which a deletion has just taken from it",
+  },
+  {
     types: ["ItemDispatched"],
     keys: [FOLLOWED_KEY],
     because:

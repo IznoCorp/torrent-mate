@@ -21,7 +21,8 @@ describe("what each of these events refreshes", () => {
     ["SuggestionsChanged", ["/api/v1/acquisition/suggestions"]],
     ["DecisionsChanged", ["/api/v1/decisions/"]],
     ["StagingChanged", ["/api/v1/staging/media", JOURNAL]],
-    ["LibraryItemsDeleted", [...LIBRARY, "/api/v1/media", "/api/v1/maintenance/disks", JOURNAL]],
+    ["LibraryItemsDeleted",
+      [...LIBRARY, "/api/v1/media", "/api/v1/maintenance/disks", JOURNAL, "/api/v1/acquisition/followed"]],
     ["BrokenObligationSeen", ["/api/v1/trackers"]],
   ])("%s", (type, addresses) => {
     asked.length = 0;
