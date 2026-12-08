@@ -130,10 +130,3 @@ def test_a_refused_start_writes_no_report(ready: World) -> None:
     assert result.exit_code == 1, result.output
     assert ".tm-environment" in result.output
     assert _reports(ready.config.paths.data_dir) == []
-
-
-def test_the_command_has_no_apply_yet(ready: World) -> None:
-    """The command only reports: it has no option that writes."""
-    result = make_cli_runner().invoke(cli_app, ["reprise", "--from", str(ready.v0.root), "--apply"])
-
-    assert result.exit_code == 2

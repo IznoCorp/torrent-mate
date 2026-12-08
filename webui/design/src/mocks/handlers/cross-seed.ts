@@ -314,11 +314,15 @@ export function crossSeedRoutes(): MockRoute[] {
       const infoHash = request.parameters.infoHash;
       const torrent = originFor(infoHash);
       if (!("pairs" in torrent)) return torrent;
+      const tracker = field(request.body, "tracker");
+      // A TRACKER NOTHING HOLDS is refused first, the engine off or not.
+      if (typeof tracker === "string" && !configured(tracker) && !torrent.pairs.some((one) => one.tracker === tracker)) {
+        return refused(400, UNKNOWN_TRACKER, "request.invalid");
+      }
       // THE ENGINE OFF SEARCHES NOTHING, asked by hand or not (M6).
       if (!switchOf(ENGINE_KEY)) return refused(409, ENGINE_OFF, "cross_seed.engine_off");
       // THE ENGINE SEARCHES NOTHING FOR AN ORIGIN STILL DOWNLOADING.
       const complete = trackersState().downloads.some((entry) => entry.infoHash === infoHash && entry.progress >= 1);
-      const tracker = field(request.body, "tracker");
       const asked = typeof tracker === "string" ? torrent.pairs.filter((one) => one.tracker === tracker) : torrent.pairs;
       // A SECOND ASK ON A PAIR ALREADY SEARCHING is a duplicate (DOIT-4).
       const duplicate = refused(409, DUPLICATE, "cross_seed.duplicate");

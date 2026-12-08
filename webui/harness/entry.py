@@ -23,9 +23,13 @@ seam the harness publishes; the engine's global `signOut` went with its delegati
 
 RE-AIMED AGAIN, count unchanged, for L18 (round 8 Q10 = B): the prototype's gate offers Plex
 FIRST and keeps the password behind « Utiliser un mot de passe », so it is read with that
-disclosure OPEN, its Plex block out of the comparison — the host's password page has none, by
-design (R-L18-q). Geometry is read against each part's own block (the wordmark against the
-brand, a field against the form), because the Plex block legitimately moves both blocks.
+disclosure OPEN. Geometry is read against each part's own block (the wordmark against the
+brand, a field against the form, a door against the Plex card).
+
+THE HOST'S PAGE OFFERS THE SAME TWO DOORS (the application sits behind the session, and a
+Plex-linked account has no other way in): both renderings are read with the disclosure open,
+and the Plex card, its button, the disclosure, the guidance line and the password's show button
+are compared like the rest.
 """
 import asyncio
 import pathlib
@@ -50,14 +54,18 @@ HOST = "https://tm-design.iznogoudatall.xyz/"
 READ = """() => {
   const brand = document.querySelector('[data-part="login"] [data-part="brand/large"]').getBoundingClientRect();
   const form = document.querySelector('[data-part="login"] [data-part="login/form"]').getBoundingClientRect();
+  const card = document.querySelector('[data-part="login"] [data-part="login/plex"]')?.getBoundingClientRect();
+  const doors = ['[data-part="login/plex"]', '[data-part="login/plex-submit"]',
+                 '[data-part="login/password-disclosure"]', '[data-part="login/doors"]'];
   const targets = ['[data-part="brand/large"] [data-part="brand/mark"]', '[data-part="brand/large"] [data-part="brand/wordmark"]', '[data-part="brand/large"] em', '[data-part="login/form"]',
-                   '[data-part="login/field"] input', '[data-part="login/submit"]'];
+                   '[data-part="login/field"] input', '[data-part="login/submit"]', '[data-part="login/password-reveal"]', ...doors];
   const out = {};
   for (const s of targets) {
     const e = document.querySelector('[data-part="login"] ' + s);
     if (!e) { out[s] = 'ABSENT'; continue; }
     const r = e.getBoundingClientRect(), c = getComputedStyle(e);
-    const own = s === '[data-part="login/form"]' ? r : s.startsWith('[data-part="brand/large"]') ? brand : form;
+    const own = s === '[data-part="login/form"]' || s === '[data-part="login/plex"]' ? r
+      : s.startsWith('[data-part="brand/large"]') ? brand : doors.includes(s) ? card : form;
     out[s] = {
       w: r.width, h: r.height, dx: r.x - own.x, dy: r.y - own.y,
       color: c.color, background: c.backgroundColor,
@@ -65,7 +73,8 @@ READ = """() => {
       weight: c.fontWeight, radius: c.borderRadius,
     };
   }
-  out['__words'] = ['[data-part="brand/large"]', '[data-part="login/form"]']
+  out['__words'] = ['[data-part="brand/large"]', '[data-part="login/plex-submit"]',
+                    '[data-part="login/password-disclosure"]', '[data-part="login/doors"]', '[data-part="login/form"]']
     .map((part) => document.querySelector('[data-part="login"] ' + part).textContent)
     .join(' ').replace(/\\s+/g, ' ').trim();
   return out;
@@ -106,6 +115,8 @@ async def read_both_renderings(b, locale, errors):
     ok, ip_address = read_through_localhost(await response.server_addr())
     check(f"{READ_THROUGH_LOCALHOST} ({locale})", ok, str(ip_address))
     await pg.wait_for_timeout(500)
+    await pg.evaluate("()=>document.querySelector('[data-part=\"login/password-disclosure\"]')?.click()")
+    await pg.wait_for_timeout(250)
     arrival = await pg.evaluate(READ)
 
     pg2 = await ctx.new_page()

@@ -783,6 +783,8 @@ class CrossSeedPair:
             has no obligation of its own (migration 032).
         tracker_reason: The tracker's words on a refused publication (migration 033).
         upload_issue: Why TorrentMate sent nothing (migration 033).
+        adopted: The running entry was already in the client, not injected by the engine: stopping the pair
+            leaves it and its obligation (migration 034).
     """
 
     source_hash: str
@@ -800,6 +802,7 @@ class CrossSeedPair:
     absent_since: float | None = None
     tracker_reason: str | None = None
     upload_issue: CrossSeedUploadIssue | None = None
+    adopted: bool = False
 
 
 @dataclass(frozen=True)

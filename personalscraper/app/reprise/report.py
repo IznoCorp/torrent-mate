@@ -56,10 +56,12 @@ class Report:
     Attributes:
         plan: What it counts.
         tallies: One per table.
+        applied: Whether the lines were written, or only rehearsed.
     """
 
     plan: Plan
     tallies: tuple[Tally, ...]
+    applied: bool = False
 
     @property
     def adds_up(self) -> bool:
@@ -71,20 +73,37 @@ class Report:
         return all(tally.adds_up for tally in self.tallies)
 
     @property
-    def blocking_obligations(self) -> int:
-        """The obligations that cannot be carried: debts, which stop the day.
+    def blocking(self) -> tuple[Line, ...]:
+        """The obligations that stop the day: they are debts.
+
+        Those that cannot be carried, and those still owed that v0 holds with other values too, of
+        which only one debt is held.
 
         Returns:
-            How many.
+            Their lines.
         """
-        return sum(line.table is Table.OBLIGATIONS and line.end is End.CANNOT for line in self.plan.lines)
+        return tuple(
+            line
+            for line in self.plan.lines
+            if line.table is Table.OBLIGATIONS and (line.end is End.CANNOT or (line.differs and line.contested))
+        )
+
+    @property
+    def blocking_obligations(self) -> int:
+        """How many obligations stop the day.
+
+        Returns:
+            Their count.
+        """
+        return len(self.blocking)
 
 
-def build_report(plan: Plan) -> Report:
+def build_report(plan: Plan, *, applied: bool = False) -> Report:
     """Count a plan's ends, table by table.
 
     Args:
         plan: The plan.
+        applied: Whether its lines were written.
 
     Returns:
         The report.
@@ -101,7 +120,7 @@ def build_report(plan: Plan) -> Report:
         )
         for table in Table
     )
-    return Report(plan=plan, tallies=tallies)
+    return Report(plan=plan, tallies=tallies, applied=applied)
 
 
 def _listed(title: str, lines: Iterable[Line]) -> list[str]:
@@ -138,7 +157,7 @@ def render(report: Report) -> str:
         *(t_code("cli_reprise.end", end) for end in End),
     )
     text = [
-        f"# {t('cli_reprise.title')}",
+        f"# {t('cli_reprise.title_applied' if report.applied else 'cli_reprise.title')}",
         "",
         t("cli_reprise.source", path=str(plan.source)),
         "",
@@ -154,6 +173,7 @@ def render(report: Report) -> str:
     if report.blocking_obligations:
         text += ["", t("cli_reprise.blocking", total=report.blocking_obligations)]
 
+    text += _listed(t("cli_reprise.section.blocking"), report.blocking)
     text += _listed(t("cli_reprise.section.cannot"), (line for line in plan.lines if line.end is End.CANNOT))
     text += _listed(t("cli_reprise.section.differs"), (line for line in plan.lines if line.differs))
     text += _listed(
@@ -193,7 +213,7 @@ def _document(report: Report, generated_at: str) -> dict[str, Any]:
         A JSON-ready object.
     """
     return {
-        "mode": "dry-run",
+        "mode": "apply" if report.applied else "dry-run",
         "generatedAt": generated_at,
         "source": str(report.plan.source),
         "addsUp": report.adds_up,

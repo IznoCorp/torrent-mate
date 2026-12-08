@@ -60,14 +60,19 @@ from host_identity import with_served_identity  # the path line above must run f
 
 # What makes the served page installable — its own subject, its own file.
 from installable import (  # the path line above must run first
+    ENVIRONMENTS,
     HOST_PAGES_CSS,
     build_identity,
     icon_files,
     manifest,
+    named_document,  # noqa: F401 — `gate_pages.py` reads it off this module
     offline_page,
     pwa_head,
     worker,
 )
+
+# The sign-in page's two doors — their own subject, their own file.
+from sign_in_doors import doors_script, with_doors  # the path line above must run first
 
 
 def renamed_env(current: str, former: str) -> str | None:
@@ -114,6 +119,8 @@ THEME_STYLESHEET = DESIGN_ROOT / "src" / "styles" / "theme.css"
 # those from here; its style comes from the two stylesheets above, not from
 # the prototype fragment, which carries no rule.
 SHELL_DOCUMENT = DESIGN_ROOT / "index.html"
+# The application's icons: the sign-in page draws its password button with them.
+ICONS_SOURCE = DESIGN_ROOT / "src" / "app" / "icons.ts"
 DIST = DESIGN_ROOT / "dist" / "index.html"
 # The build inputs that always exist, at the design root.
 BUILD_INPUTS = (
@@ -463,7 +470,12 @@ def login_styles() -> bytes:
     scale = ":root {\n" + extract(theme_source, "scale") + "}\n"
     palette = ":root {\n" + extract(theme_source, "palette") + "}\n" + extract(theme_source, "palette-light")
     styles = (
-        scale + extract(base_source, "font") + palette + extract(base_source, "socle") + extract(base_source, "entry")
+        scale
+        + extract(base_source, "font")
+        + palette
+        + extract(base_source, "socle")
+        + extract(base_source, "entry")
+        + extract(base_source, "doors")
     )
     # After the extract, so they win: inside the prototype the screen covers a
     # phone frame; here it IS the page.
@@ -476,7 +488,13 @@ def login_styles() -> bytes:
     return (styles + adjustments).encode()
 
 
-def login_page(refused: bool, reason: str | None = None, return_to: str = "/", language: str = "fr") -> bytes:
+def login_page(
+    refused: bool,
+    reason: str | None = None,
+    return_to: str = "/",
+    language: str = "fr",
+    environment: str = "dev",
+) -> bytes:
     """Builds the login page out of the prototype's own login screen.
 
     Args:
@@ -488,6 +506,8 @@ def login_page(refused: bool, reason: str | None = None, return_to: str = "/", l
             session.
         language: The visitor's language (`request_language`): the page is
             worded from its catalogue, as the prototype's boot words its own.
+        environment: The application the page installs as and names (`ENVIRONMENTS`);
+            this host's own by default.
 
     Returns:
         A complete HTML document.
@@ -526,25 +546,35 @@ def login_page(refused: bool, reason: str | None = None, return_to: str = "/", l
     catalogue = json.loads(resource)
     markup = v1_door.worded(markup, catalogue)
     markup = v1_door.as_v1_form(markup, v1_door.email_label(resource))
-    if reason is not None:
-        markup = v1_door.with_reason(markup, served_texts(language)["login"][reason])
     # A refusal v1 explained (`auth.access_disabled`) was not a typing mistake:
     # the reason line says why, and « bad credentials » under it would contradict it.
-    if refused and reason is None:
+    bad_credentials = refused and reason is None
+    if bad_credentials:
         markup = markup.replace('id="loginerr" hidden', 'id="loginerr"', 1)
+    # Plex first, the password behind its link — open only over the refusal it carries.
+    markup = with_doors(
+        markup,
+        catalogue,
+        ICONS_SOURCE.read_text(encoding="utf-8"),
+        password_open=bad_credentials,
+        reason=None if reason is None else served_texts(language)["login"][reason],
+    )
     # Inside the prototype the startup screen is what the document opens on;
     # here it waits for the submit that makes it true — worded in the same
     # language, or an English visitor's sign-in would load in French.
     splash = extract(markup_source, "splash").replace(' id="splash"', ' id="splash" hidden', 1)
     markup += v1_door.worded(splash, catalogue)
+    # The catalogue titles the page with this host's name; the other environments' is theirs.
+    title = served_texts(language)["login"]["title"]
+    title = title.replace(ENVIRONMENTS["dev"].name, ENVIRONMENTS[environment].name, 1)
     return (
         f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">'
-        f"<title>{served_texts(language)['login']['title']}</title>"
-        f"{pwa_head(DESIGN_ROOT)}"
+        f"<title>{title}</title>"
+        f"{pwa_head(DESIGN_ROOT, environment)}"
         '<link rel="stylesheet" href="/login.css">'
         f"</head><body>{markup}"
-        f"{STARTUP_SWITCH}{v1_door.sign_in_script(return_to)}</body></html>"
+        f"{STARTUP_SWITCH}{v1_door.sign_in_script(return_to)}{doors_script(catalogue)}</body></html>"
     ).encode()
 
 
@@ -871,10 +901,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # `/profile/refusé`), showing the rejection banner to someone who
             # never submitted anything.
             params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-            reason = v1_door.refusal_reason(code, (params.get("why") or [None])[0])
+            refused = "refus" in params
+            reason = v1_door.refusal_reason(code, (params.get("why") or [None])[0], refused)
             self._send_page(
                 401,
-                lambda: login_page("refus" in params, reason, v1_door.return_target(self.path), language),
+                lambda: login_page(refused, reason, v1_door.return_target(self.path), language),
                 language=language,
             )
             return

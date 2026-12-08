@@ -19,14 +19,51 @@ from personalscraper.app.accounts.account_repository import AccountRepository
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.library.identity import parse_media_ref
+from personalscraper.app.reprise.source import read_json_object
 from personalscraper.app.supervisor.lease_repository import LeaseRepository
-from personalscraper.app.supervisor.model import Lease
+from personalscraper.app.supervisor.model import Lane, Lease, RunRequest
+from personalscraper.app.supervisor.queue_repository import QueueRepository
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.ownership import is_owned, owned_episode_pairs
 from personalscraper.ingest.tracker import tracker_file
+
+
+@dataclass(frozen=True)
+class StorePaths:
+    """Where v1's stores are: its own, or the dry run's copies of them.
+
+    Attributes:
+        acquire_db: ``acquire.db``.
+        library_db: ``library.db``.
+        app_db: ``app.db``.
+        tracker: The ingest tracker.
+    """
+
+    acquire_db: Path
+    library_db: Path
+    app_db: Path
+    tracker: Path
+
+    @classmethod
+    def of(cls, config: Config) -> StorePaths:
+        """v1's own.
+
+        Args:
+            config: v1's configuration.
+
+        Returns:
+            Them.
+        """
+        assert config.acquire.db_path is not None and config.indexer.db_path is not None  # resolved by the loader
+        return cls(
+            acquire_db=config.acquire.db_path,
+            library_db=config.indexer.db_path,
+            app_db=store_path(config.paths.data_dir, StoreName.APP),
+            tracker=tracker_file(config.paths.data_dir),
+        )
 
 
 @dataclass(frozen=True)
@@ -191,6 +228,14 @@ class V1Stores:
             The lease, or ``None``.
         """
         return LeaseRepository(self._app).read() if self._app is not None else None
+
+    def running_tunnels(self) -> list[RunRequest]:
+        """The tunnel requests being run, as stored.
+
+        Returns:
+            Them.
+        """
+        return QueueRepository(self._app).running(Lane.TUNNEL) if self._app is not None else []
 
     def owner_ids(self) -> list[AccountId]:
         """The accounts linked as the Plex server's owner.
@@ -417,27 +462,26 @@ def _read_only(path: Path) -> sqlite3.Connection | None:
 
 
 @contextmanager
-def open_target(config: Config) -> Iterator[V1Stores]:
+def open_target(paths: StorePaths) -> Iterator[V1Stores]:
     """Hold v1's stores open, read-only.
 
     Args:
-        config: v1's configuration.
+        paths: Where they are.
 
     Yields:
         The stores.
 
     Raises:
         sqlite3.Error: A store that exists cannot be read.
+        RepriseRefused: v1's ingest tracker cannot be read.
     """
-    assert config.acquire.db_path is not None and config.indexer.db_path is not None  # resolved by the loader
-    paths = (config.acquire.db_path, config.indexer.db_path, store_path(config.paths.data_dir, StoreName.APP))
     connections: list[sqlite3.Connection | None] = []
     try:
-        for path in paths:
+        for path in (paths.acquire_db, paths.library_db, paths.app_db):
             connections.append(_read_only(path))
-        tracker = tracker_file(config.paths.data_dir)
+        tracker = paths.tracker
         # Not ``IngestTracker``: it creates the folder, and reads a broken file as empty.
-        ingested = json.loads(tracker.read_text(encoding="utf-8")) if tracker.is_file() else {}
+        ingested = dict(read_json_object(tracker)) if tracker.is_file() else {}
         acquire, library, app = connections
         yield V1Stores(acquire=acquire, library=library, app=app, ingested=ingested)
     finally:

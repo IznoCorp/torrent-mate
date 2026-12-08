@@ -8,13 +8,16 @@ the fakes of :mod:`tests.integration.acquire.test_cross_seed_pass`.
 from __future__ import annotations
 
 import dataclasses
+import shutil
 import signal
 import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -24,16 +27,28 @@ from personalscraper.acquire.cross_seed import CrossSeedService
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import CrossSeedInjected, CrossSeedRejected, CrossSeedSearched
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.acquire.title_ids import AcquireTitleIds
 from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.composition import build_app_context
+from personalscraper.app.trackers.cross_seed import CrossSeedService as GestureService
+from personalscraper.app.trackers.cross_seed import Cut
+from personalscraper.app.trackers.pairs import PairsRead
+from personalscraper.conf.loader import load_config_dir
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from tests.fixtures.torrent_scope import OTHER_CATEGORY, SCOPED_TORRENT_CONFIG
 from tests.integration.acquire.test_cross_seed_pass import _FILES, _Scene, _scene, _torrent
 from tests.integration.acquire.test_cross_seed_service import (
     _SOURCE_HASH,
+    FakeTorrentClient,
     _derive_injected_hash,
     _source_item,
+    _tracker_provider,
 )
+from tests.unit.app.trackers.read_fixtures import NoTunnels
+from tests.unit.app.trackers.test_cross_seed_service import _actor
 
 _TARGET = "draupnirr"
 
@@ -134,6 +149,23 @@ def _die() -> None:
     raise _Killed
 
 
+def _gestures(scene: _Scene, tmp_path: Path) -> GestureService:
+    """Return the operator's gestures over the scene's client and store."""
+    client = scene.client
+    client.get_all_hashes = lambda: {item.hash for item in client._completed}  # type: ignore[attr-defined]
+    config = scene.service._config
+    return GestureService(
+        config=config,
+        session=lambda: nullcontext(client),  # type: ignore[arg-type, return-value]
+        open_store=lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")),
+        event_bus=EventBus(),
+        title_ids=AcquireTitleIds,
+        pairs=PairsRead(NoTunnels(), lambda: []),
+        switches=lambda: config,
+        runs=MagicMock(),
+    )
+
+
 class TestAHashAlreadyHeld:
     """The client holds the candidate: it is adopted or refused, never touched."""
 
@@ -182,6 +214,45 @@ class TestAHashAlreadyHeld:
         scene.service.check(_SOURCE_HASH)
 
         assert scene.obligations() == [(candidate, _TARGET)]
+
+    @pytest.mark.parametrize("gesture", ["removed", "switch"])
+    def test_an_adopted_entry_survives_the_cut_and_the_switch(
+        self, tmp_path: Path, store: ConcreteAcquireStore, gesture: str
+    ) -> None:
+        """The operator grabbed it themselves: only the pair stops, the entry seeds on and still owes."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        _hold(scene, _held_entry(candidate))
+        store.seed.add(_obligation(candidate))
+        scene.service.check(_SOURCE_HASH)
+        client = scene.client
+        gestures = _gestures(scene, tmp_path)
+
+        if gesture == "removed":
+            assert gestures.cut(_actor(Right.TRACKERS_CONTROL), _SOURCE_HASH, _TARGET) == Cut(removed=(), released=())
+        else:
+            gestures.stop_switched_off(_actor(Right.CONFIGURATION_WRITE), [_TARGET])
+
+        assert client.deleted == []
+        assert scene.obligations() == [(candidate, _TARGET)]
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.stop_cause, pair.entry_hash) == ("stopped", gesture, None)
+
+    @pytest.mark.parametrize("gesture", ["removed", "switch"])
+    def test_an_injected_entry_leaves_by_the_cut_and_the_switch(
+        self, tmp_path: Path, store: ConcreteAcquireStore, gesture: str
+    ) -> None:
+        """The engine added it: removed without its files, and nothing is owed any more."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        scene.service.check(_SOURCE_HASH)
+        gestures = _gestures(scene, tmp_path)
+
+        if gesture == "removed":
+            gestures.cut(_actor(Right.TRACKERS_CONTROL), _SOURCE_HASH, _TARGET)
+        else:
+            gestures.stop_switched_off(_actor(Right.CONFIGURATION_WRITE), [_TARGET])
+
+        assert scene.client.deleted == [(candidate, False)]
+        assert scene.obligations() == []
 
     @pytest.mark.parametrize(
         ("changes", "files"),
@@ -314,6 +385,25 @@ class TestAKilledProcess:
         assert scene.client.deleted == [(candidate, False)]
         pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
         assert pair is not None and (pair.state, pair.stop_cause) == ("stopped", "removed")
+        assert scene.obligations() == []
+
+    def test_a_tracker_switched_off_ends_the_left_attempt_stopped(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """Verified but switched off meanwhile: removed, never ``active``."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        self._kill(scene)
+        booted = scene.service._config
+        providers = {**booted.tracker.providers, _TARGET: _tracker_provider(cross_seed=False)}
+        off = booted.model_copy(update={"tracker": booted.tracker.model_copy(update={"providers": providers})})
+        scene.service.use_switches(lambda: off)
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert scene.client.deleted == [(candidate, False)]
+        assert scene.client.resumed == []
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.stop_cause) == ("stopped", "switch")
         assert scene.obligations() == []
 
     def test_a_running_process_keeps_its_attempt(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
@@ -581,6 +671,114 @@ class TestAnExclusionWrittenDuringThePass:
         assert scene.obligations() == []
         assert scene.searched() == [(_TARGET, "stopped")]
         assert not [e for e in scene.events if isinstance(e, CrossSeedInjected)]
+
+
+class _AddingClient(FakeTorrentClient):
+    """The fake client, composing the adder the composition root asks of the active client."""
+
+    def add(self, source: Any, **kwargs: Any) -> str:
+        """Refuse: a cross-seed only injects."""
+        raise AssertionError("the engine adds nothing")
+
+
+class TestATrackerSwitchedOffDuringThePass:
+    """The switch is read again from the files beside the exclusions, in the engine production composes."""
+
+    @pytest.mark.parametrize("moment", ["download", "check", "resume"])
+    def test_nothing_runs_towards_a_tracker_switched_off(
+        self, tmp_path: Path, store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch, moment: str
+    ) -> None:
+        """Off while the candidate downloads: nothing is sent. Off during the check or the resume: ``stopped``."""
+        # The composed registry refuses an enabled tracker with no key, and no `.env` may be needed.
+        monkeypatch.setenv("DRAUPNIRR_API_KEY", "dummy-for-tests")
+        config_dir = tmp_path / "config"
+        shutil.copytree(Path(__file__).resolve().parents[3] / "config.example", config_dir)
+        tracker_file = config_dir / "tracker.json5"
+        switch_on = "draupnirr: {\n        enabled: true,\n        cross_seed: true,"
+        text = tracker_file.read_text(encoding="utf-8")
+        off = "draupnirr: {\n        enabled: false,\n        cross_seed: false,"
+        assert off in text
+        tracker_file.write_text(text.replace(off, switch_on), encoding="utf-8")
+        engine_file = config_dir / "watch_seed.json5"
+        text = engine_file.read_text(encoding="utf-8")
+        engine_file.write_text(text.replace("enabled: false", "enabled: true", 1), encoding="utf-8")
+        loaded = load_config_dir(config_dir)
+        config = loaded.model_copy(
+            update={"acquire": loaded.acquire.model_copy(update={"db_path": tmp_path / "acquire.db"})}
+        )
+
+        def _switch_off() -> None:
+            """Save the tracker's switch off."""
+            written = tracker_file.read_text(encoding="utf-8")
+            tracker_file.write_text(
+                written.replace(switch_on, switch_on.replace("cross_seed: true", "cross_seed: false")),
+                encoding="utf-8",
+            )
+
+        item = _source_item()
+        client = _AddingClient(completed=[item])
+        client.seed_files(item.hash, _FILES)
+        client.seed_properties(item.hash, {"piece_size": 262144})
+        data = _torrent(_TARGET)
+        # The scene only lends its fake trackers; the engine under test is the composed one.
+        built = _scene(tmp_path, store, {_TARGET: [data]})
+        if moment == "download":
+            real_bytes = built.transports[_TARGET].get_bytes
+
+            def _downloading(url: str) -> bytes:
+                """Switch off as the candidate arrives."""
+                _switch_off()
+                return real_bytes(url)
+
+            built.transports[_TARGET].get_bytes = _downloading  # type: ignore[method-assign]
+        elif moment == "resume":
+            real_resume = client.resume
+
+            def _resuming(info_hash: str) -> None:
+                """Switch off once the entry seeds, its obligation written."""
+                real_resume(info_hash)
+                _switch_off()
+
+            client.resume = _resuming  # type: ignore[method-assign]
+        else:
+            real_inject = client.inject
+
+            def _injecting(torrent_bytes: bytes, **kwargs: Any) -> str:
+                """Switch off once the client has the entry."""
+                info_hash = real_inject(torrent_bytes, **kwargs)
+                _switch_off()
+                return info_hash
+
+            client.inject = _injecting  # type: ignore[method-assign]
+
+        with (
+            patch("personalscraper.conf.loader.resolve_config_path", return_value=config_dir),
+            patch("personalscraper.api.metadata.registry.ProviderRegistry"),
+            patch("personalscraper.api.torrent.build_active_torrent_client", return_value=client),
+        ):
+            context = build_app_context(config, MagicMock(), build_torrent_client=True)
+        assert context.acquire is not None and context.acquire.cross_seed is not None
+        engine = context.acquire.cross_seed
+        engine._registry = built.registry  # type: ignore[assignment]
+        engine._sleep = lambda seconds: None
+        try:
+            result = engine.check(_SOURCE_HASH)
+
+            written = context.acquire.store
+            assert written is not None
+            assert result.injected == []
+            candidate = _derive_injected_hash(data)
+            if moment == "download":
+                assert client.injected == []
+                assert written.cross_seed_pairs.of_source(_SOURCE_HASH) == []
+            else:
+                assert client.deleted == [(candidate, False)]
+                pair = written.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+                assert pair is not None
+                assert (pair.state, pair.stop_cause, pair.entry_hash) == ("stopped", "switch", None)
+                assert written.seed.find_active_by_hash(candidate) is None
+        finally:
+            context.acquire.close()
 
 
 def _leave_attempt(store: ConcreteAcquireStore, attempt_hash: str) -> None:
