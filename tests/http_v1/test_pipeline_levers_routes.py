@@ -33,6 +33,7 @@ from personalscraper.app.supervisor.model import (
     RunOptions,
     RunRequest,
     RunTrigger,
+    ScheduledJob,
     TunnelAction,
     TunnelJob,
 )
@@ -206,6 +207,20 @@ class TestReadPipeline:
         _admitted(_services(client), RunKind.ACQUISITION, 4001, 10**10)
 
         assert client.get("/pipeline/status").json()["state"] == "running"
+
+    @pytest.mark.parametrize("admitted", [True, False], ids=["running", "waiting"])
+    def test_a_scheduled_job_is_not_the_pipeline(self, v1_client: Callable[..., TestClient], admitted: bool) -> None:
+        """A job (K8) is no pipeline run: running or waiting, it leaves the pipeline ``idle``."""
+        client = v1_client(rights=_VIEW)
+        store = _services(client).app_store
+        job = ScheduledJob("health-check")
+        request = RunRequest.ask(RunKind.JOB, RunTrigger.SCHEDULE, job, AccountId("account-admin"), 1000.0)
+        store.runs.insert(request)
+        if admitted:
+            request.admit(4001, 10**10)
+            store.runs.save(request)
+
+        assert client.get("/pipeline/status").json()["state"] == "idle"
 
     def test_an_unreadable_library_is_unavailable(
         self, v1_client: Callable[..., TestClient], test_config: Config

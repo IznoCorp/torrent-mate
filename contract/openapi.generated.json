@@ -4725,7 +4725,15 @@
           "maintenance.action_unknown",
           "maintenance.duplicate",
           "maintenance.dry_run_first",
-          "maintenance.journal_unavailable"
+          "maintenance.journal_unavailable",
+          "configuration.file_unknown",
+          "configuration.invalid",
+          "configuration.cross_seed_stop",
+          "configuration.password_in_url",
+          "tracker.still_failing",
+          "secret.unknown",
+          "secret.invalid",
+          "restart.not_configured"
         ],
         "title": "RefusalCode",
         "type": "string"

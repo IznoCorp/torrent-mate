@@ -1,7 +1,7 @@
 """The catalogue of the scheduled jobs: each one's default cadence and nature (K8, DESIGN § 2.2).
 
-The supervisor's JOBS lane reads which jobs are heavy; the cadences stay inert until its
-scheduler reads them. Prod's and preprod's crons are the ones
+The supervisor's JOBS lane reads which jobs are heavy; its scheduler (``scheduler.py``) reads
+the cadences while ``schedules.enabled``. Prod's and preprod's crons are the ones
 ``ecosystem.config.js`` runs; the jobs PM2 does not run there run half an hour later on the
 preprod than on prod. Dev takes the preprod's times and fires none by itself.
 """

@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -362,6 +363,23 @@ def test_the_status_answers_the_cadence_and_the_next_search(v1_client: ClientFac
     body = response.json()
     assert set(body) == {"cadence", "nextSearch", "runState"}
     assert len(body["cadence"].split()) == 5
+
+
+def test_the_status_reads_the_configured_cadence_once_the_scheduler_is_on(
+    v1_client: ClientFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``schedules.enabled`` in the configuration directory: the status answers the grab cron saved there."""
+    config_dir = tmp_path / "scheduled-config"
+    config_dir.mkdir()
+    (config_dir / "config.json5").write_text('{overlays: ["schedules.json5"]}', encoding="utf-8")
+    (config_dir / "schedules.json5").write_text(
+        '{schedules: {enabled: true, jobs: {grab: {cron: "7 7 * * *"}}}}', encoding="utf-8"
+    )
+    monkeypatch.setenv("PERSONALSCRAPER_CONFIG", str(config_dir))
+
+    response = v1_client().get("/acquisition/status")
+
+    assert (response.status_code, response.json()["cadence"]) == (200, "7 7 * * *")
 
 
 def test_the_last_season_number_is_still_a_season(v1_client: ClientFactory) -> None:

@@ -1,22 +1,46 @@
-"""Whether a restart is owed: ``configuration_boot`` against the files as they are now (K8, DESIGN § 2.7).
+"""The restart: whether one is owed, and the asking of one (K8, DESIGN § 2.7).
 
-Each long-running process records at its start the digests :func:`boot_digests` gives; a file
-that differs since is one it has not loaded. The web and the supervisor read every file at boot,
-``schedules.json5`` excepted: the scheduler reads it again when it changes.
+Each long-running process records at its start (:func:`record_boot`) the digests
+:func:`boot_digests` gives; a file that differs since is one it has not loaded. The web and the
+supervisor read every file at boot, ``schedules.json5`` excepted: the scheduler reads it again
+when it changes.
+
+A restart asked takes the web and the supervisor of this environment, by the two PM2 names the
+process's own environment gives, and no other.
 """
 
 from __future__ import annotations
 
+import os
+import shlex
+import subprocess
+import tempfile
+import threading
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Final
+from typing import IO, Final, Protocol
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.config_service import _sha256
 from personalscraper.app.configuration.files import declared_files
-from personalscraper.app.store.boot_repository import BootRepository
+from personalscraper.app.errors import AppConflict, RefusalCode
+from personalscraper.app.store.boot_repository import BootRepository, ConfigurationBoot
+from personalscraper.logger import get_logger
+
+log = get_logger("app.configuration.restart")
+
+#: The variable naming this environment's web app to PM2.
+WEB_APP_VAR: Final = "PERSONALSCRAPER_PM2_NAME"
+
+#: The variable naming this environment's supervisor app to PM2.
+SUPERVISOR_APP_VAR: Final = "PERSONALSCRAPER_PM2_SUPERVISOR"
+
+#: Where a restart's output is kept: the only trace of one PM2 refused.
+_RESTART_LOG: Final = "torrentmate-restart-web.log"
 
 #: The name the env file's digest is recorded under, whatever the file is called.
 ENV_FILE_NAME: Final = ".env"
@@ -53,6 +77,68 @@ def boot_digests(config_dir: Path, env_path: Path) -> dict[str, str]:
     return digests
 
 
+def record_boot(
+    boots: BootRepository,
+    process: BootProcess,
+    *,
+    config_dir: Path,
+    env_path: Path,
+    clock: Callable[[], float] = time.time,
+) -> None:
+    """Write what a process loaded as it started.
+
+    Args:
+        boots: Where each process's start is kept.
+        process: The process starting.
+        config_dir: The directory it booted with.
+        env_path: Its environment's env file.
+        clock: The epoch clock.
+
+    Raises:
+        ConfigLoadError: The master file is missing.
+        ConfigValidationError: The master file is not valid JSON5.
+    """
+    boots.save(ConfigurationBoot(process=process.value, booted_at=clock(), digests=boot_digests(config_dir, env_path)))
+
+
+class SpawnedRestart(Protocol):
+    """What a spawned restart answers of itself."""
+
+    def poll(self) -> int | None:
+        """Say how it ended.
+
+        Returns:
+            Its exit status, ``None`` while it runs.
+        """
+        ...
+
+
+def spawn_detached(command: list[str]) -> SpawnedRestart:
+    """Start a command in a session of its own, so it outlives the process it restarts.
+
+    Its output is appended to a log in the temporary directory, never through a link planted
+    there; a log that cannot be opened does not stop the restart.
+
+    Args:
+        command: The command.
+
+    Returns:
+        The child.
+    """
+    path = Path(tempfile.gettempdir()) / _RESTART_LOG
+    sink: IO[str] | int = subprocess.DEVNULL
+    try:
+        sink = os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600), "a")
+    except OSError:
+        log.error("configuration_restart_log_open_failed", path=str(path), exc_info=True)
+    try:
+        return subprocess.Popen(command, start_new_session=True, stdout=sink, stderr=sink)
+    finally:
+        # The child keeps its own copy of the handle.
+        if not isinstance(sink, int):
+            sink.close()
+
+
 @dataclass(frozen=True)
 class RestartStatus:
     """Whether a restart is owed.
@@ -67,19 +153,66 @@ class RestartStatus:
 
 
 class ConfigurationRestart:
-    """The read of the restart owed."""
+    """The restart owed, and the asking of one. One per process: it remembers the restart it asked."""
 
-    def __init__(self, config_dir: Path, *, env_path: Path, boots: BootRepository) -> None:
+    def __init__(
+        self,
+        config_dir: Path,
+        *,
+        env_path: Path,
+        boots: BootRepository,
+        environ: Mapping[str, str] = os.environ,
+        spawn: Callable[[list[str]], SpawnedRestart] = spawn_detached,
+    ) -> None:
         """Read one environment's restart status.
 
         Args:
             config_dir: The directory the process booted with.
             env_path: The environment's own env file.
             boots: What each process loaded when it started.
+            environ: The process's environment, which names its two PM2 apps.
+            spawn: Starts the restart, detached.
         """
         self._config_dir = config_dir
         self._env_path = env_path
         self._boots = boots
+        self._environ = environ
+        self._spawn = spawn
+        self._asked: SpawnedRestart | None = None
+        self._asking = threading.Lock()
+
+    def owed(self) -> bool:
+        """Whether some process holds something else than what is on disk.
+
+        Returns:
+            True when a restart is owed: what a write answers with.
+        """
+        return bool(self._stale())
+
+    @requires("restartWeb")
+    def restart(self, actor: Actor) -> None:
+        """Ask PM2 to restart this environment's supervisor and web, after this answer is sent.
+
+        A run in progress is not stopped: its worker outlives the supervisor and is adopted.
+        While a restart asked here still runs, a second ask starts nothing.
+
+        Args:
+            actor: Who asks.
+
+        Raises:
+            AppConflict: ``restart.not_configured`` — one of the two names is not set.
+        """
+        supervisor, web = self._environ.get(SUPERVISOR_APP_VAR), self._environ.get(WEB_APP_VAR)
+        if not supervisor or not web:
+            raise AppConflict("No restart is configured for this instance.", code=RefusalCode.RESTART_NOT_CONFIGURED)
+        with self._asking:
+            if self._asked is not None and self._asked.poll() is None:
+                return
+            # The supervisor first: restarting the web ends the process that asked, and its children.
+            self._asked = self._spawn(
+                ["sh", "-c", f"sleep 0.5; pm2 restart {shlex.quote(supervisor)}; pm2 restart {shlex.quote(web)}"]
+            )
+            log.warning("configuration_restart_asked", supervisor=supervisor, web=web, account=actor.account_id)
 
     @requires("readConfigurationStatus")
     def status(self, actor: Actor) -> RestartStatus:

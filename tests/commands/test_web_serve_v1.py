@@ -18,6 +18,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from personalscraper.app.configuration.restart import BootProcess
 from personalscraper.app.relay import _entry_to_message, _relay_entry
 from personalscraper.app.services import AppServices
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId
@@ -125,6 +126,30 @@ def test_dev_serves_on_the_loopback_port_8713(
     assert (kwargs["host"], kwargs["port"], kwargs["log_config"]) == ("127.0.0.1", 8713, None)
     # The app's own proxy-headers middleware is the only trust decision.
     assert kwargs["proxy_headers"] is False
+
+
+def test_serving_records_what_the_web_process_loaded(
+    cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The restart status compares the files with what the process holds: it is written at the start.
+
+    Args:
+        cli_runner: The runner.
+        test_config: The synthetic configuration.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+
+    with (
+        patch("personalscraper.commands.web.build_standalone_v1_app", return_value=object()),
+        patch("personalscraper.commands.web.record_configuration_boot") as record,
+    ):
+        result, _ = _invoke(cli_runner, test_config, [])
+
+    assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+    record.assert_called_once()
+    assert record.call_args.args == (test_config, BootProcess.WEB)
 
 
 def test_host_and_port_can_be_chosen(

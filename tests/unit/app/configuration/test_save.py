@@ -1,0 +1,660 @@
+"""The save of a configuration file: the seven steps of DESIGN § 2.7, in their order."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Iterator, Mapping
+from pathlib import Path
+from typing import Any
+
+import json5
+import pytest
+
+from personalscraper.acquire.events import TrackerReenabled
+from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.api.tracker._errors import TrackerAuthError
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.configuration import save as save_module
+from personalscraper.app.configuration.events import ConfigurationChanged
+from personalscraper.app.configuration.save import ConfigurationSave, SaveOutcome
+from personalscraper.app.errors import AppForbidden, AppNotFound, AppValidationError, RefusalCode
+from personalscraper.app.trackers.health import TrackerHealth
+from personalscraper.conf.isolation import ENVIRONMENT_MARKER
+from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.event_bus import EventBus
+
+#: A value that must appear in no answer, no log and no file the save writes.
+CANARY = "s3cr3t-canary-9f2c"
+
+
+class _Probe:
+    """A tracker client whose one call answers by the key it was built with."""
+
+    def __init__(self, key: str) -> None:
+        self.key = key
+
+    def get_categories(self) -> dict[str, str]:
+        if self.key != "good-key":
+            raise TrackerAuthError(provider="c411", http_status=401, message="bad key")
+        return {"Movies": "2000"}
+
+
+class Rig:
+    """A save over a copy of the example directory, with its events and the clients it built."""
+
+    def __init__(self, config_dir: Path, env_path: Path, store: ConcreteAcquireStore) -> None:
+        """Wire the save.
+
+        Args:
+            config_dir: The configuration directory.
+            env_path: The environment's env file.
+            store: The acquire store holding the trackers' health.
+        """
+        self.config_dir = config_dir
+        self.env_path = env_path
+        self.store = store
+        self.bus = EventBus()
+        self.events: list[ConfigurationChanged] = []
+        self.bus.subscribe(ConfigurationChanged, self.events.append)
+        self.health = TrackerHealth(store.tracker_health, time.time, event_bus=self.bus, trackers=("c411",))
+        self.built: list[tuple[str, bool, str | None]] = []
+        self.restart_owed = True
+        self.save = ConfigurationSave(
+            config_dir,
+            env_path=env_path,
+            health=self.health,
+            event_bus=self.bus,
+            restart_owed=lambda: self.restart_owed,
+            build_client=self._build_client,
+        )
+
+    def _build_client(self, name: str, tracker_config: Any, *, event_bus: EventBus, env: Mapping[str, str]) -> object:
+        key = env.get(f"{name.upper()}_API_KEY")
+        self.built.append((name, tracker_config.providers[name].enabled, key))
+        return _Probe(key or "")
+
+    def digest(self, name: str) -> str:
+        """Digest a file as a reader of it would.
+
+        Args:
+            name: The file's name.
+
+        Returns:
+            Its SHA-256; empty when there is none.
+        """
+        path = self.config_dir / f"{name}.json5"
+        return save_module.digest_of(path) if path.is_file() else ""
+
+    def values(self, name: str) -> dict[str, Any]:
+        """Parse a file of the directory.
+
+        Args:
+            name: The file's name.
+
+        Returns:
+            What it holds.
+        """
+        return dict(json5.loads((self.config_dir / f"{name}.json5").read_text(encoding="utf-8")))
+
+    def snapshot(self) -> dict[str, bytes]:
+        """Read every configuration file and backup of the directory.
+
+        Returns:
+            Their bytes by path, the lock and the git directory left out.
+        """
+        return {
+            str(path.relative_to(self.config_dir)): path.read_bytes()
+            for path in self.config_dir.rglob("*")
+            if path.is_file() and ".git" not in path.parts and path.name != ".save.lock"
+        }
+
+
+@pytest.fixture
+def env_path(tmp_path: Path) -> Path:
+    """Give an env file holding a refused tracker key.
+
+    Args:
+        tmp_path: Pytest temp directory.
+
+    Returns:
+        Its path.
+    """
+    path = tmp_path / "env-file"
+    path.write_text("C411_API_KEY=wrong-key\n", encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def rig(tmp_path: Path, config_dir: Path, env_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
+    """Give the save over a copy of the example directory.
+
+    Args:
+        tmp_path: Pytest temp directory.
+        config_dir: The configuration directory.
+        env_path: The env file.
+        monkeypatch: Pytest monkeypatch.
+
+    Yields:
+        The rig.
+    """
+    for variable in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        monkeypatch.setenv(variable, "Test")
+    for variable in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.setenv(variable, "test@example.invalid")
+    store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        yield Rig(config_dir, env_path, store)
+    finally:
+        store.close()
+
+
+@pytest.fixture
+def writer(actor_with: Callable[..., Actor]) -> Actor:
+    """Give an actor who may write the configuration.
+
+    Args:
+        actor_with: The actor builder.
+
+    Returns:
+        The actor.
+    """
+    return actor_with(Right.CONFIGURATION_WRITE)
+
+
+def test_a_save_writes_backs_up_commits_and_says_so(rig: Rig, writer: Actor) -> None:
+    """The file is written 600, its old bytes kept, the change committed under the account's id."""
+    before = (rig.config_dir / "thresholds.json5").read_bytes()
+
+    outcome = rig.save.update(writer, "thresholds", {"thresholds.min_free_space_disk_gb": 42}, rig.digest("thresholds"))
+
+    assert outcome == SaveOutcome(conflict=False, restart_required=True)
+    assert rig.values("thresholds")["thresholds"]["min_free_space_disk_gb"] == 42
+    assert (rig.config_dir / "thresholds.json5").stat().st_mode & 0o777 == 0o600
+    (backup,) = (rig.config_dir / ".backups").glob("thresholds.json5.*.json5")
+    assert backup.read_bytes() == before
+    subject = subprocess.run(
+        ["git", "-C", str(rig.config_dir), "log", "-1", "--format=%s"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    assert subject == writer.account_id
+    assert [event.file for event in rig.events] == ["thresholds"]
+
+
+def test_an_old_digest_is_a_conflict_that_writes_nothing(rig: Rig, writer: Actor) -> None:
+    """The file moved since it was read: ``conflict``, the bytes unchanged, no backup."""
+    before = rig.snapshot()
+
+    outcome = rig.save.update(writer, "thresholds", {"thresholds.min_free_space_disk_gb": 42}, "0" * 64)
+
+    assert outcome.conflict is True
+    assert rig.snapshot() == before
+    assert rig.events == []
+
+
+def test_two_saves_at_once_write_one_and_refuse_one(rig: Rig, writer: Actor, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The digest is compared and the file written under one lock: the second save meets the first's bytes."""
+    validate = save_module.validate_candidate
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        time.sleep(0.2)
+        return validate(*args, **kwargs)
+
+    monkeypatch.setattr(save_module, "validate_candidate", slow)
+    digest = rig.digest("thresholds")
+    outcomes: list[SaveOutcome] = []
+    threads = [
+        threading.Thread(
+            target=lambda value=value: outcomes.append(
+                rig.save.update(writer, "thresholds", {"thresholds.min_free_space_disk_gb": value}, digest)
+            )
+        )
+        for value in (41, 43)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert sorted(outcome.conflict for outcome in outcomes) == [False, True]
+
+
+def test_an_invalid_value_is_refused_with_its_key(rig: Rig, writer: Actor) -> None:
+    """422 ``configuration.invalid`` with each key and its code; nothing written, no value echoed."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "thresholds", {"thresholds.min_free_space_disk_gb": CANARY}, rig.digest("thresholds"))
+
+    assert refused.value.code is RefusalCode.CONFIGURATION_INVALID
+    assert refused.value.params == {"keys": ["thresholds.min_free_space_disk_gb"], "codes": ["float_parsing"]}
+    assert CANARY not in refused.value.detail
+    assert rig.snapshot() == before
+
+
+@pytest.mark.parametrize(
+    ("name", "key", "code"),
+    [
+        ("thresholds", "thresholds.no_such_key", "extra_forbidden"),
+        ("thresholds", "paths.data_dir", "unknown_key"),
+        ("thresholds", "overlays", "unknown_key"),
+        ("thresholds", "", "unknown_key"),
+        ("thresholds", "thresholds.min_free_space_disk_gb.deeper", "unknown_key"),
+    ],
+)
+def test_a_key_the_file_does_not_hold_is_refused(rig: Rig, writer: Actor, name: str, key: str, code: str) -> None:
+    """A key of another file, of the master, or of no model is not written."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, name, {key: 1}, rig.digest(name))
+
+    assert refused.value.params == {"keys": [key], "codes": [code]}
+    assert rig.snapshot() == before
+
+
+def test_a_text_no_file_can_hold_is_refused(rig: Rig, writer: Actor) -> None:
+    """A lone surrogate is valid JSON and cannot be written: refused before any backup."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "web", {"web.username": "a\ud800"}, rig.digest("web"))
+
+    assert refused.value.params == {"keys": ["web.username"], "codes": ["unreadable"]}
+    assert rig.snapshot() == before
+
+
+def test_a_key_local_json5_overrides_is_refused(rig: Rig, writer: Actor) -> None:
+    """Writing the key's own file would change nothing that applies."""
+    (rig.config_dir / "local.json5").write_text("{ thresholds: { min_free_space_disk_gb: 7 } }", encoding="utf-8")
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "thresholds", {"thresholds.min_free_space_disk_gb": 42}, rig.digest("thresholds"))
+
+    assert refused.value.params == {"keys": ["thresholds.min_free_space_disk_gb"], "codes": ["overridden_locally"]}
+
+
+@pytest.mark.parametrize("name", ["../config/paths", "config", "local", "nothing", "paths.json5.bak"])
+def test_a_name_that_is_no_overlay_of_this_environment_is_unknown(rig: Rig, writer: Actor, name: str) -> None:
+    """No path comes from the request, and the master and ``local.json5`` are no overlays."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppNotFound) as refused:
+        rig.save.update(writer, name, {"paths.data_dir": "./elsewhere"}, "")
+
+    assert refused.value.code is RefusalCode.CONFIGURATION_FILE_UNKNOWN
+    assert rig.snapshot() == before
+
+
+def test_an_absolute_name_is_unknown(rig: Rig, writer: Actor) -> None:
+    """An absolute name reaches no file, not even the directory's own."""
+    with pytest.raises(AppNotFound):
+        rig.save.update(writer, str(rig.config_dir / "paths"), {"paths.data_dir": "./x"}, rig.digest("paths"))
+
+
+def test_a_link_out_of_the_directory_is_unknown(rig: Rig, writer: Actor, tmp_path: Path) -> None:
+    """No write crosses environments: the resolved file must lie inside the directory."""
+    outside = tmp_path / "other-environment-thresholds.json5"
+    outside.write_bytes((rig.config_dir / "thresholds.json5").read_bytes())
+    (rig.config_dir / "thresholds.json5").unlink()
+    (rig.config_dir / "thresholds.json5").symlink_to(outside)
+    before = outside.read_bytes()
+
+    with pytest.raises(AppNotFound) as refused:
+        rig.save.update(writer, "thresholds", {"thresholds.min_free_space_disk_gb": 42}, rig.digest("thresholds"))
+
+    assert refused.value.code is RefusalCode.CONFIGURATION_FILE_UNKNOWN
+    assert outside.read_bytes() == before
+
+
+def test_a_preprod_configuration_pointed_at_prod_s_data_is_refused(
+    rig: Rig, writer: Actor, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The isolation rule judges the candidate: preprod's data directory cannot become an unmarked one."""
+    own = tmp_path / "preprod-data"
+    own.mkdir()
+    (own / ENVIRONMENT_MARKER).write_text("staging\n", encoding="utf-8")
+    paths = rig.values("paths")
+    paths["paths"]["data_dir"] = str(own)
+    (rig.config_dir / "paths.json5").write_text(json.dumps(paths), encoding="utf-8")
+    web = rig.values("web")
+    web["web"]["stream_key"] = "preprod:events"
+    (rig.config_dir / "web.json5").write_text(json.dumps(web), encoding="utf-8")
+    torrent = rig.values("torrent")
+    for client in torrent["torrent"]["clients"].values():
+        client["enabled"] = False
+    (rig.config_dir / "torrent.json5").write_text(json.dumps(torrent), encoding="utf-8")
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "paths", {"paths.data_dir": str(tmp_path / "prod-data")}, rig.digest("paths"))
+
+    assert refused.value.code is RefusalCode.CONFIGURATION_INVALID
+    assert refused.value.params["codes"] == ["isolation"]
+    assert rig.snapshot() == before
+
+
+def test_a_failing_tracker_is_not_switched_on_until_its_key_is_replaced(rig: Rig, writer: Actor) -> None:
+    """The probe is made with the env file as it is now, from the candidate configuration."""
+    edits = {"tracker.providers.c411.enabled": True}
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "tracker", edits, rig.digest("tracker"))
+
+    assert refused.value.code is RefusalCode.TRACKER_STILL_FAILING
+    assert refused.value.params == {"tracker": "c411", "reason": "key_refused"}
+    assert rig.snapshot() == before
+
+    rig.env_path.write_text("C411_API_KEY=good-key\n", encoding="utf-8")
+    outcome = rig.save.update(writer, "tracker", edits, rig.digest("tracker"))
+
+    assert outcome.conflict is False
+    assert rig.values("tracker")["tracker"]["providers"]["c411"]["enabled"] is True
+    assert rig.built == [("c411", True, "wrong-key"), ("c411", True, "good-key")]
+
+
+def test_a_tracker_already_on_is_not_probed_again(rig: Rig, writer: Actor) -> None:
+    """Only a switch-on asks the engine."""
+    rig.env_path.write_text("C411_API_KEY=good-key\n", encoding="utf-8")
+    rig.save.update(writer, "tracker", {"tracker.providers.c411.enabled": True}, rig.digest("tracker"))
+    rig.built.clear()
+
+    rig.save.update(writer, "tracker", {"tracker.providers.c411.cross_seed": True}, rig.digest("tracker"))
+
+    assert rig.built == []
+
+
+def _switched_off_by_failure(rig: Rig) -> None:
+    """Leave c411 on in the file and off in ``tracker_health``, as a refused identifier does.
+
+    Args:
+        rig: The rig.
+    """
+    tracker = rig.values("tracker")
+    tracker["tracker"]["providers"]["c411"]["enabled"] = True
+    (rig.config_dir / "tracker.json5").write_text(json.dumps(tracker), encoding="utf-8")
+    rig.store.tracker_health.disable("c411", "identifierRefused", "refused", int(time.time()))
+
+
+@pytest.mark.parametrize(
+    "edits",
+    [
+        {"tracker.providers.c411.enabled": True},
+        {"tracker.providers.c411.enabled": True, "tracker.providers.c411.cross_seed": True},
+        {"tracker.providers.c411": {"enabled": True, "cross_seed": True}},
+    ],
+)
+def test_a_tracker_off_by_failure_is_not_switched_on_while_it_fails(
+    rig: Rig, writer: Actor, edits: dict[str, Any]
+) -> None:
+    """The effective state decides: the file reads on, ``tracker_health`` holds it off, the probe is asked."""
+    _switched_off_by_failure(rig)
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "tracker", edits, rig.digest("tracker"))
+
+    assert refused.value.code is RefusalCode.TRACKER_STILL_FAILING
+    assert refused.value.params == {"tracker": "c411", "reason": "key_refused"}
+    assert rig.health.disabled("c411") is True
+    assert rig.snapshot() == before
+
+
+def test_a_tracker_off_by_failure_is_lifted_with_nothing_to_write(rig: Rig, writer: Actor) -> None:
+    """A new key, then the switch: the file already reads on, the passing probe lifts the switch-off."""
+    _switched_off_by_failure(rig)
+    rig.env_path.write_text("C411_API_KEY=good-key\n", encoding="utf-8")
+    before = rig.snapshot()
+
+    outcome = rig.save.update(writer, "tracker", {"tracker.providers.c411.enabled": True}, rig.digest("tracker"))
+
+    assert outcome.conflict is False
+    assert rig.health.disabled("c411") is False
+    assert rig.built == [("c411", True, "good-key")]
+    assert rig.snapshot() == before
+    assert rig.events == []
+
+
+def _two_off_by_failure(rig: Rig) -> list[str]:
+    """Leave c411 and digitalcore on in the file and off in ``tracker_health``, and listen for a lift.
+
+    Args:
+        rig: The rig.
+
+    Returns:
+        The trackers served again, filled as ``TrackerReenabled`` is published.
+    """
+    served_again: list[str] = []
+    rig.bus.subscribe(TrackerReenabled, lambda event: served_again.append(event.tracker))
+    tracker = rig.values("tracker")
+    for name in ("c411", "digitalcore"):
+        tracker["tracker"]["providers"][name]["enabled"] = True
+        rig.store.tracker_health.disable(name, "identifierRefused", "refused", int(time.time()))
+    (rig.config_dir / "tracker.json5").write_text(json.dumps(tracker), encoding="utf-8")
+    return served_again
+
+
+_BOTH_ON = {"tracker.providers.c411.enabled": True, "tracker.providers.digitalcore.enabled": True}
+
+
+def test_a_refused_save_lifts_no_tracker(rig: Rig, writer: Actor) -> None:
+    """One tracker still failing refuses the whole save: the one that answered stays off too."""
+    served_again = _two_off_by_failure(rig)
+    rig.env_path.write_text("C411_API_KEY=good-key\nDIGITALCORE_API_KEY=wrong-key\n", encoding="utf-8")
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "tracker", _BOTH_ON, rig.digest("tracker"))
+
+    assert refused.value.params == {"tracker": "digitalcore", "reason": "key_refused"}
+    assert (rig.health.disabled("c411"), rig.health.disabled("digitalcore")) == (True, True)
+    assert served_again == []
+
+
+def test_two_trackers_that_answer_are_both_lifted(rig: Rig, writer: Actor) -> None:
+    """None refused: each switch-off is lifted."""
+    served_again = _two_off_by_failure(rig)
+    rig.env_path.write_text("C411_API_KEY=good-key\nDIGITALCORE_API_KEY=good-key\n", encoding="utf-8")
+
+    rig.save.update(writer, "tracker", _BOTH_ON, rig.digest("tracker"))
+
+    assert (rig.health.disabled("c411"), rig.health.disabled("digitalcore")) == (False, False)
+    assert served_again == ["c411", "digitalcore"]
+
+
+def test_a_save_whose_write_fails_lifts_no_tracker(rig: Rig, writer: Actor, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The switch-off is lifted once the switch is written, not before."""
+    rig.store.tracker_health.disable("c411", "identifierRefused", "refused", int(time.time()))
+    rig.env_path.write_text("C411_API_KEY=good-key\n", encoding="utf-8")
+
+    def no_room(*args: Any, **kwargs: Any) -> None:
+        raise OSError("no room")
+
+    monkeypatch.setattr(save_module, "atomic_write_text", no_room)
+
+    with pytest.raises(OSError, match="no room"):
+        rig.save.update(writer, "tracker", {"tracker.providers.c411.enabled": True}, rig.digest("tracker"))
+
+    assert rig.health.disabled("c411") is True
+
+
+def test_a_save_that_names_no_switch_probes_nothing(rig: Rig, writer: Actor) -> None:
+    """Another setting of a tracker held off is saved without a call to it."""
+    _switched_off_by_failure(rig)
+
+    rig.save.update(writer, "tracker", {"tracker.providers.c411.cross_seed": True}, rig.digest("tracker"))
+
+    assert rig.built == []
+    assert rig.health.disabled("c411") is True
+
+
+@pytest.mark.parametrize(
+    ("edits", "key"),
+    [
+        ({"ranking.no_such_key": 1}, "ranking.no_such_key"),
+        ({"ranking.bonuses.freeleeech": 5}, "ranking.bonuses.freeleeech"),
+        ({"ranking.criteria": [{"field": "codec", "wieght": 2}]}, "ranking.criteria.0.wieght"),
+        ({"ranking.bonuses": {"freeleeech": 5}}, "ranking.bonuses.freeleeech"),
+        (
+            {"ranking.criteria": [{"field": "size", "thresholds": [{"at": 0, "score": 0, "scroe": 1}]}]},
+            "ranking.criteria.0.thresholds.0.scroe",
+        ),
+        (
+            {"ranking.size_thresholds_by_type": {"movie": [{"at": 0, "score": 0, "att": 1}]}},
+            "ranking.size_thresholds_by_type.movie.0.att",
+        ),
+    ],
+)
+def test_a_key_the_ranking_models_do_not_hold_is_refused(
+    rig: Rig, writer: Actor, edits: dict[str, Any], key: str
+) -> None:
+    """Those models would load and ignore a mistyped key: the save refuses it itself."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "ranking", edits, rig.digest("ranking"))
+
+    assert refused.value.params == {"keys": [key], "codes": ["unknown_key"]}
+    assert rig.snapshot() == before
+
+
+def test_the_ranking_screen_saves_its_whole_list(rig: Rig, writer: Actor) -> None:
+    """The criteria as the file holds them, one weight changed, are one edit and are written."""
+    criteria = rig.values("ranking")["ranking"]["criteria"]
+    criteria[0]["weight"] = 9
+
+    outcome = rig.save.update(writer, "ranking", {"ranking.criteria": criteria}, rig.digest("ranking"))
+
+    assert outcome.conflict is False
+    assert rig.values("ranking")["ranking"]["criteria"][0]["weight"] == 9
+
+
+def test_an_undeclared_overlay_is_created_then_declared(rig: Rig, writer: Actor) -> None:
+    """The first save of a file the environment does not declare makes it and adds it to the master."""
+    master = rig.values("config")
+    master["overlays"].remove("schedules.json5")
+    (rig.config_dir / "config.json5").write_text(json.dumps(master), encoding="utf-8")
+    (rig.config_dir / "schedules.json5").unlink()
+
+    outcome = rig.save.update(writer, "schedules", {"schedules.enabled": True}, "")
+
+    assert outcome.conflict is False
+    assert rig.values("schedules") == {"schedules": {"enabled": True}}
+    assert rig.values("config")["overlays"][-1] == "schedules.json5"
+
+
+def test_a_failed_declaration_removes_the_new_overlay(rig: Rig, writer: Actor, monkeypatch: pytest.MonkeyPatch) -> None:
+    """If the second write fails, the first is removed: neither stays."""
+    master = rig.values("config")
+    master["overlays"].remove("schedules.json5")
+    (rig.config_dir / "config.json5").write_text(json.dumps(master), encoding="utf-8")
+    (rig.config_dir / "schedules.json5").unlink()
+    before = (rig.config_dir / "config.json5").read_bytes()
+    write = save_module.atomic_write_text
+
+    def refuse_the_master(path: Path, content: str, **kwargs: Any) -> None:
+        if path.name == "config.json5":
+            raise OSError("no room")
+        write(path, content, **kwargs)
+
+    monkeypatch.setattr(save_module, "atomic_write_text", refuse_the_master)
+
+    with pytest.raises(OSError, match="no room"):
+        rig.save.update(writer, "schedules", {"schedules.enabled": True}, "")
+
+    assert not (rig.config_dir / "schedules.json5").exists()
+    assert (rig.config_dir / "config.json5").read_bytes() == before
+    assert rig.events == []
+
+
+def test_one_entry_of_a_table_is_edited_alone(rig: Rig, writer: Actor) -> None:
+    """A dotted key inside a table changes that entry; a name holding a dot is read as one name."""
+    held = rig.values("categories")["genre_mapping"]["tmdb_movies"]
+
+    rig.save.update(writer, "categories", {"genre_mapping.tmdb_movies.99": "movies"}, rig.digest("categories"))
+
+    table = rig.values("categories")["genre_mapping"]["tmdb_movies"]
+    assert table == {**held, "99": "movies"}
+
+
+def test_a_name_holding_a_dot_is_one_entry(rig: Rig, writer: Actor) -> None:
+    """An entry already held under a dotted name is the one written."""
+    tracker = rig.values("tracker")
+    tracker["tracker"]["providers"]["my.tracker"] = {"enabled": False}
+    (rig.config_dir / "tracker.json5").write_text(json.dumps(tracker), encoding="utf-8")
+
+    rig.save.update(writer, "tracker", {"tracker.providers.my.tracker.cross_seed": True}, rig.digest("tracker"))
+
+    providers = rig.values("tracker")["tracker"]["providers"]
+    assert providers["my.tracker"] == {"enabled": False, "cross_seed": True}
+    assert "my" not in providers
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        f"redis://:{CANARY}@127.0.0.1:6379/0",
+        f"redis://user:{CANARY}@127.0.0.1:6379/0",
+        f"redis://127.0.0.1:6379/0?password={CANARY}",
+        f"redis://:{CANARY}/x@127.0.0.1:6379/0",
+    ],
+)
+def test_a_redis_address_carrying_a_password_is_refused(
+    rig: Rig, writer: Actor, address: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The password belongs to the env file: refused by code, the value in no answer, log or file."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "web", {"web.redis_url": address}, rig.digest("web"))
+
+    assert refused.value.code is RefusalCode.CONFIGURATION_PASSWORD_IN_URL
+    assert refused.value.params == {"key": "web.redis_url"}
+    assert CANARY not in refused.value.detail
+    assert CANARY not in caplog.text
+    assert rig.snapshot() == before
+
+
+def test_stopping_the_running_cross_seeds_is_not_served_yet(rig: Rig, writer: Actor) -> None:
+    """``stopRunningCrossSeeds`` is accepted only as false until K6."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(
+            writer,
+            "tracker",
+            {"tracker.providers.c411.cross_seed": False},
+            rig.digest("tracker"),
+            stop_running_cross_seeds=True,
+        )
+
+    assert refused.value.code is RefusalCode.CONFIGURATION_CROSS_SEED_STOP
+    assert rig.snapshot() == before
+
+
+def test_a_save_that_changes_nothing_writes_nothing(rig: Rig, writer: Actor) -> None:
+    """The values already there: no rewrite, no backup, no event."""
+    held = rig.values("thresholds")["thresholds"]["min_free_space_disk_gb"]
+    before = rig.snapshot()
+
+    outcome = rig.save.update(
+        writer, "thresholds", {"thresholds.min_free_space_disk_gb": held}, rig.digest("thresholds")
+    )
+
+    assert outcome.conflict is False
+    assert rig.snapshot() == before
+    assert rig.events == []
+
+
+def test_a_reader_cannot_save(rig: Rig, actor_with: Callable[..., Actor]) -> None:
+    """``configuration.view`` writes nothing."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppForbidden) as refused:
+        rig.save.update(actor_with(Right.CONFIGURATION_VIEW), "thresholds", {}, rig.digest("thresholds"))
+
+    assert refused.value.code is RefusalCode.RIGHT_MISSING
+    assert rig.snapshot() == before

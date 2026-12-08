@@ -83,7 +83,7 @@ class LoadedFile:
     digest: str
 
 
-def _load(path: Path) -> LoadedFile:
+def load_file(path: Path) -> LoadedFile:
     """Read a file's bytes once, then parse and digest those same bytes.
 
     Args:
@@ -121,7 +121,7 @@ def load_files(config_dir: Path) -> dict[str, LoadedFile]:
         ConfigConflictError: Two overlays hold one top-level key.
     """
     paths = declared_files(config_dir)
-    loaded = {name: _load(path) for name, path in paths.items()}
+    loaded = {name: load_file(path) for name, path in paths.items()}
     # The loader's own merge, run for its refusal of a key two overlays hold.
     merge_overlays(*({**loaded[name].values, "__source__": path} for name, path in paths.items()))
     return loaded

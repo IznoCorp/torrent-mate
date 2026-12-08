@@ -25,6 +25,7 @@ from personalscraper.app.acquisition.triggers import PASS_CRONS, AcquisitionRuns
 from personalscraper.app.errors import AppBadRequest, AppForbidden, AppNotFound, RefusalCode
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, Lane, RunKind
 from personalscraper.conf.environment import Environment
+from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.core.identity import MediaRef
 from tests.unit.app.acquisition.follow_world import ALICE, BOB, CAROL, OWNER, SYSTEM, FollowWorld, actor
 
@@ -48,12 +49,17 @@ def world(tmp_path: Path) -> Iterator[FollowWorld]:
         built.close()
 
 
-def _triggers(world: FollowWorld, environment: Environment = Environment.PROD) -> AcquisitionRuns:
+def _triggers(
+    world: FollowWorld,
+    environment: Environment = Environment.PROD,
+    schedules: SchedulesConfig | None = None,
+) -> AcquisitionRuns:
     """The service over the world's stores and queue.
 
     Args:
         world: The world.
         environment: The environment whose schedule the status reads.
+        schedules: The ``schedules`` configuration; the default (the scheduler off) when ``None``.
 
     Returns:
         The service.
@@ -64,6 +70,7 @@ def _triggers(world: FollowWorld, environment: Environment = Environment.PROD) -
         owner=lambda: OWNER,
         environment=lambda: environment,
         clock=lambda: world.clock,
+        schedules=lambda: schedules or SchedulesConfig(),
     )
 
 
@@ -365,6 +372,37 @@ def test_a_dev_instance_schedules_nothing_so_it_announces_no_next_search(world: 
     schedule = _triggers(world, Environment.DEV).status(actor(ALICE))
 
     assert (schedule.cadence, schedule.next_search) == ("20 3,15 * * *", None)
+
+
+@pytest.mark.parametrize(
+    ("environment", "jobs", "cadence", "next_search"),
+    [
+        (Environment.STAGING, {}, "50 3,15 * * *", "2026-11-27T15:40:00"),
+        (
+            Environment.DEV,
+            {"search": {"enabled": True, "cron": "5 13 * * *"}, "grab": {"cron": "15 13 * * *"}},
+            "15 13 * * *",
+            "2026-11-27T13:05:00",
+        ),
+        (Environment.PROD, {"search": {"enabled": False}}, "20 3,15 * * *", None),
+    ],
+    ids=["catalogue", "saved", "search-off"],
+)
+def test_with_the_scheduler_on_the_status_reads_the_catalogue(
+    world: FollowWorld,
+    environment: Environment,
+    jobs: dict[str, dict[str, object]],
+    cadence: str,
+    next_search: str | None,
+) -> None:
+    """``schedules.enabled``: the grab's cron and the next search are the scheduler's own, per job."""
+    world.clock = datetime(2026, 11, 27, 12, 0).timestamp()
+    schedules = SchedulesConfig.model_validate({"enabled": True, "jobs": jobs})
+
+    schedule = _triggers(world, environment, schedules).status(actor(ALICE))
+
+    assert schedule.cadence == cadence
+    assert (schedule.next_search or "")[:19] == (next_search or "")
 
 
 @pytest.mark.parametrize(

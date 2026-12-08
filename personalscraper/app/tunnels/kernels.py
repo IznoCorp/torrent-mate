@@ -273,9 +273,12 @@ class EngineKernels:
             RungOwned: The torrent left the client and the library owns the medium.
             RungRefused: No client, the torrent not completed in the client, or its ingest
                 deferred on no such cause, skipped or failed.
+            SandboxGuardError: In a sandbox, the ingest directory is outside its marked, mounted
+                roots; nothing is created. A no-op in prod.
         """
         from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415
         from personalscraper.api.torrent import TorrentUnreachableError, scoped  # noqa: PLC0415
+        from personalscraper.conf.sandbox_guard import assert_within_sandbox  # noqa: PLC0415
         from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
         from personalscraper.ingest.ingest import IngestContext, ingest_one  # noqa: PLC0415
         from personalscraper.ingest.outcome import OutcomeKind  # noqa: PLC0415
@@ -301,6 +304,7 @@ class EngineKernels:
             self.config.ingest.min_ratio,
         )
         ingest_dir = staging_path(self.config, find_ingest_dir(self.config))
+        assert_within_sandbox(self.config, ingest_dir)
         ingest_dir.mkdir(parents=True, exist_ok=True)
         context = IngestContext(
             config=self.config,

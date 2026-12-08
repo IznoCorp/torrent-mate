@@ -32,6 +32,7 @@ from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, Tunnel
 from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch._types import DispatchResult
@@ -189,6 +190,18 @@ def test_a_torrent_of_no_tracker_with_an_economy_waits_on_the_global_threshold()
     economy = TrackerEconomyConfig.model_validate({"target_ratio": 2.0, "min_ratio": 2.0, "min_seed_time": "72h"})
 
     assert ratio_threshold(["manual"], {_TRACKER: economy}, 0.5) == (None, 0.5)
+
+
+def test_a_sandbox_ingest_creates_no_folder_outside_its_marked_roots(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sandbox whose staging is a missing folder it never marked (prod's volume) creates nothing there."""
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+
+    with pytest.raises(SandboxGuardError):
+        _kernels(config, _client()).ingest(_tunnel(), None)
+
+    assert not config.paths.staging_dir.exists()
 
 
 def test_the_ingest_defers_on_the_trackers_own_threshold(config: Config) -> None:

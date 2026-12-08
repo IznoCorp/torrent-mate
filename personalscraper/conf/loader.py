@@ -123,6 +123,7 @@ def load_json5_file(path: Path) -> dict[str, Any]:
 def _build_config(
     config_dir: Path,
     replaced: dict[str, dict[str, Any]] | None = None,
+    extra_overlays: tuple[str, ...] = (),
 ) -> tuple[Config, list[str]]:
     """Shared core: read master, load/merge overlays, validate, collect warnings.
 
@@ -138,6 +139,8 @@ def _build_config(
             to candidate dicts that replace the on-disk file content during
             validation.  ``None`` is equivalent to an empty dict (no
             substitution).
+        extra_overlays: Overlay filenames read after the declared ones, as if the
+            master listed them: a file about to be declared. Each is in *replaced*.
 
     Returns:
         (validated_config, warnings) tuple where *warnings* is the result of
@@ -165,7 +168,7 @@ def _build_config(
     master = load_json5_file(master_path)
 
     # Collect overlay dicts in declared order.
-    overlay_names: list[str] = master.pop("overlays", [])
+    overlay_names: list[str] = [*master.pop("overlays", []), *extra_overlays]
 
     # Validate replaced keys: every key must be a declared overlay or local.json5.
     valid_keys = set(overlay_names) | {LOCAL_FILENAME}
@@ -271,6 +274,8 @@ def load_config_dir(config_dir: Path) -> Config:
 def validate_candidate(
     config_dir: Path,
     replaced: dict[str, dict[str, Any]],
+    *,
+    extra_overlays: tuple[str, ...] = (),
 ) -> tuple[Config, list[str]]:
     """Validate a candidate config without writing to the filesystem.
 
@@ -288,6 +293,8 @@ def validate_candidate(
         replaced: Mapping of overlay filenames (e.g. ``"paths.json5"``) to
             candidate dicts that replace the on-disk file content during
             validation.
+        extra_overlays: Overlay filenames the master does not declare yet, validated
+            as if it did; each is in *replaced*.
 
     Returns:
         (validated_config, warnings) — same shape as :func:`load_config_dir`
@@ -302,7 +309,7 @@ def validate_candidate(
         ConfigConflictError: If two non-local overlays define the same top-level
             key.
     """
-    return _build_config(config_dir, replaced=replaced)
+    return _build_config(config_dir, replaced=replaced, extra_overlays=extra_overlays)
 
 
 def load_config(path: Path | None = None) -> Config:

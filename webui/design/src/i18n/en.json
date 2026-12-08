@@ -2884,7 +2884,21 @@
       "medium_gone": "Nothing was done: this decision's medium is no longer in the staging nor carried by a tunnel."
     },
     "tracker": {
-      "broken_obligation_not_found": "Nothing was changed: this tracker has no broken obligation on this torrent."
+      "broken_obligation_not_found": "Nothing was changed: this tracker has no broken obligation on this torrent.",
+      "still_failing": "Nothing was saved: {{tracker}} still fails, it is not switched on."
+    },
+    "configuration": {
+      "file_unknown": "Nothing was saved: that configuration file does not exist here.",
+      "invalid": "Nothing was saved: a value is not accepted.",
+      "cross_seed_stop": "Nothing was saved: stopping the running cross-seeds is not possible yet.",
+      "password_in_url": "Nothing was saved: a password is not written inside an address of the configuration."
+    },
+    "secret": {
+      "unknown": "Nothing was saved: that secret is not typed here.",
+      "invalid": "Nothing was saved: this value cannot be written as typed."
+    },
+    "restart": {
+      "not_configured": "No restart was asked: none is set up on this installation."
     },
     "download": {
       "not_found": "Nothing was removed: qBittorrent no longer holds this torrent.",

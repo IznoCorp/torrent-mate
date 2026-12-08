@@ -111,6 +111,10 @@ module.exports = {
         PERSONALSCRAPER_ENV: "staging",
         PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config-staging",
         PERSONALSCRAPER_ENV_FILE: "/Users/izno/.torrentmate/.env-staging",
+        // The two apps a restart asked in the preprod's interface takes: its web and its
+        // supervisor, never another environment's (POST /api/v1/config/restart-web).
+        PERSONALSCRAPER_PM2_NAME: "torrentmate-web-staging",
+        PERSONALSCRAPER_PM2_SUPERVISOR: "personalscraper-preprod-watch",
         PERSONALSCRAPER_LANG: "fr",
       },
     },

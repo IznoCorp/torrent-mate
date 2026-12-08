@@ -1,7 +1,7 @@
 """The scheduled jobs' configuration: the ``schedules`` file (K8, DESIGN § 2.2).
 
-The key is inert until the supervisor's scheduler reads it: with ``enabled`` false (the
-default) the application fires nothing, so no job runs twice where PM2 still schedules.
+The supervisor's scheduler reads it: with ``enabled`` false (the default) the application fires
+nothing, so no job runs twice where PM2 still schedules.
 Each job's default cadence is the catalogue's (``app/schedulers/jobs.py``).
 """
 

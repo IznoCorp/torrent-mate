@@ -120,6 +120,23 @@ def _invoke(cli_runner: CliRunner, config: Config, leases: list[Lease | None], *
 class TestEnvironment:
     """The supervisor works in its environment's store, and only on its own data directory."""
 
+    def test_the_supervisor_records_what_it_loaded_at_its_start(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Its ``configuration_boot`` row is what the restart status compares the files with (K8)."""
+        config = _staging(test_config, monkeypatch, "staging")
+
+        result = _invoke(cli_runner, config, [])
+
+        assert result.exit_code == 0, result.output
+        store = AppStore(config.paths.data_dir / "app-staging.db")
+        try:
+            boot = store.boots.get("supervisor")
+        finally:
+            store.close()
+        assert boot is not None
+        assert "config" in boot.digests
+
     def test_staging_opens_app_staging_db(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:

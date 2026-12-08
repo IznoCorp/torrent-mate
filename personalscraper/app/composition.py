@@ -25,6 +25,7 @@ from personalscraper.app.accounts.sessions import SessionService
 from personalscraper.app.accounts.sign_in_notice import SignInNotifier
 from personalscraper.app.accounts.token_vault import MalformedTokenKey, TokenVault
 from personalscraper.app.build_info import BUILD_INFO
+from personalscraper.app.configuration.restart import BootProcess, record_boot
 from personalscraper.app.idempotency.service import IdempotencyService, fingerprint_key_path, load_or_make_key
 from personalscraper.app.notifications.devices import PushDevices
 from personalscraper.app.notifications.wiring import build_push_relay, push_channel_of
@@ -40,6 +41,7 @@ from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.environment import StoreName, store_path
+from personalscraper.config import env_file_path
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.ownership import NullOwnershipChecker
@@ -53,6 +55,8 @@ log = get_logger("app.composition")
 ONE_ATTEMPT: Final[RetryPolicy] = RetryPolicy(max_attempts=1)
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.catalogue import ProviderLookup, TvCatalogueClient
     from personalscraper.acquire.domain import FollowedSeries, FollowKind
@@ -490,6 +494,26 @@ class LazyProviders:
             return self._registry
 
 
+def record_configuration_boot(config: Config, process: BootProcess, *, config_dir: Path) -> None:
+    """Write what a long-running process loaded as it started, in the environment's ``app.db``.
+
+    Fail-soft: the row only says whether a restart is owed, so failing to write it stops no boot.
+
+    Args:
+        config: The loaded configuration, which names the ``app`` store.
+        process: The process starting.
+        config_dir: The directory it booted with.
+    """
+    try:
+        store = build_app_store(config)
+        try:
+            record_boot(store.boots, process, config_dir=config_dir, env_path=env_file_path())
+        finally:
+            store.close()
+    except Exception:  # visibility only
+        log.warning("configuration_boot_not_recorded", process=process.value, exc_info=True)
+
+
 def build_app_services(
     config: Config,
     settings: Settings,
@@ -841,6 +865,8 @@ def _build_acquisition_services(
     from personalscraper.app.acquisition.seasons import IndexedShows, SeasonAsk  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.suggestions import Suggestions, cursor_key_path  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.triggers import AcquisitionRuns  # noqa: PLC0415 — idem
+    from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
+    from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
     from personalscraper.indexer.ownership import IndexerOwnershipChecker  # noqa: PLC0415 — idem
 
@@ -909,7 +935,12 @@ def _build_acquisition_services(
             rejections=AccountRejections(app_store),
             owner=owner,
         ),
-        triggers=AcquisitionRuns(open_store=open_store, runs=runs, owner=owner),
+        triggers=AcquisitionRuns(
+            open_store=open_store,
+            runs=runs,
+            owner=owner,
+            schedules=LiveSchedules(resolve_config_path(), config.schedules).read,
+        ),
     )
 
 
