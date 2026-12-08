@@ -407,6 +407,8 @@ def test_library_clean_apply_does_not_refuse_under_the_workers_lock(
     root.mkdir()
     config_dir = _real_config(root)
     monkeypatch.setenv("PERSONALSCRAPER_CONFIG", str(config_dir))
+    # The child loads no secret: a named env file that does not exist loads nothing.
+    monkeypatch.setenv("PERSONALSCRAPER_ENV_FILE", str(root / "no.env"))
     config = load_config(config_dir)
     _migrate(config)
     held_after_child: list[str] = []
