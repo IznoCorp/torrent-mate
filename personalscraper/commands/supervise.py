@@ -51,7 +51,7 @@ from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.conf.environment import current_environment
-from personalscraper.conf.isolation import assert_isolated
+from personalscraper.conf.isolation import EnvironmentIsolationError, assert_isolated, assert_prod_scoped
 from personalscraper.conf.loader import resolve_config_path
 from personalscraper.core.sqlite import SqliteCorruptError, SqliteInvalidPathError, SqliteMigrationError
 from personalscraper.i18n import t
@@ -355,6 +355,13 @@ def supervise(ctx: typer.Context) -> None:
     # The config was guarded when it loaded; guard again before the store is opened, so no
     # other path into this command can put the lease in another environment's data directory.
     assert_isolated(config)
+    try:
+        assert_prod_scoped(config)
+    except EnvironmentIsolationError as exc:
+        typer.echo(t("cli_core.supervise.unscoped_client", error=str(exc)), err=True)
+        log.error("supervisor_refused", reason="unscoped_torrent_client", client=config.torrent.active)
+        # A restart cannot heal a configuration: PM2 leaves the app stopped (``stop_exit_codes``).
+        raise typer.Exit(LIBRARY_REFUSED_EXIT) from exc
     settings = cli_helpers.get_settings()
     _migrate_library(config, settings)
 

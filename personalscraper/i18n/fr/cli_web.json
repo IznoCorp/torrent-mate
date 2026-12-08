@@ -3,7 +3,8 @@
     "help": "Sert l'application v1 sous /api/v1, pour un reverse proxy sur cette machine.",
     "host_help": "L'adresse d'écoute (boucle locale par défaut).",
     "port_help": "Le port d'écoute.",
-    "setting_missing": "{{key}} n'est pas réglé : l'environnement {{environment}} y attend l'adresse publique de l'interface. Rien n'a été démarré."
+    "setting_missing": "{{key}} n'est pas réglé : l'environnement {{environment}} y attend l'adresse publique de l'interface. Rien n'a été démarré.",
+    "unscoped_client": "Rien n'a été démarré : {{error}}"
   },
   "app_help": "Démon de l'interface web de TorrentMate et commandes d'administration.",
   "host_help": "Remplace config.web.host (adresse d'écoute). Vaut config.web.host par défaut.",

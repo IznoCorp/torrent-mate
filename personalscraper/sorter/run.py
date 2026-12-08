@@ -102,7 +102,7 @@ def run_sort(
             (a :class:`TorrentLister`). Consulted only when
             ``config.sort.verify_seed_pure`` is True to build the set of
             completed-torrent names the triage leaves alone (seed-pure
-            unscoped; under a scope, untagged or seed-only — see
+            unscoped; under a scope, not the instance's or seed-only — see
             ``triage_skip_reason``), which the sort genuinely excludes.
             ``None`` (or the flag off) leaves the guard inert — the sort
             proceeds with an empty skip set. The query is fail-soft: any
@@ -152,7 +152,7 @@ def run_sort(
         try:
             scope = config.torrent.active_scope()
             completed = scoped(torrent_client.get_completed(), scope)
-            # seed-pure unscoped; under a scope, the untagged and the own seed-only ones.
+            # seed-pure unscoped; under a scope, what is not the instance's and its own seed-only ones.
             # Each name keeps the predicate's reason so the skip is reported as what it is.
             for t in completed:
                 reason = triage_skip_reason(t, scope)

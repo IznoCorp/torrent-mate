@@ -179,8 +179,8 @@ class CrossSeedService:
         2. Settle the attempts a dead process left; locate source torrent via
            :meth:`TorrentLister.get_completed`.
         3. Skip a torrent the triage leaves alone (``triage_skip_reason``):
-           ``SEED_PURE`` unscoped; under a scope, another instance's or an
-           untagged torrent and an own ``seed-only`` cross-seed.
+           ``SEED_PURE`` unscoped; under a scope, a torrent that is not the
+           instance's and an own ``seed-only`` cross-seed.
         4. Read local layout via :meth:`TorrentInjector.list_files` +
            :meth:`TorrentInjector.properties`.
         5. Take the trackers still due (:meth:`due_trackers`).

@@ -3,7 +3,8 @@
     "help": "Serve the v1 application at /api/v1, for a reverse proxy on this machine.",
     "host_help": "The bind address (loopback by default).",
     "port_help": "The bind port.",
-    "setting_missing": "{{key}} is not set: the {{environment}} environment needs the interface's public address there. Nothing was started."
+    "setting_missing": "{{key}} is not set: the {{environment}} environment needs the interface's public address there. Nothing was started.",
+    "unscoped_client": "Nothing was started: {{error}}"
   },
   "app_help": "TorrentMate web UI daemon and admin commands.",
   "host_help": "Override config.web.host (bind address). Defaults to config.web.host.",

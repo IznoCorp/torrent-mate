@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
     from personalscraper.acquire.reconcile import ReconcileSummary, VanishedReleases
     from personalscraper.api.torrent._base import TorrentItem
-    from personalscraper.conf.models.api_config import TorrentScope
+    from personalscraper.conf.models.api_config import ClientScope
     from personalscraper.core.event_bus import EventBus
 
 grab_log = get_logger("cli.grab")
@@ -34,7 +34,7 @@ def reconcile_before_run(
     event_bus: EventBus,
     console: Console,
     *,
-    scope: TorrentScope | None,
+    scope: ClientScope | None,
     vanished: VanishedReleases | None = None,
 ) -> ReconcileSummary:
     """Run the B.3 reconciliation pass ahead of a real grab run (fail-soft).
@@ -120,7 +120,7 @@ def reconcile_before_run(
 
 
 def reswitch_before_run(
-    acquire: AcquireContext, event_bus: EventBus, console: Console, *, scope: TorrentScope | None
+    acquire: AcquireContext, event_bus: EventBus, console: Console, *, scope: ClientScope | None
 ) -> None:
     """Switch every dead-stalled grabbed release to another one before grabbing (reswitch #342).
 

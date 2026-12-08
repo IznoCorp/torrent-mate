@@ -22,7 +22,7 @@ from personalscraper.acquire.events import SeedObligationReleased, SeedObligatio
 from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, SeedRule, is_met, met_by, sweep_obligations
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
-from personalscraper.conf.models.api_config import TorrentScope
+from personalscraper.conf.models.api_config import ProductionScope, TorrentScope
 from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.sqlite import apply_migrations
@@ -742,3 +742,41 @@ def test_unreadable_pairs_do_not_stop_the_obligations_pass(
     report = _sweep(store, FakeClient([_item("aaaa", seeding_time_s=_FLOOR_S)]))
 
     assert (report.satisfied, _row(store, oid)["satisfied_at"]) == (1, _NOW)
+
+
+@pytest.mark.parametrize("category", ["tm-preprod", "tm-dev", "tm-dev/shows"])
+def test_production_sweep_never_judges_a_sandbox_torrent(store: ConcreteAcquireStore, category: str) -> None:
+    """A sandbox's torrent past the floor is not satisfied, marked absent nor, later, released."""
+    oid = _add(store)
+    client = FakeClient([_filed_item("aaaa", category, seeding_time_s=_FLOOR_S)])
+    production = ProductionScope(sandbox_categories=("tm-preprod", "tm-dev"))
+
+    for now in (_NOW, _NOW + _CONFIRM_S + 1):
+        sweep_obligations(
+            store,  # type: ignore[arg-type]
+            client,  # type: ignore[arg-type]
+            now=now,
+            rule=_RULE,
+            event_bus=EventBus(),
+            confirm_absent_after_s=_CONFIRM_S,
+            scope=production,
+        )
+
+    row = _row(store, oid)
+    assert (row["satisfied_at"], row["absent_since"], row["released_at"]) == (None, None, None)
+
+
+def test_production_sweep_settles_a_torrent_outside_the_sandboxes(store: ConcreteAcquireStore) -> None:
+    """An uncategorised torrent is production's: its obligation is settled."""
+    oid = _add(store)
+
+    sweep_obligations(
+        store,  # type: ignore[arg-type]
+        FakeClient([_filed_item("aaaa", "", seeding_time_s=_FLOOR_S)]),  # type: ignore[arg-type]
+        now=_NOW,
+        rule=_RULE,
+        event_bus=EventBus(),
+        scope=ProductionScope(sandbox_categories=("tm-preprod", "tm-dev")),
+    )
+
+    assert _row(store, oid)["satisfied_at"] == _NOW

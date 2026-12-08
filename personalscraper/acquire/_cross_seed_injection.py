@@ -24,7 +24,14 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import CrossSeedRejected
 from personalscraper.api._contracts import ApiError
-from personalscraper.api.torrent._base import category_refusal, is_under_download_root, lookup_scoped, scoped
+from personalscraper.api.torrent._base import (
+    category_refusal,
+    is_own,
+    is_under_download_root,
+    lookup_scoped,
+    scoped,
+)
+from personalscraper.conf.models.api_config import ProductionScope
 from personalscraper.core.tags import SEED_PURE
 from personalscraper.logger import get_logger
 
@@ -292,7 +299,7 @@ class CrossSeedInjection:
         """Adopt or refuse a hash the client already holds: never injected, rechecked nor deleted.
 
         Adopted when it runs on this very tracker, complete, with the origin's files. Under a scope the
-        client is shared: a hash held outside the scope's category is another instance's.
+        client is shared: a hash held that is not this instance's is another's.
 
         Args:
             item: The origin torrent.
@@ -304,8 +311,8 @@ class CrossSeedInjection:
         """
         entry = held[0]
         scope = self._config.torrent.active_scope()
-        if scope is not None and any(h.category != scope.category for h in held):
-            logger.info("acquire.cross_seed.shared_hash", info_hash=entry.hash, category=scope.category)
+        if scope is not None and not all(is_own(h, scope) for h in held):
+            logger.info("acquire.cross_seed.shared_hash", info_hash=entry.hash, category=held[0].category)
             return Placement(reason="shared_hash")
         if self._entry_tracker.of(entry) != tracker or entry.progress < 1.0 or not self._same_files(item, entry):
             logger.info("acquire.cross_seed.rejected", info_hash=item.hash, tracker=tracker, reason="self_candidate")
@@ -318,10 +325,11 @@ class CrossSeedInjection:
         return Placement(entry_hash=entry.hash)
 
     def _send(self, torrent_bytes: bytes, save_path: str) -> str:
-        """Add the candidate paused and rechecked, filed under the scope's category and tags if any.
+        """Add the candidate paused and rechecked, filed and tagged as the scope says, if any.
 
-        Same convention as a scoped grab: the scope's ``category``, with its ``cross_seed_tags`` (the
-        instance tags, ``seed-only`` so its own triage skips it, ``seed-pure`` per the v0 flag).
+        Same convention as a scoped grab: a sandbox's ``category`` (production has none), with the
+        scope's ``cross_seed_tags`` (the instance tags, ``seed-only`` so its own triage skips it, and
+        ``seed-pure`` per a sandbox's v0 flag).
 
         Args:
             torrent_bytes: Raw ``.torrent`` bytes of the candidate.
@@ -338,7 +346,7 @@ class CrossSeedInjection:
             save_path=save_path,
             recheck=True,
             paused=True,
-            category=scope.category,
+            category=None if isinstance(scope, ProductionScope) else scope.category,
             tags=scope.cross_seed_tags,
         )
 
@@ -359,10 +367,11 @@ class CrossSeedInjection:
     def _scope_refusal(self, save_path: str, candidate_hash: str | None) -> str | None:
         """Say why a scoped instance must not send this injection, if it must not.
 
-        A scoped injection needs the scope's category to exist (``category_refusal``; a client without
+        A sandbox's injection needs its category to exist (``category_refusal``; a client without
         categories keeps today's path). The category's own save path is not checked: the injection sends
         an explicit *save_path*, which is what decides where the data lands, so that one must lie under
-        the scope's ``download_root``. The shared client also needs the hash, to see who holds it.
+        the sandbox's ``download_root``; production has neither. The shared client also needs the hash,
+        to see who holds it.
 
         Args:
             save_path: The origin torrent's save directory.
@@ -374,18 +383,21 @@ class CrossSeedInjection:
         scope = self._config.torrent.active_scope()
         if scope is None:
             return None
-        category_reason = category_refusal(self._injector, scope, check_save_path=False)
-        if category_reason is not None:
-            return category_reason
-        if not is_under_download_root(save_path, scope):
-            logger.warning(
-                "acquire.cross_seed.save_path_outside_root",
-                save_path=save_path,
-                download_root=str(scope.download_root),
-            )
-            return "save_path_outside_root"
+        category = None
+        if not isinstance(scope, ProductionScope):
+            category = scope.category
+            category_reason = category_refusal(self._injector, scope, check_save_path=False)
+            if category_reason is not None:
+                return category_reason
+            if not is_under_download_root(save_path, scope):
+                logger.warning(
+                    "acquire.cross_seed.save_path_outside_root",
+                    save_path=save_path,
+                    download_root=str(scope.download_root),
+                )
+                return "save_path_outside_root"
         if candidate_hash is None:
-            logger.warning("acquire.cross_seed.hash_underivable", category=scope.category)
+            logger.warning("acquire.cross_seed.hash_underivable", category=category)
             return "hash_underivable"
         return None
 

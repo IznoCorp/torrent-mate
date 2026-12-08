@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent._contracts import TorrentLister, TorrentStateInspector
-    from personalscraper.conf.models.api_config import TorrentScope, TrackerEconomyConfig
+    from personalscraper.conf.models.api_config import ClientScope, TrackerEconomyConfig
     from personalscraper.core.event_bus import Event, EventBus
 
     class _ReadOnlyTorrentClient(TorrentLister, TorrentStateInspector, Protocol):
@@ -78,7 +78,7 @@ class DeleteAuthority:
         store: ConcreteAcquireStore | None,
         torrent_client: _ReadOnlyTorrentClient | None = None,
         economy: dict[str, TrackerEconomyConfig] | None = None,
-        scope: TorrentScope | None = None,
+        scope: ClientScope | None = None,
         *,
         event_bus: EventBus,
     ) -> None:
@@ -733,7 +733,7 @@ def build_delete_authority(
     store: ConcreteAcquireStore | None,
     torrent_client: _ReadOnlyTorrentClient | None = None,
     economy: dict[str, TrackerEconomyConfig] | None = None,
-    scope: TorrentScope | None = None,
+    scope: ClientScope | None = None,
     *,
     event_bus: EventBus,
 ) -> DeleteAuthority:
