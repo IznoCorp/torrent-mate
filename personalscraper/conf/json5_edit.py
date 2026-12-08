@@ -328,6 +328,22 @@ class _Writer:
         return "".join([*parts, self.text[done:]])
 
 
+def holds(text: str, values: Mapping[str, Any]) -> bool:
+    """Whether a text, parsed again, holds some values.
+
+    Args:
+        text: A JSON5 text.
+        values: What it should hold.
+
+    Returns:
+        True when it holds them.
+
+    Raises:
+        ValueError: The text is not JSON5.
+    """
+    return _same(json5.loads(text), values)
+
+
 def edit_json5(text: str, values: Mapping[str, Any]) -> Json5Edit:
     """Make a JSON5 object's text hold some values, changing no more than they ask.
 
@@ -349,7 +365,7 @@ def edit_json5(text: str, values: Mapping[str, Any]) -> Json5Edit:
         writer = _Writer(text)
         writer.place(_scan(text, 0), held, values, ())
         result = writer.result()
-        if not _same(json5.loads(result), values):
+        if not holds(result, values):
             raise Json5EditRefused("mismatch")
     # ``from None``: a parser's message quotes the text.
     except (ValueError, IndexError, RecursionError):

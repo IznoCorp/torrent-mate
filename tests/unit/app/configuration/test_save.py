@@ -223,6 +223,37 @@ def test_a_file_the_editor_cannot_place_is_rewritten_and_logged(
     assert "configuration_comments_not_kept" in caplog.text
 
 
+def test_a_rewrite_the_loader_would_refuse_is_written_as_plain_json(rig: Rig, writer: Actor) -> None:
+    """NUL then a digit is dumped by JSON5 as an escape it refuses: the file written still loads."""
+    value = "\x001 "
+
+    rig.save.update(writer, "categories", {"categories.movies.folder_name": value}, rig.digest("categories"))
+
+    assert rig.values("categories")["categories"]["movies"]["folder_name"] == value
+
+
+def test_a_save_keeps_a_crlf_file_s_line_ends(rig: Rig, writer: Actor) -> None:
+    """The value changes; every line still ends as it did."""
+    path = rig.config_dir / "tracker.json5"
+    before = path.read_bytes().replace(b"\n", b"\r\n")
+    path.write_bytes(before)
+
+    rig.save.update(writer, "tracker", {"tracker.max_total_results": 51}, rig.digest("tracker"))
+
+    assert path.read_bytes() == before.replace(b"max_total_results: 50", b"max_total_results: 51")
+
+
+def test_a_list_written_whole_logs_the_comments_it_drops(
+    rig: Rig, writer: Actor, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A reordered list loses the comments between its items, and the log says so."""
+    criteria = rig.values("ranking")["ranking"]["criteria"]
+
+    rig.save.update(writer, "ranking", {"ranking.criteria": criteria[::-1]}, rig.digest("ranking"))
+
+    assert "configuration_comments_dropped" in caplog.text
+
+
 def test_an_old_digest_is_a_conflict_that_writes_nothing(rig: Rig, writer: Actor) -> None:
     """The file moved since it was read: ``conflict``, the bytes unchanged, no backup."""
     before = rig.snapshot()
