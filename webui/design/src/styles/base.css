@@ -1388,6 +1388,7 @@ input[type="search"]::-webkit-search-decoration {
   border-radius: var(--radius-full);
   background: transparent;
   color: var(--color-muted-foreground);
+  font: inherit;
   cursor: pointer;
 }
 
