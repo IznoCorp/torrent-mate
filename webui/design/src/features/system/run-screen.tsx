@@ -22,7 +22,7 @@ import { commandName } from "./compose";
 import { durationInWords, whenItRan } from "./run-list";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import {
-  headedBlock,
+  headedGroup,
   runError,
   runLog,
   runReason,
@@ -254,7 +254,7 @@ export function RunBody({ run }: { run: RunDetail }): ReactElement {
       ) : null}
 
       {run.steps.length + ahead.length > 0 ? (
-        <div className={headedBlock()}>
+        <div className={headedGroup()}>
           <h2 className={sectionHeading()} data-part="heading">
             {t("screens.run.steps")}
           </h2>

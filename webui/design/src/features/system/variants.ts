@@ -36,4 +36,4 @@ export const runLog = cva(
  * A heading with what it heads, inside one section of a page: the page's body
  * spaces its own children, and a section that wraps several keeps that rhythm.
  */
-export const headedBlock = cva("flex flex-col gap-7");
+export const headedGroup = cva("flex flex-col gap-7");
