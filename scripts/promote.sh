@@ -180,8 +180,8 @@ runs = [run for page in json.load(sys.stdin) for run in page.get("check_runs", [
 # GitHub counts only the latest run of a name (a failure re-run green precedes
 # it at the same head). The label written at a merge also starts suites that end
 # cancelled after the green ones: a cancelled suite in which nothing failed is no
-# verdict and is left out whole. A name it held then needs a success from a suite
-# that did its work, its `changes` job passed: a draft run skips that job, and
+# verdict and is left out whole. A name it held last then needs a success from a
+# suite that did its work, its `changes` job passed: a draft run skips that job, and
 # `harness-full` reports success there with nothing run.
 # filter=all: a failure re-run then cancelled is still listed.
 passing = {"success", "skipped", "neutral"}
@@ -191,17 +191,17 @@ cut = {suite(run) for run in runs if run.get("conclusion") == "cancelled"} - fai
 worked = {suite(run) for run in runs if run["name"] == "changes" and run.get("conclusion") == "success"}
 # The most recent completion wins, a tie broken by the run id; a run not
 # completed yet is the newest of all, and not passed.
-latest, undecided = {}, set()
+latest, left_out = {}, {}
 for run in runs:
-    if suite(run) in cut:
-        undecided.add(run["name"])
-        continue
+    of = left_out if suite(run) in cut else latest
     key = (run.get("completed_at") or "9999", run.get("id") or 0)
-    if run["name"] not in latest or key > latest[run["name"]][0]:
-        latest[run["name"]] = (key, run.get("conclusion"), suite(run))
+    if run["name"] not in of or key > of[run["name"]][0]:
+        of[run["name"]] = (key, run.get("conclusion"), suite(run))
 def passed(name):
-    _, conclusion, of = latest.get(name, (None, None, None))
-    if name in undecided:
+    if name not in latest:
+        return False
+    key, conclusion, of = latest[name]
+    if name in left_out and left_out[name][0] > key:
         return conclusion == "success" and of in worked
     return conclusion in passing
 print(" ".join(n for n in required if not passed(n)))
