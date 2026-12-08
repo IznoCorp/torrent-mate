@@ -2629,6 +2629,12 @@
     "download": {
       "not_found": "Nothing was removed: qBittorrent no longer holds this torrent.",
       "client_unavailable": "The removal did not complete: qBittorrent does not answer."
+    },
+    "maintenance": {
+      "action_unknown": "This command no longer exists: nothing was started.",
+      "duplicate": "The same command is already waiting or running: nothing was started.",
+      "dry_run_first": "Run this command blank first: no trial has succeeded in the last 30 minutes.",
+      "journal_unavailable": "The deletion journal does not answer: nothing was started."
     }
   },
   "push": {

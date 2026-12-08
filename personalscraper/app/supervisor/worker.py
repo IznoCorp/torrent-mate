@@ -686,7 +686,7 @@ def _run_maintenance_action(config: Config, request: RunRequest, job: Maintenanc
 
     Args:
         config: Loaded configuration.
-        request: The request; its uid and trigger are the row's.
+        request: The request; its uid and trigger are the row's, its moment the dry run is read against.
         job: The action and its mode.
         holds_lock: Whether this worker holds ``pipeline.lock``.
 
@@ -705,6 +705,7 @@ def _run_maintenance_action(config: Config, request: RunRequest, job: Maintenanc
             dry_run=job.dry_run,
             trigger=request.trigger.value,
             holds_lock=holds_lock,
+            asked_at=request.asked_at,
         )
     except ActionKilled:
         raise WorkerTerminated from None

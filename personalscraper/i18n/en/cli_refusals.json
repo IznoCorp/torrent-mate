@@ -139,6 +139,12 @@
     "not_found": "The download client holds no entry with that hash.",
     "client_unavailable": "The download client does not answer."
   },
+  "maintenance": {
+    "action_unknown": "No maintenance action carries that identifier.",
+    "duplicate": "The same action already waits or runs.",
+    "dry_run_first": "This action requires a successful dry run first.",
+    "journal_unavailable": "The deletion journal does not answer."
+  },
   "configuration": {
     "file_unknown": "This environment has no configuration file of that name.",
     "invalid": "The configuration would not load with these values.",

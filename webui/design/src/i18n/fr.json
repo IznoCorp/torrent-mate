@@ -2629,6 +2629,12 @@
     "download": {
       "not_found": "Rien n'a été retiré : qBittorrent ne tient plus ce torrent.",
       "client_unavailable": "Le retrait n'a pas abouti : qBittorrent ne répond pas."
+    },
+    "maintenance": {
+      "action_unknown": "Cette commande n'existe plus : rien n'a été lancé.",
+      "duplicate": "La même commande attend déjà ou tourne : rien n'a été lancé.",
+      "dry_run_first": "Lancez d'abord cette commande à blanc : aucun essai réussi depuis 30 minutes.",
+      "journal_unavailable": "Le journal des suppressions ne répond pas : rien n'a été lancé."
     }
   },
   "push": {

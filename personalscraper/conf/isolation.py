@@ -6,8 +6,10 @@ mistyped variable can never point production at a preprod data directory, nor th
 reverse. A data directory with no marker is production's, as it always was: production
 names itself (``PERSONALSCRAPER_ENV=prod``) and writes no marker. Every other environment must find its own marker and
 keep every store it resolves inside that directory. Every sandbox (every environment
-but prod) must also publish on a stream key of its own, and may use a torrent client
-only inside a scope of its own. The marker is written by hand, never by the code.
+but prod) must also publish on a stream key of its own, may use a torrent client
+only inside a scope of its own, and may name as a disk or staging directory no mounted
+folder it has not marked as its own (``conf/sandbox_guard.py``). The markers are written
+by hand, never by the code.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.conf.environment import Environment, current_environment, is_sandboxed
+from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_mounted_root_is_own
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
@@ -25,7 +28,7 @@ PROD_STREAM_KEY: Final[str] = "personalscraper:events"  # the WebConfig default,
 
 
 class EnvironmentIsolationError(ValueError):
-    """A process was pointed at another environment's data directory, or a sandbox shares prod's key or client."""
+    """A process was pointed at another environment's data or media folders, or shares prod's key or client."""
 
 
 def read_marker(data_dir: Path) -> Environment | None:
@@ -74,7 +77,7 @@ def _store_paths(config: Config) -> list[Path]:
 
 
 def assert_isolated(config: Config, env: Environment | None = None) -> None:
-    """Refuse a config whose data directory, stores, stream key or torrent client belong to another environment.
+    """Refuse a config whose data directory, stores, stream key, torrent client or media roots are not its own.
 
     Args:
         config: The configuration, its store paths already resolved.
@@ -83,8 +86,9 @@ def assert_isolated(config: Config, env: Environment | None = None) -> None:
     Raises:
         EnvironmentIsolationError: The marker names another environment or cannot be
             read; the data directory is unmarked outside prod; a store path sits outside
-            the data directory outside prod; or, outside prod, the stream key is prod's
-            or an enabled torrent client has no scope.
+            the data directory outside prod; or, outside prod, the stream key is prod's,
+            an enabled torrent client has no scope, or a disk or ``paths.staging_dir`` is a
+            mounted folder without the environment's own root marker.
         EnvironmentSettingError: ``env`` is ``None`` and the variable is invalid.
     """
     env = env if env is not None else current_environment()
@@ -122,3 +126,11 @@ def assert_isolated(config: Config, env: Environment | None = None) -> None:
                 f"{env.value!r} enables torrent client {name!r} with no scope; "
                 f"outside prod a client is used only inside a scope of its own"
             )
+    for root in (*(disk.path for disk in config.disks), config.paths.staging_dir):
+        # Refused at load and at a save, not only at the first write: the folder may be prod's.
+        try:
+            assert_mounted_root_is_own(root, env)
+        except SandboxGuardError as exc:
+            raise EnvironmentIsolationError(
+                f"this process runs in {env.value!r} but its disk or staging directory {root} is not its own: {exc}"
+            ) from exc
