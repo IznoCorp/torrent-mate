@@ -923,7 +923,7 @@ class _AppTunnels:
 
 
 def _build_tracker_services(config: Config, app_store: AppStore, event_bus: EventBus) -> TrackerServices:
-    """Build the trackers' services (K5), inert: ``acquire.db`` and the client are opened at each call.
+    """Build the trackers' services (K5, K6), inert: ``acquire.db`` and the client are opened at each call.
 
     No tracker is called by them: every figure is what ``acquire.db`` holds. The three reads of the
     cross-seed share one :class:`~personalscraper.app.trackers.pairs.PairsRead`, and read its switches
@@ -938,14 +938,17 @@ def _build_tracker_services(config: Config, app_store: AppStore, event_bus: Even
         The bundle.
     """
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+    from personalscraper.acquire.title_ids import AcquireTitleIds  # noqa: PLC0415 — idem
     from personalscraper.app import torrent_session  # noqa: PLC0415 — loads the torrent clients
     from personalscraper.app.configuration.switches import LiveSwitches  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.cross_seed import CrossSeedService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.downloads import DownloadsRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.pairs import PairsRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.roster import TrackerRoster  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.service import DownloadService, TrackerService  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.title_ids import TunnelTitleIds  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — idem
 
     active = config.torrent.active and not config.torrent.active_client_disabled()
@@ -991,7 +994,14 @@ def _build_tracker_services(config: Config, app_store: AppStore, event_bus: Even
         event_bus=event_bus,
         library_db=index_db,
     )
-    return TrackerServices(roster=TrackerService(roster), downloads=downloads)
+    cross_seed = CrossSeedService(
+        config=config,
+        session=session,
+        open_store=open_store,
+        event_bus=event_bus,
+        title_ids=lambda store: TunnelTitleIds(AcquireTitleIds(store), tunnels),
+    )
+    return TrackerServices(roster=TrackerService(roster), downloads=downloads, cross_seed=cross_seed)
 
 
 def _build_acquisition_services(

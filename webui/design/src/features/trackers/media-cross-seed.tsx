@@ -16,7 +16,7 @@ import { read } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
 import { Chip } from "../../ui/chip";
 import { factDetail, factList, factName, factRow, factRowBody, optionKind, sectionHeading, sheetFacts } from "../../ui/variants";
-import { CROSS_SEED_TONE, familyWord, reasonSentence, stateWord, type CrossSeedPair } from "./cross-seed-state";
+import { CROSS_SEED_TONE, refusalSaid, stateWord, type CrossSeedPair } from "./cross-seed-state";
 import { orderedPairs } from "./panel-cross-seed";
 import { mediaCrossSeedKey } from "./queries";
 
@@ -47,6 +47,7 @@ function useMediaCrossSeed(provider: string, identifier: string, enabled: boolea
  */
 function MediaPairRow({ pair, origin }: { pair: CrossSeedPair; origin: string }): ReactElement {
   const { t } = useTranslation();
+  const said = pair.state === "error" && pair.reason !== null ? refusalSaid({ ...pair, reason: pair.reason }) : null;
   return (
     <li className={factRow()} data-part="media/cross-seed-pair" data-origin={origin} data-tracker={pair.tracker}
       data-state={pair.state}>
@@ -55,11 +56,11 @@ function MediaPairRow({ pair, origin }: { pair: CrossSeedPair; origin: string })
         <span data-part="media/cross-seed-state">
           <Chip tone={CROSS_SEED_TONE[pair.state]} label={stateWord(pair.state)} />
         </span>
-        {pair.state === "error" && pair.reason !== null ? (
+        {said === null ? null : (
           <span className={factDetail()} data-part="media/cross-seed-reason" data-reason={pair.reason}>
-            <b>{familyWord(pair.reason)}</b> — {reasonSentence(pair.reason)}
+            <b>{said.family}</b> — {said.sentence}
           </span>
-        ) : null}
+        )}
         {pair.state === "notSearched" && pair.waitReason !== null ? (
           <span className={factDetail()} data-part="media/cross-seed-wait">
             {t("screens.crossSeed.panel.wait", { reason: t(`screens.crossSeed.waits.${pair.waitReason}`) })}
