@@ -11,9 +11,10 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 
+from personalscraper.app.store.store import build_app_store
 from personalscraper.conf.models.api_config import FcmConfig, FcmWebConfig, PushConfig
 from personalscraper.conf.models.config import Config
-from tests.app_e2e.conftest import AppServer, assert_the_app_document
+from tests.app_e2e.conftest import OWNER_EMAIL, OWNER_PASSWORD, AppServer, assert_the_app_document
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -299,6 +300,36 @@ def test_a_start_sends_the_token_again_wherever_the_application_opens(
     page.locator('[data-part="profile/push-device"][data-support="granted"]').wait_for()
     page.wait_for_timeout(1000)
     assert sent == ["POST"]
+
+
+def test_a_sign_out_silences_the_device_and_the_next_sign_in_registers_it_again(
+    app_server: AppServer, signed_in_page: Page, test_config: Config
+) -> None:
+    """Signed out, v1 holds no live device; signed in again, the device is registered with nothing pressed."""
+    page = signed_in_page
+    _registered_page(app_server, page)
+    store = build_app_store(test_config)
+    try:
+        owner = store.accounts.accounts()[0].id
+        assert [one.token for one in store.push.live_for(owner)] == [_FCM_TOKEN]
+
+        page.click('[data-signout="1"]')
+        page.locator('[data-part="login/password-disclosure"]').wait_for()
+        assert store.push.live_for(owner) == []
+
+        # A browser's own: unregistering the worker, as the sign-out does, takes the subscription with it.
+        page.evaluate("() => sessionStorage.removeItem('lane-subscribed')")
+        page.reload()
+        page.evaluate("() => navigator.serviceWorker.register('/sw.js')")
+        page.click('[data-part="login/password-disclosure"]')
+        page.fill('#loginform input[name="username"]', OWNER_EMAIL)
+        page.fill('#loginform input[name="password"]', OWNER_PASSWORD)
+        with page.expect_response(lambda response: response.url.endswith("/api/v1/notifications/devices")) as again:
+            page.click('[data-part="login/submit"]')
+        assert again.value.status == 200
+        assert [one.token for one in store.push.live_for(owner)] == [_FCM_TOKEN]
+    finally:
+        store.close()
 
 
 def test_a_permission_change_is_read_without_a_reload(app_server: AppServer, signed_in_page: Page) -> None:
