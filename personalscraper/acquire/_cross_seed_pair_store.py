@@ -220,8 +220,8 @@ class _CrossSeedPairSubStore:
     ) -> None:
         """Write what an attempt on a pair ended in, replacing the whole earlier row.
 
-        The open attempt is closed with it: only the process that holds the attempt, or one that was
-        not refused by :meth:`begin_attempt`, writes an outcome.
+        The open attempt is closed with it, so a caller :meth:`begin_attempt` refused writes no outcome
+        for that pair.
 
         Args:
             source_hash: The origin's info-hash.
