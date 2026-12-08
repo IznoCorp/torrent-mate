@@ -1,4 +1,4 @@
-"""The ``system`` tag's routes: what the running process is, and what Système reads (K8 DESIGN § 2.5, § 2.6).
+"""The ``system`` tag's routes: what the running process is, and the system screen's reads (K8 DESIGN § 2.5, § 2.6).
 
 Each read makes ONE call to :class:`~personalscraper.app.system.service.SystemService`; none looks at a
 service or a dependency itself.

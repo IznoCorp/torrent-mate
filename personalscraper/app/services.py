@@ -138,7 +138,7 @@ class NotificationServices:
 
 @dataclass(frozen=True)
 class SystemServices:
-    """The system pages' services (K8 DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
+    """Services behind the system and maintenance screens (K8 DESIGN § 2.1), bundled into one ``AppServices`` field.
 
     Attributes:
         reads: The reads of Système and Maintenance.

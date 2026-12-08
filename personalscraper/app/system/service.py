@@ -28,7 +28,7 @@ __all__ = ["SystemService"]
 
 
 class SystemService:
-    """The eight reads of Système and Maintenance."""
+    """The eight reads of the system and maintenance screens."""
 
     def __init__(self, reads: SystemReads) -> None:
         """Wire the acts.
