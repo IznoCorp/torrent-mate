@@ -49,6 +49,7 @@ from personalscraper.commands.library._fix_stats_base import CliFixStatsMixin
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.i18n import t
+from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH, record_destruction
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.logger import get_logger
 
@@ -373,6 +374,7 @@ def library_fix_nfo(
                 log.error("nfo_fix_preprod_refused", item_id=item_id, nfo=str(nfo_path), error=str(exc))
                 continue
             bak_path = nfo_path.with_suffix(nfo_path.suffix + ".bak")
+            bak_replaced = bak_path.exists()
             try:
                 bak_path.write_bytes(data)
             except OSError:
@@ -385,6 +387,14 @@ def library_fix_nfo(
                     bak=str(bak_path),
                 )
                 continue
+            if bak_replaced:
+                record_destruction(
+                    db_path,
+                    op=OP_METADATA_REFRESH,
+                    path=bak_path,
+                    actor="maintenance",
+                    detail="library-fix-nfo: previous NFO backup replaced",
+                )
 
             try:
                 nfo_path.write_bytes(truncated)
@@ -413,6 +423,13 @@ def library_fix_nfo(
                         error_type=type(unlink_exc).__name__,
                     )
                 continue
+            record_destruction(
+                db_path,
+                op=OP_METADATA_REFRESH,
+                path=nfo_path,
+                actor="maintenance",
+                detail="library-fix-nfo: trailing content cut from the NFO",
+            )
             log.info(
                 "nfo_fix_truncate",
                 item_id=item_id,
