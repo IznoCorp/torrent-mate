@@ -41,7 +41,7 @@ _PASSES = {JobKind.DETECT: JobId.FOLLOW_DETECT, JobKind.SEARCH: JobId.SEARCH, Jo
 
 
 @pytest.fixture(autouse=True)
-def paris(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def local_time_with_clock_changes(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Read local time as Europe/Paris, whatever machine runs the test.
 
     Args:
