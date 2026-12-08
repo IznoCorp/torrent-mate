@@ -112,7 +112,7 @@ export function RankingScreen(): ReactElement {
     Object.fromEntries(Object.entries(typed).filter(([, value]) => isWeight(value)))).ranking as RankingFileBlock;
 
   // THE SAVE ASKS THE LAYER and draws what it answers. A write the outbox held
-  // has not landed, so it keeps the edits and says nothing; a conflict keeps
+  // has not landed, so it keeps the edits and says it waits; a conflict keeps
   // them too — the operator's work is not thrown away on top of the surprise.
   // A REFUSAL lets the button go and SAYS it, the edits kept: « Enregistrement… »
   // never outlives the write it names.
@@ -138,7 +138,12 @@ export function RankingScreen(): ReactElement {
     } finally {
       setSaving(false);
     }
-    if (answered === HELD || answered === undefined) return;
+    // A HELD WRITE IS SAID, as the save bar says it: it has not left.
+    if (answered === HELD) {
+      toast?.show({ message: t("panels.setting.heldToast", { files: file.name }) });
+      return;
+    }
+    if (answered === undefined) return;
     if (answered.conflict) {
       setConflict(true);
       return;

@@ -33,7 +33,9 @@ very seed the layer answers from, so a list drawn from anywhere else falls.
 14. a weight typed while a save is under way is kept, and the next save writes
    it with no conflict;
 15. a file written elsewhere after a weight was typed, then read again, is still
-   a conflict at the save: the version compared is the one typed on.
+   a conflict at the save: the version compared is the one typed on;
+16. offline, « Enregistrer » pressed twice says the write waits, and once sent
+   both are taken: nothing is refused, and no conflict is said.
 
 The layer's CONFLICT is the maquette contract's `200 {conflict: true}`; the
 backend answers a conflict with HTTP 412 instead — a divergence recorded in the
@@ -97,6 +99,11 @@ WRITTEN_ELSEWHERE = """async ({field, weight}) => {
   await window.__mocks.quiet();
   return answer;
 }"""
+ALL_WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))
+WAITS = ALL_WORDS["panels"]["setting"]["heldToast"].replace("{{files}}", "ranking.json5")
+MOVED_MEANWHILE = ALL_WORDS["screens"]["settings"]["replayConflict"].replace("{{files}}", "ranking.json5")
+REFUSED_ON_SENDING = """()=>document.querySelector('[data-part="shell/connection-notice"]')
+  ?.getAttribute('data-refused') ?? null"""
 # How long a write is held back so a second weight is typed while it is under way.
 SLOW_WRITE_MS = 1500
 WEIGHTS = SETTINGS_WORDS["profile"]["rankingWeights"]
@@ -362,6 +369,28 @@ async def main():
                       elsewhere.get("conflict") is False and reread == str(retyped) and banner == 1
                       and stored == target["weight"],
                       f"elsewhere {elsewhere} · re-read {reread!r} · banners {banner} · read {stored!r}")
+
+        # ── offline, two presses of « Enregistrer » ──────────────────────
+        await fresh()
+        await page.evaluate(WATCH_TOASTS)
+        await page.evaluate("()=>window.__mocks.setOffline(true)")
+        await type_into(weight, typed)
+        await tap_save()
+        await save_over()
+        await tap_save()
+        await save_over()
+        held = await page.evaluate("async()=>(await window.__outbox.waiting()).length")
+        await page.evaluate("()=>window.__mocks.setOffline(false)")
+        await page.evaluate("async()=>{ await window.__outbox.depart(); }")
+        await page.wait_for_timeout(SETTLED)
+        left = await page.evaluate("()=>window.__outbox.depth()")
+        refused = await page.evaluate(REFUSED_ON_SENDING)
+        toasts = await page.evaluate("()=>(window.__seenToasts || []).join(' | ')")
+        stored = await page.evaluate(STORED, target["field"])
+        journal.check("offline, two presses say the write waits and, once sent, are both taken: no conflict said",
+                      held == 2 and left == 0 and refused is None and WAITS in toasts
+                      and MOVED_MEANWHILE not in toasts and stored == typed,
+                      f"held {held} · left {left} · refused {refused!r} · read {stored!r} · {toasts!r}")
 
         journal.check("no JS error", not errors, str(errors))
         await context.close()

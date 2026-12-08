@@ -20,7 +20,7 @@
 // proved, and all of it is code somebody else has.
 import { CancelledError, QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
-import { holdBack, outboxDepth, setDeparture } from "../app/outbox";
+import { amend, departAll, holdBack, holds, outboxDepth, setDeparture } from "../app/outbox";
 import type { components, paths } from "../contract/types";
 import { refusalCode } from "./refusal";
 import { SERVER_BASE } from "./server-base";
@@ -224,15 +224,16 @@ function newIdempotencyKey(): string {
 /** What a held write's departure came back with: its answer, or the refusal that is final. */
 export type Replayed = { path: string; body: unknown; answer?: unknown; failure?: RequestFailure };
 
-const replayHeard: ((replayed: Replayed) => void)[] = [];
+const replayHeard: ((replayed: Replayed) => void | Promise<void>)[] = [];
 
 /**
  * Asks to hear every held write once it has departed and been decided: what was
  * held was said to nobody, and whoever made it still waits for the answer.
  *
- * @param listener Called with the write and what it came back with.
+ * @param listener Called with the write and what it came back with. The next write
+ *     departs once it is done; one that throws leaves its write in the queue.
  */
-export function onReplayed(listener: (replayed: Replayed) => void): void {
+export function onReplayed(listener: (replayed: Replayed) => void | Promise<void>): void {
   replayHeard.push(listener);
 }
 
@@ -243,6 +244,37 @@ export function onReplayed(listener: (replayed: Replayed) => void): void {
  */
 export function heldWrites(): number {
   return outboxDepth();
+}
+
+// The address one configuration file is written at.
+const FILE_ADDRESS = `${SERVER_BASE}/config/files/`;
+
+/**
+ * The configuration file an address writes.
+ *
+ * @param path The address, its query string included.
+ * @returns The file's name without extension, or undefined for any other address.
+ */
+function fileWritten(path: string): string | undefined {
+  if (!path.startsWith(FILE_ADDRESS)) return undefined;
+  return decodeURIComponent(path.slice(FILE_ADDRESS.length).split("?")[0]).replace(/\.json5$/, "");
+}
+
+/**
+ * Moves the held writes of one file made over a version to the version a write
+ * that has just departed left: sent over the old one, each would be refused as
+ * though someone else had written.
+ *
+ * @param path The address that was written.
+ * @param over The version it was written over.
+ * @param now The version it left.
+ */
+export async function rebaseHeld(path: string, over: string, now: string): Promise<void> {
+  const file = fileWritten(path);
+  await amend((envelope) => {
+    const body = envelope.body as { digest?: string } | undefined;
+    return fileWritten(envelope.path) === file && body?.digest === over ? { ...body, digest: now } : undefined;
+  });
 }
 
 // THE REPLAY CALLS THE SAME FUNCTION THE FIRST ATTEMPT DID, with the same key
@@ -258,11 +290,17 @@ setDeparture(
       answer = await dispatch(method, path, body, key);
     } catch (failure) {
       if (isFinalAnswer(failure)) {
-        for (const listener of replayHeard) listener({ path, body, failure: failure as RequestFailure });
+        for (const listener of replayHeard) await listener({ path, body, failure: failure as RequestFailure });
       }
       throw failure;
     }
-    for (const listener of replayHeard) listener({ path, body, answer });
+    try {
+      for (const listener of replayHeard) await listener({ path, body, answer });
+    } catch (cause) {
+      // What follows the write could not be done. That is not the write's refusal, whatever
+      // status it carries: the envelope stays, and its next departure settles it.
+      throw new Error(`${method} ${path} departed and was not settled`, { cause });
+    }
     // AN ANSWER SAYING « conflict » WROTE NOTHING: the queue keeps it among the
     // refused departures, which the interface says.
     if ((answer as { conflict?: unknown } | undefined)?.conflict === true) {
@@ -412,6 +450,18 @@ export async function send<Result>(
   body?: unknown,
 ): Promise<Result | undefined | typeof HELD> {
   const key = newIdempotencyKey();
+  // ONE FILE, ONE WRITE AHEAD. While a write of a configuration file is held, a
+  // later one waits behind it, whoever makes it: sent now over the same version,
+  // one of the two would be refused as though someone else had written. The first
+  // to depart moves the others to the version it left (`rebaseHeld`).
+  const file = fileWritten(path);
+  if (file !== undefined && await holds((envelope) => fileWritten(envelope.path) === file)) {
+    accepted += 1;
+    if (await holdBack({ key, method, path, body, accepted: Date.now(), order: accepted })) {
+      void departAll();
+      return HELD;
+    }
+  }
   try {
     return await dispatch<Result>(method, path, body, key);
   } catch (refused) {

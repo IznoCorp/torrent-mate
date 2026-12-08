@@ -16,13 +16,15 @@
 import i18next from "i18next";
 import { editsWritten } from "../../lib/pending-edits-door";
 import {
-  HELD, heldWrites, isRequestFailure, onReplayed, sharedQueryClient,
+  HELD, heldWrites, isRequestFailure, onReplayed, rebaseHeld, sharedQueryClient,
   type Replayed, type RequestFailure,
 } from "../../lib/query-client";
 import { redraw, toast } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { sameValue } from "./pending-edits";
-import { configurationStatusQuery, heldDigest, renewPins, settingsQuery, writeConfigurationFile } from "./queries";
+import {
+  configurationStatusQuery, digestOnServer, heldDigest, renewPins, settingsQuery, writeConfigurationFile,
+} from "./queries";
 import { SETTINGS_STATE, changedFiles, fileName, fileStem } from "./state";
 import type { SentWrite } from "./types";
 
@@ -211,6 +213,10 @@ async function settle({ path, body, answer, failure }: Replayed): Promise<void> 
   const name = decodeURIComponent(path.slice(FILE_ADDRESS.length).split("?")[0]);
   const file = fileStem(name);
   const { digest, edits } = body as { digest: string; edits: Record<string, unknown> };
+  const conflicted = (answer as { conflict?: boolean } | undefined)?.conflict === true;
+  // THE VERSION A WRITE TAKEN LEFT, asked before anything is settled: unreachable,
+  // this throws, the write stays queued and its next departure settles it.
+  const left = failure === undefined && !conflicted ? await digestOnServer(name) : undefined;
   // THE SAVE'S OWN HELD WRITE, if it is the one: a switch or the ranking editor holds writes too.
   const held = SETTINGS_STATE.sent.get(file);
   const write = held !== undefined && held.digest === digest
@@ -218,14 +224,15 @@ async function settle({ path, body, answer, failure }: Replayed): Promise<void> 
   if (write !== undefined) SETTINGS_STATE.sent.delete(file);
   if (failure !== undefined) {
     if (write !== undefined) refuse(file, write, failure);
-  } else if ((answer as { conflict?: boolean } | undefined)?.conflict) {
+  } else if (left === undefined) {
     if (write !== undefined) {
       SETTINGS_STATE.conflict = true;
       SETTINGS_STATE.conflictFiles = [...new Set([...SETTINGS_STATE.conflictFiles, file])];
     }
     toast?.show({ message: saidOf("screens.settings.replayConflict", [file]).join("") });
   } else {
-    await renewPins(name, digest);
+    await rebaseHeld(path, digest, left);
+    await renewPins(name, digest, left);
     if (write !== undefined) {
       leave(write);
       toast?.show({ message: saidOf("panels.setting.savedToast", [file]).join("") });
@@ -235,4 +242,4 @@ async function settle({ path, body, answer, failure }: Replayed): Promise<void> 
   store.touch();
 }
 
-onReplayed((replayed) => void settle(replayed));
+onReplayed(settle);

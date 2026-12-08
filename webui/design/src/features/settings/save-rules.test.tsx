@@ -74,6 +74,10 @@ let engine: {
   gate: Promise<void> | null;
   /** While set, a write is refused with these params. */
   invalid: { keys: string[]; codes: string[] } | null;
+  /** While set, the catalogue cannot be read. */
+  unread: boolean;
+  /** What each key already applied was answered: a re-send gets the first answer. */
+  applied: Map<string, unknown>;
 };
 
 const digest = (name: string) => `${name}-${engine.files[name].version}`;
@@ -90,6 +94,7 @@ function answer(body: unknown, status = 200): Response {
 async function fakeFetch(path: string, options: RequestInit = {}): Promise<Response> {
   if (engine.offline) throw new TypeError("Failed to fetch");
   if (path === "/api/v1/config/schema") {
+    if (engine.unread) throw new TypeError("Failed to fetch");
     const names = Object.keys(engine.files);
     return answer([{
       id: "acquisition", fileNames: names, files: names.map((name) => ({ name, digest: digest(name) })),
@@ -102,6 +107,8 @@ async function fakeFetch(path: string, options: RequestInit = {}): Promise<Respo
     return answer({ status: 409, title: "refused", detail: "refused", code: "restart.not_configured" }, 409);
   }
   const file = path.replace("/api/v1/config/files/", "").split("?")[0];
+  const key = new Headers(options.headers).get("idempotency-key") ?? "";
+  if (engine.applied.has(key)) return answer(engine.applied.get(key));
   const body = JSON.parse(options.body as string) as { edits: Record<string, unknown>; digest: string };
   engine.writes.push({ file, body });
   await engine.gate;
@@ -112,7 +119,8 @@ async function fakeFetch(path: string, options: RequestInit = {}): Promise<Respo
   if (body.digest !== digest(file)) return answer({ restartRequired: false, conflict: true });
   Object.assign(engine.files[file].values, body.edits);
   writtenElsewhere(file);
-  return answer({ restartRequired: false, conflict: false });
+  engine.applied.set(key, { restartRequired: false, conflict: false });
+  return answer(engine.applied.get(key));
 }
 
 let client: ReturnType<typeof createQueryClient>;
@@ -146,10 +154,13 @@ beforeEach(async () => {
       thresholds: { version: 0, values: { "thresholds.free": 10, "thresholds.disk": 20 } },
       tracker: {
         version: 0,
-        values: { "tracker.providers.a.enabled": false, "tracker.providers.b.accepts_uploads": false },
+        values: {
+          "tracker.providers.a.enabled": false, "tracker.providers.a.accepts_uploads": false,
+          "tracker.providers.b.accepts_uploads": false,
+        },
       },
     },
-    writes: [], offline: false, gate: null, invalid: null,
+    writes: [], offline: false, gate: null, invalid: null, unread: false, applied: new Map(),
   };
   vi.stubGlobal("fetch", fakeFetch);
   await forgetOutbox();
@@ -230,10 +241,16 @@ describe("a save in flight", () => {
     const first = settingsVerbs.save();
     const second = settingsVerbs.save();
     await writtenOnce();
-    expect(renderToStaticMarkup(createElement(SaveBar))).toMatch(/<button[^>]*disabled[^>]*data-save/);
+    // THE ATTRIBUTE, not the class: the button's classes hold « disabled: » at rest too.
+    const closed = /<button[^>]* disabled=""[^>]*data-save/;
+    const bar = () => renderToStaticMarkup(createElement(SaveBar));
+    expect(bar()).toMatch(closed);
+    changeSetting(DISK, 42);
     release();
     await Promise.all([first, second]);
 
+    expect(bar()).toContain("data-save");
+    expect(bar()).not.toMatch(closed);
     expect(engine.writes).toHaveLength(1);
     expect(SETTINGS_STATE.conflictFiles).toEqual([]);
   });
@@ -329,6 +346,106 @@ describe("a save held offline", () => {
     expect(said).toContain(i18next.t("screens.settings.replayConflict", { files: "thresholds.json5" }));
     expect(refusedDepartures()).toHaveLength(1);
     expect(SETTINGS_STATE.modifs.get(FREE)).toBe(41);
+    shown.page = "trackers";
+    expect(textOf(SaveBar)).toContain("thresholds.json5 a changé sur le disque"); // french-ok: the rendered words
+  });
+});
+
+describe("a file with a write still held", () => {
+  beforeEach(() => {
+    client.setQueryData(["/api/v1/trackers"], ["a", "b"].map(
+      (name) => ({ name, crossSeed: { enabled: false, acceptsUploads: false } })));
+  });
+  const uploads = (name: string) => engine.files.tracker.values[`tracker.providers.${name}.accepts_uploads`];
+
+  /** Switches one tracker's uploads on while the network is gone, and waits for it to be held. */
+  async function switchHeld(name: string): Promise<void> {
+    const waiting = held.size;
+    verbs.get("uploads-switch")!(name);
+    await vi.waitFor(() => expect(held.size).toBe(waiting + 1));
+  }
+
+  /** Brings the network back, sends what waits, and holds that nothing was taken for a conflict. */
+  async function replayedWithoutConflict(): Promise<void> {
+    engine.offline = false;
+    await departAll();
+    expect(held.size).toBe(0);
+    expect(refusedDepartures()).toHaveLength(0);
+    expect(said).not.toContain(i18next.t("screens.settings.replayConflict", { files: "tracker.json5" }));
+    expect(SETTINGS_STATE.conflictFiles).toEqual([]);
+  }
+
+  it("takes two switches made offline, both written", async () => {
+    engine.offline = true;
+    await switchHeld("b");
+    await switchHeld("a");
+    await replayedWithoutConflict();
+
+    expect([uploads("a"), uploads("b")]).toEqual([true, true]);
+  });
+
+  it("takes a switch then a save, both written", async () => {
+    changeSetting(ACTIVE, true);
+    engine.offline = true;
+    await switchHeld("b");
+    await settingsVerbs.save();
+    await replayedWithoutConflict();
+
+    expect(uploads("b")).toBe(true);
+    expect(engine.files.tracker.values["tracker.providers.a.enabled"]).toBe(true);
+    expect(SETTINGS_STATE.modifs.size).toBe(0);
+  });
+
+  it("takes a save then a switch, both written", async () => {
+    changeSetting(ACTIVE, true);
+    engine.offline = true;
+    await settingsVerbs.save();
+    await switchHeld("b");
+    await replayedWithoutConflict();
+
+    expect(uploads("b")).toBe(true);
+    expect(engine.files.tracker.values["tracker.providers.a.enabled"]).toBe(true);
+    expect(SETTINGS_STATE.modifs.size).toBe(0);
+  });
+
+  it("keeps a later write behind the held one when the network is back and nothing has left yet", async () => {
+    changeSetting(ACTIVE, true);
+    engine.offline = true;
+    await switchHeld("b");
+    engine.offline = false;
+    await settingsVerbs.save();
+    await vi.waitFor(() => expect(SETTINGS_STATE.modifs.size).toBe(0));
+
+    expect(refusedDepartures()).toHaveLength(0);
+    expect(uploads("b")).toBe(true);
+    expect(engine.writes.map((write) => write.body.digest)).toEqual(["tracker-0", "tracker-1"]);
+  });
+
+  it("keeps a departed write queued until the version it left can be read, then moves the next one", async () => {
+    engine.offline = true;
+    await switchHeld("b");
+    await switchHeld("a");
+    engine.offline = false;
+    engine.unread = true;
+    await departAll();
+    expect(held.size).toBe(2);
+    expect(refusedDepartures()).toHaveLength(0);
+    engine.unread = false;
+    await replayedWithoutConflict();
+
+    expect([uploads("a"), uploads("b")]).toEqual([true, true]);
+  });
+
+  it("still conflicts both with a write someone else made meanwhile", async () => {
+    engine.offline = true;
+    await switchHeld("b");
+    await switchHeld("a");
+    writtenElsewhere("tracker");
+    engine.offline = false;
+    await departAll();
+
+    expect(refusedDepartures()).toHaveLength(2);
+    expect([uploads("a"), uploads("b")]).toEqual([false, false]);
   });
 });
 

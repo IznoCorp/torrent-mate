@@ -161,17 +161,34 @@ async function digestNow(name: string): Promise<string> {
 }
 
 /**
+ * The digest a file holds on the server, asked of the server itself: a write that
+ * departs from the outbox may find nothing read yet.
+ *
+ * @param name The file.
+ * @returns The digest.
+ * @throws When the server cannot be asked.
+ */
+export async function digestOnServer(name: string): Promise<string> {
+  const listed = digestOf(await settingsQuery.queryFn(), fileStem(name));
+  return listed !== "" ? listed : (await read<{ digest: string }>(`/api/v1/config/files/${name}`)).digest;
+}
+
+/**
  * Moves the versions pinned on one a write of this interface was made over to the
  * version that write left. A pin on any other version stays: the file was moved by
- * someone else, and the save that carries it conflicts.
+ * someone else, and the save that carries it conflicts. A held write of the save
+ * bar made over that version follows it too.
  *
  * @param name The file written.
  * @param over The digest the write was made over.
+ * @param left The digest it left, when already known.
  */
-export async function renewPins(name: string, over: string): Promise<void> {
-  const now = await digestNow(name);
+export async function renewPins(name: string, over: string, left?: string): Promise<void> {
+  const now = left ?? await digestNow(name);
   if (now === "") return;
   for (const [pinned, digest] of SETTINGS_STATE.digests) {
     if (digest === over && fileStem(pinned) === fileStem(name)) SETTINGS_STATE.digests.set(pinned, now);
   }
+  const held = SETTINGS_STATE.sent.get(fileStem(name));
+  if (held !== undefined && held.digest === over) held.digest = now;
 }
