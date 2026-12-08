@@ -140,7 +140,10 @@
     "client_unavailable": "The download client does not answer."
   },
   "cross_seed": {
-    "not_running": "This cross-seed no longer runs: nothing was cut."
+    "not_running": "This cross-seed no longer runs: nothing was cut.",
+    "duplicate": "This search already waits or runs.",
+    "engine_off": "The cross-seed engine is off: it searches and injects nothing.",
+    "not_searchable": "This cross-seed cannot be searched: it is excluded or running, the download is not finished, or the tracker is off."
   },
   "maintenance": {
     "action_unknown": "No maintenance action carries that identifier.",

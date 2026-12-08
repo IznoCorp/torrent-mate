@@ -597,7 +597,7 @@ def build_app_services(
         ),
         acquisition=acquisition,
         tunnels=_build_tunnel_services(config, settings, app_store, credentials, event_bus, plex),
-        trackers=_build_tracker_services(config, app_store, event_bus),
+        trackers=_build_tracker_services(config, app_store, runs, event_bus),
         notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web)),
         system=_build_system_services(config, app_store, runs),
         configuration=_build_configuration_services(config, app_store, event_bus),
@@ -923,7 +923,9 @@ class _AppTunnels:
         return self._app_store.tunnels.by_hash(info_hash)
 
 
-def _build_tracker_services(config: Config, app_store: AppStore, event_bus: EventBus) -> TrackerServices:
+def _build_tracker_services(
+    config: Config, app_store: AppStore, runs: RunService, event_bus: EventBus
+) -> TrackerServices:
     """Build the trackers' services (K5, K6), inert: ``acquire.db`` and the client are opened at each call.
 
     No tracker is called by them: every figure is what ``acquire.db`` holds. The three reads of the
@@ -933,6 +935,7 @@ def _build_tracker_services(config: Config, app_store: AppStore, event_bus: Even
     Args:
         config: The typed configuration; ``acquire.db_path`` and ``indexer.db_path`` are resolved.
         app_store: The environment's ``app.db``, whose tunnels name an entry's medium.
+        runs: The run queue a hand cross-seed search is asked in.
         event_bus: The process's bus, where a removal's events are emitted.
 
     Returns:
@@ -1001,6 +1004,9 @@ def _build_tracker_services(config: Config, app_store: AppStore, event_bus: Even
         open_store=open_store,
         event_bus=event_bus,
         title_ids=lambda store: TunnelTitleIds(AcquireTitleIds(store), tunnels),
+        pairs=pairs,
+        switches=switches,
+        runs=runs,
     )
     return TrackerServices(roster=TrackerService(roster, bus=event_bus), downloads=downloads, cross_seed=cross_seed)
 
