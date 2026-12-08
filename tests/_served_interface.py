@@ -18,7 +18,11 @@ from typing import Final
 _WEBUI: Final = Path(__file__).resolve().parents[1] / "webui"
 _DESIGN: Final = _WEBUI / "design"
 
-DOCUMENT: Final = b"<!doctype html><title>the application</title>"
+# The head names the application where the shell writes it: each environment serves it under its own.
+DOCUMENT: Final = (
+    b'<!doctype html><meta name="apple-mobile-web-app-title" content="TorrentMate Design" />'
+    b"<title>TorrentMate Design</title><p>the application</p>"
+)
 BUNDLE: Final = b"export const application = 1;\n"
 
 

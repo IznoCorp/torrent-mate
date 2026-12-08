@@ -26,6 +26,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from personalscraper.app.composition import build_app_services, ensure_index_schema
+from personalscraper.conf.environment import current_environment
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
@@ -94,7 +95,7 @@ def build_standalone_v1_app(
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.mount(V1_PREFIX, v1_app)
     if interface is not None:
-        add_interface(app, interface, services.sessions)
+        add_interface(app, interface, services.sessions, current_environment().value)
     app.add_middleware(GZipMiddleware, minimum_size=_COMPRESS_FROM_BYTES)
     app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies)
     # Outside the mount: a path v1 does not own (the parent's 404) carries them too.

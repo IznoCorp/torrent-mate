@@ -60,10 +60,12 @@ from host_identity import with_served_identity  # the path line above must run f
 
 # What makes the served page installable — its own subject, its own file.
 from installable import (  # the path line above must run first
+    ENVIRONMENTS,
     HOST_PAGES_CSS,
     build_identity,
     icon_files,
     manifest,
+    named_document,  # noqa: F401 — `gate_pages.py` reads it off this module
     offline_page,
     pwa_head,
     worker,
@@ -486,7 +488,13 @@ def login_styles() -> bytes:
     return (styles + adjustments).encode()
 
 
-def login_page(refused: bool, reason: str | None = None, return_to: str = "/", language: str = "fr") -> bytes:
+def login_page(
+    refused: bool,
+    reason: str | None = None,
+    return_to: str = "/",
+    language: str = "fr",
+    environment: str = "dev",
+) -> bytes:
     """Builds the login page out of the prototype's own login screen.
 
     Args:
@@ -498,6 +506,8 @@ def login_page(refused: bool, reason: str | None = None, return_to: str = "/", l
             session.
         language: The visitor's language (`request_language`): the page is
             worded from its catalogue, as the prototype's boot words its own.
+        environment: The application the page installs as and names (`ENVIRONMENTS`);
+            this host's own by default.
 
     Returns:
         A complete HTML document.
@@ -554,11 +564,14 @@ def login_page(refused: bool, reason: str | None = None, return_to: str = "/", l
     # language, or an English visitor's sign-in would load in French.
     splash = extract(markup_source, "splash").replace(' id="splash"', ' id="splash" hidden', 1)
     markup += v1_door.worded(splash, catalogue)
+    # The catalogue titles the page with this host's name; the other environments' is theirs.
+    title = served_texts(language)["login"]["title"]
+    title = title.replace(ENVIRONMENTS["dev"].name, ENVIRONMENTS[environment].name, 1)
     return (
         f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">'
-        f"<title>{served_texts(language)['login']['title']}</title>"
-        f"{pwa_head(DESIGN_ROOT)}"
+        f"<title>{title}</title>"
+        f"{pwa_head(DESIGN_ROOT, environment)}"
         '<link rel="stylesheet" href="/login.css">'
         f"</head><body>{markup}"
         f"{STARTUP_SWITCH}{v1_door.sign_in_script(return_to)}{doors_script(catalogue)}</body></html>"

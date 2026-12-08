@@ -497,7 +497,8 @@ of the application, and a Plex-linked account has no other way in.
 `npm run build:app` writes it, in both languages and for each reason, beside the application's build
 (`gate_pages.py`, under `dist/gate/`), and `scripts/publish-interface.py <dist> <folder>` copies the
 build into the folder served — links followed, the mocks' artwork left out. Everything but the
-sign-in page and what it needs is behind the session (`personalscraper/http_v1/interface.py`).
+sign-in page and what it needs is behind the session (`personalscraper/http_v1/interface.py`). One build serves every environment: what names the application (the pages, the
+manifest, the icons, the document) is written once per environment, and the process serves its own.
 
 ## The cut is by the nature of the trouble
 

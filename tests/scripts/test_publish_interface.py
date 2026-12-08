@@ -58,6 +58,7 @@ def a_build(tmp_path: Path) -> Path:
 
 def test_the_writer_writes_every_page_in_both_languages(tmp_path: Path) -> None:
     """Each reason, the manifest and the offline notice, per language; the styles and icons once."""
+    shutil.copyfile(DESIGN / "index.html", tmp_path / "index.html")
     gate_pages().write_pages(DESIGN, tmp_path)
 
     gate = tmp_path / "gate"
@@ -65,14 +66,17 @@ def test_the_writer_writes_every_page_in_both_languages(tmp_path: Path) -> None:
     assert described["languages"] == ["fr", "en"]
     assert described["default"] == "en"
     assert described["reasons"] == {"auth.required": "reasonExpired", "auth.access_disabled": "reasonDisabled"}
-    for language in described["languages"]:
-        for name in (*VARIANTS, "manifest.webmanifest", "offline.html"):
-            assert (gate / language / name).stat().st_size > 0, f"{language}/{name}"
+    assert described["environments"] == ["prod", "staging", "dev"]
+    for environment in described["environments"]:
+        for language in described["languages"]:
+            for name in (*VARIANTS, "manifest.webmanifest", "offline.html"):
+                assert (gate / environment / language / name).stat().st_size > 0, f"{environment}/{language}/{name}"
+        for icon in ("pwa-192.png", "pwa-512.png", "maskable-192.png", "maskable-512.png", "apple-touch-icon.png"):
+            assert (gate / environment / "icons" / icon).read_bytes()[:4] == b"\x89PNG", icon
+        assert (gate / environment / "icons" / "favicon.svg").read_bytes()
+        assert (gate / environment / "index.html").stat().st_size > 0
     assert (gate / "login.css").read_bytes().count(b".loginalt {") == 1
     assert b"body.offline" in (gate / "host.css").read_bytes()
-    for icon in ("pwa-192.png", "pwa-512.png", "maskable-192.png", "maskable-512.png", "apple-touch-icon.png"):
-        assert (gate / "icons" / icon).read_bytes()[:4] == b"\x89PNG", icon
-    assert (gate / "icons" / "favicon.svg").read_bytes()
 
 
 def test_the_build_command_writes_them(tmp_path: Path) -> None:
@@ -82,10 +86,11 @@ def test_the_build_command_writes_them(tmp_path: Path) -> None:
 
     shutil.copytree(MAQUETTE, tmp_path / "webui", ignore=shutil.ignore_patterns("node_modules", "dist", "harness"))
     (tmp_path / "webui" / "design" / "dist").mkdir()
+    shutil.copyfile(DESIGN / "index.html", tmp_path / "webui" / "design" / "dist" / "index.html")
     subprocess.run(
         [sys.executable, "../gate_pages.py", "dist"], cwd=tmp_path / "webui" / "design", check=True, timeout=120
     )
-    assert (tmp_path / "webui" / "design" / "dist" / "gate" / "en" / "signin.html").is_file()
+    assert (tmp_path / "webui" / "design" / "dist" / "gate" / "prod" / "en" / "signin.html").is_file()
 
 
 def test_the_copy_follows_the_links_and_leaves_the_artwork_out(tmp_path: Path) -> None:
@@ -98,7 +103,7 @@ def test_the_copy_follows_the_links_and_leaves_the_artwork_out(tmp_path: Path) -
     assert not (served / "assets").exists()
     assert (served / "fonts" / "geist-variable.woff2").is_file()
     assert not any(path.is_symlink() for path in served.rglob("*"))
-    assert (served / "gate" / "icons" / "pwa-192.png").is_file()
+    assert (served / "gate" / "prod" / "icons" / "pwa-192.png").is_file()
 
 
 def test_a_tool_folder_left_in_the_build_is_not_published(tmp_path: Path) -> None:

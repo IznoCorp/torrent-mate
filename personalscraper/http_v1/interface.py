@@ -7,16 +7,15 @@ Everything else — the document and the bundles — needs a live v1 session: a 
 answers the sign-in page, a file ``401``.
 
 The pages before the session are written by the build (``webui/gate_pages.py``, the design host's
-own builder); this module only picks one by language and reason and sets the place it returns to.
+own builder); this module only picks one by environment, language and reason and sets the place it
+returns to. The build holds what names the application once per environment — the pages, the
+manifest, the icons and the document — and the process serves its own.
 
 AN ADDRESS THE INTERFACE DOES NOT SERVE is not found and redirects nowhere, the former
 application's included; the build lists the ones it does (``addresses.json``, from the
 application's own address table). Signed in, the answer is still the application, which draws its
 not-found page with a link home — an installed application has no address bar to leave by. Signed
 out it is the sign-in page, returning home. Nothing under ``/api`` is answered here.
-
-THE SIGN-IN ADDRESS is never not found: signed out it is the sign-in page, since a page of the
-former application reloads there when it loses its session; signed in it goes to the root.
 
 THE SIGN-IN ADDRESS is never not found: signed out it is the sign-in page, since a page of the
 former application reloads there when it loses its session; signed in it goes to the root.
@@ -37,7 +36,8 @@ from fastapi import FastAPI, Request, Response
 from personalscraper.app.accounts.sessions import SessionService
 from personalscraper.http_v1.session_cookie import session_token
 
-#: The files a visitor with no session is given, by address: the folder's file behind each.
+#: The files a visitor with no session is given, by address: the folder's file behind each, the
+#: ``{environment}`` in it being the process's.
 PUBLIC_FILES: Final[Mapping[str, str]] = {
     "/boot/appearance.js": "boot/appearance.js",
     "/boot/service-worker-register.js": "boot/service-worker-register.js",
@@ -49,12 +49,12 @@ PUBLIC_FILES: Final[Mapping[str, str]] = {
     "/host.css": "gate/host.css",
     "/sw.js": "sw.js",
     "/build.json": "build.json",
-    "/favicon.svg": "gate/icons/favicon.svg",
-    "/apple-touch-icon.png": "gate/icons/apple-touch-icon.png",
-    "/pwa-192.png": "gate/icons/pwa-192.png",
-    "/pwa-512.png": "gate/icons/pwa-512.png",
-    "/maskable-192.png": "gate/icons/maskable-192.png",
-    "/maskable-512.png": "gate/icons/maskable-512.png",
+    "/favicon.svg": "gate/{environment}/icons/favicon.svg",
+    "/apple-touch-icon.png": "gate/{environment}/icons/apple-touch-icon.png",
+    "/pwa-192.png": "gate/{environment}/icons/pwa-192.png",
+    "/pwa-512.png": "gate/{environment}/icons/pwa-512.png",
+    "/maskable-192.png": "gate/{environment}/icons/maskable-192.png",
+    "/maskable-512.png": "gate/{environment}/icons/maskable-512.png",
 }
 
 #: The public pages worded in the browser's language, by address.
@@ -158,15 +158,17 @@ def return_target(asked: str) -> str:
 class Interface:
     """One published application build, answered to requests."""
 
-    def __init__(self, folder: Path, sessions: SessionService) -> None:
+    def __init__(self, folder: Path, sessions: SessionService, environment: str) -> None:
         """Read what the build says of itself.
 
         Args:
             folder: The published build.
             sessions: v1's session service, which says whether a cookie is a live session.
+            environment: The process's environment, whose application it serves.
 
         Raises:
-            FileNotFoundError: The folder is no published build.
+            FileNotFoundError: The folder is no published build, or holds nothing for the
+                environment.
         """
         self._folder = folder.resolve()
         self._sessions = sessions
@@ -174,6 +176,11 @@ class Interface:
             if not (self._folder / name).is_file():
                 raise FileNotFoundError(f"{folder} is no published interface: {name} is missing")
         gate = json.loads((self._folder / "gate" / "gate.json").read_text(encoding="utf-8"))
+        if environment not in gate.get("environments", []):
+            raise FileNotFoundError(f"{folder} is no published interface: nothing written for {environment}")
+        self._environment = environment
+        self._own = f"gate/{environment}"
+        self._document = f"{self._own}/index.html"
         self._languages: tuple[str, ...] = tuple(gate["languages"])
         self._default_language: str = gate["default"]
         self._reasons: dict[str, str] = gate["reasons"]
@@ -264,7 +271,7 @@ class Interface:
         params = dict(parse_qsl(urlsplit(asked).query, keep_blank_values=True))
         reason = self._reasons.get(refused_code or "") or self._reasons.get(params.get("why", ""))
         variant = f"-{reason}" if reason else "-refused" if "refus" in params else ""
-        page = self._file(f"gate/{self._language(request)}/signin{variant}.html", status=status)
+        page = self._file(f"{self._own}/{self._language(request)}/signin{variant}.html", status=status)
         # On the sign-in address the place is the one a page of the former application wrote
         # there (``redirect``); anywhere else it is the address asked.
         asked_sign_in = urlsplit(asked).path == self._sign_in
@@ -289,9 +296,9 @@ class Interface:
         """
         path: str = request.scope["path"]
         if path in PUBLIC_FILES:
-            return self._file(PUBLIC_FILES[path])
+            return self._file(PUBLIC_FILES[path].format(environment=self._environment))
         if path in _WORDED:
-            return self._file(f"gate/{self._language(request)}{path}")
+            return self._file(f"{self._own}/{self._language(request)}{path}")
         if path == "/api" or path.startswith("/api/"):
             return Response(status_code=404, headers={"Cache-Control": _NEVER})
         token = session_token(request)
@@ -302,11 +309,14 @@ class Interface:
         if path.startswith(_FILE_PREFIXES) or self._inside(name) is not None:
             if not signed_in:
                 return Response(status_code=401, headers={"Cache-Control": _NEVER})
+            # The document asked by its file's name is the same application, under the same name.
+            if name == "index.html":
+                name = self._document
             return self._file(name, cache=_FOR_GOOD if path.startswith(_HASHED_PREFIX) else _NEVER)
         raw: str = request.scope.get("raw_path", path.encode()).decode("latin-1")
         served = self._serves(raw)
         if signed_in:
-            return self._file("index.html", status=200 if served else 404)
+            return self._file(self._document, status=200 if served else 404)
         query = request.scope.get("query_string", b"").decode("latin-1")
         return self._sign_in_page(
             request,
@@ -316,7 +326,7 @@ class Interface:
         )
 
 
-def add_interface(app: FastAPI, folder: Path, sessions: SessionService) -> None:
+def add_interface(app: FastAPI, folder: Path, sessions: SessionService, environment: str) -> None:
     """Serve a published build on every path v1's mount does not own.
 
     Registered after the mount, which therefore keeps ``/api/v1``.
@@ -325,11 +335,12 @@ def add_interface(app: FastAPI, folder: Path, sessions: SessionService) -> None:
         app: The parent application, v1 already mounted.
         folder: The published build.
         sessions: v1's session service.
+        environment: The process's environment.
 
     Raises:
-        FileNotFoundError: The folder is no published build.
+        FileNotFoundError: The folder is no published build, or holds nothing for the environment.
     """
-    interface = Interface(folder, sessions)
+    interface = Interface(folder, sessions, environment)
 
     def serve_interface(request: Request) -> Response:
         """Answer one request of the interface.

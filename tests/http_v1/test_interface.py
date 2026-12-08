@@ -28,6 +28,8 @@ from tests._served_interface import BUNDLE, DOCUMENT, gate_pages, stand_in_build
 _WEBUI = Path(__file__).resolve().parents[2] / "webui"
 _PER_LANGUAGE = ("/manifest.webmanifest", "/offline.html")
 _FRENCH = {"Accept-Language": "fr-FR,fr;q=0.9"}
+#: The document as the suite's environment, production, serves it: under production's name.
+_DOCUMENT = DOCUMENT.replace(b"TorrentMate Design", b"TorrentMate")
 
 
 def _settings() -> Settings:
@@ -146,6 +148,45 @@ def _return_to(body: str) -> str:
     return str(json.loads(html.unescape(found.group(1))))
 
 
+@pytest.mark.parametrize(
+    ("environment", "name", "identity", "suffix"),
+    [
+        ("prod", "TorrentMate", "/", ""),
+        ("staging", "TorrentMate", "/", "-staging"),
+        ("dev", "TorrentMate Design", "/?app=torrentmate-design", "-design"),
+    ],
+)
+def test_each_environment_serves_its_own_application(
+    test_config: Config,
+    served: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    environment: str,
+    name: str,
+    identity: str,
+    suffix: str,
+) -> None:
+    """The process's environment names it everywhere a phone reads: page, document, manifest, icons."""
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", environment)
+    app = build_standalone_v1_app(test_config, _settings(), event_bus=EventBus(), interface=served)
+    with TestClient(app) as client:
+        sign_in = client.get("/", headers=_FRENCH).text
+        manifest = client.get("/manifest.webmanifest", headers=_FRENCH).json()
+        icon = client.get("/pwa-192.png").content
+        offline = client.get("/offline.html", headers=_FRENCH).text
+        client.cookies.set(SESSION_COOKIE, _session(test_config))
+        document = client.get("/").text
+        by_name = client.get("/index.html").text
+
+    home_screen = f'name="apple-mobile-web-app-title" content="{name}"'
+    assert f"<title>{name} — connexion</title>" in sign_in
+    assert home_screen in sign_in
+    assert (manifest["id"], manifest["name"]) == (identity, name)
+    assert icon == (_WEBUI / "design" / "assets" / f"pwa-192{suffix}.png").read_bytes()
+    assert ("maquette" in offline) is (environment == "dev")
+    for page in (document, by_name):
+        assert home_screen in page and f"<title>{name}</title>" in page
+
+
 def test_the_public_list_alone_answers_a_visitor(client: TestClient, served: Path) -> None:
     """Every file of the folder asked with no cookie: what is not on the list answers 401."""
     answered = {address for address in _every_address(served) if client.get(address).status_code == 200}
@@ -193,7 +234,7 @@ def test_a_page_asked_with_no_session_is_the_sign_in_page(client: TestClient, ad
 
     assert answer.status_code == 401
     assert _is_sign_in(answer.text)
-    assert DOCUMENT.decode() not in answer.text
+    assert _DOCUMENT.decode() not in answer.text
     assert answer.headers["cache-control"] == "no-store"
     assert _return_to(answer.text) == address
 
@@ -253,7 +294,7 @@ def test_a_former_address_signed_in_is_the_application_under_not_found(signed_in
 
     assert answer.status_code == 404
     assert "location" not in answer.headers
-    assert answer.content == DOCUMENT
+    assert answer.content == _DOCUMENT
 
 
 @pytest.mark.parametrize("address", ["/api/health", "/api/auth/login", "/api", "/api/v1"])
@@ -271,7 +312,7 @@ def test_signed_in_a_deep_address_gives_the_document(signed_in: TestClient) -> N
     for address in ("/", "/acquisition", "/media/tvdb/403245", "/resolution/A%2FB.2026"):
         answer = signed_in.get(address)
         assert answer.status_code == 200, address
-        assert answer.content == DOCUMENT, address
+        assert answer.content == _DOCUMENT, address
         assert answer.headers["cache-control"] == "no-store", address
 
 

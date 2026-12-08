@@ -8,13 +8,16 @@ interface.py`) and imports nothing of this folder.
 ONE BUILDER FOR THE TWO HOSTS. Every page, stylesheet and icon here is composed by the design
 host's own functions (`serve.py`, `installable.py`), so tm-design and v1 say the same page.
 
-What it writes under `<dist>/gate/`:
+One build serves every environment, so everything that names the application is written once per
+environment (`installable.ENVIRONMENTS`); the server picks its own. Under `<dist>/gate/`:
 
-  · `<language>/signin.html`, `signin-refused.html` and one `signin-<reason>.html` per reason v1
-    may give — the server sets each one's return place before sending it;
-  · `<language>/manifest.webmanifest` and `offline.html`;
-  · `login.css`, `host.css` and `icons/`;
-  · `gate.json`: the languages, the default one, and the reason each refusal code is worded by.
+  · `<environment>/<language>/signin.html`, `signin-refused.html` and one `signin-<reason>.html`
+    per reason v1 may give — the server sets each one's return place before sending it;
+  · `<environment>/<language>/manifest.webmanifest` and `offline.html`;
+  · `<environment>/icons/`, and `<environment>/index.html`, the build's document under that name;
+  · `login.css` and `host.css`;
+  · `gate.json`: the environments, the languages, the default one, and the reason each refusal
+    code is worded by.
 """
 
 from __future__ import annotations
@@ -65,37 +68,47 @@ def composer(design_root: Path) -> ModuleType:
 
 
 def write_pages(design_root: Path, dist: Path) -> None:
-    """Writes the pages, styles and icons served before a session into `<dist>/gate`.
+    """Writes the pages, styles and icons of every environment into `<dist>/gate`.
 
     Args:
         design_root: The design root whose sources they are composed from.
-        dist: The build's folder.
+        dist: The build's folder, its `index.html` already built.
 
     Raises:
         KeyError: When a word is missing from a catalogue.
-        ValueError: When a source no longer holds what a page is extracted from.
-        FileNotFoundError: When a source is missing.
+        ValueError: When a source no longer holds what a page is extracted from, or the built
+            document does not name the application where it is renamed.
+        FileNotFoundError: When a source or the built document is missing.
     """
     host = composer(design_root)
     gate = dist / "gate"
     shutil.rmtree(gate, ignore_errors=True)
-    (gate / "icons").mkdir(parents=True)
+    document = (dist / "index.html").read_text(encoding="utf-8")
     reasons = host.v1_door.REASONS
-    for language in host.LANGUAGES:
-        folder = gate / language
-        folder.mkdir()
-        pages = {"signin": (False, None), "signin-refused": (True, None)}
-        pages.update({f"signin-{reason}": (False, reason) for reason in reasons.values()})
-        for name, (refused, reason) in pages.items():
-            (folder / f"{name}.html").write_bytes(host.login_page(refused, reason, "/", language))
-        texts = functools.partial(host.served_texts, language)
-        (folder / "manifest.webmanifest").write_bytes(host.manifest(texts, language))
-        (folder / "offline.html").write_bytes(host.offline_page(texts, language))
+    pages = {"signin": (False, None), "signin-refused": (True, None)}
+    pages.update({f"signin-{reason}": (False, reason) for reason in reasons.values()})
+    for environment in host.ENVIRONMENTS:
+        own = gate / environment
+        (own / "icons").mkdir(parents=True)
+        for language in host.LANGUAGES:
+            folder = own / language
+            folder.mkdir()
+            for name, (refused, reason) in pages.items():
+                (folder / f"{name}.html").write_bytes(host.login_page(refused, reason, "/", language, environment))
+            texts = functools.partial(host.served_texts, language)
+            (folder / "manifest.webmanifest").write_bytes(host.manifest(texts, language, environment))
+            (folder / "offline.html").write_bytes(host.offline_page(texts, language, environment))
+        for address, file_ in host.icon_files(environment).items():
+            shutil.copyfile(design_root / "assets" / file_, own / "icons" / address.lstrip("/"))
+        (own / "index.html").write_text(host.named_document(document, environment), encoding="utf-8")
     (gate / "login.css").write_bytes(host.login_styles())
     (gate / "host.css").write_bytes(host.HOST_PAGES_CSS)
-    for address, file_ in host.ASSET_FILE.items():
-        shutil.copyfile(design_root / "assets" / file_, gate / "icons" / address.lstrip("/"))
-    described = {"languages": list(host.LANGUAGES), "default": host.DEFAULT_LANGUAGE, "reasons": reasons}
+    described = {
+        "environments": list(host.ENVIRONMENTS),
+        "languages": list(host.LANGUAGES),
+        "default": host.DEFAULT_LANGUAGE,
+        "reasons": reasons,
+    }
     (gate / "gate.json").write_text(json.dumps(described, indent=2) + "\n", encoding="utf-8")
 
 
