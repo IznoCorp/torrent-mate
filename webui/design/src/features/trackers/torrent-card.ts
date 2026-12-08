@@ -40,15 +40,19 @@ export const STATE_TONE: Readonly<Record<Download["state"], ChipTone>> = {
 };
 
 /**
- * The origin dot: the original grab, a cross-seed of the same files, or a
- * torrent this application created from them and published there — « publié
- * par vous », its own colour (round 11 OPEN 5 = B). Keyed by the value the
- * card's `data-origin` carries, each with the word the card says.
+ * The origin dot: the original grab, a cross-seed of the same files, a torrent
+ * this application created from them and published there — « publié par vous »,
+ * its own colour (round 11 OPEN 5 = B) — or the same torrent while the tracker
+ * only keeps it as a draft (K7-G18). Keyed by the value the card's
+ * `data-origin` carries, each with the word the card says.
  */
-export const ORIGIN_MARK: Readonly<Record<Download["provenance"], { value: string; tone: "info" | "waiting" | "upcoming"; word: string }>> = {
+export const ORIGIN_MARK: Readonly<Record<Download["provenance"], {
+  value: string; tone: "info" | "waiting" | "upcoming" | "neutral"; word: string;
+}>> = {
   downloaded: { value: "origin", tone: "info", word: "origin" },
   crossSeed: { value: "cross", tone: "waiting", word: "crossSeed" },
   published: { value: "published", tone: "upcoming", word: "published" },
+  draft: { value: "draft", tone: "neutral", word: "draft" },
 };
 
 /** One colour code a card draws: a chip or a dot, its tone, and what it means. */

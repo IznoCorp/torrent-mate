@@ -62,7 +62,7 @@ AS = """async ([identity, role, rights]) => {
 FORCE = f"""async () => {{
   const path = `/api/v1/torrents/{UPLOADABLE}/cross-seed/${{encodeURIComponent('{TRACKER}')}}/upload`;
   const sheet = await (await fetch(path)).json();
-  return (await fetch(path, {{ method: 'POST', body: JSON.stringify({{ sheet: sheet.digest }}) }})).status;
+  return (await fetch(path, {{ method: 'POST', body: JSON.stringify({{ sheet: sheet.digest, act: 'publication' }}) }})).status;
 }}"""
 
 

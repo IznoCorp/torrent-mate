@@ -178,6 +178,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readCrossSeedUpload: "trackers.upload",
   uploadCrossSeed: "trackers.upload",
   settleCrossSeedUpload: "trackers.upload",
+  discardCrossSeedDraft: "trackers.upload",
   writeCrossSeedExclusion: "trackers.control",
   undoCrossSeedExclusion: "trackers.control",
 
