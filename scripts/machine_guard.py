@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The machine-wide guard: no agent's run may hold IznoServer saturated (B-703).
+"""The machine-wide guard: no agent's run may hold the machine saturated (B-703).
 
 WHY IT EXISTS. On 2026-10-05 a run started eight browsers and eight CPU burners
 and drove the one-minute load to 84 on 8 cores until the operator had it killed.

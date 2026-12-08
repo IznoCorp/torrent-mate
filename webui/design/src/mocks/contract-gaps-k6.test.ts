@@ -177,3 +177,23 @@ describe("the layer answers the new codes", () => {
     expect(origin).toMatchObject({ infoHash: RUNNING, tracker: null });
   });
 });
+
+describe("an exclusion on a tracker with no pair, answered as the server does", () => {
+  const written = (tracker: string) => call("PUT", `/torrents/${RUNNING}/cross-seed/exclusions`, { tracker });
+
+  it("refuses a tracker nothing names 400 request.invalid", () => {
+    expect(refusal(written("nowhere.example"))).toEqual([400, "request.invalid"]);
+  });
+
+  it("takes a configured tracker the torrent has no pair on", () => {
+    const own = trackersState().downloads.find((entry) => entry.infoHash === RUNNING)!.tracker!;
+
+    expect(written(own)).toMatchObject({ status: 200, payload: { tracker: own, excluded: true } });
+  });
+
+  it("lifts nothing, and refuses nothing, on a tracker nothing names", () => {
+    const lifted = call("DELETE", `/torrents/${RUNNING}/cross-seed/exclusions`, { tracker: "nowhere.example" });
+
+    expect(lifted).toMatchObject({ status: 200, payload: { excluded: false } });
+  });
+});

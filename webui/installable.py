@@ -32,6 +32,7 @@ import json
 # `host_identity.served_identity(root)` already uses.
 from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 # THE THREE ENTRY POINTS THE PLATFORM OFFERS AN INSTALLED APPLICATION, and the
 # operator's principle behind them (Q4, 2026-08-30): every one is declared,
@@ -52,28 +53,24 @@ from pathlib import Path
 # than this wave. The consumer exists and is named: §18's ratio alert, which is
 # L16. Recorded in the register so it is declined rather than forgotten.
 #
-# The prototype is a SEPARATE application, and it has to say so everywhere the
-# system reads a name.
+# EACH ENVIRONMENT INSTALLS AS ITS OWN APPLICATION, and a phone knows one by its
+# `id`. v0 declared none, so the browser took « / »: production and the preprod
+# declare « / » and the name « TorrentMate », and the phone that had v0 has the
+# same application, updated, not a second one beside it. Their icons tell the two
+# apart (the preprod's carry a cyan ring).
 #
-# The shipped app installs as « TorrentMate », and this one used to install as
-# « TM design » — an abbreviation nobody recognises next to it, over the same
-# icon. Two entries on one home screen that differ only by an abbreviation are
-# two entries nobody can tell apart, and the one that gets opened is whichever
-# was tapped last.
+# The design host is a SEPARATE application, and it says so everywhere the system
+# reads a name: it once installed as « TM design », an abbreviation nobody
+# recognised, over the same icon — two entries nobody could tell apart. Its `id`
+# is not « / », so nothing rests on the origin alone to separate them.
 #
-# `id` is declared rather than left to default: without it the identity falls
-# back to `start_url`, which is « / » here and « / » there, so nothing but the
-# origin separates them. Naming it removes the ambiguity instead of relying on
-# a browser to resolve it.
-#
-# The description is the one French sentence in it, so it is substituted from
-# the shell's resource rather than written here; `json.dumps` re-escapes it to
-# the same ASCII the hand-written literal used, so the served bytes are the
-# bytes that were served before it moved.
+# The description is the one French sentence of the manifest, so it is
+# substituted from the shell's resource rather than written here; `json.dumps`
+# re-escapes it to ASCII.
 MANIFEST = """{
-  "id": "/?app=torrentmate-design",
-  "name": "TorrentMate Design",
-  "short_name": "TorrentMate Design",
+  "id": "IDENTITY",
+  "name": "NAME",
+  "short_name": "NAME",
   "description": "DESCRIPTION",
   "lang": "LANGUAGE",
   "start_url": "/",
@@ -97,6 +94,92 @@ MANIFEST = """{
   "handle_links": "preferred"
 }
 """
+
+
+class Application(NamedTuple):
+    """What one environment installs as.
+
+    Attributes:
+        identity: The manifest's `id`.
+        name: The name on the home screen, in the manifest and in the head.
+        description: The manifest description's key under `server.manifest`.
+        offline: The offline page's namespace under `server`.
+        icon_suffix: The suffix of the environment's PNG icons in `design/assets`.
+        favicon: The environment's SVG icon in `design/assets`.
+    """
+
+    identity: str
+    name: str
+    description: str
+    offline: str
+    icon_suffix: str
+    favicon: str
+
+
+# By the environment's name (`PERSONALSCRAPER_ENV`). The design host is `dev`'s
+# interface, and the default of every function here.
+ENVIRONMENTS = {
+    "prod": Application("/", "TorrentMate", "appDescription", "appOffline", "", "icon.svg"),
+    "staging": Application("/", "TorrentMate", "preprodDescription", "appOffline", "-staging", "icon-staging.svg"),
+    "dev": Application(
+        "/?app=torrentmate-design", "TorrentMate Design", "description", "offline", "-design", "favicon.svg"
+    ),
+}
+
+# The PNG paths every environment answers: the manifest and the head name these,
+# and only the file behind each differs.
+ICONS = ("pwa-192", "pwa-512", "maskable-192", "maskable-512", "apple-touch-icon")
+
+# Where the head and the document write the name, which `named_document` rewrites.
+# Safari reads the first and never the manifest.
+IOS_NAME = 'name="apple-mobile-web-app-title" content="{}"'
+TITLE = "<title>{}</title>"
+
+
+def icon_files(environment: str = "dev") -> dict[str, str]:
+    """Returns the file of `design/assets` each icon path is answered with.
+
+    Args:
+        environment: `prod`, `staging` or `dev`.
+
+    Returns:
+        The files, by request path.
+
+    Raises:
+        KeyError: For any other environment.
+    """
+    application = ENVIRONMENTS[environment]
+    files = {f"/{icon}.png": f"{icon}{application.icon_suffix}.png" for icon in ICONS}
+    files["/favicon.svg"] = application.favicon
+    return files
+
+
+def named_document(document: str, environment: str = "dev") -> str:
+    """Returns the document, or its head block, naming the environment's application.
+
+    The envelope is written with the design host's name; production and the
+    preprod serve the same document under theirs.
+
+    Args:
+        document: The envelope, the built document or the head block.
+        environment: `prod`, `staging` or `dev`.
+
+    Returns:
+        The same text, its home-screen name and its title the environment's.
+
+    Raises:
+        KeyError: For any other environment.
+        ValueError: When the home-screen name is not where it is written — an
+            iPhone would otherwise install production under the design's name.
+    """
+    written = ENVIRONMENTS["dev"].name
+    name = ENVIRONMENTS[environment].name
+    if IOS_NAME.format(written) not in document:
+        raise ValueError("the home-screen name is not where design/index.html writes it")
+    for place in (IOS_NAME, TITLE):
+        document = document.replace(place.format(written), place.format(name), 1)
+    return document
+
 
 # THE WORKER IS BUILT, NOT WRITTEN HERE (L11). It used to be a literal in this
 # file caching exactly one page — the offline notice — and never the prototype,
@@ -150,18 +233,29 @@ def build_identity(design_root: Path) -> bytes:
     return (design_root / "dist" / "build.json").read_bytes()
 
 
-def manifest(texts: Callable[[], dict], language: str) -> bytes:
+def manifest(texts: Callable[[], dict], language: str, environment: str = "dev") -> bytes:
     """Returns the web manifest, its one sentence read from the resource.
 
     Args:
         texts: Reads the interface's words; called per request, never cached.
         language: The language `texts` speaks, declared as the manifest's `lang`.
+        environment: `prod`, `staging` or `dev`.
 
     Returns:
-        The manifest's bytes, escaped to ASCII exactly as the served copy was.
+        The manifest's bytes, escaped to ASCII.
+
+    Raises:
+        KeyError: For any other environment.
     """
-    description = json.dumps(texts()["manifest"]["description"])[1:-1]
-    return MANIFEST.replace("DESCRIPTION", description, 1).replace("LANGUAGE", language, 1).encode()
+    application = ENVIRONMENTS[environment]
+    description = json.dumps(texts()["manifest"][application.description])[1:-1]
+    filled = (
+        MANIFEST.replace("IDENTITY", application.identity, 1)
+        .replace("NAME", application.name)
+        .replace("LANGUAGE", language, 1)
+    )
+    # Last: a sentence is the one value that could hold a placeholder's word.
+    return filled.replace("DESCRIPTION", description, 1).encode()
 
 
 # THE STYLE OF EVERY PAGE THIS HOST WRITES ITSELF — the offline notice and the failure pages —
@@ -179,20 +273,24 @@ body.failure pre { white-space: pre-wrap; background: #f6f6f6; padding: 12px; bo
 """
 
 
-def offline_page(texts: Callable[[], dict], language: str) -> bytes:
+def offline_page(texts: Callable[[], dict], language: str, environment: str = "dev") -> bytes:
     """Returns the one page that exists offline.
 
-    It says what is true — the prototype lives on the server and is not
-    available — rather than showing a stale copy of it.
+    It says what is true — what it stands for lives on a server that cannot be
+    reached — rather than showing a stale copy of it.
 
     Args:
         texts: Reads the interface's words; called per request, never cached.
         language: The language `texts` speaks, declared as the page's `lang`.
+        environment: `prod`, `staging` or `dev`.
 
     Returns:
         A complete HTML document.
+
+    Raises:
+        KeyError: For any other environment.
     """
-    words = texts()["offline"]
+    words = texts()[ENVIRONMENTS[environment].offline]
     return (
         f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">'
@@ -203,7 +301,7 @@ def offline_page(texts: Callable[[], dict], language: str) -> bytes:
     ).encode()
 
 
-def pwa_head(design_root: Path) -> str:
+def pwa_head(design_root: Path, environment: str = "dev") -> str:
     """Returns the PWA head block, extracted from the envelope.
 
     The envelope (`design/index.html`) is the document's single source of
@@ -214,8 +312,13 @@ def pwa_head(design_root: Path) -> str:
 
     Args:
         design_root: The design root, whose `index.html` is the envelope.
+        environment: `prod`, `staging` or `dev`, whose name the block carries.
+
+    Returns:
+        The block between the two markers.
 
     Raises:
+        KeyError: For any other environment.
         ValueError: When the markers are missing — the gate must fail loudly
             rather than serve a page that silently lost its installability.
         FileNotFoundError: When the envelope itself is absent.
@@ -226,4 +329,4 @@ def pwa_head(design_root: Path) -> str:
     after_comment = source.find("-->", start, end)
     if start < 0 or end < 0 or end < start or after_comment < 0:
         raise ValueError("pwa markers not found in design/index.html")
-    return source[after_comment + 3 : end]
+    return named_document(source[after_comment + 3 : end], environment)

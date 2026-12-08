@@ -1,8 +1,9 @@
-"""The media routes: one medium's sheet, its poster, its seasons and its rescrape, by provider identity.
+"""The media routes: one medium's sheet, poster, seasons, cross-seed and rescrape, by provider identity.
 
 The contract files them under its ``media`` tag. Each route parses the wire identity
 with :func:`~personalscraper.app.library.identity.parse_media_ref` and makes ONE
-library service call; the sheet answers any identity the provider knows, held or not.
+service call (the cross-seed's is the trackers', the rest the library's); the sheet answers any identity
+the provider knows, held or not.
 The poster route answers the library folder's own poster file, the one a sheet points
 at when no provider names a poster.
 """
@@ -18,6 +19,7 @@ from personalscraper.app.library.identity import Provider, parse_media_ref
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
+from personalscraper.http_v1.models.cross_seed import MediaCrossSeedModel
 from personalscraper.http_v1.models.media import MediaSeasons, MediaSheet, RescrapeQueued, poster_route_url
 
 router = APIRouter()
@@ -142,6 +144,38 @@ def read_media_seasons(
     """
     ref = parse_media_ref(provider.value, provider_id)
     return MediaSeasons.from_facts(app_services.library.read_seasons(signed_in, ref))
+
+
+@router.get(
+    "/media/{provider}/{providerId}/cross-seed",
+    operation_id="readMediaCrossSeed",
+    response_model=MediaCrossSeedModel,
+    status_code=200,
+    responses=PROBLEM_RESPONSES,
+)
+def read_media_cross_seed(
+    provider: ProviderParam,
+    provider_id: ProviderIdParam,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> MediaCrossSeedModel:
+    """The medium's torrents in the download client, each with its cross-seed tracker by tracker.
+
+    Args:
+        provider: The provider the id belongs to.
+        provider_id: The id at that provider.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The origins; none when no torrent carries the medium, never a 404.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or ``providerId``).
+        AppUnavailable: ``download.client_unavailable``, no download client answers.
+    """
+    ref = parse_media_ref(provider.value, provider_id)
+    return MediaCrossSeedModel.from_origins(app_services.trackers.downloads.read_media_cross_seed(signed_in, ref))
 
 
 @router.post(

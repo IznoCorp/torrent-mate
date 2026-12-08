@@ -13,6 +13,10 @@
 7. an overlay the master does not declare is created, then declared; if that second write fails
    the first is undone.
 
+With ``stopRunningCrossSeeds``, a save that turns a tracker's ``cross_seed`` off reads the download
+client before step 6, writing nothing when it does not answer, and stops that tracker's running
+cross-seeds once the file is written (K6 DESIGN § 2.8).
+
 A refusal names keys and codes, never a value.
 """
 
@@ -26,7 +30,7 @@ import json
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, get_args, get_origin
+from typing import TYPE_CHECKING, Any, Final, get_args, get_origin
 from urllib.parse import parse_qs, urlsplit
 
 import json5
@@ -64,6 +68,9 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.io_utils import atomic_write_text
 from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.app.trackers.cross_seed import CrossSeedService
 
 log = get_logger("app.configuration.save")
 
@@ -280,6 +287,23 @@ def _trackers_named(edits: Mapping[str, Any], held: Mapping[str, Any]) -> set[st
     return named
 
 
+def _switched_off(before: Config | None, after: Config) -> list[str]:
+    """Name the trackers whose ``cross_seed`` goes from on to off.
+
+    Args:
+        before: The configuration as the files load now, never the one the process started with;
+            ``None`` for a directory that does not load, which has no switch on.
+        after: The configuration that would load.
+
+    Returns:
+        Their names, a tracker the save drops included.
+    """
+    if before is None:
+        return []
+    still_on = {name for name, entry in after.tracker.providers.items() if entry.cross_seed}
+    return sorted(name for name, entry in before.tracker.providers.items() if entry.cross_seed and name not in still_on)
+
+
 def _carries_password(address: object) -> bool:
     """Whether an address holds a password, well formed or not.
 
@@ -348,6 +372,7 @@ class ConfigurationSave:
         health: TrackerHealth,
         event_bus: EventBus,
         restart_owed: Callable[[], bool],
+        cross_seeds: CrossSeedService,
         build_client: Callable[..., object] = build_tracker_client,
     ) -> None:
         """Write one environment's files.
@@ -358,6 +383,7 @@ class ConfigurationSave:
             health: Where the probe of a switched-on tracker is recorded.
             event_bus: Where ``ConfigurationChanged`` is published.
             restart_owed: Answers whether a running process holds something else than the disk.
+            cross_seeds: Stops the running cross-seeds of a switch turned off.
             build_client: Builds a tracker's client for its probe.
         """
         self._config_dir = config_dir
@@ -365,6 +391,7 @@ class ConfigurationSave:
         self._health = health
         self._bus = event_bus
         self._restart_owed = restart_owed
+        self._cross_seeds = cross_seeds
         self._build_client = build_client
 
     @requires("updateConfigurationFile")
@@ -384,24 +411,22 @@ class ConfigurationSave:
             name: The file's name, with or without its extension.
             edits: Each dotted key to write and its value.
             digest: The digest of the file as it was read; empty for a file not yet declared.
-            stop_running_cross_seeds: Also stop the running pairs; not served until K6.
+            stop_running_cross_seeds: Also stop the running pairs of each tracker whose ``cross_seed``
+                this save turns off.
 
         Returns:
             The outcome; a conflict wrote nothing.
 
         Raises:
             AppNotFound: ``configuration.file_unknown``.
-            AppValidationError: ``configuration.invalid``, ``configuration.password_in_url``,
-                ``configuration.cross_seed_stop`` or ``tracker.still_failing``; nothing written.
+            AppValidationError: ``configuration.invalid``, ``configuration.password_in_url`` or
+                ``tracker.still_failing``; nothing written.
+            AppUnavailable: ``download.client_unavailable``, a switch to be turned off with its running
+                pairs and no client answering; nothing written.
             OSError: A write failed; the files are as they were.
         """
         stem = file_stem(name)
         self._target(stem)
-        if stop_running_cross_seeds:
-            raise AppValidationError(
-                "Stopping the running cross-seeds is not served yet.",
-                code=RefusalCode.CONFIGURATION_CROSS_SEED_STOP,
-            )
         backups = self._config_dir / BACKUPS_DIR
         backups.mkdir(mode=0o700, exist_ok=True)
         with FileLock(backups / LOCK_NAME):
@@ -423,13 +448,20 @@ class ConfigurationSave:
             if changed:
                 self._refuse_password(candidate_values)
             candidate = self._validate(target, candidate_values)
-            answering = self._refuse_failing_trackers(candidate, named)
+            before = self._loaded()
+            answering = self._refuse_failing_trackers(before, candidate, named)
+            switched_off = _switched_off(before, candidate) if stop_running_cross_seeds and changed else []
+            # Before the write: with the client away the switch is not turned off either.
+            if switched_off:
+                self._cross_seeds.read_client(actor)
             if changed:
                 self._write(target, candidate_values)
                 self._commit(actor)
             # Only now: none was refused, and the switch is written.
             for tracker in answering:
                 self._health.lift(tracker)
+            if switched_off:
+                self._cross_seeds.stop_switched_off(actor, switched_off)
             if not changed:
                 return SaveOutcome(conflict=False, restart_required=self._restart_owed())
         log.info("configuration_saved", file=target.stem, keys=sorted(edits), account=actor.account_id)
@@ -560,12 +592,25 @@ class ConfigurationSave:
             raise _invalid([("", "conflict")]) from None
         return config
 
-    def _refuse_failing_trackers(self, candidate: Config, named: set[str]) -> list[str]:
+    def _loaded(self) -> Config | None:
+        """Load the configuration as the directory holds it now.
+
+        Returns:
+            It; ``None`` for a directory that does not load.
+        """
+        try:
+            config, _ = validate_candidate(self._config_dir, {})
+        except (ConfigValidationError, ConfigConflictError):
+            return None
+        return config
+
+    def _refuse_failing_trackers(self, before: Config | None, candidate: Config, named: set[str]) -> list[str]:
         """Probe each tracker this save switches on, and refuse the save for one that fails.
 
         Nothing is lifted here: a later tracker may refuse the save, or the write may fail.
 
         Args:
+            before: The configuration as it loads now, ``None`` for a directory that does not load.
             candidate: The configuration that would load.
             named: The trackers whose ``enabled`` the save writes.
 
@@ -575,12 +620,9 @@ class ConfigurationSave:
         Raises:
             AppValidationError: ``tracker.still_failing`` with the tracker and why.
         """
-        try:
-            now, _ = validate_candidate(self._config_dir, {})
-            already = {name for name, entry in now.tracker.providers.items() if entry.enabled}
-        except (ConfigValidationError, ConfigConflictError):
-            # A directory that does not load has no tracker on: every one switched on is probed.
-            already = set()
+        # A directory that does not load has no tracker on: every one switched on is probed.
+        providers = {} if before is None else before.tracker.providers
+        already = {name for name, entry in providers.items() if entry.enabled}
         switched_on = sorted(
             name
             for name, entry in candidate.tracker.providers.items()

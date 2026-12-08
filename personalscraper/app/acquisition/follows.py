@@ -364,7 +364,8 @@ class FollowService:
         """The actor leaves the follow; the last one leaving removes it, softly (§ 2.5).
 
         A removed follow keeps its row, its history and its open wanted rows, which the pause gate
-        skips; ``restore`` brings it back as it was.
+        skips and the queue lists no more unless they hold a torrent; ``restore`` brings it back as
+        it was. Leaving a one-off request publishes ``AcquisitionChanged``.
 
         Args:
             actor: Who leaves; needs ``acquisition.follow``.
@@ -382,8 +383,11 @@ class FollowService:
             left = follow.without_requester(actor.account_id, now, owner=self._owner())
             self._save(repository, left)
             row = repository.row(follow.id)
-        if follow.scope is Scope.FOLLOW and row is not None:  # a one-off request is no follow
-            self._bus.emit(SeriesUnfollowed(media_ref=row.media_ref))
+        if row is not None:
+            if follow.scope is Scope.FOLLOW:
+                self._bus.emit(SeriesUnfollowed(media_ref=row.media_ref))
+            else:  # a one-off request is no follow, but its card names who asks
+                self._announce_changed(row.media_ref)
         log.info(
             "app.follows.requester_removed",
             followed_id=follow.id,

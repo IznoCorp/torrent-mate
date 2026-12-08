@@ -1,4 +1,4 @@
-"""The PreToolUse hook that refuses deliberate load on IznoServer (B-704).
+"""The PreToolUse hook that refuses deliberate load on this machine (B-704).
 
 The 2026-10-05 incident ran `( yes > /dev/null & )` burners « to reproduce under
 load ». Each test drives `.claude/hooks/block_load_generators.py` as Claude Code

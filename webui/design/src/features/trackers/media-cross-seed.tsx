@@ -13,6 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useRights } from "../../lib/account";
 import { read } from "../../lib/query-client";
+import { refusalCode } from "../../lib/refusal";
 import type { Schemas } from "../../lib/contract-schemas";
 import { Chip } from "../../ui/chip";
 import { factDetail, factList, factName, factRow, factRowBody, optionKind, sectionHeading, sheetFacts } from "../../ui/variants";
@@ -74,7 +75,8 @@ function MediaPairRow({ pair, origin }: { pair: CrossSeedPair; origin: string })
 /**
  * The block, for the medium a sheet is addressed by — or nothing: for an
  * account without `trackers.view`, before the read lands, and for a medium no
- * torrent in the client carries.
+ * torrent in the client carries. A CLIENT THAT DOES NOT ANSWER IS SAID
+ * (NE-DOIT-PAS-5): nothing would read as a medium without a torrent.
  *
  * @param props.provider The provider the sheet is addressed by.
  * @param props.identifier The medium's identifier there.
@@ -83,14 +85,21 @@ function MediaPairRow({ pair, origin }: { pair: CrossSeedPair; origin: string })
 export function MediaCrossSeed({ provider, identifier }: { provider: string; identifier: string }): ReactElement | null {
   const { t } = useTranslation();
   const sees = useRights().holds("trackers.view");
-  const { data } = useMediaCrossSeed(provider, identifier, sees);
-  if (!sees || data === undefined || data.torrents.length === 0) return null;
+  const { data, error } = useMediaCrossSeed(provider, identifier, sees);
+  // ROWS ALREADY READ STAND: only a sheet with nothing to draw says the client is away.
+  const away = data === undefined && refusalCode(error) === "download.client_unavailable";
+  if (!sees || (!away && (data === undefined || data.torrents.length === 0))) return null;
   return (
     <section className={sheetFacts()} data-part="media/cross-seed" aria-label={t("screens.crossSeed.media.heading")}>
       <h2 className={sectionHeading()} data-part="heading">
         {t("screens.crossSeed.media.heading")}
       </h2>
-      {data.torrents.map((origin) => (
+      {away ? (
+        <p className={factDetail()} data-part="media/cross-seed-client-unavailable">
+          {t("screens.torrents.clientUnavailable")} {t("screens.torrents.clientUnavailableBody")}
+        </p>
+      ) : null}
+      {data?.torrents.map((origin) => (
         <div key={origin.infoHash} data-part="media/cross-seed-origin" data-origin={origin.infoHash}>
           <p className={optionKind()} data-part="media/cross-seed-origin-name">
             {origin.tracker === null

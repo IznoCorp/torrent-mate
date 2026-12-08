@@ -67,7 +67,7 @@ squash-merged keeps its `rebase --onto`.
 | Lot close | `make check`: lint, the cheap guards, frontend (typecheck, eslint, vitest, build, OpenAPI and contract-type drift) | ~2 min |
 | CI | lint, mypy, full pytest, guards + no-French, frontend, pip-audit, licenses, gitleaks; on a pull request touching the maquette, every harness rule in four shards; all of it again on `develop` after every merge | 1–20 min |
 
-The full pytest and the harness run on GitHub, not on IznoServer, which also serves production. A
+The full pytest and the harness run on GitHub, not on the machine that also serves production. A
 rule broken by an intended change is updated or deleted in the same lot. A new rule, guard or check
 comes only from a defect that reached him or the product; rigour comes back when one shows it (09-12).
 
@@ -87,7 +87,7 @@ comes only from a defect that reached him or the product; rigour comes back when
   state-journal lines carry no hour, a dispatch record's `opened` is left to its script; git and
   file times give the rest.
 
-## The machine (IznoServer)
+## The machine
 
 - Every `rg` has `--type py` or a `-g` glob (a 14 GB fixture). Heavy local runs go through
   `scripts/heavy.sh`, which admits them by budget: 8 cores, minus the reserves of what serves

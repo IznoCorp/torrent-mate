@@ -171,6 +171,31 @@ class TestAcquisition:
 
         assert listed == sorted([ids["pending"], ids["available"]])
 
+    def test_a_removed_follow_s_rows_are_left_out_save_the_one_holding_a_torrent(self, test_config: Config) -> None:
+        """The pause gate never takes a removed follow's rows again; a torrent already taken is still on its way."""
+        with _store(test_config) as store:
+            followed = _show(store)
+            ids = {
+                status: store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tvdb_id=81189),
+                        kind="episode",
+                        status=status,  # type: ignore[arg-type]
+                        enqueued_at=20,
+                        followed_id=followed,
+                        season=1,
+                        episode=number,
+                    )
+                )
+                for number, status in enumerate(("pending", "searching", "available", "grabbed"), start=1)
+            }
+            store.wanted.mark_grabbed(ids["grabbed"], _HASH)
+            store.follow.mark_removed(followed, now=30)
+
+        listed = [one.wanted_id for one in _facts(test_config).open_acquisitions()]
+
+        assert listed == [ids["grabbed"]]
+
 
 class _Client:
     """A torrent client holding one torrent, or failing."""

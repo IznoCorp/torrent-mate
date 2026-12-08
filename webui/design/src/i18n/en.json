@@ -29,6 +29,11 @@
       "heading": "Offline",
       "body": "The mockup is served by the design server. It is not cached, so that what you are judging is always today's version."
     },
+    "appOffline": {
+      "title": "TorrentMate — offline",
+      "heading": "Offline",
+      "body": "The TorrentMate server cannot be reached. Check the connection, then open the application again."
+    },
     "buildFailure": {
       "title": "Build failed",
       "heading": "The mockup build failed",
@@ -40,7 +45,9 @@
       "body": "Signing in goes through the TorrentMate server, which did not answer. Try again in a moment."
     },
     "manifest": {
-      "description": "Reference prototype of the TorrentMate interface."
+      "description": "Reference prototype of the TorrentMate interface.",
+      "appDescription": "Supervision interface of the self-hosted TorrentMate media pipeline.",
+      "preprodDescription": "TorrentMate supervision interface — staging build (cyan ring)."
     }
   },
   "common": {
@@ -441,7 +448,8 @@
       "schedules.jobs.health-check.cron": "The system's health is checked and reported.",
       "schedules.jobs.seed-sweep.cron": "The seeding obligations met are recorded.",
       "schedules.jobs.seed-purge.cron": "The preproduction's torrents are removed.",
-      "schedules.jobs.library-catalogue-refresh.cron": "The air dates of followed series are read again."
+      "schedules.jobs.library-catalogue-refresh.cron": "The air dates of followed series are read again.",
+      "schedules.jobs.cross-seed-sweep.cron": "Torrents already complete are queued for a cross-seed search."
     },
     "invalidReasons": {
       "isolation": "Nothing was saved: a value points at something that belongs to another environment.",
@@ -1150,7 +1158,8 @@
         "health-check": "Health check",
         "seed-sweep": "Seed obligations follow-up",
         "seed-purge": "Preprod torrent purge",
-        "library-catalogue-refresh": "Aired catalogue refresh"
+        "library-catalogue-refresh": "Aired catalogue refresh",
+        "cross-seed-sweep": "Cross-seed catch-up"
       },
       "errorsDetail_one": "{{total}} run out of {{over}} · last: {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} runs out of {{over}} · last: {{last}} — {{what}}",
@@ -1235,6 +1244,7 @@
         "waiting": "waiting",
         "grabbed": "grabbed",
         "rc": "exit code",
+        "asked": "asked",
         "blocked_one": "{{count}} blocked",
         "blocked_other": "{{count}} blocked"
       },
@@ -3218,7 +3228,6 @@
     "configuration": {
       "file_unknown": "Nothing was saved: that configuration file does not exist here.",
       "invalid": "Nothing was saved: a value is not accepted.",
-      "cross_seed_stop": "Nothing was saved: stopping the running cross-seeds is not possible yet.",
       "password_in_url": "Nothing was saved: a password is not written inside an address of the configuration."
     },
     "secret": {

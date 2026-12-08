@@ -7,26 +7,36 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
 import json5
 import pytest
 
-from personalscraper.acquire.events import TrackerReenabled
+from personalscraper.acquire.domain import CrossSeedPair, SeedObligation
+from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved, TrackerReenabled
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.acquire.title_ids import AcquireTitleIds
+from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.configuration import save as save_module
 from personalscraper.app.configuration.events import ConfigurationChanged
 from personalscraper.app.configuration.save import ConfigurationSave, SaveOutcome
-from personalscraper.app.errors import AppForbidden, AppNotFound, AppValidationError, RefusalCode
+from personalscraper.app.errors import AppForbidden, AppNotFound, AppUnavailable, AppValidationError, RefusalCode
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.trackers.cross_seed import CrossSeedService
 from personalscraper.app.trackers.health import TrackerHealth
+from personalscraper.app.trackers.pairs import PairsRead
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER
 from personalscraper.conf.json5_edit import Json5EditRefused
 from personalscraper.conf.models.acquire import AcquireConfig
-from personalscraper.core.event_bus import EventBus
+from personalscraper.conf.models.config import Config
+from personalscraper.core.event_bus import Event, EventBus
+from tests.unit.app.trackers.read_fixtures import FakeClient, NoTunnels, entry
 
 #: A value that must appear in no answer, no log and no file the save writes.
 CANARY = "s3cr3t-canary-9f2c"
@@ -42,6 +52,27 @@ class _Probe:
         if self.key != "good-key":
             raise TrackerAuthError(provider="c411", http_status=401, message="bad key")
         return {"Movies": "2000"}
+
+
+class _SeedingClient(FakeClient):
+    """The fake download client that also deletes, or does not answer."""
+
+    def __init__(self) -> None:
+        super().__init__([])
+        self.deletes: list[tuple[str, bool]] = []
+        self.refuses: set[str] = set()
+        self.down = False
+
+    def get_all_hashes(self) -> set[str]:
+        if self.down:
+            raise TorrentUnreachableError(provider="qbittorrent", http_status=0, message="down")
+        return super().get_all_hashes()
+
+    def delete(self, hash: str, *, delete_files: bool = False) -> None:
+        if hash in self.refuses:
+            raise TorrentUnreachableError(provider="qbittorrent", http_status=0, message="down")
+        self.deletes.append((hash, delete_files))
+        self.items = [item for item in self.items if item.hash != hash]
 
 
 class Rig:
@@ -64,12 +95,29 @@ class Rig:
         self.health = TrackerHealth(store.tracker_health, time.time, event_bus=self.bus, trackers=("c411",))
         self.built: list[tuple[str, bool, str | None]] = []
         self.restart_owed = True
+        self.client = _SeedingClient()
+        self.removals: list[Event] = []
+        self.bus.subscribe(TorrentRemoved, self.removals.append)
+        self.bus.subscribe(SeedObligationReleased, self.removals.append)
+        acquire_db = AcquireConfig(db_path=env_path.parent / "acquire.db")
+        cross_seed = CrossSeedService(
+            config=Config.model_construct(),
+            session=lambda: nullcontext(self.client),
+            open_store=lambda: build_acquire_store(acquire_db),
+            event_bus=self.bus,
+            title_ids=AcquireTitleIds,
+            # What the hand search takes, which a save never asks.
+            pairs=PairsRead(NoTunnels(), list),
+            switches=Config.model_construct,
+            runs=RunService(store=AppStore(env_path.parent / "app.db"), data_dir=env_path.parent),
+        )
         self.save = ConfigurationSave(
             config_dir,
             env_path=env_path,
             health=self.health,
             event_bus=self.bus,
             restart_owed=lambda: self.restart_owed,
+            cross_seeds=cross_seed,
             build_client=self._build_client,
         )
 
@@ -689,21 +737,251 @@ def test_a_redis_address_carrying_a_password_is_refused(
     assert rig.snapshot() == before
 
 
-def test_stopping_the_running_cross_seeds_is_not_served_yet(rig: Rig, writer: Actor) -> None:
-    """``stopRunningCrossSeeds`` is accepted only as false until K6."""
-    before = rig.snapshot()
+#: Two origins, and the cross-seed entry of each (origin, tracker) pair the tests seed.
+_ORIGIN, _OTHER_ORIGIN = "a" * 40, "b" * 40
+_ON_C411, _OTHER_ON_C411, _ON_V3X = "c" * 40, "d" * 40, "e" * 40
 
-    with pytest.raises(AppValidationError) as refused:
-        rig.save.update(
-            writer,
-            "tracker",
-            {"tracker.providers.c411.cross_seed": False},
-            rig.digest("tracker"),
-            stop_running_cross_seeds=True,
-        )
 
-    assert refused.value.code is RefusalCode.CONFIGURATION_CROSS_SEED_STOP
-    assert rig.snapshot() == before
+def _switch_on(rig: Rig, writer: Actor, *trackers: str) -> None:
+    """Turn these trackers' ``cross_seed`` on in the file.
+
+    Args:
+        rig: The save.
+        writer: Who saves.
+        trackers: The trackers.
+    """
+    edits = {f"tracker.providers.{name}.cross_seed": True for name in trackers}
+    rig.save.update(writer, "tracker", edits, rig.digest("tracker"))
+
+
+def _running(rig: Rig, origin: str, tracker: str, entry_hash: str) -> None:
+    """Seed a running cross-seed: its pair, its client entry and its obligation.
+
+    Args:
+        rig: The save.
+        origin: The origin's hash.
+        tracker: The other tracker.
+        entry_hash: The cross-seed's own entry.
+    """
+    rig.client.items.append(entry(entry_hash))
+    rig.store.cross_seed_pairs.write_outcome(
+        origin, tracker, state="active", at=1000.0, via="search", entry_hash=entry_hash
+    )
+    rig.store.seed.add(
+        SeedObligation(info_hash=entry_hash, source_tracker=tracker, min_seed_time_s=60, min_ratio=1.0, added_at=1000)
+    )
+
+
+def _pair(rig: Rig, origin: str, tracker: str) -> CrossSeedPair:
+    """Read a pair that must exist.
+
+    Args:
+        rig: The save.
+        origin: The origin's hash.
+        tracker: The other tracker.
+
+    Returns:
+        The pair.
+    """
+    pair = rig.store.cross_seed_pairs.get(origin, tracker)
+    assert pair is not None
+    return pair
+
+
+def _turn_off(rig: Rig, writer: Actor, *, stop: bool, tracker: str = "c411") -> SaveOutcome:
+    """Turn one tracker's ``cross_seed`` off.
+
+    Args:
+        rig: The save.
+        writer: Who saves.
+        stop: ``stopRunningCrossSeeds``.
+        tracker: The tracker.
+
+    Returns:
+        The save's outcome.
+    """
+    return rig.save.update(
+        writer,
+        "tracker",
+        {f"tracker.providers.{tracker}.cross_seed": False},
+        rig.digest("tracker"),
+        stop_running_cross_seeds=stop,
+    )
+
+
+@pytest.fixture
+def seeding(rig: Rig, writer: Actor) -> Rig:
+    """Give the save with two cross-seeds running on C411 and one on v3x, both switches on.
+
+    Args:
+        rig: The save.
+        writer: Who saves.
+
+    Returns:
+        The rig.
+    """
+    _switch_on(rig, writer, "c411", "v3x")
+    _running(rig, _ORIGIN, "c411", _ON_C411)
+    _running(rig, _OTHER_ORIGIN, "c411", _OTHER_ON_C411)
+    _running(rig, _ORIGIN, "v3x", _ON_V3X)
+    return rig
+
+
+def test_without_the_flag_a_switch_turned_off_stops_nothing(seeding: Rig, writer: Actor) -> None:
+    """The switch is written, every cross-seed keeps seeding and the client is not read."""
+    _turn_off(seeding, writer, stop=False)
+
+    assert seeding.values("tracker")["tracker"]["providers"]["c411"]["cross_seed"] is False
+    assert _pair(seeding, _ORIGIN, "c411").state == "active"
+    assert (seeding.client.listings, seeding.client.deletes, seeding.removals) == (0, [], [])
+
+
+def test_the_flag_stops_every_running_pair_of_the_tracker_turned_off(seeding: Rig, writer: Actor) -> None:
+    """Each entry leaves without its files, its obligation released, the pair stopped ``switch``."""
+    _turn_off(seeding, writer, stop=True)
+
+    assert seeding.values("tracker")["tracker"]["providers"]["c411"]["cross_seed"] is False
+    assert sorted(seeding.client.deletes) == [(_ON_C411, False), (_OTHER_ON_C411, False)]
+    for origin in (_ORIGIN, _OTHER_ORIGIN):
+        pair = _pair(seeding, origin, "c411")
+        assert (pair.state, pair.stop_cause, pair.entry_hash) == ("stopped", "switch", None)
+        assert pair.stopped_at is not None
+        assert not seeding.store.cross_seed_pairs.is_excluded(origin, "c411", ())
+    assert [o.info_hash for o in seeding.store.seed.list_unreleased()] == [_ON_V3X]
+    removed = sorted(e.info_hash for e in seeding.removals if isinstance(e, TorrentRemoved))
+    released = sorted(e.info_hash for e in seeding.removals if isinstance(e, SeedObligationReleased))
+    assert removed == released == [_ON_C411, _OTHER_ON_C411]
+    assert _pair(seeding, _ORIGIN, "v3x").state == "active"
+
+
+def test_a_tracker_written_as_a_whole_without_the_switch_is_turned_off(seeding: Rig, writer: Actor) -> None:
+    """The switch's default is off: a tracker rewritten without it stops its cross-seeds too."""
+    seeding.save.update(
+        writer,
+        "tracker",
+        {"tracker.providers.c411": {"enabled": False}},
+        seeding.digest("tracker"),
+        stop_running_cross_seeds=True,
+    )
+
+    assert sorted(seeding.client.deletes) == [(_ON_C411, False), (_OTHER_ON_C411, False)]
+
+
+def test_a_flagged_save_that_drops_a_tracker_stops_its_cross_seeds_alone(seeding: Rig, writer: Actor) -> None:
+    """The save itself takes v3x out of the files: its entry leaves, C411's stay."""
+    tracker = seeding.values("tracker")["tracker"]
+    del tracker["providers"]["v3x"]
+
+    seeding.save.update(
+        writer,
+        "tracker",
+        {"tracker.providers": tracker["providers"], "tracker.priority": ["c411", "draupnirr", "digitalcore"]},
+        seeding.digest("tracker"),
+        stop_running_cross_seeds=True,
+    )
+
+    assert "v3x" not in seeding.values("tracker")["tracker"]["providers"]
+    assert seeding.client.deletes == [(_ON_V3X, False)]
+    assert _pair(seeding, _ORIGIN, "v3x").stop_cause == "switch"
+    assert _pair(seeding, _ORIGIN, "c411").state == "active"
+
+
+def test_a_directory_that_does_not_load_has_no_switch_to_turn_off(seeding: Rig, writer: Actor) -> None:
+    """The files cannot say what was on: the save that mends them stops nothing."""
+    path = seeding.config_dir / "tracker.json5"
+    path.write_bytes(path.read_bytes().replace(b"max_total_results: 50", b'max_total_results: "many"'))
+
+    seeding.save.update(
+        writer,
+        "tracker",
+        {"tracker.max_total_results": 50, "tracker.providers.c411.cross_seed": False},
+        seeding.digest("tracker"),
+        stop_running_cross_seeds=True,
+    )
+
+    assert seeding.values("tracker")["tracker"]["providers"]["c411"]["cross_seed"] is False
+    assert (seeding.client.listings, seeding.client.deletes) == (0, [])
+    assert _pair(seeding, _ORIGIN, "c411").state == "active"
+
+
+@pytest.mark.parametrize("down", ["unreachable", "not configured"])
+def test_without_the_client_nothing_is_written(seeding: Rig, writer: Actor, down: str) -> None:
+    """503 ``download.client_unavailable``: the file, the pairs and the obligations stay."""
+    before = seeding.snapshot()
+    if down == "unreachable":
+        seeding.client.down = True
+    else:
+        seeding.client = None  # type: ignore[assignment]
+
+    with pytest.raises(AppUnavailable) as refused:
+        _turn_off(seeding, writer, stop=True)
+
+    assert refused.value.code is RefusalCode.DOWNLOAD_CLIENT_UNAVAILABLE
+    assert seeding.snapshot() == before
+    assert _pair(seeding, _ORIGIN, "c411").state == "active"
+    assert len(seeding.store.seed.list_unreleased()) == 3
+
+
+def test_a_digest_conflict_stops_nothing(seeding: Rig, writer: Actor) -> None:
+    """The file moved since it was read: nothing written, nothing read, nothing stopped."""
+    before = seeding.snapshot()
+
+    outcome = seeding.save.update(
+        writer, "tracker", {"tracker.providers.c411.cross_seed": False}, "stale", stop_running_cross_seeds=True
+    )
+
+    assert outcome.conflict is True
+    assert seeding.snapshot() == before
+    assert (seeding.client.listings, seeding.client.deletes) == (0, [])
+
+
+@pytest.mark.parametrize(
+    "edits",
+    [
+        {"tracker.max_total_results": 51},
+        {"tracker.providers.c411.cross_seed": True},
+        {"tracker.providers.digitalcore.cross_seed": False},
+        {"tracker.providers.c411.enabled": False},
+    ],
+    ids=["another key", "already on", "already off", "the tracker, not its switch"],
+)
+def test_a_write_that_turns_no_switch_off_stops_nothing(seeding: Rig, writer: Actor, edits: dict[str, Any]) -> None:
+    """The flag over such a write reads no client and stops nothing, even with the client away."""
+    seeding.client.down = True
+
+    outcome = seeding.save.update(writer, "tracker", edits, seeding.digest("tracker"), stop_running_cross_seeds=True)
+
+    assert outcome.conflict is False
+    assert _pair(seeding, _ORIGIN, "c411").state == "active"
+    assert (seeding.client.listings, seeding.client.deletes) == (0, [])
+
+
+def test_an_entry_the_client_refuses_to_remove_stays_running(
+    seeding: Rig, writer: Actor, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The switch is written and the others stop; the refused one stays ``active``, logged."""
+    seeding.client.refuses.add(_ON_C411)
+
+    outcome = _turn_off(seeding, writer, stop=True)
+
+    assert outcome.conflict is False
+    assert seeding.values("tracker")["tracker"]["providers"]["c411"]["cross_seed"] is False
+    pair = _pair(seeding, _ORIGIN, "c411")
+    assert (pair.state, pair.entry_hash) == ("active", _ON_C411)
+    assert _pair(seeding, _OTHER_ORIGIN, "c411").stop_cause == "switch"
+    assert sorted(o.info_hash for o in seeding.store.seed.list_unreleased()) == [_ON_C411, _ON_V3X]
+    assert "app.trackers.cross_seed.switch_stop_failed" in caplog.text
+
+
+def test_an_entry_already_gone_is_stopped_and_released(seeding: Rig, writer: Actor) -> None:
+    """Nothing to remove: the pair is stopped ``switch``, its obligation released, no removal announced."""
+    seeding.client.items = [item for item in seeding.client.items if item.hash != _ON_C411]
+
+    _turn_off(seeding, writer, stop=True)
+
+    assert _pair(seeding, _ORIGIN, "c411").stop_cause == "switch"
+    assert _ON_C411 not in {o.info_hash for o in seeding.store.seed.list_unreleased()}
+    assert [e.info_hash for e in seeding.removals if isinstance(e, TorrentRemoved)] == [_OTHER_ON_C411]
 
 
 def test_a_save_that_changes_nothing_writes_nothing(rig: Rig, writer: Actor) -> None:

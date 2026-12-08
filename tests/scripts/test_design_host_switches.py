@@ -49,7 +49,7 @@ DOCUMENT = b"<!doctype html><html><head></head><body>the built document</body></
 # Where the scratch `build` script leaves its mark when npm runs it.
 MARK = "npm-ran"
 # The npm `serve.py` itself would call, mirrored: the operator's when present.
-OPERATOR_NPM = "/Users/izno/.nvm/versions/node/v22.13.1/bin/npm"
+OPERATOR_NPM = os.path.expanduser("~/.nvm/versions/node/v22.13.1/bin/npm")
 
 
 def scratch_root(tmp_path: Path, *, stale: bool) -> Path:
@@ -317,7 +317,7 @@ def test_the_v1_door_answers_no_form_post_and_issues_no_cookie(tmp_path: Path) -
         stub_v1() as (v1, _),
         serving(scratch_root(tmp_path, stale=False), TM_DESIGN_V1_URL=v1) as port,
     ):
-        status, headers, _ = ask(port, "/login", "POST", "username=izno&password=wrong")
+        status, headers, _ = ask(port, "/login", "POST", "username=someone&password=wrong")
     assert (status, headers.get("location")) == (303, "/")
     assert "set-cookie" not in headers
 
@@ -461,7 +461,7 @@ def test_a_stale_post_to_login_is_answered_cleanly_and_never_echoed(tmp_path: Pa
         serving(scratch_root(tmp_path, stale=False), TM_DESIGN_V1_URL=v1) as port,
     ):
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
-        body = "username=izno&password=hunter2-correct-horse"
+        body = "username=someone&password=hunter2-correct-horse"
         connection.request("POST", "/login", body=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
         first = connection.getresponse()
         first_body = first.read()

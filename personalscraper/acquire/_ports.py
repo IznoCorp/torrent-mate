@@ -566,6 +566,10 @@ class CrossSeedSubStore(Protocol):
         """Return ``True`` if the pair was searched within *days*."""
         ...
 
+    def last_searches(self) -> dict[str, float]:
+        """Return when each source torrent was last searched, by lower-case info-hash."""
+        ...
+
     def claim_search(self, max_per_day: int, delay_s: int, now: float) -> SearchClaim:
         """Claim one torrent's search against the daily quota and the delay, in one transaction."""
         ...

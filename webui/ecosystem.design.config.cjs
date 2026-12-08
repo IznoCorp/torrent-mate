@@ -11,14 +11,18 @@
 //
 // Port 8712. NEVER 8710 or 8711 — the reverse proxy routes production and
 // staging there, and binding one of them would take the real app off the air.
+
+// HOME is the home folder of whoever runs pm2.
+const HOME = require("os").homedir();
+
 module.exports = {
   apps: [
     {
       name: "torrentmate-design",
-      script: "/Users/izno/dev/PersonalScraper/webui/serve.py",
+      script: `${HOME}/dev/PersonalScraper/webui/serve.py`,
       args: "8712",
-      interpreter: "/Users/izno/.pyenv/versions/3.11.9/bin/python3",
-      cwd: "/Users/izno/dev/PersonalScraper/webui",
+      interpreter: `${HOME}/.pyenv/versions/3.11.9/bin/python3`,
+      cwd: `${HOME}/dev/PersonalScraper/webui`,
       autorestart: true,
       min_uptime: "30s",
       exp_backoff_restart_delay: 200,
