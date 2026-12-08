@@ -15,6 +15,9 @@ them on its connection: ``tm_fold(text)`` (:func:`fold`), ``tm_has_ids(json)`` (
 « identified » rule, :func:`parse_ids`) and the collation ``tm_french``
 (:func:`french_key`). The « missing » order crosses ``acquire.db``: it stays in the
 application, over :meth:`LibraryReader.live_items`.
+
+The reader also answers what Système and Maintenance read of the same file: the history of
+``pipeline_run``, the index's health figures and the last scan.
 """
 
 from __future__ import annotations
@@ -32,16 +35,21 @@ from typing import ContextManager, Final, Literal
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 __all__ = [
     "LIBRARY_PAGE_SIZE",
     "MEDIA_FOLDER_DEPTH",
+    "IndexFigures",
     "IndexItem",
     "IndexUnavailable",
     "LibraryIndex",
     "LibraryReader",
     "ListingOrder",
     "ListingPage",
+    "PipelineStepRecord",
+    "RunRow",
+    "ScanRecord",
     "folder_holders",
     "fold",
     "french_key",
@@ -135,6 +143,12 @@ _LIVE_PAIRS_SQL: Final[str] = (
 )
 
 
+# The columns of a run as a list reads it; its error and its output are read with one run only.
+_RUN_COLUMNS: Final[str] = (
+    "id, run_uid, trigger, dry_run, started_at, ended_at, outcome, kind, command, options_json, steps_json"
+)
+
+
 class IndexUnavailable(Exception):
     """library.db is absent, unopenable or not a database."""
 
@@ -201,7 +215,7 @@ class IndexItem:
 
 @dataclass(frozen=True)
 class PipelineStepRecord:
-    """What one step of a settled run recorded in ``steps_json``: its outcome and its counts.
+    """What one step of a run recorded in ``steps_json``: its outcome, its counts, its times, its reasons.
 
     Attributes:
         name: The step.
@@ -211,6 +225,9 @@ class PipelineStepRecord:
         error_count: What failed, likewise.
         unmatched_count: What the scraper could not match, likewise.
         counts: Its own tally keyed by what it counted, ``None`` when it holds none.
+        started_at: When it started, epoch seconds, ``None`` when not recorded.
+        ended_at: When it ended, likewise.
+        reasons: Why it did what it did, as codes; ``None`` when the entry stores no code.
     """
 
     name: str
@@ -220,6 +237,86 @@ class PipelineStepRecord:
     error_count: int | None = None
     unmatched_count: int | None = None
     counts: dict[str, int] | None = None
+    started_at: float | None = None
+    ended_at: float | None = None
+    reasons: tuple[StepReason, ...] | None = None
+
+
+@dataclass(frozen=True)
+class RunRow:
+    """One ``pipeline_run`` row, whatever its kind and wherever it stands.
+
+    Attributes:
+        run_uid: The run's uid.
+        trigger: What started it.
+        dry_run: Whether it only previewed.
+        started_at: When it started, epoch seconds.
+        ended_at: When it ended; ``None`` while it runs.
+        outcome: How it ended, or ``running``; ``None`` when the row says nothing.
+        kind: ``pipeline`` or ``maintenance``.
+        command: The command it ran; ``None`` for a pipeline run.
+        options_json: What it was asked, as recorded.
+        steps: The steps it recorded, in order.
+        error: The error as recorded; read with one run only.
+        output_tail: The tail of its output; read with one run only.
+    """
+
+    run_uid: str
+    trigger: str
+    dry_run: bool
+    started_at: float
+    ended_at: float | None
+    outcome: str | None
+    kind: str
+    command: str | None
+    options_json: str | None
+    steps: tuple[PipelineStepRecord, ...]
+    error: str | None = None
+    output_tail: str | None = None
+
+
+@dataclass(frozen=True)
+class ScanRecord:
+    """One ``scan_run`` row.
+
+    Attributes:
+        mode: The scan's mode.
+        status: ``running``, ``ok``, ``failed`` or ``aborted``.
+        started_at: When it started, epoch seconds.
+    """
+
+    mode: str
+    status: str
+    started_at: float
+
+
+@dataclass(frozen=True)
+class IndexFigures:
+    """The figures of the index's health, as counts.
+
+    Attributes:
+        items: ``media_item`` rows.
+        movies: Those that are movies.
+        shows: Those that are shows.
+        files: Files not tombstoned.
+        nfo_invalid: Items whose NFO is invalid.
+        nfo_missing: Items with no NFO.
+        repair_pending: Repairs waiting.
+        outbox_pending: Index writes waiting.
+        soft_deleted: Tombstoned files.
+        unidentified: Items with no canonical provider.
+    """
+
+    items: int
+    movies: int
+    shows: int
+    files: int
+    nfo_invalid: int
+    nfo_missing: int
+    repair_pending: int
+    outbox_pending: int
+    soft_deleted: int
+    unidentified: int
 
 
 @dataclass(frozen=True)
@@ -255,6 +352,40 @@ def _count(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _moment(value: object) -> float | None:
+    """A time of a ``steps_json`` entry; anything but a number is no time.
+
+    Args:
+        value: The entry's value.
+
+    Returns:
+        The epoch seconds; ``None`` for a missing or malformed one.
+    """
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
+def _reasons(value: object) -> tuple[StepReason, ...] | None:
+    """The reason codes of a ``steps_json`` entry; a code or a parameter of no known shape is left out.
+
+    Args:
+        value: The entry's ``reason_codes``.
+
+    Returns:
+        The reasons; ``None`` when the entry stores no list of them.
+    """
+    if not isinstance(value, list):
+        return None
+    reasons: list[StepReason] = []
+    for stored in value:
+        if not isinstance(stored, dict) or not isinstance(stored.get("params"), dict):
+            continue
+        try:
+            reasons.append(StepReason(StepReasonCode(str(stored.get("code"))), stored["params"]))
+        except (ValueError, TypeError):
+            continue
+    return tuple(reasons)
+
+
 def _step_record(entry: dict[str, object], name: str) -> PipelineStepRecord:
     """One ``steps_json`` entry as a record; a malformed value is read as absent.
 
@@ -280,6 +411,9 @@ def _step_record(entry: dict[str, object], name: str) -> PipelineStepRecord:
         error_count=_count(entry.get("error_count")),
         unmatched_count=_count(entry.get("unmatched_count")),
         counts=counts or None,
+        started_at=_moment(entry.get("started_at")),
+        ended_at=_moment(entry.get("ended_at")),
+        reasons=_reasons(entry.get("reason_codes")),
     )
 
 
@@ -304,6 +438,32 @@ def _step_records(steps_json: str | None) -> tuple[PipelineStepRecord, ...]:
         _step_record(step, step["name"])
         for step in steps
         if isinstance(step, dict) and isinstance(step.get("name"), str)
+    )
+
+
+def _run_row(row: sqlite3.Row) -> RunRow:
+    """A ``pipeline_run`` row selected with ``_RUN_COLUMNS``, with or without its error and output.
+
+    Args:
+        row: The row.
+
+    Returns:
+        The run.
+    """
+    columns = row.keys()
+    return RunRow(
+        run_uid=str(row["run_uid"]),
+        trigger=str(row["trigger"]),
+        dry_run=bool(row["dry_run"]),
+        started_at=float(row["started_at"]),
+        ended_at=_moment(row["ended_at"]),
+        outcome=None if row["outcome"] is None else str(row["outcome"]),
+        kind=str(row["kind"]),
+        command=None if row["command"] is None else str(row["command"]),
+        options_json=None if row["options_json"] is None else str(row["options_json"]),
+        steps=_step_records(row["steps_json"]),
+        error=row["error"] if "error" in columns else None,
+        output_tail=row["output_tail"] if "output_tail" in columns else None,
     )
 
 
@@ -882,6 +1042,174 @@ class LibraryReader:
             outcome=str(row["outcome"]),
             steps=_step_records(row["steps_json"]),
         )
+
+    def history_page(
+        self, *, kind: str | None, ascending: bool, limit: int, offset: int, quiet_commands: frozenset[str]
+    ) -> tuple[tuple[RunRow, ...], int]:
+        """Read one page of the history and how many runs it is a page of, in one statement.
+
+        A successful run of a quiet command is in neither; a quiet run that failed, or still runs, is in both.
+
+        Args:
+            kind: ``pipeline`` or ``maintenance``; ``None`` keeps both.
+            ascending: Oldest first instead of newest first.
+            limit: The most rows.
+            offset: How many to skip.
+            quiet_commands: The commands whose successful runs are left out.
+
+        Returns:
+            The page's runs and the total of the listed ones.
+        """
+        quiet = sorted(quiet_commands)
+        way = "ASC" if ascending else "DESC"
+        # The count joins the page, so a page past the end still answers the total.
+        rows = self._conn.execute(
+            f"WITH listed AS (SELECT {_RUN_COLUMNS} FROM pipeline_run WHERE (? IS NULL OR kind = ?)"
+            f" AND NOT (outcome IS 'success' AND COALESCE(command, '') IN ({', '.join('?' for _ in quiet)})))"
+            " SELECT counted.total, page.* FROM (SELECT COUNT(*) AS total FROM listed) counted"
+            f" LEFT JOIN (SELECT * FROM listed ORDER BY started_at {way}, id {way} LIMIT ? OFFSET ?) page ON 1"
+            f" ORDER BY page.started_at {way}, page.id {way}",
+            (kind, kind, *quiet, limit, offset),
+        ).fetchall()
+        return tuple(_run_row(row) for row in rows if row["id"] is not None), int(rows[0]["total"])
+
+    def run(self, run_uid: str) -> RunRow | None:
+        """One run, with its error and its output.
+
+        Args:
+            run_uid: The run's uid.
+
+        Returns:
+            It; ``None`` when no row has that uid.
+        """
+        row = self._conn.execute(
+            f"SELECT {_RUN_COLUMNS}, error, output_tail FROM pipeline_run WHERE run_uid = ?", (run_uid,)
+        ).fetchone()
+        return None if row is None else _run_row(row)
+
+    def runs_since(self, since: float) -> tuple[int, int, RunRow | None]:
+        """How many runs started since an instant failed, out of how many, and the latest that did.
+
+        Args:
+            since: The instant, epoch seconds.
+
+        Returns:
+            ``(failed, ran, latest failed run or None)``.
+        """
+        ran, failed = self._conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(outcome IS 'error'), 0) FROM pipeline_run WHERE started_at >= ?", (since,)
+        ).fetchone()
+        row = self._conn.execute(
+            f"SELECT {_RUN_COLUMNS} FROM pipeline_run WHERE started_at >= ? AND outcome = 'error'"
+            " ORDER BY started_at DESC, id DESC LIMIT 1",
+            (since,),
+        ).fetchone()
+        return int(failed), int(ran), None if row is None else _run_row(row)
+
+    def running_run_of_pid(self, pid: int) -> RunRow | None:
+        """The newest run still ``running`` under a process id.
+
+        Args:
+            pid: The process.
+
+        Returns:
+            The run; ``None`` when no running row names it.
+        """
+        row = self._conn.execute(
+            f"SELECT {_RUN_COLUMNS} FROM pipeline_run WHERE outcome = 'running' AND pid = ?"
+            " ORDER BY started_at DESC, id DESC LIMIT 1",
+            (pid,),
+        ).fetchone()
+        return None if row is None else _run_row(row)
+
+    def last_run_of(self, command: str) -> RunRow | None:
+        """The newest run of a command that wrote for real (a dry run is not one).
+
+        Args:
+            command: The command, exactly as recorded.
+
+        Returns:
+            The run; ``None`` when it never ran.
+        """
+        row = self._conn.execute(
+            f"SELECT {_RUN_COLUMNS} FROM pipeline_run WHERE command = ? AND dry_run = 0"
+            " ORDER BY started_at DESC, id DESC LIMIT 1",
+            (command,),
+        ).fetchone()
+        return None if row is None else _run_row(row)
+
+    def last_scan(self, mode: str | None = None) -> ScanRecord | None:
+        """The newest scan, of one mode or of any.
+
+        Args:
+            mode: The mode; ``None`` for any.
+
+        Returns:
+            The scan; ``None`` before the first.
+        """
+        row = self._conn.execute(
+            "SELECT mode, status, started_at FROM scan_run WHERE (? IS NULL OR mode = ?)"
+            " ORDER BY started_at DESC, id DESC LIMIT 1",
+            (mode, mode),
+        ).fetchone()
+        if row is None:
+            return None
+        return ScanRecord(mode=str(row["mode"]), status=str(row["status"]), started_at=float(row["started_at"]))
+
+    def index_figures(self) -> IndexFigures:
+        """Count what the index holds and what waits on it.
+
+        Returns:
+            The figures.
+        """
+        row = self._conn.execute(
+            "SELECT"
+            " (SELECT COUNT(*) FROM media_item) AS items,"
+            " (SELECT COUNT(*) FROM media_item WHERE kind = 'movie') AS movies,"
+            " (SELECT COUNT(*) FROM media_item WHERE kind = 'show') AS shows,"
+            " (SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL) AS files,"
+            " (SELECT COUNT(*) FROM media_item WHERE nfo_status = 'invalid') AS nfo_invalid,"
+            " (SELECT COUNT(*) FROM media_item WHERE nfo_status = 'missing' OR nfo_status IS NULL) AS nfo_missing,"
+            " (SELECT COUNT(*) FROM repair_queue WHERE status = 'pending') AS repair_pending,"
+            " (SELECT COUNT(*) FROM index_outbox WHERE status = 'pending') AS outbox_pending,"
+            " (SELECT COUNT(*) FROM media_file WHERE deleted_at IS NOT NULL) AS soft_deleted,"
+            " (SELECT COUNT(*) FROM media_item WHERE canonical_provider IS NULL) AS unidentified"
+        ).fetchone()
+        return IndexFigures(**{name: int(row[name]) for name in row.keys()})
+
+    def titles_of_paths(self, paths: Iterable[str]) -> dict[str, str]:
+        """Name the medium whose folder holds each path, on the disks the index says are mounted.
+
+        Args:
+            paths: Absolute paths.
+
+        Returns:
+            ``{path: title}`` for the paths inside the media folder of one item with live files.
+        """
+        disks = self._conn.execute(
+            "SELECT id, mount_path FROM disk WHERE is_mounted = 1 AND mount_path IS NOT NULL"
+        ).fetchall()
+        folders: dict[str, str] = {}
+        for path in paths:
+            for disk_id, mount_path in disks:
+                root = mount_path.rstrip("/") + "/"
+                if not path.startswith(root):
+                    continue
+                segments = unicodedata.normalize("NFC", path[len(root) :]).strip("/").split("/")
+                if len(segments) >= MEDIA_FOLDER_DEPTH:
+                    folders[path] = f"{disk_id}:{'/'.join(segments[:MEDIA_FOLDER_DEPTH])}"
+        holders = {
+            folder: next(iter(items))
+            for folder, items in folder_holders(self._conn, folders.values()).items()
+            if len(items) == 1
+        }
+        if not holders:
+            return {}
+        marks = ", ".join("?" for _ in holders)
+        titles = dict(
+            self._conn.execute(f"SELECT id, title FROM media_item WHERE id IN ({marks})", list(holders.values()))
+        )
+        return {path: str(titles[holders[folder]]) for path, folder in folders.items() if folder in holders}
 
 
 class LibraryIndex:
