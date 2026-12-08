@@ -21,6 +21,7 @@ from starlette.routing import Mount
 
 from personalscraper.app.composition import ONE_ATTEMPT, build_app_context, build_app_services
 from personalscraper.app.services import AppServices
+from personalscraper.app.system.components import LeaseWatch
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
@@ -240,6 +241,25 @@ def test_lifespan_closes_the_services(test_config: Config) -> None:
     asyncio.run(enter_both())
 
     assert closed == [True]
+
+
+def test_lifespan_watches_the_supervisors_lease(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """While v1 serves, the web looks at the supervisor's lease; the watch stops before the services close."""
+    order: list[str] = []
+    monkeypatch.setattr(LeaseWatch, "start", lambda self: order.append("start"))
+    monkeypatch.setattr(LeaseWatch, "stop", lambda self: order.append("stop"))
+    v1_app = FastAPI()
+    closed: list[bool] = []
+    v1_app.state.services = _recording(build_app_services(test_config, _settings(), event_bus=EventBus()), closed)
+
+    async def enter() -> None:
+        """Enter the lifespan, noting what ran by then."""
+        async with v1_lifespan(v1_app):
+            assert (order, closed) == (["start"], [])
+
+    asyncio.run(enter())
+
+    assert (order, closed) == (["start", "stop"], [True])
 
 
 def test_parent_lifespan_enters_the_v1_lifespan(test_config: Config) -> None:

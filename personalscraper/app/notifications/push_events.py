@@ -1,6 +1,6 @@
 """The push relay: the engine's events pushed to the accounts that receive them (K5 DESIGN § 2.7).
 
-:class:`PushRelay` maps eight events to their notification type, push code, parameters and link
+:class:`PushRelay` maps nine events to their notification type, push code, parameters and link
 (``contract/openapi.json`` ``NotificationType`` / ``PushCode``; the device's worker words them):
 
 - ``SeedObligationSatisfied`` → ``obligation.met``;
@@ -11,7 +11,10 @@
 - ``StepErrored`` → ``system.run_failed``;
 - ``DiskFullWarning`` → ``system.disk_full``, the disk's crossing remembered once a device took it;
 - ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``, and at
-  most once every six hours across the processes that share a :class:`~.push_memory.PushMemory`.
+  most once every six hours across the processes that share a :class:`~.push_memory.PushMemory`;
+- ``ServiceStateChanged`` to ``offline`` → ``system.supervisor_down`` for the supervisor, else
+  ``system.service_down``, once until the component answers again. A component and the breaker of its name are
+  one outage: whichever is pushed first silences the other.
 
 The health check has no event: it hands what it found to :meth:`PushRelay.push_health_finding`, as
 ``system.service_down`` or one of its variants, pushed once until what is found changes or a healthy pass.
@@ -37,8 +40,9 @@ from personalscraper.acquire.events import (
     TrackerDisabled,
 )
 from personalscraper.api.notify.fcm import PushMessage
-from personalscraper.app.notifications.push_memory import HEALTH_FINDING, UNTIL_REARMED_S
+from personalscraper.app.notifications.push_memory import HEALTH_FINDING, UNTIL_REARMED_S, component_entry
 from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, NotificationType
+from personalscraper.app.system.events import ServiceState, ServiceStateChanged
 from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
 from personalscraper.core.sqlite import volume_name
 from personalscraper.i18n import t
@@ -67,6 +71,10 @@ _DISABLED: Final = "tracker.disabled"
 _RUN_FAILED: Final = "system.run_failed"
 _DISK_FULL: Final = "system.disk_full"
 _SERVICE_DOWN: Final = "system.service_down"
+_SUPERVISOR_DOWN: Final = "system.supervisor_down"
+
+#: The component whose outage has its own type.
+_SUPERVISOR: Final = "supervisor"
 
 #: The variant of a satisfied obligation's code, by the arm that met it.
 _MET_VARIANTS: Final = {"seedTime": "seed_time", "ratio": "ratio"}
@@ -250,6 +258,7 @@ class PushRelay:
             bus.subscribe(DiskFullWarning, self.on_disk_full),
             bus.subscribe(CircuitBreakerOpened, self.on_breaker_opened),
             bus.subscribe(CircuitBreakerClosed, self.on_breaker_closed),
+            bus.subscribe(ServiceStateChanged, self.on_service_state_changed),
         )
 
     def close(self) -> None:
@@ -366,7 +375,7 @@ class PushRelay:
         if breaker in self._down:
             return
         memory, key = self._memory, f"breaker:{breaker}"
-        if memory is not None and memory.recall(key) is not None:
+        if memory is not None and (memory.recall(key) is not None or memory.recall(component_entry(breaker))):
             return
         self._down.add(breaker)
 
@@ -402,6 +411,42 @@ class PushRelay:
         self._down.discard(event.breaker)
         if self._memory is not None:
             self._memory.forget(f"breaker:{event.breaker}")
+
+    def on_service_state_changed(self, event: ServiceStateChanged) -> None:
+        """Push a service or a dependency that stopped answering, once for its outage.
+
+        Back, its next outage is pushed again, its breaker's included; unknown, nothing is said and what
+        was pushed stays remembered. The watch emits once per change, so the shared memory alone holds
+        what was pushed: the process that hears it answer again may not be the one that pushed it.
+
+        Args:
+            event: The change.
+        """
+        component, memory = event.component, self._memory
+        key = component_entry(component)
+        if event.state is ServiceState.REACHABLE:
+            if memory is not None:
+                memory.forget(key)
+                memory.forget(f"breaker:{component}")
+            return
+        if event.state is not ServiceState.OFFLINE:
+            return
+        if memory is not None and (memory.recall(key) or memory.recall(f"breaker:{component}")):
+            return
+
+        def settled(taken: bool) -> None:
+            """Remember the push once a device took it.
+
+            Args:
+                taken: Whether a device took the push.
+            """
+            if taken and memory is not None:
+                memory.remember(key, True, UNTIL_REARMED_S)
+
+        if component == _SUPERVISOR:
+            self._relay(_SUPERVISOR_DOWN, _SUPERVISOR_DOWN, dict, _SYSTEM_LINK, settled=settled)
+        else:
+            self._relay(_SERVICE_DOWN, _SERVICE_DOWN, lambda: {"service": component}, _SYSTEM_LINK, settled=settled)
 
     def push_health_finding(self, code: str, params: Mapping[str, str | float]) -> None:
         """Push what the health check found, under ``system.service_down``'s right and switch.

@@ -29,6 +29,9 @@ from personalscraper.app.supervisor import (
     events as _supervisor_events,  # noqa: F401 — registers RunQueued, RunAdmitted, RunSettled
 )
 from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.system import (
+    events as _system_events,  # noqa: F401 — registers E3 (ServiceStateChanged)
+)
 from personalscraper.core.event_bus import EventBus
 
 if TYPE_CHECKING:
