@@ -114,12 +114,17 @@ def run(
     probe: Callable[[Config, AcquireStore, EventBus], None] = probe_trackers,
     on_refusal: Callable[[str], None] | None = None,
     on_report: Callable[[dict[str, Any]], None] | None = None,
+    silent: bool = False,
 ) -> JobResult:
     """Run one seed-obligation sweep.
 
     Asks the torrent client once about every open obligation, then reads the account statistics of
     the trackers that publish them and looks after the trackers' health. The pass's events are
     pushed to the accounts that receive them and published on the web's live stream.
+
+    A silent pass settles the obligations on a bus of its own, which nobody listens to: nothing is
+    pushed nor streamed. It reads no tracker: an alert raised there is marked as told, so it would be
+    lost for good, and the next normal pass raises it instead.
 
     Args:
         config: Loaded configuration.
@@ -132,6 +137,7 @@ def run(
         probe: Looks after the trackers' health.
         on_refusal: Told why the sweep cannot run, in words.
         on_report: Told the report line (the sweep's figures, then the poll's).
+        silent: Whether the pass tells nobody and leaves the trackers alone (K9, the first sweep).
 
     Returns:
         Code 0 with the sweep's figures; 1 with none when no torrent client or no acquire store
@@ -140,7 +146,9 @@ def run(
     with (
         job_boundary(step_boundary, config, settings, event_bus=event_bus, build_torrent_client=True) as app_context,
         closing(
-            attach_relay(config, settings, app_context.event_bus, torrent_client=app_context.torrent_client)
+            AttachedRelay(None)
+            if silent
+            else attach_relay(config, settings, app_context.event_bus, torrent_client=app_context.torrent_client)
         ) as relay,
     ):
         store = app_context.acquire.store if app_context.acquire is not None else None
@@ -154,19 +162,21 @@ def run(
                 on_refusal(t("cli_acquisition.seed.sweep.not_configured"))
             return JobResult(1)
         # Built by hand, not through the boundary's ``stream_events``: it is flushed before the report line.
-        redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")
+        redis_publisher = None if silent else build_redis_publisher(app_context.event_bus, config.web, origin="cli")
+        polled: dict[str, int] = {}
         try:
             report = sweep_obligations(
                 store,
                 app_context.torrent_client,
                 now=int(time.time()),
                 rule=DEFAULT_SEED_RULE,
-                event_bus=app_context.event_bus,
+                event_bus=EventBus() if silent else app_context.event_bus,
                 scope=config.torrent.active_scope(),
             )
-            # Before the probe: a tracker the poll just called is no longer idle, so it is called once per pass.
-            polled = poll(config, app_context.acquire, store, app_context.event_bus)
-            probe(config, store, app_context.event_bus)
+            if not silent:
+                # Before the probe: a tracker the poll just called is no longer idle, so it is called once per pass.
+                polled = poll(config, app_context.acquire, store, app_context.event_bus)
+                probe(config, store, app_context.event_bus)
         finally:
             if redis_publisher is not None:
                 redis_publisher.close()

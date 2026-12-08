@@ -4,7 +4,8 @@ Sub-commands:
 - ``seed mark <info_hash>``   — apply the ``seed-pure`` tag to a torrent.
 - ``seed unmark <info_hash>`` — remove the ``seed-pure`` tag from a torrent.
 - ``seed list``               — list all completed torrents tagged ``seed-pure``.
-- ``seed sweep``              — one obligation sweep: stamp ``satisfied_at`` / ``released_at``.
+- ``seed sweep``              — one obligation sweep: stamp ``satisfied_at`` / ``released_at``
+  (``--silent``: telling nobody, with no supervisor running).
 - ``seed purge``              — the preprod's nightly purge of its met torrents (``staging`` only).
 
 Registered as a Typer sub-group (``seed_app = typer.Typer(...)`` mounted via
@@ -45,6 +46,7 @@ from personalscraper.app.trackers.stats_poll import (
 )
 from personalscraper.cli_app import app as _root_app
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
+from personalscraper.commands import run_follow
 from personalscraper.commands._cli_run_row import cli_run_row
 from personalscraper.conf.environment import store_path
 from personalscraper.conf.models.api_config import ProductionScope
@@ -261,9 +263,31 @@ def _print_error(message: str) -> None:
     console.print("[red]" + t("cli_acquisition.seed.error_label") + "[/red] " + message)
 
 
+def _refuse_beside_a_supervisor(config: Config) -> None:
+    """Refuse a silent sweep while a supervisor runs: its own sweep speaks of the same obligations.
+
+    Args:
+        config: Loaded configuration.
+
+    Raises:
+        typer.Exit: Code 2 when the lease is live, or cannot be read.
+    """
+    try:
+        supervised = run_follow.lease_live(config)
+    except run_follow.SupervisorStateUnreadable:
+        _print_error(t("cli_acquisition.seed.sweep.lease_unreadable"))
+        raise typer.Exit(code=2) from None
+    if supervised:
+        _print_error(t("cli_acquisition.seed.sweep.supervisor_running"))
+        raise typer.Exit(code=2)
+
+
 @seed_app.command("sweep", help=t("cli_acquisition.seed.sweep.help"))
 @handle_cli_errors
-def seed_sweep(ctx: typer.Context) -> None:
+def seed_sweep(
+    ctx: typer.Context,
+    silent: bool = typer.Option(False, "--silent", help=t("cli_acquisition.seed.sweep.silent_help")),
+) -> None:
     """Run one seed-obligation sweep and print its report as one JSON line.
 
     Asks the torrent client once about every open obligation, stamps
@@ -277,15 +301,23 @@ def seed_sweep(ctx: typer.Context) -> None:
     alert, and the pass's events are pushed to the accounts that receive them
     and published on the web's live stream. Meant to run under ``personalscraper schedule`` (hourly).
 
+    ``--silent`` settles the obligations and tells nobody: nothing is pushed nor streamed, and no
+    tracker is read. It is the first sweep after the reprise, run twice at least 30 minutes apart,
+    and it is refused while a supervisor holds its lease.
+
     Args:
         ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.
+        silent: Settle the obligations on a bus nobody listens to.
 
     Raises:
         typer.Exit: Exit code 1 when no torrent client or no acquire store is
-            configured, or when the client failed (nothing was written).
+            configured, or when the client failed (nothing was written); 2 when a silent
+            sweep is refused because a supervisor holds its lease, or its lease cannot be read.
     """
     config = ctx.obj.config
     settings = cli_helpers.get_settings()
+    if silent:
+        _refuse_beside_a_supervisor(config)
     with cli_run_row(config, "seed-sweep") as run_rec:
         result = seed_sweep_job.run(
             config,
@@ -298,6 +330,7 @@ def seed_sweep(ctx: typer.Context) -> None:
             probe=_probe_trackers,
             on_refusal=_print_error,
             on_report=lambda line: typer.echo(json.dumps(line)),
+            silent=silent,
         )
         # Raised inside the row's context: the row ends in error.
         if result.code:
