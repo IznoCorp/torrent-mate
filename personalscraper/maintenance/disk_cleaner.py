@@ -35,6 +35,7 @@ from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_
 from personalscraper.core.delete_permit import ALLOW, AllowAllPermit, DeletePermit, PermitDecision
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.core.unread import Unread, UnreadReason
+from personalscraper.i18n import t
 from personalscraper.indexer.deletion import DeleteOutcome, _publish_deleted, delete_media_folder
 from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
 from personalscraper.logger import get_logger
@@ -102,6 +103,24 @@ class CleanResult:
     unread: list[Unread] = field(default_factory=list)
 
 
+def _kind_in_words(label: str) -> str:
+    """The words a trial's line says an entry's kind with.
+
+    Args:
+        label: The kind as the logs and the destruction journal name it.
+
+    Returns:
+        Its words in the current language; the label itself for an unknown one.
+    """
+    return {
+        ".actors": t("cli_library.clean_entry.kind.actors"),
+        "empty dir": t("cli_library.clean_entry.kind.empty_dir"),
+        "junk file": t("cli_library.clean_entry.kind.junk_file"),
+        "orphan release": t("cli_library.clean_entry.kind.orphan_release"),
+        "release artifact": t("cli_library.clean_entry.kind.release_artifact"),
+    }.get(label, label)
+
+
 def _delete_dir(
     path: Path,
     result: CleanResult,
@@ -148,8 +167,12 @@ def _delete_dir(
     if outcome.outcome is DeleteOutcome.DELETED:
         result.deleted_count += outcome.deleted_count
         result.freed_bytes += outcome.size_bytes
-        prefix = "[DRY-RUN] Would delete" if dry_run else "Deleted"
-        result.details.append(f"{prefix} {label}: {path} ({outcome.size_bytes} bytes)")
+        if dry_run:
+            kind = _kind_in_words(label)
+            line = t("cli_library.clean_entry.folder", kind=kind, entry=str(path), size=outcome.size_bytes)
+        else:
+            line = f"Deleted {label}: {path} ({outcome.size_bytes} bytes)"
+        result.details.append(line)
         return
     result.error_count += 1
     if outcome.ghosts:
@@ -231,7 +254,7 @@ def _delete_file(
     if dry_run:
         result.deleted_count += 1
         result.freed_bytes += size
-        result.details.append(f"[DRY-RUN] Would delete {label}: {path}")
+        result.details.append(t("cli_library.clean_entry.file", kind=_kind_in_words(label), entry=str(path)))
         return
 
     try:

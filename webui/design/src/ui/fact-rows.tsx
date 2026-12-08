@@ -30,7 +30,8 @@ import {
  * `tone` is the operator's word for the value's state; `target` becomes the
  * row's `data-*` attributes, which is what turns the row into the control;
  * `part` names the row itself when a rule reads one fact by its own name, so
- * the row needs no wrapper between it and its list.
+ * the row needs no wrapper between it and its list; `valuePart` does the same
+ * for a plain value.
  */
 export type FactRow = {
   label: string;
@@ -41,6 +42,7 @@ export type FactRow = {
   state?: string;
   target?: Record<string, string>;
   part?: string;
+  valuePart?: string;
 };
 
 // Four tones, and each answers a different question: success — it works;
@@ -104,7 +106,8 @@ export function FactRows({ rows }: { rows: FactRow[] }): ReactElement {
             <Body className={factRowBody({ withTarget })} data-part="flux/row-body" {...attributes}>
               <span className={factName({ empty })} data-part="flux/name">{hoursUnbroken(row.label)}</span>
               <span className={factValue({ blocked })} data-part="flux/value">
-                {row.tone ? <Chip tone={CHIP_TONE[row.tone]} label={value} /> : value}
+                {row.tone ? <Chip tone={CHIP_TONE[row.tone]} label={value} />
+                  : row.valuePart ? <span data-part={row.valuePart}>{value}</span> : value}
               </span>
               <span className={factDetail()} data-part="flux/detail">
                 {row.k ? <span className={factKey()} data-part="flux/key">{row.k}</span> : null}

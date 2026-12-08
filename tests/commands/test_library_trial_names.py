@@ -155,6 +155,24 @@ def test_library_clean_trial_names_what_the_real_run_deletes(tmp_path: Path, tes
     assert len(named) == 28
 
 
+def test_library_clean_trial_names_its_entries_in_french(tmp_path: Path, test_config: Config) -> None:
+    """The line naming each entry comes from the French catalogue, its kind in words and its size in octets."""
+    config, movies = _media_config(tmp_path, test_config)
+    movie = movies / "Film (2001)"
+    (movie / "empty").mkdir(parents=True)
+    (movie / ".DS_Store").write_text("j", encoding="utf-8")
+    (movie / "film.mkv").write_bytes(b"x")
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=config), use_language(Language.FR):
+        result = run_cli(["library-clean"])
+
+    assert result.exit_code == 0, result.output
+    assert sorted(line for line in result.output.splitlines() if str(movie) in line) == [
+        f"[DRY-RUN] Supprimerait (dossier vide) : {movie / 'empty'} (0 o)",  # french-ok: rendered output
+        f"[DRY-RUN] Supprimerait (fichier parasite) : {movie / '.DS_Store'}",  # french-ok: rendered output
+    ]
+
+
 def test_library_validate_trial_names_what_the_real_run_deletes(tmp_path: Path, test_config: Config) -> None:
     """The bare report v1 runs as the trial names the empty folders ``--fix --apply`` removes."""
     config, movies = _media_config(tmp_path, test_config)

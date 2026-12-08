@@ -248,6 +248,20 @@ def t_code(namespace: str, code: str, /, *, language: Language | None = None, **
     return t(f"{namespace}.{code}", language=language, **params)
 
 
+def format_decimal(value: float, places: int = 1) -> str:
+    """Write a number with the current language's decimal mark.
+
+    Args:
+        value: The number.
+        places: How many decimals it is written with.
+
+    Returns:
+        The number, with a comma in French and a point in English.
+    """
+    text = f"{value:.{places}f}"
+    return text.replace(".", ",") if current_language() is Language.FR else text
+
+
 def _use_root_for_tests(root: Path | None) -> None:
     """Point the catalogues at ``root`` (``None``: the packaged ones) and clear every cache."""
     _catalogue.set_root(root)

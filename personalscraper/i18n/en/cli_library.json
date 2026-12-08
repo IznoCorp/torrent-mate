@@ -119,6 +119,17 @@
     "library_catalogue_refresh_help": "Refresh the aired catalogue of the shows that are due, at most ``--max``.\n\nPrints a JSON summary (refreshed, failed, skipped, remaining). A provider\nfailure on one show keeps that show's previous rows and the run goes on.\n\nExamples:\n    personalscraper library-catalogue-refresh --max 20",
     "library_catalogue_refresh_max_shows_help": "Upper bound of shows attempted in this run."
   },
+  "clean_entry": {
+    "file": "[DRY-RUN] Would delete {{kind}}: {{entry}}",
+    "folder": "[DRY-RUN] Would delete {{kind}}: {{entry}} ({{size}} bytes)",
+    "kind": {
+      "actors": ".actors",
+      "empty_dir": "empty dir",
+      "junk_file": "junk file",
+      "orphan_release": "orphan release",
+      "release_artifact": "release artifact"
+    }
+  },
   "dedup_titles": {
     "apply_help": "Apply fixes (default: dry-run).",
     "command_help": "De-duplicate ``media_item`` rows that differ only by NFD/NFC normalization.\n\nGroups rows by ``(NFC(canonical_title).lower(), kind, year)``. For each\ngroup with > 1 row sharing the same ``dispatch_path``, keeps the row holding\nlive files (else the newest ``date_metadata_refreshed``, tie-break: highest\n``id``) and deletes the rest via ``ON DELETE CASCADE``, journaling each\ndeletion. A group where two rows both hold files is reported and skipped.\nAlso NFC-normalizes the ``title`` of any non-duplicate row stored as NFD.\nDry-run by default.",
