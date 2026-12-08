@@ -19,6 +19,7 @@ from personalscraper.core.media_types import FileType
 from personalscraper.enforce._items import media_folders
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.verify.checks.base import CheckContext, CheckStage
 from personalscraper.verify.checks.registry import registry
 
@@ -52,11 +53,16 @@ def _coherence_for(
     results = [
         r for check in registry.checks_for_filtered(CheckStage.STAGING, media_type, only) for r in check.run(ctx)
     ]
-    return CoherenceResult(
+    flagged = [r for r in results if not r.passed and r.message]
+    coherence = CoherenceResult(
         path=media_dir,
         checks=[r.name for r in results],
-        warnings=[r.message for r in results if not r.passed and r.message],
+        warnings=[r.message for r in flagged],
     )
+    coherence.reasons = [
+        StepReason(StepReasonCode.ENFORCE_INCOHERENT, {"name": media_dir.name, "check": r.name}) for r in flagged
+    ]
+    return coherence
 
 
 @dataclass
@@ -67,11 +73,17 @@ class CoherenceResult:
         path: Absolute path to the media directory.
         checks: List of check names that were performed.
         warnings: Human-readable non-fatal issues found.
+        reasons: The code of each warning, in the order of ``warnings``. No dataclass field:
+            the characterization goldens pin the serialised shape of a result.
     """
 
     path: Path
     checks: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        """Start with no code."""
+        self.reasons: list[StepReason] = []
 
 
 def check_coherence(

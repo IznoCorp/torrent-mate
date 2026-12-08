@@ -15,6 +15,7 @@ from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._db_restore import Restored, _restore_from_db
 from personalscraper.scraper._match import run_chain
 from personalscraper.scraper._movie_convert import _coerce_to_movie_data
@@ -267,6 +268,7 @@ class MovieServiceMixin:
         except ProviderExhausted as exc:
             detail = exc.last_exception if exc.last_exception is not None else exc
             result.error = f"Match failed: {detail}"
+            result.code, result.error_class = StepReasonCode.SCRAPE_MATCH_FAILED, type(detail).__name__
             result.action = "error"
             return result
         if result.error:
@@ -339,14 +341,17 @@ class MovieServiceMixin:
                     source_filter=_is_source,
                 ),
             )
-        except ProviderExhausted:
+        except ProviderExhausted as exc:
             # Every source-matching provider errored — run_chain already emitted
             # ProviderExhaustedEvent + logged ``registry_chain_exhausted``.
             result.error = f"Get details failed: all providers exhausted for {MovieDetailsProvider.__name__}"
+            result.code = StepReasonCode.SCRAPE_DETAILS_FAILED
+            result.error_class = type(exc.last_exception or exc).__name__
             return result
         if movie_data is None:
             # No provider matched ``match.source`` (all filtered out).
             result.error = f"Get details failed: no provider available for source={match.source!r}"
+            result.code = StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE
             log.error("movie_details_no_provider", api_title=match.api_title, source=match.source)
             return result
 
@@ -457,6 +462,12 @@ class MovieServiceMixin:
                             error=str(exc),
                         )
                         result.warnings.append(f"Video rename failed: {video_file.name}: {exc}")
+                        result.reasons.append(
+                            StepReason(
+                                StepReasonCode.SCRAPE_VIDEO_RENAME_FAILED,
+                                {"file": video_file.name, "errorClass": type(exc).__name__},
+                            )
+                        )
                 else:
                     log.info("movie_video_would_rename", source=video_file.name, dest=clean_video_name)
 
@@ -507,6 +518,12 @@ class MovieServiceMixin:
                         # ``continue`` semantics are preserved — one failing orphan
                         # must not abort cleanup of the others.
                         result.warnings.append(f"Orphan video not removed: {entry.name}: {exc}")
+                        result.reasons.append(
+                            StepReason(
+                                StepReasonCode.SCRAPE_ORPHAN_VIDEO_KEPT,
+                                {"file": entry.name, "errorClass": type(exc).__name__},
+                            )
+                        )
 
             from personalscraper.scraper import scraper as scraper_api  # noqa: PLC0415
 
@@ -552,6 +569,7 @@ class MovieServiceMixin:
                 log.info("nfo_would_write", filename=nfo_path.name)
         except Exception as e:
             result.error = f"NFO generation failed: {e}"
+            result.code, result.error_class = StepReasonCode.SCRAPE_NFO_FAILED, type(e).__name__
             log.error("nfo_generation_failed", title=title, error=str(e), exc_info=True)
             return result
 
@@ -578,6 +596,7 @@ class MovieServiceMixin:
         except (requests.RequestException, OSError, KeyError, AttributeError) as e:
             log.warning("movie_artwork_failed", title=title, exc_info=True, error=str(e))
             result.warnings.append(f"Artwork failed: {e}")
+            result.reasons.append(StepReason(StepReasonCode.SCRAPE_ARTWORK_FAILED, {"errorClass": type(e).__name__}))
 
         result.action = "scraped"
         return result
@@ -686,6 +705,7 @@ class MovieServiceMixin:
             movie_data = provider.get_movie(str(provider_id))
         except Exception as exc:  # noqa: BLE001 — surfaced as a fail-soft result
             result.error = f"Get details failed: {exc}"
+            result.code, result.error_class = StepReasonCode.SCRAPE_DETAILS_FAILED, type(exc).__name__
             result.action = "error"
             log.error("forced_movie_details_failed", provider_id=provider_id, error=str(exc))
             return result

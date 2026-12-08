@@ -17,7 +17,7 @@ from personalscraper.config import Settings
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.nfo_utils import glob_nfo_candidates
-from personalscraper.verify.checks.base import CheckContext, CheckResult, CheckStage, Severity
+from personalscraper.verify.checks.base import CheckContext, CheckResult, CheckStage, FixAction, Severity
 from personalscraper.verify.checks.registry import apply_fixes, registry
 
 log = get_logger("verify.verifier")
@@ -49,6 +49,8 @@ class VerifyResult:
         checks_total: Total number of checks run (set by ``_classify``).
         error_codes: The code of each blocking error, in the order of ``errors``: the
             failed check's name, or :data:`VERIFY_ERROR_CODE` when the verification raised.
+        fixed_checks: The name of each check whose fix made a correction. No dataclass
+            field: the characterization goldens pin the serialised shape of a result.
     """
 
     media_path: Path
@@ -61,6 +63,10 @@ class VerifyResult:
     checks_passed: int = 0
     checks_total: int = 0
     error_codes: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        """Start with no check fixed."""
+        self.fixed_checks: list[str] = []
 
 
 class Verifier:
@@ -140,6 +146,28 @@ class Verifier:
             r for check in registry.checks_for_filtered(ctx.stage, ctx.media_type, self._only) for r in check.run(ctx)
         ]
 
+    def _apply_fixes(self, ctx: CheckContext, failed: list[CheckResult], result: VerifyResult) -> list[FixAction]:
+        """Apply the policy's fixes, noting which checks corrected something.
+
+        One ``apply_fixes`` call per failed check, on the shared ``ctx``: a directory rename
+        is threaded to the next check as one call over them all would.
+
+        Args:
+            ctx: The medium's check context.
+            failed: The failed, fixable results.
+            result: Receives ``fixed_checks``.
+
+        Returns:
+            Every correction made.
+        """
+        actions: list[FixAction] = []
+        for check in failed:
+            applied = apply_fixes(ctx, [check], _VERIFY_FIX_POLICY)
+            if applied and check.name not in result.fixed_checks:
+                result.fixed_checks.append(check.name)
+            actions.extend(applied)
+        return actions
+
     def verify_movie(self, movie_dir: Path) -> VerifyResult:
         """Verify a single movie directory.
 
@@ -163,7 +191,7 @@ class Verifier:
         if self.fix:
             fixable_fails = [c for c in checks if not c.passed and c.fixable]
             if fixable_fails:
-                actions = apply_fixes(ctx, fixable_fails, _VERIFY_FIX_POLICY)
+                actions = self._apply_fixes(ctx, fixable_fails, result)
                 result.fixes_applied = [a.description for a in actions]
                 # Update movie_dir if renamed; rebuild ctx on the new path.
                 # Only follow directory renames (e.g. dir_naming); file-level
@@ -198,7 +226,7 @@ class Verifier:
         if self.fix:
             fixable_fails = [c for c in checks if not c.passed and c.fixable]
             if fixable_fails:
-                actions = apply_fixes(ctx, fixable_fails, _VERIFY_FIX_POLICY)
+                actions = self._apply_fixes(ctx, fixable_fails, result)
                 result.fixes_applied = [a.description for a in actions]
                 for a in actions:
                     if a.new_path and not self.dry_run and a.new_path.is_dir():
