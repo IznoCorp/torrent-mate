@@ -48,10 +48,16 @@ def _is_writable(value: str) -> bool:
         value: The value typed.
 
     Returns:
-        False for a control character, and for a value the loader would read otherwise (a
-        leading space, a trailing comment, quotes, a ``${...}`` it would expand).
+        False for a control character, for a text UTF-8 cannot encode, and for a value the
+        loader would read otherwise (a leading space, a trailing comment, quotes, a ``${...}``
+        it would expand).
     """
     if "\x00" in value or any(character in value for character in FORBIDDEN_CONTROL_CHARS):
+        return False
+    try:
+        # Caught here: the error the write would raise holds the whole file, every secret in it.
+        value.encode("utf-8")
+    except UnicodeEncodeError:
         return False
     return dotenv_values(stream=io.StringIO(f"K={value}\n")).get("K") == value
 

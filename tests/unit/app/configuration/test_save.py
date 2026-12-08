@@ -252,6 +252,17 @@ def test_a_key_the_file_does_not_hold_is_refused(rig: Rig, writer: Actor, name: 
     assert rig.snapshot() == before
 
 
+def test_a_text_no_file_can_hold_is_refused(rig: Rig, writer: Actor) -> None:
+    """A lone surrogate is valid JSON and cannot be written: refused before any backup."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "web", {"web.username": "a\ud800"}, rig.digest("web"))
+
+    assert refused.value.params == {"keys": ["web.username"], "codes": ["unreadable"]}
+    assert rig.snapshot() == before
+
+
 def test_a_key_local_json5_overrides_is_refused(rig: Rig, writer: Actor) -> None:
     """Writing the key's own file would change nothing that applies."""
     (rig.config_dir / "local.json5").write_text("{ thresholds: { min_free_space_disk_gb: 7 } }", encoding="utf-8")

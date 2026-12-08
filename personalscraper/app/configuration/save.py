@@ -191,6 +191,22 @@ def _segments(key: str, held: Mapping[str, Any]) -> list[str] | None:
     return segments
 
 
+def _is_encodable(value: object) -> bool:
+    """Whether a value can be written to a UTF-8 file.
+
+    Args:
+        value: The value of an edit.
+
+    Returns:
+        False for a text holding a lone surrogate, which JSON allows.
+    """
+    try:
+        json5.dumps(value, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _carries_password(address: object) -> bool:
     """Whether an address holds a password, well formed or not.
 
@@ -347,7 +363,8 @@ class ConfigurationSave:
 
         Raises:
             AppValidationError: ``configuration.invalid`` — a key this file does not hold
-                (``unknown_key``), or one ``local.json5`` overrides (``overridden_locally``).
+                (``unknown_key``), one ``local.json5`` overrides (``overridden_locally``), or a text
+                no file can hold (``unreadable``).
         """
         local_path = self._config_dir / LOCAL_FILENAME
         local = load_file(local_path).values if local_path.is_file() else {}
@@ -367,6 +384,8 @@ class ConfigurationSave:
                 root not in values and (HOME_FILES.get(root) != target.stem or root in elsewhere)
             ):
                 problems.append((key, "unknown_key"))
+            elif not _is_encodable(value):
+                problems.append((key, "unreadable"))
             else:
                 node = candidate
                 for segment in segments[:-1]:

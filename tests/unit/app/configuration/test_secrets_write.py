@@ -130,6 +130,8 @@ def test_a_name_that_is_not_offered_is_refused(
         f'"{CANARY}"',
         f"'{CANARY}",
         f"{CANARY}${{HOME}}",
+        # A lone surrogate is valid JSON and cannot be encoded: the write's error would hold the whole file.
+        f"{CANARY}\ud800",
     ],
 )
 def test_a_value_the_env_file_cannot_hold_as_typed_is_refused(
