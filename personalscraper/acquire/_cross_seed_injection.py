@@ -469,7 +469,7 @@ class CrossSeedInjection:
             self._store.cross_seed_pairs.clear_attempt(source, tracker)
 
     def _withdraw(
-        self, source: str, tracker: str, injected_hash: str, ours: bool, cause: CrossSeedStopCause
+        self, source: str, tracker: str, injected_hash: str, ours: bool, cause: CrossSeedStopCause = "removed"
     ) -> Placement:
         """Take back an injection excluded or switched off while it was checked: the pair ends ``stopped``.
 
