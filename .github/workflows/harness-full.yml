@@ -1,4 +1,4 @@
-# Every maquette rule, on GitHub's runners rather than on IznoServer (the
+# Every maquette rule, on GitHub's runners rather than on the project's machine (the
 # operator's ruling of 2026-09-30: the machine serves production too, and the
 # heavy verification of a lot goes to CI). Runs for a pull request that touches
 # the maquette — a lot's — and on demand; four shards in parallel.

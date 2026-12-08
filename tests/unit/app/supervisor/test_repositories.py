@@ -370,22 +370,22 @@ class TestLease:
 
     def test_claim_of_an_empty_lease_takes_it(self, store: AppStore) -> None:
         """Claim of an empty lease takes it."""
-        lease = store.lease.claim(4242, "iznoserver", NOW, 60, _every_pid_alive)
+        lease = store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive)
         assert lease is not None
-        assert (lease.holder_pid, lease.holder_host) == (4242, "iznoserver")
+        assert (lease.holder_pid, lease.holder_host) == (4242, "testserver")
         assert (lease.taken_at, lease.renewed_at, lease.expires_at) == (NOW, NOW, NOW + 60)
         assert store.lease.read() == lease
 
     def test_claim_is_refused_while_the_lease_is_live(self, store: AppStore) -> None:
         """Claim is refused while the lease is live."""
-        held = store.lease.claim(4242, "iznoserver", NOW, 60, _every_pid_alive)
-        assert store.lease.claim(5151, "iznoserver", NOW + 30, 60, _every_pid_alive) is None
+        held = store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive)
+        assert store.lease.claim(5151, "testserver", NOW + 30, 60, _every_pid_alive) is None
         assert store.lease.read() == held
 
     def test_claim_succeeds_once_the_lease_has_expired(self, store: AppStore) -> None:
         """Claim succeeds once the lease has expired."""
-        store.lease.claim(4242, "iznoserver", NOW, 60, _every_pid_alive)
-        taken = store.lease.claim(5151, "iznoserver", NOW + 60, 60, _every_pid_alive)
+        store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive)
+        taken = store.lease.claim(5151, "testserver", NOW + 60, 60, _every_pid_alive)
         assert taken is not None
         assert taken.holder_pid == 5151
         assert (taken.taken_at, taken.expires_at) == (NOW + 60, NOW + 120)
@@ -393,65 +393,65 @@ class TestLease:
 
     def test_claim_succeeds_while_live_when_the_holder_is_gone(self, store: AppStore) -> None:
         """Claim succeeds while live when the holder is gone."""
-        store.lease.claim(4242, "iznoserver", NOW, 60, _every_pid_alive)
-        taken = store.lease.claim(5151, "iznoserver", NOW + 5, 60, _no_pid_alive)
+        store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive)
+        taken = store.lease.claim(5151, "testserver", NOW + 5, 60, _no_pid_alive)
         assert taken is not None
         assert taken.holder_pid == 5151
 
     def test_renew_extends_the_holders_lease(self, store: AppStore) -> None:
         """Renew extends the holders lease."""
-        store.lease.claim(4242, "iznoserver", NOW, 60, _every_pid_alive)
-        assert store.lease.renew(4242, "iznoserver", NOW + 30, 60) is True
+        store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive)
+        assert store.lease.renew(4242, "testserver", NOW + 30, 60) is True
         lease = store.lease.read()
         assert lease is not None
         assert (lease.taken_at, lease.renewed_at, lease.expires_at) == (NOW, NOW + 30, NOW + 90)
 
     def test_renew_is_refused_to_another_pid(self, store: AppStore) -> None:
         """Renew is refused to another pid."""
-        store.lease.claim(4242, "iznoserver", NOW, 60, _every_pid_alive)
-        assert store.lease.renew(5151, "iznoserver", NOW + 30, 60) is False
+        store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive)
+        assert store.lease.renew(5151, "testserver", NOW + 30, 60) is False
         lease = store.lease.read()
         assert lease is not None
         assert lease.expires_at == NOW + 60
 
     def test_renew_without_a_lease_is_refused(self, store: AppStore) -> None:
         """Renew without a lease is refused."""
-        assert store.lease.renew(4242, "iznoserver", NOW, 60) is False
+        assert store.lease.renew(4242, "testserver", NOW, 60) is False
 
     def test_release_deletes_the_holders_lease(self, store: AppStore) -> None:
         """Release deletes the holders lease."""
-        store.lease.claim(4242, "iznoserver", NOW, 60, _every_pid_alive)
-        assert store.lease.release(4242, "iznoserver") is True
+        store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive)
+        assert store.lease.release(4242, "testserver") is True
         assert store.lease.read() is None
 
     def test_release_by_another_pid_keeps_the_lease(self, store: AppStore) -> None:
         """Release by another pid keeps the lease."""
-        held = store.lease.claim(4242, "iznoserver", NOW, 60, _every_pid_alive)
-        assert store.lease.release(5151, "iznoserver") is False
+        held = store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive)
+        assert store.lease.release(5151, "testserver") is False
         assert store.lease.read() == held
 
     def test_a_released_lease_is_claimable_at_once(self, store: AppStore) -> None:
         """A released lease is claimable at once."""
-        store.lease.claim(4242, "iznoserver", NOW, 60, _every_pid_alive)
-        store.lease.release(4242, "iznoserver")
-        assert store.lease.claim(5151, "iznoserver", NOW + 1, 60, _every_pid_alive) is not None
+        store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive)
+        store.lease.release(4242, "testserver")
+        assert store.lease.claim(5151, "testserver", NOW + 1, 60, _every_pid_alive) is not None
 
     def test_a_live_lease_of_a_gone_holder_on_another_host_is_not_taken_over(self, store: AppStore) -> None:
         """The dead-holder takeover is for this host's lease: another host's holds until it expires."""
         held = store.lease.claim(4242, "other-host", NOW, 60, _every_pid_alive)
-        assert store.lease.claim(5151, "iznoserver", NOW + 5, 60, _no_pid_alive) is None
+        assert store.lease.claim(5151, "testserver", NOW + 5, 60, _no_pid_alive) is None
         assert store.lease.read() == held
 
     def test_another_hosts_lease_is_claimable_on_expiry(self, store: AppStore) -> None:
         """Another host's lease is claimed once it has expired."""
         store.lease.claim(4242, "other-host", NOW, 60, _every_pid_alive)
-        taken = store.lease.claim(5151, "iznoserver", NOW + 60, 60, _every_pid_alive)
+        taken = store.lease.claim(5151, "testserver", NOW + 60, 60, _every_pid_alive)
         assert taken is not None
-        assert (taken.holder_pid, taken.holder_host) == (5151, "iznoserver")
+        assert (taken.holder_pid, taken.holder_host) == (5151, "testserver")
 
     def test_renew_is_refused_to_the_same_pid_on_another_host(self, store: AppStore) -> None:
         """Renew matches the holder's pid AND host."""
-        store.lease.claim(4242, "iznoserver", NOW, 60, _every_pid_alive)
+        store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive)
         assert store.lease.renew(4242, "other-host", NOW + 30, 60) is False
         lease = store.lease.read()
         assert lease is not None
@@ -459,21 +459,21 @@ class TestLease:
 
     def test_release_by_the_same_pid_on_another_host_keeps_the_lease(self, store: AppStore) -> None:
         """Release matches the holder's pid AND host."""
-        held = store.lease.claim(4242, "iznoserver", NOW, 60, _every_pid_alive)
+        held = store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive)
         assert store.lease.release(4242, "other-host") is False
         assert store.lease.read() == held
 
     def test_claim_lives_for_the_ttl_it_is_given(self, store: AppStore) -> None:
         """A claim expires at ``now + ttl``, whatever the default ttl is."""
-        lease = store.lease.claim(4242, "iznoserver", NOW, 7, _every_pid_alive)
+        lease = store.lease.claim(4242, "testserver", NOW, 7, _every_pid_alive)
         assert lease is not None
         assert lease.expires_at == NOW + 7
         assert store.lease.read() == lease
 
     def test_renew_extends_for_the_ttl_it_is_given(self, store: AppStore) -> None:
         """A renewal expires at ``now + ttl``, whatever the default ttl is."""
-        store.lease.claim(4242, "iznoserver", NOW, 60, _every_pid_alive)
-        assert store.lease.renew(4242, "iznoserver", NOW + 10, 7) is True
+        store.lease.claim(4242, "testserver", NOW, 60, _every_pid_alive)
+        assert store.lease.renew(4242, "testserver", NOW + 10, 7) is True
         lease = store.lease.read()
         assert lease is not None
         assert lease.expires_at == NOW + 17

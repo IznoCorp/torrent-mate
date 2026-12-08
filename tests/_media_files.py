@@ -3,7 +3,7 @@ r"""Test helper — write a media placeholder whose SIZE is real and whose bytes
 WHY THIS EXISTS, measured on 2026-08-26. Thirty-eight fixture sites wrote a
 placeholder video with `write_bytes(b"\x00" * 200 * 1024 * 1024)` — two hundred
 megabytes of REAL zeroes, allocated block by block. One `make test` pass left
-13 GB across 47 049 files under `/tmp/pytest-of-izno`, pytest keeps the last
+13 GB across 47 049 files under `/tmp/pytest-of-<user>`, pytest keeps the last
 three passes by default, and the machine's boot volume filled up. The comment
 above one of those lines read « small but enough for tests ».
 

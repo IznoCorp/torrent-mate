@@ -1,5 +1,5 @@
 #!/bin/sh
-# The machine's budget for heavy runs on IznoServer.
+# The machine's budget for heavy runs.
 #
 # USE. Wrap anything that starts browsers, builds, or a parallel test run:
 #
