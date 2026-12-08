@@ -177,3 +177,20 @@ def test_a_process_records_what_it_loaded_at_its_start(config_dir: Path, tmp_pat
     assert boot is not None
     assert boot.booted_at == 100.0
     assert boot.digests == boot_digests(config_dir, env_path)
+
+
+def test_a_restart_is_owed_once_a_file_read_at_boot_differs(
+    build: Callable[..., ConfigurationRestart], config_dir: Path, tmp_path: Path, store: AppStore
+) -> None:
+    """What every write answers: nothing after the boots, owed after a change, never for the schedules."""
+    restart = build(_NAMES, _Spawner())
+    record_boot(store.boots, BootProcess.WEB, config_dir=config_dir, env_path=tmp_path / ".env")
+    assert restart.owed() is False
+
+    schedules = config_dir / "schedules.json5"
+    schedules.write_text(schedules.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    assert restart.owed() is False
+
+    paths = config_dir / "paths.json5"
+    paths.write_text(paths.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    assert restart.owed() is True
