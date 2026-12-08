@@ -183,11 +183,15 @@ runs = [run for page in json.load(sys.stdin) for run in page.get("check_runs", [
 # verdict and is left out whole. A name it held last then needs a success from a
 # suite that did its work, its `changes` job passed: a draft run skips that job, and
 # `harness-full` reports success there with nothing run.
-# filter=all: a failure re-run then cancelled is still listed.
+# filter=all: a failure re-run then cancelled is still listed. A suite cancelled
+# then re-run to its end is not cancelled.
 passing = {"success", "skipped", "neutral"}
 suite = lambda run: (run.get("check_suite") or {}).get("id")
 failed = {suite(run) for run in runs if run.get("conclusion") not in passing | {"cancelled"}}
-cut = {suite(run) for run in runs if run.get("conclusion") == "cancelled"} - failed
+ends = {}
+for run in sorted(runs, key=lambda run: (run.get("completed_at") or "9999", run.get("id") or 0)):
+    ends[suite(run), run["name"]] = run.get("conclusion")
+cut = {of for (of, _), conclusion in ends.items() if conclusion == "cancelled"} - failed
 worked = {suite(run) for run in runs if run["name"] == "changes" and run.get("conclusion") == "success"}
 # The most recent completion wins, a tie broken by the run id; a run not
 # completed yet is the newest of all, and not passed.

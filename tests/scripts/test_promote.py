@@ -619,7 +619,7 @@ def _runs(name: str, *conclusions: str) -> list[dict[str, object]]:
             "conclusion": c,
             "completed_at": f"2026-10-01T00:0{i}:00Z",
             "id": 1000 + i,
-            "check_suite": {"id": i},
+            "check_suite": {"id": f"{name}-{i}"},
         }
         for i, c in enumerate(conclusions)
     ]
@@ -689,6 +689,15 @@ def test_rule_3_leaves_out_a_cancelled_suite(flow: Flow, suites: list[dict[str, 
     _check_runs(flow, sha, [run for i, s in enumerate(suites) for run in _suite(i, **s)])
     done = flow.promote("main")
     assert (done.returncode == 0) is passes, _out(done)
+
+
+def test_rule_3_a_cancelled_suite_rerun_green_passes(flow: Flow) -> None:
+    """A suite cancelled, then re-run green to its end, has passed."""
+    sha = flow.merged_pr("0.1.1")
+    rerun = [{**run, "check_suite": {"id": 1}} for run in _suite(2, **_GREEN)]
+    _check_runs(flow, sha, [*_suite(1, **_CUT), *rerun])
+    done = flow.promote("main")
+    assert done.returncode == 0, _out(done)
 
 
 def test_rule_3_a_rerun_cancelled_hides_no_failure(flow: Flow) -> None:
