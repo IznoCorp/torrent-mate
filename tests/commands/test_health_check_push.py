@@ -16,6 +16,7 @@ from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
 from personalscraper.app.accounts.model import Account
 from personalscraper.app.notifications import wiring
+from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.store.store import build_app_store
 from personalscraper.cli import app as cli_app
 from personalscraper.commands import health_check as hc
@@ -330,3 +331,39 @@ def test_a_persisting_finding_is_pushed_again_only_when_it_changes_or_after_a_he
     assert pushed() == []
     assert pushed(logs=logs) == [("system.service_down.log_errors", {"count": 7}, "/system")]
     assert pushed(online=False) == [watch]
+
+
+@pytest.mark.parametrize(
+    ("lock_held", "errors", "said"),
+    [
+        (False, 0, []),
+        (True, 0, [("system.service_down", {"service": "pipeline"}, "/system")]),
+        (False, 2, [("system.service_down.log_errors", {"count": 2}, "/system")]),
+    ],
+)
+def test_a_daemon_the_component_watch_already_pushed_is_not_pushed_again(
+    test_config: Config,
+    push: _Push,
+    tmp_path: Path,
+    lock_held: bool,
+    errors: int,
+    said: list[tuple[str, dict[str, object], str]],
+) -> None:
+    """One outage, one push: the engine the watch pushed is left out, what else was found still is."""
+    push_memory_of(test_config).remember(component_entry("supervisor"), True, UNTIL_REARMED_S)
+    logs = _log_errors(tmp_path / "logs", errors) if errors else tmp_path / "absent"
+
+    assert _run(test_config, logs, online=False, lock_held=lock_held) == 1
+
+    assert _said(push) == said
+
+
+def test_another_component_the_watch_pushed_leaves_the_daemon_to_the_check(
+    test_config: Config, push: _Push, tmp_path: Path
+) -> None:
+    """Only the same component is one outage."""
+    push_memory_of(test_config).remember(component_entry("web"), True, UNTIL_REARMED_S)
+
+    assert _run(test_config, tmp_path / "absent", online=False) == 1
+
+    assert _said(push) == [("system.service_down", {"service": "personalscraper-watch"}, "/system")]

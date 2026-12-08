@@ -158,18 +158,20 @@ def test_event_registry_has_all_v1_events() -> None:
     ``k5-download-rates`` feature adds ``DownloadRates`` — the watcher poll's batched rates, E10 (→ 67). The
     ``k5-download-removal`` feature adds ``TorrentRemoved`` — a torrent left the download client, E6 (→ 68). The
     ``k5-ratio-alert`` feature adds ``RatioAlertRaised`` — a tracker's ratio crossed under its threshold (→ 69).
+    The ``k8-components`` feature adds ``ServiceStateChanged`` — a service or a dependency changed state, E3 (→ 70).
     The literal count guards against silent
     additions that bypass the documented event catalog in
     ``docs/production/event-bus.md``.
     """
     import personalscraper.app.accounts.events  # registers E8 (the catalog does not import app)
     import personalscraper.app.supervisor.events  # registers RunQueued, RunAdmitted, RunSettled
+    import personalscraper.app.system.events  # registers ServiceStateChanged
     import personalscraper.app.tunnels.events  # registers the tunnel events and PipelineStateChanged
     import personalscraper.events  # noqa: F401 — eager-import side effect
 
-    assert len(_EVENT_CLASS_REGISTRY) == 69, (
-        f"Expected 69 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
-        f"+ DownloadRates + TorrentRemoved + RatioAlertRaised), "
+    assert len(_EVENT_CLASS_REGISTRY) == 70, (
+        f"Expected 70 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
+        f"+ DownloadRates + TorrentRemoved + RatioAlertRaised + ServiceStateChanged), "
         f"found {len(_EVENT_CLASS_REGISTRY)}: {sorted(_EVENT_CLASS_REGISTRY)}"
     )
 
@@ -195,6 +197,7 @@ def test_the_catalogue_doc_states_the_registry_count_and_documents_the_run_event
 
     import personalscraper.app.accounts.events  # registers E8
     import personalscraper.app.supervisor.events  # registers the run events
+    import personalscraper.app.system.events  # registers ServiceStateChanged
     import personalscraper.app.tunnels.events  # registers the tunnel events
     import personalscraper.events  # noqa: F401 — eager-import side effect
 
