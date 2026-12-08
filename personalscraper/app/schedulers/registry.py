@@ -94,6 +94,7 @@ CRON_JOBS: tuple[CronJob, ...] = (
         schedule="Toutes les heures à la 45ᵉ minute",
         command_prefix="seed-sweep",
     ),
+    # No PM2 app has this name any more: the preprod's supervisor runs the purge. It stays the row's key.
     CronJob(
         name="personalscraper-preprod-purge",
         display_name="Purge des téléchargements de la préprod",  # french-ok: label the schedulers route serves as is

@@ -2,7 +2,7 @@
 
 Validates that the PM2 ecosystem file at the repo root stays in sync with the
 design: prod's apps (watch daemon + nine scheduled jobs + web + autodeploy) and the preprod's
-(its web + seven scheduled jobs + its watcher, k2-prep DESIGN § 3.5),
+(its web + its watcher, which runs the supervisor that fires its scheduled jobs: K8, DESIGN § 2.2),
 correct ``interpreter`` / ``script`` / ``cwd``, scheduled jobs on the self-managed
 ``schedule`` loop (never PM2's ``cron_restart``, which fires twice at a boundary and kills
 the run it just started), valid cron expressions, and the ENV-SEP invariant that
@@ -25,6 +25,8 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.app.schedulers.jobs import JOBS
+from personalscraper.conf.models.schedules import JobId
 from personalscraper.scheduler import _parse as scheduler_parse
 
 # ---------------------------------------------------------------------------
@@ -48,15 +50,6 @@ _EXPECTED_APP_NAMES = frozenset(
         "torrentmate-web",
         "torrentmate-web-staging",
         "torrentmate-autodeploy",
-    }
-    | {
-        "personalscraper-preprod-follow-detect",
-        "personalscraper-preprod-search",
-        "personalscraper-preprod-grab",
-        "personalscraper-preprod-seed-sweep",
-        "personalscraper-preprod-health-check",
-        "personalscraper-preprod-index-full",
-        "personalscraper-preprod-purge",
         "personalscraper-preprod-watch",
     }
 )
@@ -88,27 +81,12 @@ _SCHEDULED_JOB_NAMES = frozenset(
     }
 )
 
-#: The preprod (the ``staging`` environment, k2-prep DESIGN § 3.5): its scheduled jobs, each
-#: mapped to its cron and its job — offset from prod's so the two never fire together, and the
-#: purge at 02:00 fed by the sweep of 01:50.
-_PREPROD_JOBS: dict[str, tuple[str, list[str]]] = {
-    "personalscraper-preprod-follow-detect": ("30 3 * * *", ["follow", "detect"]),
-    "personalscraper-preprod-search": ("40 3,15 * * *", ["search"]),
-    "personalscraper-preprod-grab": ("50 3,15 * * *", ["grab"]),
-    "personalscraper-preprod-seed-sweep": ("50 * * * *", ["seed", "sweep"]),
-    "personalscraper-preprod-health-check": ("20 * * * *", ["health-check"]),
-    "personalscraper-preprod-index-full": (
-        "0 1 * * 3",
-        ["library-index", "--mode", "full", "--no-budget", "--wait-for-lock", "600"],
-    ),
-    "personalscraper-preprod-purge": ("0 2 * * *", ["seed", "purge"]),
-}
-
 #: The preprod's watcher daemon: triages the preprod's own grabs, scoped to its qBittorrent category.
 _PREPROD_WATCH = "personalscraper-preprod-watch"
 
-#: Every app of the preprod: its web (the :8711 app, re-pointed), its scheduled jobs and its watcher.
-_PREPROD_APP_NAMES = frozenset({"torrentmate-web-staging", _PREPROD_WATCH, *_PREPROD_JOBS})
+#: Every app of the preprod (the ``staging`` environment): its web (the :8711 app, re-pointed) and its
+#: watcher. It has no schedule app: the watcher's supervisor fires its scheduled jobs.
+_PREPROD_APP_NAMES = frozenset({"torrentmate-web-staging", _PREPROD_WATCH})
 
 
 #: What the preprod runs from and on: the staging clone and its venv, its own overlay and its
@@ -465,7 +443,7 @@ def test_watch_app_has_kill_timeout_30000() -> None:
 # pinned because losing it silently un-does the schedule.
 
 
-@pytest.mark.parametrize("app_name", sorted(_SCHEDULED_JOB_NAMES | set(_PREPROD_JOBS)))
+@pytest.mark.parametrize("app_name", sorted(_SCHEDULED_JOB_NAMES))
 def test_scheduled_job_runs_on_the_self_managed_loop(app_name: str) -> None:
     """A scheduled job never uses PM2's ``cron_restart``: it is one long-lived ``schedule`` loop.
 
@@ -786,8 +764,7 @@ def test_scheduled_jobs_are_exactly_the_schedule_apps() -> None:
     """Every app running ``schedule`` is a known job and every known job runs ``schedule``."""
     apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
     scheduled = {str(a["name"]) for a in apps if str(a.get("args", "")).startswith("schedule ")}
-    expected = _SCHEDULED_JOB_NAMES | set(_PREPROD_JOBS)
-    assert scheduled == expected, f"scheduled apps drifted: {sorted(scheduled ^ expected)}"
+    assert scheduled == _SCHEDULED_JOB_NAMES, f"scheduled apps drifted: {sorted(scheduled ^ _SCHEDULED_JOB_NAMES)}"
 
 
 def test_daemon_apps_do_not_have_cron_restart() -> None:
@@ -883,17 +860,6 @@ def test_preprod_supervisor_is_left_stopped_by_a_refused_library_migration() -> 
     assert 1 not in [int(code) for code in stop_codes.group(1).split(",") if code.strip()]
 
 
-@pytest.mark.parametrize("app_name", sorted(_PREPROD_JOBS))
-def test_preprod_job_runs_its_job_at_its_offset(app_name: str) -> None:
-    """Each preprod job runs its CLI job at the offset § 3.5 gives it.
-
-    Args:
-        app_name: Name of the preprod job under test.
-    """
-    cron, job = _job_schedule(_get_app_by_name(_parse_ecosystem_apps(_ECOSYSTEM_PATH), app_name))
-    assert (cron, job) == _PREPROD_JOBS[app_name]
-
-
 def _week_minutes(cron: str) -> set[tuple[int, int, int]]:
     """List the minutes of a week a cron fires at, expanded by the scheduler's own parser.
 
@@ -926,37 +892,40 @@ def test_a_wildcard_clash_is_seen(prod: str, preprod: str) -> None:
     assert _week_minutes(prod) & _week_minutes(preprod)
 
 
+# The jobs whose preprod times k2-prep DESIGN § 3.5 set. The four the preprod gained with the
+# application's scheduler run half an hour after prod's (K8, O-10 A) and are not judged here.
+_PREPROD_OFFSET_JOBS = (
+    JobId.INDEX_FULL,
+    JobId.FOLLOW_DETECT,
+    JobId.SEARCH,
+    JobId.GRAB,
+    JobId.HEALTH_CHECK,
+    JobId.SEED_SWEEP,
+    JobId.SEED_PURGE,
+)
+
 # The one preprod/prod coincidence the preprod's schedule (k2-prep DESIGN § 3.5) gives:
 # its health check at :20 meets prod's grab at 03:20 and 15:20. A light read-only job,
 # accepted as written; any other clash is refused.
-_ACCEPTED_CLASHES = {("personalscraper-preprod-health-check", "personalscraper-grab")}
+_ACCEPTED_CLASHES = {(JobId.HEALTH_CHECK, "personalscraper-grab")}
 
 
 def test_no_preprod_cron_fires_with_a_prod_cron() -> None:
     """No preprod job shares a firing minute with a prod job — the offsets are the load bound.
 
-    Save the clashes ``_ACCEPTED_CLASHES`` names, which must still occur: an allowance
-    that no longer matches the file is stale and fails too.
+    Prod's times are its PM2 apps', the preprod's the job catalogue's. Save the clashes
+    ``_ACCEPTED_CLASHES`` names, which must still occur: an allowance that no longer matches
+    is stale and fails too.
     """
     apps = _parse_ecosystem_apps(_ECOSYSTEM_PATH)
-
-    def fires(name: str) -> set[tuple[int, int, int]]:
-        """List the minutes of a week an app's job fires at.
-
-        Args:
-            name: The app's name.
-
-        Returns:
-            Its ``(weekday, hour, minute)`` firings.
-        """
-        cron, _ = _job_schedule(_get_app_by_name(apps, name))
-        return _week_minutes(cron)
+    prod_fires = {name: _week_minutes(_job_schedule(_get_app_by_name(apps, name))[0]) for name in _SCHEDULED_JOB_NAMES}
+    preprod_fires = {job: _week_minutes(JOBS[job].staging_cron) for job in _PREPROD_OFFSET_JOBS}
 
     clashes = {
-        (preprod, prod): sorted(fires(preprod) & fires(prod))
-        for preprod in _PREPROD_JOBS
-        for prod in _SCHEDULED_JOB_NAMES
-        if fires(preprod) & fires(prod)
+        (preprod, prod): sorted(minutes & prod_fires[prod])
+        for preprod, minutes in preprod_fires.items()
+        for prod in prod_fires
+        if minutes & prod_fires[prod]
     }
     unaccepted = {pair: minutes for pair, minutes in clashes.items() if pair not in _ACCEPTED_CLASHES}
     assert unaccepted == {}, f"preprod jobs firing with a prod job: {unaccepted}"
@@ -1013,7 +982,7 @@ def test_prod_deploy_never_starts_a_preprod_app() -> None:
 def test_staging_deploy_starts_exactly_the_preprod_apps() -> None:
     """``start-preprod.sh`` (the staging deploy's PM2 step) names every preprod app, and never one of prod's.
 
-    A staging deploy installs new code: the preprod's scheduled loops must pick it up with its
+    A staging deploy installs new code: the preprod's supervisor must pick it up with its
     web, and nothing of prod may move. Which of them a deploy starts is
     ``tests/scripts/test_start_preprod.py``'s.
     """
@@ -1034,5 +1003,5 @@ def test_staging_deploy_starts_exactly_the_preprod_apps() -> None:
 
     web, jobs = assigned("PREPROD_WEB"), assigned("PREPROD_JOBS")
     assert web == {"torrentmate-web-staging"}
-    assert jobs == {*_PREPROD_JOBS, _PREPROD_WATCH}
+    assert jobs == {_PREPROD_WATCH}
     assert web | jobs == _PREPROD_APP_NAMES

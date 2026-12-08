@@ -1,9 +1,10 @@
 """The catalogue of the scheduled jobs: each one's default cadence and nature (K8, DESIGN § 2.2).
 
 The supervisor's JOBS lane reads which jobs are heavy; its scheduler (``scheduler.py``) reads
-the cadences while ``schedules.enabled``. Prod's and preprod's crons are the ones
-``ecosystem.config.js`` runs; the jobs PM2 does not run there run half an hour later on the
-preprod than on prod. Dev takes the preprod's times and fires none by itself.
+the cadences while ``schedules.enabled``. Prod's crons are the ones ``ecosystem.config.js`` runs.
+The preprod has no PM2 schedule app: the scheduler alone fires its jobs, seven at the times its
+retired apps ran them, the four others half an hour after prod's. Dev takes the preprod's times
+and fires none by itself.
 """
 
 from __future__ import annotations
@@ -84,7 +85,7 @@ JOBS: Final[Mapping[JobId, JobSpec]] = MappingProxyType({spec.id: spec for spec 
 
 
 #: The jobs ``ecosystem.config.js`` still runs under PM2, by environment (pinned by a test): they are
-#: fired whatever ``schedules.enabled``. Dev has no schedule app.
+#: fired whatever ``schedules.enabled``. The preprod and dev have no schedule app.
 PM2_JOBS: Final[Mapping[Environment, frozenset[JobId]]] = MappingProxyType(
     {
         Environment.PROD: frozenset(
@@ -100,17 +101,7 @@ PM2_JOBS: Final[Mapping[Environment, frozenset[JobId]]] = MappingProxyType(
                 JobId.SEED_SWEEP,
             }
         ),
-        Environment.STAGING: frozenset(
-            {
-                JobId.INDEX_FULL,
-                JobId.FOLLOW_DETECT,
-                JobId.SEARCH,
-                JobId.GRAB,
-                JobId.HEALTH_CHECK,
-                JobId.SEED_SWEEP,
-                JobId.SEED_PURGE,
-            }
-        ),
+        Environment.STAGING: frozenset(),
         Environment.DEV: frozenset(),
     }
 )
