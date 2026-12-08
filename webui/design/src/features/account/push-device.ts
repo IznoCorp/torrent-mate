@@ -19,6 +19,12 @@
 // (`refreshRegistration`): taken, the mark is written again; with no subscription, no token or no answer
 // from the server, it is cleared and the press is offered.
 //
+// A SIGN-OUT SILENCES THE DEVICE, AND THE NEXT SIGN-IN GIVES IT BACK. The server stops sending to a
+// device whose session ended. A sign-out also unregisters the worker, which takes the push subscription
+// with it, so the sign-out keeps which account's device this browser was (`rememberSignedOut`): at that
+// account's next opening, and only with the permission still held, the device is registered again with
+// nothing asked. A browser that lost the permission too is left to « Activer ».
+//
 // « ACTIVER » IS THE PERMISSION FLOW OF `lib/push-registration.ts`, unchanged: the permission is
 // asked first, inside the press (iOS), then the token is obtained and handed to
 // `registerPushDevice`. The configuration is the one `readPushConfiguration` serves, read before the
@@ -71,6 +77,9 @@ export type PosedDevice = { environment: PushEnvironment; answer: NotificationPe
 
 /** Where this browser remembers the account its last successful registration was made for. */
 const REGISTERED_KEY = "tm-push-registered";
+
+/** Where this browser remembers the account whose registered device a sign-out silenced. */
+const SIGNED_OUT_KEY = "tm-push-signed-out";
 
 /** The line's word for each permission the browser reports. */
 const SUPPORT_OF_PERMISSION: Readonly<Record<NotificationPermission, DeviceSupport>> = {
@@ -149,6 +158,7 @@ export function registeredHere(account: string): boolean {
 function rememberRegistration(account: string): void {
   try {
     localStorage.setItem(REGISTERED_KEY, account);
+    localStorage.removeItem(SIGNED_OUT_KEY);
   } catch {
     // Storage refused: the registration stands, and the line offers the press again next time.
   }
@@ -160,6 +170,30 @@ function forgetRegistration(): void {
     localStorage.removeItem(REGISTERED_KEY);
   } catch {
     // Storage refused: nothing could be read back from it either.
+  }
+}
+
+/** Keeps, as a sign-out begins, which account's registered device this browser was. */
+export function rememberSignedOut(): void {
+  try {
+    const account = localStorage.getItem(REGISTERED_KEY);
+    if (account !== null) localStorage.setItem(SIGNED_OUT_KEY, account);
+  } catch {
+    // Storage refused: no registration was remembered either, and Profil offers the press.
+  }
+}
+
+/**
+ * Whether a sign-out silenced this browser's device for the account, and nothing has registered it since.
+ *
+ * @param account The signed-in account's id.
+ * @returns False too where the browser's storage cannot be read.
+ */
+function silencedBySignOut(account: string): boolean {
+  try {
+    return localStorage.getItem(SIGNED_OUT_KEY) === account;
+  } catch {
+    return false;
   }
 }
 
@@ -281,8 +315,9 @@ export function refreshes(channel: PushChannel = pushChannel()): boolean {
 }
 
 /**
- * Re-sends a subscribed device's token for the account, never asking the permission. Anything short
- * of the server taking it clears the memory of the registration. Asked again for the same account and
+ * Re-sends a subscribed device's token for the account, never asking the permission — and registers
+ * again the device a sign-out silenced, while the permission is held. Anything short of the server
+ * taking it clears the memory of the registration. Asked again for the same account and
  * permission while under way, it answers with the one re-send.
  *
  * @param web The served configuration.
@@ -323,30 +358,37 @@ async function resend(
   device: () => PushEnvironment,
 ): Promise<void> {
   let taken = false;
+  const submit = async (token: string): Promise<void> => {
+    await submitToken(token, account, device());
+    taken = true;
+  };
+  // THE PERMISSION IS ANSWERED FROM WHAT THE BROWSER HOLDS, never prompted for: neither path below is a
+  // gesture.
+  const deps: PushDeps = {
+    ...channel,
+    requestPermission: () => Promise.resolve(device().permission),
+    permission: () => device().permission,
+    environment: device,
+  };
   try {
-    await refreshPush(
-      sdkConfiguration(web),
-      async (token) => {
-        await submitToken(token, account, device());
-        taken = true;
-      },
-      {
-        ...channel,
-        requestPermission: () => Notification.requestPermission(),
-        permission: () => device().permission,
-        environment: device,
-      },
-    );
+    // A SILENCED DEVICE HAS NO SUBSCRIPTION LEFT, which `refreshPush` reads as turned off: it is
+    // registered anew, which subscribes it.
+    if (silencedBySignOut(account) && device().permission === "granted") {
+      await registerPush(sdkConfiguration(web), submit, deps);
+    } else {
+      await refreshPush(sdkConfiguration(web), submit, deps);
+    }
   } finally {
     if (!taken) forgetRegistration();
   }
 }
 
 /**
- * Re-sends this device's token once at the application's start, whichever page it opens on
- * (fcm-push DESIGN § 3.6): for the signed-in account, under a served Web configuration, never asking.
+ * Re-sends this device's token at the application's start, whichever page it opens on (fcm-push
+ * DESIGN § 3.6), and at a sign-in the gate lands without a new start — the server holds the device for
+ * the session that sent it: for the signed-in account, under a served Web configuration, never asking.
  *
- * @param client The boot's cache.
+ * @param client The shared cache.
  */
 export function installPushRefresh(client: QueryClient): void {
   if (!refreshes()) return;

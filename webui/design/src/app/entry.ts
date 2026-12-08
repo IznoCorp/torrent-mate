@@ -34,6 +34,7 @@ import { addressSeam } from "../lib/addresses";
 import { navigationState } from "../lib/navigation-entry";
 import { onSessionLost, onSessionLostBecause } from "../lib/query-client";
 import { speakAsNobody } from "../lib/account";
+import { rememberSignedOut } from "../features/account/push-device";
 import {
   alreadyInstalled,
   captureInstallEvent,
@@ -214,6 +215,9 @@ export function hideSignIn(silent = false): void {
  */
 export async function signOut(): Promise<void> {
   panel.close();
+  // WHICH DEVICE THIS BROWSER WAS, before the session and the worker go: v1 stops sending to it with
+  // the session, and the next sign-in registers it again (`features/account/push-device.ts`).
+  rememberSignedOut();
   try {
     await fetch("/api/v1/auth/logout", { method: "POST" });
   } catch (error) {
