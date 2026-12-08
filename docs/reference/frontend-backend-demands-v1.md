@@ -26,8 +26,8 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | | |
 | --- | ---: |
 | operations the interface requires | 115 |
-| operations v1 serves | 93 |
-| required and not served | 22 |
+| operations v1 serves | 101 |
+| required and not served | 14 |
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |
 | served, answered with a different status | 0 |
@@ -47,15 +47,7 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `GET /api/v1/config/schema` | `readSettings` | Every setting, by topic |
 | `GET /api/v1/config/secrets` | `readSecrets` | Which secrets are defined — never their values |
 | `GET /api/v1/config/status` | `readConfigurationStatus` | Whether a restart is owed |
-| `GET /api/v1/maintenance/destructive-log` | `readDeletionJournal` | What has been deleted, and when |
-| `GET /api/v1/maintenance/disks` | `readDisks` | The disks, and how full each is |
-| `GET /api/v1/maintenance/index-health` | `readIndexHealth` | The indexer's own figures |
-| `GET /api/v1/maintenance/locks` | `readLocks` | What holds the pipeline, whether it is paused, whether the automatic trigger is paused, and what temporary entries a crash left behind |
-| `GET /api/v1/maintenance/schedulers` | `readSchedulers` | The schedulers, their cadence and their last pass |
 | `GET /api/v1/media/{provider}/{providerId}/cross-seed` | `readMediaCrossSeed` | The medium's cross-seed, tracker by tracker |
-| `GET /api/v1/system/dependencies` | `readDependencies` | The external dependencies, and whether each answers |
-| `GET /api/v1/system/errors` | `readErrors` | How many errors, out of how many runs, and the latest |
-| `GET /api/v1/system/services` | `readServices` | The services, and whether each answers |
 | `POST /api/v1/config/restart-web` | `restartWeb` | Restart this environment's web and supervisor so a change takes |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/search` | `searchCrossSeed` | Search a cross-seed for one torrent, on one tracker or on every eligible one |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/cut` | `cutCrossSeed` | Cut one torrent's cross-seed on one tracker |

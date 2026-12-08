@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from personalscraper.app.maintenance.runs import MaintenanceRuns
     from personalscraper.app.notifications.devices import PushDevices
     from personalscraper.app.notifications.push_events import PushRelay
+    from personalscraper.app.system.service import SystemService
     from personalscraper.app.trackers.service import DownloadService, TrackerService
     from personalscraper.app.tunnels.decisions import DecisionService
     from personalscraper.app.tunnels.levers import PipelineLevers
@@ -142,10 +143,12 @@ class SystemServices:
     """The system's and maintenance's services (K8 DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
 
     Attributes:
+        reads: The reads of the system and maintenance screens.
         maintenance: The maintenance actions, listed and asked of the supervisor.
         history: The runs' history, a page or one run.
     """
 
+    reads: SystemService
     maintenance: MaintenanceRuns
     history: RunHistory
 

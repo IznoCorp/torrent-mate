@@ -37,6 +37,7 @@ from personalscraper.http_v1.routes import (
     decisions,
     downloads,
     library,
+    maintenance,
     maintenance_runs,
     media,
     notifications,
@@ -183,6 +184,7 @@ def create_v1_app(
     include_v1_router(app, accounts.router)
     include_v1_router(app, notifications.router)
     include_v1_router(app, system.router)
+    include_v1_router(app, maintenance.router)
     include_v1_router(app, media.router)
     include_v1_router(app, library.router)
     include_v1_router(app, pipeline.router)
