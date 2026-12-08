@@ -59,12 +59,12 @@ the contract field by field — enums, required sets, request bodies, refusals a
 | `GET /api/v1/system/dependencies` | `readDependencies` | The external dependencies, and whether each answers |
 | `GET /api/v1/system/errors` | `readErrors` | How many errors, out of how many runs, and the latest |
 | `GET /api/v1/system/services` | `readServices` | The services, and whether each answers |
-| `POST /api/v1/config/restart-web` | `restartWeb` | Restart the web process so a change takes |
+| `POST /api/v1/config/restart-web` | `restartWeb` | Restart this environment's web and supervisor so a change takes |
 | `POST /api/v1/maintenance/actions/{actionId}/run` | `runMaintenanceAction` | Run one maintenance action |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/search` | `searchCrossSeed` | Search a cross-seed for one torrent, on one tracker or on every eligible one |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/cut` | `cutCrossSeed` | Cut one torrent's cross-seed on one tracker |
 | `POST /api/v1/torrents/{infoHash}/cross-seed/{tracker}/upload` | `uploadCrossSeed` | Create a torrent from one origin's files and publish it on one tracker |
-| `PUT /api/v1/config/files/{name}` | `updateConfigurationFile` | Write one configuration file |
+| `PUT /api/v1/config/files/{name}` | `updateConfigurationFile` | Write some of one configuration file's settings |
 | `PUT /api/v1/config/secrets` | `updateSecrets` | Set secret values |
 | `PUT /api/v1/torrents/{infoHash}/cross-seed/exclusions` | `writeCrossSeedExclusion` | Exclude one pair, or a whole title, from the engine's future cross-seed passes |
 

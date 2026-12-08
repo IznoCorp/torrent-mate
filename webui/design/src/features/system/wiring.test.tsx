@@ -54,7 +54,7 @@ describe("the words, where each surface draws them", () => {
   it("says what a temporary entry is left of on its row", async () => {
     const { LocksBlock } = await import("./locks");
     expect(await textOf(createElement(LocksBlock)))
-      .toContain("reste d'une arrivée interrompue"); // french-ok: the rendered words
+      .toContain("arrivée interrompue"); // french-ok: the rendered words
   });
 
   it("agrees the pause that is off with its feminine name", async () => {

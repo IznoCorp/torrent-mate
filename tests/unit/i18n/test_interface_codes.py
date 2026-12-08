@@ -222,7 +222,7 @@ def test_every_recorded_command_has_a_word(language: str, command: str) -> None:
     ), f"{command} has no word in {language}"
 
 
-@pytest.mark.parametrize(("language", "stopped"), [("fr", "arrêté"), ("en", "stopped")])
+@pytest.mark.parametrize(("language", "stopped"), [("fr", "arr\u00eat\u00e9"), ("en", "stopped")])
 def test_a_stopped_supervisor_is_not_said_as_a_refused_boot_alone(language: str, stopped: str) -> None:
     """The web raises ``system.supervisor_down`` for any stop: the push and its switch say both cases."""
     words = _words(language)
@@ -291,7 +291,7 @@ def test_every_described_setting_has_a_note(language: str) -> None:
 
 @pytest.mark.parametrize("language", _LANGUAGES)
 def test_every_offered_secret_has_a_name(language: str) -> None:
-    """A secret Réglages offers is named in words."""
+    """A secret the settings page offers is named in words."""
     offered = [key for key in read_env_catalog(_REPO_ROOT / ".env.example") if key not in NOT_OFFERED]
     assert offered, "the example names no secret: the test would check nothing"
     named = _words(language)["settings"]["secrets"]

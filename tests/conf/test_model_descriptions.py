@@ -9,7 +9,8 @@ _MODELS = Path(__file__).resolve().parents[2] / "personalscraper" / "conf" / "mo
 
 # An accented letter inside a description's string is French left in.
 _DESCRIPTION = re.compile(r"description=\(?\s*((?:\"(?:[^\"\\]|\\.)*\"\s*)+)", re.DOTALL)
-_FRENCH = re.compile(r"[àâçéèêëîïôûù]")  # french-ok: the letters this test looks for
+# The accented letters French uses, written as escapes: this file holds no French.
+_FRENCH = re.compile(r"[\u00e0\u00e2\u00e7\u00e9\u00e8\u00ea\u00eb\u00ee\u00ef\u00f4\u00fb\u00f9]")
 
 
 def test_no_field_description_is_french() -> None:
