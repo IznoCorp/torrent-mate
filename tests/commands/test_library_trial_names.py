@@ -551,6 +551,8 @@ def test_fix_nfo_trial_says_what_it_could_not_read(
         ("show_data", False),
         ("matching", False),
         ("nfo", False),
+        ("tmdb_season", True),
+        ("tmdb_matching", False),
     ],
 )
 def test_rescrape_trial_says_what_did_not_answer(
@@ -559,13 +561,15 @@ def test_rescrape_trial_says_what_did_not_answer(
     """A season or a show whose catalogue does not answer, and a show NFO no one may open."""
     _mock_providers(monkeypatch, tmp_path)
     tvdb = sys.modules["personalscraper.api.metadata.tvdb"].TVDBClient.return_value
+    tmdb = sys.modules["personalscraper.api.metadata.tmdb"].TMDBClient.return_value
     monkeypatch.setattr(ArtworkDownloader, "download_tvshow_artwork", lambda *_args, **_kwargs: [])
     show = tmp_path / "drive_a" / "cat_tv_shows" / "Show (2008)"
     (show / "Saison 01").mkdir(parents=True)
     (show / "Saison 01" / "Show.1x01.720p.mkv").write_bytes(b"x")
     (show / "Saison 01" / "Show.1x01.720p.nfo").write_text("<episodedetails/>", encoding="utf-8")
-    if failure != "matching":
-        (show / "tvshow.nfo").write_text(_TVSHOW_NFO, encoding="utf-8")
+    if failure not in ("matching", "tmdb_matching"):
+        nfo = _TVSHOW_NFO.replace('type="tvdb"', 'type="tmdb"') if failure == "tmdb_season" else _TVSHOW_NFO
+        (show / "tvshow.nfo").write_text(nfo, encoding="utf-8")
     if failure == "season_unreachable":
         tvdb.get_series_episodes.side_effect = ConnectionError("provider down")
     elif failure == "season_refused":
@@ -574,6 +578,11 @@ def test_rescrape_trial_says_what_did_not_answer(
         tvdb.get_tv.side_effect = tvdb.get_series.side_effect = RuntimeError("provider down")
     elif failure == "matching":
         tvdb.search.side_effect = tvdb.search_series.side_effect = RuntimeError("provider down")
+    elif failure == "tmdb_season":
+        tmdb.get_tv_season.side_effect = ConnectionError("provider down")
+    elif failure == "tmdb_matching":
+        # TVDB answers with nothing, and the TMDB fallback fails.
+        tmdb.search_tv.side_effect = RuntimeError("provider down")
     monkeypatch.setenv("PERSONALSCRAPER_TRIAL", "1")
 
     with _unreadable(*([show / "tvshow.nfo"] if failure == "nfo" else [])):
