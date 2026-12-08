@@ -22,7 +22,7 @@ import typer
 
 from personalscraper import cli_helpers
 from personalscraper.api.plex import PlexClient
-from personalscraper.app.accounts.system_notice import push_admins_boot_refused, tell_admins_boot_refused
+from personalscraper.app.accounts.system_notice import push_boot_refused, tell_admins_boot_refused
 from personalscraper.app.composition import (
     attach_tracker_health,
     build_app_context,
@@ -30,15 +30,24 @@ from personalscraper.app.composition import (
     record_configuration_boot,
 )
 from personalscraper.app.configuration.restart import BootProcess
+from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
+from personalscraper.app.system.components import (
+    SUPERVISOR,
+    ComponentWatch,
+    SupervisorLooks,
+    dependency_probes,
+    service_apps,
+)
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.tunnels.lifts import LiftWatch
 from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.commands import watch as watch_command
+from personalscraper.conf.environment import current_environment
 from personalscraper.conf.isolation import assert_isolated
 from personalscraper.conf.loader import resolve_config_path
 from personalscraper.core.sqlite import SqliteCorruptError, SqliteInvalidPathError, SqliteMigrationError
@@ -187,7 +196,7 @@ def _tracker_answering(acquire: AcquireContext, event_bus: EventBus) -> Callable
 
 
 def _tell_admins_boot_refused(config: Config, settings: Settings) -> None:
-    """Tell the Admins the supervisor will not start, in the app and by push, before it exits.
+    """Tell that the supervisor will not start before it exits: the Admins in the app, ``system.view`` by push.
 
     The notice is written in ``app.db``, never in the library the boot was refused for; the push
     goes out through FCM when the settings name a service account. Fail-soft end to end, building
@@ -201,12 +210,14 @@ def _tell_admins_boot_refused(config: Config, settings: Settings) -> None:
     try:
         store = build_app_store(config)
         try:
-            told = tell_admins_boot_refused(store, now=time.time())
+            tell_admins_boot_refused(store, now=time.time())
             # Apart from the notices: building or using the push channel may fail or hang, and
             # must never cost an Admin the in-app notice already written.
             try:
                 push = build_push_channel(store.push, settings.fcm_service_account_file)
-                push_admins_boot_refused(store, push, told)
+                if push_boot_refused(store, push):
+                    # The web's lease watch sees this outage next: one outage, one push.
+                    push_memory_of(config).remember(component_entry(SUPERVISOR), True, UNTIL_REARMED_S)
             except Exception:  # the notices are written, the refusal logged and its exit decided
                 log.warning("system_notice.boot_refused_push_failed", exc_info=True)
         finally:
@@ -232,8 +243,9 @@ def _migrate_library(config: Config, settings: Settings) -> None:
     * a failed script, a store newer than this code, a corrupt store or a bad path exits
       :data:`LIBRARY_REFUSED_EXIT`, which the supervisor's PM2 entries list in ``stop_exit_codes``:
       a restart would snapshot the store and restore it over the live file again at every try, with
-      the same result. PM2 leaves the app stopped: the log event is written, and every Admin
-      account is left an in-app notice and a push (:func:`tell_admins_boot_refused`) before the exit.
+      the same result. PM2 leaves the app stopped: the log event is written, every Admin
+      account is left an in-app notice and every holder of ``system.view`` is pushed
+      (:func:`_tell_admins_boot_refused`) before the exit.
 
     Args:
         config: Loaded configuration; ``config.indexer.db_path`` is the environment's library.
@@ -307,6 +319,7 @@ def supervise(ctx: typer.Context) -> None:
         else:
             watcher = WatchHelpers(config, app_context.torrent_client, acquire.store if acquire is not None else None)
 
+    plex = partial(PlexClient, settings.plex_url, settings.plex_token) if settings.plex_token else None
     # The arrival watch (tunnels on) reads the same client the watcher half polls.
     if tunnels_on:
         # The lift watch resumes, as the system, the tunnels whose external cause lifted (K4b P9), and
@@ -320,7 +333,7 @@ def supervise(ctx: typer.Context) -> None:
             config,
             torrent_client=app_context.torrent_client,
             registry=app_context.provider_registry,
-            plex=partial(PlexClient, settings.plex_url, settings.plex_token) if settings.plex_token else None,
+            plex=plex,
             tracker_answering=_tracker_answering(acquire, app_context.event_bus) if acquire is not None else None,
         )
         supervisor = Supervisor.from_services(
@@ -336,6 +349,14 @@ def supervise(ctx: typer.Context) -> None:
         supervisor = Supervisor.from_services(
             services, config, ProcessWorkerLauncher(), watcher=watcher, torrent_client=app_context.torrent_client
         )
+    # The services and dependencies of this site, looked at under the lease (K8 DESIGN § 2.5).
+    supervisor.attach_components(
+        SupervisorLooks(
+            ComponentWatch(services.app_store, app_context.event_bus),
+            services=service_apps(current_environment()),
+            dependencies=dependency_probes(config, registry=app_context.provider_registry, plex=plex),
+        )
+    )
     record_configuration_boot(config, BootProcess.SUPERVISOR, config_dir=resolve_config_path(ctx.obj.config_override))
     typer.echo(t("cli_core.supervise.started", pid=os.getpid()))
     try:

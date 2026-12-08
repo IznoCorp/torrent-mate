@@ -157,13 +157,13 @@ long-lived breakers / orchestrators that pre-existed the run.
 
 ## Event catalog (v1)
 
-The v1 catalog defines exactly 70 production event classes, almost all
+The v1 catalog defines exactly 71 production event classes, almost all
 imported eagerly by `personalscraper.events` (plus the registry events
 re-exported via `personalscraper.api.metadata.registry`) so they
 self-register before any envelope round-trip. The count is pinned by
-`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 70`).
+`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 71`).
 
-> **Exception — `VerifyItemDone`.** Unlike the other 69 classes,
+> **Exception — `VerifyItemDone`.** Unlike the other 70 classes,
 > `VerifyItemDone` is **not** in the eager-import list of
 > `personalscraper.events.__init__`. It self-registers only when the verify
 > step is loaded — `personalscraper.verify.run` does
@@ -219,6 +219,7 @@ self-register before any envelope round-trip. The count is pinned by
 | `RunQueued` | `personalscraper.app.supervisor.events` | `uid: str`, `kind: RunKind`, `trigger: RunTrigger`, `joined: bool` | app/supervisor/ — a run was asked: queued as a new request, or joined to one already queued |
 | `RunAdmitted` | `personalscraper.app.supervisor.events` | `uid: str`, `kind: RunKind` | app/supervisor/ — the supervisor started a request's worker |
 | `RunSettled` | `personalscraper.app.supervisor.events` | `uid: str`, `kind: RunKind`, `settlement: Settlement` | app/supervisor/ — a request ended |
+| `ServiceStateChanged` | `personalscraper.app.system.events` | `component: str`, `kind: ComponentKind`, `state: ServiceState`, `since: float \| None` | app/system/ — E3, one per change of a service or a dependency: from the supervisor's looks, and from the web's watch of the supervisor's lease; pushed when `offline` |
 | `TunnelQueued` | `personalscraper.app.tunnels.events` | `tunnel_id: str`, `media_key: str \| None`, `season: int \| None`, `episode: int \| None` | app/tunnels/ — E4, `TunnelService.start` opened a tunnel (a join announces nothing) |
 | `TunnelAdmitted` | `personalscraper.app.tunnels.events` | the tunnel identity | app/tunnels/ — E4, the rung runner: a queued tunnel entered its first rung of an execution |
 | `TunnelProgressed` | `personalscraper.app.tunnels.events` | the tunnel identity, `rung: Rung` | app/tunnels/ — E4, the rung runner entered a rung |
