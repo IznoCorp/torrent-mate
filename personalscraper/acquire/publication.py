@@ -9,8 +9,9 @@ Every pass on a pair holds an OS lock named after it (the attempts' own,
 :class:`~personalscraper.acquire._cross_seed_injection.AttemptLocks`), so that only what a dead process
 left is settled. The pair's ``attempt_hash`` says an entry of this publication is still to be dealt
 with, and is what says this publication added it: a hash the tracker merely named is never removed,
-resumed nor tagged without it. Every removal is without files, and only of a hash this publication
-added.
+resumed nor tagged without it. Once the tracker's torrent is added here, that claim is dropped only
+when the client no longer holds the entry. Every removal is without files, and only of a hash this
+publication added.
 """
 
 from __future__ import annotations
@@ -103,6 +104,10 @@ class _Stop(Exception):
 
 class _Later(Exception):
     """An entry the client would not remove: the claim stays and the next pass goes on from there."""
+
+
+class _Taken(Exception):
+    """Another pair claims the hash: the claim is not moved."""
 
 
 def _lock_name(source: str, tracker: str) -> str:
@@ -269,16 +274,21 @@ class PublicationService:
                 return
             publications.followed(source, tracker, self._wall_clock())
             wanted = {publication.info_hash, publication.site_hash} - {None}
-            if not any(
-                one.provider == tracker and one.info_hash is not None and one.info_hash.lower() in wanted
-                for one in search.results
-            ):
+            matched = next(
+                (
+                    one.info_hash.lower()
+                    for one in search.results
+                    if one.provider == tracker and one.info_hash is not None and one.info_hash.lower() in wanted
+                ),
+                None,
+            )
+            if matched is None:
                 return
             if publication.state == "unanswered":
                 # Claimed first: a pass that dies from here is finished by the next one.
                 if not injection.excluded(source, tracker):
                     self._claim(injection, publication)
-                publications.answered_sent(source, tracker, self._wall_clock())
+                publications.answered_sent(source, tracker, self._wall_clock(), site_hash=matched)
                 self._complete(injection, self._publication(source, tracker))
             publications.listed(source, tracker)
 
@@ -307,6 +317,8 @@ class PublicationService:
         pair = self._store.cross_seed_pairs.get(earlier.source_hash, earlier.tracker)
         if pair is not None and pair.state == "active":
             return "nothing"
+        if self._claimed(earlier) is not None:
+            return "unfinished"  # what this pass could not end is the next one's
         if not self._read_config().cross_seed.enabled or injection.excluded(earlier.source_hash, earlier.tracker):
             self._fail(earlier, "creation_failed", issue="conditions_changed")
             self._rejected(earlier, "creation_failed")
@@ -689,11 +701,7 @@ class PublicationService:
         # Published: it must be seeded, whatever the write of its obligation said.
         injection.resume_and_tag(entry.hash, entry.save_path)
         if not owed:
-            with self._store.transaction():
-                self._fail(publication, "obligation_write_failed")
-                # The tracker's torrent was added here: the claim is what says so to the next pass.
-                if entry.hash != publication.info_hash:
-                    self._store.cross_seed_pairs.begin_attempt(source, tracker, entry.hash, self._wall_clock())
+            self._fail(publication, "obligation_write_failed")
             self._rejected(publication, "obligation_write_failed")
             return "unfinished"
         # Ours, replaced, goes before the pair is active: afterwards nothing would name it.
@@ -756,15 +764,19 @@ class PublicationService:
             taken.
 
         Raises:
-            _Later: The torrent added here does not hold and the client would not remove it.
+            _Later: A torrent added here is not kept and the client would not remove it.
         """
         ours, theirs = publication.info_hash, publication.site_hash
         if ours is None:
             return None
         if theirs == ours:
             return ours
-        if theirs is not None and self._claimed(publication) == theirs and self._is_complete(theirs):
-            return theirs  # added by a pass that did not end
+        if theirs is not None and self._claimed(publication) == theirs:
+            added, moved = lookup_scoped(self._client, {theirs}, self._read_config().torrent.active_scope())
+            if moved:
+                return None  # another instance's now: nothing to check, and it is still there
+            if added:  # by a pass that did not end, its files compared before the claim moved
+                return self._checked(injection, theirs)
         publisher = self._publishers.get(publication.tracker)
         data: bytes | None = None
         if publisher is not None:
@@ -805,19 +817,35 @@ class PublicationService:
             if not self._move_claim(publication, site):
                 return None
             if self._client.get_by_hashes({site}):  # added by another between the lookup and the claim
-                self._store.cross_seed_pairs.clear_attempt(publication.source_hash, publication.tracker)
+                with self._store.transaction():
+                    self._store.cross_seed_pairs.clear_attempt(publication.source_hash, publication.tracker)
+                    self._fail(publication, "inject_failed")
                 return None
         if not self._client.get_by_hashes({site}):
             try:
                 injection.add_paused(data, held.save_path, tagged=True)
             except (ValueError, ApiError) as exc:
                 log.warning("acquire.publication.site_inject_failed", info_hash=ours, error=type(exc).__name__)
+                # The client may have taken it all the same.
+                if not self._remove(site):
+                    raise _Later from exc
                 return None
-        if injection.verify(site) is not None:
-            if not self._remove(site):
-                raise _Later
-            return None
-        return site
+        return self._checked(injection, site)
+
+    def _checked(self, injection: CrossSeedInjection, site: str) -> str | None:
+        """Have the client check the tracker's torrent added here, and remove it when it does not hold.
+
+        Returns:
+            The hash, ``None`` once the entry is removed.
+
+        Raises:
+            _Later: The client would not remove it.
+        """
+        if injection.verify(site) is None:
+            return site
+        if not self._remove(site):
+            raise _Later
+        return None
 
     def _claim(self, injection: CrossSeedInjection, publication: CrossSeedPublication) -> None:
         """Claim our entry while the publication is finished, so that a pass that dies is finished by the next.
@@ -846,9 +874,14 @@ class PublicationService:
         pair = pairs.get(source, tracker)
         if pair is not None and pair.attempt_hash is not None and self._claimed(publication) is None:
             return False
-        with self._store.transaction():
-            pairs.clear_attempt(source, tracker)
-            return pairs.begin_attempt(source, tracker, site, self._wall_clock())
+        try:
+            with self._store.transaction():
+                pairs.clear_attempt(source, tracker)
+                if not pairs.begin_attempt(source, tracker, site, self._wall_clock()):
+                    raise _Taken  # rolled back: our claim stays until the failure is written
+        except _Taken:
+            return False
+        return True
 
     # ------------------------------------------------------------------
     # What a dead process left (§ 2.9)
@@ -902,11 +935,6 @@ class PublicationService:
             return None
         return pair.attempt_hash if pair.attempt_hash in (publication.info_hash, publication.site_hash) else None
 
-    def _is_complete(self, info_hash: str) -> bool:
-        """Say whether this instance holds a verified entry of that hash."""
-        own, _foreign = lookup_scoped(self._client, {info_hash}, self._read_config().torrent.active_scope())
-        return any(entry.progress >= 1.0 for entry in own)
-
     def _remove(self, info_hash: str) -> bool:
         """Remove an entry of this publication, without its files.
 
@@ -935,27 +963,37 @@ class PublicationService:
     ) -> None:
         """Write a pair's failure.
 
-        It replaces the publication's own claim; a running pair, or another's attempt, is left as it is.
+        It replaces the publication's own claim; a running pair, or another's attempt, is left as it is. A
+        claim on the tracker's torrent stays while the client holds that entry: nothing else says it is
+        ours.
         """
         pairs = self._store.cross_seed_pairs
-        pair = pairs.get(publication.source_hash, publication.tracker)
+        source, tracker = publication.source_hash, publication.tracker
+        claimed = self._claimed(publication)
+        kept = None
+        if claimed is not None and claimed != publication.info_hash and self._client.get_by_hashes({claimed}):
+            kept = claimed
+        pair = pairs.get(source, tracker)
         if pair is not None and pair.state == "active":
             # Made active since the claim: our claim goes, its entry is the one that runs.
-            if self._claimed(publication) is not None:
-                pairs.clear_attempt(publication.source_hash, publication.tracker)
+            if claimed is not None and kept is None:
+                pairs.clear_attempt(source, tracker)
             return
-        pairs.write_outcome(
-            publication.source_hash,
-            publication.tracker,
-            state="error",
-            at=self._wall_clock(),
-            reason=reason,
-            candidate=publication.title,
-            via="upload",
-            tracker_reason=words,
-            upload_issue=issue,
-            keep_claim=self._claimed(publication) is None,
-        )
+        with self._store.transaction():
+            pairs.write_outcome(
+                source,
+                tracker,
+                state="error",
+                at=self._wall_clock(),
+                reason=reason,
+                candidate=publication.title,
+                via="upload",
+                tracker_reason=words,
+                upload_issue=issue,
+                keep_claim=claimed is None,
+            )
+            if kept is not None:
+                pairs.begin_attempt(source, tracker, kept, self._wall_clock())
 
     def _rejected(self, publication: CrossSeedPublication, reason: CrossSeedReason) -> None:
         """Say a publication's failure, so that an open page leaves « en file »."""
