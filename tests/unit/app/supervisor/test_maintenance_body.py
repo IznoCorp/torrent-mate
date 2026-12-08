@@ -312,6 +312,18 @@ class TestADryRunOrReadOnlyJob:
         row = _row(config, request.uid)
         assert (row["outcome"], row["dry_run"], row["output_tail"]) == ("success", 1, "none\n")
 
+    def test_a_dry_runs_output_is_kept_whole(
+        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The list the operator reads before a real deletion keeps its first line, past 64 KiB."""
+        _script(monkeypatch, 'for number in range(2000): print(f"would remove {number:04d} " + "x" * 80)')
+        request = _running(store, "library-clean", dry_run=True, kind=RunKind.JOB)
+
+        assert _run(store, config, request) == 0
+
+        kept = _row(config, request.uid)["output_tail"].splitlines()
+        assert (len(kept), kept[0]) == (2000, "would remove 0000 " + "x" * 80)
+
     @pytest.mark.parametrize(
         ("action", "dry_run"),
         [
