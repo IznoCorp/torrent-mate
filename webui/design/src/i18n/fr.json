@@ -3210,6 +3210,7 @@
         "blocked": "{{name}} : bloqué par la vérification — {{checksSaid}}"
       },
       "trailers": {
+        "state_locked": "L'état des bandes-annonces est verrouillé par un autre processus",
         "state_write_failed": "L'état des bandes-annonces n'a pas pu être écrit ({{errorClass}})"
       },
       "dispatch": {

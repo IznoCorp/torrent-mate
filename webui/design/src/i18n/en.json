@@ -3210,6 +3210,7 @@
         "blocked": "{{name}}: blocked by verification — {{checksSaid}}"
       },
       "trailers": {
+        "state_locked": "The trailers' state is held by another process",
         "state_write_failed": "The trailers' state could not be written ({{errorClass}})"
       },
       "dispatch": {

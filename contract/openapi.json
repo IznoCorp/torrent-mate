@@ -13384,6 +13384,7 @@
           "step.verify.valid",
           "step.verify.fixed",
           "step.verify.blocked",
+          "step.trailers.state_locked",
           "step.trailers.state_write_failed",
           "step.dispatch.moved",
           "step.dispatch.merged",
