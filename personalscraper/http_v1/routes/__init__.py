@@ -1,1 +1,1 @@
-"""The v1 routes, one module per contract tag; ``create_v1_app`` includes each under the perimeter."""
+"""The v1 routes, one module per contract tag, each under the perimeter but the event stream."""

@@ -368,6 +368,22 @@ class SessionService:
         found = self._live_session(self._store, token, self._clock())
         return found[0].id if found is not None else None
 
+    def actor_of(self, session_id: SessionId) -> Actor | None:
+        """The actor a session signs in now, by its key: what a connection that outlives a cookie value reads.
+
+        Args:
+            session_id: The session.
+
+        Returns:
+            The actor, with its role and rights read now; ``None`` when the session is gone,
+            revoked or expired, or its account or role is gone.
+        """
+        store = self._store
+        session = store.sessions.session(session_id)
+        if session is None or session.revoked_at is not None or self._clock() >= session.expires_at:
+            return None
+        return self._actor(store, session)
+
     def close(self, token: str) -> None:
         """Revoke the session a cookie value names; idempotent.
 

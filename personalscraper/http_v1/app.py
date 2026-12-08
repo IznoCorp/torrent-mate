@@ -9,8 +9,9 @@ parent's lifespan enters :func:`v1_lifespan`.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Any, Final
 
 from fastapi import APIRouter, Depends, FastAPI
@@ -18,6 +19,7 @@ from fastapi.routing import APIRoute
 
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import Public
+from personalscraper.app.relay import init_redis_pool, read_stream_loop
 from personalscraper.app.services import AppServices
 from personalscraper.app.system.components import ComponentWatch, LeaseWatch
 from personalscraper.conf.models.config import Config
@@ -27,6 +29,7 @@ from personalscraper.http_v1.contract import V1_PREFIX as V1_PREFIX  # re-export
 from personalscraper.http_v1.idempotency import idempotency_guard, install_idempotency
 from personalscraper.http_v1.perimeter import ActorResolver, v1_perimeter
 from personalscraper.http_v1.problem import ProblemOnCrash, install_problem_handlers
+from personalscraper.http_v1.relay_registry import AddressedRegistry
 from personalscraper.http_v1.routes import (
     accounts,
     acquisition,
@@ -37,6 +40,7 @@ from personalscraper.http_v1.routes import (
     configuration,
     decisions,
     downloads,
+    events,
     library,
     maintenance,
     maintenance_runs,
@@ -162,8 +166,9 @@ def create_v1_app(
 ) -> FastAPI:
     """Build the v1 sub-application: its routes, its ``Problem`` handlers, its own OpenAPI document.
 
-    No interactive documentation and no served OpenAPI route: every route it serves
-    goes through the perimeter. Its document is read with ``.openapi()``.
+    No interactive documentation and no served OpenAPI route: every route it serves goes
+    through the perimeter but the event stream, which authorises its own deliveries. Its
+    document is read with ``.openapi()``.
 
     Args:
         config: The typed configuration.
@@ -188,6 +193,9 @@ def create_v1_app(
     app.state.services = services
     app.state.actor_resolver = resolver if resolver is not None else SessionActorResolver(services.sessions)
     app.openapi = _without_validation_answers(app.openapi)  # type: ignore[method-assign]
+    app.state.relay_registry = AddressedRegistry(services.sessions.actor_of)
+    # The stream's client, built by ``v1_lifespan``; ``None`` where nothing relays.
+    app.state.redis = None
     install_problem_handlers(app)
     app.add_middleware(ProblemOnCrash)
     # Outside ``ProblemOnCrash``: a crash's 500 releases the key's claim instead of storing it.
@@ -213,7 +221,44 @@ def create_v1_app(
     include_v1_router(app, trackers.router)
     include_v1_router(app, downloads.router)
     include_v1_router(app, configuration.router)
+    # Outside the perimeter, which authorises requests: the stream refuses by close code and
+    # authorises every delivery itself (``routes/events.py``). The only such route.
+    app.include_router(events.router)
     return app
+
+
+@asynccontextmanager
+async def _relaying(v1_app: FastAPI) -> AsyncIterator[None]:
+    """Serve the event stream while the sub-application does: its pings and, where ``web.enabled``, its read loop.
+
+    v1 reads the stream with its own loop on its own pool; v0's relay is untouched.
+
+    Args:
+        v1_app: The sub-application; one with no relay registry (none built by
+            :func:`create_v1_app`) relays nothing.
+
+    Yields:
+        Nothing; on exit, the tasks are cancelled and the pool closed.
+    """
+    registry: AddressedRegistry | None = getattr(v1_app.state, "relay_registry", None)
+    if registry is None:
+        yield
+        return
+    config: Config = v1_app.state.config
+    tasks = [asyncio.create_task(registry.ping_forever())]
+    if config.web.enabled:
+        v1_app.state.redis = await init_redis_pool(config.web)
+        tasks.append(asyncio.create_task(read_stream_loop(v1_app.state.redis, registry, config.web.stream_key)))
+    try:
+        yield
+    finally:
+        for task in tasks:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+        if v1_app.state.redis is not None:
+            await v1_app.state.redis.aclose()
+            v1_app.state.redis = None
 
 
 @asynccontextmanager
@@ -224,8 +269,9 @@ async def v1_lifespan(v1_app: FastAPI | None) -> AsyncIterator[None]:
         v1_app: The mounted sub-application, or ``None`` where v1 is not mounted.
 
     Yields:
-        Nothing; while it serves, the supervisor's lease is watched (K8 DESIGN § 2.5, O-2); on exit, the
-        sub-application's services are closed.
+        Nothing; while it serves, the supervisor's lease is watched (K8 DESIGN § 2.5, O-2) and, where
+        ``web.enabled``, the event stream is read to v1's sockets; on exit, the sub-application's
+        services are closed.
     """
     if v1_app is None:
         yield
@@ -234,7 +280,9 @@ async def v1_lifespan(v1_app: FastAPI | None) -> AsyncIterator[None]:
     lease_watch = LeaseWatch(services.app_store, ComponentWatch(services.app_store, services.event_bus))
     lease_watch.start()
     try:
-        yield
+        # Left before the services close: the relay reads sessions in their store.
+        async with _relaying(v1_app):
+            yield
     finally:
         # First: its look reads the store the services close, and its push goes out through their relay.
         lease_watch.stop()

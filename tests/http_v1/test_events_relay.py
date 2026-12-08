@@ -1,0 +1,443 @@
+"""The v1 relay, ``/api/v1/events``: who may open it, and which events each account receives (K1 P1-8)."""
+
+from __future__ import annotations
+
+import asyncio
+import itertools
+import json
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+import redis
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketTestSession
+from starlette.websockets import WebSocketDisconnect
+
+from personalscraper.acquire.events import GrabSucceeded, PreprodPurgeCompleted, RatioMeasured
+from personalscraper.app.accounts.actor import Actor, RoleKind
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause
+from personalscraper.app.accounts.ids import SessionId
+from personalscraper.app.accounts.model import Account, Role
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.accounts.sessions import SessionService
+from personalscraper.app.build_info import BUILD_INFO
+from personalscraper.app.services import AppServices
+from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
+from personalscraper.core.event_bus import Event, event_to_envelope
+from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.http_v1 import relay_registry
+from personalscraper.http_v1.app import V1_PREFIX, create_v1_app, v1_lifespan
+from personalscraper.http_v1.relay_registry import AddressedRegistry
+from personalscraper.http_v1.session_cookie import SESSION_COOKIE
+from personalscraper.subscribers.redis_stream import build_redis_publisher
+
+_ADDRESS = f"{V1_PREFIX}/events"
+_REFUSED = 4401
+
+
+def _grab() -> GrabSucceeded:
+    """An event every signed-in account receives, naming a torrent it must not carry out."""
+    return GrabSucceeded(media_ref=None, info_hash="a" * 40, source_tracker="lacale", category=None, tags=())
+
+
+def _ratio() -> RatioMeasured:
+    """An event only ``trackers.view`` receives."""
+    return RatioMeasured(tracker="lacale", observed_ratio=1.5, target_ratio=1.0)
+
+
+class _Relay:
+    """A v1 application serving, its relay reading the test's own stream."""
+
+    def __init__(self, client: TestClient, services: AppServices, config: Config) -> None:
+        """Keep what a test drives.
+
+        Args:
+            client: The client of the application, its lifespan entered.
+            services: The application's services.
+            config: The configuration naming the stream.
+        """
+        self.client = client
+        self.services = services
+        self.config = config
+        self._stream = redis.Redis.from_url(config.web.redis_url, decode_responses=True)
+        self._numbers = itertools.count(1)
+
+    def sign_in(self, *rights: Right) -> tuple[str, str]:
+        """Open a session on a new account of a new role.
+
+        Args:
+            *rights: The rights the role carries.
+
+        Returns:
+            The account's id and the session's cookie value.
+        """
+        number = next(self._numbers)
+        self.services.app_store.roles.insert_role(
+            Role(id=f"role-{number}", name=f"Role {number}", kind=RoleKind.ORDINARY, rights=frozenset(rights)),
+            now=1.0,
+        )
+        self.services.app_store.accounts.insert_account(
+            Account(
+                id=f"account-{number}",
+                name=f"Account {number}",
+                email=f"account-{number}@example.org",
+                avatar="",
+                role_id=f"role-{number}",
+                password_hash=None,
+                created_at=1.0,
+                updated_at=1.0,
+            )
+        )
+        return f"account-{number}", self.services.sessions.open(f"account-{number}", user_agent="pytest")
+
+    def publish(self, event: Event) -> str:
+        """Add an event to the stream, as a publisher does.
+
+        Args:
+            event: The event.
+
+        Returns:
+            Its stream id.
+        """
+        return str(
+            self._stream.xadd(
+                self.config.web.stream_key,
+                {"envelope": json.dumps(event_to_envelope(event)), "origin": "web:1"},
+            )
+        )
+
+    def socket(self, token: str | None, *, query: str = "", headers: dict[str, str] | None = None) -> Any:
+        """Open the relay with a session cookie.
+
+        Args:
+            token: The v1 session value, or ``None`` for no cookie.
+            query: A query string, ``?`` included.
+            headers: Further handshake headers.
+
+        Returns:
+            The test client's websocket context.
+        """
+        sent = dict(headers or {})
+        if token is not None:
+            sent["cookie"] = f"{SESSION_COOKIE}={token}"
+        return self.client.websocket_connect(f"{_ADDRESS}{query}", headers=sent)
+
+
+@pytest.fixture
+def relay(test_config: Config, make_v1_services: Any) -> Iterator[_Relay]:
+    """A served v1 application whose lifespan runs the relay over the fake stream.
+
+    Args:
+        test_config: The synthetic configuration.
+        make_v1_services: The services factory.
+
+    Yields:
+        The harness.
+    """
+    services = make_v1_services()
+    v1_app = create_v1_app(test_config, Settings(_env_file=None), services)  # type: ignore[call-arg]
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        """Enter v1's lifespan, as a hosting application does."""
+        async with v1_lifespan(v1_app):
+            yield
+
+    parent = FastAPI(lifespan=lifespan)
+    parent.mount(V1_PREFIX, v1_app)
+    with TestClient(parent) as client:
+        yield _Relay(client, services, test_config)
+
+
+def _hello(socket: WebSocketTestSession) -> None:
+    """Read the hello the server greets with."""
+    assert socket.receive_json() == {"type": "ws.hello", "data": {"build_commit": BUILD_INFO.commit}}
+
+
+def _close_code(socket: WebSocketTestSession) -> int:
+    """Read until the server closes the socket, past any ping, and answer its code."""
+    with pytest.raises(WebSocketDisconnect) as closed:
+        while True:
+            assert socket.receive_json()["type"] == "ws.ping"
+    return closed.value.code
+
+
+def test_no_cookie_is_accepted_then_closed_4401(relay: _Relay) -> None:
+    """Accept, then close: the browser reads 4401 and stops reconnecting."""
+    with relay.socket(None) as socket:
+        assert _close_code(socket) == _REFUSED
+
+
+def test_v0s_cookie_alone_is_refused(relay: _Relay) -> None:
+    """v1 never reads ``tm_session``."""
+    _, token = relay.sign_in()
+
+    with relay.socket(None, headers={"cookie": f"tm_session={token}"}) as socket:
+        assert _close_code(socket) == _REFUSED
+
+
+def test_a_revoked_session_is_refused(relay: _Relay) -> None:
+    """A signed-out cookie opens nothing."""
+    _, token = relay.sign_in()
+    relay.services.sessions.close(token)
+
+    with relay.socket(token) as socket:
+        assert _close_code(socket) == _REFUSED
+
+
+def test_another_origin_is_refused_before_the_socket_opens(relay: _Relay) -> None:
+    """A page of another origin (a sibling subdomain sends the cookie) reads nothing."""
+    _, token = relay.sign_in()
+
+    with pytest.raises(WebSocketDisconnect), relay.socket(token, headers={"origin": "http://other.example.org"}):
+        pass
+
+
+def test_the_interfaces_own_origin_is_greeted(relay: _Relay) -> None:
+    """The same origin is the interface itself."""
+    _, token = relay.sign_in()
+
+    with relay.socket(token, headers={"origin": "http://testserver"}) as socket:
+        _hello(socket)
+
+
+def test_an_unmapped_type_is_not_relayed(relay: _Relay) -> None:
+    """Deny by default (O-K1-5 = A); the mapped event behind it proves the loop runs."""
+    _, token = relay.sign_in(*Right)
+    with relay.socket(token) as socket:
+        _hello(socket)
+
+        relay.publish(PreprodPurgeCompleted(purged=1, kept=0, dry_run=True))
+        relay.publish(_grab())
+
+        assert socket.receive_json()["type"] == "GrabSucceeded"
+
+
+def test_a_right_not_held_receives_nothing(relay: _Relay) -> None:
+    """An event asks the right its page's read asks."""
+    _, without = relay.sign_in(Right.LIBRARY_READ)
+    _, with_it = relay.sign_in(Right.TRACKERS_VIEW)
+    with relay.socket(without) as refused, relay.socket(with_it) as served:
+        _hello(refused)
+        _hello(served)
+
+        relay.publish(_ratio())
+        relay.publish(_grab())
+
+        assert [served.receive_json()["type"] for _ in range(2)] == ["RatioMeasured", "GrabSucceeded"]
+        assert refused.receive_json()["type"] == "GrabSucceeded"
+
+
+def test_no_name_leaves_with_an_event(relay: _Relay) -> None:
+    """The stream carries the signal and what a rule reads: no medium, path, hash or account."""
+    _, token = relay.sign_in()
+    with relay.socket(token) as socket:
+        _hello(socket)
+
+        grab_id = relay.publish(_grab())
+        dispatch_id = relay.publish(
+            ItemDispatched(
+                item="Film (2000)",
+                target_disk=Path("/disk"),
+                category_id="movies",
+                action="merged",
+                target_path=Path("/disk/Film (2000)"),
+            )
+        )
+
+        assert socket.receive_json() == {"id": grab_id, "type": "GrabSucceeded", "data": {}}
+        assert socket.receive_json() == {"id": dispatch_id, "type": "ItemDispatched", "data": {"action": "merged"}}
+
+
+def test_e8_reaches_the_accounts_it_lists_alone(relay: _Relay) -> None:
+    """No account learns another's rights moved, and the list of accounts stays on the server."""
+    listed, listed_token = relay.sign_in()
+    _, other_token = relay.sign_in()
+    with relay.socket(listed_token) as concerned, relay.socket(other_token) as other:
+        _hello(concerned)
+        _hello(other)
+
+        relay.publish(
+            AccountRightsChanged(account_ids=(listed, "account-nobody"), cause=RightsChangeCause.ROLE_ASSIGNED)
+        )
+        relay.publish(_grab())
+
+        first = concerned.receive_json()
+        assert (first["type"], first["data"]) == ("AccountRightsChanged", {})
+        assert other.receive_json()["type"] == "GrabSucceeded"
+
+
+def test_a_replay_applies_the_same_filter(relay: _Relay) -> None:
+    """A reconnect with ``?last_id=`` reads the gap under the same rights and the same fields."""
+    _, token = relay.sign_in(Right.LIBRARY_READ)
+    cursor = relay.publish(_grab())
+    relay.publish(_ratio())
+    relay.publish(PreprodPurgeCompleted(purged=1, kept=0, dry_run=True))
+    relay.publish(AccountRightsChanged(account_ids=("account-nobody",), cause=RightsChangeCause.ROLE_RENAMED))
+    missed = relay.publish(_grab())
+
+    with relay.socket(token, query=f"?last_id={cursor}") as socket:
+        _hello(socket)
+        assert socket.receive_json() == {"id": missed, "type": "GrabSucceeded", "data": {}}
+
+        after = relay.publish(_grab())
+
+        assert socket.receive_json()["id"] == after
+
+
+@pytest.fixture
+def quick_ping(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ping every tenth of a second; asked before ``relay``, so its first wait is the short one."""
+    monkeypatch.setattr(relay_registry, "PING_INTERVAL", 0.1)
+
+
+def test_a_ping_reaches_a_live_socket(quick_ping: None, relay: _Relay) -> None:
+    """The interface's silence deadline is held off by the server's ping."""
+    _, token = relay.sign_in()
+    with relay.socket(token) as socket:
+        _hello(socket)
+
+        assert socket.receive_json() == {"type": "ws.ping"}
+
+
+def test_a_sign_out_closes_the_socket_at_the_next_delivery(relay: _Relay) -> None:
+    """A session that ended receives no event."""
+    _, token = relay.sign_in()
+    with relay.socket(token) as socket:
+        _hello(socket)
+
+        relay.services.sessions.close(token)
+        relay.publish(_grab())
+
+        assert _close_code(socket) == _REFUSED
+
+
+def test_a_sign_out_closes_the_socket_at_the_next_ping(quick_ping: None, relay: _Relay) -> None:
+    """With nothing to deliver, the ping closes it."""
+    _, token = relay.sign_in()
+    with relay.socket(token) as socket:
+        _hello(socket)
+
+        relay.services.sessions.close(token)
+
+        assert _close_code(socket) == _REFUSED
+
+
+def test_an_expired_session_signs_nobody_in_by_its_key(relay: _Relay) -> None:
+    """The socket's read of its session honours the expiry a cookie's read does."""
+    _, token = relay.sign_in()
+    sessions = relay.services.sessions
+    session_id = sessions.live_session_id(token)
+    assert session_id is not None and sessions.actor_of(session_id) is not None
+    row = relay.services.app_store.sessions.session(session_id)
+    assert row is not None
+
+    later = SessionService(relay.services.app_store, idle_days=1, clock=lambda: row.expires_at)
+
+    assert later.actor_of(session_id) is None
+
+
+def test_a_renewed_session_keeps_its_socket(relay: _Relay) -> None:
+    """A session's value rotates while the interface is used: the socket follows the session, not the value."""
+    _, token = relay.sign_in()
+    session_id = relay.services.sessions.live_session_id(token)
+    assert session_id is not None
+    with relay.socket(token) as socket:
+        _hello(socket)
+        row = relay.services.app_store.sessions.session(session_id)
+        assert row is not None
+        assert relay.services.app_store.sessions.renew_session(
+            session_id, seen_at=row.last_seen_at, token_hash="0" * 64, expires_at=row.expires_at, now=row.last_seen_at
+        )
+
+        relay.publish(_grab())
+
+        assert socket.receive_json()["type"] == "GrabSucceeded"
+
+
+def test_the_buss_own_publication_reaches_the_socket(relay: _Relay) -> None:
+    """End to end: what the process's bus carries, its publisher streams and the relay delivers."""
+    publisher = build_redis_publisher(relay.services.event_bus, relay.config.web, origin="web")
+    assert publisher is not None
+    account, token = relay.sign_in()
+    try:
+        with relay.socket(token) as socket:
+            _hello(socket)
+
+            relay.services.event_bus.emit(
+                AccountRightsChanged(account_ids=(account,), cause=RightsChangeCause.ROLE_RIGHTS_CHANGED)
+            )
+
+            assert socket.receive_json()["type"] == "AccountRightsChanged"
+    finally:
+        publisher.close()
+
+
+class _Socket:
+    """A socket recording what it is sent, or failing every send."""
+
+    def __init__(self, *, broken: bool = False) -> None:
+        """Start empty.
+
+        Args:
+            broken: Whether every send raises.
+        """
+        self.sent: list[dict[str, Any]] = []
+        self.closed: int | None = None
+        self._broken = broken
+
+    async def send_json(self, message: dict[str, Any]) -> None:
+        """Record a message, or raise."""
+        if self._broken:
+            raise RuntimeError("gone")
+        self.sent.append(message)
+
+    async def close(self, code: int) -> None:
+        """Record the close."""
+        self.closed = code
+
+
+def test_one_failing_socket_costs_the_others_nothing() -> None:
+    """A session that cannot be read, or a socket that cannot be written, never stops the fan-out."""
+    actor = Actor(
+        account_id="a",
+        name="A",
+        role_id="r",
+        role_kind=RoleKind.ORDINARY,
+        role_rights=frozenset(),
+        ceiling=InstanceCeiling(forbidden=frozenset(), read_only=False),
+    )
+
+    def resolve(session_id: SessionId) -> Actor | None:
+        """Fail for session 1, sign the others in."""
+        if session_id == 1:
+            raise RuntimeError("the store is busy")
+        return actor
+
+    registry = AddressedRegistry(resolve)
+    unreadable, broken, healthy = _Socket(), _Socket(broken=True), _Socket()
+    for number, socket in enumerate((unreadable, broken, healthy), start=1):
+        registry.add(socket, sink=socket, session_id=SessionId(number))
+
+    asyncio.run(registry.broadcast({"id": "1-0", "type": "GrabSucceeded", "data": {"info_hash": "x"}}))
+
+    assert (unreadable.sent, unreadable.closed, broken.closed) == ([], 1011, 1011)
+    assert healthy.sent == [{"id": "1-0", "type": "GrabSucceeded", "data": {}}]
+    assert registry.count == 1
+
+
+def test_an_entry_whose_type_is_no_name_stops_nothing() -> None:
+    """A hand-written entry is unmapped: the read loop that hands it over never sees an error."""
+    registry = AddressedRegistry(lambda _session_id: None)
+    socket = _Socket()
+    registry.add(socket, sink=socket, session_id=SessionId(1))
+
+    asyncio.run(registry.broadcast({"id": "1-0", "type": ["not", "a", "name"], "data": {}}))
+
+    assert (socket.sent, socket.closed, registry.count) == ([], None, 1)
