@@ -2,8 +2,8 @@
 
 A cut removes the cross-seed's own client entry, never its files: they are the origin's, which is never
 touched. What follows the removal is « Retirer de qBittorrent »'s own code
-(:mod:`personalscraper.app.trackers.removal`). The title's exclusion is its title rows alone, so an undo
-asked from any of its releases lifts it whole.
+(:mod:`personalscraper.app.trackers.removal`). Every cut excludes its pair, a title's too: an undo of the
+title lifts the title, and the pair exclusions of the torrent it is asked from only.
 """
 
 from __future__ import annotations
@@ -123,9 +123,8 @@ class CrossSeedService:
     def cut(self, actor: Actor, info_hash: str, tracker: str) -> Cut:
         """Cut one running cross-seed and exclude its pair.
 
-        The exclusion is written first, so a pass starting now does not put the cross-seed back. The entry
-        is then removed without its files, its obligation released and the pair stopped ``removed``. An
-        entry already gone is cut all the same.
+        The entry is removed without its files, its obligation released and the pair stopped ``removed``.
+        An entry already gone is cut all the same.
 
         Args:
             actor: Who asks; needs ``trackers.control``.
@@ -145,14 +144,7 @@ class CrossSeedService:
             pair = pairs.get(origin.info_hash, tracker)
             if pair is None or pair.state != "active":
                 raise AppConflict("That cross-seed does not run.", code=RefusalCode.CROSS_SEED_NOT_RUNNING)
-            excluded_before = pairs.is_excluded(origin.info_hash, tracker, ())
-            pairs.exclude_pair(origin.info_hash, tracker)
-            try:
-                cut = self._cut_pair(origin, pair)
-            except TORRENT_LISTING_ERRORS:
-                if not excluded_before:
-                    pairs.undo_pair(origin.info_hash, tracker)
-                raise
+            cut = self._cut_pair(origin, pair)
         log.info("app.trackers.cross_seed.cut", info_hash=origin.info_hash, tracker=tracker, actor=actor.account_id)
         return cut
 
@@ -281,7 +273,9 @@ class CrossSeedService:
             cut_one = True
 
     def _cut_pair(self, origin: _Origin, pair: CrossSeedPair) -> Cut:
-        """Remove a running pair's entry without its files and stop the pair.
+        """Exclude a running pair, remove its entry without its files and stop the pair.
+
+        The exclusion is written first, so a pass starting now does not put the cross-seed back.
 
         Args:
             origin: The pair's origin.
@@ -292,14 +286,22 @@ class CrossSeedService:
 
         Raises:
             ApiError: Or another of ``TORRENT_LISTING_ERRORS``, when the client refuses the removal; nothing
-                is then released nor stopped.
+                is then released nor stopped, and the pair's exclusion is as it was.
         """
+        pairs = origin.store.cross_seed_pairs
+        excluded_before = pairs.is_excluded(pair.source_hash, pair.tracker, ())
+        pairs.exclude_pair(pair.source_hash, pair.tracker)
         entry = pair.entry_hash
         item = origin.entries.get(entry) if entry is not None else None
         removed: tuple[str, ...] = ()
         released: list[str] = []
         if entry is not None and item is not None:
-            origin.client.delete(item.hash, delete_files=False)
+            try:
+                origin.client.delete(item.hash, delete_files=False)
+            except TORRENT_LISTING_ERRORS:
+                if not excluded_before:
+                    pairs.undo_pair(pair.source_hash, pair.tracker)
+                raise
             removed = (entry,)
             released = release_entry(
                 entry,
@@ -311,5 +313,5 @@ class CrossSeedService:
         elif entry is not None:
             # Already gone: nothing was removed here, so nothing is announced removed.
             released = release_obligations(entry, store=origin.store, event_bus=self._event_bus, clock=self._clock)
-        origin.store.cross_seed_pairs.stop(pair.source_hash, pair.tracker, "removed", self._clock())
+        pairs.stop(pair.source_hash, pair.tracker, "removed", self._clock())
         return Cut(removed=removed, released=(entry,) if entry is not None and released else ())

@@ -403,18 +403,22 @@ def test_a_title_exclusion_cuts_every_running_pair_and_covers_the_other_seasons(
     assert len([event for event in seen if isinstance(event, TorrentRemoved)]) == 2
 
 
-def test_a_title_exclusion_the_client_refuses_before_anything_left_is_not_kept(
-    store: ConcreteAcquireStore, events: tuple[EventBus, list[Event]], tmp_path: Path
+@pytest.mark.parametrize("excluded_before", [False, True])
+def test_a_title_exclusion_the_client_refuses_before_anything_left_is_as_it_was(
+    store: ConcreteAcquireStore, events: tuple[EventBus, list[Event]], tmp_path: Path, excluded_before: bool
 ) -> None:
-    """503, and the title is searchable as before."""
+    """503: the title is excluded only if it was before, and the refused pair keeps no exclusion of its own."""
     client = FakeClient(_ORIGIN, _ENTRY)
     client.refuses = {_ENTRY}
     _running(store, _ORIGIN, "draupnirr", _ENTRY)
+    if excluded_before:
+        store.cross_seed_pairs.exclude_title(AcquireTitleIds(store).keys_of(_ORIGIN))
 
     with pytest.raises(AppUnavailable):
         _service(client, tmp_path, events[0]).exclude(_CONTROL, _ORIGIN, None)
 
-    assert not _excluded(store, _ORIGIN, "v3x")
+    assert _excluded(store, _ORIGIN, "v3x") is excluded_before
+    assert not store.cross_seed_pairs.is_excluded(_ORIGIN, "draupnirr", ())
     assert _pair(store, _ORIGIN, "draupnirr").state == "active"
 
 
@@ -473,10 +477,10 @@ def test_a_title_undo_lifts_the_title_and_the_pairs_of_the_origin(
     assert _pair(store, _ORIGIN, "draupnirr").state == "stopped"
 
 
-def test_a_title_undo_asked_from_another_season_frees_the_first(
+def test_a_title_undo_asked_from_another_season_lifts_the_title_alone(
     store: ConcreteAcquireStore, events: tuple[EventBus, list[Event]], tmp_path: Path
 ) -> None:
-    """The title's exclusion is one: the pairs its own cuts stopped are searchable once it is lifted."""
+    """The pair the title's exclusion cut keeps its own exclusion; the title's is gone from both seasons."""
     client = FakeClient(_ORIGIN, _ENTRY, _NEXT_SEASON)
     _season(store, _ORIGIN, 1)
     _season(store, _NEXT_SEASON, 2)
@@ -486,7 +490,9 @@ def test_a_title_undo_asked_from_another_season_frees_the_first(
 
     service.undo(_CONTROL, _NEXT_SEASON, None)
 
-    assert not _excluded(store, _ORIGIN, "draupnirr")
+    assert _excluded(store, _ORIGIN, "draupnirr")
+    assert not _excluded(store, _ORIGIN, "v3x")
+    assert not _excluded(store, _NEXT_SEASON, "draupnirr")
 
 
 def test_a_pair_undo_under_an_excluded_title_says_still_excluded(
