@@ -45,6 +45,14 @@ describe("what the review asked of the layer", () => {
       .toMatchObject({ held: true, holder: "maintenance", command: "library-clean" });
   });
 
+  it("forgets a stopped command: the next holder of the lock is not named after it", () => {
+    call("POST", "/maintenance/actions/library-clean/run", "", { dryRun: false });
+    call("POST", "/pipeline/kill");
+    call("POST", "/acquisition/detect");
+    expect(call("GET", "/maintenance/locks").payload.pipelineLock)
+      .toMatchObject({ holder: "maintenance", command: "follow-detect" });
+  });
+
   it("journals nothing after the layer's today, newest first", () => {
     const rows = call("GET", "/maintenance/destructive-log").payload.rows as { at: number }[];
     const endOfToday = Date.parse(`${scenario().now}T23:59:59+02:00`) / 1000;
@@ -169,5 +177,100 @@ describe("the lock names its holder (K8-G10)", () => {
     expect(call("GET", "/maintenance/locks").payload.pipelineLock.holder).toBeNull();
     mockState().pipelineState = "running";
     expect(call("GET", "/maintenance/locks").payload.pipelineLock.holder).toBe("pipeline");
+  });
+});
+
+/** The digest `readSettings` answers for one file. */
+function digestOf(file: string): string {
+  const topics = call("GET", "/config/schema").payload as { files: { name: string; digest: string }[] }[];
+  return topics.flatMap((topic) => topic.files).find((one) => one.name === file)!.digest;
+}
+
+/** The value `readSettings` answers for one key. */
+function rawOf(key: string): unknown {
+  const topics = call("GET", "/config/schema").payload as { settings: { key: string; raw: unknown }[] }[];
+  return topics.flatMap((topic) => topic.settings).find((one) => one.key === key)!.raw;
+}
+
+const FREE_SPACE = "thresholds.min_free_space_staging_gb";
+const save = (file: string, body: unknown) => call("PUT", `/config/files/${file}`, "", body);
+
+describe("a save is some keys over the version read (K8-G6)", () => {
+  it("declares {edits, digest} and 404 configuration.file_unknown", () => {
+    const put = CONTRACT.paths["/config/files/{name}"].put;
+    const body = put.requestBody.content["application/json"].schema;
+    expect(body.required).toEqual(["edits", "digest"]);
+    expect(Object.keys(body.properties)).toEqual(["edits", "digest"]);
+    expect(put.responses["404"]).toBeDefined();
+  });
+
+  it("writes the keys asked over the digest read, and answers a new digest", () => {
+    const read = digestOf("thresholds");
+    expect(save("thresholds", { edits: { [FREE_SPACE]: 41 }, digest: read }).payload).toMatchObject({ conflict: false });
+    expect(rawOf(FREE_SPACE)).toBe(41);
+    expect(digestOf("thresholds")).not.toBe(read);
+  });
+
+  it("writes nothing over a digest that moved, and says conflict", () => {
+    const read = digestOf("thresholds");
+    save("thresholds", { edits: { [FREE_SPACE]: 41 }, digest: read });
+    expect(save("thresholds", { edits: { [FREE_SPACE]: 42 }, digest: read }).payload).toMatchObject({ conflict: true });
+    expect(rawOf(FREE_SPACE)).toBe(41);
+  });
+
+  it("refuses a file this environment has none of, the master and the local override among them", () => {
+    for (const file of ["nowhere", "config", "local"]) {
+      expect(save(file, { edits: {}, digest: "" })).toMatchObject({ status: 404, payload: { code: "configuration.file_unknown" } });
+    }
+  });
+
+  it("writes the ranking's criteria as one edit over the file's digest", () => {
+    const file = call("GET", "/config/files/ranking.json5").payload;
+    const criteria = file.values.ranking.criteria.map((one: object, index: number) => (index === 0 ? { ...one, weight: 9 } : one));
+    expect(save("ranking.json5", { edits: { "ranking.criteria": criteria }, digest: file.digest }).payload)
+      .toMatchObject({ conflict: false });
+    expect(call("GET", "/config/files/ranking.json5").payload.values.ranking.criteria[0].weight).toBe(9);
+  });
+
+  it("answers a tracker still failing by code, naming it and why", () => {
+    const answer = save("tracker", { edits: { "tracker.providers.digitalcore.club.enabled": true }, digest: digestOf("tracker") });
+    expect(answer).toMatchObject({
+      status: 422, payload: { code: "tracker.still_failing", params: { tracker: "digitalcore.club", reason: "key_refused" } },
+    });
+  });
+});
+
+describe("the settings are served without words (K8-G7)", () => {
+  it("drops every sentence from the schemas", () => {
+    expect(Object.keys(SCHEMAS.SettingsTopic.properties)).toEqual(["id", "fileNames", "files", "settings"]);
+    expect(Object.keys(SCHEMAS.Setting.properties).sort()).toEqual(["file", "key", "precision", "raw", "type"]);
+    expect(Object.keys(SCHEMAS.Secret.properties).sort()).toEqual(["defined", "key"]);
+  });
+
+  it("answers every topic and setting in that shape, each topic with its files' digests", () => {
+    for (const topic of call("GET", "/config/schema").payload as any[]) {
+      expect(Object.keys(topic).sort()).toEqual(["fileNames", "files", "id", "settings"]);
+      expect(topic.files.map((one: { name: string }) => one.name)).toEqual(topic.fileNames);
+      for (const setting of topic.settings) expect(["file", "key", "precision", "raw", "type"]).toEqual(expect.arrayContaining(Object.keys(setting)));
+    }
+    expect(shapes("/config/secrets")).toEqual(["defined,key"]);
+  });
+
+  it("files the scheduled passages in the `schedules` file, a cadence and a switch for each job", () => {
+    const passes = (call("GET", "/config/schema").payload as any[]).find((topic) => topic.id === "passages");
+    expect(passes.fileNames).toEqual(["schedules"]);
+    const jobs = (call("GET", "/maintenance/schedulers").payload as { id: string }[]).map((one) => one.id);
+    expect(passes.settings.map((one: { key: string }) => one.key).sort())
+      .toEqual(["schedules.enabled", ...jobs.flatMap((job) => [`schedules.jobs.${job}.cron`, `schedules.jobs.${job}.enabled`])].sort());
+  });
+});
+
+describe("the restart says which processes owe it (K8-G11)", () => {
+  it("declares `processes` and answers none until a write", () => {
+    const declared = CONTRACT.paths["/config/status"].get.responses["200"].content["application/json"].schema;
+    expect(declared.required).toContain("processes");
+    expect(call("GET", "/config/status").payload).toEqual({ restartRequired: false, processes: [] });
+    save("thresholds", { edits: { [FREE_SPACE]: 41 }, digest: digestOf("thresholds") });
+    expect(call("GET", "/config/status").payload).toEqual({ restartRequired: true, processes: ["supervisor", "web"] });
   });
 });

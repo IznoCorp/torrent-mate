@@ -3,7 +3,7 @@ import { GET, POST, PUT, route } from "./shared";
 import type { components } from "../../contract/types";
 import { mockState } from "../state";
 import { refused, type MockRoute } from "../router";
-import { configurationFiles, writeFileContent } from "../configuration-files";
+import { configurationFiles, contentDigest, writeFileContent } from "../configuration-files";
 import { activationRefusal } from "./trackers";
 import { stopRunningCrossSeeds } from "./cross-seed";
 
@@ -13,41 +13,70 @@ const UNKNOWN_FILE = "no configuration file carries that name";
 /** The contract's own shapes, as every module that names one reads them. */
 type Schemas = components["schemas"];
 
-/** What separates a setting's file from its key in the identity it is addressed by. */
-const IDENTITY_SEPARATOR = ":";
+// The master and the local override: no overlay, so no save writes them.
+const NOT_SAVED = new Set(["config", "local"]);
 
 /**
- * Whether one setting is the one an identity names.
+ * A file's name without its extension, as the settings name it.
  *
- * A SETTING IS ADDRESSED AS `<file>:<key>` — the spelling the row, the panel's
- * address and the body of a write all use. It is taken APART here rather than
- * built up: the interface owns that spelling, and a second place that composes
- * it is a second place it can drift.
+ * @param name The name asked.
+ * @returns The stem.
  */
-function isNamedBy(setting: Schemas["Setting"], identity: string): boolean {
-  const separator = identity.indexOf(IDENTITY_SEPARATOR);
-  return separator > 0
-    && setting.file === identity.slice(0, separator)
-    && setting.key === identity.slice(separator + 1);
+function stem(name: string): string {
+  return name.replace(/\.json5$/, "");
+}
+
+/**
+ * The digest of one file's settings as the layer holds them now.
+ *
+ * @param file The file.
+ * @returns Its digest.
+ */
+function settingsDigest(file: string): string {
+  return contentDigest(mockState().settings.flatMap((topic) => topic.settings)
+    .filter((setting) => setting.file === file)
+    .map((setting) => [setting.key, setting.raw]));
+}
+
+/**
+ * Puts one edit under its dotted key, a copy of the content left as it was.
+ *
+ * @param values The file's content.
+ * @param key The dotted key.
+ * @param value What it takes.
+ * @returns The content with that key written.
+ */
+function placed(values: Record<string, unknown>, key: string, value: unknown): Record<string, unknown> {
+  const [head, ...rest] = key.split(".");
+  const below = values[head];
+  return {
+    ...values,
+    [head]: rest.length === 0
+      ? value
+      : placed(typeof below === "object" && below !== null ? below as Record<string, unknown> : {}, rest.join("."), value),
+  };
 }
 
 /** Every route this subject answers. */
 export function configurationRoutes(): MockRoute[] {
   return [
-    route("readSettings", GET, "/config/schema", () => mockState().settings),
+    route("readSettings", GET, "/config/schema", () => mockState().settings.map((topic) => ({
+      ...topic, files: topic.fileNames.map((name) => ({ name, digest: settingsDigest(name) })),
+    }))),
     // A secret's VALUE is never read back. The seed carries which keys exist
     // and whether each is defined, and that is the whole of what this answers.
     route("readSecrets", GET, "/config/secrets", () => mockState().secrets),
     route("updateSecrets", PUT, "/config/secrets", (request) => {
       const held = mockState();
-      const asked = request.body;
-      if (typeof asked === "object" && asked !== null) {
-        for (const [key, value] of Object.entries(asked as Record<string, unknown>)) {
-          const known = held.secrets.find((secret) => secret.key === key);
-          // An EMPTY value clears a secret. Marking a key defined because it
-          // was mentioned would make clearing one look like setting it.
-          if (known !== undefined) known.defined = value !== "";
-        }
+      const asked = Object.entries((request.body ?? {}) as Record<string, unknown>);
+      // A NAME THE INSTANCE DOES NOT OFFER writes nothing, and is never echoed back.
+      if (asked.some(([key]) => !held.secrets.some((secret) => secret.key === key))) {
+        return refused(422, "No secret of that name is set here.", "secret.unknown");
+      }
+      for (const [key, value] of asked) {
+        // An EMPTY value clears a secret. Marking a key defined because it
+        // was mentioned would make clearing one look like setting it.
+        held.secrets.find((secret) => secret.key === key)!.defined = value !== "";
       }
       held.restartRequired = true;
       return { restartRequired: held.restartRequired };
@@ -81,59 +110,51 @@ export function configurationRoutes(): MockRoute[] {
     route("updateConfigurationFile", PUT, "/config/files/{name}", (request) => {
       const held = mockState();
       const name = request.parameters.name;
+      const file = stem(name);
+      const content = configurationFiles().find((one) => stem(one.name) === file);
+      const settings = held.settings.flatMap((topic) => topic.settings).filter((setting) => setting.file === file);
+      if (NOT_SAVED.has(file) || (content === undefined && settings.length === 0)) {
+        return refused(404, UNKNOWN_FILE, "configuration.file_unknown");
+      }
+      const body = (request.body ?? {}) as { edits?: Record<string, unknown>; digest?: string };
+      const edits = body.edits ?? {};
+      // A TRACKER STILL FAILING IS NOT SWITCHED BACK ON: the write is refused
+      // whole, by code, and nothing lands (demand T2).
+      const failing = activationRefusal(edits);
+      if (failing !== null) {
+        return refused(422, "This tracker still fails: it is not switched on.", "tracker.still_failing", failing);
+      }
       // A FILE THAT MOVED TAKES NOTHING. « Rien n'a été écrit » is what the
       // conflict banner says, so a layer that recorded the values anyway would
-      // make the banner a lie one level down — which is the very species this
-      // handler was repaired for.
+      // make the banner a lie one level down.
       //
-      // TWO WAYS A FILE MOVES, and the difference is B-345's settings half.
-      // `conflict` is a DIAL — a property of the request, raised by a rule
-      // that then reads what it raised. `movedFiles` is a property of the
-      // FILE, seeded, so a HAND with no dial reaches B-299's banner simply by
-      // saving a setting that lives in it.
-      // A TRACKER STILL FAILING IS NOT SWITCHED BACK ON: the write is refused
-      // whole, in the engine's own words, and nothing lands (demand T2).
-      const refusal = activationRefusal((request.body ?? {}) as Record<string, unknown>);
-      if (refusal !== null) return refused(422, refusal);
-      const changedOnDisk = held.conflict || held.movedFiles.includes(name);
-      if (changedOnDisk) return { restartRequired: held.restartRequired, conflict: true };
-      const asked = request.body;
-      // A WHOLE FILE travels with the digest its editor read it at — the
-      // precondition — and replaces the content the next read answers.
-      const fileBody = asked as { values?: Record<string, unknown>; digest?: unknown } | null;
-      if (typeof fileBody?.digest === "string" && typeof fileBody.values === "object" && fileBody.values !== null) {
-        if (!writeFileContent(name, fileBody.values, fileBody.digest)) {
-          return { restartRequired: held.restartRequired, conflict: true };
+      // THREE WAYS A FILE MOVES. The digest it was read at no longer names it;
+      // `conflict` is a DIAL, raised by a rule that then reads what it raised;
+      // `movedFiles` is a property of the FILE, seeded, so a HAND with no dial
+      // reaches B-299's banner simply by saving a setting that lives in it.
+      const conflict = { restartRequired: held.restartRequired, conflict: true };
+      if (held.conflict || held.movedFiles.includes(file)) return conflict;
+      if (content !== undefined && settings.length === 0) {
+        // A WHOLE VALUE under a key of the file's own content, as the ranking editor writes.
+        const written = Object.entries(edits).reduce((values, [key, value]) => placed(values, key, value), content.values);
+        if (!writeFileContent(content.name, written, body.digest ?? "")) return conflict;
+      } else {
+        if (body.digest !== settingsDigest(file)) return conflict;
+        const unknown = Object.keys(edits).filter((key) => !settings.some((setting) => setting.key === key));
+        if (unknown.length > 0) {
+          return refused(422, "The configuration would not load with these values.", "configuration.invalid",
+            { keys: unknown, codes: unknown.map(() => "unknown_key") });
+        }
+        // THE VALUE IS KEPT (B-342): a write that only recorded the file's name
+        // left the next read answering the seed.
+        for (const setting of settings) {
+          if (setting.key in edits) setting.raw = edits[setting.key];
         }
       }
-      if (!held.changedFiles.includes(name)) held.changedFiles = [...held.changedFiles, name];
-      if (typeof asked === "object" && asked !== null) {
-        // The body is keyed by the setting's own identity — `<file>:<key>`,
-        // the spelling the row, the address and the save all use — so the
-        // written value lands on the setting it was typed into and on no
-        // other.
-        for (const [identity, value] of Object.entries(asked as Record<string, unknown>)) {
-          for (const topic of held.settings) {
-            for (const setting of topic.settings) {
-              if (!isNamedBy(setting, identity)) continue;
-              setting.raw = value;
-              // `displayedValue` is what the contract carries as the value's
-              // own SUMMARY, and it is a string where `raw` is anything. Left
-              // behind, the panel's « Valeur enregistrée » would go on quoting
-              // the seed under a raw value that had moved — the same
-              // contradiction one field lower down. Written as the interface
-              // would say it, never as `[object Object]`: a structure has no
-              // control that can edit it, so none ever arrives here.
-              setting.displayedValue = String(value);
-            }
-          }
-        }
-      }
+      if (!held.changedFiles.includes(file)) held.changedFiles = [...held.changedFiles, file];
       // « COUPER AUSSI LES CROSS-SEEDS EN COURS » (round 9 Q5): the running pairs
       // stop in the SAME call the switch is written by, never a second one.
-      if (request.query.get("stopRunningCrossSeeds") === "true" && typeof asked === "object" && asked !== null) {
-        stopRunningCrossSeeds(asked as Record<string, unknown>);
-      }
+      if (request.query.get("stopRunningCrossSeeds") === "true") stopRunningCrossSeeds(edits);
       held.restartRequired = true;
       return { restartRequired: held.restartRequired, conflict: false };
     }),
@@ -145,7 +166,7 @@ export function configurationRoutes(): MockRoute[] {
     }),
     route("readConfigurationStatus", GET, "/config/status", () => {
       const held = mockState();
-      return { restartRequired: held.restartRequired };
+      return { restartRequired: held.restartRequired, processes: held.restartRequired ? ["supervisor", "web"] : [] };
     }),
   ];
 }

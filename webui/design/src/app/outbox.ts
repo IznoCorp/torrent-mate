@@ -128,6 +128,29 @@ export async function holdBack(envelope: Envelope): Promise<boolean> {
 }
 
 /**
+ * Whether a waiting envelope matches.
+ *
+ * @param matches What is looked for.
+ * @returns True when one does.
+ */
+export async function holds(matches: (envelope: Envelope) => boolean): Promise<boolean> {
+  return (await waiting()).some(matches);
+}
+
+/**
+ * Rewrites what envelopes still waiting carry — kept on disk, so a reload sends
+ * the same.
+ *
+ * @param change The new body of an envelope, or undefined to leave it as it is.
+ */
+export async function amend(change: (envelope: Envelope) => unknown): Promise<void> {
+  for (const envelope of await waiting()) {
+    const body = change(envelope);
+    if (body !== undefined) await keep({ ...envelope, body });
+  }
+}
+
+/**
  * Sets what re-issues an envelope. Called once, by the boot.
  *
  * IT IS INJECTED RATHER THAN IMPORTED, and that is invariant 7 rather than
@@ -211,7 +234,10 @@ export async function departAll(): Promise<void> {
   try {
     do {
       departureWanted = false;
-      for (const envelope of await waiting()) {
+      for (const { key } of await waiting()) {
+        // READ AGAIN: a departure before this one may have amended what it carries.
+        const envelope = (await waiting()).find((one) => one.key === key);
+        if (envelope === undefined) continue;
         try {
           await depart(envelope);
         } catch (failure) {

@@ -22,7 +22,7 @@ import { Legend } from "../../ui/legend";
 import { Switch } from "../../ui/switch";
 import { useStoreContent } from "../../lib/store-access";
 import { pendingEdits, type WriteRefusal } from "../../lib/pending-edits-door";
-import { failureWords } from "../../lib/refusal";
+import { writeRefusalWords } from "../../lib/refusal";
 import {
   chip, emptyNote, factDetail, factList, factName, factRow, factRowBody, factValue, surfaceError, type ChipTone,
 } from "../../ui/variants";
@@ -105,9 +105,9 @@ export function rosterMarks(tracker: Tracker, alert: Alert): RosterMark[] {
 /**
  * The line saying why a tracker's write failed.
  *
- * A REFUSAL (422) IS THE TRACKER'S OWN ANSWER — its message is data, drawn as it
- * came. Any other failure left the edit pending and is worded by its code in the
- * reader's language: the wire's `detail` is an English line for logs.
+ * A REFUSAL (422) IS THE ENGINE'S ANSWER, said by its code and the reason it
+ * names; one that carries no code keeps its message. Any other failure left the
+ * edit pending and is worded by its code in the reader's language.
  *
  * @param props.refusal What the write earned.
  * @returns The line.
@@ -119,7 +119,7 @@ export function WriteRefusalLine({ refusal }: { refusal: WriteRefusal }): ReactE
     <p className={surfaceError({ tone: "danger" })} role="status" data-part="trackers/refusal"
       data-status={refusal.status}>
       <b>{t(refused ? "screens.trackers.refusedLead" : "screens.trackers.writeFailedLead")}</b>
-      {refused ? refusal.detail : failureWords(refusal)}
+      {writeRefusalWords(refusal)}
     </p>
   );
 }

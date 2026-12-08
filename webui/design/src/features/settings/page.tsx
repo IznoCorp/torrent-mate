@@ -154,8 +154,8 @@ function TopicView({ topic }: { topic: SettingsTopic }): ReactElement {
         <Icon paths={icons.left} />
         {t("screens.settings.allTopics")}
       </button>
-      <h2 className={sectionHeading()} data-part="heading">{topic.title}</h2>
-      <p className={qualityHint()}>{topic.secondaryLine}</p>
+      <h2 className={sectionHeading()} data-part="heading">{t(`settings.topics.${topic.id}.title`)}</h2>
+      <p className={qualityHint()}>{t(`settings.topics.${topic.id}.line`)}</p>
       {[...byFile.entries()].map(([file, settings]) => (
         <Fragment key={file}>
           <h2 className={`${sectionHeading()} mt-7`} data-part="heading">
@@ -209,7 +209,7 @@ export function SettingsPage(): ReactElement | null {
               key={secret.key}
             >
               <span className="rl" data-part="setting/label">
-                {secret.label}{" "}
+                {t(`settings.secrets.${secret.key}`, { defaultValue: secret.key })}{" "}
                 <span className="rf" data-part="setting/origin">{secret.key}</span>
               </span>
               <span className="rv" data-part="setting/value">
@@ -299,7 +299,7 @@ export function SettingsPage(): ReactElement | null {
       <SearchField />
       <SettingsBanners />
       {SETTINGS.map((topic) => (
-        <TopicRow key={topic.id} title={topic.title} subtitle={topic.secondaryLine}
+        <TopicRow key={topic.id} title={t(`settings.topics.${topic.id}.title`)} subtitle={t(`settings.topics.${topic.id}.line`)}
           value={String(topic.settings.length)} target={{ "data-topic": topic.id }} />
       ))}
       <TopicRow title={t("screens.settings.secretsTitle")} subtitle={t("screens.settings.secretsSubtitle")}

@@ -119,6 +119,11 @@ per probe: a per-probe event is a poll wearing an event's clothes, which is dema
 `features/system/live.ts` refreshes the services, the dependencies and the schedulers on. The
 engine emits it with K8's component watch.
 
+**Declared (K8-G12)**: `ConfigurationChanged {file}`, emitted once a save is written and
+committed. `features/settings/live.ts` reads the settings, the restart status and the ranking
+file again; the pending edits and the digest each was made on are kept, so the next save still
+answers `conflict` for a file that moved.
+
 **What must NOT close it**: a `refetchInterval` on those two reads. It would satisfy the
 page and break this lot's third contract clause, and it is written here so that the easy
 answer is refused on the record rather than in a review.

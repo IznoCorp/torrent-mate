@@ -120,9 +120,9 @@ reports a difference for every optional field and drowns the real findings.
 | `GET /api/v1/auth/me` (`readAccount`) | `avatar`, `defaultFor`, `email`, `forbiddenWrites`, `id`, `kind`, `language`, `name`, `rights`, `role`, `signInKind` | — |
 | `GET /api/v1/config/files` (`readConfigurationFiles`) | `changed` | `files`, `mtime`, `owned_keys`, `sha256`, `shadowed_keys`, `size` |
 | `GET /api/v1/config/files/{name}` (`readConfigurationFile`) | `digest`, `shadowedKeys` | `sha256`, `shadowed_keys` |
-| `GET /api/v1/config/schema` (`readSettings`) | `displayedValue`, `file`, `fileNames`, `id`, `key`, `name`, `note`, `precision`, `raw`, `secondaryLine`, `settings`, `title`, `type` | `json_schema`, `ownership`, `restart_impact` |
-| `GET /api/v1/config/secrets` (`readSecrets`) | `defined`, `label` | `description`, `is_set`, `secrets` |
-| `GET /api/v1/config/status` (`readConfigurationStatus`) | `restartRequired` | `read_only`, `restart_configured`, `restart_required`, `role`, `stale_files` |
+| `GET /api/v1/config/schema` (`readSettings`) | `digest`, `file`, `fileNames`, `files`, `id`, `key`, `name`, `precision`, `raw`, `settings`, `type` | `json_schema`, `ownership`, `restart_impact` |
+| `GET /api/v1/config/secrets` (`readSecrets`) | `defined` | `description`, `is_set`, `secrets` |
+| `GET /api/v1/config/status` (`readConfigurationStatus`) | `processes`, `restartRequired` | `read_only`, `restart_configured`, `restart_required`, `role`, `stale_files` |
 | `GET /api/v1/decisions/` (`readDecisions`) | `at`, `candidates`, `choice`, `folder`, `journeyId`, `kept`, `kind`, `mediaId`, `overview`, `pending`, `poster`, `provider`, `reason`, `score`, `settled`, `settledBy`, `state`, `title`, `via`, `withoutPoster`, `year` | `candidates_count`, `created_at`, `extracted_title`, `extracted_year`, `items`, `media_kind`, `page`, `page_size`, `pending_count`, `staging_path`, `status`, `total`, `trigger` |
 | `GET /api/v1/maintenance/actions` (`readMaintenanceActions`) | `code`, `dryRun`, `group`, `long`, `unavailable` | `actions`, `category`, `category_counts`, `default`, `description`, `dry_run`, `enum_values`, `help`, `label`, `long_running`, `name`, `options`, `required`, `title`, `type` |
 | `GET /api/v1/maintenance/destructive-log` (`readDeletionJournal`) | `at`, `rows`, `runUid`, `title`, `total` | `detail`, `entries`, `run_uid`, `ts` |

@@ -70,16 +70,6 @@
   },
   "settings": {
     "labels": {
-      "personalscraper-health-check": "System health check",
-      "personalscraper-search": "Search for followed releases",
-      "personalscraper-grab": "Grabbing of found releases",
-      "personalscraper-follow-detect": "Detection of aired episodes",
-      "personalscraper-index-enrich": "Index enrichment",
-      "personalscraper-index-full": "Full index scan",
-      "personalscraper-backfill-ids": "Cross-ID backfill",
-      "personalscraper-suggestions-refresh": "Suggestions refresh",
-      "personalscraper-seed-sweep": "Seed obligation tracking",
-      "personalscraper-preprod-purge": "Preproduction torrent purge",
       "torrent_complete_dir": "Folder where qBittorrent drops finished torrents",
       "staging_dir": "Staging folder before shelving",
       "data_dir": "Pipeline data folder",
@@ -170,7 +160,10 @@
       "scraper.language": "Language targeted by scraping",
       "scraper.fallback_language": "Scraping fallback language",
       "scraper.prefer_local_title": "Prefer the local title when scraping",
-      "web.enabled": "Web server enabled"
+      "web.enabled": "Web server enabled",
+      "cron": "Schedule",
+      "schedules.enabled": "Passes scheduled by the application",
+      "acquire.db_path": "Acquisitions database location"
     },
     "subjects": {
       "c411": "C411",
@@ -247,6 +240,143 @@
       "addedItem": "value {{position}}",
       "undefinedPlaceholder": "not set",
       "durationFormat": "72h format"
+    },
+    "topics": {
+      "rangement": {
+        "title": "Where media go",
+        "line": "The disks, the folders, and the category each medium lands in."
+      },
+      "nommage": {
+        "title": "How they are named",
+        "line": "The renaming patterns and the encoding of file names."
+      },
+      "acquisition": {
+        "title": "What we go and get",
+        "line": "The trackers, the release ranking, the thresholds and the seeding obligations."
+      },
+      "identite": {
+        "title": "What we know of them",
+        "line": "The metadata providers, the scraping and the trailers."
+      },
+      "service": {
+        "title": "What runs",
+        "line": "The index, the notifications and the web server."
+      },
+      "passages": {
+        "title": "The scheduled passes",
+        "line": "When the engine searches, grabs, and refreshes its index."
+      }
+    },
+    "secrets": {
+      "QBIT_USERNAME": "qBittorrent user name",
+      "QBIT_PASSWORD": "qBittorrent password",
+      "TRANSMISSION_USERNAME": "Transmission user name",
+      "TRANSMISSION_PASSWORD": "Transmission password",
+      "TMDB_API_KEY": "TMDB API key",
+      "TVDB_API_KEY": "TVDB API key",
+      "TRAKT_CLIENT_ID": "Trakt client ID",
+      "PLEX_URL": "Plex server address",
+      "PLEX_TOKEN": "Plex token",
+      "FCM_SERVICE_ACCOUNT_FILE": "Firebase service account file",
+      "HEALTHCHECK_URL": "Healthchecks.io address",
+      "YOUTUBE_API_KEY": "YouTube Data v3 API key",
+      "YOUTUBE_COOKIES_FILE": "YouTube cookies.txt file",
+      "YOUTUBE_COOKIES_FROM_BROWSER": "Browser the YouTube cookies come from",
+      "OMDB_API_KEY": "OMDb API key",
+      "PERSONALSCRAPER_RESOLVE_QUEUE_TIMEOUT": "Longest wait of a queued identification",
+      "PERSONALSCRAPER_MAINT_QUEUE_TIMEOUT": "Longest wait of a queued command",
+      "PERSONALSCRAPER_PIPELINE_QUEUE_TIMEOUT": "Longest wait of a queued pass",
+      "C411_API_KEY": "C411 API key",
+      "DRAUPNIRR_API_KEY": "Draupnirr API key",
+      "V3X_API_KEY": "V3X API key",
+      "DIGITALCORE_API_KEY": "DigitalCore API key",
+      "DIGITALCORE_PASSKEY": "DigitalCore passkey"
+    },
+    "trackerReasons": {
+      "key_refused": "identifier refused",
+      "circuit_open": "cut off after repeated errors",
+      "api_error": "it answers with an error",
+      "no_answer": "it does not answer",
+      "no_credential": "no key is set",
+      "no_client": "this tracker is not supported",
+      "unprobeable": "it cannot be checked"
+    },
+    "notes": {
+      "config_version": "Version of the configuration's format.",
+      "overlays": "The files the configuration reads, in order. Each holds settings of its own.",
+      "paths.torrent_complete_dir": "Where qBittorrent puts finished torrents.",
+      "paths.staging_dir": "The staging folder, before filing onto the disks.",
+      "paths.data_dir": "Where the pipeline keeps its state: index, locks, analyses.",
+      "disks": "The storage disks: their identifier, their path and the categories each accepts.",
+      "custom_categories": "Your categories beyond the built-in ones. Each must also be described among the categories.",
+      "categories.*.folder_name": "The name of this category's folder on the disks.",
+      "categories.*.aliases": "Other names accepted for this category.",
+      "category_rules": "The classification rules, read in order: the first that matches wins, before the genre.",
+      "anime_rule.requires_genre_id": "TMDB's Animation genre, which the rule requires.",
+      "anime_rule.requires_origin_country": "The countries of origin that trigger the rule, as ISO codes.",
+      "anime_rule.maps_to": "The category the rule files the medium in.",
+      "anime_rule.applies_to": "The media the rule looks at: films, series or both.",
+      "genre_mapping.default_movies_category": "The category of a film no genre matches.",
+      "genre_mapping.default_tv_category": "The category of a series no genre matches.",
+      "genre_mapping.tmdb_movies": "The category of each TMDB film genre.",
+      "genre_mapping.tmdb_tv": "The category of each TMDB series genre.",
+      "genre_mapping.tvdb": "The category of each TVDB genre.",
+      "staging_dirs": "The staging subfolders. One alone receives new downloads.",
+      "library.video.preferred_codec": "The codec the encoding recommendations aim for.",
+      "library.video.fallback_codecs": "The accepted codecs, never flagged.",
+      "library.video.rejected_codecs": "The codecs always flagged.",
+      "library.video.preferred_resolution": "The target resolution.",
+      "library.video.max_size_movie_gb": "A film above this size is flagged.",
+      "library.video.max_size_episode_gb": "An episode above this size is flagged.",
+      "library.audio.profile_priority": "The preferred order of audio tracks: multi, vf, vostfr, vo.",
+      "library.subtitles.required_languages": "The required subtitles, as ISO codes; their absence is an error.",
+      "library.encoding_rules": "Encoding rules for particular media, animation for instance.",
+      "acquire.db_path": "The acquisitions database. Empty: it lives in the data folder.",
+      "acquire.cadence.tiers": "The search retry steps, from the most frequent to the most spaced.",
+      "tracker.providers.*.enabled": "Searches ask this tracker. Switched on without its key, it keeps the service from starting.",
+      "tracker.providers.*.cross_seed": "Share on this tracker the releases already downloaded elsewhere.",
+      "tracker.providers.*.accepts_uploads": "Allows creating and publishing a torrent on this tracker. Nothing is published while it is off.",
+      "thresholds.min_free_space_staging_gb": "Below it, nothing more is ingested into staging.",
+      "thresholds.min_free_space_disk_gb": "Below it, nothing more is filed onto a storage disk.",
+      "thresholds.circuit_breaker_threshold": "After this many errors in a row, a provider is no longer asked.",
+      "thresholds.circuit_breaker_cooldown": "The time, in seconds, before asking it again.",
+      "ingest.min_ratio": "The ratio a torrent must reach before it is ingested. 0: no wait.",
+      "ingest.force_copy": "Always copy on ingest, keeping the client's file intact.",
+      "sort.verify_seed_pure": "Sorting checks that it touches no torrent it must not touch.",
+      "process_clean.verify_seed_pure": "Reserved: no effect for now.",
+      "trailers.state_file": "The file the trailers keep each medium's state in.",
+      "trailers.languages": "The languages of TMDB videos, in order: the first found wins.",
+      "trailers.search_query_format": "The YouTube search when TMDB gives nothing. {title} and {year} are replaced.",
+      "trailers.fallback_youtube_search": "When the video TMDB names does not download, search YouTube for another.",
+      "indexer.db_path": "The index database. Empty: it lives in the data folder.",
+      "indexer.scan.budget_seconds": "The longest a scan may run, in seconds.",
+      "indexer.scan.checkpoint_every_n_files": "A checkpoint is written every so many files.",
+      "indexer.scan.max_workers_total": "How many scans run side by side.",
+      "indexer.scan.n_strikes_for_softdelete": "After this many scans without seeing it, a file is held gone.",
+      "indexer.scan.read_rate_mb_per_sec": "The highest read speed, in MB/s. Empty: no limit.",
+      "indexer.scan.drop_indexes_during_full_scan": "A full scan rebuilds the database's indexes, to write faster.",
+      "indexer.scan.paranoia_window_seconds": "The period a quick scan reads again, in seconds.",
+      "indexer.drift.merkle_delta_freeze_threshold": "Above this share of changed files, the scan stops. 1: never.",
+      "indexer.spotlight.use_when_available": "Use Spotlight to spot changes when it is available.",
+      "indexer.log.deleted_item_retention_days": "How many days the trace of a deleted item is kept.",
+      "indexer.post_dispatch_maintenance.enabled": "Maintain the index after each filing.",
+      "torrent.clients.*.scope.v0_seed_pure": "Deprecated: marks the torrent the production version leaves alone.",
+      "schedules.jobs.index-full.cron": "The whole index is walked again.",
+      "schedules.jobs.index-enrich.cron": "The index is filled in: tracks, durations, file details.",
+      "schedules.jobs.backfill-ids.cron": "The missing provider identifiers are filled in.",
+      "schedules.jobs.suggestions-refresh.cron": "The suggestions deck is rebuilt.",
+      "schedules.jobs.follow-detect.cron": "Newly aired episodes of followed series are queued.",
+      "schedules.jobs.search.cron": "The trackers are searched for what is followed.",
+      "schedules.jobs.grab.cron": "The releases found are grabbed.",
+      "schedules.jobs.health-check.cron": "The system's health is checked and reported.",
+      "schedules.jobs.seed-sweep.cron": "The seeding obligations met are recorded.",
+      "schedules.jobs.seed-purge.cron": "The preproduction's torrents are removed.",
+      "schedules.jobs.library-catalogue-refresh.cron": "The air dates of followed series are read again."
+    },
+    "invalidReasons": {
+      "isolation": "Nothing was saved: a value points at something that belongs to another environment.",
+      "overridden_locally": "Nothing was saved: on this machine local.json5 overrides this setting, which is edited by hand.",
+      "whole": "Nothing was saved: the configuration as a whole would no longer be valid."
     }
   },
   "screens": {
@@ -940,29 +1070,29 @@
         "seed-purge": "Preprod torrent purge",
         "library-catalogue-refresh": "Aired catalogue refresh"
       },
-      "errorsDetail_one": "{{total}} run out of {{over}} · the last {{last}} — {{what}}",
-      "errorsDetail_other": "{{total}} runs out of {{over}} · the last {{last}} — {{what}}",
+      "errorsDetail_one": "{{total}} run out of {{over}} · last: {{last}} — {{what}}",
+      "errorsDetail_other": "{{total}} runs out of {{over}} · last: {{last}} — {{what}}",
       "command": {
-        "prime": "follow priming",
-        "detect": "follow detection",
-        "rescrape": "re-identification",
-        "requeue": "requeue",
-        "dispatch": "filing to the disks",
-        "scrape-resolve": "identification resume",
-        "library-search": "library search",
-        "library-show": "a title’s sheet",
-        "library-rescrape-item": "re-identification of a title",
-        "library-refresh-path": "folder re-read"
+        "prime": "Follow priming",
+        "dispatch": "Filing to the disks",
+        "scrape-resolve": "Identification resume",
+        "library-search": "Library search",
+        "library-show": "A title’s sheet",
+        "library-rescrape-item": "Re-identification of a title",
+        "library-refresh-path": "Folder re-read",
+        "acquisition-rescrape": "Re-identification",
+        "acquisition-requeue": "Requeue",
+        "acquisition-suggestions-refresh": "Suggestions refresh",
+        "pipeline-queue": "Waiting for the pipeline",
+        "verify": "Verification",
+        "enforce": "Conformity fix"
       },
       "orphanPrefix": {
         ".tmp_dispatch_": "left by an interrupted filing",
         ".tmp_replace_new_": "new copy of an interrupted replacement",
         ".tmp_replace_old_": "old version set aside by an interrupted replacement",
         ".ingest_tmp_": "left by an interrupted arrival",
-        "_tmp_dispatch_": "left by an interrupted filing",
-        "_tmp_ingest_": "left by an interrupted arrival",
-        "_tmp_cleanup_": "left by an interrupted cleanup",
-        "_tmp_new_": "left by an interrupted replacement"
+        "_tmp_dispatch_": "left by an interrupted filing"
       }
     },
     "run": {
@@ -1656,7 +1786,15 @@
           "description": "Rewrites every follow from its requesters."
         }
       },
-      "indexEntry": "Index entry no. {{id}}"
+      "indexEntry": "Index entry no. {{id}}",
+      "unavailable": {
+        "maintenance": {
+          "duplicate": "The same command is already waiting or running: it can be run again once it has finished."
+        },
+        "instance": {
+          "forbidden_write": "This instance forbids running it, for every account."
+        }
+      }
     },
     "settings": {
       "searchPlaceholder": "Search for a setting",
@@ -1690,7 +1828,6 @@
       "clearLabel": "Clear the search",
       "saveBarLabel": "Unsaved changes",
       "conflictLead": "Version conflict.",
-      "conflictRest": " The file changed on disk while you were editing it: what is on screen no longer describes what is saved. Nothing was written.",
       "conflictReload": "Reload the settings",
       "restartConfirmHeading": "Restart the service?",
       "restartConfirmBody": "The service stops and starts again. It is unavailable for a few seconds — for every account in the house, not only you, and an acquisition in progress will resume where it stopped.",
@@ -1703,7 +1840,11 @@
       "leaveBodyMany": "{{count}} changes are waiting to be saved. What should happen before leaving {{page}}?",
       "leaveSave": "Save",
       "leaveAbandon": "Discard the changes",
-      "leaveStay": "Stay on {{page}}"
+      "leaveStay": "Stay on {{page}}",
+      "conflictRest": " The file changed on disk while you were editing it: what is on screen no longer describes what is saved. Nothing was written.",
+      "conflictFiles_one": " {{files}} changed on disk while you were editing it: what is on screen no longer describes what is saved. Nothing was written to it.",
+      "conflictFiles_other": " {{files}} changed on disk while you were editing them: what is on screen no longer describes what is saved. Nothing was written to them.",
+      "replayConflict": "Version conflict: {{files}} changed on disk before the network came back. Nothing was written to it."
     },
     "noAccess": {
       "title": "This account opens no page.",
@@ -2069,7 +2210,7 @@
     },
     "clock": {
       "timeOfDay": "{{hour}}:{{minute}}",
-      "dayAndTime": "on {{day}} at {{time}}",
+      "dayAndTime": "{{day}} at {{time}}",
       "stamp": "{{day}}, {{time}}",
       "today": "today, {{time}}",
       "yesterday": "yesterday, {{time}}"
@@ -2093,7 +2234,8 @@
     "late": "late",
     "unknown": "unknown",
     "failed": "failed",
-    "none_masculine": "none"
+    "none_masculine": "none",
+    "inactive_feminine": "inactive"
   },
   "settingValue": {
     "undefined": "not set",
@@ -2112,7 +2254,8 @@
       "4": "Thursday",
       "5": "Friday",
       "6": "Saturday"
-    }
+    },
+    "clockTime": "{{hour}}:{{minute}}"
   },
   "connection": {
     "since": "The information shown dates from {{time}}.",
@@ -2233,7 +2376,9 @@
       "nothingWritten": "Nothing is written until the bottom bar is used. It says which files will be touched.",
       "cancelledToast": "Change cancelled — nothing had been written.",
       "savedToast": "Saved — {{files}}.",
-      "commit": "Apply"
+      "commit": "Apply",
+      "notSavedHere": "This setting is edited by hand, in {{file}}: it is not saved from here.",
+      "heldToast": "Offline: {{files}} will be sent when the network is back. The changes stay pending."
     },
     "sort": {
       "title": "Sort the library",
@@ -2600,7 +2745,9 @@
       "uploadQueued": "Publication queued for {{tracker}}.",
       "uploadRefused": "{{tracker}} cannot receive this publication right now.",
       "uploadsOnDone": "{{tracker}} accepts uploads.",
-      "uploadsOffDone": "{{tracker}} no longer accepts uploads: no torrent will be published there."
+      "uploadsOffDone": "{{tracker}} no longer accepts uploads: no torrent will be published there.",
+      "conflict": "Nothing was saved: the configuration changed meanwhile. Try again.",
+      "held": "Offline: the change will go out when the network is back."
     }
   },
   "discover": {
@@ -2886,7 +3033,7 @@
     },
     "tracker": {
       "broken_obligation_not_found": "Nothing was changed: this tracker has no broken obligation on this torrent.",
-      "still_failing": "Nothing was saved: {{tracker}} still fails, it is not switched on."
+      "still_failing": "Nothing was saved: {{tracker}} still fails ({{reasonSaid}}), it is not switched on."
     },
     "configuration": {
       "file_unknown": "Nothing was saved: that configuration file does not exist here.",
@@ -2992,7 +3139,7 @@
       },
       "supervisor_down": {
         "title": "Supervisor stopped",
-        "body": "The supervisor did not start: its library was refused. See System."
+        "body": "The supervisor is stopped, or refuses to start because its library is refused. See System."
       }
     },
     "account": {
@@ -3065,7 +3212,7 @@
         },
         "supervisor_down": {
           "label": "Supervisor stopped",
-          "description": "The supervisor refuses to start: its library is refused and it stays stopped."
+          "description": "The supervisor is stopped, or refuses to start: its library is refused."
         }
       },
       "account": {

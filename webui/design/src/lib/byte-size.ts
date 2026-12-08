@@ -7,8 +7,8 @@
 // each other).
 import i18next from "i18next";
 
-// ONE FORMATTER PER NUMBER OF DECIMALS: building one costs far more than using it.
-const formats = new Map<number, Intl.NumberFormat>();
+// ONE FORMATTER PER LANGUAGE AND NUMBER OF DECIMALS: building one costs far more than using it.
+const formats = new Map<string, Intl.NumberFormat>();
 
 /**
  * A number as the interface writes it, with fixed decimals.
@@ -18,13 +18,14 @@ const formats = new Map<number, Intl.NumberFormat>();
  * @returns The number, written in the interface's language.
  */
 export function written(value: number, decimals: number): string {
-  let format = formats.get(decimals);
+  const kept = `${i18next.language}:${decimals}`;
+  let format = formats.get(kept);
   if (format === undefined) {
-    format = new Intl.NumberFormat("fr-FR", {
+    format = new Intl.NumberFormat(i18next.language, {
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals,
     });
-    formats.set(decimals, format);
+    formats.set(kept, format);
   }
   return format.format(value);
 }

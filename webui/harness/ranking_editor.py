@@ -29,7 +29,13 @@ very seed the layer answers from, so a list drawn from anywhere else falls.
 12. a save the layer REFUSES (a 500) leaves « Enregistrement… », reopens the
    button and SAYS the refusal — never a save left spinning;
 13. every control the editor adds is a finger's target: each weight field and
-   « Relire le classement » at least 44 px high.
+   « Relire le classement » at least 44 px high;
+14. a weight typed while a save is under way is kept, and the next save writes
+   it with no conflict;
+15. a file written elsewhere after a weight was typed, then read again, is still
+   a conflict at the save: the version compared is the one typed on;
+16. offline, « Enregistrer » pressed twice says the write waits, and once sent
+   both are taken: nothing is refused, and no conflict is said.
 
 The layer's CONFLICT is the maquette contract's `200 {conflict: true}`; the
 backend answers a conflict with HTTP 412 instead — a divergence recorded in the
@@ -79,9 +85,27 @@ WATCH_TOASTS = """() => { window.__seenToasts = [];
 REREAD = """()=>{window.__queries?.removeQueries({queryKey: ['/api/v1/config/files/ranking.json5']});
   window.__screens.ranking()}"""
 STALE_WRITE = """async ({values, digest}) => (await (await fetch('/api/v1/config/files/ranking.json5',
-  {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({values, digest})})).json())"""
+  {method: 'PUT', headers: {'Content-Type': 'application/json'},
+   body: JSON.stringify({edits: {'ranking.criteria': values.ranking.criteria}, digest})})).json())"""
 STORED = """async (field) => (await (await fetch('/api/v1/config/files/ranking.json5')).json())
   .values.ranking.criteria.find((one) => one.field === field)?.weight ?? null"""
+WRITTEN_ELSEWHERE = """async ({field, weight}) => {
+  const url = '/api/v1/config/files/ranking.json5';
+  const file = await (await fetch(url)).json();
+  const criteria = file.values.ranking.criteria.map((one) => one.field === field ? {...one, weight} : one);
+  const answer = await (await fetch(url, {method: 'PUT', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({edits: {'ranking.criteria': criteria}, digest: file.digest})})).json();
+  window.__mocks.stream.emit('ConfigurationChanged', {});
+  await window.__mocks.quiet();
+  return answer;
+}"""
+ALL_WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))
+WAITS = ALL_WORDS["panels"]["setting"]["heldToast"].replace("{{files}}", "ranking.json5")
+MOVED_MEANWHILE = ALL_WORDS["screens"]["settings"]["replayConflict"].replace("{{files}}", "ranking.json5")
+REFUSED_ON_SENDING = """()=>document.querySelector('[data-part="shell/connection-notice"]')
+  ?.getAttribute('data-refused') ?? null"""
+# How long a write is held back so a second weight is typed while it is under way.
+SLOW_WRITE_MS = 1500
 WEIGHTS = SETTINGS_WORDS["profile"]["rankingWeights"]
 ROWS = """() => [...document.querySelectorAll('[data-part="ranking/criterion"]')].map(row => ({
   field: row.dataset.field,
@@ -283,6 +307,90 @@ async def main():
         journal.check(f"a refused save leaves « {SAVING} », reopens the button, keeps the weight and says « {REFUSED} »",
                       seen["save"] == SAVE and seen["closed"] is False and seen["field"] == str(typed)
                       and REFUSED in seen["toasts"], str(seen))
+
+        # ── a weight typed while the save is under way ───────────────────
+        second = criteria[1]
+        retyped = second["weight"] + 3
+        other = f'[data-part="ranking/criterion"][data-field="{second["field"]}"] [data-part="ranking/weight"]'
+        button = '[data-part="ranking/save"]'
+
+        async def type_into(selector, value):
+            if await page.locator(selector).count():
+                await page.locator(selector).first.tap()
+                await page.keyboard.press("ControlOrMeta+A")
+                await page.keyboard.type(str(value))
+
+        async def tap_save():
+            # A button closed is a reading, never a tap waited on.
+            if await page.locator(button).count() and await page.locator(button).first.is_enabled():
+                await page.locator(button).first.tap()
+
+        async def save_over():
+            await until(page, """(words)=>document.querySelector('[data-part="ranking/save"]')?.textContent.trim()
+                === words""", SAVE)
+            await page.wait_for_timeout(SETTLED)
+
+        # A screen left and entered again holds nothing typed by an earlier hold.
+        async def fresh():
+            await enter("settings")
+            await page.evaluate("()=>window.__mocks.reset()")
+            await enter("ranking-editor")
+
+        await fresh()
+        await page.evaluate("(held)=>window.__mocks.setOperationOutcome('updateConfigurationFile', "
+                            "{latencyMilliseconds: held})", SLOW_WRITE_MS)
+        await type_into(weight, typed)
+        await tap_save()
+        await type_into(other, retyped)
+        await save_over()
+        field = await page.evaluate(f"""()=>document.querySelector('{other}')?.value ?? null""")
+        await page.evaluate("()=>window.__mocks.setOperationOutcome('updateConfigurationFile', "
+                            "{latencyMilliseconds: 0})")
+        await tap_save()
+        await save_over()
+        stored = await page.evaluate(STORED, second["field"])
+        banner = await page.locator('[data-part="screen"] [data-part="load-error"]').count()
+        journal.check("a weight typed while a save is under way is kept, and the next save writes it, no conflict",
+                      field == str(retyped) and stored == retyped and banner == 0,
+                      f"field {field!r} · read {stored!r} · conflict banners {banner}")
+
+        # ── the version compared is the one the weight was typed on ──────
+        await fresh()
+        await type_into(weight, typed)
+        elsewhere = await page.evaluate(WRITTEN_ELSEWHERE, {"field": second["field"], "weight": retyped})
+        await until(page, """([selector, value])=>document.querySelector(selector)?.value === value""",
+                    [other, str(retyped)])
+        reread = await page.evaluate(f"""()=>document.querySelector('{other}')?.value ?? null""")
+        await tap_save()
+        await until(page, """()=>!!document.querySelector('[data-part="screen"] [data-part="load-error"]')""")
+        banner = await page.locator('[data-part="screen"] [data-part="load-error"]').count()
+        stored = await page.evaluate(STORED, target["field"])
+        journal.check("a file written elsewhere and read again after a weight was typed is a conflict at the save",
+                      elsewhere.get("conflict") is False and reread == str(retyped) and banner == 1
+                      and stored == target["weight"],
+                      f"elsewhere {elsewhere} · re-read {reread!r} · banners {banner} · read {stored!r}")
+
+        # ── offline, two presses of « Enregistrer » ──────────────────────
+        await fresh()
+        await page.evaluate(WATCH_TOASTS)
+        await page.evaluate("()=>window.__mocks.setOffline(true)")
+        await type_into(weight, typed)
+        await tap_save()
+        await save_over()
+        await tap_save()
+        await save_over()
+        held = await page.evaluate("async()=>(await window.__outbox.waiting()).length")
+        await page.evaluate("()=>window.__mocks.setOffline(false)")
+        await page.evaluate("async()=>{ await window.__outbox.depart(); }")
+        await page.wait_for_timeout(SETTLED)
+        left = await page.evaluate("()=>window.__outbox.depth()")
+        refused = await page.evaluate(REFUSED_ON_SENDING)
+        toasts = await page.evaluate("()=>(window.__seenToasts || []).join(' | ')")
+        stored = await page.evaluate(STORED, target["field"])
+        journal.check("offline, two presses say the write waits and, once sent, are both taken: no conflict said",
+                      held == 2 and left == 0 and refused is None and WAITS in toasts
+                      and MOVED_MEANWHILE not in toasts and stored == typed,
+                      f"held {held} · left {left} · refused {refused!r} · read {stored!r} · {toasts!r}")
 
         journal.check("no JS error", not errors, str(errors))
         await context.close()

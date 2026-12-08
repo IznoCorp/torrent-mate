@@ -58,7 +58,7 @@ function secretPanel(key: string, cache: PanelCache): PanelDescriptor | null {
   // writes subtract it (ruling 23): read through the model, as every surface does.
   const readOnly = !heldRights().holds("configuration.write");
   return {
-    title: secret.label,
+    title: translate(`settings.secrets.${secret.key}`, { defaultValue: secret.key }),
     meta: [{ m: secret.key }],
     puce: secret.defined
       ? ["success", translate("panels.secret.set")]

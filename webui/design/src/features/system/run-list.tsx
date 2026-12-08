@@ -23,6 +23,7 @@ import { commandName } from "./compose";
 import { unbroken } from "../../lib/unbroken";
 import "./run-verbs";
 import type { ReactElement } from "react";
+import { headedGroup } from "./variants";
 import type { components } from "../../contract/types";
 
 type RunSummary = components["schemas"]["RunSummary"];
@@ -193,7 +194,7 @@ export function RunList(): ReactElement {
   const runs = history?.runs ?? [];
 
   return (
-    <div data-part="runs" data-region="system/runs">
+    <div className={headedGroup()} data-part="runs" data-region="system/runs">
       <h2 className={sectionHeading()} data-part="heading">{t("screens.system.runs")}</h2>
 
       {history?.degraded ? (

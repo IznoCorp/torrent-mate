@@ -26,9 +26,10 @@ key and raw value as `file`, `key` and `raw`, a secret's key, label and
 definition as `key`, `label` and `defined`, where they were the engine's short
 keys. The holds and what they compare are unchanged.
 
-THE REMOVAL QUESTION NAMES THE LABEL: the heading reads the key's label from
-the layer, and the raw identifier appears nowhere in it — the product once read
-the secrets cache under the engine's short keys and asked about the variable.
+THE REMOVAL QUESTION NAMES THE LABEL: the heading says the key's name, and the
+raw identifier appears nowhere in it — the product once read the secrets cache
+under the engine's short keys and asked about the variable. RE-AIMED (K8-G7): a
+secret carries no word on the wire; its name is the interface's own.
 """
 import asyncio
 import pathlib
@@ -46,7 +47,7 @@ TYPED = "rule-secret-probe"
 # WHAT THE LAYER HOLDS about the secrets, read through the query cache: the
 # same answer the panel was built from, rather than a second opinion about it.
 SECRETS = """()=>(window.__queries?.getQueryData(['/api/v1/config/secrets']) || [])
-  .map((one) => ({k: one.key, label: one.label, def: !!one.defined}))"""
+  .map((one) => ({k: one.key, label: window.__i18n.t(`settings.secrets.${one.key}`), def: !!one.defined}))"""
 
 DIALOG = """()=>{const dialog = document.querySelector('#dlg');
   if (!dialog || !dialog.hasAttribute('data-open')) return null;

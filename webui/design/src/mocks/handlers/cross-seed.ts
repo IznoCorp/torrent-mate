@@ -110,7 +110,7 @@ function cutPair(pair: Schemas["CrossSeedPair"]): { removed: string[]; released:
  */
 export function stopRunningCrossSeeds(values: Record<string, unknown>): void {
   for (const tracker of trackersState().trackers) {
-    if (values[`tracker:${crossSeedKey(tracker.name)}`] !== false) continue;
+    if (values[crossSeedKey(tracker.name)] !== false) continue;
     for (const entryHash of stopRunningOn(tracker.name)) removeEntry(entryHash);
   }
 }

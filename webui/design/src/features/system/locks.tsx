@@ -16,7 +16,7 @@
 import { useTranslation } from "react-i18next";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { Skeletons } from "../../ui/state-surfaces";
-import { crossReference, crossReferenceLink, factList } from "../../ui/variants";
+import { crossReference, crossReferenceLink, factList, section } from "../../ui/variants";
 import { useLocks } from "./locks-queries";
 import { ageInWords, lockHolderLine, orphanKind } from "./compose";
 import type { ReactElement } from "react";
@@ -36,7 +36,7 @@ export function LocksBlock(): ReactElement {
   // block is right — §13's « what is unknown is not printed as an answer ».
   if (locks === undefined) {
     return (
-      <div data-part="locks" data-region="system/locks">
+      <div className={section()} data-part="locks" data-region="system/locks">
         <Skeletons count={4} shape="card" />
       </div>
     );
@@ -61,7 +61,7 @@ export function LocksBlock(): ReactElement {
       // THE PAUSE, ENGAGED, IS SAID « en pause » — the state it puts the
       // pipeline in, not the pair's « actif » — and since when stands under it.
       label: t("screens.system.pauseSentinel"),
-      value: sentinels.pause ? t("states.paused") : t("states.inactive"),
+      value: sentinels.pause ? t("states.paused") : t("states.inactive_feminine"),
       tone: sentinels.pause ? "warning" : "success",
       secondaryLine: sentinels.pause ? ageInWords(sentinels.pauseAgeS, t) : undefined,
     },
@@ -73,7 +73,7 @@ export function LocksBlock(): ReactElement {
   const PARTS = ["locks/pipeline", "locks/pause-sentinel"];
 
   return (
-    <div data-part="locks" data-region="system/locks">
+    <div className={section()} data-part="locks" data-region="system/locks">
       <ol className={factList()} data-part="flux">
         <FactRows rows={rows.map((row, index) => ({ ...row, part: PARTS[index] }))} />
       </ol>

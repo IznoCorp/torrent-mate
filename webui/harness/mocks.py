@@ -266,6 +266,12 @@ async def main():
                 )
             else:
                 path, method, payload = mutate
+                if operation == "updateConfigurationFile":
+                    # A save is written over the version read (K8-G6), so its digest is asked first.
+                    topics = json.loads((await body_of(page, "/api/v1/config/schema"))["body"])
+                    digest = next(one["digest"] for topic in topics for one in topic["files"]
+                                  if one["name"] == CONFIGURATION_FILE)
+                    payload = {"edits": {}, "digest": digest}
                 options = {"method": method}
                 if payload is not None:
                     options["body"] = json.dumps(payload)

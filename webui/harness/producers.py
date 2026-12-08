@@ -92,9 +92,8 @@ DRIVEN = (
      "window.__settingLabels.label("
      "window.__queries.getQueryData(['/api/v1/config/schema']).flatMap(r=>r.settings)"
      ".find(s=>`${s.file}:${s.key}`==='thresholds:thresholds.min_free_space_staging_gb'))"),
-    ("secret", "TMDB_API_KEY",
-     "window.__queries.getQueryData(['/api/v1/config/secrets'])"
-     ".find(s=>s.key==='TMDB_API_KEY').label"),
+    # RE-AIMED (K8-G7): a secret carries no word; its name is the interface's.
+    ("secret", "TMDB_API_KEY", "window.__i18n.t('settings.secrets.TMDB_API_KEY')"),
     ("sort", "", "window.__i18n.t('panels.sort.title')"),
     ("more", "", "window.__i18n.t('panels.standby.title')"),
     ("journey", "Furious", "'Furious'"),

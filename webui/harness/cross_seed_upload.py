@@ -141,8 +141,11 @@ FORCE_SEARCH = """async ([hash, tracker]) => (await fetch(`/api/v1/torrents/${ha
 # Writes tracker settings the way Réglages does — the operator's own gesture — and
 # forgets the page's stale trackers read.
 WRITE = """async (values) => {
+  const topics = await (await fetch('/api/v1/config/schema')).json();
+  const digest = topics.flatMap((topic) => topic.files).find((file) => file.name === 'tracker').digest;
+  const edits = Object.fromEntries(Object.entries(values).map(([id, value]) => [id.slice('tracker:'.length), value]));
   const status = (await fetch('/api/v1/config/files/tracker', {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) })).status;
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ edits, digest }) })).status;
   window.__queries?.removeQueries({ queryKey: ['/api/v1/trackers'] });
   return status;
 }"""

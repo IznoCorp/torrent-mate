@@ -45,6 +45,9 @@ export type PendingEditsDoor = {
   save: () => Promise<void>;
   /** Drops every waiting edit, writing nothing. */
   drop: () => void;
+  /** Told of a write another page made over a version of a file: the edits pinned on
+   * that same version are pinned on the one it left. */
+  written: (file: string, over: string) => Promise<void>;
 };
 
 let edits: PendingEditsDoor | undefined;

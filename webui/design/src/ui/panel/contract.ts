@@ -115,6 +115,8 @@ export type PanelDescriptor = {
   address?: string;
   title: string;
   subtitle?: string;
+  // The subject's own id, drawn in the mono face as the lists draw one.
+  identifier?: string;
   meta?: RichTextValue;
   puce?: [string, string] | null;
   // `source` is the picture the producer's own data carries for the medium.

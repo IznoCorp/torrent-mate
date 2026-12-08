@@ -27,7 +27,7 @@ import { Chip } from "../chip";
 import { PosterArtwork } from "../poster";
 import { Icon } from "../../ui/icon";
 import { useUiState } from "../../lib/store-access";
-import { actionButton, avatarImage, comingSoon, factsPanel, keyValueRow, option, optionLabel, optionList, optionMark, ruleNote, sheetActions, sheetAvatar, sheetFacts, sheetHead, sheetIdentity, sheetMeta, sheetPoster, sheetTitle, statusDot, type ChipTone, type StatusTone } from "../variants";
+import { actionButton, avatarImage, comingSoon, factKey, factsPanel, keyValueRow, option, optionLabel, optionList, optionMark, ruleNote, sheetActions, sheetAvatar, sheetFacts, sheetHead, sheetIdentity, sheetMeta, sheetPoster, sheetTitle, statusDot, type ChipTone, type StatusTone } from "../variants";
 import {
   isCurrentPlace,
   refuseBlock,
@@ -218,6 +218,9 @@ export function PanelContent({
       <h2 className={sheetTitle()} data-part="sheet/title">{descriptor.title}</h2>
       {descriptor.subtitle ? (
         <span className="sheetsub">{descriptor.subtitle}</span>
+      ) : null}
+      {descriptor.identifier ? (
+        <code className={factKey()} data-part="sheet/identifier">{descriptor.identifier}</code>
       ) : null}
       {descriptor.meta ? (
         <p className={sheetMeta()} data-part="sheet/meta">

@@ -12,7 +12,9 @@ WHAT IS READ, out of the harness's phone frame, at 1024, 1280 and 1440:
   2. on a run's raw output, the log still WRAPPED: no line scrolls sideways, and a line longer than the
      column breaks onto the next (§ 12 « nothing scrolls sideways, a log included » holds at every width);
   3. a destructive command's panel, every row inside its 440 px side sheet;
-  4. at 390, the log keeps the same wrap.
+  4. at 390, the log keeps the same wrap;
+  5. at 390, on Système and a run, every heading and every block of « Le pipeline » keeps a gap from what
+     follows it — none glued to the next.
 """
 import asyncio
 
@@ -77,6 +79,22 @@ WITHIN = """([selector, cap]) => {
 }"""
 
 
+# What follows each heading, and each block of the pipeline's section, with the space left between the two.
+SPACED = """(floor) => {
+  const screen = [...document.querySelectorAll('[data-part="screen"][data-open]')].pop();
+  const root = screen ?? document.querySelector('#view');
+  const blocks = '[data-part="heading"], [data-part="pipeline-panel"] > *, [data-part="levers"] > *, '
+    + '[data-part="locks"] > *';
+  const pairs = [...root.querySelectorAll(blocks)]
+    .filter((block) => block.getClientRects().length && block.nextElementSibling?.getClientRects().length)
+    .map((block) => ({block: block.textContent.trim().slice(0, 30),
+      gap: Math.round(block.nextElementSibling.getBoundingClientRect().top - block.getBoundingClientRect().bottom)}));
+  return {read: pairs.length, glued: pairs.filter((pair) => pair.gap < floor)};
+}"""
+# The least space between a heading, or a block, and what follows it.
+GAP = 8
+
+
 def log_wraps(seen):
     """The log is wrapped: nothing scrolls sideways, and its text takes more lines than it has."""
     return (seen is not None and seen["wrap"] == "pre-wrap" and seen["sideways"] <= 0
@@ -109,6 +127,10 @@ async def main():
         context, page = await open_page(browser)
         seen = await read_at(page, "run-detail-log", LOG)
         journal.check("390: the run's log keeps the same wrap", log_wraps(seen), f"{seen}")
+        for state in ("system", "runs-list", "run-detail", "run-detail-failed"):
+            seen = await read_at(page, state, SPACED, GAP)
+            journal.check(f"390 {state}: every heading and pipeline block keeps {GAP} px from what follows it",
+                          seen is not None and seen["read"] > 0 and seen["glued"] == [], f"{seen}")
         await context.close()
         await browser.close()
     journal.summary(errors)

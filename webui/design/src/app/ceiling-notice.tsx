@@ -13,11 +13,11 @@ import { SurfaceError } from "../ui/state-surfaces";
 
 /** The ceiling's notice, or nothing on an instance that forbids no write. */
 export function CeilingNotice(): ReactElement | null {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { forbidden } = useRights();
   if (forbidden.length === 0) return null;
   const every = WRITE_RIGHTS.every((right) => forbidden.includes(right));
-  const named = new Intl.ListFormat("fr", { type: "conjunction" })
+  const named = new Intl.ListFormat(i18n.language, { type: "conjunction" })
     .format(forbidden.map((right) => t(`access.rights.${right}`)));
   return (
     <div data-part="access/ceiling" data-forbidden={forbidden.join(" ")}>

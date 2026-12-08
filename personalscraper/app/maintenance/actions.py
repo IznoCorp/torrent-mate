@@ -90,15 +90,19 @@ _V1_ONLY: Final = (
     _v1_only("acquisition-follows-reproject", "fix", "write"),
 )
 
+#: The registry actions v1 only reads with: it sends no option, so a writing flag the registry's
+#: ``write`` stands for is never passed, and a dry run would simulate nothing. v0 can pass them.
+_V1_READ_ONLY: Final = frozenset({"library-reconcile"})
+
 #: v1's actions by id, in the registry's order.
 CATALOGUE: Final[Mapping[str, CatalogueAction]] = MappingProxyType(
     {
         entry.id: CatalogueAction(
             id=entry.id,
             group=ActionGroup(entry.category),
-            risk=ActionRisk(entry.risk),
+            risk=ActionRisk.RO if entry.id in _V1_READ_ONLY else ActionRisk(entry.risk),
             long=entry.long_running,
-            dry_run=entry.dry_run == "supported",
+            dry_run=entry.dry_run == "supported" and entry.id not in _V1_READ_ONLY,
             command=entry,
         )
         for entry in (*REGISTRY, *_V1_ONLY)

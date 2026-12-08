@@ -7,6 +7,11 @@
 // A WEIGHT IS TYPED AND SAVED through the file's own write, the one every
 // setting rides, carrying the digest the read answered: a file that moved
 // under the editor takes nothing, and says so in the settings' own words.
+//
+// THE VERSION THE FIRST WEIGHT WAS TYPED ON is pinned with the settings' own
+// pins, so the save compares against it — a file that moved meanwhile is a
+// conflict even once read again — and a write this interface made over it
+// renews it like any other.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useState, type ReactElement } from "react";
@@ -14,7 +19,8 @@ import { Icon } from "../../ui/icon";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { bridge, toast } from "../../lib/shell-doors";
-import { HELD, read } from "../../lib/query-client";
+import { HELD, isRequestFailure, read } from "../../lib/query-client";
+import { refusalWords } from "../../lib/refusal";
 import type { Schemas } from "../../lib/contract-schemas";
 import {
   actionButton, backAction, body, factDetail, factList, factName, factRow, factRowBody, loadError, loadErrorAction,
@@ -23,6 +29,7 @@ import {
 import { configurationStatusQuery, writeConfigurationFile } from "./queries";
 import { rankingCriterion, readAgainAction, weightInput } from "./variants";
 import { RankingPreview, type RankingFileBlock } from "./ranking-preview";
+import { SETTINGS_STATE } from "./state";
 
 type Criterion = Schemas["RankingCriterion"];
 
@@ -105,7 +112,7 @@ export function RankingScreen(): ReactElement {
     Object.fromEntries(Object.entries(typed).filter(([, value]) => isWeight(value)))).ranking as RankingFileBlock;
 
   // THE SAVE ASKS THE LAYER and draws what it answers. A write the outbox held
-  // has not landed, so it keeps the edits and says nothing; a conflict keeps
+  // has not landed, so it keeps the edits and says it waits; a conflict keeps
   // them too — the operator's work is not thrown away on top of the surprise.
   // A REFUSAL lets the button go and SAYS it, the edits kept: « Enregistrement… »
   // never outlives the write it names.
@@ -114,20 +121,35 @@ export function RankingScreen(): ReactElement {
     setSaving(true);
     let answered: Awaited<ReturnType<typeof writeConfigurationFile>>;
     try {
+      // ONE EDIT, THE LIST OF CRITERIA, under the key the settings serve it by.
       answered = await writeConfigurationFile(
-        file.name, { values: withTyped(file.values, typed), digest: file.digest });
-    } catch {
-      toast?.show({ message: t("screens.ranking.saveRefused") });
+        file.name,
+        { "ranking.criteria": (withTyped(file.values, typed).ranking as { criteria: Criterion[] }).criteria },
+        SETTINGS_STATE.digests.get(file.name) ?? file.digest,
+      );
+    } catch (failure) {
+      // A REFUSAL OF THE VALUES is said by its code; anything else by the screen's own words.
+      toast?.show({
+        message: isRequestFailure(failure) && (failure.status === 422 || failure.status === 404)
+          ? refusalWords(failure, "screens.ranking.saveRefused")
+          : t("screens.ranking.saveRefused"),
+      });
       return;
     } finally {
       setSaving(false);
     }
-    if (answered === HELD || answered === undefined) return;
+    // A HELD WRITE IS SAID, as the save bar says it: it has not left.
+    if (answered === HELD) {
+      toast?.show({ message: t("panels.setting.heldToast", { files: file.name }) });
+      return;
+    }
+    if (answered === undefined) return;
     if (answered.conflict) {
       setConflict(true);
       return;
     }
-    setTyped({});
+    // ONLY WHAT WAS SENT LEAVES: a weight retyped while the write was under way waits.
+    setTyped((now) => Object.fromEntries(Object.entries(now).filter(([field, value]) => typed[field] !== value)));
     await client.invalidateQueries({ queryKey: rankingFileKey });
     await client.invalidateQueries({ queryKey: configurationStatusQuery.queryKey });
     toast?.show({ message: t("panels.setting.savedToast", { files: file.name }) });
@@ -174,6 +196,9 @@ export function RankingScreen(): ReactElement {
                   aria-label={t("screens.ranking.weightLabel", { field: criterion.field })}
                   onChange={(event) => {
                     const value = event.currentTarget.value;
+                    if (Object.keys(typed).length === 0 && file !== undefined) {
+                      SETTINGS_STATE.digests.set(file.name, file.digest);
+                    }
                     setTyped((before) => ({ ...before, [criterion.field]: value }));
                   }} />
               </li>

@@ -14,7 +14,7 @@ import { registerVerb } from "../../lib/verbs";
 import { settingIdentifier } from "./catalog";
 import { settingsVerbs } from "./panel-setting";
 import { changeSetting, rawValue } from "./pending-edits";
-import { heldSettings } from "./queries";
+import { heldSettings, renewPins } from "./queries";
 import type { Setting } from "./types";
 import { SETTINGS_STATE } from "./state";
 
@@ -108,13 +108,14 @@ registerVerb("qsettings", (query) => {
 fillPendingEditsDoor({
   pending: (identifier) =>
     SETTINGS_STATE.modifs.has(identifier) ? { value: SETTINGS_STATE.modifs.get(identifier) } : undefined,
-  file: (identifier, value, kept) => {
-    SETTINGS_STATE.refused.delete(identifier);
-    changeSetting(identifier, value, kept);
-  },
-  refusal: (identifier) => SETTINGS_STATE.refused.get(identifier),
+  file: (identifier, value, kept) => changeSetting(identifier, value, kept),
+  // A refusal of the file's configuration as a whole is every one of its waiting edits'.
+  refusal: (identifier) => SETTINGS_STATE.refused.get(identifier)
+    ?? (SETTINGS_STATE.modifs.has(identifier)
+      ? SETTINGS_STATE.refused.get(`${identifier.split(":")[0]}:`) : undefined),
   waiting: () => SETTINGS_STATE.modifs.size,
   save: () => settingsVerbs.save(),
+  written: (file, over) => renewPins(file, over),
   drop: () => {
     SETTINGS_STATE.modifs.clear();
     store.touch();

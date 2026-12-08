@@ -22,6 +22,7 @@ import { commandName } from "./compose";
 import { durationInWords, whenItRan } from "./run-list";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import {
+  headedGroup,
   runError,
   runLog,
   runReason,
@@ -198,7 +199,7 @@ export function StepRow({
  * @param props.run The run.
  * @returns The passage's body.
  */
-function RunBody({ run }: { run: RunDetail }): ReactElement {
+export function RunBody({ run }: { run: RunDetail }): ReactElement {
   const { t } = useTranslation();
   const going = run.outcome === RUNNING;
   const known = new Set(run.steps.map((step) => step.name));
@@ -253,7 +254,7 @@ function RunBody({ run }: { run: RunDetail }): ReactElement {
       ) : null}
 
       {run.steps.length + ahead.length > 0 ? (
-        <div>
+        <div className={headedGroup()}>
           <h2 className={sectionHeading()} data-part="heading">
             {t("screens.run.steps")}
           </h2>

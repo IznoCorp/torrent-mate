@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import personalscraper.cli  # noqa: F401 — registers every command on the Typer app
 from personalscraper.app.maintenance.actions import CATALOGUE, ActionGroup, ActionRisk
-from personalscraper.app.maintenance.registry import REGISTRY
+from personalscraper.app.maintenance.registry import REGISTRY, canonical_options_json
+from personalscraper.app.maintenance.runner import _build_argv
 from personalscraper.cli_app import app
 
 #: The seven commands v1's catalogue leaves out, by name (DESIGN § 2.4).
@@ -62,19 +63,35 @@ def test_the_registry_v0_reads_is_left_alone() -> None:
     assert not ids & set(_ROW_40)
 
 
+#: The one registry action v1 says otherwise of: v1 sends no option, so the reconciliation is never
+#: asked for either of its writing flags and only reads, with nothing for a dry run to simulate. v0
+#: can send them, and the registry keeps ``write``.
+_READ_ONLY_IN_V1 = "library-reconcile"
+
+
 def test_a_registry_action_keeps_its_facts() -> None:
-    """The catalogue says of each registry action what the registry says, without words."""
+    """The catalogue says of each registry action what the registry says, one named exception aside."""
     for entry in REGISTRY:
         if entry.id in _LEFT_OUT:
             continue
         action = CATALOGUE[entry.id]
+        read_only = entry.id == _READ_ONLY_IN_V1
         assert (action.id, action.group, action.risk, action.long, action.dry_run) == (
             entry.id,
             ActionGroup(entry.category),
-            ActionRisk(entry.risk),
+            ActionRisk.RO if read_only else ActionRisk(entry.risk),
             entry.long_running,
-            entry.dry_run == "supported",
+            False if read_only else entry.dry_run == "supported",
         )
+
+
+def test_v1s_reconciliation_is_asked_for_no_writing_flag() -> None:
+    """It is read-only only while the argv v1 builds for it, with no option, holds neither flag."""
+    argv = _build_argv(CATALOGUE[_READ_ONLY_IN_V1].command, canonical_options_json({}), False)
+
+    assert argv[-1] == _READ_ONLY_IN_V1
+    assert "--enqueue-repairs" not in argv
+    assert "--clean-fk-orphans" not in argv
 
 
 def test_row_40s_two_commands() -> None:

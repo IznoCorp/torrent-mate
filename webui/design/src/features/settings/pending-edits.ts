@@ -7,7 +7,7 @@
 // FILES are this feature's.
 import { store } from "../../lib/store-access";
 import { settingIdentifier } from "./catalog";
-import { heldSettings } from "./queries";
+import { heldDigest, heldSettings } from "./queries";
 import type { Setting } from "./types";
 import { SETTINGS_STATE } from "./state";
 
@@ -41,7 +41,7 @@ export function rawValue(setting: Setting): unknown {
  * Returns:
  *     True when they are equal — lists compared by content.
  */
-function sameValue(first: unknown, second: unknown): boolean {
+export function sameValue(first: unknown, second: unknown): boolean {
   return Array.isArray(first) || Array.isArray(second)
     ? JSON.stringify(first) === JSON.stringify(second)
     : first === second;
@@ -64,7 +64,17 @@ export function changeSetting(identifier: string, value: unknown, kept = false):
   const setting = heldSettings().find((one) => settingIdentifier(one) === identifier);
   if (setting === undefined) return;
   const pending = SETTINGS_STATE.modifs;
-  if (!kept && sameValue(value, setting.raw)) pending.delete(identifier);
+  // THE VERSION THE EDIT WAS MADE ON, kept from a file's FIRST pending edit: a
+  // read that lands meanwhile moves what is shown, never what the save compares
+  // against, or another operator's write would be overwritten unseen.
+  if (![...pending.keys()].some((one) => one.startsWith(`${setting.file}:`))) {
+    SETTINGS_STATE.digests.set(setting.file, heldDigest(setting.file));
+  }
+  SETTINGS_STATE.refused.delete(identifier);
+  SETTINGS_STATE.refused.delete(`${setting.file}:`);
+  // WHILE A WRITE CARRIES THIS SETTING, the file's value is a change: it undoes what is on its way.
+  const underway = SETTINGS_STATE.sent.get(setting.file)?.values.has(identifier) === true;
+  if (!kept && !underway && sameValue(value, setting.raw)) pending.delete(identifier);
   else pending.set(identifier, value);
   store.touch();
 }

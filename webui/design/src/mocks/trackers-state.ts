@@ -239,7 +239,6 @@ export const trackerDials: TrackerDials = {
     for (const setting of mockState().settings.flatMap((topic) => topic.settings)) {
       if (setting.key !== key) continue;
       setting.raw = threshold;
-      setting.displayedValue = String(threshold);
     }
   },
   poseIdentifierRefused: (tracker: string) => {

@@ -14,5 +14,9 @@ export function resetSettings(): void {
   SETTINGS_STATE.q = "";
   window.__mocks?.setRestartRequired(false);
   SETTINGS_STATE.conflict = false;
+  SETTINGS_STATE.conflictFiles = [];
+  SETTINGS_STATE.digests.clear();
+  SETTINGS_STATE.sent.clear();
+  SETTINGS_STATE.saving = null;
   SETTINGS_STATE.refused.clear();
 }

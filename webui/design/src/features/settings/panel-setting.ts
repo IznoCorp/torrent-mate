@@ -13,16 +13,17 @@ import { accountQuery, heldRights } from "../../lib/account";
 import i18next from "i18next";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { registerVerb } from "../../lib/verbs";
-import { flattenSettings, settingIdentifier, valueShown } from "./catalog";
-import { HELD, isRequestFailure, send, sharedQueryClient } from "../../lib/query-client";
-import { configurationStatusQuery, settingsQuery, writeConfigurationFile } from "./queries";
+import { flattenSettings, savedFile, settingIdentifier, valueShown } from "./catalog";
+import { send, sharedQueryClient } from "../../lib/query-client";
+import { configurationStatusQuery, settingsQuery } from "./queries";
+import { saveEdits } from "./save-edits";
 import type { Setting, SettingsTopic } from "./types";
 import { dialog, panel, toast, redraw, icons } from "../../lib/shell-doors";
-import { settingLabels } from "./labels";
+import { settingLabels, settingNote } from "./labels";
 import { settingInWords } from "../../lib/setting-words";
+import { refusalWords } from "../../lib/refusal";
 import { changeSetting } from "./pending-edits";
-import { SETTINGS_STATE, changedFiles, fileName, typedValue } from "./state";
-import { editsWritten } from "../../lib/pending-edits-door";
+import { SETTINGS_STATE, fileName, typedValue } from "./state";
 
 // THE ICONS COME THROUGH THE ENGINE'S DRAWING SLICE, not by importing
 // `app/icons.ts`, and it is invariant 8 that decides. `app/icons.ts` is outside
@@ -83,6 +84,9 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
   const shown = valueShown(setting, pending);
   const changed = pending.has(identifier);
   const words = (value: unknown): string => settingInWords(setting.type, value, setting.precision);
+  const note = settingNote(setting.key);
+  // THE MASTER AND THE LOCAL OVERRIDE are no file a save writes: no field is offered.
+  const byHand = !savedFile(setting.file);
   return {
     address: "setting:" + identifier,
     title: settingLabels.label(setting),
@@ -90,8 +94,9 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
     ...(changed ? { puce: ["info", translate("panels.setting.edited")] } : {}),
     blocs: [
       // An edit waiting draws a chip just above: the note then keeps the panel's block gap from it.
-      setting.note ? { type: "note", text: setting.note, spacedAbove: changed } : null,
-      readOnly ? null : { type: "field", setting },
+      note === undefined ? null : { type: "note", text: note, spacedAbove: changed },
+      byHand ? { type: "note", text: translate("panels.setting.notSavedHere", { file: fileName(setting.file) }), spacedAbove: true } : null,
+      readOnly || byHand ? null : { type: "field", setting },
       {
         type: "faits",
         // A read-only instance draws no field, and with no note the chip is just above and carries no
@@ -148,7 +153,7 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
           // edit on the tap that changes them, so there is nothing held back
           // for a « Valider » to release, and a button that files what is
           // already filed is a button that teaches the wrong thing.
-          readOnly || !TYPED_FIELDS.has(setting.type)
+          readOnly || byHand || !TYPED_FIELDS.has(setting.type)
             ? null
             : {
                 text: translate("panels.setting.commit"),
@@ -165,7 +170,7 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
             : null,
         ],
       },
-      { type: "note", text: translate("panels.setting.nothingWritten") },
+      byHand ? null : { type: "note", text: translate("panels.setting.nothingWritten") },
     ],
   };
 }
@@ -209,85 +214,6 @@ type SettingsVerbs = {
   restart: () => void | Promise<void>;
 };
 
-// The status a write the engine REFUSES is answered with: a value it will not take.
-const REFUSED = 422;
-
-/* SAVING — the settings' other verb, and the one that made B-299 readable.
-   `data-save` closed over nothing but local state: it cleared the pending
-   edits, raised the restart flag and said « Enregistré », without ever asking
-   the layer. So `conflict` — a field the contract has always answered — had no
-   reader, and the copy naming « three banners » drew two.
-
-   IT WRITES EACH CHANGED FILE and reads what comes back. A conflict does not
-   clear the edits: the file moved under the editor, so what is on screen no
-   longer describes what is stored, and throwing the operator's work away on top
-   of that would be the second loss. */
-async function saveEdits(): Promise<void> {
-  const files = changedFiles();
-  const pending = SETTINGS_STATE.modifs;
-  let conflicted = false;
-  const written: string[] = [];
-  for (const file of files) {
-    const values: Record<string, unknown> = {};
-    for (const [identifier, value] of pending)
-      if (identifier.startsWith(file + ":")) values[identifier] = value;
-    let answered;
-    try {
-      answered = await writeConfigurationFile(file, values);
-    } catch (failure) {
-      // A FAILED WRITE IS SAID where the setting is drawn, and kept there until
-      // the setting is written again. A REFUSAL (422) is the engine's answer:
-      // what the edits asked for will not happen, so they are dropped. Any other
-      // failure decided nothing about the value: the edits stay, to be saved again.
-      if (!isRequestFailure(failure)) throw failure;
-      for (const identifier of Object.keys(values)) {
-        SETTINGS_STATE.refused.set(identifier, {
-          status: failure.status, detail: failure.detail, code: failure.code, params: failure.params,
-        });
-        if (failure.status === REFUSED) pending.delete(identifier);
-      }
-      continue;
-    }
-    for (const identifier of Object.keys(values)) SETTINGS_STATE.refused.delete(identifier);
-    written.push(file);
-    // A WRITE THE OUTBOX HELD, or one that answered nothing, says nothing about
-    // the file — so it says nothing here either. Neither is a conflict, and
-    // neither is a promise that there is none.
-    if (answered !== HELD && answered !== undefined && answered.conflict)
-      conflicted = true;
-  }
-  SETTINGS_STATE.conflict = conflicted;
-  if (conflicted) {
-    redraw();
-    return;
-  }
-  // ONLY WHAT WAS WRITTEN leaves the pending edits: a write that failed keeps its own.
-  for (const identifier of [...pending.keys()])
-    if (written.includes(identifier.split(":")[0])) pending.delete(identifier);
-  // WHAT WAS WRITTEN IS ASKED FOR AGAIN, and this is the other half of B-342.
-  // The layer now keeps the values a write carried, so the rows and the panel
-  // must re-read them — without this the interface goes on showing the answer
-  // it held before the save, which is the defect said the other way round.
-  //
-  // AND THE RESTART IS THE LAYER'S FACT NOW (B-343): the flag left
-  // `SETTINGS_STATE`, where nothing re-rendered it, and the banner reads the
-  // status query. Invalidating it is what makes the banner follow the save the
-  // operator has just made.
-  await sharedQueryClient?.invalidateQueries({ queryKey: settingsQuery.queryKey });
-  await sharedQueryClient?.invalidateQueries({
-    queryKey: configurationStatusQuery.queryKey });
-  // AND WHAT A SETTING GOVERNS ELSEWHERE re-reads it: a tracker's threshold
-  // moves its alert in the render that follows, whichever door saved it.
-  editsWritten();
-  redraw();
-  if (written.length === 0) return;
-  toast?.show({
-    message: i18next.t("panels.setting.savedToast", {
-      files: written.map(fileName).join(", "),
-    }),
-  });
-}
-
 /* « VALIDER » — filing the edit the field is holding, on a tap (B-341).
 
    THE FIELD IS READ WHERE IT IS DRAWN. The input carries the setting's own
@@ -315,7 +241,10 @@ function commitEdit(identifier: string): void {
    the banner and the settings are asked for again. */
 function reloadSettings(): void {
   SETTINGS_STATE.modifs.clear();
+  SETTINGS_STATE.digests.clear();
+  SETTINGS_STATE.refused.clear();
   SETTINGS_STATE.conflict = false;
+  SETTINGS_STATE.conflictFiles = [];
   sharedQueryClient?.invalidateQueries({ queryKey: settingsQuery.queryKey });
   redraw();
 }
@@ -364,7 +293,13 @@ async function restart(): Promise<void> {
   // flag used to be dropped on `SETTINGS_STATE` and the service was never told
   // anything — an interface saying a restart had happened over a call nobody
   // made, which is NE-DOIT-PAS-1 from the closest range.
-  await send("POST", "/api/v1/config/restart-web");
+  try {
+    await send("POST", "/api/v1/config/restart-web");
+  } catch (failure) {
+    // A RESTART REFUSED IS SAID, and stays owed: nothing was asked of the service.
+    toast?.show({ message: refusalWords(failure, "refusals.internal") });
+    return;
+  }
   await sharedQueryClient?.invalidateQueries({
     queryKey: configurationStatusQuery.queryKey });
   redraw();

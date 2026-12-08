@@ -10,16 +10,27 @@ from __future__ import annotations
 
 import json
 import re
+import types
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Union, get_args, get_origin
 
 import pytest
 from _repo_paths import DESIGN_SRC
+from pydantic import BaseModel
 
 import personalscraper.verify.checks  # noqa: F401 — registers the checks
-from personalscraper.app.maintenance.registry import REGISTRY
+from personalscraper.app.acquisition.runner import _ROW_COMMANDS
+from personalscraper.app.configuration.catalogue import TopicId
+from personalscraper.app.configuration.secrets import NOT_OFFERED
+from personalscraper.app.maintenance.actions import CATALOGUE
+from personalscraper.app.pipeline_queue import PIPELINE_QUEUE_COMMAND
+from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
+from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
 from personalscraper.app.supervisor.model import RunTrigger
 from personalscraper.app.system.reads import _ORPHAN_PREFIXES
+from personalscraper.app.trackers.activation import ProbeRefusal
+from personalscraper.conf.envfile import read_env_catalog
+from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.indexer import destructive_journal
 from personalscraper.reports import reasons
@@ -31,11 +42,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 _CONTRACT = json.loads((_REPO_ROOT / "contract" / "openapi.json").read_text(encoding="utf-8"))
 _LANGUAGES = ("fr", "en")
 
-# v1's catalogue (DESIGN § 2.4): the registry's actions, less the four with a mandatory option,
-# plus the two of row 40. ``app/maintenance/actions.py`` states it once it exists (P12).
-_LEFT_OUT = {"library-search", "library-show", "library-rescrape-item", "library-refresh-path"}
-_ADDED = {"acquisition-follow-duplicates", "acquisition-follows-reproject"}
-_ACTIONS = sorted(({action.id for action in REGISTRY} - _LEFT_OUT) | _ADDED)
+_ACTIONS = sorted(CATALOGUE)
 
 # A word the interface composes from several parameters before the sentence takes it.
 _COMPOSED = {StepReasonCode.SCRAPE_SCRAPED: {"found"}}
@@ -179,3 +186,128 @@ def test_the_contract_declares_the_engine_s_codes() -> None:
     schemas = _CONTRACT["components"]["schemas"]
     assert schemas["StepReasonCode"]["enum"] == [code.value for code in StepReasonCode]
     assert schemas["SchedulerFact"]["properties"]["id"]["enum"] == [job.value for job in JobId]
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+def test_no_temporary_entry_prefix_is_worded_that_the_engine_never_writes(language: str) -> None:
+    """A word for a prefix nothing writes is a word no entry ever reads."""
+    said = _words(language)["screens"]["system"]["orphanPrefix"]
+    assert sorted(set(said) - set(_ORPHAN_PREFIXES)) == []
+
+
+# The names a run is recorded under that no catalogue of actions or jobs holds as such: each
+# read from where the engine writes it, ``scrape-resolve`` and the two journalled step
+# commands excepted, which it writes as literals.
+_RECORDED_COMMANDS = sorted(
+    {
+        *PASS_COMMANDS.values(),
+        *(body.command for body in SCHEDULED_JOBS.values()),
+        *_ROW_COMMANDS.values(),
+        PIPELINE_QUEUE_COMMAND,
+        "scrape-resolve",
+        "verify",
+        "enforce",
+    }
+)
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+@pytest.mark.parametrize("command", _RECORDED_COMMANDS)
+def test_every_recorded_command_has_a_word(language: str, command: str) -> None:
+    """A run's command is named as ``commandName`` names it: an action, a job, or its own word."""
+    assert (
+        _said(language, f"screens.maintenance.actions.{command}.title")
+        or _said(language, f"screens.system.job.{command}")
+        or _said(language, f"screens.system.command.{command}")
+    ), f"{command} has no word in {language}"
+
+
+@pytest.mark.parametrize(("language", "stopped"), [("fr", "arr\u00eat\u00e9"), ("en", "stopped")])
+def test_a_stopped_supervisor_is_not_said_as_a_refused_boot_alone(language: str, stopped: str) -> None:
+    """The web raises ``system.supervisor_down`` for any stop: the push and its switch say both cases."""
+    words = _words(language)
+    body = words["push"]["system"]["supervisor_down"]["body"]
+    description = words["notifications"]["types"]["system"]["supervisor_down"]["description"]
+    assert stopped in body, body
+    assert stopped in description.split(",")[0], description
+    declared = _CONTRACT["components"]["schemas"]["NotificationType"]["description"]
+    assert "the web's watch of the supervisor" in declared
+
+
+def _described_keys(model: type[BaseModel], prefix: str = "") -> list[str]:
+    """The setting keys a configuration model describes, an entry of a table written ``*``.
+
+    Args:
+        model: The model to walk.
+        prefix: The dotted key the model sits under.
+
+    Returns:
+        The keys whose field carries a description.
+    """
+    keys: list[str] = []
+    for name, field in model.model_fields.items():
+        key = f"{prefix}{name}"
+        kind = _unwrapped(field.annotation)
+        if isinstance(kind, type) and issubclass(kind, BaseModel):
+            keys += _described_keys(kind, f"{key}.")
+        elif get_origin(kind) is dict:
+            entry = _unwrapped(get_args(kind)[1])
+            if isinstance(entry, type) and issubclass(entry, BaseModel):
+                keys += _described_keys(entry, f"{key}.*.")
+        if field.description:
+            keys.append(key)
+    return keys
+
+
+def _unwrapped(annotation: Any) -> Any:
+    """An annotation without its ``Annotated`` and ``| None`` wrappers.
+
+    Args:
+        annotation: The annotation.
+
+    Returns:
+        The type inside.
+    """
+    while True:
+        if get_origin(annotation) is Annotated:
+            annotation = get_args(annotation)[0]
+            continue
+        members = [one for one in get_args(annotation) if one is not type(None)]
+        if get_origin(annotation) in (Union, types.UnionType) and len(members) == 1:
+            annotation = members[0]
+            continue
+        return annotation
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+def test_every_described_setting_has_a_note(language: str) -> None:
+    """A setting the engine describes is explained to the operator."""
+    keys = _described_keys(Config)
+    assert len(keys) > 20, "the walk found no description: the test would check nothing"
+    # Read as keys, not as a dotted path: a note's key is the setting's own dotted key.
+    notes = _words(language)["settings"]["notes"]
+    assert [key for key in keys if key not in notes] == []
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+def test_every_offered_secret_has_a_name(language: str) -> None:
+    """A secret the settings page offers is named in words."""
+    offered = [key for key in read_env_catalog(_REPO_ROOT / ".env.example") if key not in NOT_OFFERED]
+    assert offered, "the example names no secret: the test would check nothing"
+    named = _words(language)["settings"]["secrets"]
+    assert [key for key in offered if key not in named] == []
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+@pytest.mark.parametrize("topic", list(TopicId), ids=str)
+def test_every_settings_topic_has_its_words(language: str, topic: TopicId) -> None:
+    """A topic has a title and a line."""
+    for part in ("title", "line"):
+        assert _said(language, f"settings.topics.{topic.value}.{part}"), f"{topic.value}: no {part} in {language}"
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+@pytest.mark.parametrize("reason", list(ProbeRefusal), ids=str)
+def test_every_probe_refusal_has_a_word(language: str, reason: ProbeRefusal) -> None:
+    """``tracker.still_failing`` says its reason in words."""
+    assert _said(language, f"settings.trackerReasons.{reason.value}"), f"{reason.value} has no word in {language}"

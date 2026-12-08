@@ -13,22 +13,34 @@ export const SETTINGS_STATE: SettingsState = {
   topic: null,
   q: "",
   conflict: false,
+  conflictFiles: [],
+  digests: new Map(),
   refused: new Map(),
+  sent: new Map(),
+  saving: null,
 };
 
 /**
  * The file a setting really lives in, as the save bar names it.
  *
- * Most settings live in a JSON5 overlay named by its concern, and one family
- * does not: the schedules belong to PM2 and live in `ecosystem.config.js`.
- * Appending « .json5 » to every name would make the save bar promise a file
- * that does not exist.
+ * A setting lives in a JSON5 file named by its concern, which the catalogue
+ * names without its extension; a name that carries one keeps it.
  *
  * @param file The setting's file, as the catalogue names it.
  * @returns The file's name, with its extension.
  */
 export function fileName(file: string): string {
   return file.includes(".") ? file : file + ".json5";
+}
+
+/**
+ * A file's name without its extension, as the catalogue names it.
+ *
+ * @param name The file's name.
+ * @returns The stem.
+ */
+export function fileStem(name: string): string {
+  return name.replace(/\.json5$/, "");
 }
 
 /**

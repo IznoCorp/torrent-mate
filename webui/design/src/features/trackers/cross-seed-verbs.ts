@@ -14,7 +14,9 @@
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { dialog, panel, toast } from "../../lib/shell-doors";
-import { quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
+import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
+import { pendingEdits } from "../../lib/pending-edits-door";
+import { refusalWords } from "../../lib/refusal";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
 import { downloadsKey, obligationsKey, trackersKey } from "./queries";
@@ -119,6 +121,46 @@ export function obligationParagraphs(obligations: Schemas["Obligation"][]): Dial
 }
 
 /**
+ * Writes one tracker setting over the version of its file the catalogue holds —
+ * the SAME write Réglages makes — and says a conflict, a refusal or a write held
+ * offline.
+ *
+ * THE CATALOGUE IS READ AGAIN ONLY WHEN IT WAS INVALIDATED, so a write offline
+ * still leaves with the digest read and is held by the outbox.
+ *
+ * @param key The setting's key.
+ * @param value What it takes.
+ * @param query The write's query string.
+ * @returns Whether the write was taken.
+ */
+async function writeTrackerSetting(key: string, value: boolean, query = ""): Promise<boolean> {
+  try {
+    const topics = await sharedQueryClient?.fetchQuery({
+      queryKey: CATALOGUE_KEY,
+      queryFn: async () => read<Schemas["SettingsTopic"][]>(CATALOGUE_KEY[0]),
+      staleTime: Number.POSITIVE_INFINITY,
+    });
+    const digest = topics?.flatMap((topic) => topic.files).find((file) => file.name === TRACKER_FILE)?.digest ?? "";
+    const answered = await send<{ conflict: boolean }>(
+      "PUT", `/api/v1/config/files/${TRACKER_FILE}${query}`, { edits: { [key]: value }, digest });
+    if (answered === HELD) {
+      toast?.show({ message: say("held") });
+      return false;
+    }
+    if (!answered?.conflict) {
+      // An edit of this file waiting over the same version is not conflicted by this write.
+      await pendingEdits()?.written(TRACKER_FILE, digest);
+      return true;
+    }
+    toast?.show({ message: say("conflict") });
+  } catch (failure) {
+    toast?.show({ message: refusalWords(failure, "refusals.internal") });
+  }
+  await refresh();
+  return false;
+}
+
+/**
  * Writes one tracker's cross-seed switch — the SAME write Réglages makes — and,
  * when asked, stops the pairs running there in that SAME call.
  *
@@ -128,7 +170,7 @@ export function obligationParagraphs(obligations: Schemas["Obligation"][]): Dial
  */
 async function writeSwitch(tracker: string, on: boolean, stopRunning: boolean): Promise<void> {
   const query = stopRunning ? "?stopRunningCrossSeeds=true" : "";
-  await send("PUT", `/api/v1/config/files/${TRACKER_FILE}${query}`, { [crossSeedSetting(tracker)]: on });
+  if (!await writeTrackerSetting(`tracker.providers.${tracker}.cross_seed`, on, query)) return;
   const write: SwitchWrite = on ? "on" : stopRunning ? "offStopped" : "off";
   switchedThisVisit.set(tracker, write);
   await refresh();
@@ -352,7 +394,7 @@ registerVerb("cross-seed-search-all", (infoHash) => search(infoHash, null));
  * @param on Whether the tracker accepts uploads.
  */
 async function writeUploads(tracker: string, on: boolean): Promise<void> {
-  await send("PUT", `/api/v1/config/files/${TRACKER_FILE}`, { [uploadsSetting(tracker)]: on });
+  if (!await writeTrackerSetting(`tracker.providers.${tracker}.accepts_uploads`, on)) return;
   await refresh();
   toast?.show({ message: say(on ? "uploadsOnDone" : "uploadsOffDone", { tracker }) });
 }

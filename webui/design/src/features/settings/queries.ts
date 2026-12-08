@@ -5,7 +5,8 @@
 // whether each is defined.
 import { useQuery } from "@tanstack/react-query";
 import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
-import { flattenSettings } from "./catalog";
+import { digestOf, flattenSettings } from "./catalog";
+import { SETTINGS_STATE, fileStem } from "./state";
 import type { Secret, Setting, SettingsTopic } from "./types";
 
 /**
@@ -25,6 +26,16 @@ export const settingsQuery = {
 /** The settings, by topic. */
 export function useSettings() {
   return useQuery(settingsQuery);
+}
+
+/**
+ * The digest the cache holds for one file, for a caller that is not a component.
+ *
+ * @param file The file.
+ * @returns The digest; empty when the catalogue has not been read.
+ */
+export function heldDigest(file: string): string {
+  return digestOf(sharedQueryClient?.getQueryData<SettingsTopic[]>(settingsQuery.queryKey) ?? [], file);
 }
 
 /**
@@ -98,26 +109,29 @@ export async function writeSecret(key: string, value: string) {
 export type WriteOutcome = { restartRequired: boolean; conflict: boolean };
 
 /**
- * Writes one configuration file, and says what came back.
+ * Writes some of one configuration file's settings, and says what came back.
  *
  * THE CONFLICT IS A FIELD OF THE ANSWER, not a status. The contract declares
- * `updateConfigurationFile` answering `{ restartRequired, conflict }` on 200
- * and it declares 409 for a refusal — so « the file moved under the editor » is
- * something the write SUCCEEDS in telling, and drawing it from an error branch
- * would be drawing it from a case the contract does not describe. Recorded
- * because the brief that asked for this banner said production answers 412: the
- * maquette's contract is its own artefact (D7), and this follows it.
+ * `updateConfigurationFile` answering `{ restartRequired, conflict }` on 200:
+ * « the file moved under the editor » is something the write SUCCEEDS in
+ * telling, and nothing is written then.
+ *
+ * A WRITE TAKEN renews every version pinned on the one it was made over.
  *
  * Args:
  *     name: The file.
- *     values: What to write into it.
+ *     edits: Each dotted key to write, and its value.
+ *     digest: The digest the file was read at.
+ *     query: The write's query string, if any.
  *
  * Returns:
  *     What the layer answered.
  */
 export async function writeConfigurationFile(
   name: string,
-  values: Record<string, unknown>,
+  edits: Record<string, unknown>,
+  digest: string,
+  query = "",
 ): Promise<WriteOutcome | undefined | typeof HELD> {
   // `HELD` AND `undefined` ARE REAL ANSWERS AND NEITHER IS AN OUTCOME. Offline,
   // the outbox keeps the write and `send` answers the symbol; a 204 answers
@@ -125,6 +139,56 @@ export async function writeConfigurationFile(
   // from and must not invent one, so they are passed through rather than
   // flattened — which is what lets it tell « the file moved » from « nobody has
   // answered yet ».
-  return send<WriteOutcome>(
-    "PUT", `/api/v1/config/files/${encodeURIComponent(name)}`, values);
+  const answered = await send<WriteOutcome>(
+    "PUT", `/api/v1/config/files/${encodeURIComponent(name)}${query}`, { edits, digest });
+  if (answered !== HELD && !answered?.conflict) await renewPins(name, digest);
+  return answered;
+}
+
+/**
+ * The digest a file holds now, read again from the server.
+ *
+ * @param name The file.
+ * @returns The digest; empty when nothing here reads that file.
+ */
+async function digestNow(name: string): Promise<string> {
+  await sharedQueryClient?.refetchQueries({ queryKey: settingsQuery.queryKey });
+  const listed = heldDigest(fileStem(name));
+  if (listed !== "") return listed;
+  const queryKey = [`/api/v1/config/files/${name}`];
+  await sharedQueryClient?.refetchQueries({ queryKey });
+  return sharedQueryClient?.getQueryData<{ digest: string }>(queryKey)?.digest ?? "";
+}
+
+/**
+ * The digest a file holds on the server, asked of the server itself: a write that
+ * departs from the outbox may find nothing read yet.
+ *
+ * @param name The file.
+ * @returns The digest.
+ * @throws When the server cannot be asked.
+ */
+export async function digestOnServer(name: string): Promise<string> {
+  const listed = digestOf(await settingsQuery.queryFn(), fileStem(name));
+  return listed !== "" ? listed : (await read<{ digest: string }>(`/api/v1/config/files/${name}`)).digest;
+}
+
+/**
+ * Moves the versions pinned on one a write of this interface was made over to the
+ * version that write left. A pin on any other version stays: the file was moved by
+ * someone else, and the save that carries it conflicts. A held write of the save
+ * bar made over that version follows it too.
+ *
+ * @param name The file written.
+ * @param over The digest the write was made over.
+ * @param left The digest it left, when already known.
+ */
+export async function renewPins(name: string, over: string, left?: string): Promise<void> {
+  const now = left ?? await digestNow(name);
+  if (now === "") return;
+  for (const [pinned, digest] of SETTINGS_STATE.digests) {
+    if (digest === over && fileStem(pinned) === fileStem(name)) SETTINGS_STATE.digests.set(pinned, now);
+  }
+  const held = SETTINGS_STATE.sent.get(fileStem(name));
+  if (held !== undefined && held.digest === over) held.digest = now;
 }

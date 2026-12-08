@@ -45,7 +45,7 @@ DROP_MINIMUM = """async () => {
   const read = await (await fetch('/api/v1/config/files/ranking.json5')).json();
   const {min_seeders: _dropped, ...ranking} = read.values.ranking;
   return (await (await fetch('/api/v1/config/files/ranking.json5', {method: 'PUT',
-    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({values: {...read.values, ranking},
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({edits: {ranking},
     digest: read.digest})})).json());
 }"""
 # The minimum the screen's LAST preview asked the operation for, read off its own query key.
@@ -66,9 +66,9 @@ CALLS = """(n) => window.__mocks.answered().slice(n).map((one) => one.operationI
 REREAD = """()=>window.__queries?.invalidateQueries({queryKey: ['/api/v1/config/files/ranking.json5']})"""
 RAISE_MINIMUM = """async (minimum) => {
   const read = await (await fetch('/api/v1/config/files/ranking.json5')).json();
-  const values = {...read.values, ranking: {...read.values.ranking, min_seeders: minimum}};
   return (await (await fetch('/api/v1/config/files/ranking.json5', {method: 'PUT',
-    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({values, digest: read.digest})})).json());
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({edits: {'ranking.min_seeders': minimum},
+    digest: read.digest})})).json());
 }"""
 
 

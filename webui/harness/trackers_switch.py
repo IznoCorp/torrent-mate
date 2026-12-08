@@ -22,8 +22,9 @@ R-L16bis-h — a failing tracker says why:
    tone, and why — « Injoignable depuis le … »; `tracker-off-by-operator`
    (v3x.club) says « Désactivé » in the neutral tone, and no failure;
 7. a finger turns digitalcore.club back on and saves: the engine REFUSES (422),
-   the switch stays off, the served tracker stays off, and the engine's words are
-   drawn under the row — still there seconds later, never in a toast;
+   the switch stays off, the served tracker stays off, and the refusal's words,
+   its reason said, are drawn under the row — still there seconds later, never in
+   a toast (RE-AIMED, K8-G6: the engine answers a code and a reason, no sentence);
 8. the Trackers badge counts one per tracker a failure switched off, none for one
    the operator switched off (the served components summed).
 
@@ -230,7 +231,9 @@ async def main():
         await tap(page, f'#view [data-tracker-switch="{REFUSING}"]')
         await tap(page, "[data-save]")
         await page.wait_for_timeout(SETTLED)
-        words = TRACKERS[REFUSING]["disabled"]["message"]
+        said = json.loads((ROOT / "i18n/fr.json").read_text(encoding="utf-8"))
+        words = (said["refusals"]["tracker"]["still_failing"].replace("{{tracker}}", REFUSING)
+                 .replace("{{reasonSaid}}", said["settings"]["trackerReasons"]["key_refused"]))
         row = await page.evaluate(ROW, REFUSING)
         writes = await page.evaluate(WRITES)
         journal.check(f"{REFUSING} turned back on and saved: the engine refuses, 422, the switch and the tracker stay off",
@@ -239,7 +242,7 @@ async def main():
         await page.wait_for_timeout(STAYS)
         row = await page.evaluate(ROW, REFUSING)
         seen = await page.evaluate("()=>(window.__seen || []).join(' | ')")
-        journal.check("the engine's words are drawn under the row, still there seconds later, never in a toast",
+        journal.check("the refusal's words are drawn under the row, still there seconds later, never in a toast",
                       row is not None and words in (row["refusal"] or "") and words not in seen,
                       f"{row and row['refusal']!r} · toasts {seen!r}")
 

@@ -37,6 +37,7 @@ definition as `key`, `label` and `defined`, where they were the engine's short
 keys. The holds and what they compare are unchanged.
 """
 import asyncio
+import json
 import pathlib
 import re
 
@@ -45,11 +46,9 @@ from playwright.async_api import async_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CONFIG = pathlib.Path.home() / ".torrentmate" / "config"
-# Where a setting can live WITHOUT being a JSON5 overlay: the schedules belong
-# to PM2, and its ecosystem file is checked out with the deployment rather than
-# kept beside the engine's own configuration.
-OUTSIDE = (pathlib.Path.home() / "deploy" / "torrentmate",
-          pathlib.Path.home() / "dev")
+# The files this checkout's engine declares: one it reads that the machine's own
+# configuration does not hold yet (`schedules`) is a real file all the same.
+DECLARED = pathlib.Path(__file__).resolve().parents[2] / "config.example"
 # Typed into one setting's field, and looked for everywhere else afterwards.
 # Nothing a real setting could hold, so finding it under another id names the
 # defect rather than a coincidence.
@@ -105,15 +104,13 @@ async def main():
         check("a setting belongs to one topic and no other",
               coverage["total"] == coverage["distinct"],
               f"{coverage['total']} settings, {coverage['distinct']} distinct")
-        # Nineteen of these are JSON5 overlays named by their concern; one is
-        # not. The schedules belong to PM2 and live in `ecosystem.config.js`,
-        # so a name carrying its own extension is looked for where PM2 keeps
-        # it. What the check holds to is unchanged and is the point: a setting
-        # names a file that EXISTS, never one the drawing invented.
+        # Each is a JSON5 overlay named by its concern (K8-G7: the passes are the
+        # `schedules` file). What the check holds to is the point: a setting names
+        # a file that EXISTS, never one the drawing invented.
         missing = [
             f for f in coverage["files"]
             if not (CONFIG / f"{f}.json5").is_file()
-            and not any((base / f).is_file() for base in OUTSIDE)
+            and not (DECLARED / f"{f}.json5").is_file()
         ]
         check("and they come from the real configuration files",
               not missing,
@@ -143,8 +140,8 @@ async def main():
               all(l["value"].strip() for l in rows),
               str([l["label"] for l in rows if not l["value"].strip()][:3]))
 
-        # The explanation is the comment the file itself carries. Compared
-        # against the file on disk, so invented prose cannot creep in.
+        # RE-AIMED (K8-G7): the explanation is the interface's own note for the
+        # setting, no longer the file's comment served on the wire.
         await pg.evaluate("()=>window.__go('settings-one')")
         await pg.wait_for_timeout(350)
         panel = await pg.evaluate("""()=>{
@@ -153,12 +150,9 @@ async def main():
                   mono: !!s.querySelector('code'),
                   field: !!s.querySelector('[data-part="field"]'),
                   actions: [...s.querySelectorAll('[data-part="sheet/action"]')].map(x=>x.textContent.trim())};}""")
-        source = (CONFIG / "thresholds.json5").read_text()
-        comment = re.search(r"//\s*(.+?)\n\s*min_free_space_staging_gb", source)
-        check("the panel carries the explanation WRITTEN IN THE FILE",
-              comment is not None
-              and comment.group(1).strip().rstrip(".") in panel["text"],
-              (comment.group(1) if comment else "comment not found"))
+        note = json.loads((ROOT / "design/src/i18n/fr.json").read_text(
+            encoding="utf-8"))["settings"]["notes"]["thresholds.min_free_space_staging_gb"]
+        check("the panel carries the setting's note", note in panel["text"], note)
         check("it names the file in the mono face", panel["mono"])
         check("and it carries the field that edits",
               panel["field"], str(panel["actions"]))

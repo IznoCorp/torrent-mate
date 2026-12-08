@@ -270,10 +270,11 @@ async def agrees(journal, page, moment):
     layer = await page.evaluate(LAYER)
     said_held = bool(lock) and HELD_SAID in lock["value"]
     # ENGAGED, THE PAUSE SAYS « en pause » — his word (09-30), not « actif »:
-    # a pause that is on is a pause, and off it is « inactif ».
+    # a pause that is on is a pause, and off it is « inactive », agreeing with « la pause ».
     said_pause = bool(pause) and pause["value"] == STATES["paused"]
-    journal.check(f"{moment}: the pause sentinel says « {STATES['paused']} » or « {STATES['inactive']} », no other word",
-                  bool(pause) and pause["value"] in (STATES["paused"], STATES["inactive"]), f"{pause!r}")
+    journal.check(f"{moment}: the pause sentinel says « {STATES['paused']} » or « {STATES['inactive_feminine']} », "
+                  "no other word",
+                  bool(pause) and pause["value"] in (STATES["paused"], STATES["inactive_feminine"]), f"{pause!r}")
     said_watcher_paused = bool(watcher) and watcher["value"] == STATES["inactive"]
     journal.check(f"{moment}: « Verrou du pipeline » says what the locks read answers",
                   bool(lock) and said_held is layer["held"], f"{lock!r}, layer {layer}")

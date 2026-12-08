@@ -15,6 +15,7 @@ import { guidance } from "../../ui/variants/layout";
 import { sectionHeading } from "../../ui/variants";
 import { Levers } from "./levers";
 import { LocksBlock } from "./locks";
+import { headedGroup } from "./variants";
 import type { ReactElement } from "react";
 
 /**
@@ -25,7 +26,7 @@ import type { ReactElement } from "react";
 export function PipelinePanel(): ReactElement {
   const { t } = useTranslation();
   return (
-    <div data-part="pipeline-panel">
+    <div className={headedGroup()} data-part="pipeline-panel">
       <h2 className={sectionHeading()} data-part="heading">{t("screens.system.pipeline")}</h2>
       <div className={guidance()} data-part="guidance">
         {t("screens.system.pipelineGuidance")}

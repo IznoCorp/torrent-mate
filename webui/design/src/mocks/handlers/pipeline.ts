@@ -315,6 +315,7 @@ export function pipelineRoutes(): MockRoute[] {
     route("killPipeline", POST, "/pipeline/kill", () => {
       const state = mockState();
       state.pipelineState = IDLE;
+      state.maintenanceCommand = null;
       state.pipelineSince = null;
       state.pausedSince = null;
       return { state: state.pipelineState };

@@ -74,9 +74,9 @@
   {
     "id": "library-reconcile",
     "group": "fix",
-    "risk": "write",
+    "risk": "ro",
     "long": true,
-    "dryRun": true,
+    "dryRun": false,
     "unavailable": null
   },
   {

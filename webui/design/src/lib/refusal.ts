@@ -13,6 +13,28 @@ import type { Schemas } from "./contract-schemas";
 /** One closed refusal reason, in the contract's own names. */
 export type RefusalCode = Schemas["RefusalCode"];
 
+/** The refusal whose params carry a reason code of their own. */
+const STILL_FAILING = "tracker.still_failing";
+
+/** The refusal that names each setting it will not take, and why. */
+const INVALID = "configuration.invalid";
+
+/** The reasons of a refused configuration that have words of their own. */
+const INVALID_REASONS = ["isolation", "overridden_locally"];
+
+/**
+ * The reason of its own a refused configuration is said with, if it has one.
+ *
+ * @param params The refusal's `keys` and `codes`.
+ * @returns The reason; `whole` when no setting is named; undefined otherwise.
+ */
+function invalidReason(params: Record<string, unknown>): string | undefined {
+  const codes = Array.isArray(params.codes) ? params.codes : [];
+  const keys = Array.isArray(params.keys) ? params.keys : [];
+  return INVALID_REASONS.find((reason) => codes.includes(reason))
+    ?? (keys.length > 0 && keys.every((key) => key === "") ? "whole" : undefined);
+}
+
 /** Where every code's words live in `fr.json`. */
 const NAMESPACE = "refusals";
 
@@ -49,8 +71,32 @@ export function refusalKey(code: RefusalCode): string {
 export function refusalWords(body: unknown, fallback: string): string {
   const code = refusalCode(body);
   if (code === undefined || !i18next.exists(refusalKey(code))) return i18next.t(fallback);
-  const params = (body as { params?: Record<string, string | number> }).params ?? {};
+  const params = { ...(body as { params?: Record<string, string | number | string[]> }).params } as Record<string, unknown>;
+  const invalid = code === INVALID ? invalidReason(params) : undefined;
+  if (invalid !== undefined) return i18next.t(`settings.invalidReasons.${invalid}`);
+  // A PROBE'S REASON IS A CODE TOO, worded before the sentence takes it.
+  if (code === STILL_FAILING && typeof params.reason === "string") {
+    params.reasonSaid = i18next.t(`settings.trackerReasons.${params.reason}`, { defaultValue: params.reason });
+  }
   return i18next.t(refusalKey(code), params);
+}
+
+/** The status of a write the engine refused for what it asked. */
+const REFUSED_WRITE = 422;
+
+/**
+ * Says why a write failed: its code's words, else — for a refusal of what was
+ * asked that carries none — the layer's own message, else the failure's.
+ *
+ * @param failure The status, the detail, the code and the params of the write.
+ * @returns The sentence, or undefined when no server answered.
+ */
+export function writeRefusalWords(
+  failure: { status: number; detail?: string; code?: unknown; params?: unknown },
+): string | undefined {
+  const code = refusalCode(failure);
+  if (code === undefined && failure.status === REFUSED_WRITE) return failure.detail;
+  return failureWords(failure);
 }
 
 /** What a server failure that carries no code the interface knows is said with. */

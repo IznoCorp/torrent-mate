@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import {
   actionButton, cardStrip, passwordReveal, passwordRevealField, disclosure, drawerEntryCount, iconButton, loadErrorAction, loadFooterAction, moreButton,
-  chip, segmentCount, segmentTab, statusDot, stripDot, stripStep, surfaceError, tabBarBadge, viewSwitchButton,
+  bottomSheet, chip, segmentCount, segmentTab, statusDot, stripDot, stripStep, surfaceError, tabBarBadge, viewSwitchButton,
 } from "./variants";
 import { cardMarkup } from "./card-markup";
 
@@ -230,5 +230,13 @@ describe("the password reveal", () => {
   // THE FIELD MAKES ROOM FOR THE BUTTON, and `!` because the gate's own stylesheet is unlayered.
   it("leaves the field's text clear of the button", () => {
     expect(passwordRevealField()).toContain("pr-[calc(32px+var(--spacing-4))]!");
+  });
+});
+
+describe("the bottom panel's own focus", () => {
+  // A PANEL WITH NO CONTROL TO TAKE FOCUS takes it itself (`app/focus.ts`), so the reader is not
+  // left behind it; the ring it would draw runs to the screen's edges, which cut it in two.
+  it("draws no ring around the panel itself", () => {
+    expect(bottomSheet({ open: true }).split(/\s+/)).toContain("outline-none");
   });
 });
