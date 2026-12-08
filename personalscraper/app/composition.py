@@ -427,7 +427,7 @@ def _build_library_registry(config: Config, settings: Settings, *, event_bus: Ev
 class LazyProviders:
     """The process's registry for v1, built with :data:`ONE_ATTEMPT` on first use.
 
-    The library reads its TMDB and TVDB clients through it, whether the registry is the
+    The library and v1's two searches read their TMDB and TVDB clients through it, whether the registry is the
     services' own or one the process handed over (then the builder returns it). A build
     that raises — a :class:`RegistryConfigError` (no key at all, say) or anything else —
     is logged once (``app.providers.unavailable``) and every later call gets no client, so
@@ -604,7 +604,7 @@ def build_app_services(
     # The trackers' and obligations' events of this process's bus (the web's, the supervisor's) are pushed.
     push_relay = build_push_relay(config, app_store, push_channel)
     push_relay.subscribe(event_bus)
-    acquisition = _build_acquisition_services(config, settings, app_store, runs, credentials, view, event_bus)
+    acquisition = _build_acquisition_services(config, lookup, app_store, runs, credentials, view, event_bus)
     trackers = _build_tracker_services(config, app_store, runs, event_bus)
     return AppServices(
         event_bus=event_bus,
@@ -627,7 +627,7 @@ def build_app_services(
             app_store, key_path=fingerprint_key_path(store_path(config.paths.data_dir, StoreName.APP))
         ),
         acquisition=acquisition,
-        tunnels=_build_tunnel_services(config, settings, app_store, credentials, event_bus, plex),
+        tunnels=_build_tunnel_services(config, settings, lookup, app_store, credentials, event_bus, plex),
         trackers=trackers,
         notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web, sessions)),
         system=_build_system_services(config, app_store, runs),
@@ -814,6 +814,7 @@ def _build_levers(config: Config, app_store: AppStore, event_bus: EventBus) -> P
 def _build_tunnel_services(
     config: Config,
     settings: Settings,
+    providers: ProviderLookup,
     app_store: AppStore,
     credentials: CredentialService,
     event_bus: EventBus,
@@ -823,7 +824,8 @@ def _build_tunnel_services(
 
     Args:
         config: The typed configuration; ``acquire.db_path`` and ``indexer.db_path`` are resolved.
-        settings: The env-var settings (the provider API keys an enqueue searches with).
+        settings: The env-var settings an enqueue's search is bound with.
+        providers: Where an enqueue and a decision's search find the provider clients.
         app_store: The environment's ``app.db``.
         credentials: Names the account a direct add or a requester-less follow is the ask of (ruling 9).
         event_bus: The process's bus.
@@ -851,7 +853,7 @@ def _build_tunnel_services(
     index_db = config.indexer.db_path
     assert acquire_db is not None and index_db is not None  # resolved by the config loader
     tunnels = TunnelService(store=app_store, event_bus=event_bus, requesters=AcquireRequesters(acquire_db), plex=plex)
-    search = v1_candidate_search(config, settings)
+    search = v1_candidate_search(config, settings, providers)
     active = config.torrent.active and not config.torrent.active_client_disabled()
     client = SharedTorrentClient(config.torrent) if active else None
 
@@ -1048,7 +1050,7 @@ def _build_tracker_services(
 
 def _build_acquisition_services(
     config: Config,
-    settings: Settings,
+    providers: ProviderLookup,
     app_store: AppStore,
     runs: RunService,
     credentials: CredentialService,
@@ -1065,7 +1067,7 @@ def _build_acquisition_services(
 
     Args:
         config: The typed configuration; ``acquire.db_path`` and ``indexer.db_path`` are resolved.
-        settings: The env-var settings (the provider API keys the search asks with).
+        providers: Where the search finds the provider clients.
         app_store: The environment's ``app.db``.
         runs: The supervisor's queue the primes are asked of.
         credentials: Names the account an unattended or requester-less act is the ask of (ruling 9).
@@ -1153,7 +1155,7 @@ def _build_acquisition_services(
             known_trackers=list(config.tracker.providers),
         ),
         search=ProviderSearch(
-            clients=lambda: scoped_provider_clients(config, settings),
+            clients=lambda: scoped_provider_clients(providers),
             indexer_db=index_db,
             follows=_PerCallFollowLookup(open_store),
         ),
