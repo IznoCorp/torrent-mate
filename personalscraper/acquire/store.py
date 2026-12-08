@@ -1621,6 +1621,11 @@ class ConcreteAcquireStore:
         return conn
 
     @property
+    def db_path(self) -> Path:
+        """The ``acquire.db`` file, which what is held beside it is named after."""
+        return self._db_path
+
+    @property
     def follow(self) -> _FollowSubStore:
         """``followed_series`` sub-store (ensures the store is open)."""
         conn = self._ensure_open()

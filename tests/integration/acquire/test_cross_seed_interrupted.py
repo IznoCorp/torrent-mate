@@ -1,0 +1,501 @@
+"""An injection that can be interrupted (K6 P9, DESIGN § 2.3 and the last point of § 2.8).
+
+A hash the client already holds is left alone, an attempt a dead process left is settled by the next
+pass, a finished check says so, and an exclusion written while a pass runs is obeyed. The scene and
+the fakes of :mod:`tests.integration.acquire.test_cross_seed_pass`.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from personalscraper.acquire._title_keys import title_keys
+from personalscraper.acquire.cross_seed import CrossSeedService
+from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.events import CrossSeedInjected, CrossSeedRejected
+from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.identity import MediaRef
+from tests.integration.acquire.test_cross_seed_pass import _FILES, _Scene, _scene, _torrent
+from tests.integration.acquire.test_cross_seed_service import (
+    _SOURCE_HASH,
+    _derive_injected_hash,
+    _source_item,
+)
+
+_TARGET = "draupnirr"
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
+    """Yield a real store on ``tmp_path/acquire.db``, closed afterwards."""
+    opened = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        yield opened
+    finally:
+        opened.close()
+
+
+class _Killed(BaseException):
+    """The process dies here: nothing of the pass runs any further."""
+
+
+class _Clock:
+    """A clock only a sleep moves."""
+
+    def __init__(self) -> None:
+        """Start at zero."""
+        self.now = 0.0
+        self.sleeps = 0
+
+    def read(self) -> float:
+        """Return the time."""
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        """Advance by *seconds*."""
+        self.sleeps += 1
+        self.now += seconds
+
+
+def _interrupted_scene(
+    tmp_path: Path, store: ConcreteAcquireStore, data: bytes | None = None
+) -> tuple[_Scene, str, _Clock]:
+    """Build a one-target scene whose client drops what it deletes, under a fake clock.
+
+    Returns:
+        The scene, the candidate's info-hash and the clock.
+    """
+    data = data or _torrent(_TARGET)
+    scene = _scene(tmp_path, store, {_TARGET: [data]})
+    clock = _Clock()
+    scene.service._clock = clock.read
+    scene.service._sleep = clock.sleep
+    client = scene.client
+    record = client.delete
+
+    def _delete(info_hash: str, *, delete_files: bool = False) -> None:
+        """Record the delete and drop the entry."""
+        record(info_hash, delete_files=delete_files)
+        client._completed = [t for t in client._completed if t.hash != info_hash]
+
+    client.delete = _delete  # type: ignore[method-assign]
+    return scene, _derive_injected_hash(data), clock
+
+
+def _held_entry(info_hash: str, **changes: Any) -> TorrentItem:
+    """Return an entry of *info_hash* on the target, complete, in the origin's save path."""
+    fields: dict[str, Any] = {"info_hash": info_hash, "tags": [_TARGET]}
+    fields.update(changes)
+    return _source_item(**fields)
+
+
+def _hold(scene: _Scene, entry: TorrentItem, files: list[tuple[str, int]] = _FILES) -> None:
+    """Make the client hold *entry* with *files*."""
+    scene.client.seed_item(entry)
+    scene.client.seed_files(entry.hash, files)
+
+
+def _after_inject(scene: _Scene, then: Any = None, **changes: Any) -> None:
+    """Make the injected entry read *changes*, then run *then* before the injection answers."""
+    real = scene.client.inject
+
+    def _inject(torrent_bytes: bytes, **kwargs: Any) -> str:
+        """Add as the client would, alter the entry, run the hook."""
+        info_hash = real(torrent_bytes, **kwargs)
+        scene.client._completed[-1] = dataclasses.replace(scene.client._completed[-1], **changes)
+        if then is not None:
+            then()
+        return info_hash
+
+    scene.client.inject = _inject  # type: ignore[method-assign]
+
+
+def _die() -> None:
+    """Kill the process."""
+    raise _Killed
+
+
+class TestAHashAlreadyHeld:
+    """The client holds the candidate: it is adopted or refused, never touched."""
+
+    def _assert_untouched(self, scene: _Scene, candidate: str) -> None:
+        """Assert nothing was sent, resumed, tagged or deleted."""
+        assert scene.client.injected == []
+        assert scene.client.deleted == []
+        assert scene.client.resumed == []
+        assert candidate not in scene.client.tags_added
+
+    def test_held_incomplete_is_refused(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Incomplete: ``self_candidate``, nothing sent, nothing deleted."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        _hold(scene, _held_entry(candidate, progress=0.4))
+
+        scene.service.check(_SOURCE_HASH)
+
+        self._assert_untouched(scene, candidate)
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.reason) == ("error", "self_candidate")
+        assert scene.obligations() == []
+
+    def test_held_complete_on_the_target_with_the_origin_files_is_adopted(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """The pair is ``active`` with that entry, which gets its obligation and no injection event."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        _hold(scene, _held_entry(candidate))
+
+        result = scene.service.check(_SOURCE_HASH)
+
+        self._assert_untouched(scene, candidate)
+        assert result.injected == []
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.entry_hash) == ("active", candidate)
+        assert scene.obligations() == [(candidate, _TARGET)]
+        assert scene.searched() == [(_TARGET, "active")]
+        assert not [e for e in scene.events if isinstance(e, CrossSeedInjected)]
+
+    def test_an_adopted_entry_keeps_its_open_obligation(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """A cross-seed older than the pair table is adopted without a second obligation."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        _hold(scene, _held_entry(candidate))
+        store.seed.add(_obligation(candidate))
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert scene.obligations() == [(candidate, _TARGET)]
+
+    @pytest.mark.parametrize(
+        ("changes", "files"),
+        [
+            ({"tags": ["c411"]}, _FILES),
+            ({"save_path": "/data/torrents/elsewhere"}, _FILES),
+            ({}, [("other.mkv", 2_000_000_000)]),
+        ],
+    )
+    def test_held_on_another_tracker_or_other_files_is_refused(
+        self,
+        tmp_path: Path,
+        store: ConcreteAcquireStore,
+        changes: dict[str, Any],
+        files: list[tuple[str, int]],
+    ) -> None:
+        """Complete is not enough: the tracker and the files must be those."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        _hold(scene, _held_entry(candidate, **changes), files)
+
+        scene.service.check(_SOURCE_HASH)
+
+        self._assert_untouched(scene, candidate)
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.reason) == ("error", "self_candidate")
+
+
+def _obligation(info_hash: str) -> SeedObligation:
+    """Return an open obligation of *info_hash* on the target."""
+    return SeedObligation(
+        info_hash=info_hash,
+        source_tracker=_TARGET,
+        min_seed_time_s=0,
+        min_ratio=0.0,
+        added_at=1,
+        dispatched_path=_source_item().save_path,
+        cross_seed_of=_SOURCE_HASH,
+    )
+
+
+class TestAKilledProcess:
+    """The attempt is written before the injection, and the next pass settles it."""
+
+    def test_the_attempt_is_claimed_before_the_injection(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """When the client receives the torrent, the pair already names it."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        seen: list[str | None] = []
+
+        def _read() -> None:
+            """Read the claim as the injection answers."""
+            pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+            seen.append(None if pair is None else pair.attempt_hash)
+
+        _after_inject(scene, _read)
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert seen == [candidate]
+        assert store.cross_seed_pairs.open_attempts() == []
+
+    def _kill(self, scene: _Scene, **changes: Any) -> None:
+        """Run a pass that dies once the client has the entry, then make the tracker silent."""
+        _after_inject(scene, _die, **changes)
+        with pytest.raises(_Killed):
+            scene.service.check(_SOURCE_HASH)
+        scene.registry.seed_errored({_TARGET})
+
+    def test_the_verified_entry_is_finished(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Obligation, resume, tags and ``active``, said as an injection."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        self._kill(scene)
+
+        scene.service.check(_SOURCE_HASH)
+
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.entry_hash, pair.attempt_hash) == ("active", candidate, None)
+        assert scene.obligations() == [(candidate, _TARGET)]
+        assert scene.client.resumed == [candidate]
+        assert candidate in scene.client.tags_added
+        assert scene.client.deleted == []
+        assert [e.info_hash for e in scene.events if isinstance(e, CrossSeedInjected)] == [candidate]
+        assert scene.searched() == [(_TARGET, "active")]
+        assert scene.recent(_TARGET) is True
+
+    def test_the_unverified_entry_is_removed_without_its_files(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """``error`` / ``verify_timeout``, and no obligation."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        self._kill(scene, progress=0.5, state="checkingDL")
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert scene.client.deleted == [(candidate, False)]
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.reason, pair.attempt_hash) == ("error", "verify_timeout", None)
+        assert scene.obligations() == []
+        assert scene.searched() == [(_TARGET, "error")]
+
+    def test_the_absent_entry_is_cleared(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """The client never got it: the claim goes and nothing is touched."""
+        scene, _, _ = _interrupted_scene(tmp_path, store)
+
+        def _never_received(torrent_bytes: bytes, **kwargs: Any) -> str:
+            """Die before the client has anything."""
+            raise _Killed
+
+        scene.client.inject = _never_received  # type: ignore[method-assign]
+        with pytest.raises(_Killed):
+            scene.service.check(_SOURCE_HASH)
+        assert len(store.cross_seed_pairs.open_attempts()) == 1
+        scene.registry.seed_errored({_TARGET})
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert store.cross_seed_pairs.of_source(_SOURCE_HASH) == []
+        assert scene.client.deleted == []
+        assert scene.searched() == []
+
+    def test_an_excluded_title_ends_the_left_attempt_stopped(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Verified but excluded meanwhile: removed, never ``active``."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        self._kill(scene)
+        store.cross_seed_pairs.exclude_title(title_keys(_SOURCE_HASH, "movie", MediaRef(tmdb_id=1)))
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert scene.client.deleted == [(candidate, False)]
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.stop_cause) == ("stopped", "removed")
+        assert scene.obligations() == []
+
+    def test_a_running_process_keeps_its_attempt(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """A second pass during the check neither removes the entry nor writes over the claim."""
+        scene, candidate, clock = _interrupted_scene(tmp_path, store)
+        _after_inject(scene, progress=0.5, state="checkingDL")
+        second = _second_service(scene)
+        during: list[tuple[str | None, str | None]] = []
+
+        def _sleep(seconds: float) -> None:
+            """Run the second pass once, then finish the check."""
+            clock.sleep(seconds)
+            if not during:
+                second.check(_SOURCE_HASH)
+                pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+                assert pair is not None
+                during.append((pair.state, pair.attempt_hash))
+                scene.client._completed[-1] = dataclasses.replace(scene.client._completed[-1], progress=1.0)
+
+        scene.service._sleep = _sleep
+
+        result = scene.service.check(_SOURCE_HASH)
+
+        assert during == [(None, candidate)]
+        assert scene.client.deleted == []
+        assert result.injected == [candidate]
+
+
+def _second_service(scene: _Scene) -> CrossSeedService:
+    """Return another engine over the same client and store, as a second process would be."""
+    clock = _Clock()
+    return CrossSeedService(
+        registry=scene.registry,  # type: ignore[arg-type]
+        lister=scene.client,
+        injector=scene.client,
+        controller=scene.client,
+        tagger=scene.client,
+        store=scene.store,
+        config=scene.service._config,
+        event_bus=scene.service._event_bus,
+        clock=clock.read,
+        sleep=clock.sleep,
+    )
+
+
+class TestTheCheckAfterInjection:
+    """The client is asked about that one hash, and a finished check is read as one."""
+
+    def test_a_finished_check_below_100_is_recheck_failed_at_once(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """Two readings, not the deadline."""
+        scene, candidate, clock = _interrupted_scene(tmp_path, store)
+        _after_inject(scene, progress=0.98, state="stoppedDL")
+
+        result = scene.service.check(_SOURCE_HASH)
+
+        assert [reason for _, _, reason in result.rejected] == ["recheck_failed"]
+        assert clock.sleeps == 1
+        assert scene.client.deleted == [(candidate, False)]
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.reason, pair.attempt_hash) == ("error", "recheck_failed", None)
+
+    def test_a_check_still_running_waits_for_the_deadline(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """``verify_timeout`` remains for it."""
+        scene, _, clock = _interrupted_scene(tmp_path, store)
+        _after_inject(scene, progress=0.98, state="checkingDL")
+
+        result = scene.service.check(_SOURCE_HASH)
+
+        assert [reason for _, _, reason in result.rejected] == ["verify_timeout"]
+        assert clock.now >= 120
+
+    def test_two_finished_readings_must_follow_each_other(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """A check that starts again between them resets the count."""
+        scene, candidate, clock = _interrupted_scene(tmp_path, store)
+        _after_inject(scene, progress=0.0, state="stoppedDL")
+        later = iter([(0.5, "checkingDL"), (0.9, "pausedDL"), (1.0, "pausedUP")])
+
+        def _sleep(seconds: float) -> None:
+            """Move the entry to its next reading."""
+            clock.sleep(seconds)
+            progress, state = next(later)
+            scene.client._completed[-1] = dataclasses.replace(
+                scene.client._completed[-1], progress=progress, state=state
+            )
+
+        scene.service._sleep = _sleep
+
+        result = scene.service.check(_SOURCE_HASH)
+
+        assert result.injected == [candidate]
+
+    def test_the_client_is_asked_about_that_hash_alone(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """No listing of the whole client once the torrent is sent."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        listings: list[str] = []
+        real = scene.client.get_completed
+
+        def _listing() -> list[TorrentItem]:
+            """Count a listing made after the injection."""
+            if scene.client.injected:
+                listings.append("get_completed")
+            return real()
+
+        scene.client.get_completed = _listing  # type: ignore[method-assign]
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert listings == []
+        assert {candidate} in scene.client.by_hashes_calls
+
+
+class TestOneObligationAndOneClaim:
+    """Nothing is written twice."""
+
+    def test_no_second_obligation_for_an_open_hash_and_tracker(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """An entry gone from the client but still owed is injected under the same obligation."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        store.seed.add(_obligation(candidate))
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert scene.client.injected_hashes == [candidate]
+        assert scene.obligations() == [(candidate, _TARGET)]
+
+    def test_a_pair_claimed_elsewhere_is_not_injected(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """``begin_attempt`` refused: nothing is sent."""
+        scene, _, _ = _interrupted_scene(tmp_path, store)
+        assert store.cross_seed_pairs.begin_attempt(_SOURCE_HASH, _TARGET, "f" * 40, 1.0)
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert scene.client.injected == []
+
+    def test_a_failure_never_writes_over_an_active_pair(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Another pass made the pair ``active`` while this one searched."""
+        scene, _, _ = _interrupted_scene(tmp_path, store, _torrent(_TARGET, piece_length=524288))
+        real = scene.transports[_TARGET].get_bytes
+
+        def _meanwhile(url: str) -> bytes:
+            """Let another pass finish first."""
+            store.cross_seed_pairs.write_outcome(_SOURCE_HASH, _TARGET, state="active", at=1.0, entry_hash="e" * 40)
+            return real(url)
+
+        scene.transports[_TARGET].get_bytes = _meanwhile  # type: ignore[method-assign]
+
+        scene.service.check(_SOURCE_HASH)
+
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.entry_hash) == ("active", "e" * 40)
+        assert scene.searched() == []
+        assert [e.reason for e in scene.events if isinstance(e, CrossSeedRejected)] == ["piece_length_mismatch"]
+
+
+class TestAnExclusionWrittenDuringThePass:
+    """The exclusions are read again before the injection and before ``active``."""
+
+    def _exclude_title(self, store: ConcreteAcquireStore) -> None:
+        """Exclude the origin's title."""
+        store.cross_seed_pairs.exclude_title(title_keys(_SOURCE_HASH, "movie", MediaRef(tmdb_id=1)))
+
+    def test_found_before_the_injection_nothing_is_sent(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Excluded while the candidate was downloaded."""
+        scene, _, _ = _interrupted_scene(tmp_path, store)
+        real = scene.transports[_TARGET].get_bytes
+
+        def _excluding(url: str) -> bytes:
+            """Exclude as the candidate arrives."""
+            self._exclude_title(store)
+            return real(url)
+
+        scene.transports[_TARGET].get_bytes = _excluding  # type: ignore[method-assign]
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert scene.client.injected == []
+        assert store.cross_seed_pairs.of_source(_SOURCE_HASH) == []
+
+    @pytest.mark.parametrize(("progress", "state"), [(1.0, "pausedUP"), (0.5, "stoppedDL")])
+    def test_excluded_while_the_check_runs_ends_stopped(
+        self, tmp_path: Path, store: ConcreteAcquireStore, progress: float, state: str
+    ) -> None:
+        """The entry leaves without its files, verified or not, and nothing is owed."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        _after_inject(scene, lambda: self._exclude_title(store), progress=progress, state=state)
+
+        result = scene.service.check(_SOURCE_HASH)
+
+        assert result.injected == []
+        assert scene.client.deleted == [(candidate, False)]
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None
+        assert (pair.state, pair.stop_cause, pair.entry_hash, pair.attempt_hash) == ("stopped", "removed", None, None)
+        assert scene.obligations() == []
+        assert scene.searched() == [(_TARGET, "stopped")]
+        assert not [e for e in scene.events if isinstance(e, CrossSeedInjected)]
