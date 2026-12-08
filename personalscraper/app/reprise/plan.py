@@ -28,6 +28,7 @@ from personalscraper.app.reprise.source import LeftBehind, Row, V0Data, read_sou
 from personalscraper.app.reprise.target import (
     HeldFollow,
     IndexTitle,
+    StorePaths,
     V1Stores,
     folder_key,
     open_target,
@@ -42,7 +43,7 @@ from personalscraper.conf.isolation import ENVIRONMENT_MARKER, EnvironmentIsolat
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_METADATA_REFRESH, OP_MOVE, OP_OVERWRITE
-from personalscraper.lock import is_lock_held
+from personalscraper.lock import any_tunnel_active, is_lock_held, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
 
 log = get_logger("app.reprise")
@@ -119,7 +120,7 @@ class Line:
         end: Its end.
         reason: Why, when the end alone does not say.
         differs: v1 (or an earlier line) holds its key with other values, which are kept.
-        contested: v0 itself holds an obligation's key with two sets of values: one debt only can
+        contested: A debt still owed whose key v0 itself holds with other values too: one only can
             be held.
         write: Its carried write, ``None`` where nothing could be written.
     """
@@ -368,11 +369,25 @@ def _wanted_verdict(row: Row, follow: _Follow | None, source: V0Data, target: V1
     return End.CARRIED, None
 
 
+def _rank(status: object) -> int:
+    """Which of two rows of one key is written: the lower rank.
+
+    Args:
+        status: A wanted row's status.
+
+    Returns:
+        ``0`` for an open row, ``1`` for an abandoned one, ``2`` for any other.
+    """
+    if status in OPEN_WANTED_STATUSES:
+        return 0
+    return 1 if status == "abandoned" else 2
+
+
 def _wanted(source: V0Data, target: V1Stores, where: Mapping[int, _Follow]) -> list[Line]:
     """Judge the wanted rows, in the order they are written.
 
-    The seasons come first, as their episodes point at them; in each family the open and abandoned
-    rows come first, as they hold the key.
+    The seasons come first, as their episodes point at them; in each family the open rows come first,
+    then the abandoned ones, then the other closed ones: the first of a key holds it.
 
     Args:
         source: v0's rows.
@@ -384,9 +399,7 @@ def _wanted(source: V0Data, target: V1Stores, where: Mapping[int, _Follow]) -> l
     """
     lines: list[Line] = []
     taken: dict[tuple[object, ...], tuple[str, frozenset[str]]] = {}
-    for row in sorted(
-        source.wanted, key=lambda r: (r["kind"] != "season", r["status"] not in _CARRIED_STATUSES, r["id"])
-    ):
+    for row in sorted(source.wanted, key=lambda r: (r["kind"] != "season", _rank(r["status"]), r["id"])):
         ref, _refused = read_ref(row["media_ref_json"])
         follow = where.get(row["followed_id"])
         end, reason = _wanted_verdict(row, follow, source, target)
@@ -488,7 +501,7 @@ def _obligations(source: V0Data, target: V1Stores, trackers: Collection[str]) ->
         name = names.get(info_hash.lower()) or Path(row["dispatched_path"] or "").name
         label = f"{tracker} {info_hash} ({name})" if name else f"{tracker} {info_hash}"
         write = payloads.obligation(row, trackers)
-        contested = len(asked[key]) > 1
+        contested = len(asked[key]) > 1 and row["released_at"] is None
         lines.append(Line(Table.OBLIGATIONS, label, end, reason, differs, contested, write))
     return lines
 
@@ -692,7 +705,8 @@ def _entry_dates(source: V0Data, target: V1Stores) -> list[Line]:
             end, differs = End.ALREADY_THERE, found.date_created < date
         else:
             taken.add(found.item_id)
-        write = payloads.entry_date(row)
+        # Which title it is, the write says: it reads a folder as the volumes do, whatever its case.
+        write = None if reason is Reason.NO_DATE else payloads.entry_date(row)
         lines.append(Line(Table.ENTRY_DATES, str(row["title"]), end, reason, differs, write=write))
     return lines
 
@@ -749,6 +763,29 @@ def check_supervisor_stopped(target: V1Stores, now: float) -> None:
         raise RepriseRefused(Refusal.SUPERVISOR_RUNNING, pid=lease.holder_pid)
 
 
+def check_workers_stopped(data_dir: Path, target: V1Stores, now: float) -> None:
+    """Refuse while a worker of v1 may still ingest: it outlives the supervisor that started it.
+
+    Args:
+        data_dir: v1's data folder, which holds its locks.
+        target: v1's stores.
+        now: The instant a request's last sign of life is judged at.
+
+    Raises:
+        RepriseRefused: A run holds ``pipeline.lock``, a tunnel holds its lock, or a tunnel was
+            admitted and its worker is not gone.
+    """
+    if is_lock_held(data_dir / "pipeline.lock"):
+        raise RepriseRefused(Refusal.WORKER_RUNNING, what=str(data_dir / "pipeline.lock"))
+    if any_tunnel_active(tunnel_locks_dir_for(data_dir)):
+        raise RepriseRefused(Refusal.WORKER_RUNNING, what=str(tunnel_locks_dir_for(data_dir)))
+    # A worker holds no folder lock yet at its start; one that is gone left its request running.
+    for request in target.running_tunnels():
+        pid = request.worker_pid
+        if (pid is None and not request.stale(now)) or (pid is not None and pid_alive(pid)):
+            raise RepriseRefused(Refusal.WORKER_RUNNING, what=str(request.uid))
+
+
 def _check_ready(target: V1Stores, now: float) -> AccountId:
     """Refuse a v1 that is running, has no owner or whose index does not own what it holds.
 
@@ -776,12 +813,29 @@ def _check_ready(target: V1Stores, now: float) -> AccountId:
     return owners[0]
 
 
-def plan_reprise(config: Config, source_dir: Path) -> Plan:
+def check_start(config: Config, source_dir: Path) -> None:
+    """Meet the refusals to start on v1's stores as they are, before any is made or copied.
+
+    Args:
+        config: v1's configuration.
+        source_dir: v0's data folder.
+
+    Raises:
+        RepriseRefused: The reprise does not start.
+    """
+    check_environment(config)
+    check_pipeline_stopped(source_dir)
+    with open_target(StorePaths.of(config)) as target:
+        _check_ready(target, time.time())
+
+
+def plan_reprise(config: Config, source_dir: Path, *, stores: StorePaths | None = None) -> Plan:
     """Read v0, and say what would become of each of its lines. Nothing is written.
 
     Args:
         config: v1's configuration.
         source_dir: v0's data folder.
+        stores: Where the keys are looked up, ``None`` for v1's own stores.
 
     Returns:
         The plan.
@@ -791,7 +845,7 @@ def plan_reprise(config: Config, source_dir: Path) -> Plan:
     """
     check_environment(config)
     check_pipeline_stopped(source_dir)
-    with open_target(config) as target:
+    with open_target(stores or StorePaths.of(config)) as target:
         owner = _check_ready(target, time.time())
         source = read_source(source_dir)
         follow_lines, where = _follows(source, target)
@@ -822,6 +876,8 @@ __all__ = [
     "Table",
     "check_environment",
     "check_pipeline_stopped",
+    "check_start",
     "check_supervisor_stopped",
+    "check_workers_stopped",
     "plan_reprise",
 ]

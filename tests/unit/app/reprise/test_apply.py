@@ -9,6 +9,7 @@ from collections import Counter
 from contextlib import closing
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -25,9 +26,11 @@ from personalscraper.ingest.tracker import TrackerUnwritable, tracker_file
 from tests.conftest import make_cli_runner
 from tests.unit.app.reprise.conftest import World
 from tests.unit.app.reprise.world import (
+    ACQUIRE_MIGRATIONS,
     KNOWN_TRACKER,
     OWNER_ID,
     V0_TIME,
+    _migrate_to,
     external_ids,
     media_ref,
 )
@@ -55,7 +58,7 @@ def _apply(world: World) -> Plan:
     Returns:
         The lines with the ends their writes gave.
     """
-    return apply_reprise(world.config, plan_reprise(world.config, world.v0.root))
+    return apply_reprise(world.config, world.v0.root)
 
 
 def _dry(world: World) -> Plan:
@@ -67,7 +70,7 @@ def _dry(world: World) -> Plan:
     Returns:
         The lines with the ends the writes would give.
     """
-    return rehearse_reprise(world.config, plan_reprise(world.config, world.v0.root))
+    return rehearse_reprise(world.config, world.v0.root)
 
 
 def _query(db: Path, sql: str) -> list[tuple[Any, ...]]:
@@ -349,6 +352,242 @@ def test_two_wanted_rows_of_one_key(ready: World) -> None:
     assert _acquire(ready, "SELECT status FROM wanted") == [("pending",)]
 
 
+def test_an_open_row_holds_the_key_over_an_older_abandoned_one(ready: World) -> None:
+    """The request and its torrent are what is in flight; an abandoned row is closed, a done one more so."""
+    show = ready.v0.follow("Owned Show", media_ref(tvdb=100))
+    ref = media_ref(tvdb=100)
+    ready.v0.wanted(show, ref, status="abandoned", season=3)
+    ready.v0.wanted(show, ref, status="grabbed", season=3, grabbed_hash="ff01")
+    ready.v0.wanted(show, ref, status="abandoned", kind="season", season=4, episode=None)
+    ready.v0.wanted(show, ref, status="pending", kind="season", season=4, episode=None)
+    ready.v0.wanted(show, ref, status="done", season=6)
+    ready.v0.wanted(show, ref, status="abandoned", season=6)
+
+    _apply(ready)
+
+    assert sorted(_acquire(ready, "SELECT season, status, grabbed_hash FROM wanted")) == [
+        (3, "grabbed", "ff01"),
+        (4, "pending", None),
+        (6, "abandoned", None),
+    ]
+
+
+@pytest.mark.parametrize("twins", [1, 2])
+def test_a_title_the_write_alone_can_name(ready: World, twins: int) -> None:
+    """The volumes ignore the case of a folder; the write does too, and it has the last word."""
+    ids = external_ids() if twins == 1 else external_ids(tmdb=40)
+    ready.index.movie("Cased", ids, folder="/invented/Films/Cased")
+    if twins == 2:
+        ready.index.movie("Cased Again", ids, folder="/invented/Films/Cased Again")
+    ready.v0.title("Cased", ids, folder="/invented/films/Cased")
+
+    for plan in (_dry(ready), _apply(ready)):
+        assert _of(plan, Table.ENTRY_DATES) == {"Cased": (End.CARRIED, None, False)}
+    assert _query(ready.index.db, "SELECT date_created FROM media_item WHERE title = 'Cased'") == [(V0_TIME,)]
+
+
+@pytest.mark.parametrize("version", [1, 4, 5, 22, 26, 33])
+def test_a_first_run_cut_while_it_makes_acquire_db_is_run_again(
+    rich: World, monkeypatch: pytest.MonkeyPatch, version: int
+) -> None:
+    """Whatever the migration it died after, the next runs start and give the same stores as one go."""
+    library = rich.index.db.read_bytes()
+    _apply(rich)
+    one_go = _stores(rich)
+    assert rich.config.acquire.db_path is not None
+    rich.config.acquire.db_path.unlink()
+    tracker_file(rich.config.paths.data_dir).unlink()
+    rich.index.db.write_bytes(library)
+
+    class Cut(BaseException):
+        """The process dies."""
+
+    def die_after(event: str, **values: object) -> None:
+        if event == "core.sqlite.migration.applied" and values["version"] == version:
+            raise Cut
+
+    with monkeypatch.context() as patched:
+        log = MagicMock()
+        log.info.side_effect = die_after
+        patched.setattr("personalscraper.core.sqlite._migrate.log", log)
+        with pytest.raises(Cut):
+            _apply(rich)
+
+    _dry(rich)
+    _apply(rich)
+
+    assert _stores(rich) == one_go
+
+
+@pytest.mark.parametrize("upto", [0, 4, 26])
+def test_a_store_left_empty_or_half_made_is_made_whole(ready: World, tmp_path: Path, upto: int) -> None:
+    """Neither run reads a store before it is migrated."""
+    assert ready.config.acquire.db_path is not None
+    _migrate_to(ready.config.acquire.db_path, ACQUIRE_MIGRATIONS, upto, tmp_path / "half")
+    ready.v0.follow("Show", media_ref(tvdb=100))
+
+    for plan in (_dry(ready), _apply(ready)):
+        assert _of(plan, Table.FOLLOWS) == {"Show": (End.CARRIED, None, False)}
+
+
+#: The columns of a v0 table the reprise does not copy as they are: v1's own keys, and what no
+#: carried write holds.
+_NOT_COPIED = {
+    "followed_series": {"id", "season_count"},
+    "wanted": {"id", "followed_id", "absorbed_by", "last_grab_reason", "last_grab_at", "last_search_best_json"},
+    "seed_obligation": {"id"},
+    "cross_seed_history": set[str](),
+    "staging_provenance": {
+        "followed_id",
+        "dispatch_path",
+        "dispatched_at",
+        "resolution_state",
+        "decision_id",
+        "resolution_trigger",
+        "resolution_at",
+        "grab_run_uid",
+        "ingest_run_uid",
+        "scrape_run_uid",
+        "dispatch_run_uid",
+    },
+    "destructive_op": {"id"},
+}
+
+
+def _named(db: Path, table: str, where: str = "1") -> dict[str, Any]:
+    """The one row of a table matching *where*, by column name.
+
+    Args:
+        db: The store.
+        table: The table.
+        where: A fixed SQL clause.
+
+    Returns:
+        Column to value, a JSON column read.
+    """
+    with closing(sqlite3.connect(db)) as conn:
+        conn.row_factory = sqlite3.Row
+        (row,) = conn.execute(f"SELECT * FROM {table} WHERE {where}").fetchall()  # noqa: S608
+    return {name: json.loads(row[name]) if name.endswith("_json") and row[name] else row[name] for name in row.keys()}
+
+
+def test_every_carried_column_arrives_as_v0_held_it(ready: World) -> None:
+    """One value of its own per column: a value lost or swapped is seen."""
+    v0 = ready.v0
+    show = v0.follow(
+        "Show",
+        media_ref(tvdb=300, tmdb=301, imdb="tt0000300"),
+        active=0,
+        added_at=1_600_000_001,
+        quality_profile_json=json.dumps({"min_resolution": 720}),
+        cadence_json=json.dumps({"cutoff_days": 9}),
+        poster_url="http://invented/poster.jpg",
+        overview="A synopsis.",
+        series_status="Ended",
+        original_title="Original",
+        year=2019,
+        replace_owned=1,
+    )
+    v0.wanted(
+        show,
+        media_ref(tvdb=300),
+        status="grabbed",
+        season=3,
+        episode=4,
+        tried=["ee02", "ee01"],
+        criteria_json=json.dumps({"source": "web"}),
+        enqueued_at=1_600_000_002,
+        last_search_at=1_600_000_003,
+        attempts=5,
+        grabbed_hash="ee03",
+        last_search_outcome="available",
+        last_search_found=6,
+    )
+    v0.obligation(
+        "aa01",
+        added_at=1_600_000_004,
+        min_seed_time_s=7200,
+        min_ratio=1.5,
+        dispatched_path="/invented/library/Film",
+        satisfied_at=1_600_000_005,
+        breached_at=1_600_000_006,
+        released_at=1_600_000_007,
+    )
+    v0.cross_seed("bb01", KNOWN_TRACKER)
+    v0.journal("/invented/old-folder", ts=1_600_000_008.5)
+    with closing(sqlite3.connect(v0.library, isolation_level=None)) as conn:
+        conn.execute("UPDATE destructive_op SET run_uid = 'run-9'")
+    entry = {"name": "Film", "action": "moved", "date": "2021-02-03T04:05:06", "dest_path": "/invented/in/Film"}
+    v0.ingested(cc01=entry)
+    v0.journey(
+        "dd01",
+        status="scraped",
+        followed_id=show,
+        media_ref_json=media_ref(tvdb=300),
+        kind="episode",
+        ingest_path="/invented/in/Show",
+        current_path="/invented/sorted/Show",
+        scraped_ref_json=media_ref(tmdb=301),
+        grabbed_at=1_600_000_009,
+        ingested_at=1_600_000_010,
+        scraped_at=1_600_000_011,
+        release_name="Show.S03E04",
+        reconstructed_at=1_600_000_012,
+        season=3,
+        episode=4,
+        estimated_stages="ingested,scraped",
+    )
+    v0.title("Owned Film", external_ids(tmdb=10), date_created=1_600_000_013)
+
+    _apply(ready)
+
+    assert ready.config.acquire.db_path is not None
+    for table, left_out in _NOT_COPIED.items():
+        source, written = (
+            (v0.library, ready.index.db)
+            if table == "destructive_op"
+            else (
+                v0.acquire,
+                ready.config.acquire.db_path,
+            )
+        )
+        theirs, ours = _named(source, table), _named(written, table)
+        copied = set(theirs) - left_out
+        assert not [name for name in copied if theirs[name] is None], f"{table}: a column the test left empty"
+        assert {name: ours[name] for name in copied} == {name: theirs[name] for name in copied}, table
+    ((followed_id,),) = _acquire(ready, "SELECT id FROM followed_series")
+    assert _named(ready.config.acquire.db_path, "wanted")["followed_id"] == followed_id
+    assert _named(ready.config.acquire.db_path, "staging_provenance")["followed_id"] == followed_id
+    assert _acquire(ready, "SELECT account_id, via, floor, paused, since FROM acquisition_requester") == [
+        (OWNER_ID, "follow", 720, 1, 1_600_000_001)
+    ]
+    assert json.loads(tracker_file(ready.config.paths.data_dir).read_text(encoding="utf-8")) == {"cc01": entry}
+    assert _query(ready.index.db, "SELECT date_created FROM media_item WHERE title = 'Owned Film'") == [
+        (1_600_000_013,)
+    ]
+
+
+def test_a_value_v1s_store_refuses_ends_its_line_alone() -> None:
+    """A constraint of the store is a value v1 refuses."""
+
+    def write(_destinations: Destinations) -> CarriedAnswer:
+        raise sqlite3.IntegrityError("CHECK constraint failed")
+
+    written = write_module._write_line(Line(Table.WANTED, "Row", End.CARRIED, write=write), None)  # type: ignore[arg-type]
+
+    assert (written.end, written.reason) == (End.CANNOT, Reason.INVALID_VALUE)
+
+
+def test_a_refusal_that_is_no_lines_ends_the_run() -> None:
+    """An unknown account is the run's fault, not a line's."""
+
+    def write(_destinations: Destinations) -> CarriedAnswer:
+        raise AppNotFound("No account.", code=RefusalCode.ACCOUNT_UNKNOWN)
+
+    with pytest.raises(AppNotFound):
+        write_module._write_line(Line(Table.REQUESTERS, "Show", End.CARRIED, write=write), None)  # type: ignore[arg-type]
+
+
 def test_an_episode_follows_the_season_row_that_stands_at_the_key(ready: World) -> None:
     """The absorbing season row answers « differs »: the episode points at the one that is there."""
     show = ready.v0.follow("Show", media_ref(tvdb=300))
@@ -411,9 +650,7 @@ def test_a_journey_whose_follow_cannot_be_carried(ready: World) -> None:
 
     for plan in (_dry(ready), _apply(ready)):
         assert _of(plan, Table.IN_FLIGHT) == {"dd04": (End.CANNOT, Reason.FOLLOW_NOT_CARRIED, False)}
-    # Nothing was writable, so v1 gained no store at all.
-    assert ready.config.acquire.db_path is not None
-    assert not ready.config.acquire.db_path.exists()
+    assert _acquire(ready, "SELECT COUNT(*) FROM staging_provenance") == [(0,)]
 
 
 @pytest.mark.parametrize("source", ["journey", "ingested", "path", "follow"])
@@ -434,11 +671,19 @@ def test_an_obligation_is_named_by_a_title_too(ready: World, source: str) -> Non
     assert list(_of(_dry(ready), Table.OBLIGATIONS)) == ["gonetracker aa08 (Named.Film)"]
 
 
-@pytest.mark.parametrize(("ratio", "blocks"), [(2.0, True), (1.0, False)])
-def test_two_v0_obligations_of_one_torrent_and_tracker(ready: World, ratio: float, blocks: bool) -> None:
-    """One debt only can be held: when the other asks for something else, the day stops."""
+@pytest.mark.parametrize(
+    ("second", "blocks"),
+    [
+        ({"min_ratio": 2.0}, True),
+        ({}, False),
+        # The row not held is released: no debt is lost with it.
+        ({"min_ratio": 2.0, "released_at": V0_TIME}, False),
+    ],
+)
+def test_two_v0_obligations_of_one_torrent_and_tracker(ready: World, second: dict[str, Any], blocks: bool) -> None:
+    """One debt only can be held: when the other is still owed and asks for something else, the day stops."""
     ready.v0.obligation("aa05")
-    ready.v0.obligation("AA05", min_ratio=ratio)
+    ready.v0.obligation("AA05", **second)
 
     first = _apply(ready)
     second = _apply(ready)

@@ -14,9 +14,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from personalscraper.app.reprise.plan import check_environment, check_pipeline_stopped, check_supervisor_stopped
+from personalscraper.app.reprise.plan import (
+    check_environment,
+    check_pipeline_stopped,
+    check_supervisor_stopped,
+    check_workers_stopped,
+)
 from personalscraper.app.reprise.source import read_json_object
-from personalscraper.app.reprise.target import open_target
+from personalscraper.app.reprise.target import StorePaths, open_target
 from personalscraper.conf.models.config import Config
 from personalscraper.ingest.tracker import TRACKER_FILE_NAME, tracker_file
 from personalscraper.io_utils import atomic_write_json
@@ -101,8 +106,10 @@ def carry_back(config: Config, source_dir: Path, *, since: datetime, now: dateti
     """
     check_environment(config)
     check_pipeline_stopped(source_dir)
-    with open_target(config) as target:
+    with open_target(StorePaths.of(config)) as target:
         check_supervisor_stopped(target, time.time())
+        check_workers_stopped(config.paths.data_dir, target, time.time())
+        # Read once nothing of v1 may add to it.
         ingested = target.ingested
     theirs = tracker_file(source_dir)
     held = read_json_object(theirs)

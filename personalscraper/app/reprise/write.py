@@ -1,16 +1,19 @@
 """The plan, written: each line through its carried form, whose answer and refusal end it.
 
 ``--apply`` writes v1's stores. The dry run writes private copies of them, deleted on leaving, by the
-same code: its counts and reasons are those of the run it announces. Each line is committed on its
-own, so a run cut short leaves whole lines and is simply run again.
+same code: its counts and reasons are those of the run it announces. ``acquire.db`` is made and
+migrated before the plan reads it, and each line is committed on its own, so a run cut short at any
+point is simply run again.
 """
 
 from __future__ import annotations
 
+import os
 import shutil
 import sqlite3
 import tempfile
-from contextlib import closing
+from collections.abc import Callable
+from contextlib import closing, suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Final
@@ -18,7 +21,8 @@ from typing import Final
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.errors import AppRefusal, RefusalCode
 from personalscraper.app.reprise.payloads import Destinations
-from personalscraper.app.reprise.plan import End, Line, Plan, Reason
+from personalscraper.app.reprise.plan import End, Line, Plan, Reason, Table, check_start, plan_reprise
+from personalscraper.app.reprise.target import StorePaths
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models.config import Config
@@ -57,7 +61,8 @@ def _write_line(line: Line, destinations: Destinations) -> Line:
         sqlite3.Error: A store cannot be read or written.
         TrackerUnwritable: The ingest tracker cannot be read or written.
     """
-    if line.write is None or line.end not in _WRITTEN:
+    # A title the plan did not find, or found twice, is still the write's to name.
+    if line.write is None or (line.end not in _WRITTEN and line.table is not Table.ENTRY_DATES):
         return line
     try:
         answer = line.write(destinations)
@@ -75,25 +80,25 @@ def _write_line(line: Line, destinations: Destinations) -> Line:
     return replace(line, end=end, reason=line.reason if kept else None, differs=answer is CarriedAnswer.DIFFERS)
 
 
-def _write(config: Config, plan: Plan, *, acquire_db: Path, library_db: Path, app_db: Path, tracker: Path) -> Plan:
+def _write(config: Config, plan: Plan, stores: StorePaths) -> Plan:
     """Write a plan's lines, in their order, into the stores named.
 
     Args:
         config: v1's configuration.
         plan: The plan.
-        acquire_db: ``acquire.db``.
-        library_db: ``library.db``.
-        app_db: ``app.db``.
-        tracker: The ingest tracker.
+        stores: Where they are written.
 
     Returns:
         The plan with each line's end.
     """
-    acquire = config.acquire.model_copy(update={"db_path": acquire_db})
-    app = AppStore(app_db)
+    acquire = config.acquire.model_copy(update={"db_path": stores.acquire_db})
+    app = AppStore(stores.app_db)
     try:
         destinations = Destinations(
-            open_acquire=lambda: build_acquire_store(acquire), app=app, library_db=library_db, tracker=tracker
+            open_acquire=lambda: build_acquire_store(acquire),
+            app=app,
+            library_db=stores.library_db,
+            tracker=stores.tracker,
         )
         lines = tuple(_write_line(line, destinations) for line in plan.lines)
     finally:
@@ -101,38 +106,56 @@ def _write(config: Config, plan: Plan, *, acquire_db: Path, library_db: Path, ap
     return replace(plan, lines=lines)
 
 
-def _stores(config: Config) -> tuple[Path, Path, Path]:
-    """v1's three stores.
+def _migrate(config: Config, path: Path) -> None:
+    """Create ``acquire.db`` at *path*, or bring it to the current schema.
 
     Args:
         config: v1's configuration.
-
-    Returns:
-        ``(acquire.db, library.db, app.db)``.
+        path: The store.
     """
-    assert config.acquire.db_path is not None and config.indexer.db_path is not None  # resolved by the loader
-    return config.acquire.db_path, config.indexer.db_path, store_path(config.paths.data_dir, StoreName.APP)
+    with closing(build_acquire_store(config.acquire.model_copy(update={"db_path": path}))) as store:
+        store.follow.list_active()  # the store opens, and migrates, on its first read
 
 
-def apply_reprise(config: Config, plan: Plan) -> Plan:
-    """Write the plan into v1's stores.
+def _make_store(config: Config, path: Path) -> None:
+    """Have v1's ``acquire.db`` whole before anything reads it.
+
+    A store that does not exist is made aside and put in place once whole: several of the first
+    migrations cannot be run twice, so a run cut while one is applied in place could not go on.
 
     Args:
         config: v1's configuration.
-        plan: What :func:`~personalscraper.app.reprise.plan.plan_reprise` judged, just before.
+        path: v1's ``acquire.db``.
+    """
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".reprise-", dir=path.parent) as folder:
+            made = Path(folder) / path.name
+            _migrate(config, made)
+            # A link, not a rename: a store v1's own process made meanwhile is never replaced.
+            with suppress(FileExistsError):
+                os.link(made, path)
+    _migrate(config, path)
+
+
+def apply_reprise(config: Config, source_dir: Path, *, planner: Callable[..., Plan] = plan_reprise) -> Plan:
+    """Carry v0's data folder into v1's stores.
+
+    Args:
+        config: v1's configuration.
+        source_dir: v0's data folder.
+        planner: What judges the lines.
 
     Returns:
         The plan with each line's end.
+
+    Raises:
+        RepriseRefused: The reprise does not start, or v0's files are not readable.
     """
-    acquire_db, library_db, app_db = _stores(config)
-    written = _write(
-        config,
-        plan,
-        acquire_db=acquire_db,
-        library_db=library_db,
-        app_db=app_db,
-        tracker=tracker_file(config.paths.data_dir),
-    )
+    check_start(config, source_dir)
+    stores = StorePaths.of(config)
+    _make_store(config, stores.acquire_db)
+    written = _write(config, planner(config, source_dir), stores)
     log.info("app.reprise.applied", carried=sum(line.end is End.CARRIED for line in written.lines))
     return written
 
@@ -150,24 +173,33 @@ def _copy_store(store: Path, copy: Path) -> None:
         source.backup(target)
 
 
-def rehearse_reprise(config: Config, plan: Plan) -> Plan:
+def rehearse_reprise(config: Config, source_dir: Path, *, planner: Callable[..., Plan] = plan_reprise) -> Plan:
     """Say what :func:`apply_reprise` would do, by doing it on private copies of v1's stores.
 
     Args:
         config: v1's configuration.
-        plan: What :func:`~personalscraper.app.reprise.plan.plan_reprise` judged, just before.
+        source_dir: v0's data folder.
+        planner: What judges the lines.
 
     Returns:
         The plan with each line's end. v1's stores are not written.
+
+    Raises:
+        RepriseRefused: The reprise does not start, or v0's files are not readable.
     """
-    names = (StoreName.ACQUIRE, StoreName.LIBRARY, StoreName.APP)
+    check_start(config, source_dir)
+    real = StorePaths.of(config)
     with tempfile.TemporaryDirectory(prefix="reprise-") as folder:
-        copies = tuple(store_path(Path(folder), name) for name in names)
-        for store, copy in zip(_stores(config), copies, strict=True):
-            _copy_store(store, copy)
-        tracker = tracker_file(config.paths.data_dir)
-        copied_tracker = tracker_file(Path(folder))
-        if tracker.is_file():
-            shutil.copyfile(tracker, copied_tracker)
-        acquire_db, library_db, app_db = copies
-        return _write(config, plan, acquire_db=acquire_db, library_db=library_db, app_db=app_db, tracker=copied_tracker)
+        copies = StorePaths(
+            acquire_db=store_path(Path(folder), StoreName.ACQUIRE),
+            library_db=store_path(Path(folder), StoreName.LIBRARY),
+            app_db=store_path(Path(folder), StoreName.APP),
+            tracker=tracker_file(Path(folder)),
+        )
+        _copy_store(real.acquire_db, copies.acquire_db)
+        _copy_store(real.library_db, copies.library_db)
+        _copy_store(real.app_db, copies.app_db)
+        if real.tracker.is_file():
+            shutil.copyfile(real.tracker, copies.tracker)
+        _migrate(config, copies.acquire_db)
+        return _write(config, planner(config, source_dir, stores=copies), copies)

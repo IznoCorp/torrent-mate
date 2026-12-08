@@ -14,7 +14,6 @@ from unittest.mock import MagicMock, patch
 from personalscraper.acquire.detect import DetectOutcome, DetectService
 from personalscraper.acquire.domain import AiredEpisode, SeriesCatalog
 from personalscraper.acquire.store import build_acquire_store
-from personalscraper.app.reprise.plan import plan_reprise
 from personalscraper.app.reprise.write import apply_reprise
 from personalscraper.conf.models.api_config import TrackerProviderConfig
 from personalscraper.conf.models.config import Config
@@ -73,7 +72,7 @@ def test_a_dry_detection_after_the_reprise_asks_for_nothing_already_done(tmp_pat
     v0.wanted(show, ref, status="done", season=2, episode=2)
     v0.wanted(show, ref, status="pending", kind="season", season=3, episode=None)
 
-    plan = apply_reprise(test_config, plan_reprise(test_config, v0.root))
+    plan = apply_reprise(test_config, v0.root)
     assert not [line for line in plan.lines if line.differs]
 
     assert test_config.indexer.db_path is not None

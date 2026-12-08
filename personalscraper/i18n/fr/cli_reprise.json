@@ -77,7 +77,8 @@
     "source_missing": "Refusé : {{path}} n'existe pas.",
     "source_unreadable": "Refusé : {{path}} est illisible ({{error}}).",
     "source_schema": "Refusé : {{path}} est au schéma {{found}} ; ce code ne lit que le schéma {{known}}.",
-    "source_moved": "Refusé : {{path}} a changé pendant sa copie. Arrêter l'ancienne version d'abord."
+    "source_moved": "Refusé : {{path}} a changé pendant sa copie. Arrêter l'ancienne version d'abord.",
+    "worker_running": "Refusé : un processus de la nouvelle version travaille encore ({{what}}). Attendre sa fin, puis relancer."
   },
   "title_applied": "Reprise — appliquée",
   "apply_help": "Écrire les bases de la nouvelle version. Sans elle, le passage dit seulement ce qu'il ferait.",

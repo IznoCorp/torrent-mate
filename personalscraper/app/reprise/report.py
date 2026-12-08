@@ -76,8 +76,8 @@ class Report:
     def blocking(self) -> tuple[Line, ...]:
         """The obligations that stop the day: they are debts.
 
-        Those that cannot be carried, and those v0 holds twice with other values, of which only one
-        debt is held.
+        Those that cannot be carried, and those still owed that v0 holds with other values too, of
+        which only one debt is held.
 
         Returns:
             Their lines.

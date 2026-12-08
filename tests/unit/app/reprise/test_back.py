@@ -12,14 +12,19 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.reprise.back import carry_back
 from personalscraper.app.reprise.refusals import Refusal, RepriseRefused
 from personalscraper.app.store.store import build_app_store
+from personalscraper.app.supervisor.model import RunKind, RunRequest, RunTrigger, TunnelAction, TunnelJob
 from personalscraper.app.supervisor.supervisor import pid_alive
 from personalscraper.cli import app as cli_app
+from personalscraper.conf.models.config import Config
 from personalscraper.ingest.tracker import tracker_file
+from personalscraper.lock import tunnel_locks_dir_for
 from tests.conftest import make_cli_runner
 from tests.unit.app.reprise.conftest import World
+from tests.unit.app.reprise.world import OWNER_ID
 
 SINCE = datetime(2024, 3, 1, 12, 0)
 NOW = datetime(2024, 3, 3, 8, 0, 5)
@@ -48,6 +53,27 @@ def _files(folder: Path) -> dict[str, str]:
         Name to sha256.
     """
     return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(folder.iterdir())}
+
+
+def _tunnel_run(config: Config, pid: int) -> None:
+    """Leave a tunnel request running under a worker's pid.
+
+    Args:
+        config: v1's configuration.
+        pid: The worker's.
+    """
+    store = build_app_store(config)
+    request = RunRequest.ask(
+        RunKind.TUNNEL,
+        RunTrigger.SYSTEM,
+        TunnelJob(TunnelAction.START, "invented-tunnel"),
+        AccountId(OWNER_ID),
+        time.time(),
+    )
+    store.runs.insert(request)
+    request.admit(pid, time.time())
+    assert store.runs.save(request)
+    store.close()
 
 
 @pytest.fixture
@@ -122,6 +148,9 @@ def test_a_date_with_a_zone_is_read_in_local_time(switched: World) -> None:
     [
         ("v0 running", Refusal.PIPELINE_RUNNING),
         ("v1 supervising", Refusal.SUPERVISOR_RUNNING),
+        ("v1 batch running", Refusal.WORKER_RUNNING),
+        ("v1 tunnel locked", Refusal.WORKER_RUNNING),
+        ("v1 tunnel admitted", Refusal.WORKER_RUNNING),
         ("wrong folder", Refusal.WRONG_ENVIRONMENT),
         ("v0 tracker missing", Refusal.SOURCE_MISSING),
         ("v0 tracker broken", Refusal.SOURCE_UNREADABLE),
@@ -136,6 +165,15 @@ def test_back_refuses_and_writes_nothing(switched: World, break_: str, refusal: 
         store = build_app_store(switched.config)
         store.lease.claim(os.getpid(), socket.gethostname(), time.time(), 60.0, pid_alive)
         store.close()
+    elif break_ == "v1 batch running":
+        (switched.config.paths.data_dir / "pipeline.lock").write_text(str(os.getpid()), encoding="utf-8")
+    elif break_ == "v1 tunnel locked":
+        locks = tunnel_locks_dir_for(switched.config.paths.data_dir)
+        locks.mkdir(parents=True)
+        (locks / "invented.lock").write_text(str(os.getpid()), encoding="utf-8")
+    elif break_ == "v1 tunnel admitted":
+        # Admitted, its worker alive, before it holds its folder's lock.
+        _tunnel_run(switched.config, os.getpid())
     elif break_ == "wrong folder":
         (switched.config.paths.data_dir / ".tm-environment").unlink()
     elif break_ == "v0 tracker missing":
@@ -152,6 +190,13 @@ def test_back_refuses_and_writes_nothing(switched: World, break_: str, refusal: 
     assert caught.value.code is refusal
     assert _files(switched.v0.root) == before
     assert list(switched.config.paths.data_dir.glob("reprise-back-*")) == []
+
+
+def test_a_tunnel_left_running_by_a_dead_worker_refuses_nothing(switched: World) -> None:
+    """Nobody is left to ingest, and nothing settles the request while v1 is stopped."""
+    _tunnel_run(switched.config, 999_999_999)
+
+    assert carry_back(switched.config, switched.v0.root, since=SINCE, now=NOW).added
 
 
 def test_the_command_goes_back(switched: World) -> None:

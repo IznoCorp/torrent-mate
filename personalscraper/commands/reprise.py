@@ -76,12 +76,12 @@ def reprise(
         if moment is not None:
             _went_back(carry_back(config, source_dir, since=moment, now=now))
             return
-        judged = plan_reprise(config, source_dir)
+        run = apply_reprise if apply else rehearse_reprise
+        plan = run(config, source_dir, planner=plan_reprise)
     except RepriseRefused as refused:
         # ``language`` is named so that mypy does not read the sentence's values as it.
         typer.echo(t_code("cli_reprise.refusal", refused.code, language=None, **refused.params), err=True)
         raise typer.Exit(1) from refused
-    plan = apply_reprise(config, judged) if apply else rehearse_reprise(config, judged)
     report = build_report(plan, applied=apply)
     written = write_report(report, config.paths.data_dir, now=now)
     typer.echo(render(report))
