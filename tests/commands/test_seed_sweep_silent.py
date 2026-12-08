@@ -10,6 +10,7 @@ import json
 import os
 import socket
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import ExitStack
 from pathlib import Path
@@ -243,7 +244,6 @@ class _World:
         self.heard = _Heard()
         self.store: ConcreteAcquireStore = build_acquire_store(AcquireConfig(db_path=db_path))
         self.now = _START
-        self._built = 0
 
     def _context(self, *args: object, **kwargs: object) -> SimpleNamespace:
         """Stand in for the composition root: a fresh bus per command, the fakes behind it.
@@ -255,7 +255,6 @@ class _World:
         Returns:
             The invocation's context.
         """
-        self._built += 1
         registry = TrackerRegistry(trackers={"v3x": self.tracker}, priority=["v3x"], ranking=RankingConfig())
         return SimpleNamespace(
             torrent_client=self.client,
@@ -412,8 +411,6 @@ def _hold_lease(config: Config, *, expires_in: float) -> None:
         config: The configuration.
         expires_in: Seconds from now until it lapses; negative for a lapsed one.
     """
-    import time
-
     app_store = build_app_store(config)
     taken = app_store.lease.claim(os.getpid(), socket.gethostname(), time.time(), expires_in, lambda pid: True)
     assert taken is not None
