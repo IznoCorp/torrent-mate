@@ -34,6 +34,7 @@ from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
 from personalscraper.indexer.db import ensure_library_schema
+from tests.unit.app.schedulers.test_jobs import _pm2_crons
 
 _GIB = 1024**3
 
@@ -803,6 +804,29 @@ def test_a_job_turned_off_has_no_next_pass_and_is_never_late(config: Config, sto
     fact = _facts(_reads(config, store, clock, schedules))["follow-detect"]
 
     assert (fact.enabled, fact.next_at, fact.state) == (False, None, "on_time")
+
+
+@pytest.mark.parametrize("environment", list(Environment))
+def test_with_the_scheduler_off_only_a_job_pm2_runs_has_a_next_pass(
+    config: Config, store: AppStore, clock: _Clock, environment: Environment
+) -> None:
+    """``schedules.enabled`` false: the supervisor fires nothing, so only a PM2 app makes a job enabled."""
+    every = {job: JobScheduleConfig(enabled=True) for job in JobId}
+    pm2 = {job.value for runs_in, job in _pm2_crons() if runs_in is environment}
+    assert config.indexer.db_path is not None
+
+    for scheduler_on, fired in ((False, pm2), (True, {job.value for job in JobId})):
+        system = SystemReads(
+            config.model_copy(update={"schedules": SchedulesConfig(enabled=scheduler_on, jobs=every)}),
+            store,
+            library_db=Path(config.indexer.db_path),
+            environment=environment,
+            clock=clock,
+        )
+        facts = system.schedulers()
+
+        assert {fact.id for fact in facts if fact.enabled} == fired
+        assert {fact.id for fact in facts if fact.next_at is not None} == fired
 
 
 def test_a_dry_run_is_no_pass_of_its_job(config: Config, store: AppStore, clock: _Clock) -> None:
