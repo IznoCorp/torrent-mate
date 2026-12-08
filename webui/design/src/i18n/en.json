@@ -3214,7 +3214,6 @@
     "configuration": {
       "file_unknown": "Nothing was saved: that configuration file does not exist here.",
       "invalid": "Nothing was saved: a value is not accepted.",
-      "cross_seed_stop": "Nothing was saved: stopping the running cross-seeds is not possible yet.",
       "password_in_url": "Nothing was saved: a password is not written inside an address of the configuration."
     },
     "secret": {

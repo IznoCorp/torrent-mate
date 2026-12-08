@@ -1,15 +1,18 @@
-"""The cross-seed's gestures: cut a pair, exclude it or its title, undo (K6 DESIGN § 2.8).
+"""The cross-seed's gestures: cut a pair, exclude it or its title, undo, a switch's stop (K6 DESIGN § 2.8).
 
 A cut removes the cross-seed's own client entry, never its files: they are the origin's, which is never
 touched. What follows the removal is « Retirer de qBittorrent »'s own code
 (:mod:`personalscraper.app.trackers.removal`). Every cut excludes its pair, a title's too: an undo of the
 title lifts the title, and the pair exclusions of the torrent it is asked from only.
+
+A tracker's ``cross_seed`` switch turned off with ``stopRunningCrossSeeds`` stops its running pairs as a
+cut does, cause ``switch``, with no exclusion: the switch back on makes them searchable.
 """
 
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -29,7 +32,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import CrossSeedPair
+    from personalscraper.acquire.domain import CrossSeedPair, CrossSeedStopCause
     from personalscraper.acquire.title_ids import TitleIds
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.app.accounts.actor import Actor
@@ -89,7 +92,7 @@ class _Origin:
 
 
 class CrossSeedService:
-    """``cutCrossSeed``, ``writeCrossSeedExclusion`` and ``undoCrossSeedExclusion``."""
+    """``cutCrossSeed``, the two exclusions, and ``updateConfigurationFile``'s stop of the running pairs."""
 
     def __init__(
         self,
@@ -215,6 +218,73 @@ class CrossSeedService:
         log.info("app.trackers.cross_seed.undone", info_hash=origin.info_hash, tracker=tracker, actor=actor.account_id)
         return Exclusion(info_hash=origin.info_hash, tracker=tracker, excluded=excluded)
 
+    @requires("updateConfigurationFile")
+    def read_client(self, actor: Actor) -> None:
+        """Read the download client before a switch is turned off with its running pairs.
+
+        Args:
+            actor: Who saves; needs ``configuration.write``.
+
+        Raises:
+            AppUnavailable: ``download.client_unavailable``; nothing is then to be written.
+        """
+        with self._listed():
+            pass
+
+    @requires("updateConfigurationFile")
+    def stop_switched_off(self, actor: Actor, trackers: Collection[str]) -> None:
+        """Stop every running pair of the trackers whose switch was just turned off, fail-soft.
+
+        Each entry is removed without its files, its obligation released and the pair stopped ``switch``,
+        with no exclusion. The switch is written by now, so nothing here refuses: a pair whose entry the
+        client does not remove stays ``active``, which is true, and is logged.
+
+        Args:
+            actor: Who saves; needs ``configuration.write``.
+            trackers: The trackers turned off.
+        """
+        try:
+            with self._listed() as (client, entries), closing(self._open_store()) as store:
+                for tracker in trackers:
+                    for pair in store.cross_seed_pairs.of_tracker(tracker):
+                        if pair.state != "active":
+                            continue
+                        try:
+                            self._stop_pair(client, entries, store, pair, "switch")
+                        except Exception as exc:  # noqa: BLE001 — fail-soft: one pair never keeps the others
+                            # The type only: a connection error's text carries the client's URL.
+                            log.error(
+                                "app.trackers.cross_seed.switch_stop_failed",
+                                info_hash=pair.source_hash,
+                                tracker=tracker,
+                                error=type(exc).__name__,
+                            )
+        except Exception as exc:  # noqa: BLE001 — fail-soft: the switch is written
+            log.error("app.trackers.cross_seed.switch_stop_failed", trackers=sorted(trackers), error=type(exc).__name__)
+        log.info("app.trackers.cross_seed.switched_off", trackers=sorted(trackers), actor=actor.account_id)
+
+    @contextmanager
+    def _listed(self) -> Iterator[tuple[_RemovableTorrentClient, dict[str, TorrentItem]]]:
+        """Borrow the client and list this instance's entries.
+
+        Yields:
+            The client, and its entries by lower-case hash.
+
+        Raises:
+            AppUnavailable: ``download.client_unavailable``, no client is configured or it fails, here or in
+                the block.
+        """
+        try:
+            with self._session() as client:
+                if client is None:
+                    raise client_unavailable()
+                listed = client.get_by_hashes(client.get_all_hashes())
+                yield client, {item.hash.lower(): item for item in own_entries(listed, self._config.torrent)}
+        except TORRENT_LISTING_ERRORS as exc:
+            # The type only: a connection error's text carries the client's URL.
+            log.warning("app.trackers.cross_seed.client_unavailable", error=type(exc).__name__)
+            raise client_unavailable() from None
+
     @contextmanager
     def _origin(self, info_hash: str) -> Iterator[_Origin]:
         """Borrow the client, find the origin in it and open the store, for one gesture.
@@ -231,20 +301,11 @@ class CrossSeedService:
                 the gesture.
         """
         wanted = info_hash.lower()
-        try:
-            with self._session() as client:
-                if client is None:
-                    raise client_unavailable()
-                listed = client.get_by_hashes(client.get_all_hashes())
-                entries = {item.hash.lower(): item for item in own_entries(listed, self._config.torrent)}
-                if wanted not in entries:
-                    raise DownloadNotFound(wanted)
-                with closing(self._open_store()) as store:
-                    yield _Origin(info_hash=wanted, client=client, entries=entries, store=store)
-        except TORRENT_LISTING_ERRORS as exc:
-            # The type only: a connection error's text carries the client's URL.
-            log.warning("app.trackers.cross_seed.client_unavailable", error=type(exc).__name__)
-            raise client_unavailable() from None
+        with self._listed() as (client, entries):
+            if wanted not in entries:
+                raise DownloadNotFound(wanted)
+            with closing(self._open_store()) as store:
+                yield _Origin(info_hash=wanted, client=client, entries=entries, store=store)
 
     def _exclude_title(self, origin: _Origin) -> None:
         """Exclude the origin's title, then cut every running pair of the origin.
@@ -291,27 +352,54 @@ class CrossSeedService:
         pairs = origin.store.cross_seed_pairs
         excluded_before = pairs.is_excluded(pair.source_hash, pair.tracker, ())
         pairs.exclude_pair(pair.source_hash, pair.tracker)
+        try:
+            return self._stop_pair(origin.client, origin.entries, origin.store, pair, "removed")
+        except TORRENT_LISTING_ERRORS:
+            if not excluded_before:
+                pairs.undo_pair(pair.source_hash, pair.tracker)
+            raise
+
+    def _stop_pair(
+        self,
+        client: _RemovableTorrentClient,
+        entries: dict[str, TorrentItem],
+        store: AcquireStore,
+        pair: CrossSeedPair,
+        cause: CrossSeedStopCause,
+    ) -> Cut:
+        """Remove a running pair's entry without its files, release it and stop the pair.
+
+        Args:
+            client: The download client.
+            entries: This instance's entries of the client, by lower-case hash.
+            store: The open acquire store.
+            pair: A running pair.
+            cause: Why it stops.
+
+        Returns:
+            What left and what was released.
+
+        Raises:
+            ApiError: Or another of ``TORRENT_LISTING_ERRORS``, when the client refuses the removal; nothing
+                is then released nor stopped.
+        """
         entry = pair.entry_hash
-        item = origin.entries.get(entry) if entry is not None else None
+        item = entries.get(entry) if entry is not None else None
         removed: tuple[str, ...] = ()
         released: list[str] = []
         if entry is not None and item is not None:
-            try:
-                origin.client.delete(item.hash, delete_files=False)
-            except TORRENT_LISTING_ERRORS:
-                if not excluded_before:
-                    pairs.undo_pair(pair.source_hash, pair.tracker)
-                raise
+            client.delete(item.hash, delete_files=False)
             removed = (entry,)
             released = release_entry(
                 entry,
                 self._entry_tracker.of(item),
-                store=origin.store,
+                store=store,
                 event_bus=self._event_bus,
                 clock=self._clock,
+                cause=cause,
             )
         elif entry is not None:
             # Already gone: nothing was removed here, so nothing is announced removed.
-            released = release_obligations(entry, store=origin.store, event_bus=self._event_bus, clock=self._clock)
-        pairs.stop(pair.source_hash, pair.tracker, "removed", self._clock())
+            released = release_obligations(entry, store=store, event_bus=self._event_bus, clock=self._clock)
+        store.cross_seed_pairs.stop(pair.source_hash, pair.tracker, cause, self._clock())
         return Cut(removed=removed, released=(entry,) if entry is not None and released else ())

@@ -3214,7 +3214,6 @@
     "configuration": {
       "file_unknown": "Rien n'a été enregistré : ce fichier de configuration n'existe pas ici.",
       "invalid": "Rien n'a été enregistré : une valeur n'est pas acceptée.",
-      "cross_seed_stop": "Rien n'a été enregistré : arrêter les cross-seeds en cours n'est pas encore possible.",
       "password_in_url": "Rien n'a été enregistré : un mot de passe ne s'écrit pas dans une adresse de la configuration."
     },
     "secret": {

@@ -13,6 +13,10 @@
 7. an overlay the master does not declare is created, then declared; if that second write fails
    the first is undone.
 
+With ``stopRunningCrossSeeds``, a save that turns a tracker's ``cross_seed`` off reads the download
+client before step 6, writing nothing when it does not answer, and stops that tracker's running
+cross-seeds once the file is written (K6 DESIGN § 2.8).
+
 A refusal names keys and codes, never a value.
 """
 
@@ -26,7 +30,7 @@ import json
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, get_args, get_origin
+from typing import TYPE_CHECKING, Any, Final, get_args, get_origin
 from urllib.parse import parse_qs, urlsplit
 
 import json5
@@ -64,6 +68,9 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.io_utils import atomic_write_text
 from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.app.trackers.cross_seed import CrossSeedService
 
 log = get_logger("app.configuration.save")
 
@@ -280,6 +287,20 @@ def _trackers_named(edits: Mapping[str, Any], held: Mapping[str, Any]) -> set[st
     return named
 
 
+def _switched_off(before: Config, after: Config) -> list[str]:
+    """Name the trackers whose ``cross_seed`` goes from on to off.
+
+    Args:
+        before: The configuration with its cross-seed switches as they are now.
+        after: The configuration that would load.
+
+    Returns:
+        Their names, a tracker the save drops included.
+    """
+    still_on = {name for name, entry in after.tracker.providers.items() if entry.cross_seed}
+    return sorted(name for name, entry in before.tracker.providers.items() if entry.cross_seed and name not in still_on)
+
+
 def _carries_password(address: object) -> bool:
     """Whether an address holds a password, well formed or not.
 
@@ -348,6 +369,8 @@ class ConfigurationSave:
         health: TrackerHealth,
         event_bus: EventBus,
         restart_owed: Callable[[], bool],
+        cross_seeds: CrossSeedService,
+        switches: Callable[[], Config],
         build_client: Callable[..., object] = build_tracker_client,
     ) -> None:
         """Write one environment's files.
@@ -358,6 +381,8 @@ class ConfigurationSave:
             health: Where the probe of a switched-on tracker is recorded.
             event_bus: Where ``ConfigurationChanged`` is published.
             restart_owed: Answers whether a running process holds something else than the disk.
+            cross_seeds: Stops the running cross-seeds of a switch turned off.
+            switches: The configuration with its cross-seed switches as they are now.
             build_client: Builds a tracker's client for its probe.
         """
         self._config_dir = config_dir
@@ -365,6 +390,8 @@ class ConfigurationSave:
         self._health = health
         self._bus = event_bus
         self._restart_owed = restart_owed
+        self._cross_seeds = cross_seeds
+        self._switches = switches
         self._build_client = build_client
 
     @requires("updateConfigurationFile")
@@ -384,24 +411,22 @@ class ConfigurationSave:
             name: The file's name, with or without its extension.
             edits: Each dotted key to write and its value.
             digest: The digest of the file as it was read; empty for a file not yet declared.
-            stop_running_cross_seeds: Also stop the running pairs; not served until K6.
+            stop_running_cross_seeds: Also stop the running pairs of each tracker whose ``cross_seed``
+                this save turns off.
 
         Returns:
             The outcome; a conflict wrote nothing.
 
         Raises:
             AppNotFound: ``configuration.file_unknown``.
-            AppValidationError: ``configuration.invalid``, ``configuration.password_in_url``,
-                ``configuration.cross_seed_stop`` or ``tracker.still_failing``; nothing written.
+            AppValidationError: ``configuration.invalid``, ``configuration.password_in_url`` or
+                ``tracker.still_failing``; nothing written.
+            AppUnavailable: ``download.client_unavailable``, a switch to be turned off with its running
+                pairs and no client answering; nothing written.
             OSError: A write failed; the files are as they were.
         """
         stem = file_stem(name)
         self._target(stem)
-        if stop_running_cross_seeds:
-            raise AppValidationError(
-                "Stopping the running cross-seeds is not served yet.",
-                code=RefusalCode.CONFIGURATION_CROSS_SEED_STOP,
-            )
         backups = self._config_dir / BACKUPS_DIR
         backups.mkdir(mode=0o700, exist_ok=True)
         with FileLock(backups / LOCK_NAME):
@@ -424,12 +449,18 @@ class ConfigurationSave:
                 self._refuse_password(candidate_values)
             candidate = self._validate(target, candidate_values)
             answering = self._refuse_failing_trackers(candidate, named)
+            switched_off = _switched_off(self._switches(), candidate) if stop_running_cross_seeds and changed else []
+            # Before the write: with the client away the switch is not turned off either.
+            if switched_off:
+                self._cross_seeds.read_client(actor)
             if changed:
                 self._write(target, candidate_values)
                 self._commit(actor)
             # Only now: none was refused, and the switch is written.
             for tracker in answering:
                 self._health.lift(tracker)
+            if switched_off:
+                self._cross_seeds.stop_switched_off(actor, switched_off)
             if not changed:
                 return SaveOutcome(conflict=False, restart_required=self._restart_owed())
         log.info("configuration_saved", file=target.stem, keys=sorted(edits), account=actor.account_id)

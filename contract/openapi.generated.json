@@ -5468,7 +5468,6 @@
           "maintenance.journal_unavailable",
           "configuration.file_unknown",
           "configuration.invalid",
-          "configuration.cross_seed_stop",
           "configuration.password_in_url",
           "tracker.still_failing",
           "secret.unknown",
@@ -13568,7 +13567,7 @@
         "summary": "Read Configuration File"
       },
       "put": {
-        "description": "Write some of one file's settings over the version the caller read.\n\nArgs:\n    name: The file's name.\n    body: The edits, and the digest read.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    stop_running_cross_seeds: Also stop the running cross-seeds; not served yet.\n\nReturns:\n    Whether the file had moved (then nothing is written) and whether a restart is owed.\n\nRaises:\n    AppForbidden: ``right.missing`` or ``instance.forbidden_write``.\n    AppNotFound: ``configuration.file_unknown``.\n    AppRefusal: 422 ``configuration.invalid``, ``configuration.password_in_url``,\n        ``configuration.cross_seed_stop`` or ``tracker.still_failing``.",
+        "description": "Write some of one file's settings over the version the caller read.\n\nArgs:\n    name: The file's name.\n    body: The edits, and the digest read.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    stop_running_cross_seeds: Also stop the running cross-seeds of each tracker this write turns off.\n\nReturns:\n    Whether the file had moved (then nothing is written) and whether a restart is owed.\n\nRaises:\n    AppForbidden: ``right.missing`` or ``instance.forbidden_write``.\n    AppNotFound: ``configuration.file_unknown``.\n    AppRefusal: 422 ``configuration.invalid``, ``configuration.password_in_url`` or\n        ``tracker.still_failing``.\n    AppUnavailable: 503 ``download.client_unavailable``: nothing was written.",
         "operationId": "updateConfigurationFile",
         "parameters": [
           {
