@@ -6,7 +6,8 @@
    writes nothing;
 4. the candidate configuration is validated whole, the isolation rules included, and no address
    in it may carry a password;
-5. a tracker switched on is probed first, with the env file as it is now;
+5. a tracker the save switches on is probed first, with the env file as it is now. On is the
+   effective state: set on by the file, and not held off for a failure by ``tracker_health``;
 6. backup, atomic write, commit in the directory's own git under the account's id;
 7. an overlay the master does not declare is created, then declared; if that second write fails
    the first is undone.
@@ -207,6 +208,28 @@ def _is_encodable(value: object) -> bool:
     return True
 
 
+def _trackers_named(edits: Mapping[str, Any], held: Mapping[str, Any]) -> set[str]:
+    """Name the trackers whose ``enabled`` the edits write, by its own key or inside a whole object.
+
+    Args:
+        edits: Each dotted key and its value, every key already accepted.
+        held: The file's candidate content.
+
+    Returns:
+        Their names.
+    """
+    named: set[str] = set()
+    for key, value in edits.items():
+        written = value
+        for segment in reversed(_segments(key, held) or []):
+            written = {segment: written}
+        tracker = written.get("tracker") if isinstance(written, Mapping) else None
+        providers = tracker.get("providers") if isinstance(tracker, Mapping) else None
+        if isinstance(providers, Mapping):
+            named.update(name for name, entry in providers.items() if isinstance(entry, Mapping) and "enabled" in entry)
+    return named
+
+
 def _carries_password(address: object) -> bool:
     """Whether an address holds a password, well formed or not.
 
@@ -305,11 +328,18 @@ class ConfigurationSave:
             if digest != current:
                 return SaveOutcome(conflict=True, restart_required=self._restart_owed())
             candidate_values = self._apply(target, values, edits)
-            if candidate_values == values:
+            changed = candidate_values != values
+            named = _trackers_named(edits, candidate_values)
+            # Nothing to write and no switch asked: a switch asked over a file already reading
+            # on is still a switch, for a tracker held off by a failure.
+            if not changed and not named:
                 return SaveOutcome(conflict=False, restart_required=self._restart_owed())
-            self._refuse_password(candidate_values)
+            if changed:
+                self._refuse_password(candidate_values)
             candidate = self._validate(target, candidate_values)
-            self._refuse_failing_trackers(candidate)
+            self._refuse_failing_trackers(candidate, named)
+            if not changed:
+                return SaveOutcome(conflict=False, restart_required=self._restart_owed())
             self._write(target, candidate_values)
             self._commit(actor)
         log.info("configuration_saved", file=target.stem, keys=sorted(edits), account=actor.account_id)
@@ -438,11 +468,14 @@ class ConfigurationSave:
             raise _invalid([("", "conflict")]) from None
         return config
 
-    def _refuse_failing_trackers(self, candidate: Config) -> None:
+    def _refuse_failing_trackers(self, candidate: Config, named: set[str]) -> None:
         """Probe each tracker this save switches on, and refuse the save for one that fails.
+
+        A probe that passes lifts a switch-off the engine holds for that tracker.
 
         Args:
             candidate: The configuration that would load.
+            named: The trackers whose ``enabled`` the save writes.
 
         Raises:
             AppValidationError: ``tracker.still_failing`` with the tracker and why.
@@ -453,7 +486,11 @@ class ConfigurationSave:
         except (ConfigValidationError, ConfigConflictError):
             # A directory that does not load has no tracker on: every one switched on is probed.
             already = set()
-        switched_on = sorted({name for name, entry in candidate.tracker.providers.items() if entry.enabled} - already)
+        switched_on = sorted(
+            name
+            for name, entry in candidate.tracker.providers.items()
+            if name in named and entry.enabled and (name not in already or self._health.disabled(name))
+        )
         if not switched_on:
             return
         env = {key: value for key, value in dotenv_values(self._env_path).items() if value}

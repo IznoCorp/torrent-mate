@@ -55,6 +55,7 @@ class Rig:
         """
         self.config_dir = config_dir
         self.env_path = env_path
+        self.store = store
         self.bus = EventBus()
         self.events: list[ConfigurationChanged] = []
         self.bus.subscribe(ConfigurationChanged, self.events.append)
@@ -363,6 +364,67 @@ def test_a_tracker_already_on_is_not_probed_again(rig: Rig, writer: Actor) -> No
     rig.save.update(writer, "tracker", {"tracker.providers.c411.cross_seed": True}, rig.digest("tracker"))
 
     assert rig.built == []
+
+
+def _switched_off_by_failure(rig: Rig) -> None:
+    """Leave c411 on in the file and off in ``tracker_health``, as a refused identifier does.
+
+    Args:
+        rig: The rig.
+    """
+    tracker = rig.values("tracker")
+    tracker["tracker"]["providers"]["c411"]["enabled"] = True
+    (rig.config_dir / "tracker.json5").write_text(json.dumps(tracker), encoding="utf-8")
+    rig.store.tracker_health.disable("c411", "identifierRefused", "refused", int(time.time()))
+
+
+@pytest.mark.parametrize(
+    "edits",
+    [
+        {"tracker.providers.c411.enabled": True},
+        {"tracker.providers.c411.enabled": True, "tracker.providers.c411.cross_seed": True},
+        {"tracker.providers.c411": {"enabled": True, "cross_seed": True}},
+    ],
+)
+def test_a_tracker_off_by_failure_is_not_switched_on_while_it_fails(
+    rig: Rig, writer: Actor, edits: dict[str, Any]
+) -> None:
+    """The effective state decides: the file reads on, ``tracker_health`` holds it off, the probe is asked."""
+    _switched_off_by_failure(rig)
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "tracker", edits, rig.digest("tracker"))
+
+    assert refused.value.code is RefusalCode.TRACKER_STILL_FAILING
+    assert refused.value.params == {"tracker": "c411", "reason": "key_refused"}
+    assert rig.health.disabled("c411") is True
+    assert rig.snapshot() == before
+
+
+def test_a_tracker_off_by_failure_is_lifted_with_nothing_to_write(rig: Rig, writer: Actor) -> None:
+    """A new key, then the switch: the file already reads on, the passing probe lifts the switch-off."""
+    _switched_off_by_failure(rig)
+    rig.env_path.write_text("C411_API_KEY=good-key\n", encoding="utf-8")
+    before = rig.snapshot()
+
+    outcome = rig.save.update(writer, "tracker", {"tracker.providers.c411.enabled": True}, rig.digest("tracker"))
+
+    assert outcome.conflict is False
+    assert rig.health.disabled("c411") is False
+    assert rig.built == [("c411", True, "good-key")]
+    assert rig.snapshot() == before
+    assert rig.events == []
+
+
+def test_a_save_that_names_no_switch_probes_nothing(rig: Rig, writer: Actor) -> None:
+    """Another setting of a tracker held off is saved without a call to it."""
+    _switched_off_by_failure(rig)
+
+    rig.save.update(writer, "tracker", {"tracker.providers.c411.cross_seed": True}, rig.digest("tracker"))
+
+    assert rig.built == []
+    assert rig.health.disabled("c411") is True
 
 
 def test_an_undeclared_overlay_is_created_then_declared(rig: Rig, writer: Actor) -> None:
