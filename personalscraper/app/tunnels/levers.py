@@ -1,10 +1,12 @@
-"""``PipelineLevers``: the pipeline's state and its global levers over every lane (K4b DESIGN § 2.13, O-6 A).
+"""``PipelineLevers``: the pipeline's state and its global levers over its lanes (K4b DESIGN § 2.13, O-6 A).
 
 With tunnels the pipeline is N workers, not one run, and the levers act on all of them:
 
-- the **state** reads the queue over every lane: ``paused`` while ``pipeline.pause`` stands, whatever
-  runs or waits (so a pause asked of an idle pipeline can be seen, and lifted); else ``running`` while
-  a request of any lane runs, ``queued`` while one only waits, else ``idle``;
+- the **state** reads the queue over the pipeline, acquisition and tunnel lanes: ``paused`` while
+  ``pipeline.pause`` stands, whatever runs or waits (so a pause asked of an idle pipeline can be seen,
+  and lifted); else ``running`` while a request of one of them runs, ``queued`` while one only waits,
+  else ``idle``. The jobs lane is not read: a scheduled job (K8) is no pipeline run, and neither the
+  pause nor the kill reaches it;
 - the **pause** is the supervisor's sentinel, ``pipeline.pause``: admission stops (the supervisor's
   blocker), and each running tunnel stops at its next rung boundary (the rung runner reads it there);
   the **resume** lifts it;
@@ -49,6 +51,9 @@ log = get_logger("app.tunnels.levers")
 
 #: The contract's ``PipelineState``.
 PipelineState = Literal["idle", "running", "queued", "paused", "stopping"]
+
+#: The lanes the state reads: every one but the jobs lane, whose jobs are no pipeline run.
+_STATE_LANES: Final = (Lane.PIPELINE, Lane.ACQUISITION, Lane.TUNNEL)
 
 #: The lanes the kill reaches: the batch runs and rescrapes, and the tunnels.
 _KILLED_LANES: Final = (Lane.PIPELINE, Lane.TUNNEL)
@@ -248,7 +253,7 @@ class PipelineLevers:
             return [request for lane in _KILLED_LANES for request in self._store.runs.running(lane)]
 
     def _state(self) -> PipelineState:
-        """What the pipeline does now, over every lane.
+        """What the pipeline does now, over its lanes (the jobs lane apart).
 
         Returns:
             ``paused`` while the pause stands; else ``running``, ``queued`` or ``idle``.
@@ -256,8 +261,8 @@ class PipelineLevers:
         if (self._data_dir / PAUSE_SENTINEL).exists():
             return "paused"
         with self._store.snapshot():
-            running = any(self._store.runs.running(lane) for lane in Lane)
-            queued = any(self._store.runs.queued(lane) for lane in Lane)
+            running = any(self._store.runs.running(lane) for lane in _STATE_LANES)
+            queued = any(self._store.runs.queued(lane) for lane in _STATE_LANES)
         if running:
             return "running"
         return "queued" if queued else "idle"

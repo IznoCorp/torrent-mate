@@ -28,6 +28,9 @@ One loop, two cadences (:meth:`Supervisor.run`):
   A worker that died without finishing (killed by a signal, or found gone) finalized nothing: its
   request settled, its ``pipeline_run`` row still ``running`` is closed ``killed``, and the
   ``pipeline.lock`` naming its dead pid is removed.
+- **The schedules**, after each admission (:meth:`Supervisor.tick_schedules`): the scheduler asks of
+  the queue each job whose boundary passed (K8, ``app.schedulers.scheduler``); nothing while
+  ``schedules.enabled`` is false.
 - **The watcher**, every ``watch.poll_interval_s`` (:meth:`Supervisor.tick_watcher`): today's poll and
   decision engine, unchanged, behind the :class:`WatcherHalf` port; a ``FIRE_RUN`` becomes an ask of
   the run service instead of a spawned ``run``, and the input's « pipeline lock held » becomes « a
@@ -48,7 +51,7 @@ One loop, two cadences (:meth:`Supervisor.run`):
   the lift watch probes each external cause blocking a tunnel once, and resumes the tunnels the
   lifted ones held (K4b P9) — the lease kept meanwhile, as for the watcher.
 
-Only the lease's holder admits or watches: a second supervisor idles until the lease lapses, or
+Only the lease's holder admits, schedules or watches: a second supervisor idles until the lease lapses, or
 until its holder is gone from this machine. Workers are detached and outlive the supervisor; a
 restarted one adopts the running requests and judges them by their heartbeat.
 """
@@ -93,6 +96,7 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.supervisor.sweeps import record_sweep
 from personalscraper.app.system.components import SUPERVISOR
 from personalscraper.app.tunnels.model import TunnelId, TunnelState
+from personalscraper.conf.environment import current_environment
 from personalscraper.indexer.library_view import IndexUnavailable
 from personalscraper.lock import (
     any_scrape_resolve_active,
@@ -270,6 +274,18 @@ class Arrivals(Protocol):
         ...
 
 
+class Schedules(Protocol):
+    """The scheduler (``app.schedulers.scheduler.Scheduler``): the scheduled jobs asked at their times."""
+
+    def tick(self, now: float) -> None:
+        """Ask every job whose boundary passed.
+
+        Args:
+            now: The tick's epoch.
+        """
+        ...
+
+
 class Looks(Protocol):
     """The component looks (``app.system.components.SupervisorLooks``)."""
 
@@ -372,6 +388,7 @@ class Supervisor:
         pid_alive: Callable[[int], bool] = pid_alive,
         lifts: LiftWatch | None = None,
         lift_probes: LiftProbes | None = None,
+        scheduler: Schedules | None = None,
     ) -> None:
         """Build the supervisor; nothing is claimed until the first tick.
 
@@ -393,6 +410,7 @@ class Supervisor:
             pid_alive: Whether a process id names a live process of this machine.
             lifts: The lift watch of the blocked tunnels; ``None`` probes nothing.
             lift_probes: The probes it is handed each cycle; ``None`` probes nothing.
+            scheduler: The scheduled jobs' scheduler; ``None`` schedules nothing.
         """
         self._store = store
         self._runs = runs
@@ -414,6 +432,7 @@ class Supervisor:
         self._pid_alive = pid_alive
         self._lifts = lifts
         self._lift_probes = lift_probes
+        self._scheduler = scheduler
         self._components: Looks | None = None
         self._holding = False
         self._held_logged = False
@@ -436,7 +455,7 @@ class Supervisor:
         lifts: LiftWatch | None = None,
         lift_probes: LiftProbes | None = None,
     ) -> Supervisor:
-        """Build the supervisor over a process's application services, its arrival watch with it.
+        """Build the supervisor over a process's application services, its arrival watch and scheduler with it.
 
         Args:
             services: The process's services (its ``app.db``, run, tunnel services, credentials and bus).
@@ -450,13 +469,22 @@ class Supervisor:
         Returns:
             The supervisor.
         """
+        from personalscraper.app.schedulers.scheduler import LiveSchedules, Scheduler  # noqa: PLC0415
         from personalscraper.app.tunnels.arrivals import ArrivalWatch  # noqa: PLC0415 — the tunnels load here only
+        from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source
 
         arrivals = ArrivalWatch.for_environment(
             config,
             store=services.app_store,
             service=services.tunnels.tunnels,
             actor=services.credentials.system_actor,
+        )
+        scheduler = Scheduler(
+            store=services.app_store,
+            runs=services.runs,
+            system_actor=services.credentials.system_actor,
+            schedules=LiveSchedules(resolve_config_path(), config.schedules),
+            environment=current_environment(),
         )
         return cls(
             store=services.app_store,
@@ -470,6 +498,7 @@ class Supervisor:
             torrent_client=torrent_client,
             lifts=lifts,
             lift_probes=lift_probes,
+            scheduler=scheduler,
         )
 
     @property
@@ -504,6 +533,7 @@ class Supervisor:
         try:
             while not should_stop():
                 self._guarded(self.tick_admission, failures)
+                self._guarded(self.tick_schedules, failures)
                 self._guarded(self.tick_components, failures)
                 if self._clock() >= next_watch:
                     self._guarded(self.tick_watcher, failures)
@@ -532,6 +562,12 @@ class Supervisor:
         self._announce()
         self._sweep_asked(now)
         self._admit(now)
+
+    def tick_schedules(self) -> None:
+        """Ask the scheduled jobs whose time came, under the lease only: two supervisors never both fire."""
+        if not self._holding or self._scheduler is None:
+            return
+        self._scheduler.tick(self._clock())
 
     def _arrivals_on(self) -> Arrivals | None:
         """The arrival watch, when the tunnels are on and one was given.

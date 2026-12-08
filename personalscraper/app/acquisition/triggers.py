@@ -13,8 +13,9 @@ and that very release, never a namesake. A handle no stored set of the acquisiti
 never taken for another release, and so is a pick on a row that is not waiting to be taken: the pass
 would drop it, then take the engine's own choice.
 
-The schedule is the environment's own: what PM2's ``schedule`` apps of ``ecosystem.config.js`` run
-(:data:`PASS_CRONS`), which this process never reads at run time.
+The schedule is the environment's own. Where ``schedules.enabled``, it is the scheduler's: each
+pass's cadence from the configuration and the job catalogue (K8). Else it is what PM2's ``schedule``
+apps of ``ecosystem.config.js`` run (:data:`PASS_CRONS`), which this process never reads at run time.
 """
 
 from __future__ import annotations
@@ -36,9 +37,11 @@ from personalscraper.app.acquisition.refusals import (
 )
 from personalscraper.app.acquisition.releases import release_handle
 from personalscraper.app.errors import AppBadRequest, RefusalCode
+from personalscraper.app.schedulers.jobs import cadence
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RequestState, RunKind
 from personalscraper.conf.environment import Environment, current_environment
+from personalscraper.conf.models.schedules import JobId, SchedulesConfig
 from personalscraper.logger import get_logger
 from personalscraper.scheduler import next_fire
 
@@ -112,6 +115,7 @@ class AcquisitionRuns:
         owner: Callable[[], AccountId],
         environment: Callable[[], Environment] = current_environment,
         clock: Callable[[], float] = time.time,
+        schedules: Callable[[], SchedulesConfig] = SchedulesConfig,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -121,12 +125,14 @@ class AcquisitionRuns:
             owner: The account a follow with no requester is the ask of (ruling 9).
             environment: The environment whose schedule is read.
             clock: The epoch clock.
+            schedules: Reads the ``schedules`` configuration; the scheduler off by default.
         """
         self._open_store = open_store
         self._runs = runs
         self._owner = owner
         self._environment = environment
         self._clock = clock
+        self._schedules = schedules
 
     @requires("runDetection")
     def detect(self, actor: Actor) -> str:
@@ -211,16 +217,32 @@ class AcquisitionRuns:
 
         Returns:
             The schedule. An environment that schedules no pass answers prod's cadence and no next
-            search.
+            search; with the scheduler on, the grab's cadence and no next search while search is off.
         """
         run_state = None if run_uid is None else self._run_state(RunUid(run_uid))
-        crons = PASS_CRONS.get(self._environment())
-        if crons is None:
-            return AcquisitionSchedule(cadence=PASS_CRONS[Environment.PROD].grab, next_search=None, run_state=run_state)
-        # PM2's loop reads its cron in the machine's local time; the offset is read at the fire time,
+        grab, search = self._pass_crons()
+        if search is None:
+            return AcquisitionSchedule(cadence=grab, next_search=None, run_state=run_state)
+        # Both schedulers read a cron in the machine's local time; the offset is read at the fire time,
         # so a fire past a daylight-saving change carries the new one.
-        fire = next_fire(crons.search, datetime.fromtimestamp(self._clock()))
-        return AcquisitionSchedule(cadence=crons.grab, next_search=fire.astimezone().isoformat(), run_state=run_state)
+        fire = next_fire(search, datetime.fromtimestamp(self._clock()))
+        return AcquisitionSchedule(cadence=grab, next_search=fire.astimezone().isoformat(), run_state=run_state)
+
+    def _pass_crons(self) -> tuple[str, str | None]:
+        """The grab's cadence and the search's, from whichever scheduler runs the passes here.
+
+        Returns:
+            ``(grab cron, search cron)``; the search's is ``None`` when nothing schedules it.
+        """
+        environment = self._environment()
+        schedules = self._schedules()
+        if schedules.enabled:
+            search = cadence(JobId.SEARCH, environment, schedules)
+            return cadence(JobId.GRAB, environment, schedules).cron, search.cron if search.enabled else None
+        crons = PASS_CRONS.get(environment)
+        if crons is None:
+            return PASS_CRONS[Environment.PROD].grab, None
+        return crons.grab, crons.search
 
     def _run_state(self, uid: RunUid) -> RequestState | None:
         """Where an acquisition run stands.
