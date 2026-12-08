@@ -20,6 +20,7 @@ from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.dispatch.dispatcher import Dispatcher
@@ -126,6 +127,7 @@ def _is_skipped_for_illegal_names(
     if _transfer.has_ntfs_illegal_names(source_dir, pattern=capability.illegal_name_regex):
         result.action = "skipped"
         result.reason = f"NTFS-illegal filenames in {source_dir.name}. Run 'personalscraper process' to sanitize."
+        result.step_reason = StepReason(StepReasonCode.DISPATCH_ILLEGAL_NAMES, {"name": source_dir.name})
         log.error("dispatch_ntfs_illegal", path=str(source_dir))
         return True
     return False
