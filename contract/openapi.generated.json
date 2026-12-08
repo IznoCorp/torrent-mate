@@ -4721,7 +4721,11 @@
           "decision.medium_gone",
           "tracker.broken_obligation_not_found",
           "download.not_found",
-          "download.client_unavailable"
+          "download.client_unavailable",
+          "maintenance.action_unknown",
+          "maintenance.duplicate",
+          "maintenance.dry_run_first",
+          "maintenance.journal_unavailable"
         ],
         "title": "RefusalCode",
         "type": "string"

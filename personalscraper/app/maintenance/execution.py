@@ -1,11 +1,12 @@
 """A maintenance action run inside the worker: the runner's engine, under the request's uid (K8, T-2).
 
-The worker builds the command's argv from the typed registry, runs it as its child, keeps the tail of
+The worker builds the command's argv from v1's typed catalogue, runs it as its child, keeps the tail of
 its output and finalizes the ``pipeline_run`` row. ``pipeline.lock`` is the worker's to hold: for a
 live write it already holds it, and the child is told so (:data:`~personalscraper.lock.PARENT_LOCK_ENV`).
 A SIGTERM of the worker stops the child first, closes the row ``killed``, then leaves as
-:class:`ActionKilled`. What must not run (an unknown action, an option no request carries, a dry run
-the command has no flag for, a live write with no lock) is refused on its row, no child started.
+:class:`ActionKilled`. What must not run (an action outside the catalogue, a dry run the command has no
+flag for, a live write with no lock, a destructive real run whose ask had no fresh successful dry run)
+is refused on its row, no child started.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import os
 import signal
 import subprocess
 from collections.abc import Callable
+from pathlib import Path
 from types import FrameType, TracebackType
 from typing import TYPE_CHECKING, Any, Final
 
@@ -26,8 +28,10 @@ from personalscraper.app._runner_engine import (
     kill_child_group,
     run_spawn_stream,
 )
-from personalscraper.app.maintenance.registry import REGISTRY, MaintenanceAction, canonical_options_json
+from personalscraper.app.maintenance.actions import CATALOGUE, ActionRisk, CatalogueAction, dry_run_succeeded
+from personalscraper.app.maintenance.registry import canonical_options_json
 from personalscraper.app.maintenance.runner import _build_argv
+from personalscraper.indexer.library_view import IndexUnavailable
 from personalscraper.lock import PARENT_LOCK_ENV
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
@@ -147,26 +151,35 @@ def _stop_child(proc: subprocess.Popen[str]) -> None:
         proc.wait()
 
 
-def _refusal(action: MaintenanceAction | None, *, dry_run: bool, holds_lock: bool) -> str | None:
+def _refusal(
+    action: CatalogueAction | None, *, dry_run: bool, holds_lock: bool, db_path: Path, asked_at: float
+) -> str | None:
     """Why this action must not run, if it must not.
 
     Args:
-        action: The registry's action; ``None`` when it knows none of that id.
+        action: The catalogue's action; ``None`` when it knows none of that id.
         dry_run: The mode asked.
         holds_lock: Whether the worker holds ``pipeline.lock``.
+        db_path: ``library.db``, where the runs' history is.
+        asked_at: The moment of the ask.
 
     Returns:
         The reason, or ``None``.
     """
     if action is None:
         return "unknown maintenance action"
-    if any(option.required for option in action.options):
-        return "the action needs an option no request carries"
-    if dry_run and action.dry_run != "supported":
+    if dry_run:
         # Without a dry-run flag the command would write for real.
-        return "the action has no dry run"
-    if not dry_run and action.risk != "ro" and not holds_lock:
+        return None if action.dry_run else "the action has no dry run"
+    if action.risk is not ActionRisk.RO and not holds_lock:
         return "a live write needs pipeline.lock"
+    if action.risk is ActionRisk.DESTRUCTIVE:
+        try:
+            previewed = dry_run_succeeded(db_path, action.id, asked_at=asked_at)
+        except IndexUnavailable:
+            return "the runs' history cannot be read"
+        if not previewed:
+            return "no successful dry run of the action in the 30 minutes before it was asked"
     return None
 
 
@@ -178,16 +191,18 @@ def run_action(
     dry_run: bool,
     trigger: str,
     holds_lock: bool,
+    asked_at: float,
 ) -> int:
     """Run one maintenance action as a child of this process, its row under *run_uid*.
 
     Args:
         config: Loaded configuration (the library store, the live stream).
         run_uid: The request's uid, the row's.
-        action_id: The action's id in the registry.
+        action_id: The action's id in v1's catalogue.
         dry_run: Preview the action without modifying anything.
         trigger: The request's trigger, the row's.
         holds_lock: Whether the caller holds ``pipeline.lock`` for this action.
+        asked_at: The moment the run was asked, which a destructive real run's dry run is read against.
 
     Returns:
         0 when the command succeeded; 1 otherwise (it failed, it was refused, or the configuration
@@ -213,8 +228,8 @@ def run_action(
         options_json=options_json,
         if_absent=True,
     )
-    action = next((entry for entry in REGISTRY if entry.id == action_id), None)
-    refusal = _refusal(action, dry_run=dry_run, holds_lock=holds_lock)
+    action = CATALOGUE.get(action_id)
+    refusal = _refusal(action, dry_run=dry_run, holds_lock=holds_lock, db_path=db_path, asked_at=asked_at)
     if action is None or refusal is not None:
         log.error("maintenance_action_refused", run_uid=run_uid, command=action_id, reason=refusal)
         writer.finalize(run_uid, OUTCOME_ERROR, error=refusal)
@@ -236,7 +251,7 @@ def run_action(
                     command=action.id,
                     options_json=options_json,
                     dry_run=dry_run,
-                    argv=_build_argv(action, options_json, dry_run),
+                    argv=_build_argv(action.command, options_json, dry_run),
                     child=child,
                     ring=ring,
                     redis=get_redis(config.web),

@@ -861,6 +861,24 @@ class LibraryReader:
         row = self._conn.execute("SELECT outcome FROM pipeline_run WHERE run_uid = ?", (run_uid,)).fetchone()
         return None if row is None else str(row["outcome"])
 
+    def dry_run_succeeded_since(self, command: str, options_json: str, since: float) -> bool:
+        """Whether a maintenance dry run of *command* succeeded and ended at *since* or later.
+
+        Args:
+            command: The action's id.
+            options_json: The canonical options it ran with.
+            since: The earliest end that counts (epoch).
+
+        Returns:
+            ``True`` when a ``pipeline_run`` row says so.
+        """
+        row = self._conn.execute(
+            "SELECT 1 FROM pipeline_run WHERE kind = 'maintenance' AND command = ? AND options_json = ? "
+            "AND dry_run = 1 AND outcome = 'success' AND ended_at >= ? LIMIT 1",
+            (command, options_json, since),
+        ).fetchone()
+        return row is not None
+
     def last_pipeline_run(self) -> PipelineRunRecord | None:
         """The newest settled pipeline run: its ``kind`` ``pipeline``, its outcome no longer ``running``.
 

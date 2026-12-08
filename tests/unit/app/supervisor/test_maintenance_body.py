@@ -453,6 +453,19 @@ def test_library_clean_apply_does_not_refuse_under_the_workers_lock(
         release(lock_file)
 
     monkeypatch.setattr(worker, "release_lock", released)
+    # A destructive real run starts only after its successful dry run.
+    assert config.indexer.db_path is not None
+    history = PipelineRunWriter(config.indexer.db_path)
+    history.insert(
+        "d" * 32,
+        trigger="web",
+        dry_run=True,
+        pid=os.getpid(),
+        kind="maintenance",
+        command="library-clean",
+        options_json="{}",
+    )
+    history.finalize("d" * 32, "success")
     request = _running(store, "library-clean", dry_run=False)
 
     code = _run(store, config, request)
