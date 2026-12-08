@@ -321,7 +321,7 @@ class World:
 
     def publish(self) -> str:
         """Ask for the publication."""
-        return self.service().publish(_SOURCE, _TARGET, self.digest(), "account-1")
+        return self.service().publish(_SOURCE, _TARGET, self.digest(), "account-1", act="publication")
 
     def torrent(self, *, source: str = "C411", piece: int = _PIECE) -> bytes:
         """Build the torrent of the origin's files."""
@@ -495,7 +495,7 @@ def test_a_spent_quota_leaves_the_publication_waiting(world: World) -> None:
 
 def test_a_sheet_that_changed_is_not_sent(world: World) -> None:
     """What is published is what was read."""
-    assert world.service().publish(_SOURCE, _TARGET, "another digest", "account-1") == "refused"
+    assert world.service().publish(_SOURCE, _TARGET, "another digest", "account-1", act="publication") == "refused"
 
     assert world.publisher.sent == []
     assert (world.pair().reason, world.pair().upload_issue) == ("creation_failed", "sheet_changed")
@@ -550,7 +550,7 @@ def test_a_file_that_cannot_be_hashed_is_a_failed_creation(world: World) -> None
     digest = world.digest()
     (world.save_path / _RELEASE / f"{_RELEASE}.nfo").write_bytes(b"release notes, longer now\n")
 
-    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "refused"
 
     assert world.publisher.sent == [] and world.pair().reason == "creation_failed"
 
@@ -583,7 +583,7 @@ def test_a_gate_closed_during_the_hashing_sends_nothing(
     }
     _during_hashing(monkeypatch, changes[change])
 
-    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "refused"
 
     assert world.publisher.sent == []
     assert world.entries() == set() and _deleted_with_files(world) == [] and world.files_are_there()
@@ -598,7 +598,7 @@ def test_a_switch_already_off_answers_the_row(world: World) -> None:
     digest = world.digest()
     world.switch(accepts_uploads=False)
 
-    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "refused"
 
     assert world.client.injected == [] and world.pair().upload_issue == "conditions_changed"
 
@@ -942,7 +942,7 @@ def test_an_announce_that_never_comes_does_not_stop_it(world: World) -> None:
     world.client.announced = lambda info_hash: False  # type: ignore[method-assign]
     started = world.wall.now
 
-    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "published"
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "published"
 
     assert 60 <= world.wall.now - started < 70
 
@@ -953,7 +953,7 @@ def test_a_tracker_without_a_publisher_is_said(world: World) -> None:
     service = world.service()
     service._publishers = {}
 
-    assert service.publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+    assert service.publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "refused"
 
     assert world.pair().upload_issue == "tracker_unsupported" and world.client.injected == []
 
@@ -963,7 +963,7 @@ def test_an_origin_of_that_very_tracker_is_already_there(world: World) -> None:
     digest = world.digest()
     world.client._completed = [replace(world.origin, tags=[_TARGET])]
 
-    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "refused"
 
     assert world.publisher.sent == [] and world.pair().upload_issue == "already_there"
 
@@ -1201,7 +1201,7 @@ def test_a_pair_found_during_the_hashing_stops_the_publication(world: World, mon
     built = world.built_hash()
     _during_hashing(monkeypatch, lambda: _found_meanwhile(world))
 
-    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "refused"
 
     assert world.publisher.sent == [] and len(world.entries()) == 1 and built not in world.client.injected_hashes
     assert (world.pair().state, world.pair().via) == ("active", "search")
@@ -1220,7 +1220,7 @@ def test_a_pair_made_active_at_the_claim_stops_the_publication(world: World, mon
 
     monkeypatch.setattr(pairs, "begin_attempt", claiming)
 
-    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "refused"
 
     pair = world.pair()
     assert world.publisher.sent == [] and world.entries() == set()
@@ -1350,7 +1350,7 @@ def test_an_entry_that_cannot_start_is_never_sent(world: World, monkeypatch: pyt
     digest = world.digest()
     monkeypatch.setattr(world.client, "resume", refuse)
 
-    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "refused"
 
     assert world.publisher.sent == [] and world.pair().reason == "inject_failed"
 
@@ -1396,7 +1396,7 @@ def test_a_hash_added_by_another_at_the_claim_is_never_touched(world: World, mon
 
     monkeypatch.setattr(pairs, "begin_attempt", claiming)
 
-    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "refused"
 
     assert world.client.injected == [] and world.client.deleted == [] and world.publisher.sent == []
 
@@ -1406,7 +1406,7 @@ def test_another_processs_attempt_is_not_overwritten(world: World, monkeypatch: 
     digest = world.digest()
     _during_hashing(monkeypatch, lambda: world.store.cross_seed_pairs.begin_attempt(_SOURCE, _TARGET, "c" * 40, 1.0))
 
-    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "refused"
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "refused"
 
     assert world.publisher.sent == [] and world.pair().attempt_hash == "c" * 40
     assert world.pair().reason is None
@@ -1440,7 +1440,7 @@ def test_an_exclusion_made_while_the_entry_is_finished_cuts_it(world: World, mon
 
     monkeypatch.setattr(world.store.seed, "add", excluding)
 
-    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "nothing"
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "nothing"
 
     assert world.pair().state == "stopped" and world.entries() == set()
 
@@ -1543,7 +1543,7 @@ def test_an_obligation_not_written_for_the_sites_torrent_is_finished_later(
 
     with monkeypatch.context() as patched:
         patched.setattr(world.store.seed, "add", refuse)
-        assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "unfinished"
+        assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "unfinished"
     assert world.pair().reason == "obligation_write_failed"
 
     world.service().settle_publications()
@@ -1611,7 +1611,7 @@ def test_a_site_hash_added_by_another_at_the_claim_is_never_touched(
 
     monkeypatch.setattr(pairs, "begin_attempt", claiming)
 
-    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "unfinished"
+    assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "unfinished"
 
     assert _untouched(world, theirs) and world.pair().attempt_hash is None
 
@@ -1686,7 +1686,7 @@ def _killed_during_the_site_check(world: World, monkeypatch: pytest.MonkeyPatch)
     with monkeypatch.context() as patched:
         patched.setattr(world.client, "inject", dying)
         with pytest.raises(Killed):
-            world.service().publish(_SOURCE, _TARGET, digest, "account-1")
+            world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication")
     return theirs
 
 
@@ -1749,7 +1749,7 @@ def test_a_site_torrent_accepted_by_a_client_that_still_raises_is_not_left(
         world.client.on_delete = _refusing_removal
     with monkeypatch.context() as patched:
         patched.setattr(world.client, "inject", losing)
-        assert world.service().publish(_SOURCE, _TARGET, digest, "account-1") == "unfinished"
+        assert world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication") == "unfinished"
 
     if removable:
         assert world.entries() == {built} and world.pair().reason == "inject_failed"
@@ -1865,7 +1865,7 @@ def test_a_claim_that_cannot_move_is_not_lost_before_the_pair_is_written(
     _while_sending(world, lambda: world.store.cross_seed_pairs.begin_attempt("f" * 40, _TARGET, theirs, 1.0))
 
     _killed_at_the_failure_write(
-        world, monkeypatch, lambda: world.service().publish(_SOURCE, _TARGET, digest, "account-1")
+        world, monkeypatch, lambda: world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication")
     )
     assert world.pair().attempt_hash == built
 
@@ -1891,7 +1891,7 @@ def test_a_claim_taken_back_from_another_s_hash_goes_with_the_pairs_write(
     monkeypatch.setattr(pairs, "begin_attempt", claiming)
 
     _killed_at_the_failure_write(
-        world, monkeypatch, lambda: world.service().publish(_SOURCE, _TARGET, digest, "account-1")
+        world, monkeypatch, lambda: world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication")
     )
 
     assert world.pair().attempt_hash == theirs
@@ -1926,7 +1926,7 @@ def test_a_gesture_that_dies_while_it_finishes_is_finished_by_the_next_pass(
     with monkeypatch.context() as patched:
         patched.setattr(world.store.seed, "add", die)
         with pytest.raises(Killed):
-            world.service().publish(_SOURCE, _TARGET, digest, "account-1")
+            world.service().publish(_SOURCE, _TARGET, digest, "account-1", act="publication")
 
     world.service().settle_publications()
 

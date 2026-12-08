@@ -796,3 +796,171 @@ def test_the_fake_keeper_is_one(world: World) -> None:
     """The capability is structural: a publisher without these methods keeps no draft."""
     assert isinstance(world.publisher, DraftKeeper)
     assert not isinstance(Publisher(world), DraftKeeper)
+
+
+# ---------------------------------------------------------------------------
+# A draft he published on an excluded title or pair
+# ---------------------------------------------------------------------------
+
+
+def _exclude(world: World, what: str) -> None:
+    """Exclude the draft's title, or its pair."""
+    if what == "title":
+        world.store.cross_seed_pairs.exclude_title([f"hash:{_SOURCE}"])
+    else:
+        world.store.cross_seed_pairs.exclude_pair(_SOURCE, _TARGET)
+
+
+def _learn_published(world: World, way: str) -> str:
+    """Let TorrentMate learn he published it: by the daily search, or by his answer."""
+    if way == "follow":
+        _listed(world, world.built_hash())
+        world.service().follow(_SOURCE, _TARGET)
+        return "published"
+    return world.service().settle(_SOURCE, _TARGET, published=True)
+
+
+def _assert_published_and_left_alone(world: World, state: str) -> None:
+    """Hold what an exclusion leaves of a published draft: the entry shares and is owed, no running pair."""
+    built = world.built_hash()
+    assert world.row().state == state
+    assert world.entries() == {built} and world.client.item(built).state == "uploading"
+    assert world.client.deleted == []
+    assert [one.info_hash for one in world.store.seed.list_unreleased()] == [built]
+    pair = world.pair()
+    assert (pair.state, pair.reason, pair.entry_hash, pair.attempt_hash) == ("noMatch", None, None, None)
+    assert world.store.publications.keeps_files(built)
+    assert world.rejected() == []
+
+
+@pytest.mark.parametrize("what", ["title", "pair"])
+@pytest.mark.parametrize(
+    ("way", "before", "state"),
+    [("follow", "draft_missing", "listed"), ("settle", "draft_missing", "sent"), ("settle", "draft", "sent")],
+)
+def test_an_exclusion_withdraws_nothing_of_a_draft_he_published(
+    world: World, what: str, way: str, before: str, state: str
+) -> None:
+    """It is online in his name: it keeps its seeder and its obligation, and the pair does not run."""
+    _draft(world) if before == "draft" else _to_missing(world)
+    _exclude(world, what)
+
+    assert _learn_published(world, way) == "published"
+    world.service().settle_publications()
+
+    _assert_published_and_left_alone(world, state)
+    assert [type(event) for event in world.events if not isinstance(event, CrossSeedDraftChanged)] == [
+        CrossSeedInjected
+    ]
+
+
+@pytest.mark.parametrize("way", ["follow", "settle"])
+def test_killed_once_an_excluded_draft_is_known_published(
+    world: World, monkeypatch: pytest.MonkeyPatch, way: str
+) -> None:
+    """The next pass writes the obligation and removes nothing."""
+    _to_missing(world)
+    _exclude(world, "title")
+    write = world.store.publications.answered_sent
+
+    def writing_then_dying(*args: Any, **kwargs: Any) -> Any:
+        write(*args, **kwargs)
+        raise Killed
+
+    with monkeypatch.context() as patched:
+        patched.setattr(world.store.publications, "answered_sent", writing_then_dying)
+        with pytest.raises(Killed):
+            _learn_published(world, way)
+
+    world.service().settle_publications()
+    world.service().settle_publications()
+
+    _assert_published_and_left_alone(world, "sent")
+
+
+def test_an_exclusion_made_while_a_published_draft_is_finished_withdraws_nothing(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Read again before the pair may run, and as harmless there."""
+    _draft(world)
+    add = world.store.seed.add
+
+    def adding_then_excluding(*args: Any, **kwargs: Any) -> Any:
+        added = add(*args, **kwargs)
+        _exclude(world, "pair")
+        return added
+
+    monkeypatch.setattr(world.store.seed, "add", adding_then_excluding)
+
+    assert world.service().settle(_SOURCE, _TARGET, published=True) == "published"
+
+    _assert_published_and_left_alone(world, "sent")
+
+
+# ---------------------------------------------------------------------------
+# Only the draft TorrentMate sent, and only while it is one
+# ---------------------------------------------------------------------------
+
+
+def test_a_draft_of_the_same_title_under_another_id_is_not_ours(world: World) -> None:
+    """Once the id is known the title is never read: his is neither deleted nor taken for ours."""
+    _draft(world)
+    keeper = _keeper(world)
+    keeper.kept = {"his": _RELEASE}
+
+    assert world.service().discard(_SOURCE, _TARGET) == "missing"
+    assert keeper.deleted == [] and keeper.kept == {"his": _RELEASE}
+
+    keeper.kept = {"d1": _RELEASE}
+    world.service().follow_drafts(_TARGET)
+    assert world.row().state == "draft"
+    keeper.kept = {"his": _RELEASE}
+    world.service().follow_drafts(_TARGET)
+    assert world.row().state == "draft_missing"
+
+
+def _no_longer_a_draft(world: World, state: str) -> None:
+    """Bring the publication to a state that is no draft."""
+    if state == "sent":
+        _draft(world)
+        assert world.service().settle(_SOURCE, _TARGET, published=True) == "published"
+        return
+    publications = world.store.publications
+    assert publications.prepare(_SOURCE, _TARGET, title=_RELEASE, sheet_digest="d", asked_by="a", at=1.0)
+    assert publications.claim_sending(_SOURCE, _TARGET, at=2.0)
+    if state == "unanswered":
+        assert publications.unanswered(_SOURCE, _TARGET)
+    else:
+        assert publications.answered_refused(_SOURCE, _TARGET, at=3.0)
+
+
+@pytest.mark.parametrize("state", ["sent", "unanswered", "refused"])
+def test_discard_deletes_nothing_once_it_is_no_draft(world: World, state: str) -> None:
+    """A published one the site still lists included: it is online."""
+    _no_longer_a_draft(world, state)
+    keeper = _keeper(world)
+    held = world.row()
+
+    assert world.service().discard(_SOURCE, _TARGET) == "no_draft"
+
+    assert keeper.deleted == [] and world.row() == held
+
+
+@pytest.mark.parametrize("published", [True, False])
+@pytest.mark.parametrize("state", ["sent", "unanswered", "refused"])
+def test_settle_takes_no_answer_about_what_is_no_draft(world: World, state: str, published: bool) -> None:
+    """The row stays as it was."""
+    _no_longer_a_draft(world, state)
+    held, pair, events = world.row(), world.pair(), list(world.events)
+
+    assert world.service().settle(_SOURCE, _TARGET, published=published) == "nothing"
+
+    assert world.row() == held and world.pair() == pair and world.events == events
+
+
+def test_publish_has_no_default_act(world: World) -> None:
+    """A caller that says nothing must not publish."""
+    with pytest.raises(TypeError):
+        world.service().publish(_SOURCE, _TARGET, world.digest(), "account-1")  # type: ignore[call-arg]
+
+    assert world.row() is None

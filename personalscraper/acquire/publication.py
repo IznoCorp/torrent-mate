@@ -238,7 +238,7 @@ class PublicationService:
         sheet_digest: str,
         asked_by: str,
         *,
-        act: CrossSeedPublicationAct = "publication",
+        act: CrossSeedPublicationAct,
     ) -> PublicationResult:
         """Publish or draft an origin on a tracker, or go on with what an earlier pass left (§ 2.5).
 
@@ -1023,10 +1023,14 @@ class PublicationService:
             publication: A ``sent`` or ``listed`` publication.
 
         Returns:
-            ``published``, ``unfinished``, or ``nothing`` for a pair excluded since.
+            ``published``, ``unfinished``, or ``nothing`` for a pair excluded since. A draft the person
+            published is finished all the same, its pair left without match.
         """
         source, tracker = publication.source_hash, publication.tracker
-        if injection.excluded(source, tracker):
+        # A draft they published is online in their name: an exclusion takes nothing back from it, it
+        # only keeps the pair from running.
+        by_hand = publication.draft_at is not None
+        if not by_hand and injection.excluded(source, tracker):
             return self._leave_excluded(injection, publication)
         self._claim(injection, publication)
         try:
@@ -1054,20 +1058,23 @@ class PublicationService:
         if entry.hash != publication.info_hash and publication.info_hash is not None:
             if not self._remove(publication.info_hash):
                 return "unfinished"
-        if injection.excluded(source, tracker):
+        if not injection.excluded(source, tracker):
+            written = self._store.cross_seed_pairs.write_outcome(
+                source,
+                tracker,
+                state="active",
+                at=self._wall_clock(),
+                candidate=publication.title,
+                via="upload",
+                entry_hash=entry.hash,
+                keep_claim=self._claimed(publication) is None,
+            )
+            if not written:
+                return "nothing"
+        elif by_hand:
+            self._no_match(publication, shared=False)
+        else:
             return self._leave_excluded(injection, publication)
-        written = self._store.cross_seed_pairs.write_outcome(
-            source,
-            tracker,
-            state="active",
-            at=self._wall_clock(),
-            candidate=publication.title,
-            via="upload",
-            entry_hash=entry.hash,
-            keep_claim=self._claimed(publication) is None,
-        )
-        if not written:
-            return "nothing"
         self._event_bus.emit(
             CrossSeedInjected(
                 info_hash=entry.hash,
