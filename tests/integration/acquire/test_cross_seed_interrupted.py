@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from personalscraper.acquire._cross_seed_injection import AttemptLocks
 from personalscraper.acquire._title_keys import title_keys
 from personalscraper.acquire.cross_seed import CrossSeedService
 from personalscraper.acquire.domain import SeedObligation
@@ -25,6 +26,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from tests.fixtures.torrent_scope import OTHER_CATEGORY, SCOPED_TORRENT_CONFIG
 from tests.integration.acquire.test_cross_seed_pass import _FILES, _Scene, _scene, _torrent
 from tests.integration.acquire.test_cross_seed_service import (
     _SOURCE_HASH,
@@ -557,4 +559,153 @@ class TestAnExclusionWrittenDuringThePass:
         assert (pair.state, pair.stop_cause, pair.entry_hash, pair.attempt_hash) == ("stopped", "removed", None, None)
         assert scene.obligations() == []
         assert scene.searched() == [(_TARGET, "stopped")]
+        assert not [e for e in scene.events if isinstance(e, CrossSeedInjected)]
+
+
+def _leave_attempt(store: ConcreteAcquireStore, attempt_hash: str) -> None:
+    """Leave what a dead process leaves: the claim, and its lock file held by nobody."""
+    with AttemptLocks(store.db_path) as locks:
+        assert locks.take(attempt_hash)
+        assert store.cross_seed_pairs.begin_attempt(_SOURCE_HASH, _TARGET, attempt_hash, 1.0)
+
+
+def _refuse_deletes(scene: _Scene, times: int) -> None:
+    """Make the client refuse its next *times* deletes."""
+    real = scene.client.delete
+    left = [times]
+
+    def _delete(info_hash: str, *, delete_files: bool = False) -> None:
+        """Refuse while refusals are left, then delete."""
+        if left[0]:
+            left[0] -= 1
+            raise RuntimeError("the client refused")
+        real(info_hash, delete_files=delete_files)
+
+    scene.client.delete = _delete  # type: ignore[method-assign]
+
+
+class TestWhatKeepsAnEntryFromBeingDeleted:
+    """Each guard in front of a delete, on the case it is there for."""
+
+    def test_a_hash_added_between_the_lookup_and_the_claim_is_not_injected_over(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """The client is read again once the attempt is claimed."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        real = store.cross_seed_pairs.begin_attempt
+
+        def _added_meanwhile(source_hash: str, tracker: str, attempt_hash: str, at: float) -> bool:
+            """Claim, with the hash reaching the client just before."""
+            _hold(scene, _held_entry(candidate, progress=0.4))
+            return real(source_hash, tracker, attempt_hash, at)
+
+        store.cross_seed_pairs.begin_attempt = _added_meanwhile  # type: ignore[method-assign]
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert scene.client.injected == []
+        assert scene.client.deleted == []
+        assert store.cross_seed_pairs.open_attempts() == []
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.reason) == ("error", "self_candidate")
+
+    def test_a_left_attempt_held_by_another_instance_is_only_forgotten(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """Under a scope, a hash now filed in another category is not this instance's to delete."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        scene.service._config = scene.service._config.model_copy(update={"torrent": SCOPED_TORRENT_CONFIG})
+        _leave_attempt(store, candidate)
+        _hold(scene, _held_entry(candidate, progress=0.4))
+        scene.client._completed[-1] = dataclasses.replace(scene.client._completed[-1], category=OTHER_CATEGORY)
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert scene.client.deleted == []
+        assert store.cross_seed_pairs.open_attempts() == []
+
+    def test_a_left_attempt_another_pair_runs_on_is_only_forgotten(
+        self, tmp_path: Path, store: ConcreteAcquireStore
+    ) -> None:
+        """Two origins, one candidate: the entry another pair is ``active`` on stays."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        other_origin = "f" * 40
+        store.cross_seed_pairs.write_outcome(other_origin, _TARGET, state="active", at=1.0, entry_hash=candidate)
+        _leave_attempt(store, candidate)
+        _hold(scene, _held_entry(candidate, progress=0.4))
+        scene.registry.seed_errored({_TARGET})
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert scene.client.deleted == []
+        assert store.cross_seed_pairs.open_attempts() == []
+        other = store.cross_seed_pairs.get(other_origin, _TARGET)
+        assert other is not None and (other.state, other.entry_hash) == ("active", candidate)
+
+    @pytest.mark.parametrize(
+        ("excluded", "progress", "state", "ends"),
+        [
+            (False, 0.98, "stoppedDL", ("error", "verify_timeout", None)),
+            (True, 1.0, "pausedUP", ("stopped", None, "removed")),
+        ],
+    )
+    def test_a_refused_delete_keeps_the_claim_until_one_goes_through(
+        self,
+        tmp_path: Path,
+        store: ConcreteAcquireStore,
+        excluded: bool,
+        progress: float,
+        state: str,
+        ends: tuple[str, str | None, str | None],
+    ) -> None:
+        """Refused in the pass, then in its first settlement: the second one removes the entry.
+
+        A failed check, and an exclusion written during the check.
+        """
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+
+        def _exclude() -> None:
+            """Exclude the origin's title, in the excluded case."""
+            if excluded:
+                store.cross_seed_pairs.exclude_title(title_keys(_SOURCE_HASH, "movie", MediaRef(tmdb_id=1)))
+
+        _after_inject(scene, _exclude, progress=progress, state=state)
+        _refuse_deletes(scene, times=2)
+
+        scene.service.check(_SOURCE_HASH)
+        assert [p.attempt_hash for p in store.cross_seed_pairs.open_attempts()] == [candidate]
+        scene.registry.seed_errored({_TARGET})
+        scene.service.check(_SOURCE_HASH)
+        assert [p.attempt_hash for p in store.cross_seed_pairs.open_attempts()] == [candidate]
+        assert scene.client.deleted == []
+
+        scene.service.check(_SOURCE_HASH)
+
+        assert scene.client.deleted == [(candidate, False)]
+        assert store.cross_seed_pairs.open_attempts() == []
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.reason, pair.stop_cause) == ends
+
+    def test_excluded_just_before_active_ends_stopped(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
+        """Written once the check passed and the obligation is in: found by the last read."""
+        scene, candidate, _ = _interrupted_scene(tmp_path, store)
+        real = scene.client.resume
+        owed: list[list[tuple[str, str]]] = []
+
+        def _excluding(info_hash: str) -> None:
+            """Resume, then exclude."""
+            real(info_hash)
+            owed.append(scene.obligations())
+            store.cross_seed_pairs.exclude_title(title_keys(_SOURCE_HASH, "movie", MediaRef(tmdb_id=1)))
+
+        scene.client.resume = _excluding  # type: ignore[method-assign]
+
+        result = scene.service.check(_SOURCE_HASH)
+
+        assert owed == [[(candidate, _TARGET)]]
+        assert result.injected == []
+        assert scene.client.deleted == [(candidate, False)]
+        assert scene.obligations() == []
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and (pair.state, pair.stop_cause, pair.entry_hash) == ("stopped", "removed", None)
         assert not [e for e in scene.events if isinstance(e, CrossSeedInjected)]
