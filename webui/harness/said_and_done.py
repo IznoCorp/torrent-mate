@@ -41,10 +41,9 @@ whole wave under a green gate.
       that had quietly started the machine, which is the worse of the two
       defects.
 
-HOW THE LAYER'S PIPELINE STATE IS READ, since no GET answers it. By asking for a
-BLANK run and reading the `state` it answers: a dry run changes nothing by
-contract, so it is a probe rather than an act. Every probe is taken after the
-calls under test have been counted, so it cannot be mistaken for one of them.
+HOW THE LAYER'S PIPELINE STATE IS READ. By `GET /api/v1/pipeline/status`, before
+the act and after it. A run's own answer says only that the ask was queued, so it
+does not say what the machine is doing.
 
 WHAT IT DOES NOT READ. The sentences themselves — they are `fr.json`'s and
 `check-no-french.py`'s. Nor what a real backend would do with any of the three
@@ -86,10 +85,6 @@ FOLLOWED_IN_LIBRARY = "Dark Matter"
 BLANK_COMMAND = "library-clean"
 REAL_COMMAND = "library-status"
 
-# The command the probe asks for. It is asked BLANK, so it reads the layer's
-# pipeline state without moving it.
-PROBE_COMMAND = REAL_COMMAND
-
 # What the layer's pipeline reads as when nothing is running.
 IDLE = "idle"
 
@@ -124,17 +119,8 @@ SHEET_FIELD = """async ([provider, identifier]) => {
   return sheet === null ? null : sheet.metadataRefreshedAt ?? null;
 }"""
 
-# THE LAYER'S PIPELINE STATE, read through a BLANK run — which changes nothing
-# by contract, and is therefore a probe and not an act.
-PIPELINE_STATE = """async (command) => {
-  const answer = await fetch(`/api/v1/maintenance/actions/${command}/run`, {
-    method: 'POST',
-    headers: {'content-type': 'application/json'},
-    body: JSON.stringify({dryRun: true}),
-  });
-  const outcome = await answer.json();
-  return outcome === null ? null : outcome.state;
-}"""
+# THE LAYER'S PIPELINE STATE, as its status read answers it.
+PIPELINE_STATE = """async () => (await (await fetch('/api/v1/pipeline/status')).json()).state"""
 
 # ONE ELEMENT FOUND BY SELECTOR AND A WORD OF ITS LABEL, brought to the middle
 # of the screen as a hand would, then aimed at.
@@ -266,12 +252,12 @@ async def maintenance_run_moves_the_state(page, journal):
     await drive(page, "maintenance")
     await page.evaluate('(id)=>window.__panel.produce("action", id)', REAL_COMMAND)
     await page.wait_for_timeout(PANEL_IN)
-    before = await page.evaluate(PIPELINE_STATE, PROBE_COMMAND)
+    before = await page.evaluate(PIPELINE_STATE)
     taken = len(await page.evaluate(CALLS, "runMaintenanceAction"))
 
     aim = await tap(page, "[data-maintenance-run]")
     calls = await page.evaluate(CALLS, "runMaintenanceAction")
-    after = await page.evaluate(PIPELINE_STATE, PROBE_COMMAND)
+    after = await page.evaluate(PIPELINE_STATE)
 
     journal.check("the command's « Lancer » is under the finger", aim["tapped"],
                   f"found {aim.get('found')}, {aim.get('label')!r}")
@@ -293,12 +279,12 @@ async def blank_run_moves_nothing(page, journal):
     await drive(page, "maintenance")
     await page.evaluate('(id)=>window.__panel.produce("action", id)', BLANK_COMMAND)
     await page.wait_for_timeout(PANEL_IN)
-    before = await page.evaluate(PIPELINE_STATE, PROBE_COMMAND)
+    before = await page.evaluate(PIPELINE_STATE)
     taken = len(await page.evaluate(CALLS, "runMaintenanceAction"))
 
     aim = await tap(page, "[data-maintenance-run]")
     calls = await page.evaluate(CALLS, "runMaintenanceAction")
-    after = await page.evaluate(PIPELINE_STATE, PROBE_COMMAND)
+    after = await page.evaluate(PIPELINE_STATE)
 
     journal.check("the destructive command's « Lancer à blanc » is under the finger",
                   aim["tapped"], f"found {aim.get('found')}, {aim.get('label')!r}")

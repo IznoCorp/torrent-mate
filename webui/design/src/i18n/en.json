@@ -1171,7 +1171,7 @@
         "killed": "interrupted",
         "paused": "paused"
       },
-      "triggeredBy": "triggered by {{trigger}}",
+      "triggeredBy": "trigger: {{trigger}}",
       "dryRun": "dry run",
       "steps": "Steps",
       "step": {
@@ -1680,8 +1680,11 @@
       "deletesOne": " · {{count}} that deletes",
       "deletesMany": " · {{count}} that delete",
       "arrow": " →",
-      "journal": "Deletion log",
-      "journalNote": "The {{total}} destructive operations or rewrites the library has been through, newest first.",
+      "journal": "Library change log",
+      "journalNote": "The {{total}} operations the library has been through (deletions, overwrites, rewrites and moves), newest first.",
+      "loadErrorLead": "Unable to load more.",
+      "loadErrorRest": " The {{count}} rows already shown remain valid.",
+      "retry": "Try again",
       "topics": {
         "query": {
           "title": "Look",
@@ -2748,9 +2751,8 @@
       "watchLaunched": "Check launched — it is running, its result will appear in System."
     },
     "maintenance": {
-      "started": "Command launched — follow it in “System”.",
-      "queued": "Command queued — pipeline running.",
-      "dryDone": "Dry run finished — nothing was modified.",
+      "queued": "Command queued — follow it in “System”.",
+      "dryQueued": "Dry run queued — it will modify nothing. Follow it in “System”.",
       "held": "Command requested — waiting for the network, it will go out when it is back.",
       "dryHeld": "Dry run requested — waiting for the network.",
       "refused": "The command did not go through."
@@ -3137,7 +3139,7 @@
       "action_unknown": "This command no longer exists: nothing was started.",
       "duplicate": "The same command is already waiting or running: nothing was started.",
       "dry_run_first": "Run this command blank first: no trial has succeeded in the last 30 minutes.",
-      "journal_unavailable": "The deletion journal does not answer: nothing was started."
+      "journal_unavailable": "The library change log does not answer: nothing was started."
     }
   },
   "push": {

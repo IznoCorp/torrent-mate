@@ -22,9 +22,8 @@ const TRIAL_OUTPUT = [
  * Records a command's trial in the history, succeeded and ended now, and says it settled.
  *
  * @param command The command tried.
- * @returns The run's identifier.
  */
-export function recordTrial(command: string): string {
+export function recordTrial(command: string): void {
   const state = mockState();
   const runUid = `maintenance-trial-${state.pipelineRuns.length}`;
   const ended = new Date().toISOString();
@@ -34,5 +33,4 @@ export function recordTrial(command: string): string {
   };
   state.pipelineRuns = [run, ...state.pipelineRuns];
   emit("RunSettled", { uid: runUid, kind: "job", settlement: "success" });
-  return runUid;
 }

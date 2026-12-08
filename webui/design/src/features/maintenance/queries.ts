@@ -1,11 +1,11 @@
 // What Maintenance asks the server for.
 //
-// TWO READS. The actions it offers, and the journal of what deleting has
-// already done. The rubrics (`page.tsx`) and `RISQUES` are not read here: the register
+// TWO READS. The actions it offers, and the journal of what has been deleted,
+// overwritten, rewritten or moved. The rubrics (`page.tsx`) and `RISQUES` are not read here: the register
 // classifies them `interface` — a rubric's name and the sentence warning what a
 // rubric DELETES are the interface's own words, and routing them through a mock
 // would have the interface asking a server for its own copy.
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
 import type { DeletionJournal, MaintenanceAction } from "./types";
 
@@ -29,11 +29,63 @@ export function useMaintenanceActions() {
   return useQuery(maintenanceActionsQuery);
 }
 
-/** What deleting has already done. */
+/** The rows one page of the journal asks for: the server's own default. */
+const JOURNAL_PAGE = 50;
+
+/** The journal, one page at a time, as a query DEFINITION. */
+export const deletionJournalQuery = {
+  queryKey: ["/api/v1/maintenance/destructive-log"],
+  initialPageParam: 0,
+  queryFn: async ({ pageParam }: { pageParam: number }) =>
+    read<DeletionJournal>(
+      "/api/v1/maintenance/destructive-log",
+      new URLSearchParams({ limit: String(JOURNAL_PAGE), offset: String(pageParam) }),
+    ),
+  // MORE WHILE THE ROWS HELD ARE FEWER THAN THE JOURNAL'S TOTAL, and the last
+  // page answered some: an empty one is the end, whatever the total says.
+  getNextPageParam: (last: DeletionJournal, pages: DeletionJournal[]) => {
+    const held = pages.reduce((count, page) => count + page.rows.length, 0);
+    return last.rows.length > 0 && held < last.total ? held : undefined;
+  },
+};
+
+/**
+ * Whether the pages held were read from a journal of two lengths: a row
+ * journalled between two reads shifts every offset after it.
+ *
+ * @param pages The pages held, in order.
+ * @returns True when they disagree on the total.
+ */
+export function journalShifted(pages: DeletionJournal[]): boolean {
+  return pages.length > 0 && pages[pages.length - 1].total !== pages[0].total;
+}
+
+/**
+ * Reads the held pages again when they are shifted, so no row stays held twice
+ * and the new one is held. A refused read is not asked again by itself.
+ *
+ * @param journal The journal's query.
+ */
+export function rereadIfShifted(journal: {
+  data?: { pages: DeletionJournal[] };
+  isFetching: boolean;
+  isError: boolean;
+  refetch: () => unknown;
+}): void {
+  if (journal.isFetching || journal.isError) return;
+  if (journalShifted(journal.data?.pages ?? [])) void journal.refetch();
+}
+
+/**
+ * Asks the next page, unless a read is in flight: asking would cancel it.
+ *
+ * @param journal The journal's query.
+ */
+export function askNextPage(journal: { isFetching: boolean; fetchNextPage: () => unknown }): void {
+  if (!journal.isFetching) void journal.fetchNextPage();
+}
+
+/** What has been done to the library's files, newest first. */
 export function useDeletionJournal() {
-  return useQuery({
-    queryKey: ["/api/v1/maintenance/destructive-log"],
-    queryFn: async () =>
-      read<DeletionJournal>("/api/v1/maintenance/destructive-log"),
-  });
+  return useInfiniteQuery(deletionJournalQuery);
 }
