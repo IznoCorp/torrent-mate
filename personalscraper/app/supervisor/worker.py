@@ -1,13 +1,18 @@
 """The worker: one asked run or rescrape, in a process of its own (``python -m``).
 
 The supervisor starts it detached, with the request's uid in ``PERSONALSCRAPER_RUN_UID`` and nothing
-in its argv. It takes ``pipeline.lock`` exactly as ``personalscraper run`` does, so a run stays
-excluded from every foreign holder of the lock and v0's readers of the file see the worker's pid.
-A lost race exits :data:`LOST_LOCK_EXIT` before anything is written (no ``pipeline_run`` row): the
-supervisor puts the request back in the queue.
+in its argv. For a request of the pipeline lane (a run, a rescrape, a maintenance write) it takes
+``pipeline.lock`` exactly as ``personalscraper run`` does, so a run stays excluded from every foreign
+holder of the lock and v0's readers of the file see the worker's pid. A lost race exits
+:data:`LOST_LOCK_EXIT` before anything is written (no ``pipeline_run`` row): the supervisor puts the
+request back in the queue.
 
 Under the lock it runs today's body, unchanged: a pipeline run (:func:`execute_run`, the
-``--no-console`` semantics) or the rescrape of one item (:func:`rescrape_item`). An acquisition request
+``--no-console`` semantics) or the rescrape of one item (:func:`rescrape_item`); or a maintenance
+action's command as its child (:func:`~personalscraper.app.maintenance.execution.run_action`), which is
+told the worker holds the lock. A ``job`` request takes no lock: a scheduled job's body
+(:mod:`.job_execution`), or a dry or read-only maintenance action. A SIGTERM during a maintenance action
+stops its child first. An acquisition request
 takes no lock (its lane is beside the pipeline's): it runs its pass in-process through the engine's
 services (:func:`run_acquisition_job`), never as a CLI step, with what the commands ran around it (the
 reconcile and reswitch, the Redis subscriber). A tunnel request takes no
@@ -25,8 +30,9 @@ announces the block it leaves. A heartbeat thread
 writes the request's ``heartbeat_at`` meanwhile; the body knows nothing of it. The worker only
 exits: settling the request from its exit code is the supervisor's job.
 
-The uid is also the ``pipeline_run`` row's: the pipeline reads it from the same variable, and a
-rescrape or an acquisition pass records its maintenance row under it (:func:`request_run_row`), so a
+The uid is also the ``pipeline_run`` row's: the pipeline reads it from the same variable, a maintenance
+action writes its row under it, and a rescrape, an acquisition pass or a scheduled job records its
+maintenance row under it (:func:`request_run_row`), so a
 supervisor that adopts a silent worker can settle it from that row.
 """
 
@@ -47,6 +53,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from rich.console import Console
 
+from personalscraper.app.maintenance.execution import ActionKilled, run_action
 from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.app.store.store import AppStore, build_app_store
 from personalscraper.app.supervisor.acquisition_execution import (
@@ -59,6 +66,7 @@ from personalscraper.app.supervisor.acquisition_execution import (
 )
 from personalscraper.app.supervisor.execution import execute_run, rescrape_item
 from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
 from personalscraper.app.supervisor.launcher import (
     KILLED_EXIT,
     LOST_LOCK_EXIT,
@@ -71,12 +79,15 @@ from personalscraper.app.supervisor.model import (
     HEARTBEAT_INTERVAL_S,
     AcquisitionJob,
     JobKind,
+    Lane,
+    MaintenanceJob,
     RequestState,
     RunKind,
     RunRequest,
     RunTrigger,
 )
 from personalscraper.conf.loader import load_config
+from personalscraper.conf.models.schedules import JobId
 from personalscraper.config import get_settings
 from personalscraper.lock import (
     acquire_pipeline_lock,
@@ -670,6 +681,89 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
     return run_tunnel_request
 
 
+def _run_maintenance_action(config: Config, request: RunRequest, job: MaintenanceJob, *, holds_lock: bool) -> int:
+    """Run *job*'s command as this worker's child, a SIGTERM stopping the child first.
+
+    Args:
+        config: Loaded configuration.
+        request: The request; its uid and trigger are the row's.
+        job: The action and its mode.
+        holds_lock: Whether this worker holds ``pipeline.lock``.
+
+    Returns:
+        0 when the command succeeded, else :data:`FAILED_EXIT`.
+
+    Raises:
+        WorkerTerminated: A SIGTERM stopped it: :func:`main` dies of the signal, so the supervisor
+            settles the request ``killed``.
+    """
+    try:
+        return run_action(
+            config,
+            run_uid=request.uid,
+            action_id=job.action,
+            dry_run=job.dry_run,
+            trigger=request.trigger.value,
+            holds_lock=holds_lock,
+        )
+    except ActionKilled:
+        raise WorkerTerminated from None
+
+
+def _run_maintenance(config: Config, settings: Settings, request: RunRequest) -> int:
+    """Run a maintenance write: the action's command, under the lock this worker holds.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings (the command loads its own).
+        request: The request; its job is the action.
+
+    Returns:
+        The action's exit code; :data:`FAILED_EXIT` when the request names no action.
+    """
+    job = request.asked_job
+    if not isinstance(job, MaintenanceJob):
+        log.error("worker.maintenance_unrunnable", uid=request.uid)
+        return FAILED_EXIT
+    return _run_maintenance_action(config, request, job, holds_lock=True)
+
+
+class _JobFailed(Exception):
+    """A scheduled job exited non-zero: raised inside its row so the row closes ``error``."""
+
+
+def _run_job(config: Config, settings: Settings, request: RunRequest) -> int:
+    """Run a ``job`` request: a scheduled job's body, or a dry or read-only maintenance action.
+
+    A job's figures are recorded once its code is known, so its step never reads ``success`` on a row
+    that ends ``error``.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+        request: The request; its job says which.
+
+    Returns:
+        0 when it succeeded, else :data:`FAILED_EXIT` (a body's own code is never handed on: its 3
+        would read as the lock lost).
+    """
+    job = request.asked_job
+    if isinstance(job, MaintenanceJob):
+        return _run_maintenance_action(config, request, job, holds_lock=False)
+    body = SCHEDULED_JOBS[JobId(job.job)]
+    code = FAILED_EXIT
+    run_row = request_run_row(request.uid, trigger=request.trigger)
+    # ``suppress`` is outermost: the row sees the failure and closes ``error`` before it is swallowed.
+    with suppress(_JobFailed), run_row(config, body.command) as recorder:
+        result = body.run(config, settings)
+        code = FAILED_EXIT if result.code else 0
+        if recorder is not None and result.counts:
+            recorder.record_counts(result.counts, status="error" if result.code else "success")
+        if result.code:
+            raise _JobFailed(f"the job exited {result.code}")
+    return code
+
+
 def _block_killed(request: RunRequest, context: TunnelRunContext, stop: WorkerKilled) -> int:
     """Block a killed request's tunnel ``step_error`` « killed » on the rung it was on.
 
@@ -714,12 +808,16 @@ class Bodies:
         rescrape: Runs an item rescrape request.
         acquisition: Runs an acquisition request's pass in-process.
         tunnel: Runs a tunnel request through the rung runner.
+        maintenance: Runs a maintenance write's command.
+        job: Runs a scheduled job, or a dry or read-only maintenance action.
     """
 
     pipeline: Body = field(default=_run_pipeline)
     rescrape: Body = field(default=_run_rescrape)
     acquisition: Body = field(default_factory=acquisition_body)
     tunnel: TunnelBody = field(default_factory=tunnel_body)
+    maintenance: Body = field(default=_run_maintenance)
+    job: Body = field(default=_run_job)
 
 
 class _RequestRunRecorder:
@@ -738,17 +836,16 @@ class _RequestRunRecorder:
         self._command = command
         self._started_at = time.time()
 
-    def record_counts(self, counts: dict[str, int], *, step: str | None = None) -> None:
+    def record_counts(self, counts: dict[str, int], *, step: str | None = None, status: str = "success") -> None:
         """Append the result as one ``steps_json`` entry, timed from the entry before it.
 
         Args:
             counts: The counters to record.
             step: The entry's name; the row's command when ``None``.
+            status: The entry's outcome.
         """
         started_at, self._started_at = self._started_at, time.time()
-        self._writer.update_step(
-            self._uid, step or self._command, started_at, self._started_at, "success", counts=counts
-        )
+        self._writer.update_step(self._uid, step or self._command, started_at, self._started_at, status, counts=counts)
 
 
 class _RequestRowFactory(Protocol):
@@ -878,8 +975,8 @@ def run_request(
 ) -> int:
     """Run request *uid*, beating its heartbeat, and return the exit code.
 
-    A pipeline run or a rescrape runs under ``pipeline.lock``; an acquisition pass runs under none, a
-    tunnel under its own lock, taken by the rung runner.
+    A pipeline-lane request (a run, a rescrape, a maintenance write) runs under ``pipeline.lock``; an
+    acquisition pass and a job run under none, a tunnel under its own lock, taken by the rung runner.
 
     Args:
         uid: The request.
@@ -892,7 +989,7 @@ def run_request(
 
     Returns:
         The body's exit code; :data:`LOST_LOCK_EXIT` when ``pipeline.lock`` is held (nothing ran; never for
-        an acquisition request, which takes none), or a tunnel's lock;
+        an acquisition request or a job, which take none), or a tunnel's lock;
         :data:`FAILED_EXIT` when the request is unknown, not ``running`` (the supervisor saves
         the admission before it starts the worker, so any other state means it did not admit
         this run), or the body raised.
@@ -910,7 +1007,7 @@ def run_request(
         _HELD.release()
     data_dir = config.paths.data_dir
     lock_file = data_dir / "pipeline.lock"
-    takes_lock = request.kind in (RunKind.PIPELINE, RunKind.RESCRAPE)
+    takes_lock = request.kind.lane is Lane.PIPELINE
     if takes_lock and not acquire_pipeline_lock(lock_file, scrape_locks_dir_for(data_dir)):
         log.warning("worker.lost_lock", uid=uid)
         return LOST_LOCK_EXIT
@@ -943,11 +1040,20 @@ def _run_body(bodies: Bodies, config: Config, settings: Settings, request: RunRe
 
     Returns:
         The body's exit code.
+
+    Raises:
+        KeyError: A kind with no body: it is never run by another kind's.
     """
     if request.kind is RunKind.TUNNEL:
         return bodies.tunnel(config, settings, request, store)
-    body = {RunKind.PIPELINE: bodies.pipeline, RunKind.RESCRAPE: bodies.rescrape}.get(request.kind, bodies.acquisition)
-    return body(config, settings, request)
+    by_kind = {
+        RunKind.PIPELINE: bodies.pipeline,
+        RunKind.RESCRAPE: bodies.rescrape,
+        RunKind.ACQUISITION: bodies.acquisition,
+        RunKind.MAINTENANCE: bodies.maintenance,
+        RunKind.JOB: bodies.job,
+    }
+    return by_kind[request.kind](config, settings, request)
 
 
 def main() -> int:

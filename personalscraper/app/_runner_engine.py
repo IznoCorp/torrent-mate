@@ -48,7 +48,7 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NoReturn
@@ -564,6 +564,9 @@ class RunnerSpec:
             on « en cours » with no way for the operator to stop it.
         on_success: Optional hook run after a ``rc == 0`` finalize (the decisions
             §4 continuation) — called before the engine exits 0.
+        env: The child's whole environment; ``None`` (default) inherits the runner's.
+        on_spawn: Optional hook run with each step's child once it is in ``child``,
+            so a stop asked before there was one reaches it.
     """
 
     writer: PipelineRunWriter
@@ -595,6 +598,8 @@ class RunnerSpec:
     requeue_timeout_error: str = ""
     step_timeout_s: float | None = None
     on_success: Callable[[], None] | None = None
+    env: Mapping[str, str] | None = None
+    on_spawn: Callable[[subprocess.Popen[str]], None] | None = None
 
     def __post_init__(self) -> None:
         """Reject the untested ``extra_steps`` + ``requeue_on_exit3`` combination.
@@ -669,6 +674,7 @@ def _run_step(spec: RunnerSpec, step_argv: list[str], label: str, attempt: int, 
             errors="replace",
             bufsize=1,
             start_new_session=True,
+            env=spec.env,
         )
     except (OSError, ValueError) as exc:
         # OSError → exec failure; ValueError → embedded null byte in an arg.
@@ -688,6 +694,8 @@ def _run_step(spec: RunnerSpec, step_argv: list[str], label: str, attempt: int, 
         sys.exit(2)
 
     spec.child["proc"] = proc
+    if spec.on_spawn is not None:
+        spec.on_spawn(proc)
 
     # Per-step wall-clock ceiling (opt-in). The watchdog kills the
     # child's process GROUP, which closes its stdout and unblocks the

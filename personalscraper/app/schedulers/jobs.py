@@ -1,6 +1,7 @@
 """The catalogue of the scheduled jobs: each one's default cadence and nature (K8, DESIGN § 2.2).
 
-Inert until the supervisor's scheduler reads it. Prod's and preprod's crons are the ones
+The supervisor's JOBS lane reads which jobs are heavy; the cadences stay inert until its
+scheduler reads them. Prod's and preprod's crons are the ones
 ``ecosystem.config.js`` runs; the jobs PM2 does not run there run half an hour later on the
 preprod than on prod. Dev takes the preprod's times and fires none by itself.
 """
@@ -80,6 +81,10 @@ _SPECS: Final = (
 
 #: Every scheduled job, by id.
 JOBS: Final[Mapping[JobId, JobSpec]] = MappingProxyType({spec.id: spec for spec in _SPECS})
+
+
+#: The jobs asked as acquisition passes: they have no job body.
+PASS_JOBS: Final = frozenset({JobId.FOLLOW_DETECT, JobId.SEARCH, JobId.GRAB})
 
 
 def cadence(job: JobId, environment: Environment, schedules: SchedulesConfig) -> Cadence:
