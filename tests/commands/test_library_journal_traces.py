@@ -105,8 +105,68 @@ def test_library_repair_commands_journal_their_deletions_and_overwrites(tmp_path
             ("metadata-refresh", season / "S01E02 - Two.nfo"),
             ("delete", season / "Show.S01E01.nfo"),
             ("delete", season / "Show.S01E01-thumb.jpg"),
+            ("move", season / "Show.S01E01.mkv"),
             ("delete", show / "Subs"),
             ("metadata-refresh", film / "Film.nfo"),
             ("metadata-refresh", film / "Film.nfo.bak"),
+        )
+    )
+
+
+def test_library_repair_commands_journal_their_renames_and_moves(tmp_path, test_config, monkeypatch) -> None:
+    """A real run writes one ``move`` row per file or folder renamed; a dry run or a rename left undone writes none."""
+    (tmp_path / ".data").mkdir(exist_ok=True)
+    mock_tmdb_client(monkeypatch)
+    mock_tvdb_client(monkeypatch).get_series_episodes.return_value = SeasonDetails(
+        provider="tvdb",
+        tv_id="121361",
+        season_number=1,
+        episodes=[
+            EpisodeInfo(episode_number=n, title=t, overview="", season_number=1, external_ids={"tvdb": str(900 + n)})
+            for n, t in ((1, "One"), (2, "Two"))
+        ],
+    )
+    db_path = make_synthetic_db(tmp_path)
+    config = make_test_config_with_db(test_config, db_path)
+
+    show = tmp_path / "drive_a" / "cat_tv_shows" / "Show (2008)"
+    season = show / "Saison 01"
+    season.mkdir(parents=True)
+    (show / "tvshow.nfo").write_text('<tvshow><title>Show</title><uniqueid type="tvdb">121361</uniqueid></tvshow>')
+    (show / "poster.jpg").write_bytes(b"x")
+    (show / "extra.mkv").write_bytes(b"x")  # not named like an episode: makes the rename pass run
+    (show / "Show.S01E01.mkv").write_bytes(b"x")
+    (show / "Show.S01E01.fr.srt").write_bytes(b"x")
+    (season / "Show.S01E02.mkv").write_bytes(b"x")  # its destination is taken: left where it is
+    (season / "S01E02 - Two.mkv").write_bytes(b"x")
+    movies = tmp_path / "drive_a" / "cat_movies"
+    misnamed = movies / "Film.2020"
+    misnamed.mkdir(parents=True)
+    (misnamed / "Film.nfo").write_text("<movie><title>Film</title><year>2020</year></movie>")
+    other = movies / "Other (2019)"
+    other.mkdir()
+    (other / "Other?.txt").write_bytes(b"x")
+    show_id = _add_item(db_path, "show", "Show", "tv_shows", show)
+
+    def run_all(apply: bool) -> None:
+        with patch(_PATCH_LOAD_CONFIG, return_value=config):
+            rescrape = ["library-rescrape", "--item-id", str(show_id), *([] if apply else ["--dry-run"])]
+            result = run_cli(rescrape)
+            assert result.exit_code == 0, result.output
+            validate_library(config, fix=True, apply=apply, only=frozenset({"dir_naming", "ntfs_safe_names"}))
+
+    run_all(apply=False)
+    assert list_recent(db_path) == []
+
+    run_all(apply=True)
+
+    moves = [r for r in list_recent(db_path) if r["op"] == "move"]
+    assert sorted((str(r["path"]), str(r["detail"]), str(r["actor"])) for r in moves) == sorted(
+        (str(old), f"{command}: {old} -> {new}", "maintenance")
+        for command, old, new in (
+            ("library-rescrape", show / "Show.S01E01.mkv", season / "S01E01 - One.mkv"),
+            ("library-rescrape", show / "Show.S01E01.fr.srt", season / "S01E01 - One.fr.srt"),
+            ("library-validate", misnamed, movies / "Film (2020)"),
+            ("library-validate", other / "Other?.txt", other / "Other.txt"),
         )
     )

@@ -28,7 +28,12 @@ from personalscraper.conf.sandbox_guard import assert_within_sandbox
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.sqlite._fs_probe import is_mounted
-from personalscraper.indexer.destructive_journal import OP_DELETE, OP_METADATA_REFRESH, record_destruction
+from personalscraper.indexer.destructive_journal import (
+    OP_DELETE,
+    OP_METADATA_REFRESH,
+    OP_MOVE,
+    record_destruction,
+)
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.nfo_utils import (
@@ -851,7 +856,8 @@ def _rescrape_episodes(
         registry: ProviderRegistry to resolve the matched provider's client.
         patterns: NamingPatterns instance.
         dry_run: Preview without changes.
-        journal_db: ``library.db`` whose destructive journal takes each sidecar the renames delete.
+        journal_db: ``library.db`` whose destructive journal takes each file the renames move
+            and each sidecar they delete.
     """
     from personalscraper.naming_patterns import SEASON_DIR_RE
     from personalscraper.scraper._movie_convert import _coerce_to_show_data
@@ -912,7 +918,19 @@ def _rescrape_episodes(
                     detail="library-rescrape: sidecar of a renamed episode deleted",
                 )
 
-        rename_episodes(matched, show_dir, patterns, dry_run, on_sibling_deleted=journal_deletion)
+        def journal_move(source: Path, dest: Path) -> None:
+            if journal_db is not None:
+                record_destruction(
+                    journal_db,
+                    op=OP_MOVE,
+                    path=source,
+                    actor=_JOURNAL_ACTOR,
+                    detail=f"library-rescrape: {source} -> {dest}",
+                )
+
+        rename_episodes(
+            matched, show_dir, patterns, dry_run, on_sibling_deleted=journal_deletion, on_moved=journal_move
+        )
 
 
 def _collect_rescrape_candidates(

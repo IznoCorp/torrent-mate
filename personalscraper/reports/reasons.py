@@ -57,6 +57,7 @@ class StepReasonCode(StrEnum):
     CLEAN_EXTRACT_NO_VIDEO = "step.clean.extract_no_video"  # name
     CLEAN_SAMPLE_STRIPPED = "step.clean.sample_stripped"  # path
     CLEAN_WOULD_STRIP_SAMPLE = "step.clean.would_strip_sample"  # path
+    CLEAN_SAMPLE_STRIP_FAILED = "step.clean.sample_strip_failed"  # path, errorClass
     CLEAN_RENAMED = "step.clean.renamed"  # name, newName
     CLEAN_WOULD_RENAME = "step.clean.would_rename"  # name, newName
     CLEAN_RENAME_PROPAGATED = "step.clean.rename_propagated"  # disks: list
@@ -157,6 +158,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SORT_FAILED,
         StepReasonCode.CLEAN_EXTRACT_FAILED,
         StepReasonCode.CLEAN_EXTRACT_NO_VIDEO,
+        StepReasonCode.CLEAN_SAMPLE_STRIP_FAILED,
         StepReasonCode.CLEAN_MERGE_INCOMPLETE,
         StepReasonCode.CLEAN_RENAME_FAILED,
         StepReasonCode.CLEAN_DEDUP_FAILED,

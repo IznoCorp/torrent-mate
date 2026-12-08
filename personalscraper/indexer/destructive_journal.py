@@ -13,6 +13,8 @@ exists to surface. Keeping the two apart is what makes an ``overwrite`` row
 worth reading: a journal that cried "écrasé" on every weekly episode merge was
 100 % noise (16 rows / 16 false positives, 2026-07-24 → 2026-08-05).
 
+:data:`OP_MOVE` traces a rename or a move: the content stays, under another name.
+
 Fail-soft by contract: a journal-write failure must NEVER break the operation
 it records (the destruction has value; the log entry is best-effort). All
 errors are logged and swallowed. Reads are provided for the forensic surface.
@@ -42,6 +44,9 @@ OP_DELETE = "delete"
 #: :data:`OP_OVERWRITE`.
 OP_METADATA_REFRESH = "metadata-refresh"
 
+#: A file or folder renamed or moved. ``path`` is where it was, ``detail`` ends ``old -> new``.
+OP_MOVE = "move"
+
 
 def record_destruction(
     db_path: Path,
@@ -57,8 +62,8 @@ def record_destruction(
     Args:
         db_path: Absolute path to ``library.db``.
         op: The operation kind (:data:`OP_OVERWRITE` / :data:`OP_DELETE`, or the
-            non-destructive :data:`OP_METADATA_REFRESH`).
-        path: The absolute filesystem path that was destroyed.
+            non-destructive :data:`OP_METADATA_REFRESH` / :data:`OP_MOVE`).
+        path: The absolute filesystem path that was acted on; for a move, the one before it.
         actor: What performed it (``"dispatch"``, ``"disk-clean"``, …).
         detail: Optional French context / decision string.
         run_uid: Optional correlating ``pipeline_run`` uid.
@@ -186,6 +191,7 @@ __all__ = [
     "OP_OVERWRITE",
     "OP_DELETE",
     "OP_METADATA_REFRESH",
+    "OP_MOVE",
     "JournalEntry",
     "journal_reachable",
     "read_page",
