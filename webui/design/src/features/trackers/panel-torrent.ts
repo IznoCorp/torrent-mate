@@ -174,7 +174,8 @@ function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       { type: "faits", lignes: factsOf(entry, owed) },
       path === null ? { type: "note", text: say("noFolder") } : null,
       // AN ORIGIN'S CROSS-SEED, tracker by tracker — never repeated on a cross-seed's own entry.
-      entry.crossSeed === null || entry.tracker === null ? null : {
+      // AN ORIGIN FROM NONE OF THE CONFIGURED TRACKERS has its block too: it may be offered on one.
+      entry.crossSeed === null ? null : {
         type: "crossSeed",
         origin: {
           infoHash: entry.infoHash, name: entry.name, tracker: entry.tracker, progress: entry.progress,

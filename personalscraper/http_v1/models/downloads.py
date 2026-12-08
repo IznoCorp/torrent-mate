@@ -96,7 +96,7 @@ class CrossSeedPairModel(ContractModel):
     wait_reason: Annotated[Literal["downloading", "quota"] | None, _nullable_enum("downloading", "quota")]
     at: float | None
     stopped_at: float | None
-    stop_cause: Annotated[Literal["switch", "removed"] | None, _nullable_enum("switch", "removed")]
+    stop_cause: Annotated[Literal["switch", "removed", "gone"] | None, _nullable_enum("switch", "removed", "gone")]
     entry_hash: str | None
     excluded: bool
     searching: bool

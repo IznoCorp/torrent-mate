@@ -260,7 +260,7 @@ export function legendOf(codes: readonly Code[]): LegendEntry[] {
  * @param breached Whether the page's alert reads its obligation broken.
  * @param trackerOf A tracker as `/api/v1/trackers` answers it, or undefined while
  *     unread (§ 17 point 1): a pair on a tracker off, down or whose cross-seed
- *     switch is off offers no search here.
+ *     switch is off offers no search here, nor any pair while the engine is off.
  * @returns The item's markup.
  */
 export function torrentItemMarkup(
@@ -313,7 +313,7 @@ export function torrentItemMarkup(
     && entry.crossSeed.pairs.some((pair) => {
       const tracker = trackerOf(pair.tracker);
       return isSearchable(pair, entry.crossSeed?.titleExcluded ?? false, isComplete(entry),
-        tracker?.crossSeed.enabled ?? true, trackerOffBy(tracker) === null);
+        tracker?.crossSeed.enabled ?? true, trackerOffBy(tracker) === null, tracker?.crossSeed.engineEnabled ?? true);
     });
   const search = searchable
     ? `<button class="${swipeAction({ tone: "resume" })}" data-part="swipe/action" data-action="cross-seed-search" data-swipeact="cross-seed-search" data-cross-seed-search-all="${escapeMarkup(entry.infoHash)}">${svgIcon(icons.search)}${escapeMarkup(say("swipeSearch"))}</button>`

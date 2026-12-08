@@ -55,7 +55,7 @@ const SETTING_PREFIX = "tracker.providers.";
 const CROSS_SEED_SUFFIX = ".cross_seed";
 // A tracker's « accepte les uploads » switch, distinct from its cross-seed one (round 11 OPEN 2 = B).
 const UPLOADS_SUFFIX = ".accepts_uploads";
-const ENGINE_KEY = "cross_seed.enabled";
+export const ENGINE_KEY = "cross_seed.enabled";
 
 // The reasons that COUNT — the attempt failed, the engine could not finish, an
 // upload's creation or publication among them (OPEN 8 = A, round 8 Q8). An
@@ -183,8 +183,8 @@ export function isFailure(pair: Schemas["CrossSeedPair"]): boolean {
  * @returns Its pairs on an origin, null on a cross-seed's own entry.
  */
 export function crossSeedOfEntry(entry: Omit<Schemas["Download"], "crossSeed">): Schemas["TorrentCrossSeed"] | null {
-  // A PAIR IS ONE TRACKER'S COPY OF ANOTHER'S: an entry on no configured tracker has none.
-  if (entry.provenance !== "downloaded" || entry.tracker === null) return null;
+  // AN ORIGIN FROM NONE OF THE CONFIGURED TRACKERS has its pairs too: it may be offered on one.
+  if (entry.provenance !== "downloaded") return null;
   return crossSeedState().torrents[entry.infoHash] ?? { pairs: [], titleExcluded: false };
 }
 

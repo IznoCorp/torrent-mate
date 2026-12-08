@@ -38,7 +38,8 @@
       "titleExcluded": false,
       "pairs": [
         { "tracker": "draupnirr.xyz", "state": "error", "reason": "inject_failed", "candidate": "Lanterns.S01E06.MULTi.1080p.WEB.H264-SUPPLY", "via": "search", "trackerReason": null, "waitReason": null, "at": 1790524800, "stoppedAt": null, "stopCause": null, "entryHash": null, "excluded": false, "searching": false, "uploading": false },
-        { "tracker": "v3x.club", "state": "error", "reason": "self_candidate", "candidate": "Lanterns.S01E06.MULTi.VFF.1080p.WEB.SDR.H265-FW", "via": "search", "trackerReason": null, "waitReason": null, "at": 1790438400, "stoppedAt": null, "stopCause": null, "entryHash": null, "excluded": true, "searching": false, "uploading": false }
+        { "tracker": "v3x.club", "state": "error", "reason": "self_candidate", "candidate": "Lanterns.S01E06.MULTi.VFF.1080p.WEB.SDR.H265-FW", "via": "search", "trackerReason": null, "waitReason": null, "at": 1790438400, "stoppedAt": null, "stopCause": null, "entryHash": null, "excluded": true, "searching": false, "uploading": false },
+        { "tracker": "lacale", "state": "stopped", "reason": null, "candidate": null, "via": null, "trackerReason": null, "waitReason": null, "at": 1790265600, "stoppedAt": 1790582400, "stopCause": "gone", "entryHash": null, "excluded": true, "searching": false, "uploading": false }
       ]
     },
     "c44e8cd75bec37a8337175c6580e85d4e2079da3": {
