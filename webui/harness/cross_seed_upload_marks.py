@@ -46,8 +46,10 @@ READ = """(key) => ({
 WRITES = """() => (window.__mocks?.answered() || []).filter(call => call.operationId === 'updateConfigurationFile').length"""
 # Réglages' own write: the same file, the same key — the other door.
 SETTINGS_WRITE = """async (key) => {
+  const topics = await (await fetch('/api/v1/config/schema')).json();
+  const digest = topics.flatMap((topic) => topic.files).find((file) => file.name === 'tracker').digest;
   await fetch('/api/v1/config/files/tracker', { method: 'PUT', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ [`tracker:${key}`]: false }) });
+    body: JSON.stringify({ edits: { [key]: false }, digest }) });
   await window.__queries?.invalidateQueries();
 }"""
 MARKS = """() => Object.fromEntries([...document.querySelectorAll('#view [data-part="torrents/row"]')].map(row => {
