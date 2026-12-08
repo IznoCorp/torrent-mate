@@ -557,12 +557,16 @@ class TestTheWorkersPublication:
         assert worker.world.publisher.sent == []
 
     def test_a_title_excluded_by_an_id_only_its_tunnel_knows_is_not_published(self, worker: _Worker) -> None:
-        """The gates read the exclusions by the tunnel's ids too."""
+        """Excluded once the search is past: only the publication's own gates can see it, by the tunnel's ids."""
         digest = worker.digest()
-        worker.world.store.cross_seed_pairs.exclude_title(title_keys("e" * 40, "movie", MediaRef(tmdb_id=1)))
+        pairs = worker.world.store.cross_seed_pairs
+        worker.world.client.on_announce = lambda: pairs.exclude_title(
+            title_keys("e" * 40, "movie", MediaRef(tmdb_id=1))
+        )
 
         assert worker.run(digest) == 0
 
+        assert worker.world.client.announces
         assert worker.world.publisher.sent == []
 
     def test_a_spent_quota_keeps_the_request_and_the_next_day_publishes_once(self, worker: _Worker) -> None:

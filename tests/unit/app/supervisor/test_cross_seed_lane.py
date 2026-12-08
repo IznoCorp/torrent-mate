@@ -11,6 +11,7 @@ through the service's one enqueue; ``ask_cross_seed`` has its own. One tick at a
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -402,6 +403,24 @@ class TestTheAct:
         assert [lanes.request(uid).cross_seed_job.act for uid in (one.uid, two.uid)] == [first, second]
         assert len(lanes.store.runs.queued(Lane.CROSS_SEED)) == 2
 
+    @pytest.mark.parametrize(
+        ("asked", "queued"),
+        [
+            (CrossSeedAct.SEARCH, CrossSeedAct.UPLOAD),
+            (CrossSeedAct.SEARCH, CrossSeedAct.FOLLOW),
+            (CrossSeedAct.FOLLOW, CrossSeedAct.SEARCH),
+            (CrossSeedAct.UPLOAD, CrossSeedAct.UPLOAD),
+        ],
+    )
+    def test_the_rule_itself_compares_the_act(self, asked: CrossSeedAct, queued: CrossSeedAct) -> None:
+        """The queue's read only narrows the rows the rule is asked about."""
+        ask, waiting = (
+            RunRequest.ask(RunKind.CROSS_SEED, RunTrigger.WEB, _job(act), _ADMIN.account_id, 1.0)
+            for act in (asked, queued)
+        )
+
+        assert ask.joins(waiting) is False
+
     def test_a_queued_search_is_found_past_an_older_publication_of_the_pair(self, lanes: _Lanes) -> None:
         """The queue is read by act: an older request of another act hides nothing."""
         lanes.ask(_job(CrossSeedAct.UPLOAD))
@@ -420,10 +439,13 @@ class TestTheAct:
         assert (second.uid, second.joined) == (first.uid, True)
 
     @pytest.mark.parametrize("act", [CrossSeedAct.UPLOAD, CrossSeedAct.DRAFT])
-    def test_a_publication_passes_before_an_older_sweeps_request(self, lanes: _Lanes, act: CrossSeedAct) -> None:
-        """It stands with the hand searches."""
+    @pytest.mark.parametrize("by_hand", [True, False])
+    def test_a_publication_passes_before_an_older_sweeps_request(
+        self, lanes: _Lanes, act: CrossSeedAct, by_hand: bool
+    ) -> None:
+        """It stands with the hand searches, whatever its asker says: a person always confirmed it."""
         swept = lanes.cross_seed("bbbb")
-        asked = lanes.ask(_job(act))
+        asked = lanes.ask(replace(_job(act), by_hand=by_hand))
 
         lanes.tick()
 
