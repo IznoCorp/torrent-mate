@@ -11,6 +11,7 @@ import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import urlencode
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,7 +21,7 @@ from personalscraper.app.composition import build_app_services
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
-from personalscraper.http_v1.interface import PUBLIC_FILES
+from personalscraper.http_v1.interface import _WORDED, PUBLIC_FILES
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from personalscraper.http_v1.standalone import build_standalone_v1_app
 from tests._served_interface import BUNDLE, DOCUMENT, gate_pages, stand_in_build
@@ -187,6 +188,33 @@ def test_each_environment_serves_its_own_application(
         assert home_screen in page and f"<title>{name}</title>" in page
 
 
+def test_the_public_list_is_the_one_written_here() -> None:
+    """The list is closed: a file added to it, or an address pointed elsewhere, fails here.
+
+    The sweeps below take their expectation from the list itself, so they cannot say what it may hold.
+    """
+    icons = "gate/{environment}/icons"
+    assert dict(PUBLIC_FILES) == {
+        "/boot/appearance.js": "boot/appearance.js",
+        "/boot/service-worker-register.js": "boot/service-worker-register.js",
+        "/boot/login-startup.js": "boot/login-startup.js",
+        "/boot/sign-in.js": "boot/sign-in.js",
+        "/boot/doors.js": "boot/doors.js",
+        "/fonts/geist-variable.woff2": "fonts/geist-variable.woff2",
+        "/login.css": "gate/login.css",
+        "/host.css": "gate/host.css",
+        "/sw.js": "sw.js",
+        "/build.json": "build.json",
+        "/favicon.svg": f"{icons}/favicon.svg",
+        "/apple-touch-icon.png": f"{icons}/apple-touch-icon.png",
+        "/pwa-192.png": f"{icons}/pwa-192.png",
+        "/pwa-512.png": f"{icons}/pwa-512.png",
+        "/maskable-192.png": f"{icons}/maskable-192.png",
+        "/maskable-512.png": f"{icons}/maskable-512.png",
+    }
+    assert _WORDED == {"/manifest.webmanifest", "/offline.html"}
+
+
 def test_the_public_list_alone_answers_a_visitor(client: TestClient, served: Path) -> None:
     """Every file of the folder asked with no cookie: what is not on the list answers 401."""
     answered = {address for address in _every_address(served) if client.get(address).status_code == 200}
@@ -266,6 +294,29 @@ def test_a_refused_sign_in_comes_back_with_the_form_open_and_its_reason(client: 
     assert 'data-part="login/reason"' not in refused
 
 
+def test_a_dead_session_does_not_hide_a_refused_sign_in(client: TestClient) -> None:
+    """A refused sign-in leaves the dead cookie: the page says the refusal, the form open, not « expired »."""
+    client.cookies.set(SESSION_COOKIE, "a-session-nobody-holds")
+
+    answer = client.get("/?refus=1&next=%2Fmedia", headers=_FRENCH).text
+
+    assert not re.search(r"<form hidden", answer)
+    assert 'id="loginerr" hidden' not in answer
+    assert 'data-part="login/reason"' not in answer
+
+
+def test_a_dead_session_does_not_hide_why_the_sign_in_was_refused(client: TestClient) -> None:
+    """A cut account is told its access is disabled, not that its session expired."""
+    client.cookies.set(SESSION_COOKIE, "a-session-nobody-holds")
+    words = json.loads((_WEBUI / "design" / "src" / "i18n" / "fr.json").read_text(encoding="utf-8"))
+
+    answer = client.get("/?refus=1&why=auth.access_disabled", headers=_FRENCH).text
+
+    said = re.search(r'data-part="login/reason"[^>]*>([^<]*)<', answer)
+    assert said is not None
+    assert html.unescape(said.group(1)) == words["server"]["login"]["reasonDisabled"]
+
+
 @pytest.mark.parametrize(
     "asked",
     ["//evil.example/x", "https://evil.example/", "/\\evil.example", "/medias", "/login", "/api/v1/auth/me"],
@@ -273,6 +324,25 @@ def test_a_refused_sign_in_comes_back_with_the_form_open_and_its_reason(client: 
 def test_the_return_place_is_an_address_the_interface_serves(client: TestClient, asked: str) -> None:
     """A foreign place, and an address v1 does not serve (the former app's), become the home."""
     answer = client.get("/", params={"refus": "1", "next": asked})
+
+    assert _return_to(answer.text) == "/"
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        "/media/../medias",
+        "/media/%2e%2e/medias",
+        "/media/.%2E/medias",
+        "/media/../api",
+        "/media/./medias",
+        "/media/%2e/medias",
+    ],
+)
+@pytest.mark.parametrize(("address", "through"), [("/?refus=1", "next"), ("/login", "redirect")])
+def test_a_dot_segment_is_never_returned_to(client: TestClient, address: str, through: str, place: str) -> None:
+    """A browser resolves the dots after the check: the place is the home, whatever it matched before."""
+    answer = client.get(f"{address}{'&' if '?' in address else '?'}{urlencode({through: place})}")
 
     assert _return_to(answer.text) == "/"
 
@@ -409,6 +479,28 @@ def test_a_visitor_learns_nothing_of_what_lies_outside_the_folder(client: TestCl
 def test_an_address_no_file_system_takes_is_answered(signed_in: TestClient, address: str) -> None:
     """A NUL byte or a name too long is an address like another, never a server error."""
     assert signed_in.get(address).status_code == 404
+
+
+@pytest.mark.parametrize("address", ["//[x", "//[", "//a]b"])
+def test_a_network_looking_address_with_no_session_is_the_sign_in_page(client: TestClient, address: str) -> None:
+    """The request's own target is a path, never parsed as a URL: no server error, and home."""
+    answer = client.get(f"http://testserver{address}")
+
+    assert answer.status_code == 404
+    assert _is_sign_in(answer.text)
+    assert _return_to(answer.text) == "/"
+    assert "content-security-policy" in answer.headers
+
+
+@pytest.mark.parametrize(
+    ("address", "status"),
+    [("/%00", 404), ("/vite/%00.js", 401), ("/" + "a" * 4000, 404), ("/vite/" + "a" * 4000, 401)],
+)
+def test_an_address_no_file_system_takes_is_answered_to_a_visitor(
+    client: TestClient, address: str, status: int
+) -> None:
+    """Signed out too, never a server error."""
+    assert client.get(address).status_code == status
 
 
 def test_a_link_that_leaves_the_folder_is_not_followed(signed_in: TestClient, served: Path) -> None:

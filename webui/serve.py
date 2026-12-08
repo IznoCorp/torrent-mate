@@ -901,10 +901,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # `/profile/refusé`), showing the rejection banner to someone who
             # never submitted anything.
             params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-            reason = v1_door.refusal_reason(code, (params.get("why") or [None])[0])
+            refused = "refus" in params
+            reason = v1_door.refusal_reason(code, (params.get("why") or [None])[0], refused)
             self._send_page(
                 401,
-                lambda: login_page("refus" in params, reason, v1_door.return_target(self.path), language),
+                lambda: login_page(refused, reason, v1_door.return_target(self.path), language),
                 language=language,
             )
             return

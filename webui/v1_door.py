@@ -187,21 +187,26 @@ def admitted(cookie_header: str | None) -> bool:
     return check_session(cookie_header)[0]
 
 
-def refusal_reason(code: str | None, why: str | None) -> str | None:
+def refusal_reason(code: str | None, why: str | None, refused: bool) -> str | None:
     """Why the sign-in page is being shown, as the key of its words.
 
     A session v1 refused says why by v1's own code; a sign-in v1 just refused
     comes back with that code as `why`. A plain first visit — no session, no
-    code — has no reason, and says none.
+    code — has no reason, and says none. AFTER A REFUSED SIGN-IN THE ATTEMPT'S
+    OWN OUTCOME IS WHAT IS SAID: the refusal leaves the dead cookie in place,
+    whose reason would hide it.
 
     Args:
         code: The refusal code `check_session` returned.
         why: The `why` query parameter the page wrote after a refused sign-in.
+        refused: Whether the page comes back from a refused sign-in.
 
     Returns:
         A key under `server.login` — only for a code in `REASONS`, so nothing
         else is ever echoed — or None.
     """
+    if refused:
+        return REASONS.get(why or "")
     return REASONS.get(code or "") or REASONS.get(why or "")
 
 

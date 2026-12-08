@@ -146,7 +146,11 @@ def return_target(asked: str) -> str:
         The ``next`` the page wrote after a refusal when there is one, else the address itself
         minus the page's own parameters, both through :func:`safe_return_path`.
     """
-    parts = urlsplit(asked)
+    try:
+        parts = urlsplit(asked)
+    except ValueError:
+        # Read as a network location with a broken host (``//[x``): no place at all.
+        return "/"
     params = parse_qsl(parts.query, keep_blank_values=True)
     for name, value in params:
         if name == "next":
@@ -199,9 +203,14 @@ class Interface:
                 its segment as the application's router reads it.
 
         Returns:
-            True when a page or a screen is declared there; ``$segment`` stands for any one.
+            True when a page or a screen is declared there; ``$segment`` stands for any one,
+            a dot segment excepted.
         """
         asked = [unquote(segment) for segment in path.split("/") if segment]
+        # A browser resolves ``.`` and ``..``, encoded or not, before it asks: what would match
+        # here is not where it would go.
+        if "." in asked or ".." in asked:
+            return False
         return any(
             len(declared) == len(asked)
             and all(step.startswith("$") or step == found for step, found in zip(declared, asked, strict=True))
@@ -256,29 +265,38 @@ class Interface:
             content=file.read_bytes(), status_code=status, media_type=content_type, headers={"Cache-Control": cache}
         )
 
-    def _sign_in_page(self, request: Request, asked: str, *, status: int, refused_code: str | None) -> Response:
+    def _sign_in_page(
+        self, request: Request, path: str, query: str, *, status: int, refused_code: str | None
+    ) -> Response:
         """The sign-in page a visitor gets, saying why and returning where they were going.
 
         Args:
             request: The request.
-            asked: Its raw path and query.
+            path: Its raw path, never parsed as a URL: ``//[x`` is a path here.
+            query: Its raw query.
             status: The status the page is answered with.
             refused_code: Why the cookie it carried signs nobody in, or None for no cookie.
 
         Returns:
             The page.
         """
-        params = dict(parse_qsl(urlsplit(asked).query, keep_blank_values=True))
-        reason = self._reasons.get(refused_code or "") or self._reasons.get(params.get("why", ""))
+        params = dict(parse_qsl(query, keep_blank_values=True))
+        reason = self._reasons.get(params.get("why", ""))
+        # After a refused sign-in the attempt's own outcome is what is said: the refusal leaves
+        # the dead cookie in place, whose reason would hide it.
+        if "refus" not in params:
+            reason = self._reasons.get(refused_code or "") or reason
         variant = f"-{reason}" if reason else "-refused" if "refus" in params else ""
         page = self._file(f"{self._own}/{self._language(request)}/signin{variant}.html", status=status)
         # On the sign-in address the place is the one a page of the former application wrote
         # there (``redirect``); anywhere else it is the address asked.
-        asked_sign_in = urlsplit(asked).path == self._sign_in
-        place = safe_return_path(params.get("redirect")) if asked_sign_in else return_target(asked)
-        path = urlsplit(place).path
+        if path == self._sign_in:
+            place = safe_return_path(params.get("redirect"))
+        else:
+            place = return_target(f"{path}?{query}" if query else path)
+        target = urlsplit(place).path
         # Only an address the interface serves is a place to return to; any other is the home.
-        if path == self._sign_in or not self._serves(path):
+        if target == self._sign_in or not self._serves(target):
             place = "/"
         written = f'data-return-to="{html.escape(json.dumps(place), quote=True)}"'.encode()
         body = re.sub(rb'data-return-to="[^"]*"', lambda _match: written, bytes(page.body), count=1)
@@ -320,7 +338,8 @@ class Interface:
         query = request.scope.get("query_string", b"").decode("latin-1")
         return self._sign_in_page(
             request,
-            f"{raw}?{query}" if query else raw,
+            raw,
+            query,
             status=401 if served else 404,
             refused_code=None if token is None else _SESSION_GONE,
         )
