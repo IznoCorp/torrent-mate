@@ -66,6 +66,7 @@ from personalscraper.acquire.domain import (
     WantedKind,
     WantedStatus,
 )
+from personalscraper.core.carried import CarriedAnswer
 from personalscraper.core.identity import MediaRef
 
 
@@ -330,6 +331,10 @@ class WantedSubStore(Protocol):
 
     def list_tried_hashes(self, wanted_id: int) -> tuple[str, ...]:
         """Return the info-hashes already grabbed-and-failed for this item (reswitch #342)."""
+        ...
+
+    def set_carried_grabbed_hash(self, wanted_id: int, info_hash: str) -> None:
+        """Write the torrent a row just added by a carried write already held."""
         ...
 
     def append_tried_hash(self, wanted_id: int, info_hash: str) -> None:
@@ -979,6 +984,10 @@ class ProvenanceSubStore(Protocol):
         release_name: str | None = None,
     ) -> None:
         """Create/refresh the row for a follow-driven grab (the identity seed)."""
+        ...
+
+    def carry(self, row: ProvenanceRow) -> CarriedAnswer:
+        """Write a journey with its own dates, never over one; it raises, unlike the other writes."""
         ...
 
     def set_ingest(self, info_hash: str, *, ingest_path: str, ingested_at: int, run_uid: str | None = None) -> None:

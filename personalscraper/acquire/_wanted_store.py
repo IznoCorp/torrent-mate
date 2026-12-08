@@ -699,6 +699,19 @@ class _WantedSubStore:
                 (json.dumps([*existing, normalized]), wanted_id),
             )
 
+    def set_carried_grabbed_hash(self, wanted_id: int, info_hash: str) -> None:
+        """Write the torrent a carried row already held: :meth:`add` writes none (a carried write).
+
+        For a row just added by a carried write only. A row of this engine takes its hash through
+        :meth:`record_grab_intent`, whose claim guards it.
+
+        Args:
+            wanted_id: Rowid of the ``wanted`` row.
+            info_hash: The hash v0 held for it.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute("UPDATE wanted SET grabbed_hash = ? WHERE id = ?", (info_hash, wanted_id))
+
     def requeue_for_reswitch(self, wanted_id: int, failed_hash: str, now: int) -> bool:
         """Atomically remember the failed release AND requeue the row for a re-grab.
 

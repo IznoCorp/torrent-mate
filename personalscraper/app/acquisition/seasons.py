@@ -71,7 +71,7 @@ if TYPE_CHECKING:
 
 log = get_logger("app.acquisition.seasons")
 
-__all__ = ["HeldShow", "IndexedShows", "SeasonAsk", "SeasonAsked"]
+__all__ = ["LAST_SEASON", "HeldShow", "IndexedShows", "SeasonAsk", "SeasonAsked"]
 
 #: The episode rows a season ask takes in: the live ones are absorbed, a grabbed one only pointed (SR2).
 _TAKEN_IN = frozenset({"pending", "searching", "available", "grabbed"})
@@ -86,7 +86,7 @@ _NARROWED_KINDS: tuple[WantedKind, ...] = ("episode", "season")
 _SEASON_FIELD = "season"
 
 #: The last season number asked: it holds the year-numbered seasons, and SQLite binds no unbounded integer.
-_LAST_SEASON = 9999
+LAST_SEASON = 9999
 
 
 @dataclass(frozen=True)
@@ -272,9 +272,9 @@ class SeasonAsk:
             AppConflict: ``follow.ambiguous`` when two rows hold the key;
                 ``acquisition.season_unknown`` for a request whose show's episodes nothing lists.
         """
-        if not 1 <= season <= _LAST_SEASON:
+        if not 1 <= season <= LAST_SEASON:
             raise AppBadRequest(
-                f"A season is numbered from 1 to {_LAST_SEASON}.",
+                f"A season is numbered from 1 to {LAST_SEASON}.",
                 code=RefusalCode.REQUEST_INVALID,
                 params={"fields": [_SEASON_FIELD]},
             )
