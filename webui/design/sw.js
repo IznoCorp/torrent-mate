@@ -80,6 +80,23 @@ const OFFLINE = "/offline.html";
 // served as SSE, because an `EventSource` DOES come through here.
 const NEVER = (url) => url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws");
 
+// V0'S WORKER, TAKEN OVER. v0 was installed on this very address and its worker
+// answers every navigation from its own precache, so a phone that had it would
+// stay on v0's page for good: this worker would install and wait for a
+// `skip-waiting` v0's page never sends. A `workbox-precache*` cache is what v0's
+// worker leaves and this one never makes. With one, this worker does not wait,
+// deletes it, claims the open pages and reloads them once; without one, nothing
+// here runs. One-off: it goes once the way back to v0 is given up.
+const V0_CACHE_PREFIX = "workbox-precache";
+
+async function cachesOfV0() {
+  try {
+    return (await caches.keys()).filter((name) => name.startsWith(V0_CACHE_PREFIX));
+  } catch (refused) {
+    return [];
+  }
+}
+
 // The document is `SHELL[0]` by the build's own contract, and it is the entry a
 // navigation falls back to. The rest of the shell is the bundles.
 const DOCUMENT = SHELL[0];
@@ -87,6 +104,7 @@ const BUNDLES = SHELL.slice(1);
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
+    if ((await cachesOfV0()).length) self.skipWaiting();
     // A REFUSED CACHE API FAILS THE INSTALL, and the worker is then retried in
     // full every fifteen minutes — each attempt re-fetching the whole shell.
     // Where storage is denied or the quota is gone there is nothing to cache
@@ -141,7 +159,19 @@ self.addEventListener("activate", (event) => {
       // by « everything but mine » is what keeps a neighbour's cache alive.
       if (name.startsWith("tm-shell-") && name !== CACHE) await caches.delete(name);
     }
+    // Read here and not carried over from `install`: the browser may stop a
+    // worker between the two, and the cache itself is what says v0 was there.
+    const left = await cachesOfV0();
+    for (const name of left) await caches.delete(name);
     await self.clients.claim();
+    if (!left.length) return;
+    // NOT AWAITED. A page's reload is a navigation this worker answers, and it is
+    // held until activation ends: waiting for it here would be waiting on itself.
+    // v0's page reloads itself on the swap too; this reload takes the place of
+    // that one while it is still pending, so the page is reloaded once.
+    for (const page of await self.clients.matchAll({ type: "window" })) {
+      page.navigate(page.url).catch(() => undefined);
+    }
   })());
 });
 

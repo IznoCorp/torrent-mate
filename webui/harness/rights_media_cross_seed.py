@@ -14,6 +14,9 @@ DESIGN maquette-l18 § 3.6, § 5 (R-L18-w), F25; L17's R-L17-b and R-L17-k, carr
    (§ 2.2), none of which holds `trackers.view`, the same sheet draws no block and asks no
    read; the route forced by hand answers 403.
 5. `media-cross-seed-hidden` is that absence as a named state.
+6. NE-DOIT-PAS-5 — A CLIENT THAT DOES NOT ANSWER IS SAID
+   (`media-cross-seed-client-unavailable`): the read refused 503, the block is drawn with no
+   row and says the client does not answer.
 """
 import asyncio
 import json
@@ -40,6 +43,9 @@ READ = """() => {
     address: location.pathname,
   };
 }"""
+
+# What the block says of a client that does not answer.
+SAID = """() => document.querySelector('[data-part="media/cross-seed-client-unavailable"]')?.textContent || ''"""
 
 # The route's own answer and the downloads read's, asked once the sheet's own reads are counted.
 ANSWERS = """async (address) => {
@@ -115,6 +121,14 @@ async def main():
         await ready(page)
         hidden = await page.evaluate(READ)
         journal.check("media-cross-seed-hidden: the same sheet, no block", not hidden["block"], hidden["address"])
+
+        await page.evaluate("()=>window.__go('media-cross-seed-client-unavailable')")
+        await ready(page)
+        away = await page.evaluate(READ)
+        said = await page.evaluate(SAID)
+        sentence = await page.evaluate("()=>window.__i18n.t('screens.torrents.clientUnavailable')")
+        journal.check("media-cross-seed-client-unavailable: the block says the client does not answer",
+                      away["block"] and not away["rows"] and said.startswith(sentence), said or "nothing")
 
         journal.check("no JS error", not errors, str(errors))
         await context.close()

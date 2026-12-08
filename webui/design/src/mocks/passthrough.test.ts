@@ -51,7 +51,7 @@ describe("the operations v1 serves", () => {
   it("pass through on the design host only", () => {
     for (const id of SERVED) expect(passesThrough(id, false)).toBe(false);
     expect(passesThrough("signIn", true)).toBe(true);
-    expect(passesThrough("readMediaCrossSeed", true)).toBe(false);
+    expect(passesThrough("uploadCrossSeed", true)).toBe(false);
   });
 
   it("on the design host, the library and media operations pass through, with the account ones", () => {
@@ -124,7 +124,8 @@ describe("the layer, installed", () => {
 
   it("on the design host, answers an unserved operation from the mocks", async () => {
     vi.stubGlobal("__DESIGN_HOST__", true);
-    expect((await ask("/api/v1/media/tmdb/1/cross-seed")).status).toBe(200);
+    expect((await ask("/api/v1/torrents/66e23ab395c438b7db4f7c855bd451d8bb1f0046/cross-seed/draupnirr.xyz/upload")).status)
+      .toBe(200);
     expect(network).not.toHaveBeenCalled();
   });
 

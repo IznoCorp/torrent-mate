@@ -157,13 +157,13 @@ long-lived breakers / orchestrators that pre-existed the run.
 
 ## Event catalog (v1)
 
-The v1 catalog defines exactly 78 production event classes, almost all
+The v1 catalog defines exactly 79 production event classes, almost all
 imported eagerly by `personalscraper.events` (plus the registry events
 re-exported via `personalscraper.api.metadata.registry`) so they
 self-register before any envelope round-trip. The count is pinned by
-`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 78`).
+`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 79`).
 
-> **Exception — `VerifyItemDone`.** Unlike the other 77 classes,
+> **Exception — `VerifyItemDone`.** Unlike the other 78 classes,
 > `VerifyItemDone` is **not** in the eager-import list of
 > `personalscraper.events.__init__`. It self-registers only when the verify
 > step is loaded — `personalscraper.verify.run` does
@@ -243,6 +243,7 @@ self-register before any envelope round-trip. The count is pinned by
 | `DecisionsChanged` | `personalscraper.app.tunnels.events` | `decision_id: str` | app/tunnels/ — a decision resolved, undone, reopened or dismissed |
 | `StagingChanged` | `personalscraper.app.tunnels.events` | `media_id: str` | app/tunnels/ — a staged folder reclassified, restored, discarded or deleted |
 | `LibraryItemsDeleted` | `personalscraper.indexer.events` | `media_count: int` | app/library/ — a deletion order that removed a folder or a row |
+| `CrossSeedExclusionChanged` | `personalscraper.acquire.events` | `info_hash: str`, `tracker: str \| None` | app/trackers/ — `CrossSeedService`, once a cut, an exclusion or its undo is written |
 | `WatcherRunTriggered`        | `personalscraper.acquire.events`                | `reason: str` (`completion`/`safety_net`/`manual`)                                                                              | `personalscraper run --trigger-reason <reason>` — emitted before `PipelineStarted` when the Watcher daemon triggers a run                                           |
 | `CrossSeedInjected`          | `personalscraper.acquire.events`                | `info_hash: str`, `tracker: str`, `source_tracker: str`, `source_hash: str`, `save_path: str`                                   | acquire/ — `CrossSeedService` after a cross-seed torrent is injected + verified and its obligation record is persisted (emit-after-persist)                         |
 | `CrossSeedRejected`          | `personalscraper.acquire.events`                | `info_hash: str`, `tracker: str`, `reason: str` (closed set, e.g. `fetch_failed`/`parse_failed`/`v2_hybrid`), `source_hash: str` | acquire/ — `CrossSeedService` at each rejection point: fetch failure, magnet, parse error, structural mismatch, or recheck failure                                  |
