@@ -14,10 +14,13 @@ import pytest
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.composition import build_app_services
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.schedules import JobId
+from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
 
@@ -129,3 +132,31 @@ def test_the_loop_ticks_it_and_outlives_its_failure(store: AppStore, test_config
     _supervisor(store, test_config, ticks).run(lambda: next(turns) >= 3, sleep=lambda _seconds: None)
 
     assert ticks.at == [1000.0] * 3
+
+
+def test_the_supervisor_built_over_the_services_schedules_the_configured_jobs(
+    test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``from_services`` wires the scheduler to the configuration directory: switched on there, it remembers."""
+    config_dir = tmp_path / "scheduled-config"
+    config_dir.mkdir()
+    (config_dir / "config.json5").write_text('{overlays: ["schedules.json5"]}', encoding="utf-8")
+    (config_dir / "schedules.json5").write_text("{schedules: {enabled: true}}", encoding="utf-8")
+    monkeypatch.setenv("PERSONALSCRAPER_CONFIG", str(config_dir))
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    services = build_app_services(
+        test_config,
+        Settings(_env_file=None),  # type: ignore[call-arg]
+        event_bus=EventBus(),
+    )
+    try:
+        supervisor = Supervisor.from_services(services, test_config, FakeWorkerLauncher(), watcher=None)
+        supervisor.tick_admission()
+        supervisor.tick_schedules()
+        remembered = {state.job for state in services.app_store.schedules.all()}
+        supervisor.stop()
+    finally:
+        services.close()
+
+    # The suite runs as prod, where every job but the preprod's purge is on by default.
+    assert remembered == {job.value for job in JobId} - {JobId.SEED_PURGE.value}

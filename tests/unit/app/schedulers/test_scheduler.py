@@ -323,6 +323,15 @@ def test_a_first_start_fires_nothing_and_remembers_now(world: _World) -> None:
     }
 
 
+def test_a_first_start_in_the_repeated_hour_fires_nothing(world: _World) -> None:
+    """A time that passed before the first start stays passed, the autumn change included."""
+    world.write({"enabled": True, "jobs": {"seed-purge": {"cron": "30 2 * * *"}}})
+    start = datetime(2026, 10, 25, 2, 10, fold=1).timestamp()
+    world.tick(start)
+
+    assert JobId.SEED_PURGE not in world.jobs(start + 2)
+
+
 def test_switched_on_again_it_fires_none_of_what_passed_meanwhile(world: _World) -> None:
     """Off then on: what passed while it was off was another scheduler's, and is not caught up."""
     world.tick(_at(2026, 11, 27, 1, 0))
@@ -349,6 +358,25 @@ def test_a_crash_before_the_commit_loses_nothing(world: _World, monkeypatch: pyt
         world.tick(_at(2026, 11, 27, 4, 20))
     assert world.store.runs.queued() == ()
     monkeypatch.setattr(world.store.schedules, "save", saved)
+
+    assert world.jobs(_at(2026, 11, 27, 4, 20, 2)) == [JobId.HEALTH_CHECK]
+
+
+def test_a_crash_inside_the_ask_keeps_the_boundary_owed(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No boundary is written without its ask: the pass is not lost, and the next tick asks it once."""
+    world.tick(_at(2026, 11, 27, 4, 0))
+    before = world.store.schedules.get(JobId.HEALTH_CHECK)
+    inserted = world.store.runs.insert
+
+    def crash(*_args: object) -> None:
+        """Stand for the process dying as it queues the request."""
+        raise RuntimeError("died")
+
+    monkeypatch.setattr(world.store.runs, "insert", crash)
+    with pytest.raises(RuntimeError):
+        world.tick(_at(2026, 11, 27, 4, 20))
+    assert world.store.schedules.get(JobId.HEALTH_CHECK) == before
+    monkeypatch.setattr(world.store.runs, "insert", inserted)
 
     assert world.jobs(_at(2026, 11, 27, 4, 20, 2)) == [JobId.HEALTH_CHECK]
 
