@@ -8,6 +8,10 @@ one transaction. The load and the save of one follow share ONE store transaction
 :meth:`AcquireStore.transaction`): the save sets the requesters to the loaded snapshot, so a join
 committed between them, by this process or another (a CLI's re-projection), would otherwise be lost.
 
+A follow an account made, joined or took back is published as ``SeriesFollowed``, one it left as
+``SeriesUnfollowed``, after the write commits: another screen reads its follows again. A write that
+changes nothing publishes nothing.
+
 What is in force is read from the requesters whose ROLE holds the right (round 10 Q6); the roles are
 read from ``app.db``, never from the engine, which stores requesters as opaque account ids.
 
@@ -35,6 +39,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire.domain import FollowedSeries, FollowKind
+from personalscraper.acquire.events import SeriesFollowed, SeriesUnfollowed
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.events import AccountRightsChanged
 from personalscraper.app.accounts.ids import AccountId
@@ -211,6 +216,7 @@ class FollowService:
         runs: RunService,
         owner: Callable[[], AccountId],
         system: Callable[[], Actor],
+        bus: EventBus,
         clock: Callable[[], float] = time.time,
         today: Callable[[], date] = date.today,
     ) -> None:
@@ -223,6 +229,7 @@ class FollowService:
             runs: The supervisor's queue, which a follow starting to take work is primed through.
             owner: The account a follow with no requester is the ask of (ruling 9).
             system: The system actor, who asks the prime of a follow a re-projection turns on.
+            bus: The process's bus, where a follow made or left is published, after the write commits.
             clock: The epoch clock.
             today: Today's date.
         """
@@ -232,6 +239,7 @@ class FollowService:
         self._runs = runs
         self._owner = owner
         self._system = system
+        self._bus = bus
         self._clock = clock
         self._today = today
 
@@ -290,18 +298,23 @@ class FollowService:
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
         now = int(self._clock())
+        owner = self._owner()
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             found = repository.get(key, kind)
+            held = found is not None and self._asks(found, actor.account_id, owner)
             if found is None:
                 row_id = store.follow.add(
                     FollowedSeries(media_ref=key.ref(), title=title, added_at=now, active=False, kind=kind, year=year)
                 )
                 follow = Follow.first_ask(FollowId(row_id), key, Scope.FOLLOW, actor.account_id, now)
             else:
-                follow = found.followed_by(actor.account_id, now, owner=self._owner())
+                follow = found.followed_by(actor.account_id, now, owner=owner)
             started = self._save(repository, follow)
+            row = repository.row(follow.id)
             log.info("app.follows.requester_added", followed_id=follow.id, account_id=actor.account_id)
+        if not held and row is not None:
+            self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.title))
         return self._after_write(actor, key, follow.id, started)
 
     @requires("updateFollow")
@@ -366,6 +379,9 @@ class FollowService:
             follow = self._standing(repository, key)
             left = follow.without_requester(actor.account_id, now, owner=self._owner())
             self._save(repository, left)
+            row = repository.row(follow.id)
+        if follow.scope is Scope.FOLLOW and row is not None:  # a one-off request is no follow
+            self._bus.emit(SeriesUnfollowed(media_ref=row.media_ref))
         log.info(
             "app.follows.requester_removed",
             followed_id=follow.id,
@@ -410,7 +426,10 @@ class FollowService:
                 raise refuse_not_restorable(key)
             back = follow.with_requester(actor.account_id, Via.FOLLOW, now, owner=owner)
             started = self._save(repository, back)
+            row = repository.row(follow.id)
             log.info("app.follows.restored", followed_id=follow.id, account_id=actor.account_id)
+        if row is not None:  # every restore accepted brought the follow back to somebody
+            self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.title))
         return self._after_write(actor, key, follow.id, started)
 
     @requires("setAcquisitionQuality")
@@ -592,6 +611,24 @@ class FollowService:
                 raise refuse_not_found(key) from exc
             except NotARequester as exc:
                 raise refuse_not_requester(key) from exc
+
+    @staticmethod
+    def _asks(follow: Follow, account: AccountId, owner: AccountId) -> bool:
+        """Whether a standing follow already counts an account among its requesters.
+
+        Args:
+            follow: The follow or request found.
+            account: The account.
+            owner: The account a requester-less follow is the ask of.
+
+        Returns:
+            False for a request, a removed follow, or one the account did not ask for.
+        """
+        return (
+            follow.scope is Scope.FOLLOW
+            and follow.removed_at is None
+            and any(one.account_id == account for one in follow.requesters_or_owner(owner))
+        )
 
     @staticmethod
     def _standing(repository: FollowRepository, key: AcquisitionKey) -> Follow:

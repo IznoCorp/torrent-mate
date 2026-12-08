@@ -34,6 +34,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
+from personalscraper.acquire.events import SeasonAbsorbedEpisodes, WantedAbandoned, WantedEnqueued
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.completeness import OwnershipReader
@@ -59,6 +60,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.service import RunService
+    from personalscraper.core.event_bus import EventBus
     from personalscraper.core.identity import MediaRef
     from personalscraper.indexer.library_view import LibraryIndex
 
@@ -194,12 +196,14 @@ class _Subject:
         row: Its ``followed_series`` row.
         held: The library's show, for a request (its catalogue counts the aired episodes).
         started: Whether writing the subject turned it on (``active`` false → true).
+        abandoned: The medium of each open row given up by reviving the subject for one season.
     """
 
     follow: Follow
     row: FollowedSeries
     held: HeldShow | None
     started: bool
+    abandoned: tuple[MediaRef, ...]
 
 
 class SeasonAsk:
@@ -214,6 +218,7 @@ class SeasonAsk:
         app_store: AppStore,
         runs: RunService,
         owner: Callable[[], AccountId],
+        bus: EventBus,
         clock: Callable[[], float] = time.time,
         today: Callable[[], date] = date.today,
     ) -> None:
@@ -226,6 +231,7 @@ class SeasonAsk:
             app_store: The environment's ``app.db``: the roles in force.
             runs: The supervisor's queue the prime is asked of.
             owner: The account a follow with no requester is the ask of (ruling 9).
+            bus: The process's bus, where the queue's moves are published, after the write commits.
             clock: The epoch clock.
             today: Today's date.
         """
@@ -235,6 +241,7 @@ class SeasonAsk:
         self._app_store = app_store
         self._runs = runs
         self._owner = owner
+        self._bus = bus
         self._clock = clock
         self._today = today
 
@@ -283,8 +290,9 @@ class SeasonAsk:
                     owned = subject.follow.with_owner_ask(self._owner())
                     started = FollowRepository(store).save(owned, owned.in_force(account_rights(self._app_store)))
                 season_id, absorbed = (
-                    (None, 0) if covering is not None else self._write_season(store, subject, season, now)
+                    (None, ()) if covering is not None else self._write_season(store, subject, season, now)
                 )
+        self._announce(subject, season, season_id, absorbed)
         if season_id is None:
             log.info("app.seasons.reused", followed_id=follow_id, season=season, started=started)
             run_uid = self._ask_prime(actor, follow_id) if started else None
@@ -296,7 +304,7 @@ class SeasonAsk:
             followed_id=follow_id,
             season=season,
             season_wanted_id=season_id,
-            absorbed=absorbed,
+            absorbed=len(absorbed),
             scope=subject.follow.scope.value,
         )
         run_uid = self._ask_prime(actor, follow_id)
@@ -304,8 +312,32 @@ class SeasonAsk:
             season=season, absorbed_count=absorbed_count, queued=run_uid is not None, run_uid=run_uid, reused=False
         )
 
+    def _announce(self, subject: _Subject, season: int, season_id: int | None, absorbed: tuple[int, ...]) -> None:
+        """Publish what the committed ask did to the queue.
+
+        Args:
+            subject: The subject the season was asked of.
+            season: The season.
+            season_id: The season row written; ``None`` when an open one was reused.
+            absorbed: The episode rows the season row absorbed.
+        """
+        for media_ref in subject.abandoned:
+            self._bus.emit(WantedAbandoned(media_ref=media_ref, reason="narrowed_to_season"))
+        if season_id is None:
+            return
+        media_ref = subject.row.media_ref
+        self._bus.emit(
+            WantedEnqueued(media_ref=media_ref, kind="season", season=season, episode=None, trigger="manual")
+        )
+        if absorbed:
+            self._bus.emit(
+                SeasonAbsorbedEpisodes(
+                    season_wanted_id=season_id, media_ref=media_ref, season=season, absorbed_ids=absorbed
+                )
+            )
+
     @staticmethod
-    def _write_season(store: AcquireStore, subject: _Subject, season: int, now: int) -> tuple[int, int]:
+    def _write_season(store: AcquireStore, subject: _Subject, season: int, now: int) -> tuple[int, tuple[int, ...]]:
         """Write the season row ``trigger='manual'`` and absorb its live episodes (inside the transaction).
 
         Args:
@@ -315,7 +347,7 @@ class SeasonAsk:
             now: Epoch seconds of the ask.
 
         Returns:
-            The season row's id, and how many episode rows it absorbed or pointed.
+            The season row's id, and the episode rows it absorbed (one holding a torrent is only pointed).
         """
         follow_id = subject.follow.id
         season_id = store.wanted.add(
@@ -330,12 +362,16 @@ class SeasonAsk:
                 trigger="manual",
             )
         )
-        siblings = tuple(
-            item.id
+        siblings = [
+            item
             for item in store.wanted.list_for_followed(follow_id, kind="episode")
             if item.id is not None and item.season == season and item.status in _TAKEN_IN
+        ]
+        absorbed = tuple(
+            item.id for item in siblings if item.id and item.status != "grabbed" and item.grabbed_hash is None
         )
-        absorbed = store.wanted.absorb_episodes(season_id, siblings) if siblings else 0
+        if siblings:
+            store.wanted.absorb_episodes(season_id, tuple(item.id for item in siblings if item.id))
         return season_id, absorbed
 
     def _subject(self, store: AcquireStore, actor: Actor, key: AcquisitionKey, season: int, now: int) -> _Subject:
@@ -361,6 +397,7 @@ class SeasonAsk:
         follow = repository.get(key, "show")
         held: HeldShow | None = None
         started = False
+        abandoned: tuple[MediaRef, ...] = ()
         if follow is None or follow.removed_at is not None:
             held = self._shows.held_show(key.ref())
             if held is None:
@@ -377,7 +414,7 @@ class SeasonAsk:
             revived = follow.removed_at is not None
             asked = follow.requested_by(actor.account_id, now, owner=owner)
             if revived:
-                self._narrow(store, asked.id, season)
+                abandoned = self._narrow(store, asked.id, season)
             started = repository.save(asked, asked.in_force(account_rights(self._app_store)))
         else:
             assert held is not None  # no row: the library holds the show
@@ -396,10 +433,10 @@ class SeasonAsk:
             raise refuse_not_found(key)
         if asked.scope is Scope.REQUEST and held is None:
             held = self._shows.held_show(key.ref())
-        return _Subject(follow=asked, row=row, held=held, started=started)
+        return _Subject(follow=asked, row=row, held=held, started=started, abandoned=abandoned)
 
     @staticmethod
-    def _narrow(store: AcquireStore, follow_id: FollowId, season: int) -> None:
+    def _narrow(store: AcquireStore, follow_id: FollowId, season: int) -> tuple[MediaRef, ...]:
         """Abandon a revived row's open rows outside the asked season that hold no torrent.
 
         A removed follow keeps its open rows (§ 2.5) and the engine takes every row of an active
@@ -410,15 +447,19 @@ class SeasonAsk:
             store: The open store, its transaction open.
             follow_id: The revived subject.
             season: The season asked.
+
+        Returns:
+            The medium of each row abandoned.
         """
-        abandoned = 0
+        abandoned: list[MediaRef] = []
         for kind in _NARROWED_KINDS:
             for item in store.wanted.list_for_followed(follow_id, kind=kind):
                 if item.id is not None and item.season != season and item.status in _ABANDONED_OUTSIDE:
                     store.wanted.set_status(item.id, "abandoned")
-                    abandoned += 1
+                    abandoned.append(item.media_ref)
         if abandoned:
-            log.info("app.seasons.request_narrowed", followed_id=follow_id, season=season, abandoned=abandoned)
+            log.info("app.seasons.request_narrowed", followed_id=follow_id, season=season, abandoned=len(abandoned))
+        return tuple(abandoned)
 
     def _aired_unowned(
         self, store: AcquireStore, ownership: OwnershipReader, subject: _Subject, season: int

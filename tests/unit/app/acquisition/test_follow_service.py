@@ -20,6 +20,7 @@ import pytest
 
 from personalscraper.acquire._requester_store import _RequesterSubStore
 from personalscraper.acquire.domain import FollowRequester
+from personalscraper.acquire.events import SeriesFollowed, SeriesUnfollowed
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause
 from personalscraper.app.accounts.ids import AccountId
@@ -686,6 +687,7 @@ class TestOneTransaction:
             runs=world.runs,
             owner=lambda: OWNER,
             system=lambda: SYSTEM,
+            bus=world.bus,
             clock=lambda: world.clock,
             today=lambda: TODAY,
         )
@@ -797,6 +799,44 @@ class TestSystemPrimes:
 
         (request,) = world.runs.queue_view().acquisition_queued
         assert (request.asked_by, request.trigger) == (ALICE, RunTrigger.WEB)
+
+
+class TestTheFollowsAnnounce:
+    """A follow made or left through the service is said on the bus, so another screen's follows move."""
+
+    def test_a_follow_made_joined_or_restored_is_announced_and_one_already_held_is_not(
+        self, world: FollowWorld
+    ) -> None:
+        """Create, join and restore each publish ``SeriesFollowed``; following what one follows does not."""
+        followed: list[SeriesFollowed] = []
+        world.bus.subscribe(SeriesFollowed, followed.append)
+
+        _create(world, ALICE)
+        _create(world, ALICE)
+        _create(world, BOB)
+        world.follows.remove(actor(ALICE), SHOW)
+        world.follows.restore(actor(ALICE), SHOW)
+
+        assert [(one.media_ref, one.title) for one in followed] == [(SHOW.ref(), "Breaking Bad")] * 3
+
+    def test_a_follow_left_is_announced_once_written(self, world: FollowWorld) -> None:
+        """``SeriesUnfollowed`` is published after the commit; a refused leave publishes nothing."""
+        row = _create(world, ALICE)
+        seen: list[tuple[MediaRef, bool]] = []
+
+        def read_back(event: SeriesUnfollowed) -> None:
+            reader = world.open_store()  # another handle: it sees what is committed
+            found = reader.follow.get(row)
+            seen.append((event.media_ref, found is not None and found.removed_at is not None))
+            reader.close()
+
+        world.bus.subscribe(SeriesUnfollowed, read_back)
+
+        world.follows.remove(actor(ALICE), SHOW)
+        with pytest.raises(AppNotFound):
+            world.follows.remove(actor(ALICE), SHOW)
+
+        assert seen == [(SHOW.ref(), True)]
 
 
 def _stored_requester(followed_id: int, account: AccountId, *, via: str) -> FollowRequester:

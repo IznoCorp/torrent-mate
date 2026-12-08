@@ -151,7 +151,7 @@ class TunnelDone(Event, _TunnelFields):
 
 @dataclass(frozen=True, kw_only=True)
 class PipelineStateChanged(Event):
-    """The global levers moved the pipeline's state (paused, resumed, stopping).
+    """A global lever moved: paused, resumed, stopping, or the automatic trigger turned on or off.
 
     Attributes:
         state: The state it is in now.

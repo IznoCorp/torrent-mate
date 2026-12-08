@@ -578,6 +578,22 @@ class TestTheLeversAnnounce:
 
         assert [event.state for event in announced] == ["paused", "idle", "stopping"]
 
+    def test_the_automatic_trigger_announces_when_it_moves_and_only_then(
+        self, v1_client: Callable[..., TestClient], signals: _Signals
+    ) -> None:
+        """Off then on each publish the state the status is read again on; asking what stands does not."""
+        client = v1_client(rights=_CONTROL)
+        services = _services(client)
+        announced: list[PipelineStateChanged] = []
+        services.event_bus.subscribe(PipelineStateChanged, announced.append)
+
+        client.post("/pipeline/watcher", json={"enabled": True})
+        client.post("/pipeline/watcher", json={"enabled": False})
+        client.post("/pipeline/watcher", json={"enabled": False})
+        client.post("/pipeline/watcher", json={"enabled": True})
+
+        assert [event.state for event in announced] == ["idle", "idle"]
+
 
 class TestSetWatcher:
     """``POST /pipeline/watcher``: the automatic trigger off and on, read back by ``readPipeline``."""
