@@ -22,14 +22,19 @@ from typer.testing import CliRunner
 from personalscraper.acquire.watcher import WatcherDecision, WatcherOutput, WatcherState
 from personalscraper.api.notify.fcm import PushMessage, PushOutcome, PushResult
 from personalscraper.app.accounts import system_notice
-from personalscraper.app.accounts.model import Account
+from personalscraper.app.accounts.actor import RoleKind
+from personalscraper.app.accounts.ids import RoleId
+from personalscraper.app.accounts.model import Account, Role
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.accounts.system_notice import BOOT_REFUSED_CODE, SUPERVISOR_DOWN_NOTIFICATION_TYPE
+from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
 from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
+from personalscraper.app.store.component_repository import ComponentKind
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import Lease
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
 from personalscraper.app.system import components
-from personalscraper.app.system.events import ServiceStateChanged
+from personalscraper.app.system.events import ServiceState, ServiceStateChanged
 from personalscraper.cli import app as cli_app
 from personalscraper.commands import supervise as supervise_command
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER
@@ -344,6 +349,68 @@ class TestLibrarySchema:
         ]
         # The web's lease watch sees the same outage a moment later: it must not push it a second time.
         assert push_memory_of(config).recall(component_entry("supervisor")) is True
+
+    def test_a_refused_boot_pushes_every_holder_of_system_view_once(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A role holding ``system.view`` is pushed like the Admins, the notice stays theirs, and nothing follows."""
+        config = _staging(test_config, monkeypatch, "staging")
+        db_path = config.indexer.db_path
+        assert db_path is not None
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path)
+        conn.execute("PRAGMA user_version = 9999")
+        conn.close()
+        store = AppStore(config.paths.data_dir / "app-staging.db")
+        try:
+            rights = frozenset({Right.SYSTEM_VIEW})
+            store.roles.insert_role(
+                Role(id=RoleId("role-watcher"), name="watcher", kind=RoleKind.ORDINARY, rights=rights), now=1.0
+            )
+            store.accounts.insert_account(_account("account-watcher", "role-watcher"))
+            store.push.upsert(
+                account_id="account-watcher", token="token-watcher", platform="desktop", user_agent=None, now=1.0
+            )
+        finally:
+            store.close()
+        sent: list[str] = []
+
+        class _Sender:
+            def send(self, token: str, message: PushMessage, *, validate_only: bool = False) -> PushResult:
+                sent.append(token)
+                return PushResult(PushOutcome.DELIVERED)
+
+        monkeypatch.setattr(
+            supervise_command,
+            "build_push_channel",
+            lambda subscriptions, _file: PushDispatcher(_Sender(), subscriptions),
+        )
+
+        result = _invoke(cli_runner, config, [])
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        assert sent == ["token-watcher"]
+        # What the web's lease watch announces next, through the relay every process builds.
+        store = AppStore(config.paths.data_dir / "app-staging.db")
+        try:
+            assert store.notices.notices_of("account-watcher", limit=10) == []
+            bus = EventBus()
+            relay = PushRelay(
+                AppStoreAccounts(store),
+                AppStoreSwitches(store),
+                PushDispatcher(_Sender(), store.push),
+                memory=push_memory_of(config),
+                defer=lambda send: send(),
+            )
+            relay.subscribe(bus)
+            bus.emit(
+                ServiceStateChanged(
+                    component="supervisor", kind=ComponentKind.SERVICE, state=ServiceState.OFFLINE, since=1.0
+                )
+            )
+        finally:
+            store.close()
+        assert sent == ["token-watcher"]
 
     def test_a_push_channel_that_cannot_be_built_still_leaves_every_admin_their_notice(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch, logged_events: LoggedEvents

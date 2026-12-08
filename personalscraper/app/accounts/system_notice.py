@@ -9,9 +9,9 @@ script, a store newer than the code, a corrupt store, a bad path) the supervisor
 leaves it stopped, so the log event is read by nobody. The notice is written in ``app.db``, which
 the refusal does not touch, and so reaches the Admins without the library it failed to open.
 
-The Admins are also pushed (the operator's ruling O6: the signal is FCM and the application): the
-push type ``system.supervisor_down`` is gated by ``system.view`` like the other
-``system.*`` types, which the Admin role holds, and each account's switch for it is honoured. The
+A push goes out too (the operator's ruling O6: the signal is FCM and the application): the type
+``system.supervisor_down`` is gated by ``system.view`` like the other ``system.*`` types, so every
+holder of that right is pushed, the Admins among them, and each account's switch is honoured. The
 push comes after every notice is written and is waited for no longer than a short deadline: the
 process is about to exit, so there is no later for a deferred send, and an unreachable FCM must
 delay neither the in-app signal nor the exit.
@@ -25,6 +25,8 @@ from typing import Final
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.notifications.push_events import AppStoreAccounts
 from personalscraper.app.store.store import AppStore
 from personalscraper.logger import get_logger
 from personalscraper.push.dispatch import PushChannel
@@ -70,8 +72,11 @@ def tell_admins_boot_refused(store: AppStore, *, now: float) -> list[AccountId]:
     return told
 
 
-def push_admins_boot_refused(store: AppStore, push: PushChannel, told: list[AccountId]) -> bool:
-    """Push the accounts whose switch is on, giving up after :data:`PUSH_DEADLINE_SECONDS` in all.
+def push_boot_refused(store: AppStore, push: PushChannel) -> bool:
+    """Push every holder of ``system.view`` whose switch is on, within :data:`PUSH_DEADLINE_SECONDS` in all.
+
+    The type's own recipients, as the relay finds them, not the Admins alone: the outage is then remembered
+    as told, so nobody else would be.
 
     The sends run on a daemon thread the caller waits for up to the deadline: an unreachable FCM
     costs each send its own timeout, and the refused exit must not wait for them. A send still
@@ -82,7 +87,6 @@ def push_admins_boot_refused(store: AppStore, push: PushChannel, told: list[Acco
     Args:
         store: The environment's ``app.db``.
         push: The push channel: the dispatcher, or :class:`UnconfiguredPush` without FCM.
-        told: The accounts to push, the ones :func:`tell_admins_boot_refused` returned.
 
     Returns:
         Whether a device took the push within the deadline.
@@ -91,10 +95,15 @@ def push_admins_boot_refused(store: AppStore, push: PushChannel, told: list[Acco
 
     def send_all() -> None:
         """Push each account in turn, each failure logged on its own."""
-        for account_id in told:
+        try:
+            holders = AppStoreAccounts(store).holding(Right.SYSTEM_VIEW)
+        except Exception as exc:  # an unusable app.db: nobody to push, the exit unchanged
+            log.warning("system_notice.boot_refused_push_failed", error=type(exc).__name__, exc_info=True)
+            return
+        for account in holders:
+            account_id = account.id
             try:
-                account = store.accounts.account(account_id)
-                if account is None or not store.preferences.enabled(account_id, SUPERVISOR_DOWN_NOTIFICATION_TYPE):
+                if not store.preferences.enabled(account_id, SUPERVISOR_DOWN_NOTIFICATION_TYPE):
                     continue
                 message = PushMessage(
                     code=SUPERVISOR_DOWN_NOTIFICATION_TYPE, link=_SYSTEM_LINK, language=account.language.value

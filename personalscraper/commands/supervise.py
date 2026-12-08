@@ -22,7 +22,7 @@ import typer
 
 from personalscraper import cli_helpers
 from personalscraper.api.plex import PlexClient
-from personalscraper.app.accounts.system_notice import push_admins_boot_refused, tell_admins_boot_refused
+from personalscraper.app.accounts.system_notice import push_boot_refused, tell_admins_boot_refused
 from personalscraper.app.composition import attach_tracker_health, build_app_context, build_app_services
 from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.store.store import build_app_store
@@ -189,7 +189,7 @@ def _tracker_answering(acquire: AcquireContext, event_bus: EventBus) -> Callable
 
 
 def _tell_admins_boot_refused(config: Config, settings: Settings) -> None:
-    """Tell the Admins the supervisor will not start, in the app and by push, before it exits.
+    """Tell that the supervisor will not start before it exits: the Admins in the app, ``system.view`` by push.
 
     The notice is written in ``app.db``, never in the library the boot was refused for; the push
     goes out through FCM when the settings name a service account. Fail-soft end to end, building
@@ -203,12 +203,12 @@ def _tell_admins_boot_refused(config: Config, settings: Settings) -> None:
     try:
         store = build_app_store(config)
         try:
-            told = tell_admins_boot_refused(store, now=time.time())
+            tell_admins_boot_refused(store, now=time.time())
             # Apart from the notices: building or using the push channel may fail or hang, and
             # must never cost an Admin the in-app notice already written.
             try:
                 push = build_push_channel(store.push, settings.fcm_service_account_file)
-                if push_admins_boot_refused(store, push, told):
+                if push_boot_refused(store, push):
                     # The web's lease watch sees this outage next: one outage, one push.
                     push_memory_of(config).remember(component_entry(SUPERVISOR), True, UNTIL_REARMED_S)
             except Exception:  # the notices are written, the refusal logged and its exit decided
@@ -236,8 +236,9 @@ def _migrate_library(config: Config, settings: Settings) -> None:
     * a failed script, a store newer than this code, a corrupt store or a bad path exits
       :data:`LIBRARY_REFUSED_EXIT`, which the supervisor's PM2 entries list in ``stop_exit_codes``:
       a restart would snapshot the store and restore it over the live file again at every try, with
-      the same result. PM2 leaves the app stopped: the log event is written, and every Admin
-      account is left an in-app notice and a push (:func:`tell_admins_boot_refused`) before the exit.
+      the same result. PM2 leaves the app stopped: the log event is written, every Admin
+      account is left an in-app notice and every holder of ``system.view`` is pushed
+      (:func:`_tell_admins_boot_refused`) before the exit.
 
     Args:
         config: Loaded configuration; ``config.indexer.db_path`` is the environment's library.
