@@ -38,9 +38,11 @@ Lock order (a holder of several takes them in this order, never the reverse):
 ``pipeline.lock > tunnel lock > disk lock > indexer_lock > acquire.db.lock > app.db.lock``.
 
 A maintenance worker (K8) holds ``pipeline.lock`` for the command it runs as its child, and names
-itself in :data:`PARENT_LOCK_ENV`: a command that takes the lock itself then neither refuses its own
-parent nor removes the parent's lock. Only the direct child of the named holder is believed. A process
-told of such a parent removes no lock but its own: orphaned, it must not remove the next holder's.
+itself in :data:`PARENT_LOCK_ENV`: a command that takes the lock itself then does not refuse its own
+parent. Only the direct child of the named holder is believed. It takes the lock over, writing its own
+pid, so a parent killed outright leaves the lock held by the process that writes; at its release it
+hands the lock back to its parent, or removes it once the parent is gone. A process told of such a
+parent removes no lock but its own: orphaned, it must not remove the next holder's.
 """
 
 import hashlib
@@ -67,6 +69,9 @@ _DISK_LOCKS_SUBDIR = "disk"
 
 #: The pid of the process that holds ``pipeline.lock`` for the command it runs as its child.
 PARENT_LOCK_ENV: Final = "PERSONALSCRAPER_PIPELINE_LOCK_PARENT"
+
+#: The locks this process took over from its parent (resolved paths), handed back at their release.
+_taken_from_parent: set[Path] = set()
 
 
 def _default_lock_file() -> Path:
@@ -114,6 +119,43 @@ def _left_to_another(lock_file: Path) -> bool:
         return lock_file.read_text().strip() != str(os.getpid())
     except OSError:
         return False
+
+
+def _write_holder(lock_file: Path, pid: int) -> None:
+    """Name *pid* in a lock this process holds, in one step: never missing, never half written.
+
+    Args:
+        lock_file: The lock file.
+        pid: The holder it names from now.
+    """
+    # Not ``*.lock``: the directories of item locks are read by that pattern.
+    fresh = lock_file.with_name(f"{lock_file.name}.{os.getpid()}")
+    fresh.write_text(str(pid))
+    os.replace(fresh, lock_file)
+
+
+def _hand_back(lock_file: Path) -> None:
+    """Give a lock taken over back to the parent, or remove it once the parent is gone.
+
+    Only a lock still naming this process is touched: while it lives nobody else can claim it, so the
+    hand-back overwrites no other holder.
+
+    Args:
+        lock_file: The lock file.
+    """
+    try:
+        holder = lock_file.read_text().strip()
+    except OSError:
+        return
+    if holder != str(os.getpid()):
+        log.debug("lock_left_to_its_holder", lock_file=str(lock_file))
+        return
+    if os.environ.get(PARENT_LOCK_ENV) == str(os.getppid()):
+        _write_holder(lock_file, os.getppid())
+        log.debug("lock_handed_back", lock_file=str(lock_file))
+        return
+    lock_file.unlink(missing_ok=True)
+    log.debug("lock_released", lock_file=str(lock_file))
 
 
 def acquire_lock(lock_file: Path | None = None) -> bool:
@@ -222,11 +264,17 @@ def is_lock_held(lock_file: Path | None = None) -> bool:
 def release_lock(lock_file: Path | None = None) -> None:
     """Remove the lock file; a process run under its parent's lock removes none but its own.
 
+    A lock taken over from the parent (:data:`PARENT_LOCK_ENV`) is handed back to it instead.
+
     Args:
         lock_file: Path to the lock file. Defaults to settings.data_dir/pipeline.lock.
     """
     if lock_file is None:
         lock_file = _default_lock_file()
+    if _taken_from_parent and lock_file.resolve() in _taken_from_parent:
+        _taken_from_parent.discard(lock_file.resolve())
+        _hand_back(lock_file)
+        return
     if _left_to_another(lock_file):
         log.debug("lock_left_to_its_holder", lock_file=str(lock_file))
         return
@@ -311,11 +359,13 @@ def acquire_pipeline_lock(lock_file: Path, scrape_locks_dir: Path) -> bool:
         ``True`` when the global lock was acquired AND no scrape-resolve nor tunnel
         is active; ``False`` when another global holder owns the lock, or when an
         item holder is active (in which case the just-acquired global lock is
-        released before returning so it is never leaked). ``True`` too, with nothing claimed,
-        when this process's parent holds the lock for it (:data:`PARENT_LOCK_ENV`): the parent
-        passed these checks when it claimed it.
+        released before returning so it is never leaked). ``True`` too when this process's parent
+        holds the lock for it (:data:`PARENT_LOCK_ENV`): the lock is taken over, this process's pid
+        written in it, and the checks are the parent's, passed when it claimed it.
     """
     if _held_by_parent(lock_file):
+        _write_holder(lock_file, os.getpid())
+        _taken_from_parent.add(lock_file.resolve())
         return True
     if not acquire_lock(lock_file):
         return False

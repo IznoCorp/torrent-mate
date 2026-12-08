@@ -1,6 +1,9 @@
 """Tests for personalscraper.lock — PID-based pipeline lock file."""
 
 import os
+import subprocess
+import sys
+import time
 
 import pytest
 
@@ -213,19 +216,106 @@ def test_is_lock_held_oserror_read_failure_returns_false(tmp_path, monkeypatch):
     assert is_lock_held(lock_file) is False
 
 
-@pytest.mark.parametrize("claim", ["acquire", "release"])
-def test_a_child_leaves_the_lock_its_parent_holds_for_it(tmp_path, monkeypatch, claim):
-    """A command run by the worker holding pipeline.lock neither refuses it nor removes it."""
+def _under_parent(tmp_path, monkeypatch):
+    """A lock this process's parent holds for it, as the worker sets it for its command."""
     lock_file = tmp_path / "pipeline.lock"
     lock_file.write_text(str(os.getppid()))
     monkeypatch.setenv(PARENT_LOCK_ENV, str(os.getppid()))
+    return lock_file
 
-    if claim == "acquire":
-        assert acquire_pipeline_lock(lock_file, tmp_path / "locks" / "scrape") is True
-    else:
-        release_lock(lock_file)
+
+def test_a_child_takes_its_parents_lock_over_and_hands_it_back(tmp_path, monkeypatch):
+    """While the command writes, the lock names it; at its release the parent holds it again."""
+    lock_file = _under_parent(tmp_path, monkeypatch)
+
+    assert acquire_pipeline_lock(lock_file, tmp_path / "locks" / "scrape") is True
+    assert lock_file.read_text() == str(os.getpid())
+
+    release_lock(lock_file)
 
     assert lock_file.read_text() == str(os.getppid())
+    assert [entry.name for entry in tmp_path.iterdir() if entry.is_file()] == ["pipeline.lock"]
+
+
+def test_a_child_that_claimed_nothing_leaves_its_parents_lock(tmp_path, monkeypatch):
+    """A command that releases without having claimed removes nothing."""
+    lock_file = _under_parent(tmp_path, monkeypatch)
+
+    release_lock(lock_file)
+
+    assert lock_file.read_text() == str(os.getppid())
+
+
+def test_a_lock_taken_by_another_meanwhile_is_not_handed_back(tmp_path, monkeypatch):
+    """The hand-back never overwrites another holder."""
+    lock_file = _under_parent(tmp_path, monkeypatch)
+    acquire_pipeline_lock(lock_file, tmp_path / "locks" / "scrape")
+    lock_file.write_text("999999")
+
+    release_lock(lock_file)
+
+    assert lock_file.read_text() == "999999"
+
+
+def test_a_child_removes_a_lock_it_claimed_itself(tmp_path, monkeypatch):
+    """Only the lock taken over from the parent goes back to it: the child's item locks are removed."""
+    _under_parent(tmp_path, monkeypatch)
+    item_lock = tmp_path / "item.lock"
+    assert acquire_lock(item_lock) is True
+
+    release_lock(item_lock)
+
+    assert not item_lock.exists()
+
+
+_COMMAND = """
+import pathlib, sys, time
+from personalscraper.lock import acquire_pipeline_lock, release_lock
+
+root = pathlib.Path(sys.argv[1])
+assert acquire_pipeline_lock(root / "pipeline.lock", root / "locks" / "scrape")
+(root / "claimed").write_text(str(__import__("os").getpid()))
+while not (root / "go").exists():
+    time.sleep(0.02)
+release_lock(root / "pipeline.lock")
+(root / "done").touch()
+"""
+
+_WORKER = """
+import os, pathlib, subprocess, sys, time
+
+root = pathlib.Path(sys.argv[1])
+(root / "pipeline.lock").write_text(str(os.getpid()))
+env = {**os.environ, "PERSONALSCRAPER_PIPELINE_LOCK_PARENT": str(os.getpid())}
+subprocess.Popen([sys.executable, "-c", sys.argv[2], str(root)], env=env, start_new_session=True)
+time.sleep(60)
+"""
+
+
+def _wait_for(path):
+    """Wait up to 30 seconds for a file another process writes."""
+    deadline = time.monotonic() + 30
+    while not (path.exists() and (path.name == "done" or path.read_text())):
+        assert time.monotonic() < deadline, f"{path.name} never came"
+        time.sleep(0.02)
+
+
+def test_a_killed_worker_leaves_the_lock_held_by_its_writing_command(tmp_path):
+    """SIGKILL of the worker: the command still writes, so no second writer may claim the lock."""
+    worker = subprocess.Popen([sys.executable, "-c", _WORKER, str(tmp_path), _COMMAND])
+    lock_file = tmp_path / "pipeline.lock"
+    try:
+        _wait_for(tmp_path / "claimed")
+        worker.kill()
+        worker.wait()
+
+        assert acquire_pipeline_lock(lock_file, tmp_path / "locks" / "scrape") is False
+        assert lock_file.read_text() == (tmp_path / "claimed").read_text()
+    finally:
+        worker.kill()
+        (tmp_path / "go").touch()
+    _wait_for(tmp_path / "done")
+    assert not lock_file.exists(), "the orphan left the lock it had taken over"
 
 
 @pytest.mark.parametrize(
