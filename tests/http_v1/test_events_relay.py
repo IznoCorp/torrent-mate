@@ -31,9 +31,11 @@ from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import Event, event_to_envelope
 from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.http_v1 import app as v1_module
 from personalscraper.http_v1 import relay_registry
 from personalscraper.http_v1.app import V1_PREFIX, create_v1_app, v1_lifespan
 from personalscraper.http_v1.relay_registry import AddressedRegistry
+from personalscraper.http_v1.routes import events as events_route
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 
@@ -291,6 +293,57 @@ def test_a_replay_applies_the_same_filter(relay: _Relay) -> None:
         assert socket.receive_json()["id"] == after
 
 
+def test_a_right_removed_stops_an_open_sockets_events(relay: _Relay) -> None:
+    """The actor is read again at every delivery: a role that lost a right is fed no more of it."""
+    account, token = relay.sign_in(Right.TRACKERS_VIEW)
+    roles = relay.services.app_store.roles
+    with relay.socket(token) as socket:
+        _hello(socket)
+        relay.publish(_ratio())
+        assert socket.receive_json()["type"] == "RatioMeasured"
+
+        roles.update_role(account.replace("account", "role"), name=None, rights=frozenset(), now=2.0)
+        relay.publish(_ratio())
+        relay.publish(_grab())
+
+        assert socket.receive_json()["type"] == "GrabSucceeded"
+
+
+def test_what_arrives_during_a_replay_follows_it_exactly_once(relay: _Relay, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The socket is registered before the replay: live entries wait for its end, those it sent are dropped."""
+    _, token = relay.sign_in()
+    cursor = relay.publish(_grab())
+    missed = relay.publish(_grab())
+    real_replay, real_broadcast = events_route.replay_events, AddressedRegistry.broadcast
+    during: list[str] = []
+    broadcasted = asyncio.Event()
+
+    async def broadcast(registry: AddressedRegistry, message: dict[str, Any]) -> None:
+        """Deliver, and tell once the last entry of the replay's window went through."""
+        await real_broadcast(registry, message)
+        if during and message["id"] == during[-1]:
+            broadcasted.set()
+
+    async def replay(*args: Any) -> list[dict[str, Any]]:
+        """Replay with one entry landing before the read (read twice) and one after (live alone)."""
+        during.append(relay.publish(_grab()))
+        messages = await real_replay(*args)
+        during.append(relay.publish(_grab()))
+        await asyncio.wait_for(broadcasted.wait(), timeout=5)
+        return messages
+
+    monkeypatch.setattr(AddressedRegistry, "broadcast", broadcast)
+    monkeypatch.setattr(events_route, "replay_events", replay)
+
+    with relay.socket(token, query=f"?last_id={cursor}") as socket:
+        _hello(socket)
+        received = [socket.receive_json()["id"] for _ in range(3)]
+        after = relay.publish(_grab())
+        received.append(socket.receive_json()["id"])
+
+    assert received == [missed, *during, after]
+
+
 @pytest.fixture
 def quick_ping(monkeypatch: pytest.MonkeyPatch) -> None:
     """Ping every tenth of a second; asked before ``relay``, so its first wait is the short one."""
@@ -430,6 +483,94 @@ def test_one_failing_socket_costs_the_others_nothing() -> None:
     assert (unreadable.sent, unreadable.closed, broken.closed) == ([], 1011, 1011)
     assert healthy.sent == [{"id": "1-0", "type": "GrabSucceeded", "data": {}}]
     assert registry.count == 1
+
+
+class _StalledSocket(_Socket):
+    """A socket that accepts a send and never finishes it."""
+
+    async def send_json(self, message: dict[str, Any]) -> None:
+        """Wait for ever."""
+        await asyncio.Event().wait()
+
+
+def test_a_stalled_socket_is_dropped_and_the_others_served(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A send is bounded: one client that reads nothing never holds the read loop."""
+    monkeypatch.setattr(relay_registry, "BROADCAST_SEND_TIMEOUT", 0.05)
+    actor = Actor(
+        account_id="a",
+        name="A",
+        role_id="r",
+        role_kind=RoleKind.ORDINARY,
+        role_rights=frozenset(),
+        ceiling=InstanceCeiling(forbidden=frozenset(), read_only=False),
+    )
+    registry = AddressedRegistry(lambda _session_id: actor)
+    stalled, healthy = _StalledSocket(), _Socket()
+    for number, socket in enumerate((stalled, healthy), start=1):
+        registry.add(socket, sink=socket, session_id=SessionId(number))
+
+    async def deliver() -> None:
+        """Broadcast, failing rather than hanging if the send is not bounded."""
+        await asyncio.wait_for(registry.broadcast({"id": "1-0", "type": "GrabSucceeded", "data": {}}), timeout=5)
+
+    asyncio.run(deliver())
+
+    assert (stalled.closed, registry.count) == (1011, 1)
+    assert healthy.sent == [{"id": "1-0", "type": "GrabSucceeded", "data": {}}]
+
+
+def test_the_relay_stops_with_the_application(
+    test_config: Config, make_v1_services: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Leaving the lifespan ends the ping and the read loop, and closes the stream's pool."""
+    v1_app = create_v1_app(test_config, Settings(_env_file=None), make_v1_services())  # type: ignore[call-arg]
+    tasks: dict[str, asyncio.Task[Any]] = {}
+    closed: list[bool] = []
+    real_pool, real_loop = v1_module.init_redis_pool, v1_module.read_stream_loop
+    real_ping = AddressedRegistry.ping_forever
+
+    def keep(name: str) -> None:
+        """Keep the task that is running."""
+        task = asyncio.current_task()
+        assert task is not None
+        tasks[name] = task
+
+    async def pool(*args: Any) -> Any:
+        """Build the pool, its closing recorded."""
+        built = await real_pool(*args)
+        real_close = built.aclose
+
+        async def aclose() -> None:
+            """Record, then close."""
+            closed.append(True)
+            await real_close()
+
+        built.aclose = aclose
+        return built
+
+    async def read_loop(*args: Any) -> None:
+        """The real read loop, its task kept."""
+        keep("read")
+        await real_loop(*args)
+
+    async def ping_forever(registry: AddressedRegistry) -> None:
+        """The real ping loop, its task kept."""
+        keep("ping")
+        await real_ping(registry)
+
+    monkeypatch.setattr(v1_module, "init_redis_pool", pool)
+    monkeypatch.setattr(v1_module, "read_stream_loop", read_loop)
+    monkeypatch.setattr(AddressedRegistry, "ping_forever", ping_forever)
+
+    async def serve() -> None:
+        """Enter and leave the lifespan, and read what it left behind while the loop still runs."""
+        async with v1_lifespan(v1_app):
+            await asyncio.sleep(0)
+            assert sorted(tasks) == ["ping", "read"]
+        assert [task.done() for task in tasks.values()] == [True, True]
+        assert (closed, v1_app.state.redis) == ([True], None)
+
+    asyncio.run(serve())
 
 
 def test_an_entry_whose_type_is_no_name_stops_nothing() -> None:
