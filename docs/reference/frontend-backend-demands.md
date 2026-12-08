@@ -24,14 +24,14 @@ than a blank page.
 
 | | |
 | --- | ---: |
-| operations the interface requires | 117 |
+| operations the interface requires | 118 |
 | operations the backend has | 65 |
 | required and missing | 64 |
-| declared by both, different response shape | 53 |
+| declared by both, different response shape | 54 |
 | declared by both, path parameter spelled differently | 17 |
 | declared by both, answered with a different status | 10 |
 | fields carried pre-formatted | 1 |
-| the backend has and the interface does not use | 12 |
+| the backend has and the interface does not use | 11 |
 
 ---
 
@@ -126,6 +126,7 @@ reports a difference for every optional field and drowns the real findings.
 | `GET /api/v1/config/secrets` (`readSecrets`) | `defined` | `description`, `is_set`, `secrets` |
 | `GET /api/v1/config/status` (`readConfigurationStatus`) | `processes`, `restartRequired` | `read_only`, `restart_configured`, `restart_required`, `role`, `stale_files` |
 | `GET /api/v1/decisions/` (`readDecisions`) | `at`, `candidates`, `choice`, `folder`, `journeyId`, `kept`, `kind`, `mediaId`, `overview`, `pending`, `poster`, `provider`, `reason`, `score`, `settled`, `settledBy`, `state`, `title`, `via`, `withoutPoster`, `year` | `candidates_count`, `created_at`, `extracted_title`, `extracted_year`, `items`, `media_kind`, `page`, `page_size`, `pending_count`, `staging_path`, `status`, `total`, `trigger` |
+| `GET /api/v1/health` (`readHealth`) | `buildCommit` | `db`, `redis` |
 | `GET /api/v1/maintenance/actions` (`readMaintenanceActions`) | `code`, `dryRun`, `group`, `long`, `unavailable` | `actions`, `category`, `category_counts`, `default`, `description`, `dry_run`, `enum_values`, `help`, `label`, `long_running`, `name`, `options`, `required`, `title`, `type` |
 | `GET /api/v1/maintenance/destructive-log` (`readDeletionJournal`) | `at`, `rows`, `runUid`, `title`, `total` | `detail`, `entries`, `run_uid`, `ts` |
 | `GET /api/v1/maintenance/disks` (`readDisks`) | `freeBytes`, `state`, `totalBytes` | `disks`, `free_gb`, `label`, `mounted`, `total_gb`, `used_pct` |
@@ -244,7 +245,6 @@ production app, by a script, or by the operator.
 - `GET /api/acquisition/wanted`
 - `GET /api/decisions/activity`
 - `GET /api/decisions/{decision_id}`
-- `GET /api/health`
 - `GET /api/pipeline/stages`
 - `GET /api/registry/status`
 - `GET /api/staging/media/{media_id}/poster`

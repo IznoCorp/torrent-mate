@@ -4,8 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 import personalscraper
-from personalscraper.app.build_info import BUILD_INFO, BuildInfo, read_build_commit
+from personalscraper.app.build_info import BUILD_INFO, BUILD_STAMP_DIR, BuildInfo, read_build_commit
+
+_PACKAGE = Path(personalscraper.__file__).resolve().parent
 
 
 def test_reads_the_stripped_commit(tmp_path: Path) -> None:
@@ -39,3 +43,32 @@ def test_boot_value_carries_the_package_version() -> None:
     assert isinstance(BUILD_INFO, BuildInfo)
     assert BUILD_INFO.version == personalscraper.__version__
     assert BUILD_INFO.commit
+
+
+def test_the_stamp_has_a_folder_of_its_own_outside_v0s() -> None:
+    """The stamp is read from the package's own folder, which survives v0's deletion (K9 DESIGN § 2.2)."""
+    assert BUILD_STAMP_DIR == _PACKAGE / "build_stamp"
+    assert not BUILD_STAMP_DIR.is_relative_to(_PACKAGE / "web")
+
+
+@pytest.mark.parametrize(
+    ("script", "stamp", "restart"),
+    [
+        ("deploy.sh", "printf '%s\\n' \"$local_sha\"", "if ! pm2 startOrRestart "),
+        ("deploy-staging.sh", 'printf \'%s @ %s\\n\' "$branch" "$sha"', '"$REPO"/scripts/start-preprod.sh '),
+    ],
+)
+def test_each_deploy_writes_the_stamp_where_it_is_read(script: str, stamp: str, restart: str) -> None:
+    """Both deploys stamp v1's folder with the text they stamp in v0's, before they restart the process.
+
+    Args:
+        script: The deploy script.
+        stamp: The command printing the stamp's text.
+        restart: The start of the line that restarts the served process.
+    """
+    text = (_PACKAGE.parent / "scripts" / script).read_text(encoding="utf-8")
+    folder = BUILD_STAMP_DIR.relative_to(_PACKAGE.parent).as_posix()
+    written = f"mkdir -p {folder}\n{stamp} > {folder}/BUILD_COMMIT\n"
+
+    assert written in text
+    assert text.index(written) < text.index(restart)

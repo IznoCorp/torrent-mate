@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator
 from typing import Annotated, Any
 
@@ -316,3 +317,17 @@ def test_a_second_websocket_is_caught(make_v1_app: Callable[..., FastAPI]) -> No
     app.include_router(router)
 
     assert sorted(_websocket_paths(app.router.routes)) == ["/bare", "/events"]
+
+
+def test_without_a_session_only_the_public_operations_get_past_the_door(make_v1_app: Callable[..., FastAPI]) -> None:
+    """Every served operation but the public four answers 401 ``auth.required`` to nobody."""
+    app = make_v1_app()
+    client = TestClient(app, raise_server_exceptions=False)
+    open_doors = set()
+    for path, item in app.openapi()["paths"].items():
+        for method, operation in item.items():
+            response = client.request(method.upper(), re.sub(r"\{[^}]+\}", "1", path))
+            if (response.status_code, response.json().get("code")) != (401, "auth.required"):
+                open_doors.add(operation["operationId"])
+
+    assert open_doors == {"readHealth", "signIn", "signInWithPlex", "startPlexSignIn"}
