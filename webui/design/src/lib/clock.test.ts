@@ -86,3 +86,13 @@ describe("runningSince", () => {
     ]);
   });
 });
+
+describe("momentOf, in English", () => {
+  afterEach(() => i18next.changeLanguage("fr"));
+
+  it("reads after « since » without a second preposition", async () => {
+    await i18next.changeLanguage("en");
+    const since = i18next.t("screens.system.since", { time: momentOf(new Date(2026, 7, 10, 9, 36).getTime() / 1000, new Date(2026, 9, 1)) });
+    expect(since).toBe("since August 10 at 09:36");
+  });
+});

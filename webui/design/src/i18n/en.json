@@ -940,8 +940,8 @@
         "seed-purge": "Preprod torrent purge",
         "library-catalogue-refresh": "Aired catalogue refresh"
       },
-      "errorsDetail_one": "{{total}} run out of {{over}} · the last {{last}} — {{what}}",
-      "errorsDetail_other": "{{total}} runs out of {{over}} · the last {{last}} — {{what}}",
+      "errorsDetail_one": "{{total}} run out of {{over}} · last: {{last}} — {{what}}",
+      "errorsDetail_other": "{{total}} runs out of {{over}} · last: {{last}} — {{what}}",
       "command": {
         "prime": "follow priming",
         "dispatch": "filing to the disks",
@@ -2068,7 +2068,7 @@
     },
     "clock": {
       "timeOfDay": "{{hour}}:{{minute}}",
-      "dayAndTime": "on {{day}} at {{time}}",
+      "dayAndTime": "{{day}} at {{time}}",
       "stamp": "{{day}}, {{time}}",
       "today": "today, {{time}}",
       "yesterday": "yesterday, {{time}}"
