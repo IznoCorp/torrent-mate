@@ -75,6 +75,9 @@ def scratch_root(tmp_path: Path, *, stale: bool) -> Path:
         shutil.copy2(DESIGN / "src" / "i18n" / f"{language}.json", root / "src" / "i18n" / f"{language}.json")
     for folder in ("boot", "fonts"):
         shutil.copytree(DESIGN / folder, root / folder)
+    # The sign-in page draws its password button with the application's icons.
+    (root / "src" / "app").mkdir()
+    shutil.copy2(DESIGN / "src" / "app" / "icons.ts", root / "src" / "app" / "icons.ts")
     for name in ("vite.config.mjs", "build-identity.mjs", "worker-source.mjs", "app-bundle.mjs"):
         (root / name).write_text("// scratch\n", encoding="utf-8")
     (root / "package.json").write_text(
@@ -521,6 +524,19 @@ def test_a_known_reason_replaces_the_bad_credentials_line(tmp_path: Path) -> Non
     assert not bad_credentials_shown(explained)
     assert bad_credentials_shown(bare)
     assert reason_of(bare) is None
+
+
+def test_a_dead_session_does_not_hide_what_the_sign_in_answered(tmp_path: Path) -> None:
+    """A refused sign-in leaves the dead cookie: the attempt's outcome is said, not « expired »."""
+    with (
+        stub_v1() as (v1, _),
+        serving(scratch_root(tmp_path, stale=False), TM_DESIGN_V1_URL=v1) as port,
+    ):
+        bare = ask(port, "/?refus=1", cookie=f"tm_v1_session={ENDED}")[2]
+        explained = ask(port, "/?refus=1&why=auth.access_disabled", cookie=f"tm_v1_session={ENDED}")[2]
+    assert reason_of(bare) is None
+    assert bad_credentials_shown(bare)
+    assert reason_of(explained) == words("reasonDisabled")
 
 
 def test_a_plain_first_visit_shows_no_reason_and_a_forged_one_is_never_echoed(tmp_path: Path) -> None:

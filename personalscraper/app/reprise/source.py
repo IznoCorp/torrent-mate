@@ -23,6 +23,9 @@ from personalscraper.app.reprise.refusals import Refusal, RepriseRefused
 from personalscraper.conf.environment import Environment, StoreName, store_filename
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.ingest.tracker import tracker_file
+from personalscraper.logger import get_logger
+
+log = get_logger("app.reprise")
 
 #: The schema numbers of v0's stores this code knows how to read.
 ACQUIRE_SCHEMA: Final = 24
@@ -211,7 +214,7 @@ def _count(conn: sqlite3.Connection, table: str) -> int:
     return int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])  # noqa: S608 — fixed table names
 
 
-def _json_object(path: Path) -> Mapping[str, Any]:
+def read_json_object(path: Path) -> Mapping[str, Any]:
     """Read a JSON object file.
 
     Args:
@@ -241,11 +244,16 @@ def _trailer_entries(path: Path) -> int:
         path: ``trailers_state.json``; a folder may hold none.
 
     Returns:
-        How many entries it holds, ``0`` without the file.
+        How many entries it holds, ``0`` without the file or when it cannot be read: it is left
+        behind, so it stops nothing.
     """
     if not path.is_file():
         return 0
-    entries = _json_object(path).get("entries")
+    try:
+        entries = read_json_object(path).get("entries")
+    except RepriseRefused as refused:
+        log.warning("app.reprise.trailers_unreadable", **refused.params)
+        return 0
     return len(entries) if isinstance(entries, dict) else 0
 
 
@@ -265,7 +273,7 @@ def read_source(data_dir: Path) -> V0Data:
     acquire_path = data_dir / store_filename(StoreName.ACQUIRE, Environment.PROD)
     library_path = data_dir / store_filename(StoreName.LIBRARY, Environment.PROD)
     with _store(acquire_path, ACQUIRE_SCHEMA) as acquire, _store(library_path, LIBRARY_SCHEMA) as library:
-        ingested = _json_object(tracker_file(data_dir))
+        ingested = read_json_object(tracker_file(data_dir))
         aired: dict[tuple[int, int], set[int]] = {}
         for row in acquire.execute("SELECT followed_id, season, episode FROM aired_episode"):
             aired.setdefault((row["followed_id"], row["season"]), set()).add(row["episode"])

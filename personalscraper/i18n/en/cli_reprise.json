@@ -1,11 +1,11 @@
 {
-  "help": "Report what would be carried from the old version's data folder (dry run: no store is written)",
+  "help": "Carry the old version's data into this one (without --apply, no store is written)",
   "from_help": "The old version's data folder",
   "title": "Reprise — dry run",
   "source": "Read from {{path}}",
   "written": "Report written: {{path}}",
   "does_not_add_up": "ERROR: the counts do not add up for {{table}}: lines were read and not accounted for.",
-  "blocking": "Obligations that cannot be carried: {{total}}. They are debts: the switchover day stops.",
+  "blocking": "Obligations that stop the day: {{total}}. They are debts: the switchover day stops.",
   "old_credentials": "The old version's user name, password hash and session key: replaced by the new accounts",
   "counted": "- {{what}}: {{total}}",
   "column": {
@@ -23,7 +23,8 @@
     "differs": "Lines already there with other values, kept as they are",
     "removed_tracker": "History of a tracker no longer in the code: its date is carried, never a pair",
     "left": "Lines left, by reason",
-    "left_behind": "Left behind"
+    "left_behind": "Left behind",
+    "blocking": "Obligations that stop the day"
   },
   "table": {
     "followed_series": "Follows",
@@ -76,6 +77,22 @@
     "source_missing": "Refused: {{path}} does not exist.",
     "source_unreadable": "Refused: {{path}} cannot be read ({{error}}).",
     "source_schema": "Refused: {{path}} is at schema version {{found}}; this code reads version {{known}} only.",
-    "source_moved": "Refused: {{path}} changed while it was being copied. Stop the old version first."
+    "source_moved": "Refused: {{path}} changed while it was being copied. Stop the old version first.",
+    "worker_running": "Refused: a process of the new version is still working ({{what}}). Wait for it to end, then run again."
+  },
+  "title_applied": "Reprise — applied",
+  "apply_help": "Write the new version's stores. Without it the run only reports what it would do.",
+  "back_help": "Going back: add to the old version's ingest tracker what was ingested here since --since.",
+  "since_help": "The date --back starts from (ISO 8601, local time).",
+  "back": {
+    "added": "Torrents added to the old version's ingest tracker: {{total}}",
+    "already_there": "Already in it, left as they are: {{total}}",
+    "copy": "Copy of the file as it was: {{path}}",
+    "item": "- {{name}}"
+  },
+  "usage": {
+    "back_with_apply": "--back and --apply do not go together.",
+    "back_with_since": "--back and --since go together.",
+    "since_invalid": "--since takes a date such as 2026-12-31T14:30."
   }
 }

@@ -189,6 +189,7 @@ def serve_v1(
     ctx: typer.Context,
     host: str = typer.Option("127.0.0.1", "--host", help=t("cli_web.serve_v1.host_help")),
     port: int = typer.Option(8713, "--port", help=t("cli_web.serve_v1.port_help")),
+    interface: Path | None = typer.Option(None, "--interface", help=t("cli_web.serve_v1.interface_help")),
 ) -> None:
     """Serve v1 at ``/api/v1``, for a reverse proxy on this machine, in any environment.
 
@@ -200,11 +201,14 @@ def serve_v1(
         ctx: Typer context carrying the loaded ``Config`` on ``ctx.obj``.
         host: The bind address; loopback by default, the reverse proxy being local.
         port: The bind port.
+        interface: A published application build to serve behind the session; none serves
+            ``/api/v1`` alone.
 
     Raises:
         typer.Exit: Code 1 under ``prod`` or ``staging`` without ``web.plex_forward_url``, and
             under ``prod`` with a torrent client that has no ``production_scope``.
         SqliteSchemaNewerError: The index's schema is newer than the code's.
+        FileNotFoundError: ``--interface`` is no published build.
     """
     config: Config = ctx.obj.config
     assert config is not None
@@ -237,7 +241,11 @@ def serve_v1(
         record_configuration_boot(config, BootProcess.WEB, config_dir=resolve_config_path(ctx.obj.config_override))
         uvicorn.run(
             build_standalone_v1_app(
-                config, settings, event_bus=app_context.event_bus, providers=app_context.provider_registry
+                config,
+                settings,
+                event_bus=app_context.event_bus,
+                providers=app_context.provider_registry,
+                interface=interface,
             ),
             host=host,
             port=port,

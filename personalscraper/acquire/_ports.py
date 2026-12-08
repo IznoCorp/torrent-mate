@@ -562,6 +562,10 @@ class CrossSeedSubStore(Protocol):
         """Record a cross-seed search attempt (upsert by source_hash+tracker)."""
         ...
 
+    def carry_search(self, source_hash: str, tracker: str, searched_at: float) -> CarriedAnswer:
+        """Write a search with its own date, never over one (a carried write)."""
+        ...
+
     def was_searched_recently(self, source_hash: str, tracker: str, days: int) -> bool:
         """Return ``True`` if the pair was searched within *days*."""
         ...
