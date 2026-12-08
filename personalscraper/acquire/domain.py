@@ -811,7 +811,7 @@ class CrossSeedPublication:
         prepared_at: Unix epoch seconds it was prepared.
         title: The release name sent, ``None`` when the origin could not be read.
         info_hash: The hash of the torrent built here, ``None`` until it is.
-        site_hash: The tracker's own hash, when it differs.
+        site_hash: The hash the tracker gives it, ``info_hash`` again when it confirms ours.
         site_id: The tracker's identifier of the torrent.
         sent_at: Unix epoch seconds the sending was claimed.
         answered_at: Unix epoch seconds it was known accepted or refused.

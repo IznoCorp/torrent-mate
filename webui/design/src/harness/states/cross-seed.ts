@@ -5,7 +5,7 @@
 // switch on. A state that needs another scenario turns a dial and says so.
 import { applyState, type NamedState } from "../drive";
 import { openCutConfirm, openSwitchConfirm } from "../../features/trackers/cross-seed-verbs";
-import { openUploadConfirm } from "../../features/trackers/publication-verbs";
+import { openDiscardConfirm, openDraftGoneConfirm, openUploadConfirm } from "../../features/trackers/publication-verbs";
 import { owed } from "../owed";
 
 // The page's reads, and the settings the switches are kept in: dropped before a
@@ -211,6 +211,46 @@ export function crossSeedStates(): NamedState[] {
       "torrents-cross-seed-upload-engine-off",
       "Torrents — le moteur coupé : aucune publication offerte, la raison dite (INVENTÉ, POSÉ, K7)",
       () => torrentPanel(`${UPLOADABLE}:c411`, () => window.__mocks?.poseCrossSeedEngineOff()),
+    ],
+    // ── K7: the draft, beside the publication, where the tracker keeps drafts (O-1) ──
+    [
+      "torrents-cross-seed-upload-no-drafts",
+      "Torrents — confirmer sur draupnirr.xyz, qui ne garde pas de brouillons : « Créer et publier » seul (INVENTÉ, POSÉ, K7)",
+      () => torrentPanel(`${UPLOADABLE}:c411`,
+        () => window.__mocks?.poseCrossSeedPair(UPLOADABLE, "draupnirr.xyz",
+          { state: "noMatch", stoppedAt: null, stopCause: null }),
+        () => openUploadConfirm(UPLOADABLE, "draupnirr.xyz")),
+    ],
+    [
+      "torrents-cross-seed-upload-draft-only",
+      "Torrents — la langue manque : le brouillon seul est offert, à compléter sur le site (INVENTÉ, POSÉ, K7 O-4)",
+      () => torrentPanel(`${UPLOADABLE}:c411`,
+        () => window.__mocks?.poseSheetIssues(UPLOADABLE, "v3x.club", ["language_unknown"]),
+        () => openUploadConfirm(UPLOADABLE, "v3x.club")),
+    ],
+    [
+      "torrents-cross-seed-draft",
+      "Torrents — un brouillon sur v3x.club : rien de public, son lien, « Je l'ai publié », « Supprimer » (INVENTÉ, POSÉ, K7)",
+      () => torrentPanel(`${UPLOADABLE}:c411`, () => window.__mocks?.posePublication(UPLOADABLE, "v3x.club", "draft")),
+    ],
+    [
+      "torrents-cross-seed-draft-missing",
+      "Torrents — le brouillon est introuvable : publié ou supprimé sur le site ? (INVENTÉ, POSÉ, K7)",
+      () => torrentPanel(`${UPLOADABLE}:c411`,
+        () => window.__mocks?.posePublication(UPLOADABLE, "v3x.club", "draft_missing")),
+    ],
+    [
+      "torrents-cross-seed-draft-discard-confirm",
+      "Torrents — confirmer la suppression du brouillon : son torrent part, sans ses fichiers (INVENTÉ, POSÉ, K7)",
+      () => torrentPanel(`${UPLOADABLE}:c411`, () => window.__mocks?.posePublication(UPLOADABLE, "v3x.club", "draft"),
+        () => openDiscardConfirm(UPLOADABLE, "v3x.club")),
+    ],
+    [
+      "torrents-cross-seed-draft-gone-confirm",
+      "Torrents — « Je l'ai supprimé » demande d'abord (INVENTÉ, POSÉ, K7)",
+      () => torrentPanel(`${UPLOADABLE}:c411`,
+        () => window.__mocks?.posePublication(UPLOADABLE, "v3x.club", "draft_missing"),
+        () => openDraftGoneConfirm(UPLOADABLE, "v3x.club")),
     ],
     [
       "tracker-upload-disabled",

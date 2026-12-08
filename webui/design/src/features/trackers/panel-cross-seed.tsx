@@ -17,7 +17,9 @@
 // on the pairs nothing already cross-seeds, its origin seeding and its tracker
 // accepting uploads. A published pair reads « actif » like a found one, dated
 // « publié le »; a refused one « erreur de cross-seed », the tracker's own
-// reason said beside the code's sentence — no seventh word (round 11).
+// reason said beside the code's sentence — no seventh word (round 11). A DRAFT
+// reads « sans correspondance » with its own line: nothing is public, its page
+// on the tracker one tap away, in a new tab (K7-G15).
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
@@ -31,7 +33,7 @@ import { useDownloads, useTrackers } from "./queries";
 import { useRights } from "../../lib/account";
 import type { SwitchWrite } from "./cross-seed-verbs";
 import {
-  CROSS_SEED_TONE, dateSentence, delayWords, isComplete, isFailure, isSearchable, isSeeding, isSwitchedOff,
+  CROSS_SEED_TONE, dateSentence, delayWords, isComplete, isDraft, isFailure, isSearchable, isSeeding, isSwitchedOff,
   isTrackerOff, isUnanswered, isUploadRefused, isUploadable, refusalSaid, stateWord, trackerOffBy, type CrossSeedPair,
   type TrackerOff, type UploadGate,
 } from "./cross-seed-state";
@@ -227,6 +229,57 @@ function PairAnswers({ pair, origin }: PairContext): ReactElement | null {
 }
 
 /**
+ * A draft's detail and acts, whatever else its row offers: what is true of it
+ * while the tracker lists it, with its page and its deletion; what became of it
+ * once it does not (K7 DESIGN § 2.13). « Je l'ai publié » stands in both.
+ *
+ * @param context The pair and its origin.
+ * @returns The detail and the acts, or nothing.
+ */
+function PairDraft({ pair, origin }: PairContext): ReactElement | null {
+  const { t } = useTranslation();
+  const say = (key: string) => t(`screens.crossSeed.panel.${key}`, { tracker: pair.tracker });
+  const subject = `${origin.infoHash}:${pair.tracker}`;
+  // ITS ACTS ARE THE SAME RIGHT AS ITS SENDING (K7 DESIGN § 2.11).
+  const publish = useRights().holds("trackers.upload");
+  if (!isDraft(pair)) return null;
+  const missing = pair.publication?.status === "draft_missing";
+  const url = pair.publication?.draftUrl ?? null;
+  const plain = actionButton({ kind: "panelAction", tone: "plain" });
+  return (
+    <>
+      <span className={factDetail()} data-part="torrents/cross-seed-draft-detail">
+        {say(missing ? "draftQuestion" : "draftDetail")}
+      </span>
+      {publish ? (
+        <span className={factDetail()}><span className={factActions()}>
+          {missing || url === null ? null : (
+            <a className={plain} data-part="torrents/cross-seed-draft-see" href={url} target="_blank"
+              rel="noopener noreferrer">
+              {say("draftSee")}
+            </a>
+          )}
+          <button className={plain} data-part="torrents/cross-seed-draft-published"
+            data-cross-seed-draft-published={subject}>
+            {say("draftPublished")}
+          </button>
+          {missing ? (
+            <button className={plain} data-part="torrents/cross-seed-draft-gone" data-cross-seed-draft-gone={subject}>
+              {say("draftGone")}
+            </button>
+          ) : (
+            <button className={actionButton({ kind: "panelAction", tone: "danger" })}
+              data-part="torrents/cross-seed-draft-discard" data-cross-seed-draft-discard={subject}>
+              {say("draftDiscard")}
+            </button>
+          )}
+        </span></span>
+      ) : null}
+    </>
+  );
+}
+
+/**
  * One pair's row.
  *
  * @param context The pair, its origin, and its tracker's two switches.
@@ -284,6 +337,7 @@ function PairRow(context: PairContext): ReactElement {
         {pair.excluded ? (
           <span className={factDetail()} data-part="torrents/cross-seed-excluded">{say("excluded")}</span>
         ) : null}
+        <PairDraft {...context} />
         <PairActs {...context} />
         <PairAnswers {...context} />
       </div>

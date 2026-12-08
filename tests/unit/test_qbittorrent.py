@@ -634,3 +634,36 @@ class TestQBitProviderErrorMap:
         src = TorrentSource.from_magnet("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")
         with pytest.raises(qbittorrentapi.APIConnectionError):
             client.add(src)
+
+
+class TestAnnounced:
+    """``announced`` reads ``torrents/trackers``."""
+
+    @staticmethod
+    def _client(trackers: list[tuple[str, int]]) -> QBitClient:
+        """Build a client whose torrent lists those ``(url, status)`` trackers."""
+        client = QBitClient("localhost", 8080, "u", "p")
+        client._client = MagicMock()
+        client._client.torrents_trackers.return_value = [MagicMock(url=url, status=status) for url, status in trackers]
+        return client
+
+    @pytest.mark.parametrize(
+        ("trackers", "announced"),
+        [
+            ([("https://tracker.invalid/announce/x", 2)], True),
+            ([("https://tracker.invalid/announce/x", 1)], False),
+            ([("https://tracker.invalid/announce/x", 4)], False),
+            ([("** [DHT] **", 2), ("** [PeX] **", 2), ("** [LSD] **", 2)], False),
+        ],
+    )
+    def test_only_a_tracker_that_answered_counts(self, trackers: list[tuple[str, int]], announced: bool) -> None:
+        """DHT, PeX and LSD are no tracker."""
+        assert self._client(trackers).announced("abc") is announced
+
+    def test_a_client_error_is_the_uniform_one(self) -> None:
+        """A missing torrent raises ``ApiError``."""
+        client = self._client([])
+        client._client.torrents_trackers.side_effect = qbittorrentapi.NotFound404Error()
+
+        with pytest.raises(ApiError):
+            client.announced("abc")

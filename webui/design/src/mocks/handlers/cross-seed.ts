@@ -1,5 +1,5 @@
-// The cross-seed's acts: cut one pair, search, upload, exclude and undo — each
-// moving every reader in the SAME call (L17 DESIGN § 2.3: « a mock that answers
+// The cross-seed's acts: cut one pair, search, upload or save a draft, delete a
+// draft, exclude and undo — each moving every reader in the SAME call (L17 DESIGN § 2.3: « a mock that answers
 // without moving certifies nothing »). And the media sheet's read of it (L18,
 // demand C), answered from the same pairs.
 //
@@ -10,7 +10,7 @@ import {
   ENGINE_KEY, crossSeedKey, crossSeedOfEntry, crossSeedState, nowSeconds, stopRunningOn, switchOf, uploadsKey,
 } from "../cross-seed-state";
 import { enabledKey, trackersState } from "../trackers-state";
-import { publishPair, sheetOf } from "../publication-state";
+import { draftPair, isDraftStatus, publishPair, publishedHash, sheetOf } from "../publication-state";
 import { refused, type MockRoute, type Refusal } from "../router";
 import { emit } from "../stream";
 import type { components } from "../../contract/types";
@@ -36,6 +36,9 @@ const SEARCHED = "CrossSeedSearched";
 const INJECTED = "CrossSeedInjected";
 const REJECTED = "CrossSeedRejected";
 
+// A draft saved, missing or deleted is neither injected for good nor rejected (K7 DESIGN § 2.13).
+const DRAFT_CHANGED = "CrossSeedDraftChanged";
+
 // The states an upload may be asked on (L23 § 1 clause 1): only where nothing
 // already cross-seeds — never « stoppé », which a search resumes.
 const UPLOADABLE: ReadonlySet<string> = new Set(["noMatch", "error", "notSearched"]);
@@ -54,6 +57,12 @@ const ALREADY_PUBLISHED = "that tracker took the publication already";
 const UNANSWERED = "the last publication had no answer: it is settled first";
 const SHEET_CHANGED = "the digest sent is not the sheet's";
 const NOTHING_TO_SETTLE = "no publication of that pair waits for that word";
+const NO_ACT = "the request names no act: publication or draft";
+const DRAFT_EXISTS = "that pair already holds a draft";
+const NO_DRAFT = "that pair holds no draft";
+const DRAFT_NOT_FOUND = "the tracker does not have that draft: the person is asked what became of it";
+const BUSY = "that pair is being worked on";
+const TRACKER_SILENT = "the tracker does not answer: nothing changed";
 
 /**
  * Whether a tracker is itself on — read where `readTrackers` reads it, the
@@ -177,15 +186,24 @@ function endSearch(state: object, pair: Schemas["CrossSeedPair"], infoHash: stri
  * Ends a queued upload: the pair takes the outcome the scenario chose — by
  * default taken, waiting for the tracker, a new entry on it reading « publié
  * par vous » (round 11 OPEN 5 = B) — and the stream says so by the SAME two
- * events.
+ * events. A DRAFT is kept, or left unfound when the tracker gave no answer
+ * (§ 2.13: never a question of whether it was sent); refused, it ends as a
+ * publication does.
  *
  * @param state The layer's state the upload was asked in.
  * @param pair The pair uploaded to.
  * @param infoHash The origin's hash.
+ * @param act What was asked.
  */
-function endUpload(state: object, pair: Schemas["CrossSeedPair"], infoHash: string): void {
+function endUpload(state: object, pair: Schemas["CrossSeedPair"], infoHash: string, act: "publication" | "draft"): void {
   if (mockState() !== state || !pair.uploading) return;
   const outcome = crossSeedState().uploadOutcomes[`${infoHash}:${pair.tracker}`] ?? { reason: null };
+  if (act === "draft" && (outcome.reason === null || outcome.reason === "unanswered")) {
+    const status = outcome.reason === null ? "draft" : "draft_missing";
+    draftPair(infoHash, pair, status);
+    emit(DRAFT_CHANGED, { info_hash: infoHash, tracker: pair.tracker, status });
+    return;
+  }
   if (outcome.reason === null) {
     const entryHash = publishPair(infoHash, pair, "pending");
     emit(INJECTED, { info_hash: entryHash, tracker: pair.tracker, origin: infoHash });
@@ -219,18 +237,36 @@ function pairFor(infoHash: string, tracker: string):
 }
 
 /**
- * Settles an unanswered publication by the person's word: there, it is finished;
- * not there, its torrent leaves the client without its files and the act is
- * offered again.
+ * Takes a draft out: its torrent leaves the client without its files, the pair
+ * is « sans correspondance » with nothing left of it, and both acts are offered
+ * again.
  *
  * @param infoHash The origin's hash.
- * @param pair The pair, unanswered.
+ * @param pair The pair, holding a draft.
+ */
+function dropDraft(infoHash: string, pair: Schemas["CrossSeedPair"]): void {
+  removeEntry(publishedHash(infoHash, pair.tracker));
+  Object.assign(pair, { publication: null, entryHash: null, at: nowSeconds() });
+  emit(DRAFT_CHANGED, { info_hash: infoHash, tracker: pair.tracker, status: "deleted" });
+}
+
+/**
+ * Settles an unanswered publication, or a draft, by the person's word: there, it
+ * is finished; not there, its torrent leaves the client without its files and
+ * the act is offered again.
+ *
+ * @param infoHash The origin's hash.
+ * @param pair The pair, unanswered or holding a draft.
  * @param published Whether it is on the tracker's site.
  */
 function settlePair(infoHash: string, pair: Schemas["CrossSeedPair"], published: boolean): void {
   if (published) {
     const entryHash = publishPair(infoHash, pair, "pending");
     emit(INJECTED, { info_hash: entryHash, tracker: pair.tracker, origin: infoHash });
+    return;
+  }
+  if (isDraftStatus(pair.publication?.status)) {
+    dropDraft(infoHash, pair);
     return;
   }
   removeEntry(pair.entryHash);
@@ -294,7 +330,9 @@ export function crossSeedRoutes(): MockRoute[] {
       // NOTHING IS OFFERED THE ENGINE WOULD REFUSE (§ 17 point 1): a tracker off or
       // down, or whose own cross-seed switch is off, searches nothing there, whatever the pair's state.
       const pairs = asked.filter((one) => SEARCHABLE.has(one.state) && !one.excluded && !one.searching
-        && !torrent.titleExcluded && complete && trackerOn(one.tracker) && switchOf(crossSeedKey(one.tracker)));
+        && !torrent.titleExcluded && complete && trackerOn(one.tracker) && switchOf(crossSeedKey(one.tracker))
+        // A PAIR HOLDING A DRAFT IS NOT SEARCHED: it would spend quota for nothing.
+        && !isDraftStatus(one.publication?.status));
       // WITH NO TRACKER NAMED, only the pairs not already asked are asked: none left is a duplicate.
       if (pairs.length === 0) {
         return asked.some((one) => one.searching) ? duplicate : refused(409, NOT_SEARCHABLE, "cross_seed.not_searchable");
@@ -323,10 +361,14 @@ export function crossSeedRoutes(): MockRoute[] {
       const asked = pairFor(infoHash, tracker);
       if (!("pair" in asked)) return asked;
       const { torrent, pair } = asked;
+      // NO DEFAULT ACT: a request that does not say is refused, never published (K7-G13).
+      const act = field(request.body, "act");
+      if (act !== "publication" && act !== "draft") return refused(400, NO_ACT, "request.invalid");
       // A SECOND ASK ON A PAIR ALREADY UPLOADING is a duplicate (DOIT-4).
       if (pair.uploading) return refused(409, DUPLICATE_UPLOAD, "cross_seed.duplicate");
       if (!switchOf(ENGINE_KEY)) return refused(409, ENGINE_OFF, "cross_seed.engine_off");
-      // NEVER TWICE: an unanswered one is settled first, a taken one has nothing left to send.
+      // NEVER TWICE: a draft or an unanswered one is settled first, a taken one has nothing left to send.
+      if (isDraftStatus(pair.publication?.status)) return refused(409, DRAFT_EXISTS, "cross_seed.draft_exists");
       if (pair.publication?.status === "unanswered") return refused(409, UNANSWERED, "cross_seed.unanswered");
       if (pair.publication !== null && pair.state !== "error") {
         return refused(409, ALREADY_PUBLISHED, "cross_seed.already_published");
@@ -337,28 +379,49 @@ export function crossSeedRoutes(): MockRoute[] {
       // NOTHING OFFERED THE ENGINE WOULD REFUSE (§ 17 point 1): the tracker itself
       // on — neither off nor down — and both of its switches on, its cross-seed and its « accepte les uploads ».
       const uploadable = UPLOADABLE.has(pair.state) && !pair.excluded && !pair.searching && !torrent.titleExcluded
-        && seeding && trackerOn(tracker) && switchOf(crossSeedKey(tracker)) && switchOf(uploadsKey(tracker));
+        && seeding && trackerOn(tracker) && switchOf(crossSeedKey(tracker)) && switchOf(uploadsKey(tracker))
+        // A DRAFT IS ASKED OF A TRACKER THAT KEEPS THEM, and of no other.
+        && (act === "publication" || sheetOf(entry, tracker).drafts);
       if (!uploadable) return refused(409, NOT_UPLOADABLE, "cross_seed.not_uploadable");
       // WHAT IS PUBLISHED IS WHAT WAS READ: the digest is the sheet's, or nothing is queued.
       if (field(request.body, "sheet") !== sheetOf(entry, tracker).digest) {
         return refused(409, SHEET_CHANGED, "cross_seed.sheet_changed");
       }
-      crossSeedState().uploads.push({ infoHash, tracker });
+      crossSeedState().uploads.push({ infoHash, tracker, act });
       pair.uploading = true;
       const state = mockState();
-      setTimeout(() => endUpload(state, pair, infoHash), SEARCH_MILLISECONDS);
+      setTimeout(() => endUpload(state, pair, infoHash, act), SEARCH_MILLISECONDS);
       return { queued: true, tracker };
     }),
     route("settleCrossSeedUpload", PUT, "/torrents/{infoHash}/cross-seed/{tracker}/upload/outcome", (request) => {
       const { infoHash, tracker } = request.parameters;
       const asked = pairFor(infoHash, tracker);
       if (!("pair" in asked)) return asked;
-      if (asked.pair.publication?.status !== "unanswered") {
+      const status = asked.pair.publication?.status;
+      const published = field(request.body, "published") === true;
+      // A DRAFT STILL LISTED CAN ONLY HAVE BEEN PUBLISHED: deleting it is `discardCrossSeedDraft`'s.
+      if (!(status === "unanswered" || status === "draft_missing" || (status === "draft" && published))) {
         return refused(409, NOTHING_TO_SETTLE, "cross_seed.not_uploadable");
       }
-      const published = field(request.body, "published") === true;
       settlePair(infoHash, asked.pair, published);
       return { tracker, published };
+    }),
+    route("discardCrossSeedDraft", DELETE, "/torrents/{infoHash}/cross-seed/{tracker}/upload/draft", (request) => {
+      const { infoHash, tracker } = request.parameters;
+      const asked = pairFor(infoHash, tracker);
+      if (!("pair" in asked)) return asked;
+      const { pair } = asked;
+      // NEITHER THE ENGINE NOR A SWITCH STOPS IT: it only undoes.
+      if (pair.uploading) return refused(409, BUSY, "cross_seed.duplicate");
+      if (pair.publication?.status === "draft_missing") {
+        return refused(409, DRAFT_NOT_FOUND, "cross_seed.draft_missing");
+      }
+      if (pair.publication?.status !== "draft") return refused(409, NO_DRAFT, "cross_seed.no_draft");
+      if (trackersState().trackers.find((one) => one.name === tracker)?.disabled?.by === "failure") {
+        return refused(503, TRACKER_SILENT, "cross_seed.tracker_unavailable");
+      }
+      dropDraft(infoHash, pair);
+      return { tracker };
     }),
     route("writeCrossSeedExclusion", PUT, "/torrents/{infoHash}/cross-seed/exclusions", (request) => {
       const infoHash = request.parameters.infoHash;

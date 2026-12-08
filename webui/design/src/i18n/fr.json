@@ -29,6 +29,11 @@
       "heading": "Hors ligne",
       "body": "La maquette est servie par le serveur de design. Elle n'est pas mise en cache, pour que ce que vous jugez soit toujours la version du jour."
     },
+    "appOffline": {
+      "title": "TorrentMate — hors ligne",
+      "heading": "Hors ligne",
+      "body": "Le serveur de TorrentMate est injoignable. Vérifiez la connexion, puis rouvrez l'application."
+    },
     "buildFailure": {
       "title": "Build en échec",
       "heading": "Le build de la maquette a échoué",
@@ -40,7 +45,9 @@
       "body": "La connexion passe par le serveur de TorrentMate, qui n'a pas répondu. Réessayez dans un instant."
     },
     "manifest": {
-      "description": "Prototype de référence de l'interface TorrentMate."
+      "description": "Prototype de référence de l'interface TorrentMate.",
+      "appDescription": "Interface de supervision du pipeline média self-hosted TorrentMate.",
+      "preprodDescription": "Interface de supervision TorrentMate — build de staging (liseré cyan)."
     }
   },
   "common": {
@@ -547,6 +554,7 @@
       "origin": "Téléchargé ici en premier",
       "crossSeed": "Cross-seed d'un torrent déjà présent",
       "published": "Publié par vous",
+      "draft": "Brouillon",
       "deadline": "Échéance le {{date}}",
       "noDeadline": "Aucune échéance",
       "obligationOpen": "Obligation en cours",
@@ -2071,7 +2079,7 @@
         "inject_failed": "qBittorrent a refusé l'ajout du torrent.",
         "obligation_write_failed": "Le torrent a été ajouté, mais son obligation de partage n'a pas pu être enregistrée.",
         "creation_failed": "Le torrent n'a pas pu être créé à partir des fichiers de l'original.",
-        "publish_failed": "Le tracker n'a pas accepté la publication du torrent."
+        "publish_failed": "Le tracker n'a pas accepté l'envoi du torrent."
       },
       "families": {
         "files": "Pas les mêmes fichiers",
@@ -2104,7 +2112,7 @@
         "lead": "Cross-seed, tracker par tracker",
         "injected": "injecté le {{date}}",
         "published": "publié par vous le {{date}}",
-        "publishTried": "publication tentée le {{date}}",
+        "publishTried": "envoi tenté le {{date}}",
         "trackerReason": "Réponse de {{tracker}} : {{reason}}",
         "uploadOff": "Publier ici : {{tracker}} n'accepte pas les uploads",
         "stoppedBySwitch": "stoppé le {{date}} — l'interrupteur du tracker a coupé les cross-seeds en cours",
@@ -2125,7 +2133,7 @@
         "search": "Chercher un cross-seed",
         "queued": "En file — la recherche attend son tour dans le moteur",
         "upload": "Créer et publier un torrent",
-        "uploadQueued": "En file — la publication attend son tour dans le moteur",
+        "uploadQueued": "En file — la demande attend son tour dans le moteur",
         "quota": "Recherches aujourd'hui : {{used}} sur {{perDay}} · une au plus toutes les {{delay}}",
         "delaySeconds": "{{seconds}} s",
         "delayMinutes": "{{minutes}} min",
@@ -2135,6 +2143,14 @@
         "unanswered": "La publication est partie, mais {{tracker}} n'a pas répondu : elle y est peut-être. Les fichiers restent partagés. Regardez sur le site du tracker, puis dites-le ici.",
         "settleYes": "Elle y est",
         "settleNo": "Elle n'y est pas",
+        "draftSince": "brouillon sur {{tracker}} depuis le {{date}}",
+        "draftDetail": "Rien n'est public. Les fichiers sont déjà partagés : vous pouvez le publier depuis le site.",
+        "draftSee": "Voir sur {{tracker}}",
+        "draftPublished": "Je l'ai publié",
+        "draftDiscard": "Supprimer le brouillon",
+        "draftMissing": "brouillon du {{date}} · introuvable sur {{tracker}}",
+        "draftQuestion": "L'avez-vous publié ou supprimé sur le site ? Les fichiers restent partagés.",
+        "draftGone": "Je l'ai supprimé",
         "nothingPublished": "Rien n'a été publié. {{issue}}",
         "uploadEngineOff": "Aucun torrent n'est créé ni publié tant que le moteur est coupé."
       },
@@ -2175,8 +2191,10 @@
         "sheet_changed": "La fiche a changé depuis que vous l'avez lue.",
         "rules_unread": "Les règles de publication du tracker n'ont pas pu être lues.",
         "already_there": "Le tracker propose déjà les mêmes fichiers.",
-        "conditions_changed": "Une condition n'était plus remplie au moment de publier : option coupée, titre exclu ou original arrêté.",
-        "interrupted": "La préparation a été interrompue avant l'envoi."
+        "conditions_changed": "Une condition n'était plus remplie au moment de l'envoi : option coupée, titre exclu ou original arrêté.",
+        "interrupted": "La préparation a été interrompue avant l'envoi.",
+        "drafts_full": "Le tracker a déjà le nombre maximum de vos brouillons : supprimez-en un sur le site.",
+        "draft_there": "Un brouillon du même nom est déjà sur le tracker."
       }
     },
     "devLots": {
@@ -2930,7 +2948,24 @@
       "settleNoWarning": "Vérifiez bien sur le site.",
       "settleNoRisk": "Si elle est sur {{tracker}}, une seconde publication serait un doublon, que le tracker peut sanctionner.",
       "settleNoConfirm": "Elle n'y est pas",
-      "settleNoDone": "Noté : la publication n'est pas sur {{tracker}}. Vous pouvez publier de nouveau."
+      "settleNoDone": "Noté : la publication n'est pas sur {{tracker}}. Vous pouvez publier de nouveau.",
+      "draftConfirm": "Publier en brouillon",
+      "draftSentence": "En brouillon, rien n'est public et aucune validation n'est demandée : vous le relisez, puis vous le publiez sur le site de {{tracker}}.",
+      "draftOnlyBlocked": "Ne peut pas être publié tel quel.",
+      "draftOnly": "{{issues}} Vous pouvez l'enregistrer en brouillon et compléter sur le site.",
+      "draftQueued": "Brouillon en file pour {{tracker}}.",
+      "discardHeading": "Supprimer le brouillon sur {{tracker}} ?",
+      "discardBody": "Le brouillon est supprimé de {{tracker}} et son torrent quitte qBittorrent, sans ses fichiers : l'original garde sa copie.",
+      "discardDone": "Brouillon supprimé de {{tracker}}.",
+      "draftGoneHeading": "Vous avez supprimé le brouillon sur {{tracker}} ?",
+      "draftGoneBody": "Son torrent quitte qBittorrent, sans ses fichiers : l'original garde sa copie. Vous pourrez ensuite recommencer.",
+      "draftGoneRisk": "Si vous l'avez publié sur {{tracker}}, plus personne ne le partagera peut-être.",
+      "draftGoneDone": "Noté : le brouillon est supprimé. Vous pouvez recommencer.",
+      "refusedDiscard": {
+        "cross_seed": {
+          "duplicate": "Ce cross-seed est en cours de traitement : rien n'a été supprimé."
+        }
+      }
     }
   },
   "discover": {
@@ -3242,7 +3277,11 @@
       "not_uploadable": "Rien n'a été publié : la publication n'est pas possible ici pour le moment. Vérifiez que le tracker accepte les uploads et que l'original est en partage.",
       "already_published": "Rien n'a été envoyé : ce torrent est déjà publié sur ce tracker.",
       "unanswered": "Rien n'a été envoyé : la dernière publication est restée sans réponse. Vérifiez sur le tracker, puis dites sur la ligne du torrent si elle y est.",
-      "sheet_changed": "Rien n'a été envoyé : la fiche a changé depuis que vous l'avez lue. Ouvrez-la de nouveau."
+      "sheet_changed": "Rien n'a été envoyé : la fiche a changé depuis que vous l'avez lue. Ouvrez-la de nouveau.",
+      "draft_exists": "Rien n'a été envoyé : ce torrent a déjà un brouillon sur ce tracker. Voyez la ligne du torrent.",
+      "no_draft": "Rien n'a été supprimé : il n'y a plus de brouillon de ce torrent sur ce tracker.",
+      "draft_missing": "Rien n'a été supprimé : le tracker n'a plus ce brouillon. La ligne du torrent vous demande ce qu'il est devenu.",
+      "tracker_unavailable": "Le tracker a refusé ou n'a pas répondu : rien n'a changé."
     },
     "maintenance": {
       "action_unknown": "Cette commande n'existe plus : rien n'a été lancé.",

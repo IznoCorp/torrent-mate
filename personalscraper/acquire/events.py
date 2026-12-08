@@ -563,7 +563,9 @@ class CrossSeedRejected(Event):
 
     Emitted by :class:`~personalscraper.acquire.cross_seed.CrossSeedService`
     at each rejection point — fetch failure, magnet, parse error, structural
-    mismatch, or recheck failure.
+    mismatch, or recheck failure. Also by
+    :class:`~personalscraper.acquire.publication.PublicationService` for a
+    publication that failed, ``info_hash`` then being the torrent it built.
 
     Attributes:
         info_hash: The info-hash of the CANDIDATE ``.torrent`` (not the
@@ -598,6 +600,10 @@ class CrossSeedRejected(Event):
                 Recheck verification deadline passed with the check not over.
             ``"recheck_failed"``
                 The recheck finished with progress < 1.0.
+            ``"creation_failed"``
+                A publication stopped before anything was sent.
+            ``"publish_failed"``
+                The tracker did not take a publication, or never answered.
         source_hash: The info-hash of the source torrent that triggered the
             cross-seed attempt.
     """

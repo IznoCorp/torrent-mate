@@ -12,7 +12,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.acquire.delete_authority import DeleteAuthority
+from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.torrent._errors import TorrentAuthError, TorrentUnreachableError
+from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.ingest.ingest import (
     _check_disk_space,
@@ -443,6 +446,56 @@ class TestRunIngest:
         seed_checker.has_active_obligation.assert_called_once_with("hashOwe")
         assert mock_transfer.call_args[1].get("copy") is True
         # A copy must NOT remove the torrent from the client (it keeps seeding).
+        mock_client.delete.assert_not_called()
+
+    @patch("personalscraper.ingest.ingest.transfer_torrent", return_value=True)
+    @patch("personalscraper.ingest.ingest.IngestTracker")
+    def test_paused_origin_of_an_unanswered_publication_is_copied(
+        self,
+        mock_tracker_cls: MagicMock,
+        mock_transfer: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """K7 § 2.9 — a publication that may be online keeps its files, the origin paused or not."""
+        settings = MagicMock()
+        settings.ingest_dir = tmp_path / "097-TEMP"
+
+        torrent = _make_torrent("Published", "hashpub")
+        source = tmp_path / "complete" / "Published"
+        source.mkdir(parents=True)
+        (source / "file.mkv").write_bytes(b"\x00" * 100)
+
+        mock_client = MagicMock()
+        mock_client.get_completed.return_value = [torrent]
+        mock_client.get_all_hashes.return_value = {"hashpub"}
+        mock_client.get_content_path.return_value = source
+        mock_client.is_seeding.return_value = False  # paused / stopped
+        mock_client.__enter__ = MagicMock(return_value=mock_client)
+        mock_client.__exit__ = MagicMock(return_value=False)
+
+        mock_tracker = MagicMock()
+        mock_tracker.is_ingested.return_value = False
+        mock_tracker_cls.return_value = mock_tracker
+
+        store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+        publications = store.publications
+        assert publications.prepare("hashpub", "c411", title="Published", sheet_digest="d", asked_by="a", at=1.0)
+        assert publications.claim_sending("hashpub", "c411", at=2.0)
+        assert publications.unanswered("hashpub", "c411")
+
+        try:
+            report = run_ingest(
+                settings,
+                config=_make_config(tmp_path),
+                event_bus=EventBus(),
+                torrent_client=mock_client,
+                seed_checker=DeleteAuthority(store, event_bus=EventBus()),
+            )
+        finally:
+            store.close()
+
+        assert report.success_count == 1
+        assert mock_transfer.call_args[1].get("copy") is True
         mock_client.delete.assert_not_called()
 
     @patch("personalscraper.ingest.ingest.transfer_torrent", return_value=True)

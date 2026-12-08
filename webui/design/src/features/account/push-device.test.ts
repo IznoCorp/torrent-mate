@@ -9,6 +9,7 @@ import {
   pushChannel,
   refreshRegistration,
   registeredHere,
+  rememberSignedOut,
 } from "./push-device";
 import { firebaseSdk, type MessagingSdk, type PushEnvironment } from "../../lib/push-registration";
 import type { components } from "../../contract/types";
@@ -244,5 +245,85 @@ describe("refreshRegistration", () => {
     held.holdBack.mockResolvedValueOnce(true);
     await expect(check(true, async () => Promise.reject(new TypeError("Failed to fetch")))).rejects.toThrow("held");
     expect(registeredHere("account-1")).toBe(false);
+  });
+});
+
+describe("after a sign-out, which takes the push subscription with the worker", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const taken = async () => new Response(JSON.stringify({ ok: true }), { status: 200 });
+
+  /**
+   * A browser registered for `account-1`, signed out, then opened again by an account.
+   *
+   * @param account Who opens it.
+   * @param permission What the browser says of the notifications.
+   * @param registeredFirst Whether it held a registration when it signed out.
+   * @returns The tokens obtained and the prompts made.
+   */
+  async function reopen(account: string, permission: NotificationPermission, registeredFirst = true) {
+    vi.stubGlobal("localStorage", storage());
+    if (registeredFirst) localStorage.setItem("tm-push-registered", "account-1");
+    rememberSignedOut();
+    vi.stubGlobal("fetch", taken);
+    const prompted = vi.fn(async () => permission);
+    vi.stubGlobal("Notification", { requestPermission: prompted });
+    const token = vi.fn<MessagingSdk["token"]>(async () => "fcm-token");
+    const registration = { pushManager: { getSubscription: async () => null } };
+    const channel = {
+      sdk: { token, forget: async () => undefined },
+      registration: async () => registration as unknown as ServiceWorkerRegistration,
+    };
+    await refreshRegistration(SERVED, account, channel, () => ({ ...ANDROID, permission }));
+    return { token, prompted };
+  }
+
+  it("registers the same account's device again, asking nothing", async () => {
+    const { token, prompted } = await reopen("account-1", "granted");
+    expect(token).toHaveBeenCalledOnce();
+    expect(prompted).not.toHaveBeenCalled();
+    expect(registeredHere("account-1")).toBe(true);
+  });
+
+  it.each(["default", "denied"] as const)("obtains nothing where the permission reads %s: the press asks", async (permission) => {
+    const { token, prompted } = await reopen("account-1", permission);
+    expect(token).not.toHaveBeenCalled();
+    expect(prompted).not.toHaveBeenCalled();
+    expect(registeredHere("account-1")).toBe(false);
+  });
+
+  it("registers it at a later opening when an attempt failed", async () => {
+    vi.stubGlobal("localStorage", storage());
+    localStorage.setItem("tm-push-registered", "account-1");
+    rememberSignedOut();
+    vi.stubGlobal("fetch", taken);
+    const prompted = vi.fn(async () => "granted");
+    vi.stubGlobal("Notification", { requestPermission: prompted });
+    // The first attempt meets a worker the sign-out unregistered; the next opening has one again.
+    const token = vi.fn<MessagingSdk["token"]>(async () => "fcm-token").mockRejectedValueOnce(new Error("no worker"));
+    const registration = { pushManager: { getSubscription: async () => null } };
+    const channel = {
+      sdk: { token, forget: async () => undefined },
+      registration: async () => registration as unknown as ServiceWorkerRegistration,
+    };
+    const opening = () =>
+      refreshRegistration(SERVED, "account-1", channel, () => ({ ...ANDROID, permission: "granted" }));
+
+    await expect(opening()).rejects.toThrow("no worker");
+    expect(registeredHere("account-1")).toBe(false);
+    await opening();
+
+    expect(registeredHere("account-1")).toBe(true);
+    expect(prompted).not.toHaveBeenCalled();
+  });
+
+  it("registers nothing for another account", async () => {
+    const { token } = await reopen("account-2", "granted");
+    expect(token).not.toHaveBeenCalled();
+  });
+
+  it("registers nothing on a browser that held no registration", async () => {
+    const { token } = await reopen("account-1", "granted", false);
+    expect(token).not.toHaveBeenCalled();
   });
 });

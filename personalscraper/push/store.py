@@ -11,6 +11,8 @@ Rules the store keeps:
 
 - **one browser, one owner** — a token is UNIQUE; presented by another account, it moves to
   that account (the browser was signed into another account) and is un-revoked;
+- **a device is its session's** — registered with the session that sent the token, it is revoked
+  as ``signed_out`` when that session ends (``025_push_subscription_session.sql``);
 - **a dead token stays dead** — one revoked as ``token_dead`` is refused when presented again
   (:class:`DeadTokenError`): FCM never delivers to it, and a browser's SDK may still hand it back;
 - **the client re-sends its token at every start** (Firebase's monthly refresh, and iOS
@@ -84,11 +86,19 @@ class PushSubscriptionStore(Protocol):
     """Where an environment's push subscriptions are kept."""
 
     def upsert(
-        self, *, account_id: str, token: str, platform: PushPlatform, user_agent: str | None, now: float
+        self,
+        *,
+        account_id: str,
+        token: str,
+        platform: PushPlatform,
+        user_agent: str | None,
+        now: float,
+        session_id: int | None = None,
     ) -> PushSubscription:
-        """Creates a subscription, or refreshes it, moving it to the presenting account and un-revoking it.
+        """Creates a subscription, or refreshes it, moving it to the presenting account and session.
 
-        Raises :class:`DeadTokenError` for a token revoked as ``token_dead``, which stays as it was.
+        It is un-revoked, unless the session it is presented under has ended. Raises
+        :class:`DeadTokenError` for a token revoked as ``token_dead``, which stays as it was.
         """
         ...
 
@@ -152,11 +162,20 @@ class SqlitePushSubscriptionStore:
 
     @serialised
     def upsert(
-        self, *, account_id: str, token: str, platform: PushPlatform, user_agent: str | None, now: float
+        self,
+        *,
+        account_id: str,
+        token: str,
+        platform: PushPlatform,
+        user_agent: str | None,
+        now: float,
+        session_id: int | None = None,
     ) -> PushSubscription:
-        """Creates a subscription, or refreshes it, moving it to the presenting account and un-revoking it.
+        """Creates a subscription, or refreshes it, moving it to the presenting account and session.
 
-        A subscription revoked or moved to another account starts its failure count afresh.
+        A subscription revoked or moved to another account starts its failure count afresh. It is
+        un-revoked, unless the session has ended meanwhile (a sign-out in flight): it is then stored
+        revoked as ``signed_out``, read in the same statement as the write.
 
         Args:
             account_id: The account presenting the token.
@@ -164,6 +183,7 @@ class SqlitePushSubscriptionStore:
             platform: The device's platform.
             user_agent: The browser's user agent.
             now: Epoch seconds.
+            session_id: The session the token was sent under; None ties it to none.
 
         Returns:
             The subscription as stored.
@@ -177,8 +197,15 @@ class SqlitePushSubscriptionStore:
         with self._conn:
             cursor = self._conn.execute(
                 """
-                INSERT INTO push_subscription (account_id, token, platform, user_agent, created_at, refreshed_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO push_subscription (
+                    account_id, token, platform, user_agent, created_at, refreshed_at, session_id,
+                    revoked_at, revoked_reason
+                )
+                VALUES (
+                    ?, ?, ?, ?, ?, ?, ?,
+                    (SELECT revoked_at FROM session WHERE id = ?),
+                    (SELECT 'signed_out' FROM session WHERE id = ? AND revoked_at IS NOT NULL)
+                )
                 ON CONFLICT(token) DO UPDATE SET
                     failure_count = CASE
                         WHEN push_subscription.revoked_at IS NOT NULL
@@ -188,11 +215,12 @@ class SqlitePushSubscriptionStore:
                     platform = excluded.platform,
                     user_agent = excluded.user_agent,
                     refreshed_at = excluded.refreshed_at,
-                    revoked_at = NULL,
-                    revoked_reason = NULL
+                    session_id = excluded.session_id,
+                    revoked_at = excluded.revoked_at,
+                    revoked_reason = excluded.revoked_reason
                 WHERE push_subscription.revoked_reason IS NOT 'token_dead'
                 """,
-                (account_id, token, platform, user_agent, now, now),
+                (account_id, token, platform, user_agent, now, now, session_id, session_id, session_id),
             )
         if cursor.rowcount == 0:
             raise DeadTokenError("FCM declared this token dead")

@@ -30,8 +30,8 @@ export async function refresh(): Promise<void> {
   panel.redraw();
 }
 
-/** The publication's two gestures, which word some refusals their own way (K7-G9). */
-export type RefusalContext = "refusedUpload" | "refusedSettle";
+/** The publication's gestures and the draft's deletion, which word some refusals their own way (K7-G9, G16). */
+export type RefusalContext = "refusedUpload" | "refusedSettle" | "refusedDiscard";
 
 /**
  * Why a gesture on a torrent's cross-seed was refused, in its code's words
