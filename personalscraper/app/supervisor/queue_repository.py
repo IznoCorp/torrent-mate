@@ -13,6 +13,7 @@ The connection is shared by the web's threads: every public method holds the sto
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from typing import Any, Final
@@ -210,8 +211,8 @@ class QueueRepository:
     def queued_like(self, kind: RunKind, options_json: str, item_id: ItemId | None) -> RunRequest | None:
         """The oldest queued request an ask of this kind and options could join.
 
-        A rescrape is matched on its item; a pipeline run or an acquisition pass on its canonical options. The model's
-        :meth:`RunRequest.joins` stays the rule: this only narrows the rows it is asked about.
+        A rescrape is matched on its item; a cross-seed on its hash and tracker; every other kind on its canonical
+        options. The model's :meth:`RunRequest.joins` stays the rule: this only narrows the rows it is asked about.
 
         Args:
             kind: The kind of the ask.
@@ -223,13 +224,18 @@ class QueueRepository:
         """
         if kind is RunKind.RESCRAPE and item_id is None:
             return None
-        params: tuple[str | int, ...]
-        if item_id is None:
+        params: tuple[str | int | None, ...]
+        if kind is RunKind.CROSS_SEED:
+            asked = json.loads(options_json)
+            # ``IS``: an ask for every tracker has a null one, which ``=`` matches to nothing.
+            clause = "json_extract(options_json, '$.info_hash') = ? AND json_extract(options_json, '$.tracker') IS ?"
+            params = (asked["info_hash"], asked["tracker"])
+        elif item_id is None:
             clause, params = "options_json = ?", (options_json,)
         else:
             clause, params = "json_extract(options_json, '$.item_id') = ?", (item_id,)
         row = self._conn.execute(
-            f"SELECT {_COLUMNS} FROM run_request WHERE state = ? AND kind = ? AND {clause} {_FIFO} LIMIT 1",  # noqa: S608 — interpolates fixed columns and one of the two clause literals chosen above
+            f"SELECT {_COLUMNS} FROM run_request WHERE state = ? AND kind = ? AND {clause} {_FIFO} LIMIT 1",  # noqa: S608 — interpolates fixed columns and one of the three clause literals chosen above
             (RequestState.QUEUED.value, kind.value, *params),
         ).fetchone()
         return None if row is None else _request(row)
