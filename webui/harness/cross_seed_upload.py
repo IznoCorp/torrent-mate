@@ -148,6 +148,20 @@ PUBLISHED_CARD = """(tracker) => [...document.querySelectorAll('#view [data-part
   .map(row => ({ tracker: row.querySelector('[data-part="torrents/tracker"]')?.textContent.trim(),
                  word: row.querySelector('[data-part="torrents/origin"]')?.getAttribute('aria-label') }))
   .filter(card => card.tracker === tracker)"""
+# THE ROOM ABOVE EACH PAIR'S FIRST ACT: from the lowest thing drawn over it in
+# its row — a date, a reason, a chip — to the button's top, in pixels.
+ROOM_ABOVE = """() => [...document.querySelectorAll('#sheet[data-open] [data-part="torrents/cross-seed-row"]')]
+  .flatMap(row => {
+    const act = row.querySelector('button');
+    if (!act) return [];
+    const top = act.getBoundingClientRect().top;
+    const above = [...row.querySelectorAll('*')].filter(one => !one.contains(act) && !act.contains(one))
+      .map(one => one.getBoundingClientRect()).filter(box => box.height > 0 && box.bottom <= top + 1)
+      .map(box => box.bottom);
+    return [{ act: act.dataset.part.split('/')[1], room: Math.round(top - Math.max(...above)) }];
+  })"""
+# The space a button keeps from the text it follows, the tokens' own.
+ROOM = 8
 # Asks the layer for an upload the way the interface would, bypassing the act.
 # It names the sheet that was read (K7-G3), so a refusal is the pair's, never the missing digest's.
 FORCE = """async ([hash, tracker]) => {
@@ -229,6 +243,18 @@ async def main():
                       answer is None and any(row["offered"] for row in seen)
                       and {"active", "stopped", "trackerWithout", "notSearched"} <= states and not wrong,
                       repr(answer or wrong or [(row["tracker"], row["state"], row["offered"]) for row in seen]))
+
+        await enter(page, "torrents-cross-seed-upload")
+        # One pair excluded alone, so the lift is among the acts read.
+        await page.evaluate(POSE, ["poseCrossSeedPair", [REFUSED, "v3x.club", {"excluded": True}]])
+        crowded = []
+        for entry in (CROSS_SEEDING, UPLOADABLE, REFUSED):
+            await panel(page, f"{entry}:c411")
+            await panel(page, f"{entry}:c411")
+            crowded += await page.evaluate(ROOM_ABOVE)
+        journal.check("a pair's act never touches the text above it: the cut, the search and the lift alike",
+                      {"cross-seed-cut", "cross-seed-search", "cross-seed-exclude"} <= {one["act"] for one in crowded}
+                      and all(one["room"] >= ROOM for one in crowded), repr(crowded))
 
         await enter(page, "torrents-cross-seed-upload")
         await page.evaluate(POSE, ["poseUploadsOff", ["v3x.club"]])

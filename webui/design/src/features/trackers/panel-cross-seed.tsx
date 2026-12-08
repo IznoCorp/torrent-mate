@@ -123,9 +123,8 @@ function gateOf(
 
 /**
  * What a pair offers: to cut it while it runs (round 9 Q5, Q8), to search it or
- * to publish a torrent there where nothing cross-seeds (L23 § 2.3), to say
- * whether an unanswered publication is there (O-2 = A), and to lift its
- * exclusion once excluded (round 9 Q11) — nothing the engine would refuse
+ * to publish a torrent there where nothing cross-seeds (L23 § 2.3), and to lift
+ * its exclusion once excluded (round 9 Q11) — nothing the engine would refuse
  * (§ 17 point 1). A title excluded whole is lifted whole, never pair by pair.
  *
  * @param context The pair, its origin, and its tracker's two switches.
@@ -145,12 +144,12 @@ function PairActs(context: PairContext): ReactElement | null {
   if (pair.state === "active") {
     if (!control) return null;
     return (
-      <span className={factDetail()}>
+      <span className={factDetail()}><span className={factActions()}>
         <button className={actionButton({ kind: "panelAction", tone: "danger" })} data-part="torrents/cross-seed-cut"
           data-cross-seed-cut={subject}>
           {say("cut")}
         </button>
-      </span>
+      </span></span>
     );
   }
   // « CHERCHER UN CROSS-SEED » (OPEN 3 = A): only where the engine would act — a
@@ -167,9 +166,7 @@ function PairActs(context: PairContext): ReactElement | null {
     pair, titleExcluded, isComplete(origin), trackerEnabled, trackerOff === null, context.engineEnabled,
   );
   const uploadable = publish && isUploadable(pair, gateOf(context));
-  // ITS ANSWER IS THE SAME RIGHT AS ITS SENDING (K7 DESIGN § 2.11).
-  const settleable = publish && isUnanswered(pair);
-  if (searchable || uploadable || settleable) {
+  if (searchable || uploadable) {
     return (
       <span className={factDetail()}><span className={factActions()}>
         {searchable ? (
@@ -184,33 +181,49 @@ function PairActs(context: PairContext): ReactElement | null {
             {say("upload")}
           </button>
         ) : null}
-        {settleable ? (
-          <>
-            <button className={actionButton({ kind: "panelAction", tone: "plain" })} data-part="torrents/cross-seed-there"
-              data-cross-seed-there={subject}>
-              {say("settleYes")}
-            </button>
-            <button className={actionButton({ kind: "panelAction", tone: "plain" })}
-              data-part="torrents/cross-seed-not-there" data-cross-seed-not-there={subject}>
-              {say("settleNo")}
-            </button>
-          </>
-        ) : null}
       </span></span>
     );
   }
   if (!control) return null;
   if (pair.excluded && !titleExcluded) {
     return (
-      <span className={factDetail()}>
+      <span className={factDetail()}><span className={factActions()}>
         <button className={actionButton({ kind: "panelAction", tone: "plain" })} data-part="torrents/cross-seed-exclude"
           data-undo="" data-cross-seed-include={subject}>
           {say("include")}
         </button>
-      </span>
+      </span></span>
     );
   }
   return null;
+}
+
+/**
+ * The two answers to an unanswered publication (O-2 = A), whatever else its row
+ * offers: a search, a cut or a lift may have moved the pair since it was sent.
+ *
+ * @param context The pair and its origin.
+ * @returns The two buttons, or nothing.
+ */
+function PairAnswers({ pair, origin }: PairContext): ReactElement | null {
+  const { t } = useTranslation();
+  const say = (key: string) => t(`screens.crossSeed.panel.${key}`);
+  const subject = `${origin.infoHash}:${pair.tracker}`;
+  // ITS ANSWER IS THE SAME RIGHT AS ITS SENDING (K7 DESIGN § 2.11).
+  const publish = useRights().holds("trackers.upload");
+  if (!publish || !isUnanswered(pair)) return null;
+  return (
+    <span className={factDetail()}><span className={factActions()}>
+      <button className={actionButton({ kind: "panelAction", tone: "plain" })} data-part="torrents/cross-seed-there"
+        data-cross-seed-there={subject}>
+        {say("settleYes")}
+      </button>
+      <button className={actionButton({ kind: "panelAction", tone: "plain" })}
+        data-part="torrents/cross-seed-not-there" data-cross-seed-not-there={subject}>
+        {say("settleNo")}
+      </button>
+    </span></span>
+  );
 }
 
 /**
@@ -272,6 +285,7 @@ function PairRow(context: PairContext): ReactElement {
           <span className={factDetail()} data-part="torrents/cross-seed-excluded">{say("excluded")}</span>
         ) : null}
         <PairActs {...context} />
+        <PairAnswers {...context} />
       </div>
     </li>
   );

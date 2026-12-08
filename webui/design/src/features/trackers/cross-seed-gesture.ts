@@ -67,8 +67,9 @@ export function answeredBy(failure: unknown): boolean {
  * pair moved. A HELD write has not left, and nothing is asked over it.
  *
  * A PUBLICATION'S GESTURE LEAVES NOW OR NOT AT ALL (`neverHeld`, K7-G7): it is
- * never kept to leave later by itself, and a network that gives no answer is
- * said as such.
+ * never kept to leave later by itself. Offline it is not sent, and said so; sent
+ * and left without an answer, its outcome is unknown, and said so
+ * (NE-DOIT-PAS-1).
  *
  * @param method The method.
  * @param path The operation's address.
@@ -81,6 +82,11 @@ export async function gesture<Answer>(
   options: { neverHeld?: boolean; refusals?: RefusalContext } = {},
 ): Promise<void> {
   const { neverHeld = false, refusals } = options;
+  // READ BEFORE THE SENDING: afterwards, being offline says nothing of what left.
+  if (neverHeld && globalThis.navigator?.onLine === false) {
+    toast?.show({ message: say("uploadOffline") });
+    return;
+  }
   let said: string;
   try {
     const answered = await send<Answer>(method, path, body, { neverHeld });
@@ -91,10 +97,9 @@ export async function gesture<Answer>(
     said = done(answered);
   } catch (failure) {
     if (neverHeld && !answeredBy(failure)) {
-      // OFFLINE, nothing left; ONLINE, it may have reached the server: the row says which.
-      const offline = globalThis.navigator?.onLine === false;
-      toast?.show({ message: say(offline ? "uploadOffline" : "uploadNoAnswer") });
-      if (!offline) await refresh();
+      // It may have reached the server: the row says which.
+      toast?.show({ message: say("uploadNoAnswer") });
+      await refresh();
       return;
     }
     said = refusedWords(failure, refusals);

@@ -66,6 +66,7 @@ function call(method: string, path: string, body?: unknown): Answer {
 const UPLOAD = `/torrents/${UPLOADABLE}/cross-seed/${TRACKER}/upload`;
 const readSheet = () => call("GET", UPLOAD);
 const upload = (sheet: string = readSheet().payload.digest) => call("POST", UPLOAD, { sheet });
+const search = () => call("POST", `/torrents/${UPLOADABLE}/cross-seed/search`, { tracker: TRACKER });
 const settle = (published: boolean) => call("PUT", `${UPLOAD}/outcome`, { published });
 const pair = () => crossSeedState().torrents[UPLOADABLE].pairs.find((one) => one.tracker === TRACKER)!;
 const refusal = (answer: Answer) => [answer.status, answer.payload.code];
@@ -219,6 +220,28 @@ describe("how a publication ends in the layer", () => {
 
     expect(pair()).toMatchObject({ state: "error", reason: "creation_failed", publication: null });
     expect(pair().uploadIssue).not.toBeNull();
+  });
+
+  it("found by a search: finished as listed, with nothing asked of the person (K7 DESIGN § 2.9)", () => {
+    publicationDials.posePublication(UPLOADABLE, TRACKER, "unanswered");
+
+    expect(search().status).toBe(200);
+    vi.advanceTimersByTime(SEARCH_MILLISECONDS);
+
+    expect(pair()).toMatchObject({
+      state: "active", via: "upload", reason: null, searching: false, publication: { status: "listed" },
+    });
+  });
+
+  it("not found by a search: left unanswered, as it was", () => {
+    publicationDials.posePublication(UPLOADABLE, TRACKER, "unanswered");
+    // The layer's search finds nothing on a pair with no match.
+    pair().state = "noMatch";
+
+    expect(search().status).toBe(200);
+    vi.advanceTimersByTime(SEARCH_MILLISECONDS);
+
+    expect(pair()).toMatchObject({ reason: "publish_failed", searching: false, publication: { status: "unanswered" } });
   });
 
   it("settled « there »: active, waiting, not asked twice", () => {

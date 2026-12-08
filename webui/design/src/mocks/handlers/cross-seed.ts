@@ -141,6 +141,8 @@ export function stopRunningCrossSeeds(values: Record<string, unknown>): void {
 /**
  * Ends a queued search: the pair takes its outcome and the stream says so.
  * Deterministic — a pair with no match still finds none, any other is injected.
+ * An unanswered publication found is finished without asking the person (K7
+ * DESIGN § 2.9); not found, it stays as it was.
  *
  * @param state The layer's state the search was asked in.
  * @param pair The pair searched.
@@ -149,9 +151,14 @@ export function stopRunningCrossSeeds(values: Record<string, unknown>): void {
 function endSearch(state: object, pair: Schemas["CrossSeedPair"], infoHash: string): void {
   if (mockState() !== state || !pair.searching) return;
   const found = pair.state !== "noMatch";
-  Object.assign(pair, found
-    ? { state: "active", reason: null, waitReason: null, stoppedAt: null, stopCause: null }
-    : { state: "noMatch", reason: null, candidate: null }, { at: nowSeconds(), searching: false });
+  if (pair.publication?.status === "unanswered") {
+    if (found) publishPair(infoHash, pair, "listed");
+    pair.searching = false;
+  } else {
+    Object.assign(pair, found
+      ? { state: "active", reason: null, waitReason: null, stoppedAt: null, stopCause: null }
+      : { state: "noMatch", reason: null, candidate: null }, { at: nowSeconds(), searching: false });
+  }
   emit(SEARCHED, { info_hash: infoHash, tracker: pair.tracker, state: pair.state });
 }
 

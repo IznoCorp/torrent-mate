@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../../i18n";
 import "../../lib/unit-words";
+import en from "../../i18n/en.json";
 import fr from "../../i18n/fr.json";
 import DOWNLOADS from "../../mocks/seeds/downloads.json";
 import TRACKERS from "../../mocks/seeds/trackers.json";
@@ -35,6 +36,8 @@ const shown = vi.hoisted(() => ({
   sheet: undefined as unknown,
   readFailure: undefined as unknown,
   refusal: undefined as unknown,
+  during: undefined as (() => void) | undefined,
+  redraws: 0,
   downloads: [] as unknown[],
   trackers: [] as unknown[],
 }));
@@ -43,7 +46,7 @@ vi.mock("../../lib/shell-doors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/shell-doors")>()),
   toast: { show: ({ message }: { message: string }) => shown.toasts.push(message) },
   dialog: { open: (descriptor: unknown) => shown.dialogs.push(descriptor), isOpen: () => false },
-  panel: { redraw: () => undefined },
+  panel: { redraw: () => shown.redraws++ },
 }));
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, act: (value: string) => void) => shown.verbs.set(name, act),
@@ -54,6 +57,7 @@ vi.mock("../../lib/query-client", async (importOriginal) => {
     ...actual,
     send: async (...sent: unknown[]) => {
       shown.sent.push(sent);
+      shown.during?.();
       if (shown.refusal !== undefined) throw shown.refusal;
       return {};
     },
@@ -194,6 +198,8 @@ beforeEach(() => {
   shown.dialogs = [];
   shown.sent = [];
   shown.refusal = undefined;
+  shown.during = undefined;
+  shown.redraws = 0;
   shown.readFailure = undefined;
   shown.sheet = sheet();
   shown.trackers = [tracker(true)];
@@ -252,19 +258,36 @@ describe("the confirmation draws the sheet (K7-G2, G3)", () => {
 });
 
 describe("offline, nothing is queued and nothing leaves later (K7-G7)", () => {
-  it.each([
-    ["offline", false, "uploadOffline"],
-    ["a server that does not answer", true, "uploadNoAnswer"],
-  ] as const)("says so — %s", async (_, onLine, key) => {
+  it("sends nothing while offline, and says so", async () => {
     const descriptor = await openUpload();
-    vi.stubGlobal("navigator", { onLine });
+    vi.stubGlobal("navigator", { onLine: false });
+
+    await take(descriptor);
+
+    expect(shown.sent).toEqual([]);
+    expect(shown.toasts).toEqual([fr.verbs.crossSeed.uploadOffline]);
+  });
+
+  it.each([
+    ["the connection still up", true],
+    ["the connection lost after it left", false],
+  ])("says the outcome is unknown, and reads the row again — %s", async (_, onLineAfter) => {
+    const descriptor = await openUpload();
+    vi.stubGlobal("navigator", { onLine: true });
     shown.refusal = new TypeError("fetch failed");
+    shown.during = () => vi.stubGlobal("navigator", { onLine: onLineAfter });
 
     await take(descriptor);
 
     expect(shown.sent).toHaveLength(1);
     expect(shown.sent[0][3]).toEqual({ neverHeld: true });
-    expect(shown.toasts).toEqual([fr.verbs.crossSeed[key]]);
+    expect(shown.toasts).toEqual([fr.verbs.crossSeed.uploadNoAnswer]);
+    expect(shown.redraws).toBe(1);
+  });
+
+  it("promises nothing of a request that may have arrived, in either language", () => {
+    expect(fr.verbs.crossSeed.uploadNoAnswer).toContain("la demande est peut-être arrivée"); // french-ok: rendered words
+    expect(en.verbs.crossSeed.uploadNoAnswer).toContain("may have arrived");
   });
 });
 
@@ -358,6 +381,14 @@ describe("what a row says of a publication (K7-G4, G5, G6)", () => {
     expect(html).toContain('data-part="torrents/cross-seed-there"');
     expect(html).toContain('data-part="torrents/cross-seed-not-there"');
     expect(html).not.toContain('data-part="torrents/cross-seed-upload"');
+  });
+
+  it("keeps the two answers on an unanswered one that reads running, beside its cut", () => {
+    const html = block(origin([{ ...unanswered(), state: "active", reason: null, entryHash: "a".repeat(40) }]));
+
+    expect(html).toContain('data-part="torrents/cross-seed-cut"');
+    expect(html).toContain('data-part="torrents/cross-seed-there"');
+    expect(html).toContain('data-part="torrents/cross-seed-not-there"');
   });
 
   it("offers no second publication while the first one waits", () => {

@@ -2898,7 +2898,7 @@
       },
       "uploadSearchFirst": "TorrentMate searches {{tracker}} first: if the same torrent is already there, it takes it and publishes nothing.",
       "uploadOffline": "Offline: nothing left, and nothing will leave later.",
-      "uploadNoAnswer": "The server did not answer: nothing will leave later. Look at the torrent's line before trying again.",
+      "uploadNoAnswer": "The server did not answer: the request may have arrived. Look at the torrent's line before trying again.",
       "sheetLoading": "Preparing what would be published…",
       "sheetUnread": "The server did not answer: what would be published could not be read.",
       "sheetBlocked": "Nothing can be published.",
