@@ -242,6 +242,48 @@
         "title": "AcquisitionStatusModel",
         "type": "object"
       },
+      "ActionGroup": {
+        "description": "The topic an action belongs to.",
+        "enum": [
+          "query",
+          "scan",
+          "repair",
+          "clean",
+          "fix",
+          "analyze"
+        ],
+        "title": "ActionGroup",
+        "type": "string"
+      },
+      "ActionRisk": {
+        "description": "What an action may change.",
+        "enum": [
+          "ro",
+          "write",
+          "destructive"
+        ],
+        "title": "ActionRisk",
+        "type": "string"
+      },
+      "ActionUnavailable": {
+        "additionalProperties": false,
+        "description": "Why an action cannot run now.\n\nAttributes:\n    code: An identical one waits or runs, or this instance refuses it.",
+        "properties": {
+          "code": {
+            "enum": [
+              "maintenance.duplicate",
+              "instance.forbidden_write"
+            ],
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "ActionUnavailable",
+        "type": "object"
+      },
       "BrokenObligationModel": {
         "additionalProperties": false,
         "description": "The contract's ``BrokenObligation``: an obligation broken whose torrent left the client.\n\nAttributes:\n    info_hash: The torrent it was owed on.\n    title: The title the engine composes for it.\n    broken_at: When it was broken (epoch seconds).\n    seen: Whether the operator marked it seen; seen is not gone.",
@@ -2636,6 +2678,50 @@
           "resumedAt"
         ],
         "title": "LiftedBlockModel",
+        "type": "object"
+      },
+      "MaintenanceActionModel": {
+        "additionalProperties": false,
+        "description": "One maintenance command (the contract's ``MaintenanceAction``).\n\nAttributes:\n    id: The action; the interface words its title and its description.\n    group: The topic it belongs to.\n    risk: What it may change.\n    long: Whether it runs long enough to need progress.\n    dry_run: Whether it offers a blank run.\n    unavailable: Why it cannot run now; ``None`` when it can.",
+        "properties": {
+          "dryRun": {
+            "title": "Dryrun",
+            "type": "boolean"
+          },
+          "group": {
+            "$ref": "#/components/schemas/ActionGroup"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "long": {
+            "title": "Long",
+            "type": "boolean"
+          },
+          "risk": {
+            "$ref": "#/components/schemas/ActionRisk"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionUnavailable"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "group",
+          "risk",
+          "long",
+          "dryRun",
+          "unavailable"
+        ],
+        "title": "MaintenanceActionModel",
         "type": "object"
       },
       "MarkNoticesReadBody": {
@@ -5151,9 +5237,22 @@
         "title": "RosterModel",
         "type": "object"
       },
+      "RunActionBody": {
+        "additionalProperties": false,
+        "description": "``runMaintenanceAction``'s body.\n\nAttributes:\n    dry_run: Preview the action without modifying anything; absent, the run is real.",
+        "properties": {
+          "dryRun": {
+            "default": false,
+            "title": "Dryrun",
+            "type": "boolean"
+          }
+        },
+        "title": "RunActionBody",
+        "type": "object"
+      },
       "RunAnswer": {
         "additionalProperties": false,
-        "description": "``runPipeline``'s answer (the contract's ``POST /pipeline/run`` 200).\n\nAttributes:\n    state: The contract's ``PipelineState``: what the request answering the ask stands at.\n    uid: The request's uid, which becomes the run's ``pipeline_run.run_uid`` once admitted.",
+        "description": "The answer to an asked run: ``runPipeline``'s, and ``runMaintenanceAction``'s.\n\nAttributes:\n    state: The contract's ``PipelineState``: what the request answering the ask stands at.\n    uid: The request's uid, which becomes the run's ``pipeline_run.run_uid`` once admitted.",
         "properties": {
           "state": {
             "enum": [
@@ -5176,6 +5275,298 @@
           "uid"
         ],
         "title": "RunAnswer",
+        "type": "object"
+      },
+      "RunDetail": {
+        "additionalProperties": false,
+        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.",
+        "properties": {
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "dryRun": {
+            "title": "Dryrun",
+            "type": "boolean"
+          },
+          "durationS": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durations"
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endedat"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "kind": {
+            "enum": [
+              "pipeline",
+              "maintenance"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "optionsJson": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optionsjson"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outputTail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outputtail"
+          },
+          "runUid": {
+            "title": "Runuid",
+            "type": "string"
+          },
+          "startedAt": {
+            "title": "Startedat",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepTiming"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runUid",
+          "trigger",
+          "dryRun",
+          "startedAt",
+          "kind",
+          "steps"
+        ],
+        "title": "RunDetail",
+        "type": "object"
+      },
+      "RunHistory": {
+        "additionalProperties": false,
+        "description": "``readPipelineHistory``'s answer (the contract's ``RunHistory``).\n\nAttributes:\n    runs: The page's runs.\n    total: How many runs match, before paging.\n    degraded: The history could not be read: the page is not what it holds.",
+        "properties": {
+          "degraded": {
+            "title": "Degraded",
+            "type": "boolean"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RunSummary"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "total",
+          "degraded"
+        ],
+        "title": "RunHistory",
+        "type": "object"
+      },
+      "RunKindFilter": {
+        "description": "Which runs a page keeps.",
+        "enum": [
+          "all",
+          "pipeline",
+          "maintenance"
+        ],
+        "title": "RunKindFilter",
+        "type": "string"
+      },
+      "RunOutcome": {
+        "description": "How a run ended, or that it has not (the contract's ``RunOutcome``).",
+        "enum": [
+          "success",
+          "error",
+          "killed",
+          "running",
+          "paused"
+        ],
+        "title": "RunOutcome",
+        "type": "string"
+      },
+      "RunSummary": {
+        "additionalProperties": false,
+        "description": "One passage, as the history lists it (the contract's ``RunSummary``).\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: Each step's name, status and counts.\n    failed_step: The first step in error.\n    blocked_count: How many media the run blocked.\n    subject: For one medium's passage, its title.",
+        "properties": {
+          "blockedCount": {
+            "title": "Blockedcount",
+            "type": "integer"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "dryRun": {
+            "title": "Dryrun",
+            "type": "boolean"
+          },
+          "durationS": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durations"
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endedat"
+          },
+          "failedStep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failedstep"
+          },
+          "kind": {
+            "enum": [
+              "pipeline",
+              "maintenance"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runUid": {
+            "title": "Runuid",
+            "type": "string"
+          },
+          "startedAt": {
+            "title": "Startedat",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepCounts"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runUid",
+          "trigger",
+          "dryRun",
+          "startedAt",
+          "kind",
+          "steps",
+          "failedStep",
+          "blockedCount",
+          "subject"
+        ],
+        "title": "RunSummary",
         "type": "object"
       },
       "SearchAsk": {
@@ -5817,6 +6208,373 @@
           "signInUrl"
         ],
         "title": "StartedPlexSignInModel",
+        "type": "object"
+      },
+      "StepCounts": {
+        "additionalProperties": false,
+        "description": "One step of a run, as a list row needs it (the contract's ``StepCounts``).\n\nAttributes:\n    name: The step's code.\n    status: How it ended, as the run recorded it; empty when its entry names none.\n    success_count: What it did.\n    skip_count: What it skipped.\n    error_count: What failed.\n    unmatched_count: What the scraper could not match.\n    counts: Its own tally, keyed by what it counted.",
+        "properties": {
+          "counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "properties": {
+                  "available": {
+                    "type": "integer"
+                  },
+                  "detected": {
+                    "type": "integer"
+                  },
+                  "grabbed": {
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counts"
+          },
+          "errorCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errorcount"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "skipCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipcount"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "successCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Successcount"
+          },
+          "unmatchedCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unmatchedcount"
+          }
+        },
+        "required": [
+          "name",
+          "status"
+        ],
+        "title": "StepCounts",
+        "type": "object"
+      },
+      "StepReason": {
+        "additionalProperties": false,
+        "description": "One reason of a step (the contract's ``StepReason``): a code and its facts.\n\nAttributes:\n    code: What happened.\n    params: The facts the code's words name.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/StepReasonCode"
+          },
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "params"
+        ],
+        "title": "StepReason",
+        "type": "object"
+      },
+      "StepReasonCode": {
+        "description": "Every reason a step gives, ``step.<step>.<reason>``; the comment names its parameters.",
+        "enum": [
+          "step.more",
+          "step.crashed",
+          "step.skipped",
+          "step.ingest.copied",
+          "step.ingest.moved",
+          "step.ingest.orphan_entry",
+          "step.ingest.content_missing",
+          "step.ingest.all_content_missing",
+          "step.ingest.insufficient_space",
+          "step.ingest.client_removal_failed",
+          "step.ingest.transfer_failed",
+          "step.ingest.item_failed",
+          "step.ingest.aborted",
+          "step.ingest.no_torrent_client",
+          "step.ingest.client_locked_out",
+          "step.ingest.client_auth_refused",
+          "step.ingest.client_unreachable",
+          "step.ingest.failed",
+          "step.sort.moved",
+          "step.sort.would_move",
+          "step.sort.seed_pure",
+          "step.sort.not_own",
+          "step.sort.seed_only",
+          "step.sort.destination_refused",
+          "step.sort.already_exists",
+          "step.sort.failed",
+          "step.clean.extracted",
+          "step.clean.would_extract",
+          "step.clean.extract_failed",
+          "step.clean.extract_no_video",
+          "step.clean.sample_stripped",
+          "step.clean.would_strip_sample",
+          "step.clean.renamed",
+          "step.clean.would_rename",
+          "step.clean.rename_propagated",
+          "step.clean.would_propagate_rename",
+          "step.clean.merged",
+          "step.clean.merge_incomplete",
+          "step.clean.rename_failed",
+          "step.clean.deduplicated",
+          "step.clean.dedup_failed",
+          "step.scrape.scraped",
+          "step.scrape.artwork_recovered",
+          "step.scrape.repaired",
+          "step.scrape.unmatched",
+          "step.scrape.queued_for_decision",
+          "step.scrape.already_done",
+          "step.scrape.no_category",
+          "step.scrape.skipped",
+          "step.scrape.match_failed",
+          "step.scrape.details_failed",
+          "step.scrape.providers_unavailable",
+          "step.scrape.rename_failed",
+          "step.scrape.nfo_failed",
+          "step.scrape.failed",
+          "step.scrape.merge_incomplete",
+          "step.scrape.video_rename_failed",
+          "step.scrape.orphan_video_kept",
+          "step.scrape.artwork_failed",
+          "step.scrape.artwork_recovery_failed",
+          "step.scrape.episode_nfo_failed",
+          "step.scrape.episode_exists",
+          "step.scrape.episodes_not_renamed",
+          "step.scrape.episodes_unmatched",
+          "step.cleanup.removed",
+          "step.cleanup.would_remove",
+          "step.cleanup.remove_failed",
+          "step.enforce.name_sanitized",
+          "step.enforce.duplicate_removed",
+          "step.enforce.ds_store_removed",
+          "step.enforce.resource_fork_removed",
+          "step.enforce.sanitize_failed",
+          "step.enforce.nfo_renamed",
+          "step.enforce.extra_nfo_removed",
+          "step.enforce.duplicate_artwork_removed",
+          "step.enforce.orphan_episode_moved",
+          "step.enforce.episode_move_failed",
+          "step.enforce.empty_dir_removed",
+          "step.enforce.orphan_poster_removed",
+          "step.enforce.tvshow_nfo_missing",
+          "step.enforce.incoherent",
+          "step.verify.valid",
+          "step.verify.fixed",
+          "step.verify.blocked",
+          "step.trailers.state_locked",
+          "step.trailers.state_write_failed",
+          "step.dispatch.moved",
+          "step.dispatch.merged",
+          "step.dispatch.replaced",
+          "step.dispatch.no_category",
+          "step.dispatch.illegal_names",
+          "step.dispatch.disk_full",
+          "step.dispatch.no_disk_with_room",
+          "step.dispatch.replace_identity_conflict",
+          "step.dispatch.merge_identity_conflict",
+          "step.dispatch.superseded",
+          "step.dispatch.destination_refused",
+          "step.dispatch.failed",
+          "step.dispatch.orphans_cleaned",
+          "step.dispatch.would_clean_orphans"
+        ],
+        "title": "StepReasonCode",
+        "type": "string"
+      },
+      "StepTiming": {
+        "additionalProperties": false,
+        "description": "One step of a run, in full (the contract's ``StepTiming``): its counts, its times, its reasons.\n\nAttributes:\n    started_at: When it started.\n    ended_at: When it ended.\n    elapsed_s: How long it lasted, in seconds.\n    reasons: Why it did what it did; ``None`` for a run that kept no code.",
+        "properties": {
+          "counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "properties": {
+                  "available": {
+                    "type": "integer"
+                  },
+                  "detected": {
+                    "type": "integer"
+                  },
+                  "grabbed": {
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counts"
+          },
+          "elapsedS": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapseds"
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endedat"
+          },
+          "errorCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errorcount"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reasons": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StepReason"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasons"
+          },
+          "skipCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipcount"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startedat"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "successCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Successcount"
+          },
+          "unmatchedCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unmatchedcount"
+          }
+        },
+        "required": [
+          "name",
+          "status"
+        ],
+        "title": "StepTiming",
         "type": "object"
       },
       "SuggestionModel": {
@@ -12844,6 +13602,222 @@
         "summary": "Read Library Recent"
       }
     },
+    "/maintenance/actions": {
+      "get": {
+        "description": "The maintenance actions, how risky each is, and why one cannot run now.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Every action of v1's catalogue, in its order.\n\nRaises:\n    AppForbidden: ``right.missing`` (``system.view``).",
+        "operationId": "readMaintenanceActions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceActionModel"
+                  },
+                  "title": "Response Readmaintenanceactions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Maintenance Actions"
+      }
+    },
+    "/maintenance/actions/{actionId}/run": {
+      "post": {
+        "description": "Ask one run of an action: queued, never started here.\n\nArgs:\n    action_id: The action.\n    body: Whether it only previews.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The queued request's state and uid.\n\nRaises:\n    AppForbidden: ``right.missing`` or ``instance.forbidden_write``, before anything is queued.\n    AppNotFound: ``maintenance.action_unknown``.\n    AppBadRequest: ``request.invalid``, a dry run of an action that has none.\n    AppConflict: ``maintenance.duplicate`` or ``maintenance.dry_run_first``.\n    AppUnavailable: ``maintenance.journal_unavailable`` or ``library.unavailable``.",
+        "operationId": "runMaintenanceAction",
+        "parameters": [
+          {
+            "description": "the action",
+            "in": "path",
+            "name": "actionId",
+            "required": true,
+            "schema": {
+              "description": "the action",
+              "title": "Actionid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunActionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Run Maintenance Action"
+      }
+    },
     "/media/{provider}/{providerId}": {
       "get": {
         "description": "One medium's sheet: the provider's facts crossed with the library's.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The sheet; a film's carries no episodes, seasons or TMDB television id.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
@@ -14010,6 +14984,240 @@
           }
         },
         "summary": "Read Push Configuration"
+      }
+    },
+    "/pipeline/history": {
+      "get": {
+        "description": "The recent runs, a page at a time, and whether the list can be trusted.\n\nArgs:\n    app_services: The application services.\n    limit: The most runs.\n    offset: How many to skip.\n    sort: Oldest or newest first.\n    kind: Which runs.\n\nReturns:\n    The page; ``degraded`` when the history cannot be read.\n\nRaises:\n    AppForbidden: ``right.missing`` (``system.view``), from the perimeter.",
+        "operationId": "readPipelineHistory",
+        "parameters": [
+          {
+            "description": "how many runs, at most",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "how many runs, at most",
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "how many to skip",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "how many to skip",
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "oldest or newest first; newest by default",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "-started_at",
+              "description": "oldest or newest first; newest by default",
+              "enum": [
+                "started_at",
+                "-started_at"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "description": "which runs; all by default",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RunKindFilter",
+              "default": "all",
+              "description": "which runs; all by default"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Pipeline History"
+      }
+    },
+    "/pipeline/history/{runUid}": {
+      "get": {
+        "description": "One passage: what triggered it, how it ended, its steps and its raw output.\n\nArgs:\n    run_uid: The run.\n    app_services: The application services.\n\nReturns:\n    The run.\n\nRaises:\n    AppForbidden: ``right.missing`` (``system.view``), from the perimeter.\n    AppNotFound: ``route.unknown`` when no run has that uid.\n    AppUnavailable: ``library.unavailable`` when the history cannot be read.",
+        "operationId": "readRun",
+        "parameters": [
+          {
+            "description": "the run",
+            "in": "path",
+            "name": "runUid",
+            "required": true,
+            "schema": {
+              "description": "the run",
+              "title": "Runuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Run"
       }
     },
     "/pipeline/kill": {
