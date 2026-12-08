@@ -7,8 +7,9 @@ relay listening on its bus.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -212,6 +213,88 @@ def test_a_pair_stopped_since_its_failure_pushes_again(
     scene.service.check(_SOURCE_HASH)
 
     assert len(push.sent) == 2
+
+
+def test_the_switch_off_silences_the_failed_cross_seed(
+    tmp_path: Path, store: ConcreteAcquireStore, app_store: AppStore
+) -> None:
+    """An account that switched ``crossseed.failed`` off receives nothing."""
+    app_store.preferences.set_enabled(_VIEWER, "crossseed.failed", enabled=False, now=2.0)
+    scene = _scene(tmp_path, store, {"draupnirr": [_UNREADABLE] * 3})
+    push = _listen(scene, app_store)
+
+    scene.service.check(_SOURCE_HASH)
+
+    assert scene.searched() == [("draupnirr", "error")]
+    assert push.sent == []
+
+
+@pytest.fixture
+def other_store(tmp_path: Path, store: ConcreteAcquireStore) -> Iterator[ConcreteAcquireStore]:
+    """A second connection to the same ``acquire.db``, as another process holds.
+
+    Args:
+        tmp_path: The test's temporary directory.
+        store: The first connection, which creates the file.
+
+    Yields:
+        The store.
+    """
+    opened = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        yield opened
+    finally:
+        opened.close()
+
+
+def _before_the_write(store: ConcreteAcquireStore, other_process: Callable[[], object]) -> None:
+    """Run *other_process* whole just before *store* writes its pair's outcome.
+
+    Args:
+        store: The store whose write is delayed.
+        other_process: What happens in between.
+    """
+    pairs = store.cross_seed_pairs
+    write = pairs.write_outcome
+
+    def delayed(*args: Any, **kwargs: Any) -> Any:
+        """Let the other process go first, then write."""
+        other_process()
+        return write(*args, **kwargs)
+
+    pairs.write_outcome = delayed  # type: ignore[method-assign]
+
+
+def test_two_processes_failing_one_pair_push_once(
+    tmp_path: Path, store: ConcreteAcquireStore, other_store: ConcreteAcquireStore, app_store: AppStore
+) -> None:
+    """The second process fails the pair while the first is about to: one entry into the failure."""
+    first = _scene(tmp_path, store, {"draupnirr": [_UNREADABLE]})
+    second = _scene(tmp_path, other_store, {"draupnirr": [_UNREADABLE]})
+    pushes = (_listen(first, app_store), _listen(second, app_store))
+    _before_the_write(store, lambda: second.service.check(_SOURCE_HASH))
+
+    first.service.check(_SOURCE_HASH)
+
+    assert first.searched() == second.searched() == [("draupnirr", "error")]
+    assert sum(len(push.sent) for push in pushes) == 1
+
+
+def test_a_pair_another_process_took_out_of_its_failure_pushes_again(
+    tmp_path: Path, store: ConcreteAcquireStore, other_store: ConcreteAcquireStore, app_store: AppStore
+) -> None:
+    """The failing pair finds no match elsewhere while this pass is about to write its failure."""
+    store.cross_seed_pairs.write_outcome(_SOURCE_HASH, "draupnirr", state="error", reason="fetch_failed", at=1.0)
+    scene = _scene(tmp_path, store, {"draupnirr": [_UNREADABLE]})
+    push = _listen(scene, app_store)
+    _before_the_write(
+        store,
+        lambda: other_store.cross_seed_pairs.write_outcome(_SOURCE_HASH, "draupnirr", state="noMatch", at=2.0),
+    )
+
+    scene.service.check(_SOURCE_HASH)
+
+    assert [m.code for _, m in push.sent] == ["crossseed.failed.fetch_failed"]
 
 
 def test_the_contract_names_a_code_per_failure() -> None:

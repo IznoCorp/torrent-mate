@@ -18,7 +18,7 @@ from personalscraper.acquire._cross_seed_support import (
     _candidate_id,
     _media_type_for,
 )
-from personalscraper.acquire.domain import CrossSeedOutcome, CrossSeedReason, SeedObligation
+from personalscraper.acquire.domain import CrossSeedOutcome, CrossSeedReason, CrossSeedWrite, SeedObligation
 from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.events import CrossSeedInjected, CrossSeedRejected, CrossSeedSearched
 from personalscraper.acquire.title_ids import AcquireTitleIds, TitleIds
@@ -662,8 +662,7 @@ class CrossSeedService:
         """Write a pair's outcome, then the search history, then the events.
 
         An outcome that injected nothing leaves a pair another process claimed to that claim, and says
-        nothing of it. The earlier row is read before it is replaced: the event says whether the pair
-        entered a failure.
+        nothing of it. The write itself says whether the pair entered a failure, which the event carries.
 
         Args:
             item: The origin torrent.
@@ -671,9 +670,6 @@ class CrossSeedService:
             outcome: What the pass found.
             searched: The tracker answered the search, which the re-search window counts.
         """
-        before = self._store.cross_seed_pairs.get(item.hash, tracker)
-        was_failing = before is not None and before.state == "error" and before.reason in _FAILURES
-        entered_failure = outcome.reason if outcome.reason in _FAILURES and not was_failing else None
         written = self._store.cross_seed_pairs.write_outcome(
             item.hash,
             tracker,
@@ -684,6 +680,7 @@ class CrossSeedService:
             via="search",
             entry_hash=outcome.entry_hash,
             keep_claim=outcome.state != "active",
+            failures=_FAILURES,
         )
         if not written:
             logger.info("acquire.cross_seed.pair_claimed", info_hash=item.hash, tracker=tracker)
@@ -705,7 +702,7 @@ class CrossSeedService:
                 info_hash=item.hash,
                 tracker=tracker,
                 state=outcome.state,
-                entered_failure=entered_failure,
+                entered_failure=outcome.reason if written is CrossSeedWrite.ENTERED_FAILURE else None,
                 origin_tracker=self._entry_tracker.of(item),
             )
         )
