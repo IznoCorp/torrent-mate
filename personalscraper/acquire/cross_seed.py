@@ -662,7 +662,8 @@ class CrossSeedService:
         """Write a pair's outcome, then the search history, then the events.
 
         An outcome that injected nothing leaves a pair another process claimed to that claim, and says
-        nothing of it.
+        nothing of it. The earlier row is read before it is replaced: the event says whether the pair
+        entered a failure.
 
         Args:
             item: The origin torrent.
@@ -670,6 +671,9 @@ class CrossSeedService:
             outcome: What the pass found.
             searched: The tracker answered the search, which the re-search window counts.
         """
+        before = self._store.cross_seed_pairs.get(item.hash, tracker)
+        was_failing = before is not None and before.state == "error" and before.reason in _FAILURES
+        entered_failure = outcome.reason if outcome.reason in _FAILURES and not was_failing else None
         written = self._store.cross_seed_pairs.write_outcome(
             item.hash,
             tracker,
@@ -696,7 +700,15 @@ class CrossSeedService:
                     save_path=item.save_path or "",
                 )
             )
-        self._event_bus.emit(CrossSeedSearched(info_hash=item.hash, tracker=tracker, state=outcome.state))
+        self._event_bus.emit(
+            CrossSeedSearched(
+                info_hash=item.hash,
+                tracker=tracker,
+                state=outcome.state,
+                entered_failure=entered_failure,
+                origin_tracker=self._entry_tracker.of(item),
+            )
+        )
 
     def _reject(self, result: CrossSeedResult, rejected_id: str, tracker: str, reason: str, source_hash: str) -> None:
         """Record a per-candidate rejection AND emit its ``CrossSeedRejected`` event.
