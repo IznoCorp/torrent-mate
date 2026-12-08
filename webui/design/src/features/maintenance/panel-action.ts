@@ -149,7 +149,7 @@ function maintenancePanel(
       // « LANCER POUR DE VRAI » STANDS UNDER WHAT THE TRIAL NAMED, and observes by
       // itself: it opens when a trial settles and closes thirty minutes later.
       deletes && heldRights().holds("pipeline.control")
-        ? { type: "runForReal", action: action.id, title: words.title, unavailable: refused !== undefined }
+        ? { type: "runForReal", action: action.id, title: words.title, unavailable: refused ?? null }
         : null,
     ],
   };

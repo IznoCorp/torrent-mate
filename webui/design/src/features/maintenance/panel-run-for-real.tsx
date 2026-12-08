@@ -14,7 +14,7 @@ import { momentOf, timeOfDay } from "../../lib/clock";
 import { refusalWords } from "../../lib/refusal";
 import { dialog } from "../../lib/shell-doors";
 import { useUiState } from "../../lib/store-access";
-import { registerBlock } from "../../ui/panel/contract";
+import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { actionButton, comingSoon, ruleNote, runLog, sheetActions } from "../../ui/variants";
 import { sendRun } from "./action-verbs";
@@ -22,7 +22,7 @@ import { realRunOf, trialQuery, type RealRun } from "./trial";
 
 declare module "../../ui/panel/contract" {
   interface PanelBlockMap {
-    runForReal: { action: string; title: string; unavailable: boolean };
+    runForReal: { action: string; title: string; unavailable: string | null };
   }
 }
 
@@ -58,13 +58,15 @@ function said(state: RealRun): string | null {
  * @param props.state Whether the real run is offered.
  * @param props.refusal What the server answered the last press, if it refused it.
  * @param props.asking Whether an ask is out.
+ * @param props.unavailable Why the command cannot run at all now, said by the panel above.
  * @param props.onRun What an open button does.
  * @returns The block.
  */
-export function RealRunView({ state, refusal, asking, onRun }: {
+export function RealRunView({ state, refusal, asking, unavailable = null, onRun }: {
   state: RealRun;
   refusal: string | null;
   asking: boolean;
+  unavailable?: string | null;
   onRun: () => void;
 }): ReactElement {
   const words = said(state);
@@ -88,6 +90,7 @@ export function RealRunView({ state, refusal, asking, onRun }: {
           data-part="sheet/action"
           data-run-for-real=""
           disabled={!open || asking}
+          title={open ? undefined : (words ?? unavailable ?? undefined)}
           onClick={onRun}
         >
           {i18next.t("panels.maintenance.runForReal")}
@@ -152,7 +155,7 @@ async function askForReal(client: QueryClient, action: string, settled: (refusal
  * @param props.block The command, its title, and whether it can run at all now.
  * @returns The block.
  */
-function RunForRealBlock({ block }: { block: { action: string; title: string; unavailable: boolean } }): ReactElement {
+function RunForRealBlock({ block }: { block: PanelBlockMap["runForReal"] }): ReactElement {
   const client = useQueryClient();
   const rights = useRights();
   const panelOpen = useUiState().panelOpen === true;
@@ -163,7 +166,7 @@ function RunForRealBlock({ block }: { block: { action: string; title: string; un
   const trial = useQuery({ ...trialQuery(block.action), enabled: panelOpen && rights.holds("library.delete") });
   const state = realRunOf({
     rights,
-    unavailable: block.unavailable,
+    unavailable: block.unavailable !== null,
     read: trial.data,
     failed: trial.isError,
     now: Date.now(),
@@ -194,7 +197,7 @@ function RunForRealBlock({ block }: { block: { action: string; title: string; un
     });
   };
 
-  return <RealRunView state={state} refusal={refusal} asking={asking} onRun={run} />;
+  return <RealRunView state={state} refusal={refusal} asking={asking} unavailable={block.unavailable} onRun={run} />;
 }
 
 // KEYED BY THE COMMAND: another command's panel is another block, never this one's refusal.

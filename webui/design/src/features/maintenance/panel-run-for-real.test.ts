@@ -41,6 +41,8 @@ describe.each(["fr", "en"])("in %s", (language) => {
     expect(pressable(html)).toBe(false);
     expect(words(kind)).not.toContain("panels.");
     expect(html).toContain(words(kind));
+    // AND ON THE BUTTON ITSELF, where a pointer asks why.
+    expect(html).toContain(`title="${words(kind)}"`);
     expect(html).not.toContain("maintenance/trial-output");
   });
 
