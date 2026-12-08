@@ -18,6 +18,8 @@ const JOURNAL = "/api/v1/maintenance/destructive-log";
 describe("what each of these events refreshes", () => {
   it.each([
     ["AcquisitionChanged", ["/api/v1/acquisition/followed", "/api/v1/acquisition/to-handle"]],
+    ["SeriesUnfollowed",
+      ["/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", "/api/v1/acquisition/to-handle"]],
     ["SuggestionsChanged", ["/api/v1/acquisition/suggestions"]],
     ["DecisionsChanged", ["/api/v1/decisions/"]],
     ["StagingChanged", ["/api/v1/staging/media", JOURNAL]],

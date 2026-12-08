@@ -83,6 +83,9 @@ class AcquireFacts:
     def open_acquisitions(self) -> Sequence[Acquisition]:
         """Read the acquisitions a pass is still working on: pending, searching, available or grabbed.
 
+        A removed follow's row holding no torrent is left out: the pause gate never takes it again
+        (``restoreFollow`` brings it back). One holding a torrent is still on its way.
+
         Returns:
             Them, by wanted row.
         """
@@ -95,7 +98,12 @@ class AcquireFacts:
                 store.wanted.list_grabbed,
             ):
                 rows.update({item.id: item for item in listing() if item.id is not None})
-            return [self._of(store, rows[wanted_id]) for wanted_id in sorted(rows)]
+            removed = {follow.id for follow in store.follow.list_all() if follow.removed_at is not None}
+            return [
+                self._of(store, item)
+                for _, item in sorted(rows.items())
+                if item.grabbed_hash is not None or item.followed_id not in removed
+            ]
 
     def _of(self, store: AcquireStore, item: WantedItem) -> Acquisition:
         """Read a wanted row as the card does: its follow's title, its key and its requesters.
