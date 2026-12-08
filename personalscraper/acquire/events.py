@@ -485,8 +485,8 @@ class CrossSeedRejected(Event):
 
     Attributes:
         info_hash: The info-hash of the CANDIDATE ``.torrent`` (not the
-            source). When the candidate carries no hash, this is the
-            download URL or ``"unknown"``.
+            source). When the candidate carries no hash, this is
+            ``<provider>:<tracker_id>`` or ``"unknown"``, never a URL.
         tracker: The tracker the candidate was fetched from.
         reason: Closed-set rejection reason:
             ``"fetch_failed"``
