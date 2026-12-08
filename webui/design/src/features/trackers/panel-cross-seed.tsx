@@ -157,12 +157,12 @@ function PairActs(context: PairContext): ReactElement | null {
   if (pair.state === "active") {
     if (!control) return null;
     return (
-      <span className={factDetail()}>
+      <span className={factDetail()}><span className={factActions()}>
         <button className={actionButton({ kind: "panelAction", tone: "danger" })} data-part="torrents/cross-seed-cut"
           data-cross-seed-cut={subject}>
           {say("cut")}
         </button>
-      </span>
+      </span></span>
     );
   }
   // « CHERCHER UN CROSS-SEED » (OPEN 3 = A): only where the engine would act — a
@@ -198,12 +198,12 @@ function PairActs(context: PairContext): ReactElement | null {
   if (!control) return null;
   if (pair.excluded && !titleExcluded) {
     return (
-      <span className={factDetail()}>
+      <span className={factDetail()}><span className={factActions()}>
         <button className={actionButton({ kind: "panelAction", tone: "plain" })} data-part="torrents/cross-seed-exclude"
           data-undo="" data-cross-seed-include={subject}>
           {say("include")}
         </button>
-      </span>
+      </span></span>
     );
   }
   return null;

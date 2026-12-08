@@ -340,10 +340,11 @@ export const factDetail = cva("fs col-span-full text-2 text-muted-foreground [ov
 });
 
 /**
- * A fact row's own acts, stacked with their gap: a pair of the cross-seed may
- * offer its search AND its upload (L23), two buttons that must never touch.
+ * A fact row's own acts, stacked with their gap and standing off the text above
+ * them: a pair of the cross-seed may offer its search AND its upload (L23), two
+ * buttons that must never touch — each other, nor the line that says why.
  */
-export const factActions = cva("factacts flex flex-col gap-3");
+export const factActions = cva("factacts flex flex-col gap-3 mt-4");
 
 /** A fact's key, in the mono face: what one needs reading a log or a diff. */
 export const factKey = cva(
