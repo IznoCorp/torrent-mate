@@ -26,15 +26,6 @@ import { registerVerb } from "../../lib/verbs";
 import { panel, toast } from "../../lib/shell-doors";
 import { refusalWords } from "../../lib/refusal";
 
-/** What the operation answers, as the contract declares it. */
-type MaintenanceRun = {
-  state: string;
-  uid: string | null;
-};
-
-/** What the pipeline reads as when an ask waits for the one already running. */
-const QUEUED = "queued";
-
 /* THE COMMANDS IN FLIGHT, by identifier. A second press while the first is out
    is the same intention made again — answered with silence, never with a
    refusal, which would say « occupé » to a legitimate act (NE-DOIT-PAS-3). */
@@ -43,11 +34,10 @@ const inFlight = new Set<string>();
 /**
  * Runs one maintenance command, for real or blank.
  *
- * WHAT IT SAYS COMES FROM WHAT CAME BACK. A command that arrives while the
- * machine is working is QUEUED and the interface says so in DOIT-4's own words;
- * one that starts now says that; a blank run says what a blank run is, which is
- * that nothing was changed. Offline is none of the three: `send` answers `HELD`
- * when the mutation waits for a network that is not there.
+ * AN ASK IS ONLY EVER QUEUED. The server starts nothing in the request, so a
+ * run and a blank run both say they wait in the queue — never that they started
+ * or finished. Offline is neither: `send` answers `HELD` when the mutation waits
+ * for a network that is not there.
  *
  * Args:
  *     client: The cache the maintenance surfaces read.
@@ -66,7 +56,7 @@ async function runAction(
   if (inFlight.has(identifier)) return;
   inFlight.add(identifier);
   try {
-    const answered = await send<MaintenanceRun>(
+    const answered = await send(
       "POST",
       `/api/v1/maintenance/actions/${encodeURIComponent(identifier)}/run`,
       { dryRun: dry },
@@ -75,13 +65,7 @@ async function runAction(
       toast?.show({ message: say(dry ? "dryHeld" : "held") });
       return;
     }
-    const outcome = answered as MaintenanceRun | undefined;
-    const messageKey = dry
-      ? "dryDone"
-      : outcome?.state === QUEUED
-        ? "queued"
-        : "started";
-    toast?.show({ message: say(messageKey) });
+    toast?.show({ message: say(dry ? "dryQueued" : "queued") });
     // THE PIPELINE IS RE-READ, because that is where a real run becomes
     // visible: Système draws the pipeline's own state, and an answer nobody
     // invalidates leaves it showing the machine as it was before the command.

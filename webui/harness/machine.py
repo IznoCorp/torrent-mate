@@ -814,8 +814,8 @@ async def main():
         maint = await on_page(pg, "maint", maintTopic=None)
         journal.check("Maintenance is navigated by what one wants to DO",
                          len(maint["topics"]) >= 5, str(maint["topics"]))
-        journal.check("the deletion journal is on Maintenance",
-                         "Journal des suppressions" in maint["headings"],
+        journal.check("the journal of changes is on Maintenance",
+                         FRENCH["screens"]["maintenance"]["journal"] in maint["headings"],
                          str(maint["headings"]))
 
         registry = real_commands()

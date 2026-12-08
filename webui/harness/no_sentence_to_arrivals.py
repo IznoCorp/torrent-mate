@@ -62,7 +62,7 @@ PAGES = WORDS["navigation"]["pages"]
 # THE DEAD PAGE'S NAME, as the interface wrote it while it lived.
 ARRIVALS_NAME = "Arrivées"  # french-ok: the removed page's name, asserted absent
 ARRIVALS = re.compile(r"\b" + re.escape(ARRIVALS_NAME.lower()) + r"\b")
-STARTED = WORDS["verbs"]["maintenance"]["started"]
+QUEUED_SAID = WORDS["verbs"]["maintenance"]["queued"]
 SYSTEM = PAGES["sys"]
 REMOVED_PROMISE = "cherché, rien trouvé"  # french-ok: the removed section's words, asserted absent
 SYSTEM_PATH = PAGE_PATHS["sys"]
@@ -235,7 +235,7 @@ async def maintenance_toast(page, journal):
     await page.locator("[data-maintenance-run]").first.tap()
     await page.wait_for_timeout(ACTED)
     said = (await page.evaluate(TEXT, "#toast")).strip()
-    journal.check("a real maintenance run is said in its started sentence", said == STARTED, repr(said))
+    journal.check("a real maintenance run is said in its queued sentence", said == QUEUED_SAID, repr(said))
     journal.check(f"which names « {SYSTEM} », where its run is listed, and not « {ARRIVALS_NAME} »",
                   SYSTEM in said and not names_arrivals(said), repr(said))
 

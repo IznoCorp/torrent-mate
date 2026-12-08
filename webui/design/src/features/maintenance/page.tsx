@@ -38,7 +38,8 @@ const MAINTENANCE_TOPICS = ["query", "scan", "repair", "clean", "fix", "analyze"
 // page and the panel read one derivation of « what does this command risk »
 // rather than a copy each (§13).
 import { riskLabel } from "./risks";
-import { actionLine, actionWords, journalRow } from "./compose";
+import { actionLine, actionWords } from "./compose";
+import { JournalList } from "./journal-list";
 import { bridge } from "../../lib/shell-doors";
 
 export function MaintenancePage(): ReactElement | null {
@@ -49,7 +50,6 @@ export function MaintenancePage(): ReactElement | null {
   const actions = useMaintenanceActions();
   const MAINT_ACTIONS = actions.data ?? [];
   const journal = useDeletionJournal();
-  const JOURNAL = journal.data ?? { total: 0, rows: [] };
 
   // A REFUSED READ IS SAID WHATEVER THE PHASE: only the harness sets the error phase, so a real refusal
   // would otherwise leave the page drawn over nothing. The PAGE is the actions' (the rubric menu); the journal is
@@ -147,12 +147,7 @@ export function MaintenancePage(): ReactElement | null {
       {journalRefused ? (
         <SurfaceError subject={t("screens.maintenance.errorSubject")} failure={journal.error ?? undefined} />
       ) : (
-        <>
-          <div className="note" data-part="note">
-            {t("screens.maintenance.journalNote", { total: JOURNAL.total })}
-          </div>
-          {facts(JOURNAL.rows.map(journalRow))}
-        </>
+        <JournalList journal={journal} />
       )}
     </>
   );
