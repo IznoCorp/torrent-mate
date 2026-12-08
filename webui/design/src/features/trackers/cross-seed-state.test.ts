@@ -4,10 +4,11 @@ import i18next from "../../lib/unit-words";
 import contract from "../../../../../contract/openapi.json";
 import { isFailure as layerCounts } from "../../mocks/cross-seed-state";
 import {
-  CROSS_SEED_TONE, REASON_FAMILY, familyWord, isFailure, isSearchable, isSwitchedOff, isTrackerOff, isUploadRefused,
-  isUploadable, reasonSentence, rosterLine, stateWord, trackerOffBy, type CrossSeedPair, type CrossSeedReason,
-  type CrossSeedState,
+  CROSS_SEED_TONE, REASON_FAMILY, dateSentence, familyWord, isFailure, isSearchable, isSwitchedOff, isTrackerOff,
+  isUploadRefused, isUploadable, reasonSentence, rosterLine, stateWord, trackerOffBy, type CrossSeedPair,
+  type CrossSeedReason, type CrossSeedState,
 } from "./cross-seed-state";
+import { dayOf } from "./format";
 
 // The operator's six words, verbatim (§ 19; round 10 Q5 = A) — the rule's data.
 const SIX = ["actif", "stoppé", "tracker sans cross-seed", "erreur de cross-seed", "sans correspondance", "pas encore cherché"]; // french-ok: the operator's words, rendered output asserted
@@ -115,6 +116,18 @@ describe("the tracker itself off", () => {
     expect(trackerOffBy(tracker(false, "operator"))).toBe("operator");
     expect(trackerOffBy(tracker(false, null))).toBe("operator");
     expect(trackerOffBy(undefined)).toBeNull();
+  });
+});
+
+describe("the date an active pair says", () => {
+  const AT = 1_700_000_000;
+
+  it("says an adopted pair was already in qBittorrent, never that TorrentMate injected it", () => {
+    const adopted = { ...refused("fetch_failed"), state: "active", reason: null, via: "search", at: AT, adopted: true } as CrossSeedPair;
+    const injected = { ...adopted, adopted: false };
+
+    expect(dateSentence(adopted)).toBe(i18next.t("screens.crossSeed.panel.adopted", { date: dayOf(AT), tracker: "draupnirr.xyz" }));
+    expect(dateSentence(adopted)).not.toBe(dateSentence(injected));
   });
 });
 

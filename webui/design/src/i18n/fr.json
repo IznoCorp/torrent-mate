@@ -2111,6 +2111,7 @@
       "panel": {
         "lead": "Cross-seed, tracker par tracker",
         "injected": "injecté le {{date}}",
+        "adopted": "déjà dans qBittorrent le {{date}}",
         "published": "publié par vous le {{date}}",
         "publishTried": "envoi tenté le {{date}}",
         "trackerReason": "Réponse de {{tracker}} : {{reason}}",
