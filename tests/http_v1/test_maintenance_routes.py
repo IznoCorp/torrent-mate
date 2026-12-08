@@ -13,7 +13,7 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.services import AppServices
 from personalscraper.conf.models.config import Config
 from personalscraper.indexer.db import ensure_library_schema
-from personalscraper.indexer.destructive_journal import record_destruction
+from personalscraper.indexer.destructive_journal import OP_MOVE, record_destruction
 
 _READS = (
     "/maintenance/disks",
@@ -196,6 +196,18 @@ def test_the_journal_is_paged_newest_first(index: Path, reader: TestClient) -> N
         "rows": [{"at": 2.0, "op": "delete", "path": "/media/second", "title": None, "actor": "web", "runUid": None}],
     }
     assert len(reader.get("/maintenance/destructive-log").json()["rows"]) == 3
+
+
+def test_a_move_is_read_back_with_the_path_it_left(index: Path, reader: TestClient) -> None:
+    """A rename is journalled as ``move``: its row is served like the others, the stored detail left out."""
+    record_destruction(index, op=OP_MOVE, path="/media/before", actor="maintenance", detail="before -> after")
+
+    response = reader.get("/maintenance/destructive-log")
+
+    assert response.status_code == 200
+    (row,) = response.json()["rows"]
+    assert (row["op"], row["path"], row["actor"]) == ("move", "/media/before", "maintenance")
+    assert "detail" not in row
 
 
 def test_a_page_size_that_is_no_number_is_refused(index: Path, reader: TestClient) -> None:

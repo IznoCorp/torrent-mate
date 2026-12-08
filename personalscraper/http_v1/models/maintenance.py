@@ -277,7 +277,7 @@ class JournalRow(ContractModel):
     """
 
     at: float
-    op: Literal["overwrite", "delete", "metadata-refresh"]
+    op: Literal["overwrite", "delete", "metadata-refresh", "move"]
     path: str
     title: str | None
     actor: Literal["cli", "dispatch", "disk-clean", "maintenance", "preprod-purge", "web"]
