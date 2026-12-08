@@ -20,7 +20,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from typer.testing import CliRunner
 
-from personalscraper.acquire.store import build_acquire_store
+from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherState
 from personalscraper.api.notify.fcm import PushMessage, PushOutcome, PushResult
 from personalscraper.app.accounts import system_notice
@@ -34,7 +34,16 @@ from personalscraper.app.notifications.push_events import AppStoreAccounts, AppS
 from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
 from personalscraper.app.store.component_repository import ComponentKind
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor.model import CrossSeedJob, Lease, RunKind, RunOptions, RunTrigger
+from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.model import (
+    CrossSeedJob,
+    Lane,
+    Lease,
+    RunKind,
+    RunOptions,
+    RunTrigger,
+    WaitReason,
+)
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
 from personalscraper.app.system import components
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
@@ -50,6 +59,7 @@ from personalscraper.indexer import db as indexer_db
 from personalscraper.indexer.migrations import MIGRATIONS_DIR
 from personalscraper.push.dispatch import PushDispatcher
 from tests.conftest import LoggedEvents
+from tests.integration.acquire.test_cross_seed_service import _SOURCE_HASH, _source_item
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
@@ -774,6 +784,91 @@ class TestTheQuotaRead:
 
         assert supervise_command.quota_spent(MagicMock(store=store), 1)() is False
         assert supervise_command.quota_spent(MagicMock(store=None), 1)() is False
+
+
+def _supervise_and(
+    cli_runner: CliRunner,
+    config: Config,
+    acquire_db: Path,
+    drive: Callable[[Supervisor, ConcreteAcquireStore, FakeWorkerLauncher], None],
+) -> None:
+    """Run ``supervise`` and, in place of its loop, drive the supervisor it built.
+
+    Args:
+        cli_runner: The runner.
+        config: The configuration the CLI loads.
+        acquire_db: Where the environment's ``acquire.db`` is made.
+        drive: Given the supervisor the command built, its acquisition store and its launcher.
+    """
+    store = build_acquire_store(AcquireConfig(db_path=acquire_db))
+    client = MagicMock()
+    client.get_completed.return_value = [_source_item()]
+    context = MagicMock(event_bus=EventBus(), acquire=MagicMock(store=store), torrent_client=client)
+    launcher = FakeWorkerLauncher()
+
+    def driven(self: Supervisor, should_stop: object, sleep: object = None) -> None:
+        drive(self, store, launcher)
+        self.stop()
+
+    try:
+        with (
+            patch(_PATCH_RESOLVE_PATH, return_value=config.paths.data_dir / "fake.json5"),
+            patch(_PATCH_LOAD_CONFIG, return_value=config),
+            patch("personalscraper.cli.configure_logging"),
+            patch("personalscraper.commands.supervise.build_app_context", return_value=context),
+            patch("personalscraper.commands.supervise.build_redis_publisher", return_value=None),
+            patch("personalscraper.commands.supervise.signal.signal"),
+            patch("personalscraper.commands.supervise.ProcessWorkerLauncher", return_value=launcher),
+            patch.object(Supervisor, "run", driven),
+        ):
+            result = cli_runner.invoke(cli_app, ["supervise"])
+    finally:
+        store.close()
+    assert result.exit_code == 0, result.output
+
+
+class TestTheCrossSeedWiring:
+    """What ``supervise`` hands the supervisor it builds for the cross-seed lane."""
+
+    def test_a_completion_the_booted_watcher_sees_is_asked_of_the_queue(
+        self, cli_runner: CliRunner, test_config: Config, tmp_path: Path
+    ) -> None:
+        """One poll of the command's own watcher half leaves a completion's request in ``app.db``."""
+        config = test_config.model_copy(update={"watch": test_config.watch.model_copy(update={"enabled": True})})
+        asked: list[tuple[RunTrigger, CrossSeedJob]] = []
+
+        def drive(supervisor: Supervisor, store: ConcreteAcquireStore, launcher: FakeWorkerLauncher) -> None:
+            supervisor.tick_admission()
+            supervisor.tick_watcher()
+            asked.extend((r.trigger, r.cross_seed_job) for r in supervisor._store.runs.queued(Lane.CROSS_SEED))
+
+        _supervise_and(cli_runner, config, tmp_path / "acquire.db", drive)
+
+        assert asked == [(RunTrigger.COMPLETION, CrossSeedJob(_SOURCE_HASH, None, False))]
+
+    def test_the_booted_supervisor_holds_the_lane_while_the_quota_is_spent(
+        self, cli_runner: CliRunner, test_config: Config, tmp_path: Path
+    ) -> None:
+        """The day's one search taken in ``acquire.db``: the queued check starts no worker."""
+        config = test_config.model_copy(
+            update={"cross_seed": test_config.cross_seed.model_copy(update={"max_searches_per_day": 1})}
+        )
+        started: list[RunUid] = []
+        waiting: list[WaitReason | None] = []
+
+        def drive(supervisor: Supervisor, store: ConcreteAcquireStore, launcher: FakeWorkerLauncher) -> None:
+            assert not store.cross_seed.claim_search(1, 0, time.time()).spent
+            supervisor._runs.ask_cross_seed(
+                supervisor._system_actor(), CrossSeedJob(_SOURCE_HASH, None, False), trigger=RunTrigger.COMPLETION
+            )
+            supervisor.tick_admission()
+            started.extend(launcher.started)
+            waiting.extend(r.wait_reason for r in supervisor._store.runs.queued(Lane.CROSS_SEED))
+
+        _supervise_and(cli_runner, config, tmp_path / "acquire.db", drive)
+
+        assert started == []
+        assert waiting == [WaitReason.QUOTA_SPENT]
 
 
 class TestCatalogue:
