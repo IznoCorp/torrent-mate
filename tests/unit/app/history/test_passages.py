@@ -28,6 +28,7 @@ from personalscraper.app.supervisor.model import (
     RunKind,
     RunRequest,
     RunTrigger,
+    Settlement,
     TunnelAction,
     TunnelJob,
 )
@@ -42,8 +43,10 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite._pragmas import apply_pragmas
+from personalscraper.dispatch.filing_signal import announce_filing_complete
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.indexer.library_view import LibraryIndex
+from personalscraper.pipeline_history import PipelineRunWriter
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
 
 _ADMIN = Actor.system(
@@ -117,19 +120,21 @@ class _World:
         assert path is not None
         return Path(path)
 
-    def tunnel(self, **fields: Any) -> None:
-        """Store the tunnel.
+    def tunnel(self, tunnel_id: TunnelId = _TUNNEL, **fields: Any) -> None:
+        """Store a tunnel.
 
         Args:
+            tunnel_id: Its id.
             **fields: Its fields beside its id and its times.
         """
-        self.store.tunnels.save(Tunnel(id=_TUNNEL, created_at=900, updated_at=900, **fields))
+        self.store.tunnels.save(Tunnel(id=tunnel_id, created_at=900, updated_at=900, **fields))
 
-    def ask(self, action: TunnelAction = TunnelAction.START) -> RunUid:
-        """Queue a request of the tunnel.
+    def ask(self, action: TunnelAction = TunnelAction.START, tunnel_id: TunnelId = _TUNNEL) -> RunUid:
+        """Queue a request of a tunnel.
 
         Args:
             action: What it asks.
+            tunnel_id: The tunnel.
 
         Returns:
             Its uid.
@@ -138,7 +143,7 @@ class _World:
         request = RunRequest.ask(
             RunKind.TUNNEL,
             RunTrigger.SYSTEM,
-            TunnelJob(action, _TUNNEL),
+            TunnelJob(action, tunnel_id),
             AccountId("account-admin"),
             self.clock.now,
         )
@@ -693,3 +698,85 @@ def test_a_torn_mark_is_dropped_at_once(world: _World) -> None:
 
     assert world.rows() == []
     assert not mark.exists()
+
+
+def test_a_line_written_late_keeps_the_wait_a_recheck_blocked_since(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The open wait a later re-check blocks in place stays unfinished on the line that left it open."""
+    world.tunnel(release_name="Waited")
+    with _refused_writes(world, monkeypatch):
+        first = world.run({**_passes(world, Rung.DISPATCH), Rung.PLEX: _plex_waiting})
+        world.clock.now += 3600
+        second = world.run({Rung.PLEX: _plex_refusing}, TunnelAction.RESUME)
+
+    world.supervisor.tick_admission()
+
+    assert _lines(world) == [
+        (second, [("plex", "blocked")]),
+        (first, [("dispatch", "success"), ("plex", "unfinished")]),
+    ]
+    oldest = world.rows()[1]
+    assert (oldest.duration_s, oldest.blocked_count) == (10, 0)
+
+
+def test_a_line_written_late_keeps_the_failure_a_resume_passed_since(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A dispatch that filed and failed is marked done by the resume: its own line still says it failed."""
+    world.tunnel(release_name="Filed, then failed")
+
+    def files_then_fails(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        announce_filing_complete(Path("/library/Filed"))
+        raise OSError("scan failed")
+
+    with _refused_writes(world, monkeypatch):
+        first = world.run({**_passes(world, Rung.INGEST), Rung.DISPATCH: files_then_fails})
+        _resume(world)
+        second = world.run({Rung.PLEX: _plex_waiting}, TunnelAction.RESUME)
+
+    world.supervisor.tick_admission()
+
+    assert _lines(world) == [
+        (second, [("plex", "unfinished")]),
+        (first, [("ingest", "success"), ("dispatch", "error")]),
+    ]
+    assert world.rows()[1].outcome is RunOutcome.ERROR
+
+
+def test_a_held_library_costs_one_write_a_tick_and_every_line_is_computed_at_once(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two requests the supervisor stopped before recording: computed at the next tick, one write tried."""
+    other = TunnelId("tunnel-2")
+    world.tunnel(release_name="One")
+    world.tunnel(other, release_name="Two")
+    uids = [world.ask(), world.ask(tunnel_id=other)]
+    for uid in uids:
+        world.execute(uid, _passes(world, Rung.INGEST))
+    for uid in uids:  # settled, the supervisor gone before it wrote anything: the marks hold their counts
+        request = world.store.runs.get(uid)
+        assert request is not None
+        request.settle(Settlement.SUCCESS, world.clock.now)
+        world.store.runs.save(request)
+    tried: list[str] = []
+    insert = PipelineRunWriter.insert_settled
+
+    def counted(writer: PipelineRunWriter, run_uid: str, **line: Any) -> bool:
+        tried.append(run_uid)
+        return insert(writer, run_uid, **line)
+
+    monkeypatch.setattr(PipelineRunWriter, "insert_settled", counted)
+    with _refused_writes(world, monkeypatch):
+        world.supervisor.tick_admission()
+    assert len(tried) == 1
+    # What the tunnels become afterwards is read by neither line.
+    for tunnel_id in (_TUNNEL, other):
+        tunnel = world.store.tunnels.get(tunnel_id)
+        assert tunnel is not None
+        tunnel.release_name = "Renamed"
+        world.store.tunnels.save(tunnel)
+
+    world.supervisor.tick_admission()
+
+    assert sorted((row.run_uid, row.subject) for row in world.rows()) == sorted(zip(uids, ("One", "Two"), strict=True))
