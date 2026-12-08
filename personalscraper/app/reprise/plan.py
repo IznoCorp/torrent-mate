@@ -1,7 +1,8 @@
 """Each line v0 holds, judged: carried, already there, left, or cannot be carried.
 
-The judgement is the dry run, and the same code a write follows: every key is looked up in v1's
-stores first, and a key an earlier line takes counts as there for the later ones.
+Every key is looked up in v1's stores first, and a key an earlier line takes counts as there for the
+later ones. A line judged left or impossible ends there; each of the others carries its write, whose
+answer has the last word (:mod:`personalscraper.app.reprise.write`).
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ import math
 import socket
 import time
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -20,11 +21,14 @@ from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
 from personalscraper.acquire.entry_tracker import TRACKER_BASE_URLS
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.library.identity import ref_key
+from personalscraper.app.reprise import payloads
+from personalscraper.app.reprise.payloads import Write
 from personalscraper.app.reprise.refusals import Refusal, RepriseRefused
 from personalscraper.app.reprise.source import LeftBehind, Row, V0Data, read_source
 from personalscraper.app.reprise.target import (
     HeldFollow,
     IndexTitle,
+    StorePaths,
     V1Stores,
     folder_key,
     open_target,
@@ -39,7 +43,7 @@ from personalscraper.conf.isolation import ENVIRONMENT_MARKER, EnvironmentIsolat
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_METADATA_REFRESH, OP_MOVE, OP_OVERWRITE
-from personalscraper.lock import is_lock_held
+from personalscraper.lock import any_tunnel_active, is_lock_held, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
 
 log = get_logger("app.reprise")
@@ -116,6 +120,9 @@ class Line:
         end: Its end.
         reason: Why, when the end alone does not say.
         differs: v1 (or an earlier line) holds its key with other values, which are kept.
+        contested: A debt still owed whose key v0 itself holds with other values too: one only can
+            be held.
+        write: Its carried write, ``None`` where nothing could be written.
     """
 
     table: Table
@@ -123,6 +130,8 @@ class Line:
     end: End
     reason: Reason | None = None
     differs: bool = False
+    contested: bool = False
+    write: Write | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -147,12 +156,16 @@ class _Follow:
     """Where a v0 follow ends up.
 
     Attributes:
+        row: The v0 row.
+        ref: Its ids, ``None`` when it holds none.
         title: Its title, which labels its wanted rows.
         kind: ``show`` or ``movie``.
         target: ``("v1", rowid)`` of the follow v1 holds, ``("v0", rowid)`` of the v0 line that
             creates it, or ``None`` when it cannot be carried.
     """
 
+    row: Row
+    ref: MediaRef | None
     title: str
     kind: str
     target: tuple[str, int] | None
@@ -212,8 +225,8 @@ def _follows(source: V0Data, target: V1Stores) -> tuple[list[Line], dict[int, _F
                 end, differs, found = End.ALREADY_THERE, True, None
             else:
                 taken.update(dict.fromkeys(keys, ("v0", int(row["id"]))))
-        lines.append(Line(Table.FOLLOWS, title, end, reason, differs))
-        where[int(row["id"])] = _Follow(title, str(kind), None if end is End.CANNOT else found)
+        lines.append(Line(Table.FOLLOWS, title, end, reason, differs, write=payloads.follow(row, ref)))
+        where[int(row["id"])] = _Follow(row, ref, title, str(kind), None if end is End.CANNOT else found)
     return lines, where
 
 
@@ -240,7 +253,8 @@ def _requesters(where: Mapping[int, _Follow], target: V1Stores, owner: AccountId
             end = End.ALREADY_THERE
         if follow.target is not None:
             asked.add(follow.target)
-        lines.append(Line(Table.REQUESTERS, follow.title, end, reason))
+        write = payloads.requester(follow.row, follow.ref, owner)
+        lines.append(Line(Table.REQUESTERS, follow.title, end, reason, write=write))
     return lines
 
 
@@ -355,8 +369,25 @@ def _wanted_verdict(row: Row, follow: _Follow | None, source: V0Data, target: V1
     return End.CARRIED, None
 
 
+def _rank(status: object) -> int:
+    """Which of two rows of one key is written: the lower rank.
+
+    Args:
+        status: A wanted row's status.
+
+    Returns:
+        ``0`` for an open row, ``1`` for an abandoned one, ``2`` for any other.
+    """
+    if status in OPEN_WANTED_STATUSES:
+        return 0
+    return 1 if status == "abandoned" else 2
+
+
 def _wanted(source: V0Data, target: V1Stores, where: Mapping[int, _Follow]) -> list[Line]:
-    """Judge the wanted rows: the open and abandoned ones first, as they hold the key.
+    """Judge the wanted rows, in the order they are written.
+
+    The seasons come first, as their episodes point at them; in each family the open rows come first,
+    then the abandoned ones, then the other closed ones: the first of a key holds it.
 
     Args:
         source: v0's rows.
@@ -368,7 +399,7 @@ def _wanted(source: V0Data, target: V1Stores, where: Mapping[int, _Follow]) -> l
     """
     lines: list[Line] = []
     taken: dict[tuple[object, ...], tuple[str, frozenset[str]]] = {}
-    for row in sorted(source.wanted, key=lambda r: (r["status"] not in _CARRIED_STATUSES, r["id"])):
+    for row in sorted(source.wanted, key=lambda r: (r["kind"] != "season", _rank(r["status"]), r["id"])):
         ref, _refused = read_ref(row["media_ref_json"])
         follow = where.get(row["followed_id"])
         end, reason = _wanted_verdict(row, follow, source, target)
@@ -384,8 +415,54 @@ def _wanted(source: V0Data, target: V1Stores, where: Mapping[int, _Follow]) -> l
                 end, reason, differs = End.ALREADY_THERE, Reason.DUPLICATE_LINE, taken[key] != values
             else:
                 taken[key] = values
-        lines.append(Line(Table.WANTED, _wanted_label(row, ref, follow), end, reason, differs))
+        write = None if follow is None else payloads.wanted(row, follow.ref, follow.kind)
+        lines.append(Line(Table.WANTED, _wanted_label(row, ref, follow), end, reason, differs, write=write))
     return lines
+
+
+def _torrent_names(source: V0Data) -> dict[str, str]:
+    """What each torrent of v0 is known by: its grab's release, else its ingest, else its follow.
+
+    Args:
+        source: v0's rows.
+
+    Returns:
+        Hash in lower case to the name.
+    """
+    titles = {row["id"]: str(row["title"]) for row in source.follows}
+    names = {
+        str(row["grabbed_hash"]).lower(): titles[row["followed_id"]]
+        for row in source.wanted
+        if row["grabbed_hash"] and row["followed_id"] in titles
+    }
+    names |= {
+        info_hash.lower(): str(entry["name"])
+        for info_hash, entry in source.ingested.items()
+        if isinstance(entry, dict) and entry.get("name")
+    }
+    names |= {str(row["info_hash"]).lower(): str(row["release_name"]) for row in source.journeys if row["release_name"]}
+    return names
+
+
+def _obligation_values(row: Row) -> tuple[object, ...]:
+    """What an obligation holds beside its key.
+
+    Args:
+        row: The ``seed_obligation`` row.
+
+    Returns:
+        Its floors and dates, in the order v1's are read.
+    """
+    columns = (
+        "min_seed_time_s",
+        "min_ratio",
+        "added_at",
+        "dispatched_path",
+        "satisfied_at",
+        "breached_at",
+        "released_at",
+    )
+    return tuple(row[column] for column in columns)
 
 
 def _obligations(source: V0Data, target: V1Stores, trackers: Collection[str]) -> list[Line]:
@@ -401,20 +478,14 @@ def _obligations(source: V0Data, target: V1Stores, trackers: Collection[str]) ->
     """
     lines: list[Line] = []
     taken: dict[tuple[str, str], tuple[object, ...]] = {}
+    names = _torrent_names(source)
+    asked: dict[tuple[str, str], set[tuple[object, ...]]] = {}
+    for row in source.obligations:
+        key = (str(row["info_hash"]).lower(), str(row["source_tracker"]))
+        asked.setdefault(key, set()).add(_obligation_values(row))
     for row in sorted(source.obligations, key=lambda r: (r["released_at"] is not None, r["id"])):
         info_hash, tracker = str(row["info_hash"]), str(row["source_tracker"])
-        values = tuple(
-            row[column]
-            for column in (
-                "min_seed_time_s",
-                "min_ratio",
-                "added_at",
-                "dispatched_path",
-                "satisfied_at",
-                "breached_at",
-                "released_at",
-            )
-        )
+        values = _obligation_values(row)
         key = (info_hash.lower(), tracker)
         end, reason, differs = End.CARRIED, None, False
         if not info_hash.strip() or not math.isfinite(row["min_ratio"]):
@@ -427,7 +498,11 @@ def _obligations(source: V0Data, target: V1Stores, trackers: Collection[str]) ->
             end, reason, differs = End.ALREADY_THERE, Reason.DUPLICATE_LINE, taken[key] != values
         else:
             taken[key] = values
-        lines.append(Line(Table.OBLIGATIONS, f"{tracker} {info_hash}", end, reason, differs))
+        name = names.get(info_hash.lower()) or Path(row["dispatched_path"] or "").name
+        label = f"{tracker} {info_hash} ({name})" if name else f"{tracker} {info_hash}"
+        write = payloads.obligation(row, trackers)
+        contested = len(asked[key]) > 1 and row["released_at"] is None
+        lines.append(Line(Table.OBLIGATIONS, label, end, reason, differs, contested, write))
     return lines
 
 
@@ -451,7 +526,8 @@ def _cross_seeds(source: V0Data, target: V1Stores) -> list[Line]:
         end = End.CARRIED if held is None else End.ALREADY_THERE
         reason = None if tracker in TRACKER_BASE_URLS else Reason.TRACKER_REMOVED
         differs = held is not None and held != row["searched_at"]
-        lines.append(Line(Table.CROSS_SEED, f"{tracker} {info_hash}", end, reason, differs))
+        write = payloads.cross_seed(row)
+        lines.append(Line(Table.CROSS_SEED, f"{tracker} {info_hash}", end, reason, differs, write=write))
     return lines
 
 
@@ -481,7 +557,7 @@ def _journal(source: V0Data, target: V1Stores) -> list[Line]:
             end, reason, differs = End.ALREADY_THERE, Reason.DUPLICATE_LINE, taken[key] != values
         else:
             taken[key] = values
-        lines.append(Line(Table.JOURNAL, key[2], end, reason, differs))
+        lines.append(Line(Table.JOURNAL, key[2], end, reason, differs, write=payloads.journal(row)))
     return lines
 
 
@@ -524,22 +600,24 @@ def _ingested(source: V0Data, target: V1Stores) -> list[Line]:
             if (held := target.ingested.get(info_hash)) is not None:
                 carried = {name: entry[name] for name in _INGESTED_FIELDS if name in entry}
                 end, differs = End.ALREADY_THERE, held != carried
-        lines.append(Line(Table.INGESTED, label, end, reason, differs))
+        lines.append(Line(Table.INGESTED, label, end, reason, differs, write=payloads.ingested(info_hash, entry)))
     return lines
 
 
-def _journeys(source: V0Data, target: V1Stores) -> list[Line]:
+def _journeys(source: V0Data, target: V1Stores, where: Mapping[int, _Follow]) -> list[Line]:
     """Judge the staging journeys: those not filed are the media in flight.
 
     Args:
         source: v0's rows.
         target: v1's stores.
+        where: Where each follow ends up.
 
     Returns:
         One line per row.
     """
     lines: list[Line] = []
     for row in source.journeys:
+        follow = where.get(row["followed_id"])
         info_hash = str(row["info_hash"] or "")
         label = str(row["release_name"] or info_hash)
         end, reason, differs = End.CARRIED, None, False
@@ -548,9 +626,12 @@ def _journeys(source: V0Data, target: V1Stores) -> list[Line]:
             end, reason = End.LEFT, Reason.FILED
         elif not info_hash.strip() or row["status"] not in _IN_FLIGHT_STATUSES:
             end, reason = End.CANNOT, Reason.INVALID_VALUE
+        elif follow is not None and follow.target is None:
+            end, reason = End.CANNOT, Reason.FOLLOW_NOT_CARRIED
         elif (held := target.journey(info_hash)) is not None:
             end, differs = End.ALREADY_THERE, held != values
-        lines.append(Line(Table.IN_FLIGHT, label, end, reason, differs))
+        write = payloads.journey(row, None, None) if follow is None else payloads.journey(row, follow.ref, follow.kind)
+        lines.append(Line(Table.IN_FLIGHT, label, end, reason, differs, write=write))
     return lines
 
 
@@ -624,11 +705,15 @@ def _entry_dates(source: V0Data, target: V1Stores) -> list[Line]:
             end, differs = End.ALREADY_THERE, found.date_created < date
         else:
             taken.add(found.item_id)
-        lines.append(Line(Table.ENTRY_DATES, str(row["title"]), end, reason, differs))
+        # Which title it is, the write says: it reads a folder as the volumes do, whatever its case.
+        # With no id and no folder, nothing names it to the write.
+        named = bool(row["folder"]) or bool(provider_ids(row["external_ids_json"]))
+        write = payloads.entry_date(row) if named and reason is not Reason.NO_DATE else None
+        lines.append(Line(Table.ENTRY_DATES, str(row["title"]), end, reason, differs, write=write))
     return lines
 
 
-def _check_environment(config: Config) -> None:
+def check_environment(config: Config) -> None:
     """Refuse a data folder that does not name this process's environment.
 
     An unmarked folder names none: v0's own is unmarked, and is never v1's.
@@ -652,6 +737,57 @@ def _check_environment(config: Config) -> None:
         )
 
 
+def check_pipeline_stopped(source_dir: Path) -> None:
+    """Refuse while a process of v0 runs.
+
+    Args:
+        source_dir: v0's data folder.
+
+    Raises:
+        RepriseRefused: A live process holds v0's ``pipeline.lock``.
+    """
+    if is_lock_held(source_dir / "pipeline.lock"):
+        raise RepriseRefused(Refusal.PIPELINE_RUNNING, path=str(source_dir / "pipeline.lock"))
+
+
+def check_supervisor_stopped(target: V1Stores, now: float) -> None:
+    """Refuse while v1's supervisor runs.
+
+    Args:
+        target: v1's stores.
+        now: The instant the lease is judged at.
+
+    Raises:
+        RepriseRefused: It holds its lease.
+    """
+    lease = target.lease()
+    if lease is not None and not lease.claimable(now, pid_alive, socket.gethostname()):
+        raise RepriseRefused(Refusal.SUPERVISOR_RUNNING, pid=lease.holder_pid)
+
+
+def check_workers_stopped(data_dir: Path, target: V1Stores, now: float) -> None:
+    """Refuse while a worker of v1 may still ingest: it outlives the supervisor that started it.
+
+    Args:
+        data_dir: v1's data folder, which holds its locks.
+        target: v1's stores.
+        now: The instant a request's last sign of life is judged at.
+
+    Raises:
+        RepriseRefused: A run holds ``pipeline.lock``, a tunnel holds its lock, or a tunnel was
+            admitted and its worker is not gone.
+    """
+    if is_lock_held(data_dir / "pipeline.lock"):
+        raise RepriseRefused(Refusal.WORKER_RUNNING, what=str(data_dir / "pipeline.lock"))
+    if any_tunnel_active(tunnel_locks_dir_for(data_dir)):
+        raise RepriseRefused(Refusal.WORKER_RUNNING, what=str(tunnel_locks_dir_for(data_dir)))
+    # A worker holds no folder lock yet at its start; one that is gone left its request running.
+    for request in target.running_tunnels():
+        pid = request.worker_pid
+        if (pid is None and not request.stale(now)) or (pid is not None and pid_alive(pid)):
+            raise RepriseRefused(Refusal.WORKER_RUNNING, what=str(request.uid))
+
+
 def _check_ready(target: V1Stores, now: float) -> AccountId:
     """Refuse a v1 that is running, has no owner or whose index does not own what it holds.
 
@@ -665,9 +801,7 @@ def _check_ready(target: V1Stores, now: float) -> AccountId:
     Raises:
         RepriseRefused: One of them.
     """
-    lease = target.lease()
-    if lease is not None and not lease.claimable(now, pid_alive, socket.gethostname()):
-        raise RepriseRefused(Refusal.SUPERVISOR_RUNNING, pid=lease.holder_pid)
+    check_supervisor_stopped(target, now)
     owners = target.owner_ids()
     if not owners:
         raise RepriseRefused(Refusal.NO_OWNER)
@@ -681,12 +815,29 @@ def _check_ready(target: V1Stores, now: float) -> AccountId:
     return owners[0]
 
 
-def plan_reprise(config: Config, source_dir: Path) -> Plan:
+def check_start(config: Config, source_dir: Path) -> None:
+    """Meet the refusals to start on v1's stores as they are, before any is made or copied.
+
+    Args:
+        config: v1's configuration.
+        source_dir: v0's data folder.
+
+    Raises:
+        RepriseRefused: The reprise does not start.
+    """
+    check_environment(config)
+    check_pipeline_stopped(source_dir)
+    with open_target(StorePaths.of(config)) as target:
+        _check_ready(target, time.time())
+
+
+def plan_reprise(config: Config, source_dir: Path, *, stores: StorePaths | None = None) -> Plan:
     """Read v0, and say what would become of each of its lines. Nothing is written.
 
     Args:
         config: v1's configuration.
         source_dir: v0's data folder.
+        stores: Where the keys are looked up, ``None`` for v1's own stores.
 
     Returns:
         The plan.
@@ -694,10 +845,9 @@ def plan_reprise(config: Config, source_dir: Path) -> Plan:
     Raises:
         RepriseRefused: The reprise does not start, or v0's files are not readable.
     """
-    _check_environment(config)
-    if is_lock_held(source_dir / "pipeline.lock"):
-        raise RepriseRefused(Refusal.PIPELINE_RUNNING, path=str(source_dir / "pipeline.lock"))
-    with open_target(config) as target:
+    check_environment(config)
+    check_pipeline_stopped(source_dir)
+    with open_target(stores or StorePaths.of(config)) as target:
         owner = _check_ready(target, time.time())
         source = read_source(source_dir)
         follow_lines, where = _follows(source, target)
@@ -710,7 +860,7 @@ def plan_reprise(config: Config, source_dir: Path) -> Plan:
             *_cross_seeds(source, target),
             *_journal(source, target),
             *_ingested(source, target),
-            *_journeys(source, target),
+            *_journeys(source, target, where),
             *_entry_dates(source, target),
         ]
     # The requesters are made by the reprise: one per follow read.
@@ -719,4 +869,17 @@ def plan_reprise(config: Config, source_dir: Path) -> Plan:
     return Plan(source=source_dir, lines=tuple(lines), read=read, left_behind=source.left_behind)
 
 
-__all__ = ["End", "LeftBehind", "Line", "Plan", "Reason", "Table", "plan_reprise"]
+__all__ = [
+    "End",
+    "LeftBehind",
+    "Line",
+    "Plan",
+    "Reason",
+    "Table",
+    "check_environment",
+    "check_pipeline_stopped",
+    "check_start",
+    "check_supervisor_stopped",
+    "check_workers_stopped",
+    "plan_reprise",
+]

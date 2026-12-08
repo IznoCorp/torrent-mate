@@ -156,6 +156,7 @@ class TestAcquireMigrations:
                 31,
                 32,
                 33,
+                34,
                 35,
             )
         ]
