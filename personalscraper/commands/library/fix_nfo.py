@@ -44,8 +44,8 @@ import typer
 from personalscraper._fs_utils import is_apple_double
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
-from personalscraper.cli_helpers.output import emit
 from personalscraper.commands.library._fix_stats_base import CliFixStatsMixin
+from personalscraper.commands.library._trial import emit_with_trial, would_rewrite
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.i18n import t
@@ -257,6 +257,7 @@ def library_fix_nfo(
         conn.close()
 
     stats = FixNfoStats(items_scanned=len(rows))
+    trial: list[str] = []
 
     log.info("nfo_fix_scan_started", items_count=len(rows))
 
@@ -365,6 +366,7 @@ def library_fix_nfo(
             continue
 
         bytes_trimmed = len(data) - cutoff
+        bak_path = nfo_path.with_suffix(nfo_path.suffix + ".bak")
 
         if apply:
             # Sandbox guard (a no-op in prod): the NFO and its backup stay inside the sandbox's roots.
@@ -374,7 +376,6 @@ def library_fix_nfo(
                 stats.inc("preprod_refused")
                 log.error("nfo_fix_preprod_refused", item_id=item_id, nfo=str(nfo_path), error=str(exc))
                 continue
-            bak_path = nfo_path.with_suffix(nfo_path.suffix + ".bak")
             bak_replaced = bak_path.exists()
             try:
                 bak_path.write_bytes(data)
@@ -440,8 +441,11 @@ def library_fix_nfo(
                 bytes_trimmed=bytes_trimmed,
             )
 
+        if not apply:
+            trial.extend(would_rewrite(one) for one in (nfo_path, bak_path) if one.exists())
         stats.inc("fixed")
 
     log.info("nfo_fix_done", stats=stats.to_log_dict())
 
-    emit(stats.snapshot().to_cli_json(apply=apply))
+    nothing = t("cli_library.trial.nothing_rewritten")
+    emit_with_trial(stats.snapshot().to_cli_json(apply=apply), trial, nothing=nothing)

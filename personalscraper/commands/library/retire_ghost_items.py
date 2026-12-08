@@ -27,7 +27,7 @@ import typer
 
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
-from personalscraper.cli_helpers.output import emit
+from personalscraper.commands.library._trial import emit_with_trial, is_trial, would_delete_row
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.i18n import t
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
@@ -170,12 +170,18 @@ def library_retire_ghost_items(
                 failed.append({"disk": d.label, "error": f"{type(exc).__name__}: {exc}"})
                 continue
             reports.append(report)
-            typer.echo(json.dumps(_disk_payload(report)), err=True)
+            if not is_trial():
+                typer.echo(json.dumps(_disk_payload(report)), err=True)
         retired = sum(report.retired for report in reports)
         if retired:
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         log.info("retire_ghost_items.done", dry_run=dry_run, disks=len(reports), retired=retired, failed=len(failed))
-        emit(
+        trial = [
+            would_delete_row(ghost.item_id, ghost.title)
+            for report in (reports if dry_run else [])
+            for ghost in report.ghosts
+        ]
+        emit_with_trial(
             {
                 "dry_run": dry_run,
                 "disks": [_disk_payload(report) for report in reports],
@@ -183,7 +189,8 @@ def library_retire_ghost_items(
                 "would_retire" if dry_run else "retired": (
                     sum(len(report.ghosts) for report in reports) if dry_run else retired
                 ),
-            }
+            },
+            trial,
         )
         if failed:
             raise typer.Exit(code=1)

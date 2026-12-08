@@ -260,6 +260,7 @@ def validate_library(
     fix: bool = False,
     apply: bool = False,
     only: frozenset[str] | None = None,
+    deletions: list[str] | None = None,
 ) -> LibraryValidationResult:
     """Validate all library items on storage disks.
 
@@ -276,6 +277,8 @@ def validate_library(
         only: Optional allow-set of check names restricting the run to the
             named DISPATCH-stage checks. ``None`` (default) runs every check —
             byte-identical to the pre-filter behavior.
+        deletions: When given, receives the folders the ``no_empty_dirs`` fix removes — those it
+            would remove unless the run fixes and applies, with or without ``fix``.
 
     Returns:
         LibraryValidationResult with per-item validation status.
@@ -343,14 +346,14 @@ def validate_library(
                 # governed by _LIBRARY_FIX_POLICY. Fixes run per failed check so
                 # we can bind each FixAction back to its originating check name
                 # for the remaining_errors filter (legacy used check NAMES).
-                if fix and errors:
+                if errors and (fix or deletions is not None):
                     ctx = CheckContext(
                         media_dir=media_dir,
                         media_type="tvshow" if is_series else "movie",
                         stage=CheckStage.DISPATCH,
                         config=config,
                         patterns=patterns,
-                        dry_run=not apply,
+                        dry_run=not (fix and apply),
                     )
                     # Isolate the fix loop per-item: an unexpected OSError while
                     # applying a fix (e.g. a rename racing a concurrent mount
@@ -363,8 +366,14 @@ def validate_library(
                         for c in checks:
                             if c.passed or not c.fixable or c.name not in _LIBRARY_FIX_POLICY:
                                 continue
+                            # Without ``fix`` the report still names what the fix would delete, by
+                            # the fix's own selection; its renames delete nothing and are not run.
+                            if not fix and c.name != "no_empty_dirs":
+                                continue
                             actions = apply_fixes(ctx, [c], _LIBRARY_FIX_POLICY)
-                            if not actions:
+                            if deletions is not None and c.name == "no_empty_dirs":
+                                deletions.extend(str(a.old_path) for a in actions)
+                            if not fix or not actions:
                                 continue
                             fixes_applied.extend(a.description for a in actions)
                             journal_db = config.indexer.db_path

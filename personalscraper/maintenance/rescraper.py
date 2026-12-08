@@ -422,6 +422,7 @@ def _rescrape_item(
     external_ids_json: str | None = None,
     force: bool = False,
     journal_db: Path | None = None,
+    doomed: list[Path] | None = None,
 ) -> RescrapeAction | None:
     """Rescrape a single media item.
 
@@ -449,6 +450,7 @@ def _rescrape_item(
             nothing to do is reported skipped (``SKIP_ALREADY_OK``), never dropped.
         journal_db: ``library.db`` whose destructive journal takes the files this
             rescrape writes over or deletes. ``None`` journals nothing.
+        doomed: When given, receives in a dry run each episode sidecar a real run would delete.
 
     Returns:
         RescrapeAction, or None if the item is already OK and was not forced.
@@ -637,6 +639,7 @@ def _rescrape_item(
                 patterns,
                 dry_run,
                 journal_db=journal_db,
+                doomed=doomed,
             )
             actions.append(ACTION_EPISODES_RENAMED)
             log.info("library_rescrape_episodes", title=title, dry_run=dry_run)
@@ -839,6 +842,7 @@ def _rescrape_episodes(
     patterns: NamingPatterns,
     dry_run: bool,
     journal_db: Path | None = None,
+    doomed: list[Path] | None = None,
 ) -> None:
     """Rescrape TV show episodes from the MATCHED provider, then rename.
 
@@ -858,6 +862,7 @@ def _rescrape_episodes(
         dry_run: Preview without changes.
         journal_db: ``library.db`` whose destructive journal takes each file the renames move
             and each sidecar they delete.
+        doomed: When given, receives in a dry run each episode sidecar a real run would delete.
     """
     from personalscraper.naming_patterns import SEASON_DIR_RE
     from personalscraper.scraper._movie_convert import _coerce_to_show_data
@@ -929,7 +934,13 @@ def _rescrape_episodes(
                 )
 
         rename_episodes(
-            matched, show_dir, patterns, dry_run, on_sibling_deleted=journal_deletion, on_moved=journal_move
+            matched,
+            show_dir,
+            patterns,
+            dry_run,
+            on_sibling_deleted=journal_deletion,
+            on_moved=journal_move,
+            doomed=doomed,
         )
 
 
@@ -1101,6 +1112,7 @@ def rescrape_library(
     *,
     event_bus: EventBus,
     registry: ProviderRegistry,
+    doomed: list[Path] | None = None,
 ) -> LibraryRescrapeResult:
     """Rescrape library items that need repair.
 
@@ -1135,6 +1147,7 @@ def rescrape_library(
             reach the run's push relay and RichConsole subscribers.
         registry: Configured :class:`ProviderRegistry` for resolving metadata
             clients (TMDB, TVDB).
+        doomed: When given, receives in a dry run each episode sidecar a real run would delete.
 
     Returns:
         LibraryRescrapeResult with per-item actions. In a sandbox, an item outside
@@ -1190,6 +1203,7 @@ def rescrape_library(
                 external_ids_json=external_ids_json,
                 force=item_id is not None,
                 journal_db=config.indexer.db_path,
+                doomed=doomed,
             )
         except Exception as exc:
             log.exception("library_rescrape_item_error", media_dir=str(media_dir), error=str(exc))
