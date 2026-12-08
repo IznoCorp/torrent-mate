@@ -1,9 +1,11 @@
-"""``readVersion``: the version and the commit the running process serves, to a signed-in account."""
+"""The ``system`` routes: ``readVersion`` to any signed-in account; services, dependencies and errors (K8 P20)."""
 
 from __future__ import annotations
 
 import dataclasses
+import time
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from fastapi import Request
@@ -12,14 +14,17 @@ from fastapi.testclient import TestClient
 from personalscraper.app import build_info as build_info_module
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.build_info import BUILD_INFO, BuildInfo
 from personalscraper.app.composition import build_app_services
 from personalscraper.app.services import AppServices
+from personalscraper.app.store.component_repository import Component, ComponentKind, ComponentState
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.app import create_v1_app
 from personalscraper.http_v1.perimeter import ActorResolver
+from personalscraper.indexer.db import ensure_library_schema
 
 # An ordinary role holding no right: readVersion asks a session, never a right.
 _GUEST = Actor(
@@ -107,3 +112,93 @@ def test_commit_is_the_boot_value_after_a_redeploy(test_config: Config, monkeypa
 
     assert second == first != "post-deploy-sha"
     assert rebuilt.build_info.commit == first
+
+
+_READS = ("/system/services", "/system/dependencies", "/system/errors")
+
+
+@pytest.fixture
+def reader(v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """A signed-in account holding ``system.view`` alone, on a staging instance.
+
+    Args:
+        v1_client: The client factory.
+        monkeypatch: Names the environment before the services are built.
+
+    Returns:
+        The client.
+    """
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+    return v1_client(rights=frozenset({Right.SYSTEM_VIEW}))
+
+
+def _services_of(client: TestClient) -> AppServices:
+    """The services the client's application calls.
+
+    Args:
+        client: The test client.
+
+    Returns:
+        The services.
+    """
+    services: AppServices = client.app.state.services  # type: ignore[attr-defined]
+    return services
+
+
+@pytest.mark.parametrize("path", _READS)
+def test_each_read_asks_a_session_and_system_view(path: str, v1_client: Callable[..., TestClient]) -> None:
+    """401 without a session; 403 ``right.missing`` without ``system.view``."""
+    anonymous = v1_client(role=None).get(path)
+    stranger = v1_client(rights=frozenset({Right.LIBRARY_READ})).get(path)
+
+    assert (anonymous.status_code, anonymous.json()["code"]) == (401, "auth.required")
+    assert (stranger.status_code, stranger.json()["code"]) == (403, "right.missing")
+
+
+def test_the_services_of_the_site_as_the_watch_saw_them(reader: TestClient) -> None:
+    """A live engine: its watch's rows are served; a service never looked at is unknown."""
+    store = _services_of(reader).app_store
+    store.lease.claim(1, "host", time.time(), 600.0, lambda pid: True)
+    store.components.save(Component(ComponentKind.SERVICE, "web", ComponentState.REACHABLE, 10.0, 20.0))
+
+    response = reader.get("/system/services")
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {"id": "web", "state": "reachable", "since": 10.0, "checkedAt": 20.0},
+        {"id": "supervisor", "state": "unknown", "since": None, "checkedAt": None},
+        {"id": "autodeploy", "state": "unknown", "since": None, "checkedAt": None},
+    ]
+
+
+def test_with_the_engine_down_a_dependency_is_unknown_since_its_last_look(reader: TestClient) -> None:
+    """Not known is not reachable; ``checkedAt`` says when it was last looked at."""
+    store = _services_of(reader).app_store
+    store.components.save(Component(ComponentKind.DEPENDENCY, "plex", ComponentState.REACHABLE, 10.0, 20.0))
+
+    response = reader.get("/system/dependencies")
+
+    assert response.status_code == 200
+    facts = {fact["id"]: fact for fact in response.json()}
+    assert list(facts) == ["redis", "qbittorrent", "plex", "tmdb", "tvdb"]
+    assert facts["plex"] == {"id": "plex", "state": "unknown", "since": None, "checkedAt": 20.0}
+
+
+def test_the_errors_of_the_week(test_config: Config, reader: TestClient) -> None:
+    """A history with no run: nothing failed out of nothing."""
+    assert test_config.indexer.db_path is not None
+    path = Path(test_config.indexer.db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_library_schema(path)
+
+    response = reader.get("/system/errors")
+
+    assert response.status_code == 200
+    assert response.json() == {"total": 0, "outOf": 0, "latest": None}
+
+
+def test_the_errors_without_an_index_are_a_503(reader: TestClient) -> None:
+    """No ``library.db``: ``library.unavailable``, never a week without a fault."""
+    response = reader.get("/system/errors")
+
+    assert (response.status_code, response.json()["code"]) == (503, "library.unavailable")

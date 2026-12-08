@@ -1,7 +1,10 @@
-"""The system and maintenance reads (K8 DESIGN § 2.6): errors, disks, index health, locks, journal, schedulers.
+"""The system and maintenance reads (K8 DESIGN § 2.5, § 2.6).
 
-Every answer is a code or a figure: the interface words it. The services and the dependencies are the
-component watch's (:mod:`personalscraper.app.system.components`).
+Services, dependencies, errors, disks, index health, locks, journal and schedulers. Every answer is a code
+or a figure: the interface words it. The services and the dependencies are what the component watch
+(:mod:`personalscraper.app.system.components`) last stored: a read looks at nothing itself. With the engine
+down, what it watched is ``unknown`` — never reachable — and only the engine's own state, the web's watch,
+stands.
 
 ``library.db`` is read through the indexer's view and refused (``library.unavailable``) when it cannot
 be: zeros would pass for a healthy library. The locks answer without it, their holder then ``unknown``.
@@ -29,9 +32,12 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.app.history.reads import RunOutcome, command_of, failed_step, outcome_of
 from personalscraper.app.library.listing import library_unavailable, open_reader
 from personalscraper.app.schedulers.jobs import JOBS, PASS_JOBS, cadence
+from personalscraper.app.store.component_repository import ComponentKind
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
 from personalscraper.app.supervisor.model import JobKind, Lane, MaintenanceJob, RunKind, RunTrigger
+from personalscraper.app.system.components import DEPENDENCY_IDS, SUPERVISOR, service_apps
+from personalscraper.app.system.events import ServiceState
 from personalscraper.app.tunnels.blocks import volume_of
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.conf.staging import staging_path
@@ -55,6 +61,7 @@ if TYPE_CHECKING:
     from personalscraper.app.store.store import AppStore
     from personalscraper.conf.environment import Environment
     from personalscraper.conf.models.config import Config
+    from personalscraper.conf.models.schedules import SchedulesConfig
 
 log = get_logger("app.system.reads")
 
@@ -80,6 +87,9 @@ DEFAULT_JOURNAL_PAGE: Final = 50
 _SQLITE_MAX: Final = 2**63 - 1
 
 _GIB: Final = 1024**3
+
+#: The journal's actors, as the contract names them.
+_JOURNAL_ACTORS: Final = frozenset({"cli", "dispatch", "disk-clean", "maintenance", "preprod-purge", "web"})
 
 #: How long the walk's result is served before another is started.
 _SWEEP_MEMORY_S: Final = 60.0
@@ -151,6 +161,23 @@ class SchedulerState(StrEnum):
     ON_TIME = "on_time"
     LATE = "late"
     OFFLINE = "offline"
+
+
+@dataclass(frozen=True)
+class ComponentFact:
+    """One service or dependency, as it was last seen.
+
+    Attributes:
+        id: Which one.
+        state: Whether it answers; unknown when nothing holds that.
+        since: Since when it is in that state; ``None`` when unknown.
+        checked_at: When it was last looked at; ``None`` before the first look.
+    """
+
+    id: str
+    state: ServiceState
+    since: float | None
+    checked_at: float | None
 
 
 @dataclass(frozen=True)
@@ -367,6 +394,22 @@ class SchedulerFact:
     last_run_uid: str | None
     next_at: float | None
     state: SchedulerState
+
+
+def _journal_actor(stored: str) -> str:
+    """The code of a journal row's actor, without the account the engine stores after it.
+
+    Every writer of the application is one of the codes; any other value was written by hand on the
+    machine, and is a command-line act.
+
+    Args:
+        stored: The column's value (``dispatch``, ``web:<account>``…).
+
+    Returns:
+        The code.
+    """
+    code = stored.split(":", 1)[0]
+    return code if code in _JOURNAL_ACTORS else "cli"
 
 
 def _walk(root: Path, now: float, found: list[TmpOrphan], depth: int) -> None:
@@ -608,6 +651,7 @@ class SystemReads:
         library_db: Path,
         environment: Environment,
         clock: Callable[[], float] = time.time,
+        schedules: Callable[[], SchedulesConfig] | None = None,
     ) -> None:
         """Hold what is read; nothing is opened and no thread runs yet.
 
@@ -615,8 +659,10 @@ class SystemReads:
             config: The configuration (disks, floors, staging, data directory, schedules).
             store: The environment's ``app.db``.
             library_db: Path of ``library.db``.
-            environment: The environment, for each job's default cadence.
+            environment: The environment, for its services and each job's default cadence.
             clock: The epoch clock.
+            schedules: Reads the ``schedules`` configuration at each call, so a saved cadence shows
+                without a restart; ``config``'s own when not given.
         """
         self._config = config
         self._store = store
@@ -625,6 +671,60 @@ class SystemReads:
         self._environment = environment
         self._clock = clock
         self._sweep = _OrphanSweep(config, clock)
+        self._schedules = schedules if schedules is not None else lambda: config.schedules
+
+    def _supervisor_up(self, now: float) -> bool:
+        """Whether the engine holds a live lease.
+
+        Args:
+            now: The epoch.
+
+        Returns:
+            ``False`` when its lease expired, was released or was never taken.
+        """
+        lease = self._store.lease.read()
+        return lease is not None and lease.live(now)
+
+    def services(self) -> tuple[ComponentFact, ...]:
+        """Read this site's services.
+
+        Returns:
+            One fact per service of the environment, in the contract's order.
+        """
+        return self._components(ComponentKind.SERVICE, tuple(service_apps(self._environment)))
+
+    def dependencies(self) -> tuple[ComponentFact, ...]:
+        """Read what the engine depends on.
+
+        Returns:
+            One fact per dependency, in the contract's order.
+        """
+        return self._components(ComponentKind.DEPENDENCY, DEPENDENCY_IDS)
+
+    def _components(self, kind: ComponentKind, ids: tuple[str, ...]) -> tuple[ComponentFact, ...]:
+        """Read what the watch last stored of some components.
+
+        With the engine down, only its own row (the web's watch of its lease) says a state.
+
+        Args:
+            kind: Services or dependencies.
+            ids: Which ones, in order.
+
+        Returns:
+            One fact per id.
+        """
+        up = self._supervisor_up(self._clock())
+        facts: list[ComponentFact] = []
+        for component_id in ids:
+            row = self._store.components.get(kind, component_id)
+            if row is None:
+                facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, None))
+            elif row.state is None or not (up or component_id == SUPERVISOR):
+                facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, row.checked_at))
+            else:
+                state = ServiceState(row.state.value)
+                facts.append(ComponentFact(component_id, state, row.since, row.checked_at))
+        return tuple(facts)
 
     @contextmanager
     def _reading(self) -> Iterator[LibraryReader]:
@@ -821,7 +921,7 @@ class SystemReads:
                 op=entry.op,
                 path=entry.path,
                 title=titles.get(entry.path),
-                actor=entry.actor.split(":", 1)[0],
+                actor=_journal_actor(entry.actor),
                 run_uid=entry.run_uid,
             )
             for entry in entries
@@ -838,13 +938,13 @@ class SystemReads:
             AppUnavailable: ``library.unavailable``.
         """
         now = self._clock()
-        lease = self._store.lease.read()
-        up = lease is not None and lease.live(now)
+        up = self._supervisor_up(now)
+        schedules = self._schedules()
         states = {state.job: state for state in self._store.schedules.all()}
         facts: list[SchedulerFact] = []
         with self._reading() as reader:
             for job in JOBS:
-                timing = cadence(job, self._environment, self._config.schedules)
+                timing = cadence(job, self._environment, schedules)
                 state = states.get(job.value)
                 last_at, outcome, run_uid = _last_pass(reader, job, state)
                 next_at = next_fire(timing.cron, datetime.fromtimestamp(now)).timestamp() if timing.enabled else None
