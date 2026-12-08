@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.conf.sandbox_guard import assert_within_sandbox
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -98,6 +99,7 @@ def ensure_staging_tree(config: Config) -> list[Path]:
     Idempotent: directories that already exist are silently skipped.
     Emits a single structlog warning listing the paths that were created,
     so the operator is aware of the auto-bootstrap on first run.
+    A sandbox creates a directory only inside its own marked, mounted roots.
 
     Args:
         config: The loaded Config instance. Uses config.paths.staging_dir
@@ -105,12 +107,17 @@ def ensure_staging_tree(config: Config) -> list[Path]:
 
     Returns:
         List of Path objects that were actually created (empty if all existed).
+
+    Raises:
+        SandboxGuardError: In a sandbox, a missing directory is outside its marked,
+            mounted roots. A no-op in prod.
     """
     staging_root = config.paths.staging_dir
     created: list[Path] = []
 
     # Create staging root if missing
     if not staging_root.exists():
+        assert_within_sandbox(config, staging_root)
         staging_root.mkdir(parents=True, exist_ok=True)
         created.append(staging_root)
 
@@ -118,6 +125,7 @@ def ensure_staging_tree(config: Config) -> list[Path]:
     for entry in config.staging_dirs:
         subdir = staging_root / folder_name(entry)
         if not subdir.exists():
+            assert_within_sandbox(config, subdir)
             subdir.mkdir(parents=True, exist_ok=True)
             created.append(subdir)
 

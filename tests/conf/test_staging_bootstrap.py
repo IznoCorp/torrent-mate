@@ -3,6 +3,10 @@
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
+from personalscraper.conf import sandbox_guard
+from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import ensure_staging_tree, folder_name
 
@@ -93,6 +97,24 @@ class TestEnsureStagingTree:
         created_second = ensure_staging_tree(config)
 
         assert created_second == []
+
+    def test_a_sandbox_creates_a_tree_only_inside_its_marked_roots(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A staging_dir that is not the sandbox's marked root (prod's volume) is never created."""
+        staging = tmp_path / "staging"
+        config = _make_config(staging)  # built in prod: the guard under test is the creation's
+        monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+        # tmp_path is never a mount point, so the probe is patched and only the markers decide.
+        monkeypatch.setattr(sandbox_guard, "is_mounted", lambda _path: True)
+
+        with pytest.raises(sandbox_guard.SandboxGuardError):
+            ensure_staging_tree(config)
+        assert not staging.exists()
+
+        staging.mkdir()
+        (staging / sandbox_guard.root_marker(Environment.STAGING)).touch()
+        assert len(ensure_staging_tree(config)) == len(_STAGING_DIRS)
 
     def test_warning_emitted_when_created(self, tmp_path: Path) -> None:
         """A structlog warning is emitted when directories are created."""
