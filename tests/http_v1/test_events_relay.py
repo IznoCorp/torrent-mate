@@ -321,7 +321,8 @@ def test_what_arrives_during_a_replay_follows_it_exactly_once(relay: _Relay, mon
     async def broadcast(registry: AddressedRegistry, message: dict[str, Any]) -> None:
         """Deliver, and tell once the last entry of the replay's window went through."""
         await real_broadcast(registry, message)
-        if during and message["id"] == during[-1]:
+        # The second alone: the first is also broadcast, while the list holds it only.
+        if len(during) == 2 and message["id"] == during[1]:
             broadcasted.set()
 
     async def replay(*args: Any) -> list[dict[str, Any]]:
