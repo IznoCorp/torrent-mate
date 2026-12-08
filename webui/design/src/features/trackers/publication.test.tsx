@@ -1,7 +1,7 @@
 // « Créer et publier un torrent » as K7 draws it: the sheet before anything is
 // sent, one gesture that leaves now or not at all, each refusal in its words, the
 // engine off, a publication that waits and one left without an answer (K7-G1 to
-// G10).
+// G10). And the DRAFT beside it, where the tracker keeps drafts (K7-G13 to G19).
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -16,7 +16,9 @@ import type { Schemas } from "../../lib/contract-schemas";
 import type { DialogDescriptor } from "../../ui/dialog/contract";
 import { rendererFor } from "../../ui/panel/contract";
 import { openCutConfirm, openTitleConfirm } from "./cross-seed-verbs";
-import { openUploadConfirm } from "./publication-verbs";
+import { isFailure } from "./cross-seed-state";
+import { isPublished, openUploadConfirm } from "./publication-verbs";
+import { ORIGIN_MARK } from "./torrent-card";
 import { MediaCrossSeed } from "./media-cross-seed";
 import "./panel-cross-seed";
 import type { Download, Tracker } from "./queries";
@@ -24,6 +26,7 @@ import type { Download, Tracker } from "./queries";
 const [seeded] = DOWNLOADS as unknown as Download[];
 const TRACKER = "draupnirr.xyz";
 const SENT_AT = 1_789_862_400;
+const DRAFT_URL = "https://tracker.invalid/drafts/7";
 
 // WHAT AN UNANSWERED PUBLICATION MUST NEVER READ: the refusal's own sentence.
 const REFUSED_WORDS = fr.screens.crossSeed.reasons.publish_failed;
@@ -100,6 +103,22 @@ function pair(fields: Partial<Schemas["CrossSeedPair"]> = {}): Schemas["CrossSee
 }
 
 /**
+ * What a pair holds of a publication, never drafted unless it is a draft.
+ *
+ * @param status Where it stands.
+ * @returns The publication.
+ */
+function publicationOf(
+  status: Schemas["CrossSeedPublication"]["status"],
+): Schemas["CrossSeedPublication"] {
+  const drafted = status === "draft" || status === "draft_missing";
+  return {
+    status, sentAt: status === "draft" ? null : SENT_AT,
+    draftAt: drafted ? SENT_AT : null, draftUrl: drafted ? DRAFT_URL : null,
+  };
+}
+
+/**
  * A pair a publication left without an answer.
  *
  * @returns The pair.
@@ -107,7 +126,7 @@ function pair(fields: Partial<Schemas["CrossSeedPair"]> = {}): Schemas["CrossSee
 function unanswered(): Schemas["CrossSeedPair"] {
   return pair({
     state: "error", reason: "publish_failed", via: "upload", at: SENT_AT,
-    publication: { status: "unanswered", sentAt: SENT_AT },
+    publication: publicationOf("unanswered"),
   });
 }
 
@@ -145,7 +164,7 @@ function sheet(fields: Partial<Schemas["PublicationSheet"]> = {}): Schemas["Publ
     tracker: TRACKER, digest: "digest-drawn", title: "Release.2026.MULTi.1080p.WEB.H264-TEAM", category: "Category-Words",
     language: "Language-Words", quality: "Quality-Words", nfo: "Complete name : Release.mkv", description: "A synopsis.",
     files: [{ name: "Release.2026.MULTi.1080p.WEB.H264-TEAM.mkv", size: 4_300_000_000 }], totalSize: 4_300_000_000,
-    issues: [], ...fields,
+    issues: [], drafts: false, draftIssues: [], ...fields,
   };
 }
 
@@ -228,7 +247,8 @@ describe("the confirmation draws the sheet (K7-G2, G3)", () => {
     await take(descriptor);
 
     expect(shown.sent).toEqual([[
-      "POST", `/api/v1/torrents/${seeded.infoHash}/cross-seed/${TRACKER}/upload`, { sheet: "digest-drawn" },
+      "POST", `/api/v1/torrents/${seeded.infoHash}/cross-seed/${TRACKER}/upload`,
+      { sheet: "digest-drawn", act: "publication" },
       { neverHeld: true },
     ]]);
     expect(shown.toasts).toEqual([fr.verbs.crossSeed.uploadQueued.replace("{{tracker}}", TRACKER)]);
@@ -350,7 +370,7 @@ describe("what a row says of a publication (K7-G4, G5, G6)", () => {
 
   it("says a publication waits for the tracker's moderators, and not once listed", () => {
     const published = (status: "pending" | "listed") => read(block(origin([pair({
-      state: "active", via: "upload", at: SENT_AT, publication: { status, sentAt: SENT_AT },
+      state: "active", via: "upload", at: SENT_AT, publication: publicationOf(status),
     })])));
     const waiting = fr.screens.crossSeed.panel.publishedPending.split("{{date}}")[1];
 
@@ -392,7 +412,7 @@ describe("what a row says of a publication (K7-G4, G5, G6)", () => {
   });
 
   it("offers no second publication while the first one waits", () => {
-    const html = block(origin([pair({ state: "noMatch", publication: { status: "pending", sentAt: SENT_AT } })]));
+    const html = block(origin([pair({ state: "noMatch", publication: publicationOf("pending") })]));
 
     expect(html).not.toContain('data-part="torrents/cross-seed-upload"');
   });
@@ -422,7 +442,7 @@ describe("what a row says of a publication (K7-G4, G5, G6)", () => {
 
 describe("cutting a published cross-seed says what stays (K7-G10)", () => {
   const published = () => origin([pair({
-    state: "active", via: "upload", entryHash: "a".repeat(40), publication: { status: "listed", sentAt: SENT_AT },
+    state: "active", via: "upload", entryHash: "a".repeat(40), publication: publicationOf("listed"),
   })]);
   const stays = fr.verbs.crossSeed.cutPublished.replace("{{tracker}}", TRACKER);
 
@@ -448,5 +468,193 @@ describe("cutting a published cross-seed says what stays (K7-G10)", () => {
     await landed();
 
     expect(JSON.stringify(lastDialog().body)).not.toContain(stays);
+  });
+});
+
+/** The words with the tracker's name in them. */
+const named = (words: string) => words.replaceAll("{{tracker}}", TRACKER);
+const UPLOAD_PATH = `/api/v1/torrents/${seeded.infoHash}/cross-seed/${TRACKER}/upload`;
+
+/** The acts of a confirmation, in the order drawn: the words of each button. */
+const buttons = (descriptor: DialogDescriptor) => descriptor.actions.map((action) => action.text);
+
+/** Presses one button of a confirmation by its words. */
+async function press(descriptor: DialogDescriptor, words: string): Promise<void> {
+  descriptor.actions.find((action) => action.text === words)!.run!();
+  await landed();
+}
+
+describe("the window offers a draft beside the publication (K7-G13, G14)", () => {
+  const draftWords = fr.verbs.crossSeed.draftConfirm;
+  const publishWords = fr.verbs.crossSeed.uploadConfirm;
+
+  it("is unchanged on a tracker without drafts: no second button, no sentence on a draft", async () => {
+    const descriptor = await openUpload();
+
+    expect(buttons(descriptor)).toEqual([publishWords, fr.verbs.crossSeed.cancel]);
+    expect(descriptor.footer).toEqual([]);
+  });
+
+  it("offers both on a tracker with drafts, the publication first and main, a sentence above them", async () => {
+    shown.sheet = sheet({ drafts: true });
+
+    const descriptor = await openUpload();
+
+    expect(buttons(descriptor)).toEqual([publishWords, draftWords, fr.verbs.crossSeed.cancel]);
+    expect(descriptor.actions.map((action) => action.tone ?? "neutral")).toEqual(["primary", "neutral", "ghost"]);
+    expect(JSON.stringify(descriptor.footer)).toContain(named(fr.verbs.crossSeed.draftSentence));
+  });
+
+  it.each([
+    [publishWords, "publication", fr.verbs.crossSeed.uploadQueued],
+    [draftWords, "draft", fr.verbs.crossSeed.draftQueued],
+  ])("« %s » sends its own act, never held, and says it is queued", async (words, act, queued) => {
+    shown.sheet = sheet({ drafts: true });
+
+    await press(await openUpload(), words);
+
+    expect(shown.sent).toEqual([["POST", UPLOAD_PATH, { sheet: "digest-drawn", act }, { neverHeld: true }]]);
+    expect(shown.toasts).toEqual([named(queued)]);
+  });
+
+  it("offers the draft alone, as the main button, when only a language is missing", async () => {
+    shown.sheet = sheet({ drafts: true, issues: ["language_unknown"], language: null });
+
+    const descriptor = await openUpload();
+
+    expect(buttons(descriptor)).toEqual([draftWords, fr.verbs.crossSeed.close]);
+    expect(descriptor.actions[0].tone).toBe("primary");
+    const said = JSON.stringify(descriptor.footer);
+    expect(said).toContain(fr.verbs.crossSeed.draftOnlyBlocked);
+    expect(said).toContain(fr.screens.crossSeed.issues.language_unknown);
+  });
+
+  it("offers nothing with an archive, a draft tracker or not", async () => {
+    shown.sheet = sheet({ drafts: true, issues: ["archive_files"], draftIssues: ["archive_files"] });
+
+    expect(buttons(await openUpload())).toEqual([fr.verbs.crossSeed.close]);
+  });
+
+  it("offers nothing when a field is missing on a tracker without drafts", async () => {
+    shown.sheet = sheet({ issues: ["language_unknown"], language: null });
+
+    expect(buttons(await openUpload())).toEqual([fr.verbs.crossSeed.close]);
+  });
+});
+
+/** A pair whose torrent is a draft on the tracker, or no longer found there. */
+function drafted(status: "draft" | "draft_missing"): Schemas["CrossSeedPair"] {
+  return pair({ at: SENT_AT, publication: publicationOf(status) });
+}
+
+describe("what a row says of a draft (K7-G15)", () => {
+  const panel = fr.screens.crossSeed.panel;
+  const published = panel.published.split(" ")[0];
+  const waiting = panel.publishedPending.split("{{date}}")[1];
+
+  it.each(["draft", "draft_missing"] as const)("never reads « publié » of a %s, nor « en attente »", (status) => {
+    const html = read(block(origin([drafted(status)])));
+    const line = html.slice(html.indexOf('data-part="torrents/cross-seed-date"'));
+
+    expect(line).not.toContain(waiting);
+    expect(line.slice(0, line.indexOf("</span>"))).not.toContain(published);
+    expect(html).toContain(fr.screens.crossSeed.states.noMatch);
+  });
+
+  it.each(["draft", "draft_missing"] as const)("offers no search and no upload on a %s", (status) => {
+    const html = block(origin([drafted(status)]));
+
+    expect(html).not.toContain('data-part="torrents/cross-seed-search"');
+    expect(html).not.toContain('data-part="torrents/cross-seed-upload"');
+  });
+
+  it.each(["draft", "draft_missing"] as const)("counts a %s in no failure", (status) => {
+    expect(isFailure(drafted(status))).toBe(false);
+    expect(isPublished(drafted(status))).toBe(false);
+  });
+
+  it("says a draft is on the tracker, links to it in a new tab, and offers its two acts", () => {
+    const html = read(block(origin([drafted("draft")])));
+
+    expect(html).toContain(named(panel.draftSince.split("{{date}}")[0]));
+    expect(html).toContain(panel.draftDetail);
+    expect(html).toMatch(new RegExp(`<a[^>]*href="${DRAFT_URL}"[^>]*target="_blank"[^>]*rel="noopener noreferrer"`));
+    expect(html).toContain(named(panel.draftSee));
+    expect(html).toContain('data-part="torrents/cross-seed-draft-published"');
+    expect(html).toContain('data-part="torrents/cross-seed-draft-discard"');
+    expect(html).not.toContain('data-part="torrents/cross-seed-draft-gone"');
+  });
+
+  it("asks what became of a draft no longer found, with both answers", () => {
+    const html = read(block(origin([drafted("draft_missing")])));
+
+    expect(html).toContain(named(panel.draftMissing.split("{{date}}")[1]));
+    expect(html).toContain(panel.draftQuestion);
+    expect(html).toContain('data-part="torrents/cross-seed-draft-published"');
+    expect(html).toContain('data-part="torrents/cross-seed-draft-gone"');
+    expect(html).not.toContain('data-part="torrents/cross-seed-draft-discard"');
+  });
+
+  it("keeps the draft's line and acts on an excluded title", () => {
+    const html = block(origin([{ ...drafted("draft"), excluded: true }]));
+
+    expect(html).toContain('data-part="torrents/cross-seed-draft-discard"');
+  });
+});
+
+describe("what a finger does on a draft (K7-G16, G17)", () => {
+  const subject = `${seeded.infoHash}:${TRACKER}`;
+  const tap = async (verb: string) => {
+    shown.verbs.get(verb)!(subject);
+    await landed();
+  };
+
+  it("records « Je l'ai publié » at once", async () => {
+    await tap("cross-seed-draft-published");
+
+    expect(shown.sent).toEqual([["PUT", `${UPLOAD_PATH}/outcome`, { published: true }, { neverHeld: true }]]);
+  });
+
+  it("asks before « Je l'ai supprimé », which removes the torrent", async () => {
+    await tap("cross-seed-draft-gone");
+    expect(shown.sent).toEqual([]);
+
+    await take(lastDialog());
+
+    expect(shown.sent).toEqual([["PUT", `${UPLOAD_PATH}/outcome`, { published: false }, { neverHeld: true }]]);
+  });
+
+  it("asks before « Supprimer le brouillon », and says the files stay", async () => {
+    await tap("cross-seed-draft-discard");
+    expect(shown.sent).toEqual([]);
+    expect(JSON.stringify(lastDialog().body)).toContain(named(fr.verbs.crossSeed.discardBody));
+
+    await take(lastDialog());
+
+    expect(shown.sent).toEqual([["DELETE", `${UPLOAD_PATH}/draft`, undefined, { neverHeld: true }]]);
+    expect(shown.toasts).toEqual([named(fr.verbs.crossSeed.discardDone)]);
+  });
+
+  it.each([
+    [409, "cross_seed.no_draft", fr.refusals.cross_seed.no_draft],
+    [409, "cross_seed.draft_missing", fr.refusals.cross_seed.draft_missing],
+    [409, "cross_seed.duplicate", fr.verbs.crossSeed.refusedDiscard.cross_seed.duplicate],
+    [503, "cross_seed.tracker_unavailable", fr.refusals.cross_seed.tracker_unavailable],
+  ])("words a refused deletion: %i %s", async (status, code, words) => {
+    await tap("cross-seed-draft-discard");
+    shown.refusal = { status, title: "t", detail: "d", code };
+
+    await take(lastDialog());
+
+    expect(words).toBeTruthy();
+    expect(shown.toasts).toEqual([words]);
+  });
+});
+
+describe("a draft's own entry (K7-G18)", () => {
+  it("wears its own mark, « Brouillon », never « publié par vous »", () => {
+    expect(ORIGIN_MARK.draft.word).toBe("draft");
+    expect(fr.screens.torrents.draft).not.toBe(fr.screens.torrents.published);
+    expect(new Set(Object.values(ORIGIN_MARK).map((mark) => mark.tone)).size).toBe(Object.keys(ORIGIN_MARK).length);
   });
 });

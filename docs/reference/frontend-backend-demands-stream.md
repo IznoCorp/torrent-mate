@@ -85,6 +85,8 @@ surfaces they belong to had no page in the maquette (B-144, B-145). **All six ar
 `features/trackers/live.ts` (L16 the ratio's four, L17 the cross-seed's two), and L17 asks for a
 third cross-seed event, `CrossSeedSearched` — a hand-asked search's outcome, so a queued search is
 seen to end in the same visit (demand I, F59); the engine emits no such event today.
+K7 asks for a fourth, `CrossSeedDraftChanged` — a draft saved, missing, found again or deleted
+(K7-G18), claimed by the same rule; the engine emits none yet, so the v1 relay leaves it unmapped.
 
 **What would close it**: the pages, not the backend. Listed here so that « the map does not
 name them » reads as a consequence of a known gap rather than as an omission.

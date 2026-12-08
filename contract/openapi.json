@@ -8098,8 +8098,8 @@
       "post": {
         "operationId": "uploadCrossSeed",
         "x-rights": "trackers.upload",
-        "summary": "Create a torrent from one origin's files and publish it on one tracker",
-        "description": "« Créer et publier un torrent » (§ 19 point 5; L23 demand Q): ONE torrent, ONE tracker, ONE call — the engine builds a `.torrent` from the origin's own files and publishes it on the named tracker, in the operator's name, to open a cross-seed where its own search found none. A SEARCH RUNS FIRST (K7-G12): when the same torrent is already on that tracker it is injected and used instead, the pair `active` with `via: search`, and nothing is published. The body names the sheet the person read (`sheet`, the digest `readCrossSeedUpload` answered): what is published is what was read. Asked only on a pair with no match, in error or not yet searched, not excluded, its origin ACTIVE in the client, complete and seeding (round 11 OPEN 1 = A), the engine on, the tracker on, its cross-seed switch on and its « accepte les uploads » switch on (OPEN 2 = B). Gated by `trackers.upload` (L23 DESIGN § 0.2), its own right, independent of `trackers.control`: refused 403 to an account without it. The answer is a visible « en file », never « occupé » (DOIT-4, NE-DOIT-PAS-3). The engine applies the tracker's own publication rules and the interface pre-validates nothing (OPEN 3 = A). Its outcome arrives on the stream by the SAME two events a found cross-seed does, never a third — `CrossSeedInjected` on success (the pair `active`, `via: upload`), `CrossSeedRejected` on failure (the pair `error`: `creation_failed`, with `uploadIssue` saying why nothing was sent; `publish_failed`, with the tracker's reason in `trackerReason`; or `publish_failed` with `publication.status: unanswered`, the request having left without an answer). Refused, and nothing is queued: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.duplicate`, an upload of this pair already waits or runs; 409 `cross_seed.engine_off`, the engine's own switch is off (M6); 409 `cross_seed.not_uploadable`, any other condition above — the pair's state, an exclusion, the origin not seeding, the tracker off, a switch off; 409 `cross_seed.already_published`, this tracker took the publication already and nothing is left to finish; 409 `cross_seed.unanswered`, the last publication had no answer and is to be settled first; 409 `cross_seed.sheet_changed`, the digest is no longer the sheet's; 503 `download.client_unavailable`, the download client does not answer.",
+        "summary": "Create a torrent from one origin's files and publish it on one tracker, or keep it there as a draft",
+        "description": "« Créer et publier un torrent » (§ 19 point 5; L23 demand Q): ONE torrent, ONE tracker, ONE call — the engine builds a `.torrent` from the origin's own files and publishes it on the named tracker, in the operator's name, to open a cross-seed where its own search found none. A SEARCH RUNS FIRST (K7-G12): when the same torrent is already on that tracker it is injected and used instead, the pair `active` with `via: search`, and nothing is published. The body names the sheet the person read (`sheet`, the digest `readCrossSeedUpload` answered): what is published is what was read. IT SAYS ITS ACT (`act`, K7-G13), with no default: `publication`, or `draft` — the same torrent, kept on the tracker as a draft, nothing public and no approval asked, its files shared from the start; a request that does not say is refused 400 `request.invalid`, never published. `draft` is asked of a tracker that keeps drafts only (the sheet's `drafts`). Asked only on a pair with no match, in error or not yet searched, not excluded, its origin ACTIVE in the client, complete and seeding (round 11 OPEN 1 = A), the engine on, the tracker on, its cross-seed switch on and its « accepte les uploads » switch on (OPEN 2 = B). Gated by `trackers.upload` (L23 DESIGN § 0.2), its own right, independent of `trackers.control`: refused 403 to an account without it. The answer is a visible « en file », never « occupé » (DOIT-4, NE-DOIT-PAS-3). The engine applies the tracker's own publication rules and the interface pre-validates nothing (OPEN 3 = A). Its outcome arrives on the stream by the SAME two events a found cross-seed does, never a third — `CrossSeedInjected` on success (the pair `active`, `via: upload`), `CrossSeedRejected` on failure (the pair `error`: `creation_failed`, with `uploadIssue` saying why nothing was sent; `publish_failed`, with the tracker's reason in `trackerReason`; or `publish_failed` with `publication.status: unanswered`, the request having left without an answer). A DRAFT KEPT is neither: it arrives by `CrossSeedDraftChanged` (the pair `noMatch`, `publication.status: draft`, or `draft_missing` when the tracker could not be read); a refused or stopped draft arrives by `CrossSeedRejected`, as a publication's does. Refused, and nothing is queued: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.duplicate`, an upload of this pair already waits or runs; 409 `cross_seed.engine_off`, the engine's own switch is off (M6); 409 `cross_seed.not_uploadable`, any other condition above — the pair's state, an exclusion, the origin not seeding, the tracker off, a switch off, a draft asked of a tracker that keeps none; 409 `cross_seed.already_published`, this tracker took the publication already and nothing is left to finish; 409 `cross_seed.unanswered`, the last publication had no answer and is to be settled first; 409 `cross_seed.draft_exists`, the pair already holds a draft, found or not, whichever act is asked; 409 `cross_seed.sheet_changed`, the digest is no longer the sheet's; 503 `download.client_unavailable`, the download client does not answer.",
         "tags": [
           "trackers"
         ],
@@ -8136,10 +8136,19 @@
                   "sheet": {
                     "type": "string",
                     "description": "the digest of the sheet the person read (`readCrossSeedUpload`)"
+                  },
+                  "act": {
+                    "type": "string",
+                    "enum": [
+                      "publication",
+                      "draft"
+                    ],
+                    "description": "what is asked, mandatory and with no default (K7-G13)"
                   }
                 },
                 "required": [
-                  "sheet"
+                  "sheet",
+                  "act"
                 ]
               }
             }
@@ -8199,8 +8208,8 @@
       "put": {
         "operationId": "settleCrossSeedUpload",
         "x-rights": "trackers.upload",
-        "summary": "Say whether an unanswered publication is on the tracker",
-        "description": "A publication left and no answer came back, so it may be online (K7-G6, O-2 = A). Nothing leaves again by itself: the person looks on the tracker's site and says it. `published: true`, it is there: the publication is recorded as sent and finished — its obligation written, the pair `active`, `via: upload`. `published: false`: the torrent TorrentMate added leaves the client WITHOUT its files, the publication is recorded as not online, and the act is offered again. Nothing is sent to the tracker either way. Gated by `trackers.upload`: refused 403 to an account without it. Refused: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.not_uploadable`, no publication of this pair waits for that word; 503 `download.client_unavailable`, the download client does not answer.",
+        "summary": "Say whether an unanswered publication, or a draft, is on the tracker",
+        "description": "A publication left and no answer came back, so it may be online (K7-G6, O-2 = A). Nothing leaves again by itself: the person looks on the tracker's site and says it. `published: true`, it is there: the publication is recorded as sent and finished — its obligation written, the pair `active`, `via: upload`. `published: false`: the torrent TorrentMate added leaves the client WITHOUT its files, the publication is recorded as not online, and the act is offered again. Nothing is sent to the tracker either way. A DRAFT TOO (K7-G17): `published: true`, the person published it on the site, accepted from `draft` and from `draft_missing`; `published: false`, they deleted it, accepted from `draft_missing` only — from `draft` it is refused, `discardCrossSeedDraft` is what deletes one. Gated by `trackers.upload`: refused 403 to an account without it. Refused: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.not_uploadable`, no publication of this pair waits for that word; 503 `download.client_unavailable`, the download client does not answer.",
         "tags": [
           "trackers"
         ],
@@ -8294,6 +8303,83 @@
           }
         },
         "x-unseeded": "the settled publication, derived from the layer's own state: invented."
+      }
+    },
+    "/torrents/{infoHash}/cross-seed/{tracker}/upload/draft": {
+      "delete": {
+        "operationId": "discardCrossSeedDraft",
+        "x-rights": "trackers.upload",
+        "summary": "Delete one draft from the tracker",
+        "description": "« Supprimer le brouillon » (K7-G16): TorrentMate deletes the draft it sent, by the identifier it recorded, and its torrent leaves the client WITHOUT its files; the original keeps its copy, and both acts are offered again. It runs in the request: the answer says whether it was done. Allowed with the engine or a switch off: it only undoes. Gated by `trackers.upload`: refused 403 to an account without it. Refused, and nothing is deleted: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.no_draft`, the pair holds no draft; 409 `cross_seed.draft_missing`, the tracker does not have it, its torrent stays and the pair now asks what became of it; 409 `cross_seed.duplicate`, the pair is being worked on; 503 `cross_seed.tracker_unavailable`, the tracker refused or did not answer, nothing changed; 503 `download.client_unavailable`, the download client does not answer.",
+        "tags": [
+          "trackers"
+        ],
+        "parameters": [
+          {
+            "name": "infoHash",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the ORIGIN entry's hash"
+          },
+          {
+            "name": "tracker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the tracker the torrent is published on — one of the pair's"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the draft is deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tracker": {
+                      "type": "string",
+                      "description": "the pair's tracker"
+                    }
+                  },
+                  "required": [
+                    "tracker"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "the deleted draft, derived from the layer's own state: invented."
       }
     },
     "/accounts/{accountId}/password": {
@@ -11371,9 +11457,10 @@
             "enum": [
               "downloaded",
               "crossSeed",
-              "published"
+              "published",
+              "draft"
             ],
-            "description": "where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »). Its ratio is computed like any entry's, on its own size"
+            "description": "where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size"
           },
           "ratio": {
             "type": "number",
@@ -12513,7 +12600,7 @@
                 "type": "null"
               }
             ],
-            "description": "what is known of a publication of this pair that may be online (K7-G5), or null when nothing was sent, or the tracker refused it. It outlives a cut and a later search"
+            "description": "what is known of a publication of this pair that may be online (K7-G5), or of its draft (K7-G15), or null when nothing was sent, the tracker refused it, or the draft was deleted. It outlives a cut and a later search"
           },
           "waitReason": {
             "oneOf": [
@@ -12577,7 +12664,7 @@
           },
           "uploading": {
             "type": "boolean",
-            "description": "whether an upload asked by hand (`uploadCrossSeed`) is queued or running for the pair — it reads « en file » until its outcome arrives on the stream (`CrossSeedInjected` or `CrossSeedRejected`, never a third event)"
+            "description": "whether an upload asked by hand (`uploadCrossSeed`) is queued or running for the pair — it reads « en file » until its outcome arrives on the stream (a publication's, `CrossSeedInjected` or `CrossSeedRejected`, never a third event; a draft kept, `CrossSeedDraftChanged`)"
           }
         },
         "required": [
@@ -12618,31 +12705,54 @@
           "rules_unread",
           "already_there",
           "conditions_changed",
-          "interrupted"
+          "interrupted",
+          "drafts_full",
+          "draft_there"
         ],
-        "description": "WHAT TORRENTMATE ITSELF REFUSES TO SEND, a closed list: `medium_unidentified`, `kind_unsupported`, `category_unknown`, `language_unknown`, `quality_unknown`, `archive_files`, `forbidden_source`, `banned_team`, `several_seasons`, `file_too_large` (the `.torrent` or the NFO), `upload_key_missing`, `tracker_unsupported`; and what stopped a queued one before it was sent: `sheet_changed`, `rules_unread`, `already_there` (the same files under another torrent), `conditions_changed` (a gate closed while it waited), `interrupted`. Each has its sentence (NE-DOIT-PAS-4)"
+        "description": "WHAT TORRENTMATE ITSELF REFUSES TO SEND, a closed list: `medium_unidentified`, `kind_unsupported`, `category_unknown`, `language_unknown`, `quality_unknown`, `archive_files`, `forbidden_source`, `banned_team`, `several_seasons`, `file_too_large` (the `.torrent` or the NFO), `upload_key_missing`, `tracker_unsupported`; and what stopped a queued one before it was sent: `sheet_changed`, `rules_unread`, `already_there` (the same files under another torrent), `conditions_changed` (a gate closed while it waited), `interrupted`. Each has its sentence (NE-DOIT-PAS-4). And what stops a queued DRAFT before it is sent (K7-G18): `drafts_full`, the tracker already holds the maximum number of the account's drafts; `draft_there`, a draft of the same name is already on it"
       },
       "CrossSeedPublication": {
         "type": "object",
-        "description": "a publication that may be online",
+        "description": "a publication that may be online, or a draft of one kept on the tracker",
         "properties": {
           "status": {
             "type": "string",
             "enum": [
               "pending",
               "listed",
-              "unanswered"
+              "unanswered",
+              "draft",
+              "draft_missing"
             ],
-            "description": "`pending`, the tracker took it and TorrentMate has not seen it in the tracker's list: it may still wait for a moderator (O-3 = A); `listed`, it is in the tracker's list; `unanswered`, the request left and no usable answer came back: it may be online, and only a person can say"
+            "description": "`pending`, the tracker took it and TorrentMate has not seen it in the tracker's list: it may still wait for a moderator (O-3 = A); `listed`, it is in the tracker's list; `unanswered`, the request left and no usable answer came back: it may be online, and only a person can say; `draft`, the tracker keeps it as a draft: nothing is public, its torrent is shared; `draft_missing`, the draft is no longer in the tracker's list: the person published it or deleted it on the site, the list cannot say which, and only they can (K7-G15). A pair holding `draft` or `draft_missing` reads `noMatch`, and neither a search nor an upload is asked of it"
           },
           "sentAt": {
-            "type": "number",
-            "description": "when the request left, Unix-epoch seconds"
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when the request left, Unix-epoch seconds; null while `draft`; on `draft_missing`, when the draft was first not found"
+          },
+          "draftAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when the draft was sent, Unix-epoch seconds; null for a publication never drafted (K7-G15)"
+          },
+          "draftUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the draft's page on the tracker's site, or the page of the drafts; null for a publication never drafted (K7-G15)"
           }
         },
         "required": [
           "status",
-          "sentAt"
+          "sentAt",
+          "draftAt",
+          "draftUrl"
         ]
       },
       "PublicationFile": {
@@ -12730,6 +12840,17 @@
               "$ref": "#/components/schemas/UploadIssue"
             },
             "description": "what keeps TorrentMate from sending it; empty when it may be sent"
+          },
+          "drafts": {
+            "type": "boolean",
+            "description": "whether this tracker keeps drafts and TorrentMate can write them (K7-G14)"
+          },
+          "draftIssues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UploadIssue"
+            },
+            "description": "what stops a DRAFT (O-4 = A): `issues` without `category_unknown`, `language_unknown` and `quality_unknown`, which are filled in on the site and left out of what is sent, never defaulted"
           }
         },
         "required": [
@@ -12743,7 +12864,9 @@
           "description",
           "files",
           "totalSize",
-          "issues"
+          "issues",
+          "drafts",
+          "draftIssues"
         ]
       },
       "TorrentCrossSeed": {
@@ -13296,6 +13419,10 @@
           "cross_seed.already_published",
           "cross_seed.unanswered",
           "cross_seed.sheet_changed",
+          "cross_seed.draft_exists",
+          "cross_seed.no_draft",
+          "cross_seed.draft_missing",
+          "cross_seed.tracker_unavailable",
           "maintenance.action_unknown",
           "maintenance.duplicate",
           "maintenance.dry_run_first",

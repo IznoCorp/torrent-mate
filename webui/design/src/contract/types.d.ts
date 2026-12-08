@@ -1938,8 +1938,8 @@ export interface paths {
         get: operations["readCrossSeedUpload"];
         put?: never;
         /**
-         * Create a torrent from one origin's files and publish it on one tracker
-         * @description « Créer et publier un torrent » (§ 19 point 5; L23 demand Q): ONE torrent, ONE tracker, ONE call — the engine builds a `.torrent` from the origin's own files and publishes it on the named tracker, in the operator's name, to open a cross-seed where its own search found none. A SEARCH RUNS FIRST (K7-G12): when the same torrent is already on that tracker it is injected and used instead, the pair `active` with `via: search`, and nothing is published. The body names the sheet the person read (`sheet`, the digest `readCrossSeedUpload` answered): what is published is what was read. Asked only on a pair with no match, in error or not yet searched, not excluded, its origin ACTIVE in the client, complete and seeding (round 11 OPEN 1 = A), the engine on, the tracker on, its cross-seed switch on and its « accepte les uploads » switch on (OPEN 2 = B). Gated by `trackers.upload` (L23 DESIGN § 0.2), its own right, independent of `trackers.control`: refused 403 to an account without it. The answer is a visible « en file », never « occupé » (DOIT-4, NE-DOIT-PAS-3). The engine applies the tracker's own publication rules and the interface pre-validates nothing (OPEN 3 = A). Its outcome arrives on the stream by the SAME two events a found cross-seed does, never a third — `CrossSeedInjected` on success (the pair `active`, `via: upload`), `CrossSeedRejected` on failure (the pair `error`: `creation_failed`, with `uploadIssue` saying why nothing was sent; `publish_failed`, with the tracker's reason in `trackerReason`; or `publish_failed` with `publication.status: unanswered`, the request having left without an answer). Refused, and nothing is queued: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.duplicate`, an upload of this pair already waits or runs; 409 `cross_seed.engine_off`, the engine's own switch is off (M6); 409 `cross_seed.not_uploadable`, any other condition above — the pair's state, an exclusion, the origin not seeding, the tracker off, a switch off; 409 `cross_seed.already_published`, this tracker took the publication already and nothing is left to finish; 409 `cross_seed.unanswered`, the last publication had no answer and is to be settled first; 409 `cross_seed.sheet_changed`, the digest is no longer the sheet's; 503 `download.client_unavailable`, the download client does not answer.
+         * Create a torrent from one origin's files and publish it on one tracker, or keep it there as a draft
+         * @description « Créer et publier un torrent » (§ 19 point 5; L23 demand Q): ONE torrent, ONE tracker, ONE call — the engine builds a `.torrent` from the origin's own files and publishes it on the named tracker, in the operator's name, to open a cross-seed where its own search found none. A SEARCH RUNS FIRST (K7-G12): when the same torrent is already on that tracker it is injected and used instead, the pair `active` with `via: search`, and nothing is published. The body names the sheet the person read (`sheet`, the digest `readCrossSeedUpload` answered): what is published is what was read. IT SAYS ITS ACT (`act`, K7-G13), with no default: `publication`, or `draft` — the same torrent, kept on the tracker as a draft, nothing public and no approval asked, its files shared from the start; a request that does not say is refused 400 `request.invalid`, never published. `draft` is asked of a tracker that keeps drafts only (the sheet's `drafts`). Asked only on a pair with no match, in error or not yet searched, not excluded, its origin ACTIVE in the client, complete and seeding (round 11 OPEN 1 = A), the engine on, the tracker on, its cross-seed switch on and its « accepte les uploads » switch on (OPEN 2 = B). Gated by `trackers.upload` (L23 DESIGN § 0.2), its own right, independent of `trackers.control`: refused 403 to an account without it. The answer is a visible « en file », never « occupé » (DOIT-4, NE-DOIT-PAS-3). The engine applies the tracker's own publication rules and the interface pre-validates nothing (OPEN 3 = A). Its outcome arrives on the stream by the SAME two events a found cross-seed does, never a third — `CrossSeedInjected` on success (the pair `active`, `via: upload`), `CrossSeedRejected` on failure (the pair `error`: `creation_failed`, with `uploadIssue` saying why nothing was sent; `publish_failed`, with the tracker's reason in `trackerReason`; or `publish_failed` with `publication.status: unanswered`, the request having left without an answer). A DRAFT KEPT is neither: it arrives by `CrossSeedDraftChanged` (the pair `noMatch`, `publication.status: draft`, or `draft_missing` when the tracker could not be read); a refused or stopped draft arrives by `CrossSeedRejected`, as a publication's does. Refused, and nothing is queued: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.duplicate`, an upload of this pair already waits or runs; 409 `cross_seed.engine_off`, the engine's own switch is off (M6); 409 `cross_seed.not_uploadable`, any other condition above — the pair's state, an exclusion, the origin not seeding, the tracker off, a switch off, a draft asked of a tracker that keeps none; 409 `cross_seed.already_published`, this tracker took the publication already and nothing is left to finish; 409 `cross_seed.unanswered`, the last publication had no answer and is to be settled first; 409 `cross_seed.draft_exists`, the pair already holds a draft, found or not, whichever act is asked; 409 `cross_seed.sheet_changed`, the digest is no longer the sheet's; 503 `download.client_unavailable`, the download client does not answer.
          */
         post: operations["uploadCrossSeed"];
         delete?: never;
@@ -1957,12 +1957,32 @@ export interface paths {
         };
         get?: never;
         /**
-         * Say whether an unanswered publication is on the tracker
-         * @description A publication left and no answer came back, so it may be online (K7-G6, O-2 = A). Nothing leaves again by itself: the person looks on the tracker's site and says it. `published: true`, it is there: the publication is recorded as sent and finished — its obligation written, the pair `active`, `via: upload`. `published: false`: the torrent TorrentMate added leaves the client WITHOUT its files, the publication is recorded as not online, and the act is offered again. Nothing is sent to the tracker either way. Gated by `trackers.upload`: refused 403 to an account without it. Refused: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.not_uploadable`, no publication of this pair waits for that word; 503 `download.client_unavailable`, the download client does not answer.
+         * Say whether an unanswered publication, or a draft, is on the tracker
+         * @description A publication left and no answer came back, so it may be online (K7-G6, O-2 = A). Nothing leaves again by itself: the person looks on the tracker's site and says it. `published: true`, it is there: the publication is recorded as sent and finished — its obligation written, the pair `active`, `via: upload`. `published: false`: the torrent TorrentMate added leaves the client WITHOUT its files, the publication is recorded as not online, and the act is offered again. Nothing is sent to the tracker either way. A DRAFT TOO (K7-G17): `published: true`, the person published it on the site, accepted from `draft` and from `draft_missing`; `published: false`, they deleted it, accepted from `draft_missing` only — from `draft` it is refused, `discardCrossSeedDraft` is what deletes one. Gated by `trackers.upload`: refused 403 to an account without it. Refused: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.not_uploadable`, no publication of this pair waits for that word; 503 `download.client_unavailable`, the download client does not answer.
          */
         put: operations["settleCrossSeedUpload"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/torrents/{infoHash}/cross-seed/{tracker}/upload/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete one draft from the tracker
+         * @description « Supprimer le brouillon » (K7-G16): TorrentMate deletes the draft it sent, by the identifier it recorded, and its torrent leaves the client WITHOUT its files; the original keeps its copy, and both acts are offered again. It runs in the request: the answer says whether it was done. Allowed with the engine or a switch off: it only undoes. Gated by `trackers.upload`: refused 403 to an account without it. Refused, and nothing is deleted: 404 `download.not_found`, the client holds no such origin; 409 `cross_seed.no_draft`, the pair holds no draft; 409 `cross_seed.draft_missing`, the tracker does not have it, its torrent stays and the pair now asks what became of it; 409 `cross_seed.duplicate`, the pair is being worked on; 503 `cross_seed.tracker_unavailable`, the tracker refused or did not answer, nothing changed; 503 `download.client_unavailable`, the download client does not answer.
+         */
+        delete: operations["discardCrossSeedDraft"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2894,10 +2914,10 @@ export interface components {
             /** @description the tracker this entry is active on, or null when it runs on none of the configured trackers */
             tracker: string | null;
             /**
-             * @description where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »). Its ratio is computed like any entry's, on its own size
+             * @description where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size
              * @enum {string}
              */
-            provenance: "downloaded" | "crossSeed" | "published";
+            provenance: "downloaded" | "crossSeed" | "published" | "draft";
             /** @description the entry's ratio on THIS tracker, computed on the torrent's own size — so a cross-seed never divides by zero */
             ratio: number;
             /** @description when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed */
@@ -3244,7 +3264,7 @@ export interface components {
             trackerReason: string | null;
             /** @description on `error` after an upload TorrentMate stopped before sending anything (K7-G4): why; null otherwise */
             uploadIssue: components["schemas"]["UploadIssue"] | null;
-            /** @description what is known of a publication of this pair that may be online (K7-G5), or null when nothing was sent, or the tracker refused it. It outlives a cut and a later search */
+            /** @description what is known of a publication of this pair that may be online (K7-G5), or of its draft (K7-G15), or null when nothing was sent, the tracker refused it, or the draft was deleted. It outlives a cut and a later search */
             publication: components["schemas"]["CrossSeedPublication"] | null;
             /** @description on `notSearched`: why not yet, when the engine knows — the origin still downloading, or waiting for the daily quota; null otherwise */
             waitReason: ("downloading" | "quota") | null;
@@ -3260,23 +3280,27 @@ export interface components {
             excluded: boolean;
             /** @description whether a search asked by hand is queued or running for the pair */
             searching: boolean;
-            /** @description whether an upload asked by hand (`uploadCrossSeed`) is queued or running for the pair — it reads « en file » until its outcome arrives on the stream (`CrossSeedInjected` or `CrossSeedRejected`, never a third event) */
+            /** @description whether an upload asked by hand (`uploadCrossSeed`) is queued or running for the pair — it reads « en file » until its outcome arrives on the stream (a publication's, `CrossSeedInjected` or `CrossSeedRejected`, never a third event; a draft kept, `CrossSeedDraftChanged`) */
             uploading: boolean;
         };
         /**
-         * @description WHAT TORRENTMATE ITSELF REFUSES TO SEND, a closed list: `medium_unidentified`, `kind_unsupported`, `category_unknown`, `language_unknown`, `quality_unknown`, `archive_files`, `forbidden_source`, `banned_team`, `several_seasons`, `file_too_large` (the `.torrent` or the NFO), `upload_key_missing`, `tracker_unsupported`; and what stopped a queued one before it was sent: `sheet_changed`, `rules_unread`, `already_there` (the same files under another torrent), `conditions_changed` (a gate closed while it waited), `interrupted`. Each has its sentence (NE-DOIT-PAS-4)
+         * @description WHAT TORRENTMATE ITSELF REFUSES TO SEND, a closed list: `medium_unidentified`, `kind_unsupported`, `category_unknown`, `language_unknown`, `quality_unknown`, `archive_files`, `forbidden_source`, `banned_team`, `several_seasons`, `file_too_large` (the `.torrent` or the NFO), `upload_key_missing`, `tracker_unsupported`; and what stopped a queued one before it was sent: `sheet_changed`, `rules_unread`, `already_there` (the same files under another torrent), `conditions_changed` (a gate closed while it waited), `interrupted`. Each has its sentence (NE-DOIT-PAS-4). And what stops a queued DRAFT before it is sent (K7-G18): `drafts_full`, the tracker already holds the maximum number of the account's drafts; `draft_there`, a draft of the same name is already on it
          * @enum {string}
          */
-        UploadIssue: "medium_unidentified" | "kind_unsupported" | "category_unknown" | "language_unknown" | "quality_unknown" | "archive_files" | "forbidden_source" | "banned_team" | "several_seasons" | "file_too_large" | "upload_key_missing" | "tracker_unsupported" | "sheet_changed" | "rules_unread" | "already_there" | "conditions_changed" | "interrupted";
-        /** @description a publication that may be online */
+        UploadIssue: "medium_unidentified" | "kind_unsupported" | "category_unknown" | "language_unknown" | "quality_unknown" | "archive_files" | "forbidden_source" | "banned_team" | "several_seasons" | "file_too_large" | "upload_key_missing" | "tracker_unsupported" | "sheet_changed" | "rules_unread" | "already_there" | "conditions_changed" | "interrupted" | "drafts_full" | "draft_there";
+        /** @description a publication that may be online, or a draft of one kept on the tracker */
         CrossSeedPublication: {
             /**
-             * @description `pending`, the tracker took it and TorrentMate has not seen it in the tracker's list: it may still wait for a moderator (O-3 = A); `listed`, it is in the tracker's list; `unanswered`, the request left and no usable answer came back: it may be online, and only a person can say
+             * @description `pending`, the tracker took it and TorrentMate has not seen it in the tracker's list: it may still wait for a moderator (O-3 = A); `listed`, it is in the tracker's list; `unanswered`, the request left and no usable answer came back: it may be online, and only a person can say; `draft`, the tracker keeps it as a draft: nothing is public, its torrent is shared; `draft_missing`, the draft is no longer in the tracker's list: the person published it or deleted it on the site, the list cannot say which, and only they can (K7-G15). A pair holding `draft` or `draft_missing` reads `noMatch`, and neither a search nor an upload is asked of it
              * @enum {string}
              */
-            status: "pending" | "listed" | "unanswered";
-            /** @description when the request left, Unix-epoch seconds */
-            sentAt: number;
+            status: "pending" | "listed" | "unanswered" | "draft" | "draft_missing";
+            /** @description when the request left, Unix-epoch seconds; null while `draft`; on `draft_missing`, when the draft was first not found */
+            sentAt: number | null;
+            /** @description when the draft was sent, Unix-epoch seconds; null for a publication never drafted (K7-G15) */
+            draftAt: number | null;
+            /** @description the draft's page on the tracker's site, or the page of the drafts; null for a publication never drafted (K7-G15) */
+            draftUrl: string | null;
         };
         /** @description one file a publication would share */
         PublicationFile: {
@@ -3308,6 +3332,10 @@ export interface components {
             totalSize: number;
             /** @description what keeps TorrentMate from sending it; empty when it may be sent */
             issues: components["schemas"]["UploadIssue"][];
+            /** @description whether this tracker keeps drafts and TorrentMate can write them (K7-G14) */
+            drafts: boolean;
+            /** @description what stops a DRAFT (O-4 = A): `issues` without `category_unknown`, `language_unknown` and `quality_unknown`, which are filled in on the site and left out of what is sent, never defaulted */
+            draftIssues: components["schemas"]["UploadIssue"][];
         };
         /** @description an ORIGIN entry's cross-seed (demand B): one pair per OTHER tracker eligible for it. The backend must ATTEMPT every eligible, switched-on tracker — the engine today stops at the first verified injection (DESIGN fact 16) — and must KEEP a state for the pairs no event fires for. invented: no fixture exists for the cross-seed (L17 DESIGN § 2.3) */
         TorrentCrossSeed: {
@@ -3471,7 +3499,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "provider.unavailable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "follow.not_restorable" | "follow.ambiguous" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "maintenance.action_unknown" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.cross_seed_stop" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "provider.unavailable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "follow.not_restorable" | "follow.ambiguous" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.cross_seed_stop" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -7780,6 +7808,11 @@ export interface operations {
                 "application/json": {
                     /** @description the digest of the sheet the person read (`readCrossSeedUpload`) */
                     sheet: string;
+                    /**
+                     * @description what is asked, mandatory and with no default (K7-G13)
+                     * @enum {string}
+                     */
+                    act: "publication" | "draft";
                 };
             };
         };
@@ -7842,6 +7875,44 @@ export interface operations {
                         tracker: string;
                         /** @description what was recorded */
                         published: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    discardCrossSeedDraft: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the ORIGIN entry's hash */
+                infoHash: string;
+                /** @description the tracker the torrent is published on — one of the pair's */
+                tracker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the draft is deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the pair's tracker */
+                        tracker: string;
                     };
                 };
             };
