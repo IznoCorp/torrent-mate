@@ -51,6 +51,7 @@ from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.i18n import t
 from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH, record_destruction
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
+from personalscraper.io_utils import _atomic_write_bytes
 from personalscraper.logger import get_logger
 
 log = get_logger("cli")
@@ -397,12 +398,13 @@ def library_fix_nfo(
                 )
 
             try:
-                nfo_path.write_bytes(truncated)
+                # Atomic: a write that fails on the way (a full disk) leaves the NFO
+                # whole, so the .bak holds nothing more than it and can go.
+                _atomic_write_bytes(nfo_path, truncated)
             except OSError as exc:
-                # Truncation write failed AFTER backup succeeded — without
-                # the wrapper an OSError here would abort the entire loop
-                # mid-pass, losing every accumulated stat and leaving the
-                # .bak as an orphan. Count it, clean the orphan, continue.
+                # Without the wrapper an OSError here would abort the entire loop
+                # mid-pass, losing every accumulated stat and leaving the .bak as
+                # an orphan. Count it, clean the orphan, continue.
                 stats.inc("truncate_failed")
                 log.warning(
                     "nfo_fix_truncate_failed",

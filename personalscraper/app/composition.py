@@ -592,15 +592,15 @@ def build_app_services(
         tunnels=_build_tunnel_services(config, settings, app_store, credentials, event_bus, plex),
         trackers=_build_tracker_services(config, app_store, event_bus),
         notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web)),
-        system=_build_system_services(config, app_store),
+        system=_build_system_services(config, app_store, runs),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
         push_relay=push_relay,
     )
 
 
-def _build_system_services(config: Config, app_store: AppStore) -> SystemServices:
-    """Build the system pages' services (K8), inert: the stores are opened and the disks read at each call.
+def _build_system_services(config: Config, app_store: AppStore, runs: RunService) -> SystemServices:
+    """Build the system's and maintenance's services (K8), inert: the stores are opened and the disks read at each call.
 
     One :class:`~personalscraper.app.system.reads.SystemReads` per process: the memory of its walk for
     temporary entries lives on it. The cadences are read again from the files, so one saved shows
@@ -609,11 +609,14 @@ def _build_system_services(config: Config, app_store: AppStore) -> SystemService
     Args:
         config: The typed configuration; ``indexer.db_path`` is resolved.
         app_store: The environment's ``app.db``.
+        runs: The queue's one enqueue.
 
     Returns:
         The bundle.
     """
-    from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — the indexer loads on first use
+    from personalscraper.app.history.reads import RunHistory  # noqa: PLC0415 — the indexer loads on first use
+    from personalscraper.app.maintenance.runs import MaintenanceRuns  # noqa: PLC0415 — idem
+    from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.system.reads import SystemReads  # noqa: PLC0415 — idem
     from personalscraper.app.system.service import SystemService  # noqa: PLC0415 — idem
     from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — patched at source by tests
@@ -628,7 +631,11 @@ def _build_system_services(config: Config, app_store: AppStore) -> SystemService
         environment=current_environment(),
         schedules=LiveSchedules(resolve_config_path(), config.schedules).read,
     )
-    return SystemServices(reads=SystemService(reads))
+    return SystemServices(
+        reads=SystemService(reads),
+        maintenance=MaintenanceRuns(runs=runs, store=app_store, db_path=index_db),
+        history=RunHistory(index_db),
+    )
 
 
 def _build_levers(config: Config, app_store: AppStore) -> PipelineLevers:

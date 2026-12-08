@@ -48,11 +48,13 @@ if TYPE_CHECKING:
     from personalscraper.app.acquisition.triggers import AcquisitionRuns
     from personalscraper.app.composition import LazyProviders
     from personalscraper.app.decisions.staged_medium import DecisionMedia
+    from personalscraper.app.history.reads import RunHistory
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.sheets import MediaSheets
+    from personalscraper.app.maintenance.runs import MaintenanceRuns
     from personalscraper.app.notifications.devices import PushDevices
     from personalscraper.app.notifications.push_events import PushRelay
     from personalscraper.app.system.service import SystemService
@@ -138,13 +140,17 @@ class NotificationServices:
 
 @dataclass(frozen=True)
 class SystemServices:
-    """Services behind the system and maintenance screens (K8 DESIGN § 2.1), bundled into one ``AppServices`` field.
+    """The system's and maintenance's services (K8 DESIGN § 2.1), one bundle so ``AppServices`` gains one field.
 
     Attributes:
-        reads: The reads of Système and Maintenance.
+        reads: The reads of the system and maintenance screens.
+        maintenance: The maintenance actions, listed and asked of the supervisor.
+        history: The runs' history, a page or one run.
     """
 
     reads: SystemService
+    maintenance: MaintenanceRuns
+    history: RunHistory
 
 
 @dataclass(frozen=True)
@@ -177,7 +183,7 @@ class AppServices:
         tunnels: The tunnels' services (K4b).
         trackers: The trackers' services (K5).
         notifications: The push notifications' services (K5).
-        system: The system pages' services (K8).
+        system: The system's and maintenance's services (K8).
         owned_providers: The provider registry these services built for themselves, closed
             with them; ``None`` when the process handed its own over, which its owner closes.
     """
