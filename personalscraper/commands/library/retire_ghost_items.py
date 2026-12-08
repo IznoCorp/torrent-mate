@@ -29,6 +29,7 @@ from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.commands.library._trial import emit_with_trial, is_trial, would_delete_row
 from personalscraper.core.sqlite import refuse_newer_schema
+from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.i18n import t
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.schema import DiskRow
@@ -181,6 +182,8 @@ def library_retire_ghost_items(
             for report in (reports if dry_run else [])
             for ghost in report.ghosts
         ]
+        unread = [Unread(report.disk_label, UnreadReason.DISK_FROZEN) for report in reports if report.frozen]
+        unread += [Unread(one["disk"], UnreadReason.FAILED) for one in failed]
         emit_with_trial(
             {
                 "dry_run": dry_run,
@@ -191,6 +194,7 @@ def library_retire_ghost_items(
                 ),
             },
             trial,
+            unread=unread if dry_run else [],
         )
         if failed:
             raise typer.Exit(code=1)

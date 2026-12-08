@@ -455,6 +455,7 @@ def match_tvshow_detailed(
     title: str,
     year: int | None,
     local_seasons: set[int] | None = None,
+    on_tvdb_error: Callable[[], None] | None = None,
 ) -> tuple[MatchResult | None, list[DecisionCandidate]]:
     """Detailed variant of :func:`match_tvshow` returning scored candidates.
 
@@ -475,6 +476,7 @@ def match_tvshow_detailed(
         year: First air date year (None if not detected).
         local_seasons: Seasons observed in the folder (content-aware
             disambiguation — see ``match_tvshow_tvdb``).
+        on_tvdb_error: Called when TVDB fails to answer, before the TMDB fallback.
 
     Returns:
         Tuple of (best :class:`MatchResult` or None, top-5
@@ -490,6 +492,8 @@ def match_tvshow_detailed(
     # TVDB adapter raises a mix of ApiError, CircuitOpenError, and requests exceptions; narrowing requires lazy imports
     except Exception as e:
         log.warning("show_tvdb_fallback_tmdb", title=title, exc_info=True, error=str(e))
+        if on_tvdb_error is not None:
+            on_tvdb_error()
 
     if tvdb_match is not None:
         # TVDB found something — return it. We never let TMDB override
@@ -546,6 +550,7 @@ def match_tvshow(
     title: str,
     year: int | None,
     local_seasons: set[int] | None = None,
+    on_tvdb_error: Callable[[], None] | None = None,
 ) -> MatchResult | None:
     """Match a TV show using TVDB. TMDB is consulted ONLY when TVDB is silent.
 
@@ -573,12 +578,15 @@ def match_tvshow(
         year: First air date year (None if not detected).
         local_seasons: Seasons observed in the folder (content-aware
             disambiguation — see ``match_tvshow_tvdb``).
+        on_tvdb_error: Called when TVDB fails to answer, before the TMDB fallback.
 
     Returns:
         TVDB MatchResult when TVDB found anything; otherwise the best TMDB
         MatchResult; otherwise ``None``.
     """
-    return match_tvshow_detailed(tvdb_client, tmdb_client, title, year, local_seasons=local_seasons)[0]
+    return match_tvshow_detailed(
+        tvdb_client, tmdb_client, title, year, local_seasons=local_seasons, on_tvdb_error=on_tvdb_error
+    )[0]
 
 
 def get_episode_titles(

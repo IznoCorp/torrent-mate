@@ -452,6 +452,16 @@
     "library_scan_help": "Indexe la médiathèque média — alias visible de ``library-index --mode full``.\n\nParcourt tous les disques de stockage configurés (ou un seul disque avec\n``--disk``), lit les fichiers NFO et écrit les lignes riches ``media_item`` /\n``season`` / ``episode`` ainsi que les lignes ``media_file`` / ``path`` au\nniveau fichier dans la base de l'indexeur.  Cette commande est un alias mince,\nre-pointé : elle délègue à la même\nfonction :func:`~personalscraper.indexer.commands.scan.library_index_command`\nque celle qui porte ``library-index``, en fixant ``mode=\"full\"``.\n\nLa cible de délégation étant partagée, cet alias préserve exactement le\ncomportement de l'indexeur : validation de ``--disk`` (un libellé inconnu\nquitte avec un code non nul), re-scans idempotents, un savepoint annulé pour\n``--dry-run`` (aucune ligne persistée) et un\nseul :class:`~personalscraper.indexer.events.LibraryScanCompleted` émis par\nscan.  Le résumé JSON affiché est celui de l'indexeur, pas l'ancienne forme\nsur mesure.\n\nLa commande est conservée pour la rétrocompatibilité et reste visible dans\n``--help``.  Contrairement à l'ancienne commande, elle n'expose plus\n``--mode`` : l'alias équivaut toujours à ``--mode full``.\n\nUtilisez ``--dry-run`` pour simuler sans valider aucune ligne en base.\nUtilisez ``--disk`` pour restreindre le parcours au niveau fichier à un seul\nlibellé de disque (tel que configuré dans ``config/paths.json5``).\n\nExemples :\n    personalscraper library-scan\n    personalscraper library-scan --disk disk_1\n    personalscraper library-scan --dry-run\n    personalscraper library-scan --disk disk_1 --dry-run"
   },
   "trial": {
+    "not_read": "Non lu : {{entry}} ({{reason}})",
+    "reason": {
+      "disk_not_mounted": "disque non monté",
+      "disk_frozen": "disque gelé",
+      "folder": "dossier illisible",
+      "nfo": "NFO illisible",
+      "catalogue": "le catalogue n'a pas répondu",
+      "failed": "examen impossible"
+    },
+    "season": "{{entry}}, saison {{season}}",
     "nothing_deleted": "Rien ne serait supprimé.",
     "nothing_rewritten": "Rien ne serait réécrit.",
     "would_delete": "Supprimerait : {{entry}}",

@@ -10,8 +10,9 @@ from personalscraper import cli_helpers
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import CommandContext, _resolve_category, boundary, handle_cli_errors
 from personalscraper.cli_state import state
-from personalscraper.commands.library._trial import is_trial, nothing_deleted, would_delete
+from personalscraper.commands.library._trial import echo_trial, echo_unread, would_delete
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.unread import Unread
 from personalscraper.i18n import t
 
 
@@ -268,6 +269,7 @@ def library_clean(
                 # console would wrap a long path and read a bracketed name as markup.
                 for line in result.details:
                     typer.echo(line)
+            echo_unread(result.unread)
         else:
             console.print(
                 t(
@@ -389,6 +391,7 @@ def library_validate(
         raise typer.Exit(0)
     only = frozenset(check) if check else None
     deletions: list[str] = []
+    unread: list[Unread] = []
     if only is not None:
         from personalscraper.verify.checks.base import CheckStage
         from personalscraper.verify.checks.catalog import list_checks as _list_checks
@@ -489,6 +492,7 @@ def library_validate(
                     apply=apply,
                     only=only,
                     deletions=deletions,
+                    unread=unread,
                 )
             except KeyError as exc:
                 raise typer.BadParameter(str(exc)) from exc
@@ -510,10 +514,7 @@ def library_validate(
         )
 
         if not (fix and apply):
-            for folder in deletions:
-                typer.echo(would_delete(folder))
-            if not deletions and is_trial():
-                typer.echo(nothing_deleted())
+            echo_trial([would_delete(folder) for folder in deletions], unread)
 
         if fix and result.issues_count:
             console.print(

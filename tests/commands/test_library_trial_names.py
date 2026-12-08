@@ -10,6 +10,9 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -25,7 +28,7 @@ from personalscraper.i18n import Language, t, use_language
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.indexer.merkle import DiskMountStatus
 from personalscraper.scraper.artwork import ArtworkDownloader
-from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, run_cli
+from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, run_cli, seed_disk
 from tests.commands.test_library_rescrape_episode_nfo_e2e import _TVSHOW_NFO, _mock_providers
 from tests.indexer.test_ghost_items_cli import _Library
 from tests.integration.test_keep_best_copy_cli import _FRENCH_AC3, _HD, Shelf, shelf  # noqa: F401 — fixture
@@ -354,7 +357,15 @@ def test_rescrape_trial_names_what_the_real_run_deletes(
     assert len(sidecars) == 2
 
 
-def _trial_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action_id: str, *, phantom: bool = False) -> str:
+def _trial_kept(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    action_id: str,
+    *,
+    phantom: bool = False,
+    disk_row: bool = False,
+    exit_code: int = 0,
+) -> str:
     """Run an action's trial as v1's worker does, the real command as its child, and read what the run keeps.
 
     Args:
@@ -362,6 +373,8 @@ def _trial_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action_id: str,
         monkeypatch: The test's patcher.
         action_id: The action.
         phantom: Whether the index holds one phantom row.
+        disk_row: Whether the index knows the first configured disk.
+        exit_code: What the trial must end with.
 
     Returns:
         The kept output, as the panel shows it.
@@ -380,6 +393,10 @@ def _trial_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action_id: str,
     assert all(disk.path.is_relative_to(tmp_path.resolve()) for disk in config.disks)
     config.paths.data_dir.mkdir(parents=True, exist_ok=True)
     ensure_library_schema(db_path)
+    if disk_row:
+        conn = sqlite3.connect(str(db_path))
+        seed_disk(conn, "d1", config.disks[0].path)
+        conn.close()
     if phantom:
         conn = sqlite3.connect(str(db_path))
         _item(conn, "Kept", tvdb="1", files=1)
@@ -396,7 +413,7 @@ def _trial_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action_id: str,
         (kept,) = conn.execute("SELECT output_tail FROM pipeline_run WHERE run_uid = ?", ("a" * 32,)).fetchone()
     finally:
         conn.close()
-    assert code == 0, kept
+    assert code == exit_code, kept
     return str(kept)
 
 
@@ -418,3 +435,198 @@ def test_the_phantom_rows_trial_keeps_one_line_per_row(tmp_path: Path, monkeypat
     kept = _trial_kept(tmp_path, monkeypatch, "library-remove-phantom-rows", phantom=True)
 
     assert kept.splitlines() == ["Would delete: index:media_item/2 Phantom"], os.linesep + kept
+
+
+@contextmanager
+def _unreadable(*paths: Path) -> Iterator[None]:
+    """Take every right away from each path for the time of the block.
+
+    Args:
+        *paths: The files and folders.
+
+    Yields:
+        Nothing.
+    """
+    modes = {path: path.stat().st_mode for path in paths}
+    for path in paths:
+        path.chmod(0)
+    try:
+        yield
+    finally:
+        for path, mode in modes.items():
+            path.chmod(mode)
+
+
+def _said_unread(output: str, entry: object, reason: str) -> None:
+    """Assert the trial has the one line saying *entry* was not read.
+
+    Args:
+        output: What the trial wrote.
+        entry: The disk, folder, file or season.
+        reason: Why, in words.
+    """
+    assert output.splitlines().count(f"Not read: {entry} ({reason})") == 1, output
+
+
+@pytest.mark.parametrize("action_id", ["library-clean", "library-validate", "library-rescrape"])
+def test_a_trial_says_each_folder_it_could_not_read(
+    tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch, action_id: str
+) -> None:
+    """A category folder, a media folder and a folder inside one, which no listing opens."""
+    _mock_providers(monkeypatch, tmp_path)
+    config, movies = _media_config(tmp_path, test_config)
+    category = tmp_path / "drive_a" / "cat_standup"
+    category.mkdir()
+    locked = movies / "Locked (2001)"
+    (locked / "empty").mkdir(parents=True)
+    inside = movies / "Open (2002)" / "inner"
+    inside.mkdir(parents=True)
+    monkeypatch.setenv("PERSONALSCRAPER_TRIAL", "1")
+
+    with _unreadable(category, locked, inside):
+        trial = _run(config, action_id, dry_run=True)
+
+    _said_unread(trial, category, "folder cannot be read")
+    _said_unread(trial, locked, "folder cannot be read")
+    # The validation gives up on the whole media folder, the two others on the folder inside it.
+    folder = inside.parent if action_id == "library-validate" else inside
+    _said_unread(trial, folder, "folder cannot be read")
+
+
+@pytest.mark.parametrize("action_id", ["library-clean", "library-validate", "library-rescrape", "library-fix-nfo"])
+def test_a_trial_says_each_disk_that_is_not_mounted(
+    tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch, action_id: str
+) -> None:
+    """The trial succeeds, names the disk, and never says « nothing » alone."""
+    _mock_providers(monkeypatch, tmp_path)
+    config, _movies = _media_config(tmp_path, test_config)
+    conn = sqlite3.connect(str(config.indexer.db_path))
+    item = _item(conn, "Away", folder=str(tmp_path / "drive_b" / "cat_tv_shows" / "Away"))
+    assert item
+    conn.commit()
+    conn.close()
+    monkeypatch.setenv("PERSONALSCRAPER_TRIAL", "1")
+
+    trial = _run(config, action_id, dry_run=True)
+
+    _said_unread(trial, "drive_b", "disk not mounted")
+
+
+def test_fix_nfo_trial_says_what_it_could_not_read(
+    tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An NFO no one may open, and a show folder and a movie folder no one may list."""
+    config, movies = _media_config(tmp_path, test_config)
+    film = movies / "Film (2001)"
+    film.mkdir()
+    (film / "film.nfo").write_text("<movie/>\nhttps://www.themoviedb.org/movie/1\n", encoding="utf-8")
+    locked_show, locked_film = movies / "Show (2002)", movies / "Other (2003)"
+    locked_show.mkdir()
+    locked_film.mkdir()
+    conn = sqlite3.connect(str(config.indexer.db_path))
+    for kind, folder in (("movie", film), ("show", locked_show), ("movie", locked_film)):
+        item = conn.execute(
+            "INSERT INTO media_item(kind, title, title_sort, category_id, date_created, date_modified)"
+            " VALUES (?, ?, ?, 'movies', 1, 1)",
+            (kind, folder.name, folder.name),
+        ).lastrowid
+        conn.execute("INSERT INTO item_attribute VALUES (?, 'dispatch_path', ?)", (item, str(folder)))
+    conn.commit()
+    conn.close()
+    monkeypatch.setenv("PERSONALSCRAPER_TRIAL", "1")
+
+    with _unreadable(film / "film.nfo", locked_show, locked_film):
+        trial = _run(config, "library-fix-nfo", dry_run=True)
+
+    _said_unread(trial, film / "film.nfo", "NFO cannot be read")
+    _said_unread(trial, locked_show, "folder cannot be read")
+    _said_unread(trial, locked_film, "folder cannot be read")
+
+
+@pytest.mark.parametrize(
+    ("failure", "season"),
+    [
+        ("season_unreachable", True),
+        ("season_refused", False),
+        ("show_data", False),
+        ("matching", False),
+        ("nfo", False),
+    ],
+)
+def test_rescrape_trial_says_what_did_not_answer(
+    tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch, failure: str, season: bool
+) -> None:
+    """A season or a show whose catalogue does not answer, and a show NFO no one may open."""
+    _mock_providers(monkeypatch, tmp_path)
+    tvdb = sys.modules["personalscraper.api.metadata.tvdb"].TVDBClient.return_value
+    monkeypatch.setattr(ArtworkDownloader, "download_tvshow_artwork", lambda *_args, **_kwargs: [])
+    show = tmp_path / "drive_a" / "cat_tv_shows" / "Show (2008)"
+    (show / "Saison 01").mkdir(parents=True)
+    (show / "Saison 01" / "Show.1x01.720p.mkv").write_bytes(b"x")
+    (show / "Saison 01" / "Show.1x01.720p.nfo").write_text("<episodedetails/>", encoding="utf-8")
+    if failure != "matching":
+        (show / "tvshow.nfo").write_text(_TVSHOW_NFO, encoding="utf-8")
+    if failure == "season_unreachable":
+        tvdb.get_series_episodes.side_effect = ConnectionError("provider down")
+    elif failure == "season_refused":
+        tvdb.get_series_episodes.side_effect = RuntimeError("provider down")
+    elif failure == "show_data":
+        tvdb.get_tv.side_effect = tvdb.get_series.side_effect = RuntimeError("provider down")
+    elif failure == "matching":
+        tvdb.search.side_effect = tvdb.search_series.side_effect = RuntimeError("provider down")
+    monkeypatch.setenv("PERSONALSCRAPER_TRIAL", "1")
+
+    with _unreadable(*([show / "tvshow.nfo"] if failure == "nfo" else [])):
+        trial = _run(test_config, "library-rescrape", dry_run=True)
+
+    if failure == "nfo":
+        _said_unread(trial, show / "tvshow.nfo", "NFO cannot be read")
+    else:
+        _said_unread(trial, f"{show}, season 1" if season else show, "catalogue did not answer")
+
+
+def test_ghost_trial_says_a_frozen_disk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A disk whose mount cannot be verified is judged by no one: the trial says so."""
+    library = _Library(tmp_path, ["d1"])
+    library.item("d1", "Gone", present=False)
+    monkeypatch.setenv("PERSONALSCRAPER_TRIAL", "1")
+
+    with patch("personalscraper.indexer.merkle.verify_disk_mounted", return_value=DiskMountStatus.UNMOUNTED):
+        trial = _run(library.cfg, "library-retire-ghost-items", dry_run=True)
+
+    _said_unread(trial, "d1", "disk frozen")
+
+
+def test_the_ghost_trial_that_walked_a_disk_keeps_one_line_per_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The trial's whole output is its rows: no line per disk beside them."""
+    library = _Library(tmp_path, ["d1"])
+    library.item("d1", "Gone", present=False)
+    monkeypatch.setenv("PERSONALSCRAPER_TRIAL", "1")
+
+    with patch("personalscraper.indexer.merkle.verify_disk_mounted", return_value=DiskMountStatus.MOUNTED_AND_VERIFIED):
+        trial = _run(library.cfg, "library-retire-ghost-items", dry_run=True)
+
+    assert [line.split("/")[0] for line in trial.splitlines()] == ["Would delete: index:media_item"], trial
+
+
+def test_a_trial_that_fails_keeps_its_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An error logged in a trial reaches the kept output, and the disk it broke on is said not read."""
+    site = tmp_path / "site"
+    site.mkdir()
+    # The child's disk pass raises: nothing in a temporary library makes it do so by itself.
+    (site / "sitecustomize.py").write_text(
+        "from personalscraper.indexer import ghost_items\n\n\n"
+        "def _fail(*args, **kwargs):\n"
+        '    raise RuntimeError("the disk pass broke")\n\n\n'
+        "ghost_items.retire_ghost_items = _fail\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(filter(None, (str(site), os.environ.get("PYTHONPATH")))))
+    monkeypatch.setenv("PERSONALSCRAPER_LANG", "en")
+
+    kept = _trial_kept(tmp_path, monkeypatch, "library-retire-ghost-items", disk_row=True, exit_code=1)
+
+    assert "retire_ghost_items.disk_failed" in kept, kept
+    _said_unread(kept, "d1", "could not be examined")

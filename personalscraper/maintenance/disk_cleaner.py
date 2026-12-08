@@ -34,6 +34,7 @@ from personalscraper.conf.ids import NON_VIDEO_CATEGORY_IDS
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.core.delete_permit import ALLOW, AllowAllPermit, DeletePermit, PermitDecision
 from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.indexer.deletion import DeleteOutcome, _publish_deleted, delete_media_folder
 from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
 from personalscraper.logger import get_logger
@@ -88,6 +89,7 @@ class CleanResult:
             apply modes).
         details: Per-item details (path + action).
         errors: Per-item error details (path + error message).
+        unread: The disks and folders the pass could not read.
     """
 
     dry_run: bool = True
@@ -97,6 +99,7 @@ class CleanResult:
     skipped_by_obligation: int = 0
     details: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    unread: list[Unread] = field(default_factory=list)
 
 
 def _delete_dir(
@@ -246,14 +249,16 @@ def _delete_file(
         log.warning("library_clean_file_delete_failed", label=label, path=str(path), exc_info=True, error=str(exc))
 
 
-def _is_effectively_empty(directory: Path) -> bool:
-    """Check if a directory is empty or contains only junk files."""
+def _is_effectively_empty(directory: Path, unread: list[Unread] | None = None) -> bool:
+    """Check if a directory is empty or contains only junk files; one it cannot list goes to *unread*."""
     try:
         for item in directory.iterdir():
             if item.name not in _JUNK_FILES and not is_apple_double(item.name):
                 return False
         return True
     except OSError:
+        if unread is not None:
+            unread.append(Unread(str(directory), UnreadReason.FOLDER))
         return False
 
 
@@ -387,6 +392,7 @@ def clean_library(
             continue
         if not is_mounted(disk.path):
             log.warning("library_disk_not_mounted", disk=disk.id, path=str(disk.path))
+            result.unread.append(Unread(disk.id, UnreadReason.DISK_NOT_MOUNTED))
             continue
 
         # A disk's ``categories`` gate where NEW media go, not what exists on it: every
@@ -412,7 +418,16 @@ def clean_library(
             # their .m4b / .mp3 / etc. files are not in _VIDEO_EXTENSIONS.
             skip_orphans_for_category = clean_orphans and category_id in _ORPHAN_NON_VIDEO_CATEGORIES
 
-            for media_dir in sorted(category_dir.iterdir()):
+            try:
+                media_dirs = sorted(category_dir.iterdir())
+            except OSError as exc:
+                result.error_count += 1
+                result.errors.append(f"Cannot list directory: {category_dir} — {exc}")
+                result.unread.append(Unread(str(category_dir), UnreadReason.FOLDER))
+                log.warning("library_clean_list_error", media_dir=str(category_dir), exc_info=True, error=str(exc))
+                continue
+
+            for media_dir in media_dirs:
                 if not media_dir.is_dir() or media_dir.name.startswith("."):
                     continue
                 if clean_orphans:
@@ -482,6 +497,7 @@ def _clean_media_dir(
     except OSError as exc:
         result.error_count += 1
         result.errors.append(f"Cannot list directory: {media_dir} — {exc}")
+        result.unread.append(Unread(str(media_dir), UnreadReason.FOLDER))
         log.warning("library_clean_list_error", media_dir=str(media_dir), exc_info=True, error=str(exc))
         return
 
@@ -499,7 +515,7 @@ def _clean_media_dir(
             continue
 
         # Empty directories and release-group artifacts
-        if item.is_dir() and _is_effectively_empty(item):
+        if item.is_dir() and _is_effectively_empty(item, result.unread):
             # Detect release-group style names (contain dots + group suffix)
             is_release = "." in name and any(c.isupper() for c in name.split(".")[-1] if c.isalpha())
             if clean_release and is_release:

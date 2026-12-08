@@ -11,7 +11,8 @@ from personalscraper import cli_helpers
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import CommandContext, _resolve_category, boundary, handle_cli_errors
 from personalscraper.cli_state import state
-from personalscraper.commands.library._trial import is_trial, nothing_deleted, would_delete
+from personalscraper.commands.library._trial import echo_trial, would_delete
+from personalscraper.core.unread import Unread
 from personalscraper.i18n import Language, t
 from personalscraper.logger import get_logger
 
@@ -471,6 +472,7 @@ def _rescrape(
                     raise typer.Exit(1) from exc
 
             doomed: list[Path] = []
+            unread: list[Unread] = []
             try:
                 result = rescrape_library(
                     config,
@@ -485,6 +487,7 @@ def _rescrape(
                     event_bus=app_context.event_bus,
                     registry=app_context.provider_registry,
                     doomed=doomed,
+                    unread=unread,
                 )
             except ValueError as exc:
                 # Mutual-exclusion error from _collect_rescrape_candidates
@@ -539,10 +542,8 @@ def _rescrape(
             write_json(result, output_path)
             summary += f" → {output_path}"
         console.print(summary)
-        for sidecar in doomed:
-            typer.echo(would_delete(sidecar))
-        if dry_run and not doomed and is_trial():
-            typer.echo(nothing_deleted())
+        if dry_run:
+            echo_trial([would_delete(sidecar) for sidecar in doomed], unread)
     finally:
         if not dry_run:
             cli_helpers.release_lock()

@@ -2,7 +2,8 @@
 
 The lines go through :func:`typer.echo`, never the Rich console: the console wraps a long path over
 several lines and reads a bracketed folder name as markup. A trial run by v1's worker keeps those
-lines alone, or one sentence when there is none: no summary payload.
+lines alone, or one sentence when there is none: no summary payload. What could not be read follows,
+one line each, so that sentence never stands alone for something nobody looked at.
 """
 
 from __future__ import annotations
@@ -15,7 +16,8 @@ import typer
 
 from personalscraper.cli_helpers.output import emit
 from personalscraper.cli_state import state
-from personalscraper.i18n import t
+from personalscraper.core.unread import Unread
+from personalscraper.i18n import t, t_code
 from personalscraper.logger import TRIAL_ENV
 
 
@@ -75,22 +77,50 @@ def would_rewrite(path: object) -> str:
     return t("cli_library.trial.would_rewrite", entry=str(path))
 
 
-def emit_with_trial(payload: dict[str, Any], lines: Sequence[str], *, nothing: str | None = None) -> None:
+def echo_unread(unread: Sequence[Unread]) -> None:
+    """Print one line per thing not read, each once.
+
+    Args:
+        unread: What the pass could not read.
+    """
+    for one in dict.fromkeys(unread):
+        entry = one.entry
+        if one.season is not None:
+            entry = t("cli_library.trial.season", entry=entry, season=one.season)
+        reason = t_code("cli_library.trial.reason", one.reason)
+        typer.echo(t("cli_library.trial.not_read", entry=entry, reason=reason))
+
+
+def echo_trial(lines: Sequence[str], unread: Sequence[Unread], *, nothing: str | None = None) -> None:
+    """Print a dry run's lines, then what it could not read.
+
+    Args:
+        lines: One line per entry named.
+        unread: What the pass could not read.
+        nothing: The sentence of a trial with no line; :func:`nothing_deleted` by default.
+    """
+    for line in lines or ([nothing or nothing_deleted()] if is_trial() else []):
+        typer.echo(line)
+    echo_unread(unread)
+
+
+def emit_with_trial(
+    payload: dict[str, Any], lines: Sequence[str], *, nothing: str | None = None, unread: Sequence[Unread] = ()
+) -> None:
     """Emit a command's summary, followed in the readable format by the trial's lines.
 
     Args:
         payload: The summary, which ``--format json`` and ``plain`` print alone, and a trial leaves out.
         lines: One line per entry named; empty on a real run.
         nothing: The sentence of a trial with no line; :func:`nothing_deleted` by default.
+        unread: What a dry run could not read; empty on a real run.
     """
     if is_trial():
-        for line in lines or [nothing or nothing_deleted()]:
-            typer.echo(line)
+        echo_trial(lines, unread, nothing=nothing)
         return
 
     def _render() -> None:
         state["console"].print(payload)
-        for line in lines:
-            typer.echo(line)
+        echo_trial(lines, unread)
 
     emit(payload, rich_renderer=_render)

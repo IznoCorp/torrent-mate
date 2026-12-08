@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 import personalscraper.verify.checks  # noqa: F401 — trigger plugin registration
 from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_MOVE, record_destruction
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
@@ -261,6 +262,7 @@ def validate_library(
     apply: bool = False,
     only: frozenset[str] | None = None,
     deletions: list[str] | None = None,
+    unread: list[Unread] | None = None,
 ) -> LibraryValidationResult:
     """Validate all library items on storage disks.
 
@@ -279,6 +281,7 @@ def validate_library(
             byte-identical to the pre-filter behavior.
         deletions: When given, receives the folders the ``no_empty_dirs`` fix removes — those it
             would remove unless the run fixes and applies, with or without ``fix``.
+        unread: When given, receives the disks and folders the walk could not read.
 
     Returns:
         LibraryValidationResult with per-item validation status.
@@ -293,11 +296,14 @@ def validate_library(
     issues_count = 0
     start = datetime.now(tz=UTC).isoformat()
 
+    unread = [] if unread is None else unread
+
     for disk in config.disks:
         if disk_filter and disk.id != disk_filter:
             continue
         if not is_mounted(disk.path):
             log.warning("library_validate_disk_not_mounted", disk=disk.id, path=str(disk.path))
+            unread.append(Unread(disk.id, UnreadReason.DISK_NOT_MOUNTED))
             continue
 
         # A disk's ``categories`` gate where NEW media go, not what exists on it: walk
@@ -308,7 +314,14 @@ def validate_library(
 
             is_series = category_id in TV_CATEGORY_IDS
 
-            for media_dir in sorted(category_dir.iterdir()):
+            try:
+                media_dirs = sorted(category_dir.iterdir())
+            except OSError as exc:
+                log.warning("library_validate_fs_error", media_dir=str(category_dir), exc_info=True, error=str(exc))
+                unread.append(Unread(str(category_dir), UnreadReason.FOLDER))
+                continue
+
+            for media_dir in media_dirs:
                 if not media_dir.is_dir() or media_dir.name.startswith("."):
                     continue
 
@@ -321,6 +334,7 @@ def validate_library(
                         checks = checker.check_movie(media_dir, only)
                 except OSError as exc:
                     log.warning("library_validate_fs_error", media_dir=str(media_dir), exc_info=True, error=str(exc))
+                    unread.append(Unread(str(media_dir), UnreadReason.FOLDER))
                     items.append(
                         ValidationItem(
                             path=str(media_dir),
@@ -413,6 +427,7 @@ def validate_library(
                             exc_info=True,
                             error=str(exc),
                         )
+                        unread.append(Unread(str(media_dir), UnreadReason.FOLDER))
                         items.append(
                             ValidationItem(
                                 path=str(media_dir),

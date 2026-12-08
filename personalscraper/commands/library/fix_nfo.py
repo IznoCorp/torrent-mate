@@ -32,6 +32,7 @@ Examples:
 
 from __future__ import annotations
 
+import os
 import re as _re
 import typing
 import xml.etree.ElementTree as _ET
@@ -48,6 +49,8 @@ from personalscraper.commands.library._fix_stats_base import CliFixStatsMixin
 from personalscraper.commands.library._trial import emit_with_trial, would_rewrite
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.core.sqlite import refuse_newer_schema
+from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.i18n import t
 from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH, record_destruction
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
@@ -258,6 +261,13 @@ def library_fix_nfo(
 
     stats = FixNfoStats(items_scanned=len(rows))
     trial: list[str] = []
+    # The command reads the index's folders, not the disks: an absent disk would only look like absent NFOs.
+    folders = [Path(row["dispatch_path"]) for row in rows]
+    unread = [
+        Unread(disk.id, UnreadReason.DISK_NOT_MOUNTED)
+        for disk in cfg.disks
+        if not is_mounted(disk.path) and any(folder.is_relative_to(disk.path) for folder in folders)
+    ]
 
     log.info("nfo_fix_scan_started", items_count=len(rows))
 
@@ -266,6 +276,18 @@ def library_fix_nfo(
         kind: str = row["kind"]
         title: str = row["title"]
         dispatch_path: str = row["dispatch_path"]
+
+        # A folder that is there but cannot be listed would pass for one without an NFO.
+        try:
+            with os.scandir(dispatch_path):
+                pass
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        except OSError as exc:
+            stats.inc("nfo_unreadable")
+            unread.append(Unread(dispatch_path, UnreadReason.FOLDER))
+            log.warning("nfo_fix_folder_unreadable", item_id=item_id, title=title, error=str(exc))
+            continue
 
         nfo_path, reason = _resolve_nfo_path(dispatch_path, kind)
         if nfo_path is None:
@@ -295,6 +317,7 @@ def library_fix_nfo(
             pass
         except OSError:
             stats.inc("nfo_unreadable")
+            unread.append(Unread(str(nfo_path), UnreadReason.NFO))
             log.warning(
                 "nfo_fix_read_failed",
                 item_id=item_id,
@@ -308,6 +331,7 @@ def library_fix_nfo(
             data = nfo_path.read_bytes()
         except OSError:
             stats.inc("nfo_unreadable")
+            unread.append(Unread(str(nfo_path), UnreadReason.NFO))
             log.warning(
                 "nfo_fix_read_bytes_failed",
                 item_id=item_id,
@@ -448,4 +472,4 @@ def library_fix_nfo(
     log.info("nfo_fix_done", stats=stats.to_log_dict())
 
     nothing = t("cli_library.trial.nothing_rewritten")
-    emit_with_trial(stats.snapshot().to_cli_json(apply=apply), trial, nothing=nothing)
+    emit_with_trial(stats.snapshot().to_cli_json(apply=apply), trial, nothing=nothing, unread=[] if apply else unread)
