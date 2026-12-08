@@ -1,4 +1,4 @@
-"""``cross_seed_history`` + ``cross_seed_quota`` sub-store.
+"""``cross_seed_history``, ``cross_seed_quota`` and ``cross_seed_clock`` sub-store.
 
 Lives in its own module (not in ``store.py``) to keep the concrete store under
 the module-size ceiling — same precedent as ``_wanted_store.py`` /
@@ -9,23 +9,25 @@ the module-size ceiling — same precedent as ``_wanted_store.py`` /
 
 from __future__ import annotations
 
+import math
 import sqlite3
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from datetime import date
 
+from personalscraper.acquire.domain import SearchClaim
 from personalscraper.logger import get_logger
 
 log = get_logger("acquire.cross_seed_store")
 
 
 class _CrossSeedSubStore:
-    """Writer + reader for the ``cross_seed_history`` and ``cross_seed_quota`` tables.
+    """Writer + reader for ``cross_seed_history``, ``cross_seed_quota`` and ``cross_seed_clock``.
 
     Records every cross-seed search attempt (upsert by source_hash+tracker)
-    and enforces a daily quota to prevent runaway searches during back-catalog
-    sweeps.  Reads are lock-free (WAL); writes use ``BEGIN IMMEDIATE``.
+    and holds the daily quota and the delay every search claims, whichever
+    process asks.  Reads are lock-free (WAL); writes use ``BEGIN IMMEDIATE``.
     """
 
     def __init__(
@@ -91,6 +93,48 @@ class _CrossSeedSubStore:
         ).fetchone()
         return row is not None
 
+    def claim_search(self, max_per_day: int, delay_s: int, now: float) -> SearchClaim:
+        """Claim one torrent's search against the daily quota and the delay.
+
+        One write transaction over both, so of two processes claiming at once a
+        single one goes.  A claim that goes counts one unit on the local
+        calendar day of *now* and stamps the instant of the last search.
+
+        Args:
+            max_per_day: Maximum number of searches allowed per calendar day.
+            delay_s: Minimum seconds between two searches.
+            now: Unix epoch seconds of the claim.
+
+        Returns:
+            ``spent`` when the day has no unit left, else ``wait_s`` when the
+            delay is still running, else a claim that goes.
+        """
+        today = date.fromtimestamp(now).isoformat()
+        with self._write_tx(self._conn):
+            used = self._conn.execute("SELECT count FROM cross_seed_quota WHERE date = ?", (today,)).fetchone()
+            if used is not None and used[0] >= max_per_day:
+                return SearchClaim(spent=True)
+            last = self._conn.execute("SELECT last_search_at FROM cross_seed_clock WHERE id = 1").fetchone()
+            if last is not None:
+                wait_s = math.ceil(last[0] + delay_s - now)
+                if wait_s > 0:
+                    return SearchClaim(wait_s=wait_s)
+            self._conn.execute(
+                """
+                INSERT INTO cross_seed_quota (date, count) VALUES (?, 1)
+                ON CONFLICT(date) DO UPDATE SET count = count + 1
+                """,
+                (today,),
+            )
+            self._conn.execute(
+                """
+                INSERT INTO cross_seed_clock (id, last_search_at) VALUES (1, ?)
+                ON CONFLICT(id) DO UPDATE SET last_search_at = excluded.last_search_at
+                """,
+                (now,),
+            )
+        return SearchClaim()
+
     def daily_searches_remaining(self, max_per_day: int) -> int:
         """Return the remaining quota for today.
 
@@ -112,20 +156,3 @@ class _CrossSeedSubStore:
         ).fetchone()
         used = row["count"] if row is not None else 0
         return max(0, max_per_day - used)
-
-    def increment_daily_count(self) -> None:
-        """Increment today's search count (UPSERT).
-
-        If today's row does not exist yet, inserts it with ``count=1``.
-        Otherwise increments ``count`` by 1.  Self-contained — opens its
-        own transaction via ``_write_tx``; call bare (no wrapping needed).
-        """
-        today = date.today().isoformat()
-        with self._write_tx(self._conn):
-            self._conn.execute(
-                """
-                INSERT INTO cross_seed_quota (date, count) VALUES (?, 1)
-                ON CONFLICT(date) DO UPDATE SET count = count + 1
-                """,
-                (today,),
-            )

@@ -54,6 +54,7 @@ from personalscraper.acquire.domain import (
     RatioState,
     ReleasedBy,
     SatisfiedBy,
+    SearchClaim,
     SeedObligation,
     SuggestionRow,
     TrackerDisabledReason,
@@ -549,7 +550,7 @@ class WatchSubStore(Protocol):
 
 @runtime_checkable
 class CrossSeedSubStore(Protocol):
-    """Writer + reader for the ``cross_seed_history`` and ``cross_seed_quota`` tables."""
+    """Writer + reader for ``cross_seed_history``, ``cross_seed_quota`` and ``cross_seed_clock``."""
 
     def record_search(self, source_hash: str, tracker: str) -> None:
         """Record a cross-seed search attempt (upsert by source_hash+tracker)."""
@@ -559,12 +560,12 @@ class CrossSeedSubStore(Protocol):
         """Return ``True`` if the pair was searched within *days*."""
         ...
 
-    def daily_searches_remaining(self, max_per_day: int) -> int:
-        """Return remaining quota for today (max_per_day - today's count)."""
+    def claim_search(self, max_per_day: int, delay_s: int, now: float) -> SearchClaim:
+        """Claim one torrent's search against the daily quota and the delay, in one transaction."""
         ...
 
-    def increment_daily_count(self) -> None:
-        """Increment today's search count (UPSERT)."""
+    def daily_searches_remaining(self, max_per_day: int) -> int:
+        """Return remaining quota for today (max_per_day - today's count)."""
         ...
 
 

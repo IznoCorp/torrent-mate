@@ -731,6 +731,21 @@ class TrackerHealthRow:
 
 
 @dataclass(frozen=True)
+class SearchClaim:
+    """The answer to a claim of one cross-seed search (K6 DESIGN § 2.4).
+
+    With both fields at their default the search is counted and may go.
+
+    Attributes:
+        spent: No unit is left today; nothing was counted.
+        wait_s: Seconds of the delay still to run before a claim can go; nothing was counted.
+    """
+
+    spent: bool = False
+    wait_s: int = 0
+
+
+@dataclass(frozen=True)
 class CrossSeedPair:
     """What is stored of one (origin torrent, other tracker) pair (``cross_seed_pair``, migration 031).
 
@@ -832,6 +847,7 @@ __all__ = [
     "ReleasedBy",
     "RequesterVia",
     "SatisfiedBy",
+    "SearchClaim",
     "SeedObligation",
     "SuggestionReason",
     "SuggestionRow",
