@@ -225,6 +225,7 @@ class _World:
         config: The configuration, under production's scope.
         client: The torrent client.
         tracker: The one tracker.
+        probe_client: Builds the client the health probe calls.
         heard: The push channel and the stream.
         store: The acquire store.
         now: The sweep's clock.
@@ -241,6 +242,7 @@ class _World:
         self.config = config
         self.client = client
         self.tracker = _Tracker()
+        self.probe_client = MagicMock()
         self.heard = _Heard()
         self.store: ConcreteAcquireStore = build_acquire_store(AcquireConfig(db_path=db_path))
         self.now = _START
@@ -281,7 +283,7 @@ class _World:
             stack.enter_context(patch("personalscraper.conf.loader.load_config", return_value=self.config))
             stack.enter_context(patch("personalscraper.commands.seed.cli_helpers.get_settings", return_value=settings))
             stack.enter_context(patch("personalscraper.app.composition.build_app_context", self._context))
-            stack.enter_context(patch("personalscraper.commands.seed.build_tracker_client"))
+            stack.enter_context(patch("personalscraper.commands.seed.build_tracker_client", self.probe_client))
             stack.enter_context(patch.object(RedisEventPublisher, "_get_redis", return_value=self.heard))
             return runner.invoke(app, ["seed", "sweep", *args], obj=AppCtx(config=self.config, config_override=None))
 
@@ -402,6 +404,13 @@ def test_a_silent_pass_reads_no_tracker_so_the_normal_sweep_still_raises_the_rat
     assert result.exit_code == 0, result.output
     assert world.tracker.calls == 1
     assert "tracker.ratio_low" in world.heard.pushes
+
+
+def test_a_silent_pass_probes_no_tracker(world: _World) -> None:
+    """The probe builds a client of its own: a switch-off raised on a deaf bus would be lost."""
+    _two_silent_passes(world)
+
+    world.probe_client.assert_not_called()
 
 
 def _hold_lease(config: Config, *, expires_in: float) -> None:
