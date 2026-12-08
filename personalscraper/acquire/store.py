@@ -66,6 +66,7 @@ from personalscraper.acquire._cross_seed_pair_store import _CrossSeedPairSubStor
 from personalscraper.acquire._cross_seed_store import _CrossSeedSubStore
 from personalscraper.acquire._download_marks import DownloadMarksStore
 from personalscraper.acquire._provenance_store import _ProvenanceSubStore
+from personalscraper.acquire._publication_store import _PublicationSubStore
 from personalscraper.acquire._requester_store import _RequesterSubStore
 from personalscraper.acquire._store_rows import (
     _media_ref_to_json,
@@ -1543,6 +1544,7 @@ class ConcreteAcquireStore:
         ratio: ``ratio_state`` sub-store (data-carrier, lazy).
         cross_seed: ``cross_seed_history`` + ``cross_seed_quota`` sub-store (lazy).
         cross_seed_pairs: ``cross_seed_pair`` + ``cross_seed_exclusion`` sub-store (lazy).
+        publications: ``cross_seed_publication`` sub-store (what was asked to be published, lazy).
         watch: ``watch_state`` KV sub-store (watcher daemon state, lazy).
         download_marks: ``download_marks`` advisory sub-store (O4/D7, lazy).
         requesters: ``acquisition_requester`` sub-store (who asked for a follow, lazy).
@@ -1571,6 +1573,7 @@ class ConcreteAcquireStore:
         self._ratio: _RatioSubStore | None = None
         self._cross_seed: _CrossSeedSubStore | None = None
         self._cross_seed_pairs: _CrossSeedPairSubStore | None = None
+        self._publications: _PublicationSubStore | None = None
         self._watch: _WatchSubStore | None = None
         self._provenance: _ProvenanceSubStore | None = None
         self._download_marks: DownloadMarksStore | None = None
@@ -1672,6 +1675,13 @@ class ConcreteAcquireStore:
         if self._cross_seed_pairs is None:
             self._cross_seed_pairs = _CrossSeedPairSubStore(self._ensure_open(), _write_tx)
         return self._cross_seed_pairs
+
+    @property
+    def publications(self) -> _PublicationSubStore:
+        """``cross_seed_publication`` sub-store (ensures open)."""
+        if self._publications is None:
+            self._publications = _PublicationSubStore(self._ensure_open(), _write_tx)
+        return self._publications
 
     @property
     def watch(self) -> _WatchSubStore:
