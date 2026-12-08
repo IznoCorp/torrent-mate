@@ -6,6 +6,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
 import { digestOf, flattenSettings } from "./catalog";
+import { SETTINGS_STATE, fileStem } from "./state";
 import type { Secret, Setting, SettingsTopic } from "./types";
 
 /**
@@ -115,10 +116,13 @@ export type WriteOutcome = { restartRequired: boolean; conflict: boolean };
  * « the file moved under the editor » is something the write SUCCEEDS in
  * telling, and nothing is written then.
  *
+ * A WRITE TAKEN renews every version pinned on the one it was made over.
+ *
  * Args:
  *     name: The file.
  *     edits: Each dotted key to write, and its value.
  *     digest: The digest the file was read at.
+ *     query: The write's query string, if any.
  *
  * Returns:
  *     What the layer answered.
@@ -127,6 +131,7 @@ export async function writeConfigurationFile(
   name: string,
   edits: Record<string, unknown>,
   digest: string,
+  query = "",
 ): Promise<WriteOutcome | undefined | typeof HELD> {
   // `HELD` AND `undefined` ARE REAL ANSWERS AND NEITHER IS AN OUTCOME. Offline,
   // the outbox keeps the write and `send` answers the symbol; a 204 answers
@@ -134,6 +139,39 @@ export async function writeConfigurationFile(
   // from and must not invent one, so they are passed through rather than
   // flattened — which is what lets it tell « the file moved » from « nobody has
   // answered yet ».
-  return send<WriteOutcome>(
-    "PUT", `/api/v1/config/files/${encodeURIComponent(name)}`, { edits, digest });
+  const answered = await send<WriteOutcome>(
+    "PUT", `/api/v1/config/files/${encodeURIComponent(name)}${query}`, { edits, digest });
+  if (answered !== HELD && !answered?.conflict) await renewPins(name, digest);
+  return answered;
+}
+
+/**
+ * The digest a file holds now, read again from the server.
+ *
+ * @param name The file.
+ * @returns The digest; empty when nothing here reads that file.
+ */
+async function digestNow(name: string): Promise<string> {
+  await sharedQueryClient?.refetchQueries({ queryKey: settingsQuery.queryKey });
+  const listed = heldDigest(fileStem(name));
+  if (listed !== "") return listed;
+  const queryKey = [`/api/v1/config/files/${name}`];
+  await sharedQueryClient?.refetchQueries({ queryKey });
+  return sharedQueryClient?.getQueryData<{ digest: string }>(queryKey)?.digest ?? "";
+}
+
+/**
+ * Moves the versions pinned on one a write of this interface was made over to the
+ * version that write left. A pin on any other version stays: the file was moved by
+ * someone else, and the save that carries it conflicts.
+ *
+ * @param name The file written.
+ * @param over The digest the write was made over.
+ */
+export async function renewPins(name: string, over: string): Promise<void> {
+  const now = await digestNow(name);
+  if (now === "") return;
+  for (const [pinned, digest] of SETTINGS_STATE.digests) {
+    if (digest === over && fileStem(pinned) === fileStem(name)) SETTINGS_STATE.digests.set(pinned, now);
+  }
 }

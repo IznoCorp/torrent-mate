@@ -14,16 +14,16 @@ import i18next from "i18next";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { registerVerb } from "../../lib/verbs";
 import { flattenSettings, savedFile, settingIdentifier, valueShown } from "./catalog";
-import { HELD, isRequestFailure, send, sharedQueryClient } from "../../lib/query-client";
-import { configurationStatusQuery, heldDigest, settingsQuery, writeConfigurationFile } from "./queries";
+import { send, sharedQueryClient } from "../../lib/query-client";
+import { configurationStatusQuery, settingsQuery } from "./queries";
+import { saveEdits } from "./save-edits";
 import type { Setting, SettingsTopic } from "./types";
 import { dialog, panel, toast, redraw, icons } from "../../lib/shell-doors";
 import { settingLabels, settingNote } from "./labels";
 import { settingInWords } from "../../lib/setting-words";
 import { refusalWords } from "../../lib/refusal";
 import { changeSetting } from "./pending-edits";
-import { SETTINGS_STATE, changedFiles, fileName, typedValue } from "./state";
-import { editsWritten } from "../../lib/pending-edits-door";
+import { SETTINGS_STATE, fileName, typedValue } from "./state";
 
 // THE ICONS COME THROUGH THE ENGINE'S DRAWING SLICE, not by importing
 // `app/icons.ts`, and it is invariant 8 that decides. `app/icons.ts` is outside
@@ -213,71 +213,6 @@ type SettingsVerbs = {
   /** Restarts, once the operator has said so. */
   restart: () => void | Promise<void>;
 };
-
-// The status a write the engine REFUSES is answered with: a value it will not take.
-const REFUSED = 422;
-
-/* SAVING — the settings' other verb, and the one that made B-299 readable.
-
-   IT WRITES EACH CHANGED FILE over the digest it was read at, and reads what
-   comes back. A conflict does not clear that file's edits: it moved under the
-   editor, so what is on screen no longer describes what is stored, and throwing
-   the operator's work away on top of that would be the second loss. What the
-   other files took is written, and leaves the pending edits. */
-async function saveEdits(): Promise<void> {
-  const pending = SETTINGS_STATE.modifs;
-  const written: string[] = [];
-  const conflicted: string[] = [];
-  for (const file of changedFiles()) {
-    const identifiers = [...pending.keys()].filter((identifier) => identifier.startsWith(file + ":"));
-    const edits = Object.fromEntries(identifiers.map((identifier) => [identifier.slice(file.length + 1), pending.get(identifier)]));
-    let answered;
-    try {
-      answered = await writeConfigurationFile(file, edits, SETTINGS_STATE.digests.get(file) ?? heldDigest(file));
-    } catch (failure) {
-      // A FAILED WRITE IS SAID where the setting is drawn, and kept there until
-      // the setting is written again. A REFUSAL (422) is the engine's answer:
-      // what the edits asked for will not happen, so they are dropped. Any other
-      // failure decided nothing about the value: the edits stay, to be saved again.
-      if (!isRequestFailure(failure)) throw failure;
-      for (const identifier of identifiers) {
-        SETTINGS_STATE.refused.set(identifier, {
-          status: failure.status, detail: failure.detail, code: failure.code, params: failure.params,
-        });
-        if (failure.status === REFUSED) pending.delete(identifier);
-      }
-      continue;
-    }
-    for (const identifier of identifiers) SETTINGS_STATE.refused.delete(identifier);
-    // A WRITE THE OUTBOX HELD, or one that answered nothing, says nothing about
-    // the file: neither is a conflict.
-    if (answered !== HELD && answered !== undefined && answered.conflict) {
-      conflicted.push(file);
-      continue;
-    }
-    written.push(file);
-    for (const identifier of identifiers) pending.delete(identifier);
-  }
-  SETTINGS_STATE.conflict = conflicted.length > 0;
-  SETTINGS_STATE.conflictFiles = conflicted;
-  // WHAT IS ON DISK IS ASKED FOR AGAIN (B-342), after a conflict too: the rows
-  // then show what the file holds now beside the edit kept.
-  //
-  // AND THE RESTART IS THE LAYER'S FACT (B-343): the banner reads the status.
-  await sharedQueryClient?.invalidateQueries({ queryKey: settingsQuery.queryKey });
-  await sharedQueryClient?.invalidateQueries({
-    queryKey: configurationStatusQuery.queryKey });
-  // AND WHAT A SETTING GOVERNS ELSEWHERE re-reads it: a tracker's threshold
-  // moves its alert in the render that follows, whichever door saved it.
-  editsWritten();
-  redraw();
-  if (written.length === 0) return;
-  toast?.show({
-    message: i18next.t("panels.setting.savedToast", {
-      files: written.map(fileName).join(", "),
-    }),
-  });
-}
 
 /* « VALIDER » — filing the edit the field is holding, on a tap (B-341).
 

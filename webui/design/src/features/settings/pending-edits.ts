@@ -41,7 +41,7 @@ export function rawValue(setting: Setting): unknown {
  * Returns:
  *     True when they are equal — lists compared by content.
  */
-function sameValue(first: unknown, second: unknown): boolean {
+export function sameValue(first: unknown, second: unknown): boolean {
   return Array.isArray(first) || Array.isArray(second)
     ? JSON.stringify(first) === JSON.stringify(second)
     : first === second;
@@ -71,7 +71,10 @@ export function changeSetting(identifier: string, value: unknown, kept = false):
     SETTINGS_STATE.digests.set(setting.file, heldDigest(setting.file));
   }
   SETTINGS_STATE.refused.delete(identifier);
-  if (!kept && sameValue(value, setting.raw)) pending.delete(identifier);
+  SETTINGS_STATE.refused.delete(`${setting.file}:`);
+  // WHILE A WRITE CARRIES THIS SETTING, the file's value is a change: it undoes what is on its way.
+  const underway = SETTINGS_STATE.sent.get(setting.file)?.values.has(identifier) === true;
+  if (!kept && !underway && sameValue(value, setting.raw)) pending.delete(identifier);
   else pending.set(identifier, value);
   store.touch();
 }

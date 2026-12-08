@@ -7,6 +7,11 @@
 // A WEIGHT IS TYPED AND SAVED through the file's own write, the one every
 // setting rides, carrying the digest the read answered: a file that moved
 // under the editor takes nothing, and says so in the settings' own words.
+//
+// THE VERSION THE FIRST WEIGHT WAS TYPED ON is pinned with the settings' own
+// pins, so the save compares against it — a file that moved meanwhile is a
+// conflict even once read again — and a write this interface made over it
+// renews it like any other.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useState, type ReactElement } from "react";
@@ -24,6 +29,7 @@ import {
 import { configurationStatusQuery, writeConfigurationFile } from "./queries";
 import { rankingCriterion, readAgainAction, weightInput } from "./variants";
 import { RankingPreview, type RankingFileBlock } from "./ranking-preview";
+import { SETTINGS_STATE } from "./state";
 
 type Criterion = Schemas["RankingCriterion"];
 
@@ -97,9 +103,6 @@ export function RankingScreen(): ReactElement {
   const [typed, setTyped] = useState<TypedByCriterion>({});
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
-  // THE VERSION THE FIRST WEIGHT WAS TYPED ON: the save compares against it, so
-  // a file that moved meanwhile is a conflict even once it has been read again.
-  const [typedOn, setTypedOn] = useState<string | null>(null);
   const ranking = (file?.values as { ranking?: { criteria?: Criterion[] } } | undefined)?.ranking;
   const criteria = ranking?.criteria ?? [];
   const saveOpen = Object.keys(typed).length > 0 && Object.values(typed).every(isWeight) && !saving;
@@ -122,7 +125,7 @@ export function RankingScreen(): ReactElement {
       answered = await writeConfigurationFile(
         file.name,
         { "ranking.criteria": (withTyped(file.values, typed).ranking as { criteria: Criterion[] }).criteria },
-        typedOn ?? file.digest,
+        SETTINGS_STATE.digests.get(file.name) ?? file.digest,
       );
     } catch (failure) {
       // A REFUSAL OF THE VALUES is said by its code; anything else by the screen's own words.
@@ -140,8 +143,8 @@ export function RankingScreen(): ReactElement {
       setConflict(true);
       return;
     }
-    setTyped({});
-    setTypedOn(null);
+    // ONLY WHAT WAS SENT LEAVES: a weight retyped while the write was under way waits.
+    setTyped((now) => Object.fromEntries(Object.entries(now).filter(([field, value]) => typed[field] !== value)));
     await client.invalidateQueries({ queryKey: rankingFileKey });
     await client.invalidateQueries({ queryKey: configurationStatusQuery.queryKey });
     toast?.show({ message: t("panels.setting.savedToast", { files: file.name }) });
@@ -150,7 +153,6 @@ export function RankingScreen(): ReactElement {
   const readAgain = () => {
     setConflict(false);
     setTyped({});
-    setTypedOn(null);
     void client.invalidateQueries({ queryKey: rankingFileKey });
   };
   return (
@@ -189,7 +191,9 @@ export function RankingScreen(): ReactElement {
                   aria-label={t("screens.ranking.weightLabel", { field: criterion.field })}
                   onChange={(event) => {
                     const value = event.currentTarget.value;
-                    if (typedOn === null && file !== undefined) setTypedOn(file.digest);
+                    if (Object.keys(typed).length === 0 && file !== undefined) {
+                      SETTINGS_STATE.digests.set(file.name, file.digest);
+                    }
                     setTyped((before) => ({ ...before, [criterion.field]: value }));
                   }} />
               </li>

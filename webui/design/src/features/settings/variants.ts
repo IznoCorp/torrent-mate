@@ -131,7 +131,7 @@ export const listAdd = cva(
  * above the tab bar, like every other fixed thing.
  */
 export const saveBar = cva(
-  "savebar absolute left-0 right-0 bottom-[var(--tm-bottom-bar-h,0px)] z-40 flex items-center " +
+  "savebar absolute left-0 right-0 bottom-[var(--tm-bottom-bar-h,0px)] z-40 flex flex-wrap items-center " +
     "gap-5 py-5 px-7 border-t border-border bg-background " +
     "[&_.sn]:flex-1 [&_.sn]:min-w-0 [&_.sn]:text-3 [&_.sn]:leading-[1.35] [&_.sn]:text-muted-foreground " +
     "[&_.sn_b]:block [&_.sn_b]:text-foreground [&_.sn_b]:text-4 " +
@@ -143,6 +143,9 @@ export const saveBar = cva(
     // it will write and « Enregistrer » within one glance, beside the pinned menu, never across the window.
     "desk:left-[var(--tm-rail-w)] desk:mx-auto desk:max-w-[var(--tm-column-w)] desk:border-x desk:rounded-t-4",
 );
+
+/** A notice the save bar carries: a line of its own, over the sentence and « Enregistrer ». */
+export const saveBarNotice = cva("basis-full min-w-0");
 
 /**
  * A ranking criterion's row on a desktop: the weight BESIDE its criterion, at the row's end, as a

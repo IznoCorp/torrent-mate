@@ -20,7 +20,7 @@
 // proved, and all of it is code somebody else has.
 import { CancelledError, QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
-import { holdBack, setDeparture } from "../app/outbox";
+import { holdBack, outboxDepth, setDeparture } from "../app/outbox";
 import type { components, paths } from "../contract/types";
 import { refusalCode } from "./refusal";
 import { SERVER_BASE } from "./server-base";
@@ -221,6 +221,30 @@ function newIdempotencyKey(): string {
   return `k-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/** What a held write's departure came back with: its answer, or the refusal that is final. */
+export type Replayed = { path: string; body: unknown; answer?: unknown; failure?: RequestFailure };
+
+const replayHeard: ((replayed: Replayed) => void)[] = [];
+
+/**
+ * Asks to hear every held write once it has departed and been decided: what was
+ * held was said to nobody, and whoever made it still waits for the answer.
+ *
+ * @param listener Called with the write and what it came back with.
+ */
+export function onReplayed(listener: (replayed: Replayed) => void): void {
+  replayHeard.push(listener);
+}
+
+/**
+ * How many writes the outbox still holds.
+ *
+ * @returns The count.
+ */
+export function heldWrites(): number {
+  return outboxDepth();
+}
+
 // THE REPLAY CALLS THE SAME FUNCTION THE FIRST ATTEMPT DID, with the same key
 // and the same body — MODEL Part 13's « replay calls the same mutation
 // function ». It is injected rather than imported by the outbox, because the
@@ -228,7 +252,23 @@ function newIdempotencyKey(): string {
 // kind that survives review: both halves read naturally on their own.
 setDeparture(
   async (envelope) => {
-    await dispatch(envelope.method, envelope.path, envelope.body, envelope.key);
+    const { method, path, body, key } = envelope;
+    let answer: unknown;
+    try {
+      answer = await dispatch(method, path, body, key);
+    } catch (failure) {
+      if (isFinalAnswer(failure)) {
+        for (const listener of replayHeard) listener({ path, body, failure: failure as RequestFailure });
+      }
+      throw failure;
+    }
+    for (const listener of replayHeard) listener({ path, body, answer });
+    // AN ANSWER SAYING « conflict » WROTE NOTHING: the queue keeps it among the
+    // refused departures, which the interface says.
+    if ((answer as { conflict?: unknown } | undefined)?.conflict === true) {
+      const unwritten: RequestFailure = { status: 409, title: "conflict", detail: `${method} ${path} wrote nothing` };
+      throw unwritten;
+    }
   },
   // WHETHER THE ANSWER IS FINAL — the only thing the queue needs to know, and
   // the only thing it may know.

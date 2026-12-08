@@ -15,6 +15,7 @@ import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { dialog, panel, toast } from "../../lib/shell-doors";
 import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
+import { pendingEdits } from "../../lib/pending-edits-door";
 import { refusalWords } from "../../lib/refusal";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -121,7 +122,8 @@ export function obligationParagraphs(obligations: Schemas["Obligation"][]): Dial
 
 /**
  * Writes one tracker setting over the version of its file the catalogue holds —
- * the SAME write Réglages makes — and says a conflict or a refusal.
+ * the SAME write Réglages makes — and says a conflict, a refusal or a write held
+ * offline.
  *
  * THE CATALOGUE IS READ AGAIN ONLY WHEN IT WAS INVALIDATED, so a write offline
  * still leaves with the digest read and is held by the outbox.
@@ -141,7 +143,15 @@ async function writeTrackerSetting(key: string, value: boolean, query = ""): Pro
     const digest = topics?.flatMap((topic) => topic.files).find((file) => file.name === TRACKER_FILE)?.digest ?? "";
     const answered = await send<{ conflict: boolean }>(
       "PUT", `/api/v1/config/files/${TRACKER_FILE}${query}`, { edits: { [key]: value }, digest });
-    if (answered === HELD || !answered?.conflict) return true;
+    if (answered === HELD) {
+      toast?.show({ message: say("held") });
+      return false;
+    }
+    if (!answered?.conflict) {
+      // An edit of this file waiting over the same version is not conflicted by this write.
+      await pendingEdits()?.written(TRACKER_FILE, digest);
+      return true;
+    }
     toast?.show({ message: say("conflict") });
   } catch (failure) {
     toast?.show({ message: refusalWords(failure, "refusals.internal") });

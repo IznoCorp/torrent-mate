@@ -16,6 +16,8 @@ export const SETTINGS_STATE: SettingsState = {
   conflictFiles: [],
   digests: new Map(),
   refused: new Map(),
+  sent: new Map(),
+  saving: null,
 };
 
 /**
@@ -29,6 +31,16 @@ export const SETTINGS_STATE: SettingsState = {
  */
 export function fileName(file: string): string {
   return file.includes(".") ? file : file + ".json5";
+}
+
+/**
+ * A file's name without its extension, as the catalogue names it.
+ *
+ * @param name The file's name.
+ * @returns The stem.
+ */
+export function fileStem(name: string): string {
+  return name.replace(/\.json5$/, "");
 }
 
 /**

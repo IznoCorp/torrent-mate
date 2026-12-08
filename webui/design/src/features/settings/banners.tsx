@@ -24,7 +24,29 @@ import { settingLabel } from "./labels";
 import { writeRefusalWords } from "../../lib/refusal";
 import { actionButton, loadErrorAction } from "../../ui/variants";
 import { SurfaceError } from "../../ui/state-surfaces";
-import { saveBar } from "./variants";
+import { saveBar, saveBarNotice } from "./variants";
+
+/** The page that draws the settings' own notices. */
+const SETTINGS_PAGE = "cfg";
+
+// The conflict, in its words and with its way out — the page's notice and the bar's.
+function ConflictNotice(): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <SurfaceError tone="warning" part="notice">
+      <b>{t("screens.settings.conflictLead")}</b>
+      {SETTINGS_STATE.conflictFiles.length === 0
+        ? t("screens.settings.conflictRest")
+        : t("screens.settings.conflictFiles", {
+            count: SETTINGS_STATE.conflictFiles.length,
+            files: SETTINGS_STATE.conflictFiles.map(fileName).join(", "),
+          })}{" "}
+      <button className={loadErrorAction()} data-reloadsettings="1">
+        {t("screens.settings.conflictReload")}
+      </button>
+    </SurfaceError>
+  );
+}
 
 // THE THREE BANNERS THE COPY NAMES, in one place and drawn on every branch of
 // this page.
@@ -53,7 +75,9 @@ export function SettingsBanners(): ReactElement {
   for (const [identifier, refusal] of SETTINGS_STATE.refused) {
     const setting = flattenSettings(topics).find((one) => settingIdentifier(one) === identifier);
     const words = writeRefusalWords(refusal) ?? t("refusals.internal");
-    refusals.set(words, [...(refusals.get(words) ?? []), setting === undefined ? identifier : settingLabel(setting)]);
+    // `<file>:` is a refusal of the configuration as a whole: it names its file.
+    const unnamed = identifier.endsWith(":") ? fileName(identifier.slice(0, -1)) : identifier;
+    refusals.set(words, [...(refusals.get(words) ?? []), setting === undefined ? unnamed : settingLabel(setting)]);
   }
   return (
     <>
@@ -69,20 +93,7 @@ export function SettingsBanners(): ReactElement {
           away by the banner appearing: losing the operator's work on top of the
           surprise would be the second loss, and reloading is offered as a
           decision rather than taken as one. */}
-      {SETTINGS_STATE.conflict ? (
-        <div data-part="settings/notice"><SurfaceError tone="warning" part="notice">
-          <b>{t("screens.settings.conflictLead")}</b>
-          {SETTINGS_STATE.conflictFiles.length === 0
-            ? t("screens.settings.conflictRest")
-            : t("screens.settings.conflictFiles", {
-                count: SETTINGS_STATE.conflictFiles.length,
-                files: SETTINGS_STATE.conflictFiles.map(fileName).join(", "),
-              })}{" "}
-          <button className={loadErrorAction()} data-reloadsettings="1">
-            {t("screens.settings.conflictReload")}
-          </button>
-        </SurfaceError></div>
-      ) : null}
+      {SETTINGS_STATE.conflict ? <div data-part="settings/notice"><ConflictNotice /></div> : null}
       {[...refusals].map(([words, labels]) => (
         <div data-part="settings/notice" data-refused="" key={words}>
           <SurfaceError tone="warning" part="notice">
@@ -120,6 +131,9 @@ export function SaveBar(): ReactElement | null {
   // A PENDING EDIT IS A STORE BUMP, filed from whichever page drew the setting:
   // the bar follows it itself, never the redraw of the page that hosts it.
   useStoreContent((content) => content.version);
+  // RÉGLAGES SAYS A CONFLICT IN ITS OWN NOTICES; on any other page the bar stands
+  // over, nothing else would.
+  const page = useStoreContent((content) => String(content.state.page ?? ""));
   const pending = SETTINGS_STATE.modifs.size;
   if (pending === 0) return null;
   const files = changedFiles().map(fileName).join(", ");
@@ -130,6 +144,9 @@ export function SaveBar(): ReactElement | null {
       role="region"
       aria-label={t("screens.settings.saveBarLabel")}
     >
+      {SETTINGS_STATE.conflict && page !== SETTINGS_PAGE ? (
+        <div className={saveBarNotice()} data-part="save-bar/conflict"><ConflictNotice /></div>
+      ) : null}
       <span className="sn" data-part="save-bar/pending">
         <b>
           {t(
@@ -141,7 +158,7 @@ export function SaveBar(): ReactElement | null {
         </b>{" "}
         {t("screens.settings.willWrite", { files })}
       </span>
-      <button className={actionButton({ kind: "submit" })} data-save="1">
+      <button className={actionButton({ kind: "submit" })} disabled={SETTINGS_STATE.saving !== null} data-save="1">
         {t("screens.settings.save")}
       </button>
     </div>

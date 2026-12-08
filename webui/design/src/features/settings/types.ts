@@ -33,12 +33,21 @@ export type SettingsState = {
   conflict: boolean;
   /** The files the last save found moved under the editor. */
   conflictFiles: string[];
-  /** Per file with pending edits, the digest it was read at when the first was filed. */
+  /** Per file with pending edits, the digest it was read at when the first was filed;
+   * renewed only by a write this interface made over that same version. The ranking
+   * screen pins its typed weights here too, under the file's whole name. */
   digests: Map<string, string>;
+  /** Per file, the write that carries its edits and is not answered: in flight, or held offline. */
+  sent: Map<string, SentWrite>;
+  /** The save under way, if any: there is one at a time. */
+  saving: Promise<void> | null;
   /** Per setting, the failure its last write earned — its status and the layer's
    * words — kept until it is written again. */
   refused: Map<string, WriteRefusal>;
 };
+
+/** One file's write as it left: the version it was made over, and each setting's value. */
+export type SentWrite = { digest: string; values: Map<string, unknown> };
 
 // One settings RUBRIC — the heading one navigates BY WHAT ONE WANTS TO CHANGE,
 // never by file, and the settings it holds.

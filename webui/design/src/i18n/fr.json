@@ -372,6 +372,11 @@
       "schedules.jobs.seed-sweep.cron": "Les obligations de partage atteintes sont notées.",
       "schedules.jobs.seed-purge.cron": "Les torrents de la préproduction sont retirés.",
       "schedules.jobs.library-catalogue-refresh.cron": "Les dates de parution des séries suivies sont relues."
+    },
+    "invalidReasons": {
+      "isolation": "Rien n'a été enregistré : une valeur désigne ce qui appartient à un autre environnement.",
+      "overridden_locally": "Rien n'a été enregistré : sur cette machine, local.json5 remplace ce réglage, qui se modifie à la main.",
+      "whole": "Rien n'a été enregistré : la configuration, prise dans son ensemble, ne serait plus valide."
     }
   },
   "screens": {
@@ -1838,7 +1843,8 @@
       "leaveStay": "Rester sur {{page}}",
       "conflictRest": " Le fichier a changé sur le disque pendant que vous l'éditiez : ce qui est à l'écran ne décrit plus ce qui est enregistré. Rien n'a été écrit.",
       "conflictFiles_one": " {{files}} a changé sur le disque pendant que vous l'éditiez : ce qui est à l'écran ne décrit plus ce qui est enregistré. Rien n'y a été écrit.",
-      "conflictFiles_other": " {{files}} ont changé sur le disque pendant que vous les éditiez : ce qui est à l'écran ne décrit plus ce qui est enregistré. Rien n'y a été écrit."
+      "conflictFiles_other": " {{files}} ont changé sur le disque pendant que vous les éditiez : ce qui est à l'écran ne décrit plus ce qui est enregistré. Rien n'y a été écrit.",
+      "replayConflict": "Conflit de version : {{files}} a changé sur le disque avant le retour du réseau. Rien n'y a été écrit."
     },
     "noAccess": {
       "title": "Ce compte n'ouvre aucune page.",
@@ -2371,7 +2377,8 @@
       "cancelledToast": "Modification annulée — rien n'avait été écrit.",
       "savedToast": "Enregistré — {{files}}.",
       "commit": "Valider",
-      "notSavedHere": "Ce réglage se modifie à la main, dans {{file}} : il ne s'enregistre pas d'ici."
+      "notSavedHere": "Ce réglage se modifie à la main, dans {{file}} : il ne s'enregistre pas d'ici.",
+      "heldToast": "Hors connexion : {{files}} partira au retour du réseau. Les modifications restent en attente."
     },
     "sort": {
       "title": "Trier la médiathèque",
@@ -2739,7 +2746,8 @@
       "uploadRefused": "{{tracker}} ne peut pas recevoir cette publication maintenant.",
       "uploadsOnDone": "{{tracker}} accepte les uploads.",
       "uploadsOffDone": "{{tracker}} n'accepte plus les uploads : aucun torrent n'y sera publié.",
-      "conflict": "Rien n'a été enregistré : la configuration a changé entre-temps. Recommencez."
+      "conflict": "Rien n'a été enregistré : la configuration a changé entre-temps. Recommencez.",
+      "held": "Hors connexion : le changement partira au retour du réseau."
     }
   },
   "discover": {

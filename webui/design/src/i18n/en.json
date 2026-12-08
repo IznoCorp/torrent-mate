@@ -372,6 +372,11 @@
       "schedules.jobs.seed-sweep.cron": "The seeding obligations met are recorded.",
       "schedules.jobs.seed-purge.cron": "The preproduction's torrents are removed.",
       "schedules.jobs.library-catalogue-refresh.cron": "The air dates of followed series are read again."
+    },
+    "invalidReasons": {
+      "isolation": "Nothing was saved: a value points at something that belongs to another environment.",
+      "overridden_locally": "Nothing was saved: on this machine local.json5 overrides this setting, which is edited by hand.",
+      "whole": "Nothing was saved: the configuration as a whole would no longer be valid."
     }
   },
   "screens": {
@@ -1838,7 +1843,8 @@
       "leaveStay": "Stay on {{page}}",
       "conflictRest": " The file changed on disk while you were editing it: what is on screen no longer describes what is saved. Nothing was written.",
       "conflictFiles_one": " {{files}} changed on disk while you were editing it: what is on screen no longer describes what is saved. Nothing was written to it.",
-      "conflictFiles_other": " {{files}} changed on disk while you were editing them: what is on screen no longer describes what is saved. Nothing was written to them."
+      "conflictFiles_other": " {{files}} changed on disk while you were editing them: what is on screen no longer describes what is saved. Nothing was written to them.",
+      "replayConflict": "Version conflict: {{files}} changed on disk before the network came back. Nothing was written to it."
     },
     "noAccess": {
       "title": "This account opens no page.",
@@ -2371,7 +2377,8 @@
       "cancelledToast": "Change cancelled — nothing had been written.",
       "savedToast": "Saved — {{files}}.",
       "commit": "Apply",
-      "notSavedHere": "This setting is edited by hand, in {{file}}: it is not saved from here."
+      "notSavedHere": "This setting is edited by hand, in {{file}}: it is not saved from here.",
+      "heldToast": "Offline: {{files}} will be sent when the network is back. The changes stay pending."
     },
     "sort": {
       "title": "Sort the library",
@@ -2739,7 +2746,8 @@
       "uploadRefused": "{{tracker}} cannot receive this publication right now.",
       "uploadsOnDone": "{{tracker}} accepts uploads.",
       "uploadsOffDone": "{{tracker}} no longer accepts uploads: no torrent will be published there.",
-      "conflict": "Nothing was saved: the configuration changed meanwhile. Try again."
+      "conflict": "Nothing was saved: the configuration changed meanwhile. Try again.",
+      "held": "Offline: the change will go out when the network is back."
     }
   },
   "discover": {
