@@ -316,6 +316,8 @@ class PublicationService:
             if not config.cross_seed.enabled or provider is None or not provider.enabled:
                 return
             if tracker not in self._registry.queryable_for(str(media_type)):
+                # Dated all the same: undated, it would be chosen before the tracker's others at every pass.
+                publications.followed(source, tracker, self._wall_clock())
                 return
             if not take_search_turn(
                 self._store.cross_seed, config.cross_seed, wall_clock=self._wall_clock, sleep=self._sleep

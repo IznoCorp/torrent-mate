@@ -922,6 +922,18 @@ def test_a_tracker_that_does_not_answer_a_follow_changes_nothing_and_waits_a_day
     assert world.store.publications.waiting(world.wall.now - 86_400) == []
 
 
+def test_a_follow_of_a_tracker_that_cannot_be_asked_waits_a_day(world: World) -> None:
+    """Left undated it would be chosen at every pass, before the tracker's other publications."""
+    world.publish()
+    quota = world.store.cross_seed.daily_searches_remaining(250)
+    world.registry = FakeRegistry({}, [_ORIGIN_TRACKER])
+
+    world.service().follow(_SOURCE, _TARGET)
+
+    assert world.row().followed_at == world.wall.now and world.row().state == "sent"
+    assert world.store.cross_seed.daily_searches_remaining(250) == quota
+
+
 def test_a_follow_never_asks_the_publisher(world: World) -> None:
     """Found, finished: nothing is sent, saved nor fetched."""
     world.publisher.answer = Unanswered("timeout")
