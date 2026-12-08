@@ -14,8 +14,9 @@ never taken for another release, and so is a pick on a row that is not waiting t
 would drop it, then take the engine's own choice.
 
 The schedule is the environment's own. Where ``schedules.enabled``, it is the scheduler's: each
-pass's cadence from the configuration and the job catalogue (K8). Else it is what PM2's ``schedule``
-apps of ``ecosystem.config.js`` run (:data:`PASS_CRONS`), which this process never reads at run time.
+pass's cadence from the configuration and the job catalogue (K8). Else it is :data:`PASS_CRONS`: what
+prod's PM2 ``schedule`` apps run, and for the preprod, which has none, the times its retired apps ran at.
+This process never reads ``ecosystem.config.js`` at run time.
 """
 
 from __future__ import annotations
@@ -79,8 +80,8 @@ class PassCrons:
     grab: str
 
 
-#: The environments PM2 schedules the passes of, mirroring ``ecosystem.config.js`` (pinned by a test).
-#: Dev has no scheduler app, so it is not listed.
+#: Prod's mirror ``ecosystem.config.js``; the preprod's are those its retired apps ran (each pinned by a
+#: test). Dev never had a scheduler app, so it is not listed.
 PASS_CRONS: Final[dict[Environment, PassCrons]] = {
     Environment.PROD: PassCrons(search="10 3,15 * * *", grab="20 3,15 * * *"),
     Environment.STAGING: PassCrons(search="40 3,15 * * *", grab="50 3,15 * * *"),

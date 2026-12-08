@@ -6,6 +6,9 @@ const ACTIONS_KEY = ["/api/v1/maintenance/actions"];
 /** The append-only record of what was destroyed, by whom and when. */
 const DESTRUCTIVE_LOG_KEY = ["/api/v1/maintenance/destructive-log"];
 
+/** A destructive command's last trial, read from the history. */
+const TRIAL_KEY = ["/api/v1/pipeline/history", "trial"];
+
 /** What a server event refreshes on maintenance. */
 export const maintenanceLiveRules: readonly LiveRule[] = [
   {
@@ -22,6 +25,13 @@ export const maintenanceLiveRules: readonly LiveRule[] = [
     because:
       "a maintenance run that deletes or moves writes the journal and "
       + "dispatches nothing; its settlement does not say which it was",
+  },
+  {
+    types: ["RunSettled"],
+    keys: [TRIAL_KEY],
+    because:
+      "a trial that settles opens « Lancer pour de vrai » (O-3), with the "
+      + "panel it was asked from still open",
   },
   {
     types: ["ItemDispatched"],

@@ -24,6 +24,7 @@ from personalscraper.app.configuration.save import ConfigurationSave, SaveOutcom
 from personalscraper.app.errors import AppForbidden, AppNotFound, AppValidationError, RefusalCode
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER
+from personalscraper.conf.json5_edit import Json5EditRefused
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 
@@ -181,6 +182,76 @@ def test_a_save_writes_backs_up_commits_and_says_so(rig: Rig, writer: Actor) -> 
     ).stdout.strip()
     assert subject == writer.account_id
     assert [event.file for event in rig.events] == ["thresholds"]
+
+
+def test_a_save_changes_the_value_and_nothing_else(rig: Rig, writer: Actor) -> None:
+    """The explanations and the rest of the file stay byte for byte."""
+    path = rig.config_dir / "tracker.json5"
+    before = path.read_bytes()
+
+    rig.save.update(writer, "tracker", {"tracker.max_total_results": 51}, rig.digest("tracker"))
+
+    assert path.read_bytes() == before.replace(b"max_total_results: 50", b"max_total_results: 51")
+
+
+def test_declaring_a_new_overlay_keeps_the_master_s_comments(rig: Rig, writer: Actor) -> None:
+    """The master gains one entry at the end of its list."""
+    master = rig.config_dir / "config.json5"
+    shipped = master.read_bytes()
+    master.write_bytes(shipped.replace(b'    "schedules.json5",\n', b""))
+    (rig.config_dir / "schedules.json5").unlink()
+
+    rig.save.update(writer, "schedules", {"schedules.enabled": True}, "")
+
+    assert master.read_bytes() == shipped
+
+
+def test_a_file_the_editor_cannot_place_is_rewritten_and_logged(
+    rig: Rig, writer: Actor, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The save still lands, as before, and the log says the comments were not kept."""
+
+    def refuse(text: str, values: Mapping[str, Any]) -> Any:
+        raise Json5EditRefused("mismatch")
+
+    monkeypatch.setattr(save_module, "edit_json5", refuse)
+
+    rig.save.update(writer, "thresholds", {"thresholds.min_free_space_disk_gb": 42}, rig.digest("thresholds"))
+
+    assert rig.values("thresholds")["thresholds"]["min_free_space_disk_gb"] == 42
+    assert (rig.config_dir / "thresholds.json5").read_text(encoding="utf-8").startswith("// Written by TorrentMate")
+    assert "configuration_comments_not_kept" in caplog.text
+
+
+def test_a_rewrite_the_loader_would_refuse_is_written_as_plain_json(rig: Rig, writer: Actor) -> None:
+    """NUL then a digit is dumped by JSON5 as an escape it refuses: the file written still loads."""
+    value = "\x001 "
+
+    rig.save.update(writer, "categories", {"categories.movies.folder_name": value}, rig.digest("categories"))
+
+    assert rig.values("categories")["categories"]["movies"]["folder_name"] == value
+
+
+def test_a_save_keeps_a_crlf_file_s_line_ends(rig: Rig, writer: Actor) -> None:
+    """The value changes; every line still ends as it did."""
+    path = rig.config_dir / "tracker.json5"
+    before = path.read_bytes().replace(b"\n", b"\r\n")
+    path.write_bytes(before)
+
+    rig.save.update(writer, "tracker", {"tracker.max_total_results": 51}, rig.digest("tracker"))
+
+    assert path.read_bytes() == before.replace(b"max_total_results: 50", b"max_total_results: 51")
+
+
+def test_a_list_written_whole_logs_the_comments_it_drops(
+    rig: Rig, writer: Actor, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A reordered list loses the comments between its items, and the log says so."""
+    criteria = rig.values("ranking")["ranking"]["criteria"]
+
+    rig.save.update(writer, "ranking", {"ranking.criteria": criteria[::-1]}, rig.digest("ranking"))
+
+    assert "configuration_comments_dropped" in caplog.text
 
 
 def test_an_old_digest_is_a_conflict_that_writes_nothing(rig: Rig, writer: Actor) -> None:

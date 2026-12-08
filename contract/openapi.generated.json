@@ -5879,7 +5879,7 @@
       },
       "RunDetail": {
         "additionalProperties": false,
-        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.",
+        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.\n    subject: For one medium's passage, its title.",
         "properties": {
           "command": {
             "anyOf": [
@@ -5983,6 +5983,17 @@
             },
             "title": "Steps",
             "type": "array"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
           },
           "trigger": {
             "title": "Trigger",

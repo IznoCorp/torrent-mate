@@ -8,7 +8,8 @@
    in it may carry a password;
 5. a tracker the save switches on is probed first, with the env file as it is now. On is the
    effective state: set on by the file, and not held off for a failure by ``tracker_health``;
-6. backup, atomic write, commit in the directory's own git under the account's id;
+6. backup, atomic write, commit in the directory's own git under the account's id: only the
+   changed values are written, the comments and the rest of the file stay as they were;
 7. an overlay the master does not declare is created, then declared; if that second write fails
    the first is undone.
 
@@ -21,6 +22,7 @@ import contextlib
 import copy
 import datetime
 import hashlib
+import json
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,6 +51,7 @@ from personalscraper.app.trackers.activation import TrackerActivation
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.conf.config_git import commit_config_dir, ensure_config_repo
 from personalscraper.conf.isolation import EnvironmentIsolationError
+from personalscraper.conf.json5_edit import Json5EditRefused, edit_json5, holds
 from personalscraper.conf.loader import (
     LOCAL_FILENAME,
     MASTER_FILENAME,
@@ -296,6 +299,42 @@ def _carries_password(address: object) -> bool:
     if parts.password or parse_qs(parts.query).get("password"):
         return True
     return "@" in address and "@" not in parts.netloc
+
+
+def _content(path: Path, values: Mapping[str, Any], now: datetime.datetime) -> str:
+    """Write the values into the file's own text; rewrite it whole when they cannot be placed.
+
+    Args:
+        path: The file, present or not.
+        values: Its new content.
+        now: The time a rewrite is stamped with.
+
+    Returns:
+        The text to write.
+
+    Raises:
+        Json5EditRefused: Neither form of the rewrite holds the values.
+    """
+    if path.is_file():
+        try:
+            # From the bytes: a text read would turn the file's own line ends into others.
+            edited = edit_json5(path.read_bytes().decode("utf-8"), values)
+        except Json5EditRefused as exc:
+            log.warning("configuration_comments_not_kept", file=path.name, reason=str(exc))
+        else:
+            if edited.dropped:
+                log.warning("configuration_comments_dropped", file=path.name, keys=list(edited.dropped))
+            return edited.text
+    header = f"// Written by TorrentMate {now.isoformat()} — hand-written comments are not preserved.\n"
+    # Plain JSON is JSON5 and escapes every control character; the two line separators it leaves
+    # raw are refused by the loader's parser.
+    plain = json.dumps(values, indent=2, ensure_ascii=False).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    for dumped in (json5.dumps(values, indent=2, ensure_ascii=False), plain):
+        text = f"{header}{dumped}\n"
+        with contextlib.suppress(ValueError):
+            if holds(text, values):
+                return text
+    raise Json5EditRefused("unreadable")
 
 
 class ConfigurationSave:
@@ -592,7 +631,7 @@ class ConfigurationSave:
             raise
 
     def _replace(self, path: Path, values: Mapping[str, Any]) -> None:
-        """Back a file up, then write it whole, owner-only.
+        """Back a file up, then write its new content, owner-only.
 
         Args:
             path: The file.
@@ -607,9 +646,9 @@ class ConfigurationSave:
             backup.write_bytes(path.read_bytes())
             for old in sorted(backups.glob(f"{path.name}.*.json5"))[:-BACKUPS_KEPT]:
                 old.unlink()
-        header = f"// Written by TorrentMate {now.isoformat()} — hand-written comments are not preserved.\n"
+        content = _content(path, values, now)
         try:
-            atomic_write_text(path, header + json5.dumps(values, indent=2, ensure_ascii=False) + "\n", mode=0o600)
+            atomic_write_text(path, content, mode=0o600)
         except BaseException:
             with contextlib.suppress(OSError):
                 path.with_suffix(path.suffix + ".tmp").unlink()

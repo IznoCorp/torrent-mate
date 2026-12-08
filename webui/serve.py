@@ -827,7 +827,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # Same backstop as /assets/ above: resolve() then containment, so a
             # traversal cannot reach outside the build's own output directory.
             file_ = (VITE_DIR / path_[len("/vite/") :]).resolve()
-            types = {".js": "text/javascript", ".css": "text/css", ".map": "application/json"}
+            types = {
+                ".js": "text/javascript",
+                ".css": "text/css",
+                ".map": "application/json",
+                ".woff2": "font/woff2",
+            }
             content_type = types.get(file_.suffix)
             if content_type is None or not file_.is_file() or not file_.is_relative_to(VITE_DIR.resolve()):
                 self._send(404, b"")

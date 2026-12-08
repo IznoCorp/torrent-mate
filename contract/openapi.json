@@ -10245,7 +10245,8 @@
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "description": "how it ended, as the run recorded it. One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it)"
           },
           "successCount": {
             "type": [
@@ -10306,7 +10307,8 @@
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "description": "how it ended, as the run recorded it. One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it)"
           },
           "startedAt": {
             "type": [
@@ -10562,6 +10564,13 @@
               "null"
             ],
             "description": "the tail of the run's raw output — data displayed verbatim and folded, not copy. Null for a run recorded before output capture existed"
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "for one medium's passage, its title; null otherwise"
           }
         },
         "required": [

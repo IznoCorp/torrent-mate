@@ -473,6 +473,8 @@ export async function postJson(path: ContractPath | (string & {}), body: unknown
  * @param method The method, upper case.
  * @param path The contract address, parameters already substituted.
  * @param body What to send, if anything.
+ * @param options `neverHeld` for a mutation that leaves now or not at all: a
+ *     network that does not answer then rejects as it does, and nothing is sent later.
  * @returns The parsed answer, or undefined for a status that carries no body.
  * @throws RequestFailure When the layer refuses, carrying its real reason.
  */
@@ -480,13 +482,14 @@ export async function send<Result>(
   method: "POST" | "PUT" | "PATCH" | "DELETE",
   path: ContractPath | (string & {}),
   body?: unknown,
+  { neverHeld = false }: { neverHeld?: boolean } = {},
 ): Promise<Result | undefined | typeof HELD> {
   const key = newIdempotencyKey();
   // ONE FILE, ONE WRITE AHEAD. While a write of a configuration file is held, a
   // later one waits behind it, whoever makes it: sent now over the same version,
   // one of the two would be refused as though someone else had written. The first
   // to depart moves the others to the version it left (`rebaseHeld`).
-  const file = fileWritten(path);
+  const file = neverHeld ? undefined : fileWritten(path);
   if (file !== undefined && (await matching((envelope) => fileWritten(envelope.path) === file)).length > 0) {
     accepted += 1;
     if (await holdBack({ key, method, path, body, accepted: Date.now(), order: accepted })) {
@@ -509,7 +512,7 @@ export async function send<Result>(
     // has decided nothing: the mutation has not failed, it has not departed,
     // and rolling it back would erase an action the operator made and that is
     // still going to happen.
-    if (isRequestFailure(refused)) throw refused;
+    if (isRequestFailure(refused) || neverHeld) throw refused;
     accepted += 1;
     const held = await holdBack({
       key, method, path, body, accepted: Date.now(), order: accepted,

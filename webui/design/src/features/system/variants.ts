@@ -13,6 +13,9 @@ export const runFacts = cva("flex-1 min-w-0");
 /** A fact that is a time or a measure: it wraps whole. */
 export const runFact = cva("whitespace-nowrap");
 
+/** The medium a passage is about: a release's name has no space to break at, so it breaks anywhere. */
+export const runSubject = cva("h2 text-3 font-bold m-0 text-foreground [overflow-wrap:anywhere]");
+
 /** One step of a passage: its name and status, then its counts and its reasons. */
 export const runStep = cva("flex flex-col gap-2 py-4 px-5 border-b border-border last:border-b-0 bg-card");
 
@@ -28,15 +31,6 @@ export const runReason = cva("text-1 font-mono text-muted-foreground wrap-anywhe
 
 /** The error a failed passage recorded, drawn whole. */
 export const runError = cva("text-2 font-mono text-danger-text wrap-anywhere");
-
-/**
- * The raw output, monospaced, its lines WRAPPED and broken anywhere: nothing on
- * a phone scrolls sideways, a log included (§ 12, the operator's ruling).
- */
-export const runLog = cva(
-  "mt-3 max-h-[60dvh] overflow-x-hidden overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-1 " +
-    "text-foreground bg-muted rounded-2 p-4",
-);
 
 /**
  * A heading with what it heads, inside one section of a page: the page's body

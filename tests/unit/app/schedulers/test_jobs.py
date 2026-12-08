@@ -1,14 +1,15 @@
 """Tests for the catalogue of scheduled jobs (K8 P7, DESIGN § 1.4 and § 2.2).
 
-Where ``ecosystem.config.js`` still schedules a job, the catalogue's default is that cron: the
-move from PM2 to the application's scheduler changes no time.
+Where ``ecosystem.config.js`` still schedules a job (prod), the catalogue's default is that cron: the
+move from PM2 to the application's scheduler changes no time. The preprod's apps are retired, so
+the times they ran at are pinned here by values of their own.
 """
 
 from datetime import datetime
 
 import pytest
 
-from personalscraper.app.schedulers.jobs import JOBS, Cadence, cadence
+from personalscraper.app.schedulers.jobs import JOBS, PM2_JOBS, Cadence, cadence
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.schedules import JobId, SchedulesConfig
 from personalscraper.scheduler import next_fire
@@ -53,11 +54,40 @@ def test_the_catalogue_holds_the_eleven_jobs() -> None:
 
 
 def test_each_default_is_the_cron_pm2_runs() -> None:
-    """Where PM2 schedules a job, on prod or on preprod, the default is its cron and it is on."""
+    """Where PM2 schedules a job, on prod alone, the default is its cron and it is on."""
     crons = _pm2_crons()
-    assert {environment for environment, _ in crons} <= {Environment.PROD, Environment.STAGING}
+    assert {environment for environment, _ in crons} == {Environment.PROD}
     defaults = {(environment, job): JOBS[job].default(environment) for environment, job in crons}
     assert defaults == {key: Cadence(enabled=True, cron=cron) for key, cron in crons.items()}
+
+
+def test_the_jobs_said_to_run_under_pm2_are_the_files_schedule_apps() -> None:
+    """``PM2_JOBS`` mirrors ``ecosystem.config.js``: none on preprod, none on dev."""
+    crons = _pm2_crons()
+    scheduled = {env: frozenset(job for runs_in, job in crons if runs_in is env) for env in Environment}
+    assert dict(PM2_JOBS) == scheduled
+
+
+@pytest.mark.parametrize(
+    ("job", "cron"),
+    [
+        (JobId.INDEX_FULL, "0 1 * * 3"),
+        (JobId.FOLLOW_DETECT, "30 3 * * *"),
+        (JobId.SEARCH, "40 3,15 * * *"),
+        (JobId.GRAB, "50 3,15 * * *"),
+        (JobId.HEALTH_CHECK, "20 * * * *"),
+        (JobId.SEED_SWEEP, "50 * * * *"),
+        (JobId.SEED_PURGE, "0 2 * * *"),
+    ],
+)
+def test_the_jobs_pm2_ran_on_preprod_keep_their_times(job: JobId, cron: str) -> None:
+    """Retiring the preprod's apps moves no time (k2-prep DESIGN § 3.5).
+
+    Args:
+        job: The job.
+        cron: The cron its preprod app ran it on.
+    """
+    assert JOBS[job].default(Environment.STAGING) == Cadence(enabled=True, cron=cron)
 
 
 @pytest.mark.parametrize(

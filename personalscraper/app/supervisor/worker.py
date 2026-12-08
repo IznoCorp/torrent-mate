@@ -54,6 +54,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 from rich.console import Console
 
 from personalscraper.app.acquisition.runner import grab_options_json, prime_options_json
+from personalscraper.app.history.passages import mark_passage_start
 from personalscraper.app.maintenance.execution import ActionKilled, run_action
 from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.app.store.store import AppStore, build_app_store
@@ -640,6 +641,9 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
         with events(config) as bus, _KillSwitch(killed) as switch, listening_for_filed(switch.filed):
             blank = TunnelRunContext(tunnels=store.tunnels, kernels={}, data_dir=data_dir, event_bus=bus)
             try:
+                before = store.tunnels.get(tunnel_id)
+                # What it climbs from here is the passage the history records once it settles.
+                mark_passage_start(data_dir, request.uid, 0 if before is None else len(before.rungs))
                 switch.deliver_held()
                 with open_kernels(config, settings) as kernels:
                     context = TunnelRunContext(

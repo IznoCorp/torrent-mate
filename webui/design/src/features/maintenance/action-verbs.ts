@@ -36,8 +36,11 @@ const inFlight = new Set<string>();
  *
  * AN ASK IS ONLY EVER QUEUED. The server starts nothing in the request, so a
  * run and a blank run both say they wait in the queue — never that they started
- * or finished. Offline is neither: `send` answers `HELD` when the mutation waits
- * for a network that is not there.
+ * or finished.
+ *
+ * ONLY A BLANK RUN MAY WAIT FOR THE NETWORK (`send` answers `HELD`). A real run
+ * leaves on the press that asked it or not at all: kept, it would delete hours
+ * later, on a confirmation and a trial nobody is looking at any more.
  *
  * Args:
  *     client: The cache the maintenance surfaces read.
@@ -45,41 +48,75 @@ const inFlight = new Set<string>();
  *     dry: Whether it is the blank run — decided by the panel, which is where
  *         the switch and the destructive rule are both read, and carried here
  *         rather than recomputed: two readings of one question drift.
+ *
+ * Raises:
+ *     The refusal, as the server answered it, or the network's own error when no
+ *     server answered a real run: where it is said is the caller's.
  */
-async function runAction(
+export async function sendRun(
   client: QueryClient,
   identifier: string,
   dry: boolean,
 ): Promise<void> {
-  const say = (key: string, values?: Record<string, unknown>) =>
-    i18next.t(`verbs.maintenance.${key}`, values ?? {});
+  const say = (key: string) => i18next.t(`verbs.maintenance.${key}`);
+  const answered = await send(
+    "POST",
+    `/api/v1/maintenance/actions/${encodeURIComponent(identifier)}/run`,
+    { dryRun: dry },
+    { neverHeld: !dry },
+  );
+  if (answered === HELD) {
+    toast?.show({ message: say("dryHeld") });
+    return;
+  }
+  toast?.show({ message: say(dry ? "dryQueued" : "queued") });
+  // THE PIPELINE IS RE-READ, because that is where a real run becomes
+  // visible: Système draws the pipeline's own state, and an answer nobody
+  // invalidates leaves it showing the machine as it was before the command.
+  // A BLANK RUN RE-READS IT TOO — it moved nothing, and proving that on the
+  // surface is worth exactly as much as proving the other. AND THE LOCKS: a
+  // real run takes the pipeline's lock, and Système's « Verrou du pipeline »
+  // read before the command went on saying « Libre » over it.
+  await client.refetchQueries({ queryKey: ["/api/v1/pipeline/status"] });
+  await client.refetchQueries({ queryKey: ["/api/v1/maintenance/locks"] });
+  panel?.redraw();
+}
+
+/**
+ * The words for an ask that failed.
+ *
+ * A NETWORK THAT DID NOT ANSWER IS AN ERROR, a server's refusal a parsed body.
+ * The first says nothing is known to have started and nothing will be sent later.
+ *
+ * Args:
+ *     failure: What `sendRun` raised.
+ *
+ * Returns:
+ *     The sentence.
+ */
+export function runFailureWords(failure: unknown): string {
+  return failure instanceof Error
+    ? i18next.t("verbs.maintenance.unsent")
+    : refusalWords(failure, "verbs.maintenance.refused");
+}
+
+/**
+ * The verb's press: one ask at a time for a command, its refusal said in passing.
+ *
+ * Args:
+ *     client: The cache the maintenance surfaces read.
+ *     identifier: The command.
+ *     dry: Whether it is the blank run.
+ */
+async function runAction(client: QueryClient, identifier: string, dry: boolean): Promise<void> {
   if (inFlight.has(identifier)) return;
   inFlight.add(identifier);
   try {
-    const answered = await send(
-      "POST",
-      `/api/v1/maintenance/actions/${encodeURIComponent(identifier)}/run`,
-      { dryRun: dry },
-    );
-    if (answered === HELD) {
-      toast?.show({ message: say(dry ? "dryHeld" : "held") });
-      return;
-    }
-    toast?.show({ message: say(dry ? "dryQueued" : "queued") });
-    // THE PIPELINE IS RE-READ, because that is where a real run becomes
-    // visible: Système draws the pipeline's own state, and an answer nobody
-    // invalidates leaves it showing the machine as it was before the command.
-    // A BLANK RUN RE-READS IT TOO — it moved nothing, and proving that on the
-    // surface is worth exactly as much as proving the other. AND THE LOCKS: a
-    // real run takes the pipeline's lock, and Système's « Verrou du pipeline »
-    // read before the command went on saying « Libre » over it.
-    await client.refetchQueries({ queryKey: ["/api/v1/pipeline/status"] });
-    await client.refetchQueries({ queryKey: ["/api/v1/maintenance/locks"] });
-    panel?.redraw();
+    await sendRun(client, identifier, dry);
   } catch (failure) {
     // THE SERVER'S REASON WHEN IT GIVES ONE — a duplicate, a trial owed — in the
-    // interface's words; the command's own sentence otherwise.
-    toast?.show({ message: refusalWords(failure, "verbs.maintenance.refused") });
+    // interface's words; the command's own sentence when it gives none.
+    toast?.show({ message: runFailureWords(failure) });
   } finally {
     inFlight.delete(identifier);
   }

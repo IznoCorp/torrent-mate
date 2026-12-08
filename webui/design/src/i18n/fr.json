@@ -1181,7 +1181,8 @@
         "error": "échoué",
         "running": "en cours",
         "killed": "interrompu",
-        "paused": "en pause"
+        "paused": "en pause",
+        "blocked": "bloqué"
       },
       "triggeredBy": "déclenchement : {{trigger}}",
       "dryRun": "à blanc",
@@ -1198,14 +1199,17 @@
         "dispatch": "Rangement sur les disques",
         "follow-detect": "Détection des suivis",
         "search": "Recherche des sorties",
-        "grab": "Récupération"
+        "grab": "Récupération",
+        "plex": "Vérification Plex"
       },
       "stepStatus": {
         "success": "faite",
         "skipped": "sautée",
         "error": "en échec",
         "running": "Étape en cours",
-        "unknown": "—"
+        "unknown": "—",
+        "blocked": "bloquée",
+        "unfinished": "non terminée"
       },
       "succeeded_one": "{{count}} réussi",
       "succeeded_other": "{{count}} réussis",
@@ -2426,8 +2430,22 @@
       "runDry": "Lancer à blanc",
       "run": "Lancer",
       "runForReal": "Lancer pour de vrai",
-      "runForRealHint": "Lisez d'abord ce que l'essai à blanc nomme.",
-      "runForRealMention": "après l'essai"
+      "runForRealMention": "après l'essai",
+      "real": {
+        "instance": "Cette instance interdit de supprimer de la médiathèque, pour tous les comptes : la commande ne s'y lance qu'à blanc.",
+        "right": "Votre rôle ne tient pas le droit de supprimer de la médiathèque : vous ne la lancez qu'à blanc.",
+        "reading": "Recherche du dernier essai…",
+        "unreadable": "L'historique ne se lit pas : impossible de savoir si un essai a réussi.",
+        "noTrial": "Aucun essai réussi de cette commande : lancez-la d'abord à blanc.",
+        "expired": "Le dernier essai réussi ({{moment}}) date de plus de 30 minutes : relancez la commande à blanc.",
+        "open": "Essai réussi à {{from}}, le bouton se referme à {{until}}. Voici ce que l'essai a nommé.",
+        "namedNothing": "L'essai n'a rien écrit.",
+        "confirmHeading": "Lancer « {{title}} » pour de vrai ?",
+        "confirmText": "L'essai de {{from}} a nommé ce que la commande touche.",
+        "confirmWarning": "Ce qui est supprimé ou réécrit ne revient pas.",
+        "confirmWarningRest": " La commande agit sur la médiathèque telle qu'elle est maintenant.",
+        "cancel": "Annuler"
+      }
     },
     "risks": {
       "ro": "ne change rien",
@@ -2751,9 +2769,9 @@
     "maintenance": {
       "queued": "Commande en file — suivez-la dans « Système ».",
       "dryQueued": "Essai à blanc en file — il ne modifiera rien. Suivez-le dans « Système ».",
-      "held": "Commande demandée — en attente du réseau, elle partira au retour.",
       "dryHeld": "Essai à blanc demandé — en attente du réseau.",
-      "refused": "La commande n'a pas abouti."
+      "refused": "La commande n'a pas abouti.",
+      "unsent": "Le réseau n'a pas répondu : rien ne dit que la commande ait démarré, et rien ne sera envoyé plus tard."
     },
     "trackers": {
       "remove": {

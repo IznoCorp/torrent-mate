@@ -48,3 +48,38 @@ describe("a passage's facts", () => {
     expect(text).toMatch(/en ligne de commande · 14\/07 .* · 1 s · à blanc/); // french-ok: the rendered line
   });
 });
+
+describe("a failed step", () => {
+  it("is not said blocked too, nor to have counted nothing", () => {
+    const row = drawn({ status: "error", successCount: 0, counts: { blocked: 1 } });
+    expect(row).toContain("en échec"); // french-ok: the rendered word
+    expect(row).not.toContain("bloqué"); // french-ok: the rendered word
+    expect(row).not.toContain("run/step-counts");
+  });
+
+  it("still says what else it counted", () => {
+    expect(drawn({ status: "error", counts: { blocked: 1 } })).toContain(">1 réussi<"); // french-ok: the rendered line
+  });
+});
+
+describe("one medium's passage", () => {
+  const passage: Schemas["RunDetail"] = {
+    runUid: "a", trigger: "completion", dryRun: false, startedAt: "2026-08-14T05:08:22+00:00",
+    endedAt: "2026-08-14T05:09:00+00:00", outcome: "success", durationS: 38, kind: "pipeline", command: null,
+    subject: "Silo", optionsJson: '{"subject": "Silo"}', outputTail: null, error: null,
+    steps: [{ name: "plex", status: "blocked", counts: { blocked: 1 }, reasons: [] }],
+  };
+
+  it("is titled by its medium, says it is blocked, and shows no raw options", () => {
+    const markup = renderToStaticMarkup(createElement(RunBody, { run: passage }));
+    expect(markup).toContain('data-part="run/subject">Silo<');
+    expect(markup).toContain("bloqué<"); // french-ok: the rendered word
+    expect(markup).not.toContain("run/options");
+  });
+
+  it("words the Plex check and a step left unfinished", () => {
+    const row = drawn({ name: "plex", status: "unfinished", successCount: 0 });
+    expect(row).toContain("Vérification Plex"); // french-ok: the rendered words
+    expect(row).toContain("non terminée"); // french-ok: the rendered words
+  });
+});

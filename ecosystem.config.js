@@ -13,7 +13,7 @@
 //             every daemon/cron below, via the prod clone's own venv binary. Decoupled
 //             from the dev checkout so the crons NEVER execute an in-flight feature branch.
 //   staging = ~/staging/torrentmate  — tracks `staging` (autodeploy). The PREPROD: its web
-//             and its scheduled jobs (k2-prep DESIGN § 3.5), in the `staging` environment
+//             and its supervisor, in the `staging` environment
 //             (PERSONALSCRAPER_ENV=staging) on its own overlay, secrets file, data_dir and
 //             disk roots — it shares nothing with prod but the torrent client, inside its
 //             own category (O-1 A). scripts/deploy-staging.sh restarts these apps alone.
@@ -378,6 +378,9 @@ module.exports = {
     // `treekill: false`: a stop, restart or deploy signals the supervisor alone. Its workers are
     // its children, and PM2's default tree kill ended the run in flight; a worker must outlive the
     // supervisor so that the next one adopts its run.
+    // The preprod has no `schedule` app: this supervisor fires its scheduled jobs while its
+    // overlay's `schedules.enabled` is true (K8; the times are app/schedulers/jobs.py's). Rolled
+    // back to `watch`, it fires none.
     {
       name: "personalscraper-preprod-watch",
       script: "/Users/izno/staging/torrentmate-venv/bin/personalscraper",
@@ -394,137 +397,6 @@ module.exports = {
       // is still restarted.
       stop_exit_codes: [78],
       treekill: false,
-      env: {
-        PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_ENV: "staging",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config-staging",
-        PERSONALSCRAPER_ENV_FILE: "/Users/izno/.torrentmate/.env-staging",
-        PERSONALSCRAPER_LANG: "fr",
-      },
-    },
-
-    // ---- PREPROD scheduled jobs (k2-prep DESIGN § 3.5) ----
-    // The `staging` environment's engine, offset from prod's crons so the two never fire
-    // together. Same self-managed `schedule` loop as prod's jobs; run from the staging clone
-    // on the preprod's overlay and secrets file (see torrentmate-web-staging above).
-    // 03:30 daily (prod 03:00)
-    {
-      name: "personalscraper-preprod-follow-detect",
-      script: "/Users/izno/staging/torrentmate-venv/bin/personalscraper",
-      args: "schedule --cron '30 3 * * *' -- follow detect",
-      interpreter: "none",
-      cwd: "/Users/izno/staging/torrentmate",
-      autorestart: true,
-      restart_delay: 60000,
-      kill_timeout: 30000,
-      env: {
-        PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_ENV: "staging",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config-staging",
-        PERSONALSCRAPER_ENV_FILE: "/Users/izno/.torrentmate/.env-staging",
-        PERSONALSCRAPER_LANG: "fr",
-      },
-    },
-    // 03:40 / 15:40 (prod :10)
-    {
-      name: "personalscraper-preprod-search",
-      script: "/Users/izno/staging/torrentmate-venv/bin/personalscraper",
-      args: "schedule --cron '40 3,15 * * *' -- search",
-      interpreter: "none",
-      cwd: "/Users/izno/staging/torrentmate",
-      autorestart: true,
-      restart_delay: 60000,
-      kill_timeout: 30000,
-      env: {
-        PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_ENV: "staging",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config-staging",
-        PERSONALSCRAPER_ENV_FILE: "/Users/izno/.torrentmate/.env-staging",
-        PERSONALSCRAPER_LANG: "fr",
-      },
-    },
-    // 03:50 / 15:50 (prod :20)
-    {
-      name: "personalscraper-preprod-grab",
-      script: "/Users/izno/staging/torrentmate-venv/bin/personalscraper",
-      args: "schedule --cron '50 3,15 * * *' -- grab",
-      interpreter: "none",
-      cwd: "/Users/izno/staging/torrentmate",
-      autorestart: true,
-      restart_delay: 60000,
-      kill_timeout: 30000,
-      env: {
-        PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_ENV: "staging",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config-staging",
-        PERSONALSCRAPER_ENV_FILE: "/Users/izno/.torrentmate/.env-staging",
-        PERSONALSCRAPER_LANG: "fr",
-      },
-    },
-    // hourly at :50 (prod :45) — 01:50 feeds the 02:00 purge
-    {
-      name: "personalscraper-preprod-seed-sweep",
-      script: "/Users/izno/staging/torrentmate-venv/bin/personalscraper",
-      args: "schedule --cron '50 * * * *' -- seed sweep",
-      interpreter: "none",
-      cwd: "/Users/izno/staging/torrentmate",
-      autorestart: true,
-      restart_delay: 60000,
-      kill_timeout: 30000,
-      env: {
-        PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_ENV: "staging",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config-staging",
-        PERSONALSCRAPER_ENV_FILE: "/Users/izno/.torrentmate/.env-staging",
-        PERSONALSCRAPER_LANG: "fr",
-      },
-    },
-    // hourly at :20 (prod :15)
-    {
-      name: "personalscraper-preprod-health-check",
-      script: "/Users/izno/staging/torrentmate-venv/bin/personalscraper",
-      args: "schedule --cron '20 * * * *' -- health-check",
-      interpreter: "none",
-      cwd: "/Users/izno/staging/torrentmate",
-      autorestart: true,
-      restart_delay: 60000,
-      kill_timeout: 30000,
-      env: {
-        PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_ENV: "staging",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config-staging",
-        PERSONALSCRAPER_ENV_FILE: "/Users/izno/.torrentmate/.env-staging",
-        PERSONALSCRAPER_LANG: "fr",
-      },
-    },
-    // Wednesdays 01:00 (prod Mondays)
-    {
-      name: "personalscraper-preprod-index-full",
-      script: "/Users/izno/staging/torrentmate-venv/bin/personalscraper",
-      args: "schedule --cron '0 1 * * 3' -- library-index --mode full --no-budget --wait-for-lock 600",
-      interpreter: "none",
-      cwd: "/Users/izno/staging/torrentmate",
-      autorestart: true,
-      restart_delay: 60000,
-      kill_timeout: 30000,
-      env: {
-        PYTHONUNBUFFERED: "1",
-        PERSONALSCRAPER_ENV: "staging",
-        PERSONALSCRAPER_CONFIG: "/Users/izno/.torrentmate/config-staging",
-        PERSONALSCRAPER_ENV_FILE: "/Users/izno/.torrentmate/.env-staging",
-        PERSONALSCRAPER_LANG: "fr",
-      },
-    },
-    // 02:00 daily — deletes the preprod's torrents whose obligation is written met
-    {
-      name: "personalscraper-preprod-purge",
-      script: "/Users/izno/staging/torrentmate-venv/bin/personalscraper",
-      args: "schedule --cron '0 2 * * *' -- seed purge",
-      interpreter: "none",
-      cwd: "/Users/izno/staging/torrentmate",
-      autorestart: true,
-      restart_delay: 60000,
-      kill_timeout: 30000,
       env: {
         PYTHONUNBUFFERED: "1",
         PERSONALSCRAPER_ENV: "staging",
