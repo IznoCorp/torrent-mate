@@ -18,6 +18,7 @@ class Refusal(StrEnum):
     SOURCE_MISSING = "source_missing"
     SOURCE_UNREADABLE = "source_unreadable"
     SOURCE_SCHEMA = "source_schema"
+    SOURCE_MOVED = "source_moved"
 
 
 class RepriseRefused(Exception):

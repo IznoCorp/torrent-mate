@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import socket
-import sqlite3
 import time
 from pathlib import Path
 
@@ -182,14 +181,3 @@ def test_an_unreadable_v0_file(ready: World, name: str) -> None:
     (ready.v0.root / name).write_text("not a store", encoding="utf-8")
 
     assert _refusal(ready.config, ready.v0.root) is Refusal.SOURCE_UNREADABLE
-
-
-def test_a_v0_store_another_process_is_writing(ready: World) -> None:
-    """A locked store is refused, never read past its writer."""
-    writer = sqlite3.connect(ready.v0.acquire, isolation_level=None)
-    writer.execute("PRAGMA locking_mode=EXCLUSIVE")
-    writer.execute("BEGIN EXCLUSIVE")
-    try:
-        assert _refusal(ready.config, ready.v0.root) is Refusal.SOURCE_UNREADABLE
-    finally:
-        writer.close()

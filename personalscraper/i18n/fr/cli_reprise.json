@@ -75,6 +75,7 @@
     "index_not_linked": "Refusé : {{linked}} fichiers de l'index sur {{live}} sont liés à un titre, moins de {{percent}} %. Lancer library-relink --apply.",
     "source_missing": "Refusé : {{path}} n'existe pas.",
     "source_unreadable": "Refusé : {{path}} est illisible ({{error}}).",
-    "source_schema": "Refusé : {{path}} est au schéma {{found}} ; ce code ne lit que le schéma {{known}}."
+    "source_schema": "Refusé : {{path}} est au schéma {{found}} ; ce code ne lit que le schéma {{known}}.",
+    "source_moved": "Refusé : {{path}} a changé pendant sa copie. Arrêter l'ancienne version d'abord."
   }
 }

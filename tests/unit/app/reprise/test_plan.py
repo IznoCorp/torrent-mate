@@ -6,9 +6,12 @@ import hashlib
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from personalscraper.acquire.domain import FollowedSeries, FollowRequester, SeedObligation, WantedItem
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.reprise.plan import End, LeftBehind, Line, Plan, Reason, Table, plan_reprise
+from personalscraper.app.reprise.report import build_report, render
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.destructive_journal import record_destruction
 from personalscraper.ingest.tracker import IngestTracker, tracker_file
@@ -349,17 +352,118 @@ def test_the_dry_run_writes_no_store(filled: World) -> None:
     assert not filled.config.acquire.db_path.exists()
 
 
-def test_v0_stores_closed_in_wal_mode_are_read_and_unchanged(filled: World) -> None:
-    """v0 stores are WAL files closed by their last writer: read, and left byte for byte."""
-    for path in (filled.v0.acquire, filled.v0.library):
-        conn = sqlite3.connect(path, isolation_level=None)
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.close()
-        for side in ("-wal", "-shm"):
-            path.with_name(path.name + side).unlink(missing_ok=True)
-    before = _sums(filled.v0.root)
+def _verdicts(plan: Plan, table: Table) -> list[tuple[End, Reason | None, bool]]:
+    """The ends of one table's lines, in the order they were judged.
 
-    plan = plan_reprise(filled.config, filled.v0.root)
+    Args:
+        plan: The plan.
+        table: The table.
 
-    assert len([line for line in plan.lines if line.table is Table.FOLLOWS]) == 3
-    assert _sums(filled.v0.root) == before
+    Returns:
+        (end, reason, differs) per line.
+    """
+    return [(line.end, line.reason, line.differs) for line in plan.lines if line.table is table]
+
+
+def test_the_open_wanted_row_holds_the_key_over_an_older_closed_one(ready: World) -> None:
+    """The open row is judged first: its twin is the same as it, the closed one differs."""
+    show = ready.v0.follow("Owned Show", media_ref(tvdb=100))
+    ref = media_ref(tvdb=100)
+    ready.v0.wanted(show, ref, status="done", season=5)
+    ready.v0.wanted(show, ref, status="pending", season=5)
+    ready.v0.wanted(show, ref, status="pending", season=5)
+
+    assert _verdicts(plan_reprise(ready.config, ready.v0.root), Table.WANTED) == [
+        (End.CARRIED, None, False),
+        (End.ALREADY_THERE, Reason.DUPLICATE_LINE, False),
+        (End.ALREADY_THERE, Reason.DUPLICATE_LINE, True),
+    ]
+
+
+@pytest.mark.parametrize("status", ["pending", "searching", "available", "grabbed", "abandoned"])
+def test_an_open_or_abandoned_row_of_an_owned_episode_is_carried(ready: World, status: str) -> None:
+    """Only a closed row is left when the library holds its medium."""
+    show = ready.v0.follow("Owned Show", media_ref(tvdb=100))
+    ready.v0.wanted(show, media_ref(tvdb=100), status=status, season=1, episode=1)
+
+    assert _only(plan_reprise(ready.config, ready.v0.root), Table.WANTED).end is End.CARRIED
+
+
+def test_the_unreleased_obligation_holds_the_key_over_an_older_released_one(ready: World) -> None:
+    """The debt is carried; the released line of the same torrent is listed."""
+    ready.v0.obligation("aa05", released_at=V0_TIME)
+    ready.v0.obligation("AA05")
+
+    plan = plan_reprise(ready.config, ready.v0.root)
+
+    assert _ends(plan, Table.OBLIGATIONS) == {
+        f"{KNOWN_TRACKER} AA05": (End.CARRIED, None),
+        f"{KNOWN_TRACKER} aa05": (End.ALREADY_THERE, Reason.DUPLICATE_LINE),
+    }
+
+
+@pytest.mark.parametrize(
+    ("seed_time", "ratio", "differs"), [(259200, 1.0, False), (2592000, 1.0, True), (259200, 2.0, True)]
+)
+def test_a_second_obligation_of_one_torrent_is_listed_when_its_floors_differ(
+    ready: World, seed_time: int, ratio: float, differs: bool
+) -> None:
+    """A duplicate with other floors is named among the lines already there with other values."""
+    ready.v0.obligation("aa06")
+    ready.v0.obligation("aa06", min_seed_time_s=seed_time, min_ratio=ratio)
+
+    plan = plan_reprise(ready.config, ready.v0.root)
+
+    assert _verdicts(plan, Table.OBLIGATIONS) == [
+        (End.CARRIED, None, False),
+        (End.ALREADY_THERE, Reason.DUPLICATE_LINE, differs),
+    ]
+    assert (f"{KNOWN_TRACKER} aa06" in render(build_report(plan))) is differs
+
+
+def test_a_journal_line_read_twice_is_carried_once(ready: World) -> None:
+    """Same date, operation and path: the second finds the first."""
+    ready.v0.journal("/invented/twice")
+    ready.v0.journal("/invented/twice")
+
+    assert _verdicts(plan_reprise(ready.config, ready.v0.root), Table.JOURNAL) == [
+        (End.CARRIED, None, False),
+        (End.ALREADY_THERE, Reason.DUPLICATE_LINE, False),
+    ]
+
+
+def test_a_filed_journey_is_left_whatever_says_it(ready: World) -> None:
+    """Its status, its date of filing or its filed path: each one says the medium is no longer in flight."""
+    ready.v0.journey("ee01", status="reconciled")
+    ready.v0.journey("ee02", status="scraped", dispatched_at=V0_TIME)
+    ready.v0.journey("ee03", status="scraped", dispatch_path="/invented/filed")
+
+    assert _ends(plan_reprise(ready.config, ready.v0.root), Table.IN_FLIGHT) == {
+        "ee01": (End.LEFT, Reason.FILED),
+        "ee02": (End.LEFT, Reason.FILED),
+        "ee03": (End.LEFT, Reason.FILED),
+    }
+
+
+def test_two_v0_titles_of_one_new_title_give_one_date(ready: World) -> None:
+    """The earlier date is carried; the later title finds it taken."""
+    ready.index.movie("Merged", external_ids(tmdb=60))
+    ready.v0.title("Later", external_ids(tmdb=60), date_created=V0_TIME + 1)
+    ready.v0.title("Earlier", external_ids(tmdb=60), date_created=V0_TIME)
+
+    assert _ends(plan_reprise(ready.config, ready.v0.root), Table.ENTRY_DATES) == {
+        "Earlier": (End.CARRIED, None),
+        "Later": (End.ALREADY_THERE, Reason.DUPLICATE_LINE),
+    }
+
+
+def test_two_new_titles_of_one_id_are_told_apart_by_folder(ready: World) -> None:
+    """Each v0 title takes the new title in its folder."""
+    for name in ("Short Cut", "Long Cut"):
+        ready.index.movie(name, external_ids(tmdb=50), folder=f"/invented/{name}")
+        ready.v0.title(name, external_ids(tmdb=50), folder=f"/invented/{name}")
+
+    assert _ends(plan_reprise(ready.config, ready.v0.root), Table.ENTRY_DATES) == {
+        "Short Cut": (End.CARRIED, None),
+        "Long Cut": (End.CARRIED, None),
+    }

@@ -75,6 +75,7 @@
     "index_not_linked": "Refused: {{linked}} of the index's {{live}} files are linked to a title, less than {{percent}} %. Run library-relink --apply.",
     "source_missing": "Refused: {{path}} does not exist.",
     "source_unreadable": "Refused: {{path}} cannot be read ({{error}}).",
-    "source_schema": "Refused: {{path}} is at schema version {{found}}; this code reads version {{known}} only."
+    "source_schema": "Refused: {{path}} is at schema version {{found}}; this code reads version {{known}} only.",
+    "source_moved": "Refused: {{path}} changed while it was being copied. Stop the old version first."
   }
 }

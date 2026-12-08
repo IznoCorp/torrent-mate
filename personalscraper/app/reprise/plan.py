@@ -400,7 +400,7 @@ def _obligations(source: V0Data, target: V1Stores, trackers: Collection[str]) ->
         One line per row.
     """
     lines: list[Line] = []
-    taken: set[tuple[str, str]] = set()
+    taken: dict[tuple[str, str], tuple[object, ...]] = {}
     for row in sorted(source.obligations, key=lambda r: (r["released_at"] is not None, r["id"])):
         info_hash, tracker = str(row["info_hash"]), str(row["source_tracker"])
         values = tuple(
@@ -424,9 +424,9 @@ def _obligations(source: V0Data, target: V1Stores, trackers: Collection[str]) ->
         elif (held := target.obligation(info_hash, tracker)) is not None:
             end, differs = End.ALREADY_THERE, held != values
         elif key in taken:
-            end, reason = End.ALREADY_THERE, Reason.DUPLICATE_LINE
+            end, reason, differs = End.ALREADY_THERE, Reason.DUPLICATE_LINE, taken[key] != values
         else:
-            taken.add(key)
+            taken[key] = values
         lines.append(Line(Table.OBLIGATIONS, f"{tracker} {info_hash}", end, reason, differs))
     return lines
 

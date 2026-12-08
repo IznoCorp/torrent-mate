@@ -1,13 +1,17 @@
-"""v0's files, read and never written: two stores opened ``mode=ro`` and the ingest tracker.
+"""v0's files, read and never written: its two stores through a private copy, and the ingest tracker.
 
-The stores are never migrated: they are read at the schema numbers production's v0 left them at, and
-another number is refused. A file that is absent or unreadable is refused too, never read as empty.
+SQLite never opens a file of v0's folder: even ``mode=ro`` creates and writes the ``-wal`` and
+``-shm`` of a store in WAL mode. The stores are never migrated: they are read at the schema numbers
+production's v0 left them at, and another number is refused. A file that is absent or unreadable is
+refused too, never read as empty.
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
+import tempfile
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -17,14 +21,12 @@ from typing import Any, Final
 
 from personalscraper.app.reprise.refusals import Refusal, RepriseRefused
 from personalscraper.conf.environment import Environment, StoreName, store_filename
+from personalscraper.core.sqlite import connect_read_only
 from personalscraper.ingest.tracker import tracker_file
 
 #: The schema numbers of v0's stores this code knows how to read.
 ACQUIRE_SCHEMA: Final = 24
 LIBRARY_SCHEMA: Final = 16
-
-#: The primary result code of « unable to open database file » (``SQLITE_CANTOPEN``).
-_CANTOPEN: Final = 14
 
 #: v0's trailers state, beside its stores.
 _TRAILERS_FILE: Final = "trailers_state.json"
@@ -96,39 +98,61 @@ class V0Data:
     left_behind: Mapping[LeftBehind, int]
 
 
-def _connect(path: Path) -> sqlite3.Connection:
-    """Open a v0 store ``mode=ro``.
+def _state(*paths: Path) -> tuple[tuple[int, int] | None, ...]:
+    """What tells that a file moved.
 
-    A WAL store its last writer closed may have no side file left, which some SQLite builds refuse
-    to open read-only. With no ``-wal`` content there is nothing outside the main file, so it is
-    then opened ``immutable``: still ``mode=ro``, and nothing is created beside it.
+    Args:
+        *paths: The files.
+
+    Returns:
+        Size and modification time of each, ``None`` for an absent one.
+    """
+    states: list[tuple[int, int] | None] = []
+    for path in paths:
+        try:
+            found = path.stat()
+        except FileNotFoundError:
+            states.append(None)
+        else:
+            states.append((found.st_size, found.st_mtime_ns))
+    return tuple(states)
+
+
+@contextmanager
+def _private_copy(path: Path) -> Iterator[Path]:
+    """Hold a copy of a store and of its ``-wal`` in a folder of this process's own, deleted on leaving.
+
+    The ``-shm`` is not copied: it is an index SQLite rebuilds from the ``-wal``.
 
     Args:
         path: The store.
 
-    Returns:
-        The open connection, its first page read.
+    Yields:
+        The copy.
 
     Raises:
-        sqlite3.Error: The file is no database, or cannot be opened.
+        RepriseRefused: A file cannot be read, or moved while it was copied.
     """
-    uri = path.resolve().as_uri()
-    conn = sqlite3.connect(f"{uri}?mode=ro", uri=True, isolation_level=None)
-    try:
-        conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
-        return conn
-    except sqlite3.Error as exc:
-        conn.close()
-        wal = path.with_name(path.name + "-wal")
-        # Only « cannot open »: a locked store has a writer, and ``immutable`` would read past it.
-        if getattr(exc, "sqlite_errorcode", 0) & 0xFF != _CANTOPEN or (wal.exists() and wal.stat().st_size):
-            raise
-    return sqlite3.connect(f"{uri}?mode=ro&immutable=1", uri=True, isolation_level=None)
+    wal = path.with_name(f"{path.name}-wal")
+    with tempfile.TemporaryDirectory(prefix="reprise-") as folder:
+        copy = Path(folder) / path.name
+        before = _state(path, wal)
+        try:
+            shutil.copyfile(path, copy)
+            if before[1] is not None:
+                shutil.copyfile(wal, copy.with_name(wal.name))
+        except OSError as exc:
+            # A file that vanished under the copy is a source that moved, said below.
+            if _state(path, wal) == before:
+                raise RepriseRefused(Refusal.SOURCE_UNREADABLE, path=str(path), error=str(exc)) from exc
+        if _state(path, wal) != before:
+            raise RepriseRefused(Refusal.SOURCE_MOVED, path=str(path))
+        yield copy
 
 
 @contextmanager
 def _store(path: Path, schema: int) -> Iterator[sqlite3.Connection]:
-    """Hold one v0 store open, read-only, at the schema this code reads, in one read transaction.
+    """Hold a copy of one v0 store open, at the schema this code reads, in one read transaction.
 
     Args:
         path: The store.
@@ -138,25 +162,27 @@ def _store(path: Path, schema: int) -> Iterator[sqlite3.Connection]:
         The connection, rows by name.
 
     Raises:
-        RepriseRefused: The store is absent, unreadable or at another schema number.
+        RepriseRefused: The store is absent, unreadable, moved while it was copied or at another
+            schema number.
     """
     if not path.is_file():
         raise RepriseRefused(Refusal.SOURCE_MISSING, path=str(path))
-    try:
-        conn = _connect(path)
-    except sqlite3.Error as exc:
-        raise RepriseRefused(Refusal.SOURCE_UNREADABLE, path=str(path), error=str(exc)) from exc
-    try:
-        found = int(conn.execute("PRAGMA user_version").fetchone()[0])
-        if found != schema:
-            raise RepriseRefused(Refusal.SOURCE_SCHEMA, path=str(path), found=found, known=schema)
-        conn.row_factory = sqlite3.Row
-        conn.execute("BEGIN")
-        yield conn
-    except sqlite3.Error as exc:
-        raise RepriseRefused(Refusal.SOURCE_UNREADABLE, path=str(path), error=str(exc)) from exc
-    finally:
-        conn.close()
+    with _private_copy(path) as copy:
+        try:
+            conn = connect_read_only(copy, isolation_level=None)
+        except sqlite3.Error as exc:
+            raise RepriseRefused(Refusal.SOURCE_UNREADABLE, path=str(path), error=str(exc)) from exc
+        try:
+            found = int(conn.execute("PRAGMA user_version").fetchone()[0])
+            if found != schema:
+                raise RepriseRefused(Refusal.SOURCE_SCHEMA, path=str(path), found=found, known=schema)
+            conn.row_factory = sqlite3.Row
+            conn.execute("BEGIN")
+            yield conn
+        except sqlite3.Error as exc:
+            raise RepriseRefused(Refusal.SOURCE_UNREADABLE, path=str(path), error=str(exc)) from exc
+        finally:
+            conn.close()
 
 
 def _rows(conn: sqlite3.Connection, sql: str) -> tuple[Row, ...]:
@@ -233,7 +259,8 @@ def read_source(data_dir: Path) -> V0Data:
         What it holds.
 
     Raises:
-        RepriseRefused: A file is absent or unreadable, or a store is at another schema number.
+        RepriseRefused: A file is absent or unreadable, or a store moved while it was copied or is
+            at another schema number.
     """
     acquire_path = data_dir / store_filename(StoreName.ACQUIRE, Environment.PROD)
     library_path = data_dir / store_filename(StoreName.LIBRARY, Environment.PROD)

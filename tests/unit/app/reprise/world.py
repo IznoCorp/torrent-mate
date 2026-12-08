@@ -205,13 +205,25 @@ class V0:
             },
         )
 
-    def obligation(self, info_hash: str, tracker: str = KNOWN_TRACKER, *, added_at: int = V0_TIME) -> int:
+    def obligation(
+        self,
+        info_hash: str,
+        tracker: str = KNOWN_TRACKER,
+        *,
+        added_at: int = V0_TIME,
+        min_seed_time_s: int = 259200,
+        min_ratio: float = 1.0,
+        released_at: int | None = None,
+    ) -> int:
         """Add a seed obligation.
 
         Args:
             info_hash: The torrent.
             tracker: Its tracker.
             added_at: When it was added.
+            min_seed_time_s: Its seed time floor.
+            min_ratio: Its ratio floor.
+            released_at: When it was released, ``None`` while it is owed.
 
         Returns:
             Its rowid.
@@ -222,9 +234,10 @@ class V0:
             {
                 "info_hash": info_hash,
                 "source_tracker": tracker,
-                "min_seed_time_s": 259200,
-                "min_ratio": 1.0,
+                "min_seed_time_s": min_seed_time_s,
+                "min_ratio": min_ratio,
                 "added_at": added_at,
+                "released_at": released_at,
             },
         )
 
@@ -249,17 +262,33 @@ class V0:
             {"source_hash": info_hash, "tracker": tracker, "searched_at": float(V0_TIME)},
         )
 
-    def journey(self, info_hash: str, *, status: str | None) -> None:
+    def journey(
+        self,
+        info_hash: str,
+        *,
+        status: str | None,
+        dispatched_at: int | None = None,
+        dispatch_path: str | None = None,
+    ) -> None:
         """Add a staging journey.
 
         Args:
             info_hash: The torrent.
             status: How far it went.
+            dispatched_at: When it was filed, if it was.
+            dispatch_path: Where it was filed, if it was.
         """
         _insert(
             self.acquire,
             "staging_provenance",
-            {"info_hash": info_hash, "status": status, "grabbed_at": V0_TIME, "kind": "movie"},
+            {
+                "info_hash": info_hash,
+                "status": status,
+                "grabbed_at": V0_TIME,
+                "kind": "movie",
+                "dispatched_at": dispatched_at,
+                "dispatch_path": dispatch_path,
+            },
         )
 
     def journal(self, path: str, *, ts: float = float(V0_TIME)) -> None:
