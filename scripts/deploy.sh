@@ -39,7 +39,7 @@ fail() { printf '\n❌ DEPLOYMENT REFUSED: %s\n' "$*" >&2; exit 1; }
 # (pre-merge deploys and deploys on hosts that have not yet migrated are
 # unaffected).
 if grep -q '.torrentmate/config' ecosystem.config.js 2>/dev/null; then
-  [ -d "/Users/izno/.torrentmate/config" ] \
+  [ -d "$HOME/.torrentmate/config" ] \
     || fail "config-home migration not done — refusing to deploy (run scripts/migrate-config-home.sh)"
 fi
 

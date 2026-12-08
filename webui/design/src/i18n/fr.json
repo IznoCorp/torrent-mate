@@ -441,7 +441,8 @@
       "schedules.jobs.health-check.cron": "La santé du système est contrôlée et signalée.",
       "schedules.jobs.seed-sweep.cron": "Les obligations de partage atteintes sont notées.",
       "schedules.jobs.seed-purge.cron": "Les torrents de la préproduction sont retirés.",
-      "schedules.jobs.library-catalogue-refresh.cron": "Les dates de parution des séries suivies sont relues."
+      "schedules.jobs.library-catalogue-refresh.cron": "Les dates de parution des séries suivies sont relues.",
+      "schedules.jobs.cross-seed-sweep.cron": "Des torrents déjà finis sont mis en file de recherche de cross-seed."
     },
     "invalidReasons": {
       "isolation": "Rien n'a été enregistré : une valeur désigne ce qui appartient à un autre environnement.",
@@ -1151,7 +1152,8 @@
         "health-check": "Contrôle de santé",
         "seed-sweep": "Suivi des obligations de seed",
         "seed-purge": "Purge des torrents de la préproduction",
-        "library-catalogue-refresh": "Rafraîchissement du catalogue diffusé"
+        "library-catalogue-refresh": "Rafraîchissement du catalogue diffusé",
+        "cross-seed-sweep": "Rattrapage du cross-seed"
       },
       "errorsDetail_one": "{{total}} exécution sur {{over}} · la dernière {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} exécutions sur {{over}} · la dernière {{last}} — {{what}}",
@@ -1235,6 +1237,7 @@
         "available": "disponibles",
         "waiting": "en attente",
         "grabbed": "récupérés",
+        "asked": "demandés",
         "rc": "code de sortie",
         "blocked_one": "{{count}} bloqué",
         "blocked_other": "{{count}} bloqués"
@@ -3246,7 +3249,6 @@
     "configuration": {
       "file_unknown": "Rien n'a été enregistré : ce fichier de configuration n'existe pas ici.",
       "invalid": "Rien n'a été enregistré : une valeur n'est pas acceptée.",
-      "cross_seed_stop": "Rien n'a été enregistré : arrêter les cross-seeds en cours n'est pas encore possible.",
       "password_in_url": "Rien n'a été enregistré : un mot de passe ne s'écrit pas dans une adresse de la configuration."
     },
     "secret": {

@@ -252,6 +252,16 @@ export function rightsStates(): NamedState[] {
       },
     ],
     [
+      "media-cross-seed-client-unavailable",
+      "Droits — la même fiche quand qBittorrent ne répond pas : son bloc le dit (503 POSÉ)",
+      () => {
+        window.__mocks?.setClientUnavailable(true);
+        reread();
+        applyState({ page: "lib", phase: "ready" });
+        window.__screens.mediaSheet(OWNED, window.__carriedFor(OWNED) ?? undefined);
+      },
+    ],
+    [
       "profile-household",
       "Droits — Profil d'un membre du foyer : son rôle, ce qu'il peut faire, et qui détient le reste",
       () => {

@@ -18,6 +18,7 @@ import json5
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.app import torrent_session
 from personalscraper.app.accounts.ceiling import InstanceCeiling
@@ -27,7 +28,16 @@ from personalscraper.app.configuration.restart import BootProcess, record_boot
 from personalscraper.app.services import AppServices
 from personalscraper.app.store.store import StoreName, store_path
 from personalscraper.conf.models.config import Config
-from tests.unit.app.trackers.read_fixtures import FakeClient, Session, config_with
+from tests.unit.app.trackers.read_fixtures import (
+    HASH_A,
+    HASH_B,
+    NOW,
+    FakeClient,
+    Session,
+    UnreachableClient,
+    config_with,
+    entry,
+)
 
 _EXAMPLE_DIR = Path(__file__).resolve().parents[2] / "config.example"
 
@@ -439,20 +449,6 @@ class TestSave:
         assert (response.status_code, response.json()["code"]) == (404, "configuration.file_unknown")
         assert _files(config_dir) == before
 
-    def test_stopping_the_running_cross_seeds_is_refused(
-        self, client_for: Callable[..., TestClient], config_dir: Path
-    ) -> None:
-        """422 ``configuration.cross_seed_stop``."""
-        response = _save(
-            client_for(_WRITE),
-            "thresholds",
-            {_FREE_SPACE: 42},
-            _digest(config_dir, "thresholds"),
-            query="?stopRunningCrossSeeds=true",
-        )
-
-        assert (response.status_code, response.json()["code"]) == (422, "configuration.cross_seed_stop")
-
     def test_a_password_in_an_address_is_refused(self, client_for: Callable[..., TestClient], config_dir: Path) -> None:
         """422 ``configuration.password_in_url``, the password nowhere in the answer."""
         response = _save(
@@ -514,6 +510,171 @@ class TestSave:
         assert (replayed.status_code, replayed.json()) == (200, first.json())
         assert replayed.json()["conflict"] is False
         assert _files(config_dir) == written
+
+
+class _DeletingClient(FakeClient):
+    """The fake client that also deletes, recording every call."""
+
+    def __init__(self) -> None:
+        """Hold the cross-seed's entry."""
+        super().__init__([entry(HASH_B)])
+        self.deletes: list[tuple[str, bool]] = []
+
+    def delete(self, hash: str, *, delete_files: bool = False) -> None:
+        """Record the call.
+
+        Args:
+            hash: The entry removed.
+            delete_files: Whether its files go.
+        """
+        self.deletes.append((hash, delete_files))
+
+
+class TestStopRunningCrossSeeds:
+    """``updateConfigurationFile?stopRunningCrossSeeds=true`` over the composed application."""
+
+    @pytest.fixture
+    def test_config(self, test_config: Config) -> Config:
+        """The synthetic configuration with a torrent client.
+
+        Args:
+            test_config: Synthetic ``Config`` fixture.
+
+        Returns:
+            The configuration the services are built over.
+        """
+        return config_with(test_config)
+
+    @staticmethod
+    def _seed(config: Config, tracker: str = "c411") -> None:
+        """Write one cross-seed running on a tracker.
+
+        Args:
+            config: Names ``acquire.db``.
+            tracker: The tracker.
+        """
+        store = build_acquire_store(config.acquire)
+        try:
+            store.cross_seed_pairs.write_outcome(
+                HASH_A, tracker, state="active", at=NOW, via="search", entry_hash=HASH_B
+            )
+        finally:
+            store.close()
+
+    @staticmethod
+    def _stop_cause(config: Config, tracker: str = "c411") -> tuple[str | None, str | None]:
+        """Read the seeded pair.
+
+        Args:
+            config: Names ``acquire.db``.
+            tracker: The tracker.
+
+        Returns:
+            Its state and stop cause.
+        """
+        store = build_acquire_store(config.acquire)
+        try:
+            pair = store.cross_seed_pairs.get(HASH_A, tracker)
+            assert pair is not None
+            return pair.state, pair.stop_cause
+        finally:
+            store.close()
+
+    def _switch_off(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        signed_in: TestClient,
+        config_dir: Path,
+        client: FakeClient,
+    ) -> Any:
+        """Turn C411's switch on, then off with the flag, the process lending this client.
+
+        Args:
+            monkeypatch: Pytest monkeypatch.
+            signed_in: The signed-in client.
+            config_dir: The configuration directory.
+            client: The download client.
+
+        Returns:
+            The answer of the second save.
+        """
+        session = Session(client)
+        monkeypatch.setattr(torrent_session, "shared_torrent_client", lambda torrent: session())
+        key = "tracker.providers.c411.cross_seed"
+        assert _save(signed_in, "tracker", {key: True}, _digest(config_dir, "tracker")).status_code == 200
+        return _save(
+            signed_in,
+            "tracker",
+            {key: False},
+            _digest(config_dir, "tracker"),
+            query="?stopRunningCrossSeeds=true",
+        )
+
+    def test_the_running_pairs_are_stopped(
+        self,
+        client_for: Callable[..., TestClient],
+        config_dir: Path,
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """200: the switch is off, the entry left without its files, the pair reads ``switch``."""
+        self._seed(test_config)
+        client = _DeletingClient()
+
+        response = self._switch_off(monkeypatch, client_for(_WRITE), config_dir, client)
+
+        assert response.status_code == 200
+        assert response.json()["conflict"] is False
+        assert _values(config_dir, "tracker")["tracker"]["providers"]["c411"]["cross_seed"] is False
+        assert client.deletes == [(HASH_B, False)]
+        assert self._stop_cause(test_config) == ("stopped", "switch")
+
+    def test_a_tracker_dropped_since_the_start_keeps_its_cross_seeds(
+        self,
+        client_for: Callable[..., TestClient],
+        config_dir: Path,
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The process started with v3x on and the files no longer hold it: a save of another file stops nothing."""
+        assert test_config.tracker.providers["v3x"].cross_seed is True
+        self._seed(test_config, "v3x")
+        client = _DeletingClient()
+        session = Session(client)
+        monkeypatch.setattr(torrent_session, "shared_torrent_client", lambda torrent: session())
+        signed_in = client_for(_WRITE)
+        providers = _values(config_dir, "tracker")["tracker"]["providers"]
+        del providers["v3x"]
+        dropped = {"tracker.providers": providers, "tracker.priority": ["c411", "draupnirr", "digitalcore"]}
+        assert _save(signed_in, "tracker", dropped, _digest(config_dir, "tracker")).status_code == 200
+
+        response = _save(
+            signed_in,
+            "thresholds",
+            {_FREE_SPACE: 42},
+            _digest(config_dir, "thresholds"),
+            query="?stopRunningCrossSeeds=true",
+        )
+
+        assert response.status_code == 200
+        assert client.deletes == []
+        assert self._stop_cause(test_config, "v3x") == ("active", None)
+
+    def test_a_client_that_does_not_answer_writes_nothing(
+        self,
+        client_for: Callable[..., TestClient],
+        config_dir: Path,
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """503 ``download.client_unavailable``, the switch still on."""
+        self._seed(test_config)
+
+        response = self._switch_off(monkeypatch, client_for(_WRITE), config_dir, UnreachableClient([]))
+
+        assert (response.status_code, response.json()["code"]) == (503, "download.client_unavailable")
+        assert _values(config_dir, "tracker")["tracker"]["providers"]["c411"]["cross_seed"] is True
+        assert self._stop_cause(test_config) == ("active", None)
 
 
 class TestSecrets:

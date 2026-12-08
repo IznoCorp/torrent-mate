@@ -310,7 +310,7 @@ import qbittorrentapi
 with qbittorrentapi.Client(
     host="localhost",
     port=8081,
-    username="izno",
+    username="admin",
     password="secret",
 ) as qbt:
     # auth_log_in() is called automatically on entry
@@ -323,7 +323,7 @@ with qbittorrentapi.Client(
 ```python
 qbt = qbittorrentapi.Client(
     host="localhost", port=8081,
-    username="izno", password="secret",
+    username="admin", password="secret",
 )
 
 try:
@@ -366,7 +366,7 @@ process environment and passes them explicitly to the `Client` constructor.
 qbittorrentapi.Client(
     host="localhost",
     port=8081,
-    username="izno",
+    username="admin",
     password="secret",
     VERIFY_WEBUI_CERTIFICATE=True,    # False for self-signed certificates
     REQUESTS_ARGS={"timeout": 30},    # Timeout in seconds (default: 15.1s)
@@ -573,7 +573,7 @@ import qbittorrentapi
 try:
     with qbittorrentapi.Client(
         host="localhost", port=8081,
-        username="izno", password="secret",
+        username="admin", password="secret",
     ) as qbt:
         completed = qbt.torrents_info(status_filter="completed")
         # ... processing ...
@@ -638,7 +638,7 @@ calls the v4.x-named `torrents_pause()` / `torrents_resume()` (in `QBitClient.pa
 # Custom timeout:
 qbt = qbittorrentapi.Client(
     host="localhost", port=8081,
-    username="izno", password="secret",
+    username="admin", password="secret",
     REQUESTS_ARGS={"timeout": 30},  # 30 seconds
 )
 ```
@@ -654,7 +654,7 @@ The pipeline sets `REQUESTS_ARGS={"timeout": 30}` (see
 ```python
 with qbittorrentapi.Client(
     host="localhost", port=8081,
-    username="izno", password="secret",
+    username="admin", password="secret",
 ) as qbt:
     for torrent in qbt.torrents_info(status_filter="completed"):
         print(f"{torrent.name}")
@@ -675,7 +675,7 @@ STAGING = Path("/path/to/staging")
 
 with qbittorrentapi.Client(
     host="localhost", port=8081,
-    username="izno", password="secret",
+    username="admin", password="secret",
 ) as qbt:
     for torrent in qbt.torrents_info(status_filter="completed"):
         source = Path(torrent.content_path)
@@ -700,7 +700,7 @@ with qbittorrentapi.Client(
 ```python
 with qbittorrentapi.Client(
     host="localhost", port=8081,
-    username="izno", password="secret",
+    username="admin", password="secret",
 ) as qbt:
     all_hashes = {t.hash for t in qbt.torrents_info()}
     # Used to clean up the tracker (drop hashes that disappeared)

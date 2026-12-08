@@ -625,7 +625,7 @@ webui/harness/run.sh --rules settings.py back.py # only the named rules, over on
 webui/harness/run.sh --ci --shard 2/4            # a CI runner's share
 ```
 
-The full suite runs in CI (`.github/workflows/harness-full.yml`), not on IznoServer. The fan-out
+The full suite runs in CI (`.github/workflows/harness-full.yml`), not on this machine. The fan-out
 defaults to half the processors (`TM_HARNESS_JOBS` overrides it). One headless Chrome per rule; the rules below are
 committed because they encode recipes that cost time to get right, and because a rule with no
 script is a sentence in a file.

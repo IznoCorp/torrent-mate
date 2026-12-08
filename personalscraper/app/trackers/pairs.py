@@ -125,6 +125,17 @@ class PairsRead:
         self._tunnels = tunnels
         self._asked = asked
 
+    def origins(self, store: AcquireStore) -> dict[str, str]:
+        """Say whose copy each cross-seed entry a pair names is.
+
+        Args:
+            store: The open acquire store.
+
+        Returns:
+            Each running or attempted entry's lower-case hash → its origin's.
+        """
+        return {held: pair.source_hash for pair in store.cross_seed_pairs.all() for held in _entries_of(pair)}
+
     def read(self, config: Config, store: AcquireStore, entries: Sequence[TorrentItem]) -> dict[str, TorrentCrossSeed]:
         """Read the cross-seed of every origin among some client entries.
 
@@ -143,7 +154,7 @@ class PairsRead:
         named: set[str] = set()
         for pair in store.cross_seed_pairs.all():
             stored.setdefault(pair.source_hash, {})[pair.tracker] = pair
-            named.update(held.lower() for held in (pair.entry_hash, pair.attempt_hash) if held is not None)
+            named.update(_entries_of(pair))
         asked: dict[str, set[str | None]] = {}
         for job in self._asked():
             if job.by_hand:
@@ -192,6 +203,18 @@ class PairsRead:
                 title_excluded=store.cross_seed_pairs.is_excluded(info_hash, "", keys),
             )
         return found
+
+
+def _entries_of(pair: CrossSeedPair) -> list[str]:
+    """Return the client entries a pair names: its running one, and the one being injected.
+
+    Args:
+        pair: A stored pair.
+
+    Returns:
+        Their lower-case hashes.
+    """
+    return [held.lower() for held in (pair.entry_hash, pair.attempt_hash) if held is not None]
 
 
 def switched_trackers(config: Config, origin: str | None) -> set[str]:

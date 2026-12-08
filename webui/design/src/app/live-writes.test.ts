@@ -18,12 +18,15 @@ const JOURNAL = "/api/v1/maintenance/destructive-log";
 describe("what each of these events refreshes", () => {
   it.each([
     ["AcquisitionChanged", ["/api/v1/acquisition/followed", "/api/v1/acquisition/to-handle"]],
+    ["SeriesUnfollowed",
+      ["/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", "/api/v1/acquisition/to-handle"]],
     ["SuggestionsChanged", ["/api/v1/acquisition/suggestions"]],
     ["DecisionsChanged", ["/api/v1/decisions/"]],
     ["StagingChanged", ["/api/v1/staging/media", JOURNAL]],
     ["LibraryItemsDeleted",
       [...LIBRARY, "/api/v1/media", "/api/v1/maintenance/disks", JOURNAL, "/api/v1/acquisition/followed"]],
     ["BrokenObligationSeen", ["/api/v1/trackers"]],
+    ["CrossSeedExclusionChanged", ["/api/v1/trackers", "/api/v1/acquisition/downloads", "/api/v1/media/cross-seed"]],
   ])("%s", (type, addresses) => {
     asked.length = 0;
     announce({ id: `1-${type}`, type, data: {} });

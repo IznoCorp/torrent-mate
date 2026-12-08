@@ -694,6 +694,64 @@
         "title": "CreateRoleBody",
         "type": "object"
       },
+      "CrossSeedCutModel": {
+        "additionalProperties": false,
+        "description": "What ``cutCrossSeed`` did.\n\nAttributes:\n    removed: The hashes of the client entries that left.\n    released: The hashes whose running obligation was released.",
+        "properties": {
+          "released": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Released",
+            "type": "array"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "removed",
+          "released"
+        ],
+        "title": "CrossSeedCutModel",
+        "type": "object"
+      },
+      "CrossSeedExclusionModel": {
+        "additionalProperties": false,
+        "description": "An exclusion as it reads after a write.\n\nAttributes:\n    info_hash: The origin's hash.\n    tracker: The pair's tracker, ``None`` for the whole title.\n    excluded: Whether it is now excluded.",
+        "properties": {
+          "excluded": {
+            "title": "Excluded",
+            "type": "boolean"
+          },
+          "infoHash": {
+            "title": "Infohash",
+            "type": "string"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
+          }
+        },
+        "required": [
+          "infoHash",
+          "tracker",
+          "excluded"
+        ],
+        "title": "CrossSeedExclusionModel",
+        "type": "object"
+      },
       "CrossSeedOriginModel": {
         "additionalProperties": false,
         "description": "The contract's ``CrossSeedOrigin``: the torrent a cross-seed's obligation is the copy of.\n\nAttributes:\n    info_hash: The origin's hash.\n    title: The origin's medium title.\n    media: The origin's provider ids, ``None`` when unidentified.",
@@ -1041,6 +1099,63 @@
           "delaySeconds"
         ],
         "title": "CrossSeedQuotaModel",
+        "type": "object"
+      },
+      "CrossSeedSearchQueuedModel": {
+        "additionalProperties": false,
+        "description": "``searchCrossSeed``'s acceptance.\n\nAttributes:\n    queued: Always true: the ask is in the engine's queue.\n    trackers: The pairs the search covers.\n    starts_at: ``None`` when it may start now, else when the quota opens again (epoch seconds).",
+        "properties": {
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          },
+          "startsAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startsat"
+          },
+          "trackers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Trackers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "queued",
+          "trackers",
+          "startsAt"
+        ],
+        "title": "CrossSeedSearchQueuedModel",
+        "type": "object"
+      },
+      "CrossSeedTrackerBody": {
+        "additionalProperties": false,
+        "description": "The request naming one pair, or all: ``searchCrossSeed`` and the exclusion's two writes.\n\nAttributes:\n    tracker: The pair's tracker, ``None`` for every pair or the whole title; sent either way.",
+        "properties": {
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
+          }
+        },
+        "required": [
+          "tracker"
+        ],
+        "title": "CrossSeedTrackerBody",
         "type": "object"
       },
       "DecisionCandidateModel": {
@@ -3451,6 +3566,69 @@
         "title": "MarkNoticesReadBody",
         "type": "object"
       },
+      "MediaCrossSeedModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``MediaCrossSeed``: the media sheet's cross-seed block.\n\nAttributes:\n    torrents: The medium's origin torrents still in the client.",
+        "properties": {
+          "torrents": {
+            "items": {
+              "$ref": "#/components/schemas/MediaCrossSeedOriginModel"
+            },
+            "title": "Torrents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "torrents"
+        ],
+        "title": "MediaCrossSeedModel",
+        "type": "object"
+      },
+      "MediaCrossSeedOriginModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``MediaCrossSeedOrigin``: one origin torrent of a medium in the client.\n\nAttributes:\n    info_hash: The origin's hash.\n    name: The torrent's name in the client.\n    tracker: The tracker it was grabbed on, ``None`` for none of the configured ones.\n    pairs: One per other tracker.\n    title_excluded: Whether the whole title is excluded.",
+        "properties": {
+          "infoHash": {
+            "title": "Infohash",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/CrossSeedPairModel"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "titleExcluded": {
+            "title": "Titleexcluded",
+            "type": "boolean"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
+          }
+        },
+        "required": [
+          "infoHash",
+          "name",
+          "tracker",
+          "pairs",
+          "titleExcluded"
+        ],
+        "title": "MediaCrossSeedOriginModel",
+        "type": "object"
+      },
       "MediaRefModel": {
         "additionalProperties": false,
         "description": "The contract's ``MediaRef``: a medium named by its provider identity.\n\nAttributes:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.",
@@ -5528,7 +5706,6 @@
           "maintenance.journal_unavailable",
           "configuration.file_unknown",
           "configuration.invalid",
-          "configuration.cross_seed_stop",
           "configuration.password_in_url",
           "tracker.still_failing",
           "secret.unknown",
@@ -6374,7 +6551,8 @@
               "health-check",
               "seed-sweep",
               "seed-purge",
-              "library-catalogue-refresh"
+              "library-catalogue-refresh",
+              "cross-seed-sweep"
             ],
             "title": "Id",
             "type": "string"
@@ -13628,7 +13806,7 @@
         "summary": "Read Configuration File"
       },
       "put": {
-        "description": "Write some of one file's settings over the version the caller read.\n\nArgs:\n    name: The file's name.\n    body: The edits, and the digest read.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    stop_running_cross_seeds: Also stop the running cross-seeds; not served yet.\n\nReturns:\n    Whether the file had moved (then nothing is written) and whether a restart is owed.\n\nRaises:\n    AppForbidden: ``right.missing`` or ``instance.forbidden_write``.\n    AppNotFound: ``configuration.file_unknown``.\n    AppRefusal: 422 ``configuration.invalid``, ``configuration.password_in_url``,\n        ``configuration.cross_seed_stop`` or ``tracker.still_failing``.",
+        "description": "Write some of one file's settings over the version the caller read.\n\nArgs:\n    name: The file's name.\n    body: The edits, and the digest read.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    stop_running_cross_seeds: Also stop the running cross-seeds of each tracker this write turns off.\n\nReturns:\n    Whether the file had moved (then nothing is written) and whether a restart is owed.\n\nRaises:\n    AppForbidden: ``right.missing`` or ``instance.forbidden_write``.\n    AppNotFound: ``configuration.file_unknown``.\n    AppRefusal: 422 ``configuration.invalid``, ``configuration.password_in_url`` or\n        ``tracker.still_failing``.\n    AppUnavailable: 503 ``download.client_unavailable``: nothing was written.",
         "operationId": "updateConfigurationFile",
         "parameters": [
           {
@@ -16410,6 +16588,108 @@
           }
         },
         "summary": "Read Media Sheet"
+      }
+    },
+    "/media/{provider}/{providerId}/cross-seed": {
+      "get": {
+        "description": "The medium's torrents in the download client, each with its cross-seed tracker by tracker.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The origins; none when no torrent carries the medium, never a 404.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or ``providerId``).\n    AppUnavailable: ``download.client_unavailable``, no download client answers.",
+        "operationId": "readMediaCrossSeed",
+        "parameters": [
+          {
+            "description": "the provider the identifier belongs to",
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Provider",
+              "description": "the provider the identifier belongs to"
+            }
+          },
+          {
+            "description": "the identifier at that provider",
+            "in": "path",
+            "name": "providerId",
+            "required": true,
+            "schema": {
+              "description": "the identifier at that provider",
+              "title": "Providerid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaCrossSeedModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Media Cross Seed"
       }
     },
     "/media/{provider}/{providerId}/poster": {
@@ -19968,6 +20248,537 @@
           }
         },
         "summary": "Read Services"
+      }
+    },
+    "/torrents/{infoHash}/cross-seed/exclusions": {
+      "delete": {
+        "description": "Lift an exclusion, of one pair or of the whole title; no pair's state moves.\n\nArgs:\n    info_hash: The origin's hash.\n    body: The pair's tracker, or ``null`` for the title.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The exclusion as it now reads.\n\nRaises:\n    AppNotFound: ``download.not_found``, the client holds no such origin.\n    AppUnavailable: ``download.client_unavailable``, no download client answers.",
+        "operationId": "undoCrossSeedExclusion",
+        "parameters": [
+          {
+            "description": "the ORIGIN entry's hash",
+            "in": "path",
+            "name": "infoHash",
+            "required": true,
+            "schema": {
+              "description": "the ORIGIN entry's hash",
+              "title": "Infohash",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrossSeedTrackerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrossSeedExclusionModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Undo Cross Seed Exclusion"
+      },
+      "put": {
+        "description": "Exclude one pair from the engine's passes, or, with ``null``, the whole title.\n\nArgs:\n    info_hash: The origin's hash.\n    body: The pair's tracker, or ``null`` for the title, whose running pairs are then cut.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The exclusion as it now reads.\n\nRaises:\n    AppBadRequest: ``request.invalid``, a tracker nothing names.\n    AppNotFound: ``download.not_found``, the client holds no such origin.\n    AppUnavailable: ``download.client_unavailable``, no download client answers.",
+        "operationId": "writeCrossSeedExclusion",
+        "parameters": [
+          {
+            "description": "the ORIGIN entry's hash",
+            "in": "path",
+            "name": "infoHash",
+            "required": true,
+            "schema": {
+              "description": "the ORIGIN entry's hash",
+              "title": "Infohash",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrossSeedTrackerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrossSeedExclusionModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Write Cross Seed Exclusion"
+      }
+    },
+    "/torrents/{infoHash}/cross-seed/search": {
+      "post": {
+        "description": "\u00ab Chercher un cross-seed \u00bb: queue one search, on one pair or on every one that may be searched.\n\nArgs:\n    info_hash: The origin's hash.\n    body: The pair's tracker, or ``null`` for every pair.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The pairs the search covers and when it may start.\n\nRaises:\n    AppBadRequest: ``request.invalid``, a tracker nothing names.\n    AppNotFound: ``download.not_found``, the client holds no such origin.\n    AppConflict: ``cross_seed.engine_off``, ``cross_seed.not_searchable`` or ``cross_seed.duplicate``.\n    AppUnavailable: ``download.client_unavailable``, no download client answers.",
+        "operationId": "searchCrossSeed",
+        "parameters": [
+          {
+            "description": "the ORIGIN entry's hash",
+            "in": "path",
+            "name": "infoHash",
+            "required": true,
+            "schema": {
+              "description": "the ORIGIN entry's hash",
+              "title": "Infohash",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrossSeedTrackerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrossSeedSearchQueuedModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Search Cross Seed"
+      }
+    },
+    "/torrents/{infoHash}/cross-seed/{tracker}/cut": {
+      "post": {
+        "description": "\u00ab Couper \u00bb: the cross-seed's own entry leaves without its files, and the pair is excluded.\n\nArgs:\n    info_hash: The origin's hash.\n    tracker: The pair's tracker.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The entries that left and those whose obligation was released.\n\nRaises:\n    AppNotFound: ``download.not_found``, the client holds no such origin.\n    AppConflict: ``cross_seed.not_running``, the pair does not run.\n    AppUnavailable: ``download.client_unavailable``, no download client answers.",
+        "operationId": "cutCrossSeed",
+        "parameters": [
+          {
+            "description": "the ORIGIN entry's hash",
+            "in": "path",
+            "name": "infoHash",
+            "required": true,
+            "schema": {
+              "description": "the ORIGIN entry's hash",
+              "title": "Infohash",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the other tracker the pair names",
+            "in": "path",
+            "name": "tracker",
+            "required": true,
+            "schema": {
+              "description": "the other tracker the pair names",
+              "title": "Tracker",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrossSeedCutModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Cut Cross Seed"
       }
     },
     "/trackers": {

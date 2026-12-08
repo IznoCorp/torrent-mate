@@ -65,11 +65,12 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["SeriesFollowed", "SeriesUnfollowed"],
-    keys: [FOLLOWED_KEY, SUGGESTIONS_KEY],
+    keys: [FOLLOWED_KEY, SUGGESTIONS_KEY, QUEUE_KEY],
     because:
       "following a series removes it from what is proposed and adds it to what "
       + "is followed — one event, two lists, and a rule naming only the first "
-      + "would leave a followed series still being suggested",
+      + "would leave a followed series still being suggested. The queue moves "
+      + "too: a removed follow's waiting cards leave it, a restored one's come back",
   },
   {
     types: ["AcquisitionChanged"],

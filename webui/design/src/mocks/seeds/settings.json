@@ -1328,6 +1328,18 @@
         "key": "schedules.jobs.library-catalogue-refresh.cron",
         "type": "schedule",
         "raw": "0 6 * * *"
+      },
+      {
+        "file": "schedules",
+        "key": "schedules.jobs.cross-seed-sweep.enabled",
+        "type": "boolean",
+        "raw": true
+      },
+      {
+        "file": "schedules",
+        "key": "schedules.jobs.cross-seed-sweep.cron",
+        "type": "schedule",
+        "raw": "25 * * * *"
       }
     ]
   }

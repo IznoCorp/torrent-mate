@@ -3,6 +3,7 @@
 Each ``run(config, settings, *, event_bus, row)`` does what its command does and answers a
 :class:`~personalscraper.app.jobs.base.JobResult`; its further keyword arguments are the command's
 options and the collaborators a caller may replace, all with working defaults.
+``cross_seed_sweep`` has no command: ``cross-seed --sweep``, the by-hand run, searches by itself.
 
 ``event_bus`` hears what the job emits. A job that opens a context of its own wires that context's
 bus as its command does (push relay, tracker health) and repeats its events on ``event_bus``: a
