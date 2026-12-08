@@ -13,20 +13,16 @@ Examples:
 from __future__ import annotations
 
 import json
-import time
-from pathlib import Path
-from typing import cast
 
 import typer
 
 from personalscraper import cli_helpers
-from personalscraper.acquire.store import build_acquire_store
-from personalscraper.acquire.suggestions_refresh import DEFAULT_MAX_SEEDS, Recommender, refresh_suggestions
-from personalscraper.api.metadata._contracts import RecommendationProvider
-from personalscraper.app.acquisition.held_titles import held_titles
+from personalscraper.acquire.suggestions_refresh import DEFAULT_MAX_SEEDS
+from personalscraper.app.jobs import suggestions as suggestions_job
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
 from personalscraper.commands._cli_run_row import cli_run_row
+from personalscraper.core.event_bus import EventBus
 from personalscraper.i18n import t
 from personalscraper.indexer.library_view import LibraryIndex
 
@@ -68,35 +64,16 @@ def acquisition_suggestions_refresh(
         raise typer.Exit(code=1)
 
     settings = cli_helpers.get_settings()
-    with (
-        cli_run_row(config, "acquisition-suggestions-refresh") as run_rec,
-        per_step_boundary(config, settings, build_torrent_client=False) as app_context,
-    ):
-        # The registry's unfiltered list: a provider whose circuit is open fails its ask, which
-        # the refresh counts and goes on from.
-        providers = cast("list[Recommender]", list(app_context.provider_registry.providers_for(RecommendationProvider)))
-        if not providers:
-            typer.echo(t("cli_acquisition.suggestions_refresh.no_provider"), err=True)
-        index = LibraryIndex(Path(config.indexer.db_path))
-        store = build_acquire_store(config.acquire)
-        try:
-            report = refresh_suggestions(
-                store,
-                lambda: held_titles(index),
-                providers,
-                now=int(time.time()),
-                max_seeds=max_seeds,
-                force=force,
-            )
-        finally:
-            store.close()
-
-        summary = {
-            "asked": report.asked,
-            "failed": report.failed,
-            "stored": report.stored,
-            "remaining": report.remaining,
-            "fresh": report.fresh,
-        }
-        typer.echo(json.dumps(summary))
-        run_rec.record_counts({k: int(v) for k, v in summary.items()})
+    with cli_run_row(config, "acquisition-suggestions-refresh") as run_rec:
+        suggestions_job.run(
+            config,
+            settings,
+            event_bus=EventBus(),
+            row=run_rec,
+            max_seeds=max_seeds,
+            force=force,
+            step_boundary=per_step_boundary,
+            index_factory=LibraryIndex,
+            on_warning=lambda message: typer.echo(message, err=True),
+            on_report=lambda summary: typer.echo(json.dumps(summary)),
+        )

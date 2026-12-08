@@ -51,7 +51,7 @@ from personalscraper.indexer.db import IndexerLockError, ensure_library_schema
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.logger import get_logger
-from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
 
 log = get_logger("pipeline_history")
 
@@ -72,9 +72,11 @@ def _capped_reason_codes(reasons: list[StepReason]) -> list[dict[str, object]]:
         reasons: The step's reasons, in the order it gave them.
 
     Returns:
-        One ``{code, params}`` object per reason, :data:`_MAX_PERSISTED_REASONS` at most; past it,
-        the last one is ``step.more`` counting the reasons left out.
+        One ``{code, params}`` object per reason, those that say a problem first,
+        :data:`_MAX_PERSISTED_REASONS` at most; past it, the last one is ``step.more`` counting
+        the reasons left out.
     """
+    reasons = sorted(reasons, key=lambda reason: reason.code not in PROBLEM_CODES)
     if len(reasons) > _MAX_PERSISTED_REASONS:
         kept = _MAX_PERSISTED_REASONS - 1
         reasons = [*reasons[:kept], StepReason(StepReasonCode.MORE, {"count": len(reasons) - kept})]
@@ -407,6 +409,40 @@ class PipelineRunWriter:
                 outcome=outcome,
                 exc_info=True,
             )
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def close_abandoned(self, run_uid: str, outcome: str) -> bool:
+        """Close the row of a run whose process died before finalizing it.
+
+        Only a row still ``running`` is written: what the process recorded itself stands. A store
+        that does not exist holds no row, so none is created. Fail-soft — never raises.
+
+        Args:
+            run_uid: Unique run identifier.
+            outcome: Final outcome (``'success'``, ``'error'``, or ``'killed'``).
+
+        Returns:
+            ``True`` when this call closed the row.
+        """
+        if not self._db_path.exists():
+            return False
+        try:
+            conn = self._connect()
+            closed = conn.execute(
+                "UPDATE pipeline_run SET ended_at = ?, outcome = ? WHERE run_uid = ? AND outcome = 'running'",
+                (time.time(), outcome, run_uid),
+            ).rowcount
+            conn.commit()
+            return closed > 0
+        except _DbMissing:
+            return False  # already logged once by _connect as pipeline_history.library_db_unavailable
+        except Exception:
+            log.warning("pipeline_history.close_abandoned_failed", run_uid=run_uid, outcome=outcome, exc_info=True)
+            return False
         finally:
             try:
                 conn.close()

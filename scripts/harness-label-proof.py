@@ -61,7 +61,9 @@ def standing_success(get: Callable[[str], Any], repository: str, head: str, curr
 
     Each run is read at its latest attempt. A run that succeeded without running a shard
     (a draft's, a maquette that did not move, a label that relied on another run) proves
-    nothing and contradicts nothing.
+    nothing and contradicts nothing. « Since » is the start of the oldest result the proof
+    rests on: a partial re-run moves the run's own start, not that of the jobs it carries
+    over.
 
     Args:
         get: Reads an API path.
@@ -90,9 +92,8 @@ def standing_success(get: Callable[[str], Any], repository: str, head: str, curr
         jobs = whole_list(get(f"repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"), "jobs")
         conclusions = {job["name"]: job["conclusion"] for job in jobs}
         if all(conclusions.get(shard) == "success" for shard in SHARDS):
-            contradicted = any(
-                other["conclusion"] != "success" and other["updated_at"] >= run["run_started_at"] for other in others
-            )
+            since = min(job["started_at"] for job in jobs)
+            contradicted = any(other["conclusion"] != "success" and other["updated_at"] >= since for other in others)
             return None if contradicted else run
     return None
 

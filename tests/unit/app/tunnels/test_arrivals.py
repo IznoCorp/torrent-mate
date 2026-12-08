@@ -2801,6 +2801,9 @@ def _as_recorded_before_017(app_db: Path) -> None:
             "ALTER TABLE tunnel DROP COLUMN folder_taken_by;"
             "ALTER TABLE tunnel DROP COLUMN filed_path;"
             "ALTER TABLE tunnel DROP COLUMN carried_json;"
+            "DROP TABLE schedule_state;"
+            "DROP TABLE component_state;"
+            "DROP TABLE configuration_boot;"
             "PRAGMA user_version = 16;"
             "COMMIT;"
         )

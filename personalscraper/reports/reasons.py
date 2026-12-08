@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum, unique
+from pathlib import Path
 
 
 @unique
@@ -113,6 +114,7 @@ class StepReasonCode(StrEnum):
     VERIFY_FIXED = "step.verify.fixed"  # name, category, checks: list of check names
     VERIFY_BLOCKED = "step.verify.blocked"  # name, checks: list of check names
 
+    TRAILERS_STATE_LOCKED = "step.trailers.state_locked"  # another process holds the state file
     TRAILERS_STATE_WRITE_FAILED = "step.trailers.state_write_failed"  # errorClass
 
     DISPATCH_MOVED = "step.dispatch.moved"  # name, disk
@@ -129,6 +131,86 @@ class StepReasonCode(StrEnum):
     DISPATCH_FAILED = "step.dispatch.failed"  # name
     DISPATCH_ORPHANS_CLEANED = "step.dispatch.orphans_cleaned"  # count
     DISPATCH_WOULD_CLEAN_ORPHANS = "step.dispatch.would_clean_orphans"  # count
+
+
+#: The codes that say a problem: something failed, was refused, held or left for the operator.
+#: A capped list keeps them first, as the stored text keeps its warnings first. A new code
+#: that says a problem joins this set.
+PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
+    {
+        StepReasonCode.CRASHED,
+        StepReasonCode.INGEST_ORPHAN_ENTRY,
+        StepReasonCode.INGEST_CONTENT_MISSING,
+        StepReasonCode.INGEST_ALL_CONTENT_MISSING,
+        StepReasonCode.INGEST_INSUFFICIENT_SPACE,
+        StepReasonCode.INGEST_CLIENT_REMOVAL_FAILED,
+        StepReasonCode.INGEST_TRANSFER_FAILED,
+        StepReasonCode.INGEST_ITEM_FAILED,
+        StepReasonCode.INGEST_ABORTED,
+        StepReasonCode.INGEST_NO_TORRENT_CLIENT,
+        StepReasonCode.INGEST_CLIENT_LOCKED_OUT,
+        StepReasonCode.INGEST_CLIENT_AUTH_REFUSED,
+        StepReasonCode.INGEST_CLIENT_UNREACHABLE,
+        StepReasonCode.INGEST_FAILED,
+        StepReasonCode.SORT_DESTINATION_REFUSED,
+        StepReasonCode.SORT_ALREADY_EXISTS,
+        StepReasonCode.SORT_FAILED,
+        StepReasonCode.CLEAN_EXTRACT_FAILED,
+        StepReasonCode.CLEAN_EXTRACT_NO_VIDEO,
+        StepReasonCode.CLEAN_MERGE_INCOMPLETE,
+        StepReasonCode.CLEAN_RENAME_FAILED,
+        StepReasonCode.CLEAN_DEDUP_FAILED,
+        StepReasonCode.SCRAPE_UNMATCHED,
+        StepReasonCode.SCRAPE_QUEUED_FOR_DECISION,
+        StepReasonCode.SCRAPE_NO_CATEGORY,
+        StepReasonCode.SCRAPE_MATCH_FAILED,
+        StepReasonCode.SCRAPE_DETAILS_FAILED,
+        StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE,
+        StepReasonCode.SCRAPE_RENAME_FAILED,
+        StepReasonCode.SCRAPE_NFO_FAILED,
+        StepReasonCode.SCRAPE_FAILED,
+        StepReasonCode.SCRAPE_MERGE_INCOMPLETE,
+        StepReasonCode.SCRAPE_VIDEO_RENAME_FAILED,
+        StepReasonCode.SCRAPE_ORPHAN_VIDEO_KEPT,
+        StepReasonCode.SCRAPE_ARTWORK_FAILED,
+        StepReasonCode.SCRAPE_ARTWORK_RECOVERY_FAILED,
+        StepReasonCode.SCRAPE_EPISODE_NFO_FAILED,
+        StepReasonCode.SCRAPE_EPISODE_EXISTS,
+        StepReasonCode.SCRAPE_EPISODES_NOT_RENAMED,
+        StepReasonCode.SCRAPE_EPISODES_UNMATCHED,
+        StepReasonCode.CLEANUP_REMOVE_FAILED,
+        StepReasonCode.ENFORCE_SANITIZE_FAILED,
+        StepReasonCode.ENFORCE_EPISODE_MOVE_FAILED,
+        StepReasonCode.ENFORCE_TVSHOW_NFO_MISSING,
+        StepReasonCode.ENFORCE_INCOHERENT,
+        StepReasonCode.VERIFY_BLOCKED,
+        StepReasonCode.TRAILERS_STATE_LOCKED,
+        StepReasonCode.TRAILERS_STATE_WRITE_FAILED,
+        StepReasonCode.DISPATCH_NO_CATEGORY,
+        StepReasonCode.DISPATCH_ILLEGAL_NAMES,
+        StepReasonCode.DISPATCH_DISK_FULL,
+        StepReasonCode.DISPATCH_NO_DISK_WITH_ROOM,
+        StepReasonCode.DISPATCH_REPLACE_IDENTITY_CONFLICT,
+        StepReasonCode.DISPATCH_MERGE_IDENTITY_CONFLICT,
+        StepReasonCode.DISPATCH_DESTINATION_REFUSED,
+        StepReasonCode.DISPATCH_FAILED,
+    }
+)
+
+
+def staging_relative(path: Path, staging_dir: Path) -> str:
+    """Give *path* as a parameter: a path inside the staging.
+
+    Args:
+        path: A path of an item.
+        staging_dir: The staging root.
+
+    Returns:
+        The path under *staging_dir*, or *path* whole when it is not under it.
+    """
+    if path.is_relative_to(staging_dir):
+        return path.relative_to(staging_dir).as_posix()
+    return str(path)
 
 
 #: A parameter: a string, a number or a list of names.

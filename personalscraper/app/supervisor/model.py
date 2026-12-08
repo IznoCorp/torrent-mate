@@ -43,6 +43,10 @@ class RunKind(StrEnum):
     RESCRAPE = "rescrape"
     ACQUISITION = "acquisition"
     TUNNEL = "tunnel"
+    #: A live write or destructive maintenance action.
+    MAINTENANCE = "maintenance"
+    #: A scheduled job, or a read-only or dry maintenance action.
+    JOB = "job"
 
     @property
     def lane(self) -> Lane:
@@ -50,28 +54,34 @@ class RunKind(StrEnum):
 
         Returns:
             :attr:`Lane.ACQUISITION` for an acquisition pass, :attr:`Lane.TUNNEL` for a tunnel,
-            :attr:`Lane.PIPELINE` for the rest.
+            :attr:`Lane.JOBS` for a job, :attr:`Lane.PIPELINE` for the rest.
         """
         if self is RunKind.ACQUISITION:
             return Lane.ACQUISITION
         if self is RunKind.TUNNEL:
             return Lane.TUNNEL
+        if self is RunKind.JOB:
+            return Lane.JOBS
         return Lane.PIPELINE
 
 
 class Lane(StrEnum):
     """One queue the supervisor admits from (DESIGN O-5 A; K4b DESIGN § 2.3).
 
-    The pipeline lane holds the runs and the rescrapes, which take ``pipeline.lock``: one at a time.
+    The pipeline lane holds the runs, the rescrapes and the maintenance writes, which take
+    ``pipeline.lock``: one at a time.
     The acquisition lane holds the detect, prime, search and grab passes, which take none: one at a
     time, beside the pipeline's, so a grab never waits behind a whole run, nor a run behind a grab.
     The tunnel lane holds the tunnels, each under its own tunnel lock: up to
     ``pipeline.tunnels.max_parallel`` at once, never beside a pipeline-lane request.
+    The jobs lane holds the scheduled jobs and the maintenance actions that write nothing, which take no
+    lock; the supervisor admits nothing from it yet.
     """
 
     PIPELINE = "pipeline"
     ACQUISITION = "acquisition"
     TUNNEL = "tunnel"
+    JOBS = "jobs"
 
     @property
     def kinds(self) -> tuple[RunKind, ...]:
@@ -116,6 +126,30 @@ class TunnelJob:
     tunnel_id: str
 
 
+@dataclass(frozen=True)
+class MaintenanceJob:
+    """What a maintenance request, or a job request, is asked to run: one maintenance action.
+
+    Attributes:
+        action: The action's id in the maintenance catalogue.
+        dry_run: Preview the action without modifying anything.
+    """
+
+    action: str
+    dry_run: bool
+
+
+@dataclass(frozen=True)
+class ScheduledJob:
+    """What a job request is asked to run: one job of the schedule.
+
+    Attributes:
+        job: The job's id.
+    """
+
+    job: str
+
+
 class RunTrigger(StrEnum):
     """Who asked: the codes the ``run_request.trigger`` column and the events carry."""
 
@@ -127,6 +161,8 @@ class RunTrigger(StrEnum):
     SCRAPE_RESOLVE = "scrape-resolve"
     #: Nobody asked: the consequence of another act (a reassign, a re-projection of the rights), asked as the system.
     SYSTEM = "system"
+    #: A cadence came due.
+    SCHEDULE = "schedule"
 
 
 class RequestState(StrEnum):
@@ -222,11 +258,25 @@ class AcquisitionJob:
             raise ValueError("a release handle names a release on one wanted row: it needs a wanted_id")
 
 
-def _canonical(options: RunOptions | AcquisitionJob | TunnelJob) -> str:
+#: What a request may be asked to do, by one kind or another.
+type Asked = RunOptions | AcquisitionJob | TunnelJob | MaintenanceJob | ScheduledJob
+
+#: What each kind may carry.
+_CARRIES: Final[dict[RunKind, tuple[type[Asked], ...]]] = {
+    RunKind.PIPELINE: (RunOptions,),
+    RunKind.RESCRAPE: (RunOptions,),
+    RunKind.ACQUISITION: (AcquisitionJob,),
+    RunKind.TUNNEL: (TunnelJob,),
+    RunKind.MAINTENANCE: (MaintenanceJob,),
+    RunKind.JOB: (ScheduledJob, MaintenanceJob),
+}
+
+
+def _canonical(options: Asked) -> str:
     """The canonical text of what a request asks: sorted keys, so two equal asks have equal text.
 
     Args:
-        options: The run's flags, the acquisition job or the tunnel job.
+        options: The run's flags, or the acquisition, tunnel, maintenance or scheduled job.
 
     Returns:
         Its JSON.
@@ -244,7 +294,7 @@ class RunRequest:
 
     Attributes:
         uid: Its key.
-        kind: A pipeline run, an item rescrape, an acquisition pass or a tunnel.
+        kind: A pipeline run, an item rescrape, an acquisition pass, a tunnel, a maintenance write or a job.
         trigger: Who asked.
         options_json: What was asked, canonical (sorted keys): two equal asks have equal text.
         asked_by: The account that asked.
@@ -285,7 +335,7 @@ class RunRequest:
         cls,
         kind: RunKind,
         trigger: RunTrigger,
-        options: RunOptions | AcquisitionJob | TunnelJob,
+        options: Asked,
         asked_by: AccountId,
         now: float,
         uid: RunUid | None = None,
@@ -293,10 +343,13 @@ class RunRequest:
         """Make a new request, queued.
 
         Args:
-            kind: A pipeline run, an item rescrape, an acquisition pass or a tunnel.
+            kind: A pipeline run, an item rescrape, an acquisition pass, a tunnel, a maintenance write
+                or a job.
             trigger: Who asks.
             options: What the run is asked to do: an :class:`AcquisitionJob` for an acquisition pass,
-                a :class:`TunnelJob` for a tunnel, :class:`RunOptions` for the others.
+                a :class:`TunnelJob` for a tunnel, a :class:`MaintenanceJob` for a maintenance write,
+                a :class:`ScheduledJob` or a :class:`MaintenanceJob` for a job, :class:`RunOptions` for
+                the others.
             asked_by: The account that asks.
             now: The epoch of the ask.
             uid: The request's key when the caller already minted one (it is kept); ``None`` for a new one.
@@ -307,8 +360,7 @@ class RunRequest:
         Raises:
             ValueError: If *options* is not the kind of options *kind* takes.
         """
-        expected = {RunKind.ACQUISITION: AcquisitionJob, RunKind.TUNNEL: TunnelJob}.get(kind, RunOptions)
-        if type(options) is not expected:
+        if type(options) not in _CARRIES[kind]:
             raise ValueError(f"a {kind} request cannot carry {type(options).__name__}")
         return cls(
             uid=RunUid(uuid.uuid4().hex) if uid is None else uid,
@@ -324,10 +376,10 @@ class RunRequest:
         """What a pipeline run or a rescrape was asked, parsed back from its canonical text.
 
         Raises:
-            RunRequestStateError: If this is an acquisition request, which carries a :attr:`job`, or a
-                tunnel, which carries a :attr:`tunnel_job`.
+            RunRequestStateError: If this is neither: an acquisition request carries a :attr:`job`, a
+                tunnel a :attr:`tunnel_job`, a maintenance write or a job an :attr:`asked_job`.
         """
-        if self.kind in (RunKind.ACQUISITION, RunKind.TUNNEL):
+        if self.kind not in (RunKind.PIPELINE, RunKind.RESCRAPE):
             raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries a job, not options")
         data = json.loads(self.options_json)
         if data["item_id"] is not None:
@@ -358,13 +410,26 @@ class RunRequest:
         data = json.loads(self.options_json)
         return TunnelJob(action=TunnelAction(data["action"]), tunnel_id=str(data["tunnel_id"]))
 
+    @property
+    def asked_job(self) -> MaintenanceJob | ScheduledJob:
+        """What a maintenance write or a job was asked, parsed back from its canonical text.
+
+        Raises:
+            RunRequestStateError: If this is neither a maintenance request nor a job.
+        """
+        if self.kind not in (RunKind.MAINTENANCE, RunKind.JOB):
+            raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries no maintenance or job")
+        data = json.loads(self.options_json)
+        return ScheduledJob(**data) if "job" in data else MaintenanceJob(**data)
+
     def joins(self, other: RunRequest) -> bool:
         """Whether this ask is answered by *other*, a request already in the queue.
 
         A pipeline run sweeps the whole staging, so an ask equal in kind and options to a request
         still queued joins it; a running one does not absorb it (new arrivals may have come). An
         acquisition pass follows the same rule (a running pass has already read the queue it works
-        on). A rescrape joins a queued or a running request of the same item. A tunnel ask joins a
+        on), and so do a maintenance write and a job: another action, mode or job is another ask.
+        A rescrape joins a queued or a running request of the same item. A tunnel ask joins a
         queued or a running request of the same tunnel (the tunnel's state is in ``app.db``: the
         request that runs it reads it as the ask left it) — save a tunnel rescrape, which joins only
         a rescrape: a start or a resume may run past the scrape, so it is no duplicate of one. Never

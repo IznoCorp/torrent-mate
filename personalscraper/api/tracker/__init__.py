@@ -12,8 +12,14 @@ Finally the health probe's surface (K5): the capability protocols a probe asks o
 (:class:`AccountStatsReadable`, :class:`CategoryListable`), the boot-config error and
 :func:`failure_kind`, which names what a failed call says about the tracker.
 
+The seed sweep job's two names (``build_tracker_client``, ``resolve_active``) are resolved on first
+access: the factory pulls every tracker client.
+
 Design: §5.2, §5.3, §7 (D1/D4).
 """
+
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
 
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._contracts import AccountStatsReadable, CategoryListable
@@ -21,6 +27,16 @@ from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthEr
 from personalscraper.api.tracker._fetch import fetch_torrent_source, resolve_source
 from personalscraper.api.tracker._ranking import RankingConfig, rank
 from personalscraper.api.tracker._registry import failure_kind
+
+if TYPE_CHECKING:
+    from personalscraper.api._activation import resolve_active as resolve_active
+    from personalscraper.api.tracker._factory import build_tracker_client as build_tracker_client
+
+#: Public name -> the module that defines it, imported on first access.
+_LAZY: dict[str, str] = {
+    "build_tracker_client": "personalscraper.api.tracker._factory",
+    "resolve_active": "personalscraper.api._activation",
+}
 
 __all__ = [
     "AccountStatsReadable",
@@ -30,8 +46,28 @@ __all__ = [
     "TrackerAuthError",
     "TrackerConfigError",
     "TrackerResult",
+    "build_tracker_client",
     "failure_kind",
     "fetch_torrent_source",
     "rank",
+    "resolve_active",
     "resolve_source",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    """Resolve a lazy public name on first access (PEP 562).
+
+    Args:
+        name: The attribute looked up on the package.
+
+    Returns:
+        The object the name stands for.
+
+    Raises:
+        AttributeError: ``name`` is not one of this package's public names.
+    """
+    module = _LAZY.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return getattr(import_module(module), name)

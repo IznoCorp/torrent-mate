@@ -24,6 +24,7 @@ from personalscraper.models import StepReport
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.clean import CleanDetails
 from personalscraper.reports.cleanup import CleanupDetails
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
@@ -222,13 +223,15 @@ def run_clean(
         # failures are warnings (the no_archive_files verify check blocks the
         # item from dispatch) and do NOT count as reclean work.
         extract_report = extract_release_archives(category_dir, dry_run=dry_run)
-        strip_report = strip_sample_artifacts(category_dir, dry_run=dry_run)
+        strip_report = strip_sample_artifacts(category_dir, dry_run=dry_run, staging_dir=staging)
         extracted_total += extract_report.success_count
         stripped_total += strip_report.success_count
         extract_failed_total += extract_report.error_count
         clean_report.details.extend(extract_report.details)
         clean_report.details.extend(strip_report.details)
         clean_report.warnings.extend(extract_report.warnings)
+        clean_report.reasons.extend(extract_report.reasons)
+        clean_report.reasons.extend(strip_report.reasons)
 
         # Only run reclean if polluted folders exist
         if has_polluted:
@@ -238,6 +241,7 @@ def run_clean(
             clean_report.error_count += reclean_report.error_count
             clean_report.details.extend(reclean_report.details)
             clean_report.warnings.extend(reclean_report.warnings)
+            clean_report.reasons.extend(reclean_report.reasons)
             # Accumulate rename maps so run_process can revert unmatched recleans.
             clean_report.renames.update(reclean_report.renames)
 
@@ -246,9 +250,15 @@ def run_clean(
         if dedup_merged:
             clean_report.success_count += dedup_merged
             clean_report.details.append(f"Dedup: {dedup_merged} duplicates merged in {category_dir.name}")
+            clean_report.reasons.append(
+                StepReason(StepReasonCode.CLEAN_DEDUPLICATED, {"name": category_dir.name, "count": dedup_merged})
+            )
         if dedup_failed:
             clean_report.error_count += dedup_failed
             clean_report.warnings.append(f"Dedup: {dedup_failed} merge(s) failed in {category_dir.name}")
+            clean_report.reasons.append(
+                StepReason(StepReasonCode.CLEAN_DEDUP_FAILED, {"name": category_dir.name, "count": dedup_failed})
+            )
 
         if clean_report.error_count > 0:
             cat_status = "error"
@@ -325,10 +335,12 @@ def clean_item(
     report = StepReport(name="clean")
 
     extract_report = extract_release_archives(folder, dry_run=dry_run)
-    strip_report = strip_sample_artifacts(folder, dry_run=dry_run)
+    strip_report = strip_sample_artifacts(folder, dry_run=dry_run, staging_dir=config.paths.staging_dir)
     report.details.extend(extract_report.details)
     report.details.extend(strip_report.details)
     report.warnings.extend(extract_report.warnings)
+    report.reasons.extend(extract_report.reasons)
+    report.reasons.extend(strip_report.reasons)
 
     reclean = reclean_folder(folder, NameCleaner(), config, dry_run)
     report.success_count += reclean.report.success_count
@@ -336,6 +348,7 @@ def clean_item(
     report.error_count += reclean.report.error_count
     report.details.extend(reclean.report.details)
     report.warnings.extend(reclean.report.warnings)
+    report.reasons.extend(reclean.report.reasons)
     report.renames.update(reclean.report.renames)
     report.details_payload = asdict(CleanDetails(renamed=dict(report.renames)))
 
@@ -390,7 +403,7 @@ def cleanup_item(
     assert_all_within_sandbox(config, folder)
 
     event_bus.emit(ItemProgressed(step="cleanup", item=str(folder.name), status="started"))
-    report = cleanup_empty_dirs(folder, dry_run=dry_run)
+    report = cleanup_empty_dirs(folder, dry_run=dry_run, staging_dir=config.paths.staging_dir)
     # Emit "skipped" when no empty dirs were found in this folder, "removed" otherwise.
     # Aligns with plan phase-07 §7.1 (DESIGN.md §9: removed / skipped).
     terminal_status = "removed" if report.success_count > 0 else "skipped"
@@ -446,11 +459,14 @@ def run_cleanup(
     for category_dir in (movies_dir, tvshows_dir, ingest_dir, other_dir):
         cat_report = cleanup_item(category_dir, config=config, dry_run=dry_run, event_bus=event_bus)
         cleanup_report.success_count += cat_report.success_count
+        cleanup_report.error_count += cat_report.error_count
+        cleanup_report.warnings.extend(cat_report.warnings)
         cleanup_report.details.extend(cat_report.details)
+        cleanup_report.reasons.extend(cat_report.reasons)
 
     # Typed details payload (STEP_REPORT_CONTRACT: CleanupDetails). ``removed``
     # is the set of removed empty-dir rel-paths (the per-category cleanup detail
-    # lines); ``cleanup_empty_dirs`` has no error terminal, so ``errors`` is empty.
+    # lines); a failed removal is in ``warnings``, with no (path, error) pair for ``errors``.
     cleanup_report.details_payload = asdict(CleanupDetails(removed=list(cleanup_report.details), errors=[]))
 
     log.info("process_cleanup_complete", removed=cleanup_report.success_count)
@@ -497,6 +513,7 @@ def run_process(
             name="clean",
             error_count=1,
             details=[f"Fatal: {type(exc).__name__}: {exc}"],
+            reasons=[StepReason(StepReasonCode.CRASHED, {"errorClass": type(exc).__name__})],
         )
 
     try:
@@ -514,6 +531,7 @@ def run_process(
             name="scrape",
             error_count=1,
             details=[f"Fatal: {type(exc).__name__}: {exc}"],
+            reasons=[StepReason(StepReasonCode.CRASHED, {"errorClass": type(exc).__name__})],
         )
 
     # Revert reclean renames for folders the scraper could not match so that
@@ -530,6 +548,7 @@ def run_process(
             name="cleanup",
             error_count=1,
             details=[f"Fatal: {type(exc).__name__}: {exc}"],
+            reasons=[StepReason(StepReasonCode.CRASHED, {"errorClass": type(exc).__name__})],
         )
 
     return clean_report, scrape_report, cleanup_report

@@ -20,6 +20,7 @@ from personalscraper.core.media_types import FileType
 from personalscraper.logger import get_logger
 from personalscraper.models import SortResult
 from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.sorter.file_type import detect_dir_type, detect_file_type
 from personalscraper.sorter.strategies import (
@@ -33,6 +34,13 @@ log = get_logger("sorter")
 
 #: The message of a move its ``admit`` refused: the destination is not the one the caller holds.
 DESTINATION_REFUSED = "destination refused: not the folder held"
+
+#: The code of each triage reason a name is left alone for (``triage_skip_reason``).
+_TRIAGE_SKIP_CODES = {
+    "seed_pure": StepReasonCode.SORT_SEED_PURE,
+    "not_own": StepReasonCode.SORT_NOT_OWN,
+    "seed_only": StepReasonCode.SORT_SEED_ONLY,
+}
 
 
 def _get_strategy(file_type: FileType) -> SortingStrategy:
@@ -155,6 +163,7 @@ class Sorter:
                         episode=None,
                         status="skipped",
                         message=reason,
+                        code=_TRIAGE_SKIP_CODES.get(reason),
                     )
                 )
                 continue
@@ -198,6 +207,8 @@ class Sorter:
                 episode=None,
                 status="error",
                 message=str(exc),
+                code=StepReasonCode.SORT_FAILED,
+                error_class=type(exc).__name__,
             )
 
     def reclass_item(self, item: Path, dest_root: Path, file_type: FileType) -> SortResult:
@@ -234,6 +245,8 @@ class Sorter:
                 episode=None,
                 status="error",
                 message=str(exc),
+                code=StepReasonCode.SORT_FAILED,
+                error_class=type(exc).__name__,
             )
 
     def _place_item(
@@ -288,6 +301,7 @@ class Sorter:
                 episode=episode,
                 status="skipped",
                 message=DESTINATION_REFUSED,
+                code=StepReasonCode.SORT_DESTINATION_REFUSED,
             )
 
         # Movie dirs replace existing; everything else skips
@@ -304,6 +318,7 @@ class Sorter:
                 episode=episode,
                 status="skipped",
                 message="Already exists at destination",
+                code=StepReasonCode.SORT_ALREADY_EXISTS,
             )
 
         if self.dry_run:

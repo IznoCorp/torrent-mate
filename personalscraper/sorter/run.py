@@ -25,6 +25,7 @@ from personalscraper.logger import get_logger
 from personalscraper.models import SortResult, StepReport
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.pipeline_protocol import record
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode, staging_relative
 from personalscraper.reports.sort import SortDetails
 from personalscraper.reports.sort import SortResult as SortResultPayload
 from personalscraper.sorter.cleaner import NameCleaner
@@ -176,7 +177,7 @@ def run_sort(
     # Terminal per-item progress + report counters via the shared reporter.
     report = StepReport(name="sort")
     for r in results:
-        _record_sort_terminal(report, event_bus, r)
+        _record_sort_terminal(report, event_bus, r, staging_dir)
         # Provenance (advisory / best-effort): keep the live folder path in sync as
         # sort moves each item ingest_dir → category dir, so the scrape resolves
         # identity by path (#30). No-op for an untracked (manual/direct) item.
@@ -259,7 +260,7 @@ def sort_one(
     sorter = Sorter(config=config, cleaner=NameCleaner(), dry_run=dry_run)
     event_bus.emit(ItemProgressed(step="sort", item=item.name, status="started"))
     result = sorter.sort_item(item, staging_dir, admit=admit)
-    _record_sort_terminal(StepReport(name="sort"), event_bus, result)
+    _record_sort_terminal(StepReport(name="sort"), event_bus, result, staging_dir)
     if not dry_run and result.status == "moved":
         if provenance is not None:
             try:
@@ -275,7 +276,7 @@ def sort_one(
     return result
 
 
-def _record_sort_terminal(report: StepReport, bus: EventBus, r: SortResult) -> None:
+def _record_sort_terminal(report: StepReport, bus: EventBus, r: SortResult, staging_dir: Path) -> None:
     """Record one sort result's terminal ``ItemProgressed`` + report counter.
 
     Preserves the exact counter/detail/warning + event-payload semantics of the
@@ -290,12 +291,20 @@ def _record_sort_terminal(report: StepReport, bus: EventBus, r: SortResult) -> N
     * ``error`` → ``error_count``; warning ``ERROR <name>: <message>`` (no
       detail); event ``error`` with ``{error}``.
 
+    Each detail or warning comes with its :class:`StepReason`, a destination
+    given as its path inside the staging.
+
     Args:
         report: Sort step report mutated in place.
         bus: Required in-process EventBus.
         r: One sort result.
+        staging_dir: The staging root a destination is named from.
     """
     name = r.source.name
+    # Only a move or its preview names a destination.
+    moved_params: dict[str, ReasonParam] = {}
+    if r.status in ("moved", "dry-run"):
+        moved_params = {"name": name, "destination": staging_relative(r.destination, staging_dir)}
     if r.status == "moved":
         record(
             report,
@@ -304,6 +313,7 @@ def _record_sort_terminal(report: StepReport, bus: EventBus, r: SortResult) -> N
             item=name,
             status="moved",
             detail=f"{name} -> {r.destination}",
+            reason=StepReason(StepReasonCode.SORT_MOVED, moved_params),
             event_details={"destination": str(r.destination)},
         )
     elif r.status == "dry-run":
@@ -314,6 +324,7 @@ def _record_sort_terminal(report: StepReport, bus: EventBus, r: SortResult) -> N
             item=name,
             status="moved",
             detail=f"[DRY-RUN] {name} -> {r.destination}",
+            reason=StepReason(StepReasonCode.SORT_WOULD_MOVE, moved_params),
             event_details={"destination": str(r.destination), "dry_run": True},
         )
     elif r.status == "skipped":
@@ -324,6 +335,7 @@ def _record_sort_terminal(report: StepReport, bus: EventBus, r: SortResult) -> N
             item=name,
             status="skipped",
             warning=f"{name}: {r.message}" if r.message else None,
+            reason=StepReason(r.code, {"name": name}) if r.code else None,
             event_details={"reason": r.message or ""},
         )
     elif r.status == "error":
@@ -334,6 +346,7 @@ def _record_sort_terminal(report: StepReport, bus: EventBus, r: SortResult) -> N
             item=name,
             status="error",
             warning=f"ERROR {name}: {r.message}",
+            reason=StepReason(StepReasonCode.SORT_FAILED, {"name": name, "errorClass": r.error_class or "Exception"}),
             event_details={"error": r.message or ""},
         )
 
