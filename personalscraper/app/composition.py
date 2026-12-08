@@ -865,6 +865,7 @@ def _build_tunnel_services(
             client=client,
             tracker_path=tracker_file(config.paths.data_dir),
             grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
+            bus=event_bus,
         ),
         cards=open_cards,
         levers=_build_levers(config, app_store, event_bus),
@@ -1058,6 +1059,7 @@ def _build_acquisition_services(
         runs=runs,
         owner=owner,
         system=credentials.system_actor,
+        bus=event_bus,
     )
     follows.subscribe(event_bus)
     return AcquisitionServices(
@@ -1069,6 +1071,7 @@ def _build_acquisition_services(
             app_store=app_store,
             runs=runs,
             owner=owner,
+            bus=event_bus,
         ),
         completeness=FollowCompleteness(open_store=open_store, open_ownership=open_ownership, owner=owner),
         releases=ReleaseOffers(open_store=open_store, owner=owner),
