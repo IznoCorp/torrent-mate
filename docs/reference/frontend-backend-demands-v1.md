@@ -25,8 +25,8 @@ the contract field by field — enums, required sets, request bodies, refusals a
 
 | | |
 | --- | ---: |
-| operations the interface requires | 115 |
-| operations v1 serves | 109 |
+| operations the interface requires | 116 |
+| operations v1 serves | 110 |
 | required and not served | 6 |
 | served, different response shape | 0 |
 | served, path parameter spelled differently | 0 |

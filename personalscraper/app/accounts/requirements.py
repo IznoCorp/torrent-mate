@@ -42,6 +42,8 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         # The server-run PIN's first step: before any session, like the two sign-ins.
         "startPlexSignIn": Public(),
         "readVersion": SignedIn(),
+        # The deploy's own read: it checks the served commit with no session to hold (K9-G1).
+        "readHealth": Public(),
         # One's own password, on one's own account: a session act, no right to name; a write,
         # refused on a read-only instance (the account's own writes, ruling of 2026-10-03).
         "changeOwnPassword": SignedIn(write=True),

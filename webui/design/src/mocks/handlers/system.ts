@@ -93,6 +93,8 @@ export function systemRoutes(): MockRoute[] {
     route("readSchedulers", GET, "/maintenance/schedulers", () => SCHEDULERS),
     route("readDisks", GET, "/maintenance/disks", () => disksUnderBlocks(disksAsPosed())),
     route("readIndexHealth", GET, "/maintenance/index-health", indexAsPosed),
+    // No build of its own either: the commit is empty, as `readVersion`'s is below.
+    route("readHealth", GET, "/health", () => ({ status: "ok", buildCommit: NOTHING_TO_REPORT })),
     // The maquette is not a server and has no version of its own. The shape is
     // answered so a surface can be wired to it; the value is EMPTY rather than
     // invented, because a plausible-looking version string is exactly the kind

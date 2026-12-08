@@ -50,6 +50,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readOwnSessions: null,
   revokeOwnSession: null,
   readVersion: null,
+  readHealth: null,
   // The account's own notification choices and its devices' tokens: each
   // account reads its own, and the read answers only the types its rights
   // receive (ruling Q1 A). WRITING THEM IS A SESSION ACT, NO RIGHT (the

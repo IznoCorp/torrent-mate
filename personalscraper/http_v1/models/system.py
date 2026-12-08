@@ -9,6 +9,18 @@ from personalscraper.app.system.reads import ComponentFact, Errors
 from personalscraper.http_v1.contract import ContractModel
 
 
+class Health(ContractModel):
+    """``readHealth``'s answer (the contract's ``GET /health`` 200).
+
+    Attributes:
+        status: ``"ok"``: the process answers.
+        build_commit: The git commit it booted with, or ``"dev"``.
+    """
+
+    status: Literal["ok"]
+    build_commit: str
+
+
 class Version(ContractModel):
     """``readVersion``'s answer (the contract's ``GET /version`` 200).
 

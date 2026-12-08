@@ -71,8 +71,8 @@ let becameQuiet: (() => void)[] = [];
 // The status of a call the account's rights refuse.
 const FORBIDDEN = 403;
 const UNAUTHORIZED = 401;
-// The operations a session that has ended may still ask: the doors in and out.
-const DOORS: ReadonlySet<string> = new Set(["signIn", "startPlexSignIn", "signInWithPlex", "signOut", "readVersion"]);
+// The operations a session that has ended may still ask: the doors in and out, and the public health read.
+const DOORS: ReadonlySet<string> = new Set(["signIn", "startPlexSignIn", "signInWithPlex", "signOut", "readVersion", "readHealth"]);
 
 const BODILESS_STATUSES = new Set([204, 205, 304]);
 
